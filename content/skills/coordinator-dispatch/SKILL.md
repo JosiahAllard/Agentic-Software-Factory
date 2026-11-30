@@ -22,7 +22,7 @@ Fields:
 - Role: role; why raised (roster.md).
 - Record: ID, observed failure, done state; no unneeded machinery (option, tool, seam). Removal: what goes; done when net lines fall; nothing added to enforce it.
 - Design: design-doc section + "design first: report your design and wait for approval" (skill builder, step 3); small change: approved home, contract, files. Split or new class: never small, never set by docs; design (parts, one job each, dependency direction, net size) reviewed.
-- Design review: its brief names the branch and worktree. The analyst records its own approval (`verdict.py design` refuses yours); until then the guard holds the builder's source writes. Its call refused (on Codex: always): post an owner to-do, to run in a plain terminal, not a Claude chat or `!`: `python <kit>/tools/verdict.py design -C <worktree> --branch <branch> --design-reviewer-id <analyst agent id> --session <session>`.
+- Design review: its brief names the branch and worktree. The analyst records its own approval (`verdict.py design` refuses yours); until then the guard holds the builder's source writes. Its call refused (on a host whose `verdict.py design` cannot tell its caller: always): post an owner to-do, to run in a plain terminal, not an agent chat or `!`: `python <kit>/tools/verdict.py design -C <worktree> --branch <branch> --design-reviewer-id <analyst agent id> --session <session>`.
 - Read: exact files, sections, ranges, `path:Symbol` entries, code/tool/test extended; doc topics, never pasted rules. No paths: ~35 builder calls.
 - Scope: their files; others' files, whose.
 - Risk: level; risk-map path or why higher (unlisted no reason).

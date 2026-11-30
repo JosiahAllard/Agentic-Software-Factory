@@ -11,7 +11,7 @@ No build without approved design, no land queue without your verdict. Checks: sk
 
 1. Builder reports design (skill builder, step 3), or brief carried yours (reviewed the same way).
 2. Every risk: fresh analyst, skill `specialty-review`, design review; tier by "Reviewer model" (roster.md); brief: record, builder's brief, design, profile **Review** design docs. It records its approval under its own id; `verdict.py design` refuses yours and a builder's.
-3. APPROVE: builder builds. REVISE: numbered findings; re-review revision only. Unsettled: owner, both positions fairly.
+3. APPROVE: builder builds. REVISE: numbered findings; re-review reads the whole revised design file, not the revision only. Unsettled: owner, both positions fairly.
 
 No architecture review after build: code review checks approved design.
 

@@ -138,6 +138,15 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   subagent's. Asked for with `getattr` the
   same way; without it no reviewer verdict is checked (Codex; docs/gate-landing-policy.md "Strict paths";
   Claude: `hosts/claude/adapter/agent_models.py` `verdict`).
+- `agent_caller()` (optional): the reader `tools/verdict.py design` tells its caller with, a function
+  from `match(command, cwd, tool)` to the list of `(kind, id, agent_type, session, report)` of the
+  running session's pending shell calls `match` takes: `kind` `agent` for a subagent's call (`id` its
+  agent id, `agent_type` its type or `None`, `session` its parent session) or `session` for the main
+  session's own; `report` its text so far (`''` none, `None` unreadable). A call it cannot see is not
+  listed, and no call is refused. Asked for with `getattr` the same way; without it a design reviewer
+  cannot record its own approval, so every design approval is an owner to-do (Codex, whose analyst
+  also runs in a read-only sandbox; docs/gate-landing-policy.md "Strict paths"; Claude:
+  `hosts/claude/adapter/agent_models.py` `callers`).
 - The renderer's optional `vendored(root)`: `{path: bytes}` of kit files the host's plugin ships a
   copy of, read from the kit checkout `root` and drift-checked with the rest. A plugin root that is
   not the whole kit cannot reach the kit's `boot/` from a plugin cache, so it would ship

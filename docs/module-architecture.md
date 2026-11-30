@@ -588,6 +588,7 @@ None: no module is open to every other.
 | tools | fs | build | entry uses base |
 | tools | gate | build | entry uses work |
 | tools | git | build | entry uses facts |
+| tools | guard | build | entry uses guard |
 | tools | host | build | entry uses facts |
 | tools | hosts | build | same layer (entry): tools's row names hosts |
 | tools | hubclient | build | entry uses services |

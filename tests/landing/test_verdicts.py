@@ -215,26 +215,71 @@ class ReportLines(unittest.TestCase):
                                                'EX-8': ('open', True, False)}))
 
     def test_design_why_needs_an_approved_design_review(self):
-        approve = ALL_DESIGN + '\nDesign: APPROVE'
-        self.assertIsNone(V.design_why('d1', 'coord-1', {'d1': (True, None, approve)}))
-        self.assertIsNone(V.design_why('d1', 'coord-1', None))            # no reader: not checked
-        self.assertIsNone(V.design_why('d1', 'coord-1', {'d1': (False, None, None)}))
-        self.assertIsNone(V.design_why('coord-10', 'coord-1', None))
+        block = 'Branch: kit/b\n' + ALL_DESIGN
+        approve = block + '\nDesign: APPROVE'
+        other = approve.replace('kit/b', 'kit/a')
+        for said in ({'d1': (True, None, approve)}, {'d1': (True, None, other + '\n' + approve)},
+                     {'d1': (True, None, other.replace('APPROVE', 'REVISE') + '\n' + approve)},
+                     None,                                                # no reader: not checked
+                     {'d1': (False, None, None)}):
+            self.assertIsNone(V.design_why('d1', 'coord-1', said, 'kit/b'), said)
+        self.assertIsNone(V.design_why('coord-10', 'coord-1', None, 'kit/b'))
         for said in ({}, None, {'coord-1': (True, None, approve)}):       # the coordinator's own: refused, reader or not
             for did in ('Coord-1', ' coord-1 '):
                 self.assertIn("the design reviewer %s is the session recording it, the coordinator's "
-                              'own approval' % did.strip(), V.design_why(did, 'coord-1', said) or '')
+                              'own approval' % did.strip(), V.design_why(did, 'coord-1', said, 'kit/b') or '')
         cases = [
             (' ', None, 'no --design-reviewer-id names the design review'),
             ('d1', {}, 'the design reviewer d1 is no agent id'),
             ('d1', {'d1': (True, 'unread', None)}, 'cannot be read'),
-            ('d1', {'d1': (True, None, ALL_DESIGN + '\nDesign: REVISE')}, 'd1 said REVISE'),
-            ('d1', {'d1': (True, None, ALL_DESIGN)}, 'd1 gave no Design: line'),
-            ('d1', {'d1': (True, None, approve.replace(', layering PASS', ''))},
-             "d1's Checks: line lacks layering"),
-        ]
+        ] + [('d1', {'d1': (True, None, text)}, want) for text, want in (
+            (block + '\nDesign: REVISE', 'd1 said REVISE'),
+            (block, 'd1 gave no Design: line'),
+            (block + '\n' + other, 'd1 gave no Design: line'),            # another block's APPROVE
+            ('Branch: kit/b\nDesign: APPROVE\n' + other, "d1's Checks: line lacks home"),
+            (approve.replace(', layering PASS', ''), "d1's Checks: line lacks layering"),
+            (ALL_DESIGN + '\nDesign: APPROVE', "d1's final report has no Branch: block for kit/b"),
+            (other, 'has no Branch: block for kit/b'),
+            ('', 'has no Branch: block for kit/b'),
+            (None, 'has no Branch: block for kit/b'),
+            (approve + '\n' + approve, "d1's final report has 2 blocks for kit/b"),
+        )]
         for did, said, want in cases:
-            self.assertIn(want, V.design_why(did, 'coord-1', said) or '', did)
+            self.assertIn(want, V.design_why(did, 'coord-1', said, 'kit/b') or '', (did, said))
+
+    def test_branch_block_splits_a_report_by_its_branch_lines(self):
+        for text, want in (
+                ('Branch: kit/b\nDesign: APPROVE', ['Branch: kit/b\nDesign: APPROVE']),
+                ('Design: REVISE\nBranch: kit/a\nx\nBranch: kit/b\ny', ['Branch: kit/b\ny']),
+                ('Branch: kit/b\nx\nBranch: kit/a\ny', ['Branch: kit/b\nx']),
+                ('Branch: kit/b\nBranch: kit/a\nBranch: kit/b', ['Branch: kit/b', 'Branch: kit/b']),
+                ('Branch: kit/bb\nBranch: kit/B\nBranch: kit/b_\nBranch: kit/b and kit/a', []),
+                ('My branch: kit/b', []), ('', []), (None, [])):
+            self.assertEqual(V.branch_block(text, 'kit/b'), want, text)
+        for line in ('**Branch:** `kit/b`', '- Branch: **kit/b**', '> `Branch: kit/b`', '__Branch:__ kit/b',
+                     'branch:kit/b  '):
+            self.assertEqual(V.branch_block(line, 'kit/b'), [line], line)
+
+    def test_design_caller_takes_one_analysts_own_call(self):
+        one = ('agent', 'd1', 'pm-kit:analyst', 'coord-1', 'text')
+        for caller, verdict in ((one, None), (('agent', 'd1', 'analyst', 'coord-1', 'text'), None),
+                                (one[:4] + (None,), V.UNREAD)):
+            self.assertEqual(V.design_caller([caller]),
+                             (('d1', 'coord-1', {'d1': (True, verdict, caller[4])}), None))
+        for callers, want in (
+                (None, 'this host cannot tell who runs it'),
+                ([], 'no call the tool can read'),
+                ([one, one], '2 pending calls'),
+                ([one, ('session', 'coord-1', None, 'coord-1', 'text')], '2 pending calls'),
+                ([('session', 'coord-1', None, 'coord-1', 'text')], "the main session's call"),
+                ([('session', 'coord-1', 'analyst', 'coord-1', 'text')], "the main session's call"),
+                ([('agent', 'd1', 'pm-kit:senior-worker', 'coord-1', 'text')], 'an agent of type pm-kit:senior-worker'),
+                ([('agent', 'd1', 'other:analyst', 'coord-1', 'text')], 'an agent of type other:analyst'),
+                ([('agent', 'd1', None, 'coord-1', 'text')], 'an agent of type unknown')):
+            got, why = V.design_caller(callers)
+            self.assertIsNone(got, callers)
+            self.assertIn(want, why)
+            self.assertIn('nothing was recorded', why)
 
     def test_approval_why_needs_a_stored_approval_by_another_reviewer(self):
         new = ['pkg/mod.py', 'pkg/old.py:Foo']

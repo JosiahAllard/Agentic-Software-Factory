@@ -21,11 +21,18 @@ kitlib.landing.verdicts.reviewer_verdict_why, checks_why, done_when_why, design_
 final report is the `message` of its SubagentHandback call, a tool_use block of an assistant
 record (observed in the kit machine's transcripts on 2026-10-31), or, where it has no such tool,
 the text of its last assistant turn.
+
+callers() finds the shell call that runs the kit tool asking: while a subagent's Bash call runs,
+its tool_use record is already in that subagent's transcript, with no tool_result after it
+(observed 2026-11-29); `agent-<id>.meta.json` beside the transcript holds its "agentType". A main
+session's transcript is read the same way (inferred from its records' order, not probed).
 """
+import datetime
 import glob
 import json
 import os
 import re
+import time
 
 from hosts.claude.adapter import claude_host
 from kitlib.landing.verdicts import report_head
@@ -44,6 +51,9 @@ VERDICT_RE = re.compile(VERDICT_HEAD_RE.pattern + r'[*_`\s]*'
 # A verdict word in the text after the verdict read: `Verdict: LAND or SEND BACK` names two.
 OTHER_VERDICT_RE = re.compile(r'(?<![\w-])(land|send\s+back)(?![\w-])', re.IGNORECASE)
 UNREAD = 'unread'                     # verdict(): a transcript was found and cannot be read
+RECENT_S = 300                        # callers(): the age past which a call is no longer taken as running
+TAIL_BYTES = 4 * 1024 * 1024          # callers(): how much of a transcript's end is read
+SHELL_TOOLS = ('Bash', 'PowerShell')  # the tools a pending shell call is made through
 
 
 def is_agent_id(text):
@@ -203,6 +213,107 @@ def verdict(agent_id, environ=None, home=None):
     if best is None:
         return (False, None, None)
     return (True, report_verdict(best[1]), best[1])
+
+
+def _recent(when, now):
+    return abs(now - when) <= RECENT_S
+
+
+def _stamp(text):
+    """The epoch seconds of a record's `timestamp` (UTC, `2026-11-30T01:09:07.045Z`), or None."""
+    try:
+        return datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M:%S.%fZ').replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _tail(path):
+    """The records (dicts) of the last TAIL_BYTES of the transcript `path`, a partial first line
+    left out; [] when it cannot be read."""
+    try:
+        with open(path, 'rb') as f:
+            start = max(0, f.seek(0, os.SEEK_END) - TAIL_BYTES)
+            f.seek(start)
+            lines = f.read().split(b'\n')[1 if start else 0:]
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
+
+
+def pending(path, now):
+    """[(command, cwd, tool)] of the shell calls (SHELL_TOOLS) in the tail of the transcript `path`
+    (_tail) that no later tool_result answers and whose own record is stamped within RECENT_S of
+    `now` (epoch seconds)."""
+    calls = {}
+    for rec in _tail(path):
+        msg = rec.get('message')
+        content = msg.get('content') if isinstance(msg, dict) else None
+        for b in content if isinstance(content, list) else ():
+            if not isinstance(b, dict):
+                continue
+            if b.get('type') == 'tool_result':
+                calls.pop(str(b.get('tool_use_id')), None)
+            elif b.get('type') == 'tool_use' and b.get('name') in SHELL_TOOLS:
+                command = b['input'].get('command') if isinstance(b.get('input'), dict) else None
+                when = _stamp(rec.get('timestamp'))
+                if isinstance(command, str) and when is not None and _recent(when, now):
+                    calls[str(b.get('id'))] = (command, rec.get('cwd'), b['name'])
+    return list(calls.values())
+
+
+def _agent_type(path):
+    """The "agentType" in the meta file beside the subagent transcript `path`, or None."""
+    try:
+        with open(path[:-len('.jsonl')] + '.meta.json', encoding='utf-8') as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    got = meta.get('agentType') if isinstance(meta, dict) else None
+    return got if isinstance(got, str) else None
+
+
+def callers(match, environ=None, home=None, now=None):
+    """The pending shell calls of the caller's own session that `match(command, cwd, tool)` takes
+    (pending), `[(kind, id, agent_type, session, report)]`, one a call: kind 'agent' for a call in a
+    subagent's transcript (its agent id, its meta file's type or None, its parent session, its
+    report so far: file_final_report), 'session' for one in the main session's (id and session the
+    session id, agent_type None). Only the session CLAUDE_CODE_SESSION_ID under CLAUDE_CONFIG_DIR
+    (`environ`, default os.environ) is read, and of its files those written within RECENT_S of `now`
+    (epoch seconds, default the clock); [] when either variable or the folder is missing. `home` is
+    the sibling readers' and is not read."""
+    environ = os.environ if environ is None else environ
+    now = time.time() if now is None else now
+    config = (environ.get('CLAUDE_CONFIG_DIR') or '').strip()
+    session = (environ.get('CLAUDE_CODE_SESSION_ID') or '').strip()
+    if not config or not session:
+        return []
+    main = os.path.join(glob.escape(os.path.join(config, 'projects')), '*', glob.escape(session))
+    out = []
+    for p in sorted(glob.glob(main + '.jsonl')) + sorted(
+            glob.glob(os.path.join(main, 'subagents', 'agent-*.jsonl'))):
+        try:
+            if not _recent(os.path.getmtime(p), now):
+                continue
+        except OSError:
+            continue
+        name = os.path.basename(p)[:-len('.jsonl')]
+        for call in pending(p, now):
+            if not match(*call):
+                continue
+            if name == session:
+                out.append(('session', session, None, session, file_final_report(p)))
+            else:
+                out.append(('agent', name[len('agent-'):], _agent_type(p), session, file_final_report(p)))
+    return out
 
 
 def models(agent_id, environ=None, home=None):

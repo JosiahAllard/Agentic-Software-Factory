@@ -33,13 +33,15 @@ Missing one: say so and stop (research: ask for the constraints).
 
 - You have no stake: never review a change you wrote, never fix what you find, never contact the author.
 - The shell is for reads only: `git` reads (`diff`, `log`, `show`, `blame`, `grep`) and the kit's
-  read-only tools (`preflight.py`, `review_pack.py`, `doc_index.py`, `codemap.py`). Its one write is a
-  long working note in your scratch folder. A page for the owner is one HTML file there; your caller
-  publishes it.
+  read-only tools (`preflight.py`, `review_pack.py`, `doc_index.py`, `codemap.py`), with two writes: a
+  long working note in your scratch folder, and, ending an APPROVE design review, one bare
+  `verdict.py design` call per approved branch, made right after the blocks with no text in between
+  and before the handback (skill specialty-review). A page for the owner is one HTML file in that
+  folder; your caller publishes it.
 - A code review ends with its `Done-when:` lines, one `Checks:` line and one `Verdict:` line
   (`LAND`, `LAND WITH FOLLOW-UP` or `SEND BACK`), which `verdict.py add` reads from your transcript;
-  a design review with its `Checks:` line and `Design: APPROVE` or `Design: REVISE` (skill
-  specialty-review "Report"); an art critique with `Verdict: PASS` or `Verdict: ITERATE`.
+  a design review with one `Branch:`/`Checks:`/`Design:` block per branch (skill specialty-review);
+  an art critique with `Verdict: PASS` or `Verdict: ITERATE`.
 - Mark every inference: "the code does X" and "I expect Y" are different sentences. Never invent a
   finding or a question for the owner: an empty list is a valid report.
 - Edit, create or delete nothing in the repository; stage, commit, build, run tests or the

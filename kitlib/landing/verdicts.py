@@ -35,7 +35,8 @@ final report says SEND BACK or has no `Verdict:` line, or a transcript found can
 (reviewer_verdict_why), or it does not name the tip (tip_why), or the report's `Checks:` and `Done-when:` lines, the follow-ups or the
 branch's stored design approval for a new source file or class fail (checks_why, done_when_why,
 follow_up_why, approval_why), nothing written, and when record_design() is given a design review
-that is not approved or is the coordinator's own (design_why), nothing written;
+that does not approve the branch in its own block or is the coordinator's own (design_why), nothing
+written;
 LightReview (a BadEntry)
 when add() is given a High-risk verdict whose reviewer_model is not a strong-tier model (tier_why),
 nothing written; TipMismatch when the tip is not the branch's head, or there is no such branch;
@@ -46,7 +47,8 @@ or written, or is not an entry, the queue lock not had in time, git giving no an
 hosts.json "tiers" unread when the tier rule needs them, nothing written, or (record_design())
 no linked worktree on the branch. Nothing here prints.
 
-A branch's design approval (record_design, read_design) is DESIGN_FILE in the git dir of the linked
+A branch's design approval is recorded by the design reviewer's own call (design_caller judges whose
+it is), or by the owner's. It (record_design, read_design) is DESIGN_FILE in the git dir of the linked
 worktree that has the branch checked out, so git removes it with the worktree; the guard reads it
 there before a source write (kitlib.guard.rules_edit.design_first, docs/guard-rules.md `design-first`).
 
@@ -68,7 +70,7 @@ from kitlib.git import batch as gitbatch
 from kitlib.git import cmd as gitcmd
 from kitlib.git import refs
 from kitlib.git import repo
-from kitlib.host import registry
+from kitlib.host import agentname, registry
 from kitlib.records import verdict_entry as ve
 
 # The check ids a reviewer's `Checks:` line gives (skill specialty-review "Report"), each PASS,
@@ -77,6 +79,7 @@ from kitlib.records import verdict_entry as ve
 CODE_CHECKS = ('scope', 'done-when', 'defects', 'tests', 'copies', 'home', 'reuse', 'size',
                'layering')
 DESIGN_CHECKS = ('home', 'reuse', 'cause', 'scope', 'size', 'contract', 'layering')
+DESIGN_REVIEWER = 'analyst'         # the agent type whose own call records a design approval (design_caller)
 CHECK_STATES = ('PASS', 'FAIL', 'N/A')
 DESIGN_FILE = 'kit-design.json'     # a branch's design approval, in its linked worktree's git dir (record_design)
 RETRIES = 5                 # tries of a read, replace or remove while it fails with PermissionError
@@ -324,13 +327,14 @@ def said_lines(entry, said):
 def report_head(word):
     """The pattern of a report line headed `<word>:` at the line start, markdown decoration
     allowed (`**Verdict:** LAND`, a list dash, backticks), case aside: the one rule for the
-    `Verdict:`, `Checks:`, `Done-when:` and `Design:` lines of a reviewer's final report."""
+    `Verdict:`, `Checks:`, `Done-when:`, `Branch:` and `Design:` lines of a reviewer's final report."""
     return re.compile(r'^[\s>*_#`-]*' + re.escape(word) + r'[*_`]*\s*:', re.IGNORECASE)
 
 
 CHECKS_HEAD = report_head('checks')
 DONE_HEAD = report_head('done-when')
 DESIGN_HEAD = report_head('design')
+BRANCH_HEAD = report_head('branch')
 CHECK_RE = re.compile(r'^([a-z][\w-]*)\s*[:=]?\s*(pass|fail|n/a)$', re.IGNORECASE)
 # A Done-when line's status, where the form puts it (`<ID> (<item>) UNMET - <evidence>`): first after
 # the head but for decoration, separators, one id-like token and one item in parentheses (one level
@@ -386,6 +390,23 @@ def design_of(text):
     line = _last_line(DESIGN_HEAD, text)
     m = DESIGN_RE.match(line) if line is not None else None
     return m.group(1).upper() if m else None
+
+
+def branch_block(text, branch):
+    """The blocks of a design review's report `text` for `branch`, each block's text: a `Branch: <b>`
+    line (its value without markdown decoration and backticks) opens one, which runs to the next such
+    line or the end; text before the first is in none. Only a value that is exactly `branch`, case
+    included, counts: [] when there is none, two or more when the report repeats it. Pure."""
+    blocks = []
+    for line in (text or '').splitlines():
+        head = BRANCH_HEAD.match(line)
+        if head:
+            # `_` may end a branch's name, so one counts as decoration only right after the head
+            value = re.sub(r'^[*_`]+(?=\s)', '', line[head.end():])
+            blocks.append((value.strip(' \t*`'), []))
+        if blocks:
+            blocks[-1][1].append(line)
+    return ['\n'.join(lines) for value, lines in blocks if value == branch]
 
 
 def _lacking(checks, ids):
@@ -486,19 +507,43 @@ def follow_up_why(entry, follow_ups):
 
 
 DESIGN_INSTEAD = ('Instead: run the design review: dispatch a fresh analyst with skill '
-                  'specialty-review, design review (skill branch-review, A.2), record it with verdict.py '
-                  'design --branch <branch> --design-reviewer-id <its agent id> --session <session>, '
-                  'and queue again')
+                  'specialty-review, design review (skill branch-review, A.2); on APPROVE it records '
+                  'it itself with verdict.py design --branch <branch>; if its call is refused, the '
+                  'owner runs the named form (--design-reviewer-id, --session) in a plain terminal '
+                  '(owner to-do)')
 
 
-def design_why(design_id, session, design_said):
-    """Why record_design() refuses the design review `design_id` names, or None. `design_said`:
-    seen_reports() of `design_id`, None when the host has no reader (not checked). Refused: a
-    blank design_id; on any host, an id that is `session` (names_session: the coordinator's own
-    approval; every design approval names an analyst, skill branch-review A.2); with a reader, an
-    id that is not an agent id, a transcript found that cannot be read, or a final report whose
-    last `Design:` line is not APPROVE or whose Checks: line lacks a DESIGN_CHECKS id. An id with
-    no transcript is not checked. Pure."""
+def design_caller(callers):
+    """Whose call a `verdict.py design` that names no reviewer is: `((design_id, session, design_said),
+    None)`, design_why()'s arguments, or `(None, why it is refused)`. `callers`: the pending calls of
+    the caller's session that make this call, `[(kind, id, agent_type, session, report)]` from the
+    host's optional agent_caller() (docs/new-host.md); None when the host has none. Only exactly one
+    call, by a subagent (kind 'agent') of type DESIGN_REVIEWER, is the design reviewer's own. A
+    `report` None is a transcript that cannot be read. Pure."""
+    if callers is None:
+        why = 'this host cannot tell who runs it'
+    elif not callers:
+        why = 'no call the tool can read in this session\'s transcripts makes it, so whose it is cannot be told'
+    elif len(callers) > 1:
+        why = '%d pending calls in this session make it, so whose it is cannot be told' % len(callers)
+    else:
+        (kind, rid, agent_type, session, report), = callers
+        if kind == 'agent' and agentname.bare(agent_type) == DESIGN_REVIEWER:
+            return (rid, session, {rid: (True, UNREAD if report is None else None, report)}), None
+        why = ('it is the main session\'s call' if kind != 'agent' else
+               'it is the call of %s, an agent of type %s' % (rid, agent_type or 'unknown'))
+    return None, '%s; only the design reviewer itself records its approval; nothing was recorded' % why
+
+
+def design_why(design_id, session, design_said, branch):
+    """Why record_design() refuses the design review of `branch` that `design_id` names, or None.
+    `design_said`: seen_reports() of `design_id`, None when the host has no reader (not checked).
+    Refused: a blank design_id; on any host, an id that is `session` (names_session: the
+    coordinator's own approval; every design approval names an analyst, skill branch-review A.2);
+    with a reader, an id that is not an agent id, a transcript found that cannot be read, a final
+    report that has no block or two or more for `branch` (branch_block), or a block whose last
+    `Design:` line is not APPROVE or whose Checks: line lacks a DESIGN_CHECKS id: another block's
+    lines never count. An id with no transcript is not checked. Pure."""
     ids = _reviewer_ids(design_id)
     if not ids:
         return 'no --design-reviewer-id names the design review; nothing was recorded'
@@ -514,11 +559,16 @@ def design_why(design_id, session, design_said):
             if v == UNREAD:
                 parts.append('a transcript of the design reviewer %s cannot be read' % rid)
                 continue
-            said = design_of(report)
+            blocks = branch_block(report, branch)
+            if len(blocks) != 1:
+                parts.append('the design reviewer %s\'s final report has %s for %s' % (
+                    rid, '%d blocks' % len(blocks) if blocks else 'no Branch: block', branch))
+                continue
+            said = design_of(blocks[0])
             if said != 'APPROVE':
                 parts.append('the design reviewer %s %s' % (
                     rid, 'said REVISE' if said else 'gave no Design: line'))
-            lacking = _lacking(checks_of(report), DESIGN_CHECKS)
+            lacking = _lacking(checks_of(blocks[0]), DESIGN_CHECKS)
             if lacking:
                 parts.append('the design reviewer %s\'s Checks: line lacks %s'
                              % (rid, ', '.join(lacking)))
@@ -575,10 +625,10 @@ def read_design(root, branch):
 def record_design(root, branch, design_id, session, design_said, now=None):
     """Store the approved design of `branch` (tools/verdict.py design): `(path, approval)`, the
     approval `{branch, design_reviewer_id, session, approved_utc}` written to design_path(),
-    replacing one there. ReviewerSaid when the review is not approved or is the coordinator's own
-    (design_why), nothing written; VerdictError when no linked worktree has `branch` checked out, or git gives no answer.
+    replacing one there. ReviewerSaid when the review does not approve `branch` or is the
+    coordinator's own (design_why), nothing written; VerdictError when no linked worktree has `branch` checked out, or git gives no answer.
     `now`: a datetime for approved_utc."""
-    why = design_why(design_id, session, design_said)
+    why = design_why(design_id, session, design_said, branch)
     if why:
         raise ReviewerSaid('%s\n%s' % (why, DESIGN_INSTEAD))
     path = design_path(root, branch)

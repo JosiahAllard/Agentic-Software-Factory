@@ -2,15 +2,20 @@
 (hosts.claude.adapter.agent_models.verdict, reached through ADAPTER.agent_verdict();
 kitlib.landing.verdicts.seen_verdicts and reviewer_verdict_why) and refuses LAND over a SEND BACK,
 on the scratch repository of tests/gate/fixtures.py GateRepoCase and transcripts planted under a
-temp home: no real config folder is read."""
+temp home: no real config folder is read. tools/verdict.py design tells who runs it from the same
+planted transcripts, the process tree stubbed."""
+import datetime
 import json
 import os
 import re
+import shutil
 import unittest
 from unittest import mock
 
 from hosts.claude.adapter import agent_models as AM
+from kitlib import platform
 from kitlib.backlog import record as RECORD
+from kitlib.host import registry
 from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
 from tests.gate.fixtures import GateRepoCase
@@ -39,8 +44,22 @@ def tool_turn():
         {'type': 'tool_use', 'id': 'toolu_2', 'name': 'Read', 'input': {'file_path': 'x'}}]}}
 
 
+def call_turn(command, cwd='', tool='Bash', age=0, key='command', tid='toolu_9'):
+    """A pending tool call as Claude Code records it, stamped `age` seconds ago."""
+    when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=age)
+    return {'type': 'assistant', 'cwd': cwd, 'timestamp': when.strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
+            'message': {'role': 'assistant', 'model': MODEL, 'content': [
+                {'type': 'tool_use', 'id': tid, 'name': tool, 'input': {key: command}}]}}
+
+
+def result_turn(text='done', tid='toolu_9'):
+    return {'type': 'user', 'message': {'role': 'user', 'content': [
+        {'type': 'tool_result', 'tool_use_id': tid, 'content': text}]}}
+
+
 CHECKS = 'Checks: ' + ', '.join('%s PASS' % c for c in V.CODE_CHECKS)
-DESIGN = 'Checks: ' + ', '.join('%s PASS' % c for c in V.DESIGN_CHECKS) + '\nDesign: APPROVE'
+DESIGN = 'Branch: kit/b\nChecks: ' + ', '.join('%s PASS' % c for c in V.DESIGN_CHECKS) + '\nDesign: APPROVE'
+ANALYST, BUILDER = 'pm-kit:analyst', 'pm-kit:senior-worker'
 
 
 def report(verdict, extra='', tip=''):
@@ -59,15 +78,34 @@ class ReviewerVerdict(GateRepoCase):
         env = mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': os.path.join(self.home, '.claude')})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop('PM_KIT_HOST', None)
+        for name in ('PM_KIT_HOST',) + registry.union('session_env'):
+            os.environ.pop(name, None)
+        tree = mock.patch.object(registry, 'ancestor_images', return_value=['python.exe', 'explorer.exe'])
+        tree.start()
+        self.addCleanup(tree.stop)
 
-    def plant(self, rid, *turns):
+    def plant(self, rid, *turns, role=None):
+        """The subagent transcript of `rid`, with a meta file when `role` is its type."""
         d = os.path.join(self.home, '.claude', 'projects', 'Q--repo', 'sess-1', 'subagents')
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, 'agent-%s.jsonl' % rid), 'w', encoding='utf-8') as f:
+        path = self.write_turns(os.path.join(d, 'agent-%s.jsonl' % rid), turns)
+        if role is not None:
+            with open(os.path.join(d, 'agent-%s.meta.json' % rid), 'w', encoding='utf-8') as f:
+                json.dump({'agentType': role}, f)
+        return path
+
+    def plant_main(self, *turns):
+        """The transcript of the main session itself."""
+        d = os.path.join(self.home, '.claude', 'projects', 'Q--repo')
+        os.makedirs(d, exist_ok=True)
+        return self.write_turns(os.path.join(d, 'sess-1.jsonl'), turns)
+
+    def write_turns(self, path, turns):
+        with open(path, 'w', encoding='utf-8') as f:
             f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'review'}}) + '\n')
             for t in turns:
                 f.write(json.dumps(t) + '\n')
+        return path
 
     def add(self, **over):
         a = {'--risk': 'High', '--reviewer': 'pm-kit:analyst', '--reviewer-id': RID,
@@ -290,6 +328,193 @@ class ReviewerVerdict(GateRepoCase):
 
     def design(self, rid, session='coord-1'):
         return self.run_tool('design', '--branch', 'kit/b', '--design-reviewer-id', rid, '--session', session)
+
+    def command(self, branch='kit/b', rest=None, before=''):
+        """The shell line of a `verdict.py design` call; `rest` in place of its -C."""
+        rest = '-C "%s"' % self.repo.root.replace('\\', '/') if rest is None else rest
+        return '%spython "Q:/kit/tools/verdict.py" design --branch %s %s' % (before, branch, rest)
+
+    def own_call(self, branch='kit/b'):
+        """verdict.py design with no reviewer named, run in session sess-1."""
+        with mock.patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 'sess-1'}):
+            return self.run_tool('design', '--branch', branch)
+
+    def assert_no_approval(self, got, want, branch='kit/b'):
+        code, out, err = got
+        self.assertEqual(code, 2, (out, err))
+        self.assertTrue(out.startswith('REFUSED: '), out)
+        self.assertIn(want, out)
+        self.assertIn('nothing was recorded', out)
+        self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
+        self.assertIsNone(V.read_design(self.repo.root, branch))
+
+    def assert_recorded(self, got, rid=RID):
+        code, out, err = got
+        self.assertEqual((code, out.strip()), (0, 'DESIGN APPROVED kit/b by %s' % rid), err)
+        stored = V.read_design(self.repo.root, 'kit/b')
+        self.assertEqual((stored['design_reviewer_id'], stored['session']), (rid, 'sess-1'))
+
+    def test_the_design_reviewer_records_its_own_approval(self):
+        """Each row an analyst's call right after its blocks: the plain form, a two-block report run
+        for the branch approved, a folder the line changes to first, and PowerShell."""
+        wt = self.new_class_branch()[0].replace('\\', '/')
+        two = 'Branch: kit/a\n' + DESIGN.split('\n', 1)[1].replace('APPROVE', 'REVISE') + '\n\n' + DESIGN
+        for text, call in (
+                (DESIGN, call_turn(self.command())),
+                (two, call_turn(self.command())),
+                (DESIGN, call_turn(self.command(rest='', before='cd "%s" && ' % wt))),
+                (DESIGN, call_turn(self.command(rest='', before='Set-Location "%s"; ' % wt), tool='PowerShell')),
+                (DESIGN, call_turn(self.command().replace('Q:/kit/', '$KIT/'))),
+                (DESIGN, call_turn('& python Q:\\kit\\tools\\verdict.py design `\n--branch=kit/b', wt, 'PowerShell')),
+                (DESIGN, call_turn(self.command(rest='').replace('--branch', '--bran'), wt))):
+            with self.subTest(call=call):
+                self.plant(RID, text_turn(text), call, role=ANALYST)
+                self.assert_recorded(self.own_call())
+                os.remove(V.design_path(self.repo.root, 'kit/b'))
+
+    def test_the_coordinators_call_in_the_reviewers_name_is_refused(self):
+        """In its own session, and by naming an approving analyst from inside its session."""
+        self.new_class_branch()
+        self.plant_main(text_turn(DESIGN), call_turn(self.command()))
+        self.assert_no_approval(self.own_call(), "it is the main session's call; only the design reviewer")
+        self.plant(RID, handback_turn(DESIGN), role=ANALYST)
+        with mock.patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 'sess-1'}):
+            self.assert_no_approval(self.design(RID, 'sess-1'), 'it runs in an agent session')
+
+    def test_the_builders_call_is_refused(self):
+        self.new_class_branch()
+        self.plant(RID, text_turn(DESIGN), call_turn(self.command()), role=BUILDER)
+        self.assert_no_approval(self.own_call(), 'it is the call of %s, an agent of type %s' % (RID, BUILDER))
+        self.plant(RID2, handback_turn(DESIGN), role=ANALYST)
+        with mock.patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 'sess-1'}):
+            self.assert_no_approval(self.design(RID2), 'it runs in an agent session')
+
+    def test_another_agent_or_an_unapproved_reviewer_is_refused(self):
+        """Each row: the refusal's words, then the turns planted as agents' transcripts ((id, role,
+        turns)) or the main session's (role MAIN), each on its own."""
+        MAIN = 'main'
+        unseen = "no call the tool can read in this session's transcripts makes it"
+        wt = self.new_class_branch()[0].replace('\\', '/')
+        at = self.command()
+        checks = DESIGN.split('\n')[1]
+        a_revise = 'Branch: kit/a\n%s\nDesign: REVISE\n' % checks
+
+        def said(text):
+            return [(RID, ANALYST, (text_turn(text), call_turn(at)))]
+
+        def made(call, *more):
+            return [(RID, ANALYST, (text_turn(DESIGN), call) + more)]
+        none = 'has no Branch: block for kit/b'
+        rows = [
+            ('REVISE', 'said REVISE', said(DESIGN.replace('APPROVE', 'REVISE'))),
+            ('a check missing', 'line lacks layering', said(DESIGN.replace(', layering PASS', ''))),
+            ('no Design: line', 'gave no Design: line', said('Branch: kit/b\n' + checks)),
+            ('no Checks: line', 'line lacks home', said('Branch: kit/b\nDesign: APPROVE')),
+            ('no Branch: line', none, said(DESIGN.split('\n', 1)[1])),
+            ('another branch only', none, said(DESIGN.replace('kit/b', 'kit/a'))),
+            ('its block after another, no lines of its own', 'gave no Design: line',
+             said(DESIGN.replace('kit/b', 'kit/a') + '\nBranch: kit/b')),
+            ('two blocks for it', 'has 2 blocks for kit/b', said(DESIGN + '\n' + DESIGN)),
+            ('nothing said', none, [(RID, ANALYST, (call_turn(at),))]),
+            ('text after the blocks', none, [
+                (RID, ANALYST, (text_turn(DESIGN), text_turn('Recording it now.'), call_turn(at)))]),
+            ('no meta file', 'an agent of type unknown', [(RID, None, (text_turn(DESIGN), call_turn(at)))]),
+            ('another agent', 'an agent of type pm-kit:helper',
+             [(RID, 'pm-kit:helper', (text_turn(DESIGN), call_turn(at)))]),
+            ('two agents calling', '2 pending calls', made(call_turn(at)) + [
+                (RID2, BUILDER, (call_turn(at),))]),
+            ('an agent and the main session', '2 pending calls', made(call_turn(at)) + [
+                ('sess-1', MAIN, (call_turn(at),))]),
+            ('two calls in one', '2 pending calls', made(call_turn(at), call_turn(at, tid='toolu_10'))),
+            ('kit/bb', unseen, made(call_turn(self.command('kit/bb')))),
+            ('kit/B', unseen, made(call_turn(self.command('kit/B')))),
+            ('another repository', unseen, made(call_turn(self.command(
+                rest='-C "%s"' % self.repo.remote.replace('\\', '/')), wt))),
+            ('another subcommand', unseen, made(call_turn(at.replace(' design ', ' carry ')))),
+            ('another script', unseen, made(call_turn(at.replace('verdict.py', 'other.py')))),
+            ('a word the text does not show', unseen, made(call_turn(self.command(rest='-C "$WT"'), wt))),
+            ('-h', unseen, made(call_turn(at + ' -h'))),
+            ('a folder that cannot be told', unseen, made(call_turn(self.command(before='cd "$WT" && '), wt))),
+            ('a cd that may have failed', unseen, made(call_turn(self.command(before='cd no-such-dir; '), wt))),
+            ('already answered', unseen, made(call_turn(at), result_turn())),
+            ('in the background', unseen, made(call_turn(at), result_turn('Command running in background'))),
+            ('stale', unseen, made(call_turn(at, age=AM.RECENT_S + 60))),
+            ('stale, in a live main transcript', unseen, [
+                ('sess-1', MAIN, (call_turn(at, age=AM.RECENT_S + 60), text_turn('on')))]),
+            ('no stamp', unseen, made(dict(call_turn(at), timestamp=None))),
+            ('an Agent prompt quoting it', unseen, made(call_turn(at, tool='Agent', key='prompt'))),
+            ('another tool with a command', unseen, made(call_turn(at, tool='Monitor'))),
+            ('before the tail', unseen, made(call_turn(at), tool_turn(), text_turn('x' * 9000))),
+        ]
+        top = os.path.join(self.home, '.claude', 'projects', 'Q--repo')
+        for name, want, planted in rows:
+            with self.subTest(name):
+                shutil.rmtree(top, ignore_errors=True)
+                for rid, role, turns in planted:
+                    self.plant_main(*turns) if role == MAIN else self.plant(rid, *turns, role=role)
+                with mock.patch.object(AM, 'TAIL_BYTES', 8000 if name == 'before the tail' else AM.TAIL_BYTES):
+                    self.assert_no_approval(self.own_call(), want)
+        with self.subTest('kit/a of a two-block report'):
+            shutil.rmtree(top)
+            self.plant(RID, text_turn(a_revise + DESIGN), call_turn(self.command('kit/a')), role=ANALYST)
+            self.assert_no_approval(self.own_call('kit/a'), 'said REVISE', 'kit/a')
+        approving = (text_turn(DESIGN), call_turn(at))
+        with self.subTest('a transcript long unwritten'):
+            os.utime(self.plant(RID, *approving, role=ANALYST), (1700000000, 1700000000))
+            self.assert_no_approval(self.own_call(), unseen)
+        with self.subTest('another session, and none'):
+            self.plant(RID, *approving, role=ANALYST)
+            for env in ({'CLAUDE_CODE_SESSION_ID': 'sess-2'}, {}):
+                with mock.patch.dict(os.environ, env):
+                    self.assert_no_approval(self.run_tool('design', '--branch', 'kit/b'), unseen)
+        with self.subTest('no config folder named'), mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': ''}):
+            self.assert_no_approval(self.own_call(), unseen)
+        with self.subTest('a host with no pending-call reader'), mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
+            self.assert_no_approval(self.own_call(), 'this host cannot tell who runs it')
+        with self.subTest('its report cannot be read'), mock.patch.object(AM, 'file_final_report', return_value=None):
+            self.assert_no_approval(self.own_call(), 'cannot be read')
+        self.assert_recorded(self.own_call())           # what the rows above change is all that refused them
+
+    def test_the_owners_named_form_is_refused_under_any_agent_host(self):
+        """registry.hostless_caller, alone and through the CLI: the owner's plain terminal alone records."""
+        image = lambda name: name + ('.exe' if platform.NAME == 'windows' else '')
+        clean = [image('python'), image('pwsh')]
+
+        def unreadable():
+            raise OSError('no snapshot')
+        self.new_class_branch()
+        self.plant(RID, handback_turn(DESIGN), role=ANALYST)
+        rows = [(tree, {}, want) for tree, want in (
+            (unreadable, "could not be read (OSError), so it is not taken as the owner's"),
+            (lambda: clean + [image('node')], 'it runs under %s, a ' % image('node')),
+            (lambda: [image('CODEX')] + clean, 'it runs under %s, a ' % image('codex')))]
+        rows += [(lambda: clean, {name: 'x'}, 'it runs in an agent session (%s is set)' % name)
+                 for name in registry.union('session_env')]
+        self.assertEqual(len(rows), 5)
+        for tree, env, want in rows:
+            with self.subTest(want=want, env=env):
+                self.assertIn(want, registry.hostless_caller(tree, environ=env) or '')
+                with mock.patch.object(registry, 'ancestor_images', tree), mock.patch.dict(os.environ, env), \
+                        mock.patch.object(self.tool, 'verdict_reader') as read:
+                    self.assert_no_approval(self.design(RID), want)
+                read.assert_not_called()
+        self.assertIn('could not be read', registry.hostless_caller(lambda: clean, os.path.join(self.home, 'no.json'), {}))
+        self.assertIsNone(registry.hostless_caller(lambda: clean, environ={}))
+        with mock.patch.object(registry, 'ancestor_images', lambda: clean):
+            code, out, err = self.design(RID, 'sess-1')
+        self.assert_recorded((code, out, err))
+
+    def test_the_owners_form_is_judged_on_the_branchs_own_block(self):
+        self.new_class_branch()
+        self.plant(RID, handback_turn(DESIGN.replace('kit/b', 'kit/a')))
+        self.assert_no_approval(self.design(RID), 'has no Branch: block for kit/b')
+
+    def test_the_reviewer_and_session_are_given_together(self):
+        self.new_class_branch()
+        for half in (('--design-reviewer-id', RID), ('--session', 'coord-1')):
+            code, out, err = self.run_tool('design', '--branch', 'kit/b', *half)
+            self.assertEqual((code, out), (2, ''), half)
+            self.assertIn('USAGE: --design-reviewer-id and --session are given together', err)
 
     def test_a_new_source_needs_an_approved_design_review(self):
         wt, tip, over = self.new_class_branch()

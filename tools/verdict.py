@@ -44,16 +44,26 @@
       strong-tier review, whoever built the branch (exit 2, nothing written; verdicts.tier_why,
       the rule land.py checks again at landing, where a strict branch needs one too); when
       hosts.json "tiers" cannot be read it is NOT DONE (exit 1, nothing written).
+  verdict.py design --branch B [-C DIR]
+      the design reviewer, an analyst, records B's approved design itself (verdicts.record_design):
+      the file the guard reads before it lets a source file be written in B's linked worktree
+      (docs/guard-rules.md `design-first`), and add reads for a new source file or class. Run right
+      after its review's blocks and before its handback: its last text must have exactly one
+      `Branch: B` block, whose own `Design:` line is APPROVE and whose `Checks:` line gives each
+      verdicts.DESIGN_CHECKS id (verdicts.design_why). Who runs it is told from the pending shell
+      calls in the caller's session's transcripts (the ADAPTER's optional agent_caller(); Claude:
+      hosts.claude.adapter.agent_models.callers; matcher): anything but exactly one, in an
+      analyst's, is refused (verdicts.design_caller): the coordinator's, the builder's, another
+      agent's, and every one on a host with no such reader (Codex).
   verdict.py design --branch B --design-reviewer-id ID --session S [-C DIR]
-      record B's approved design (verdicts.record_design): the file the guard reads before it lets
-      a source file be written in B's linked worktree (docs/guard-rules.md `design-first`), and
-      add reads for a new source file or class. ID is an analyst's agent id: one that is S, the
-      coordinator's own approval, is refused on any host; the design reviewer's final report must
-      have its last `Design:` line APPROVE and a `Checks:` line giving each
-      verdicts.DESIGN_CHECKS id (verdicts.design_why). Each refusal prints `REFUSED: ...` and an
-      `Instead:` line (exit 2, nothing written); with no transcript, or a host with no reader, it
-      prints `NOTE: the design review is not checked: ...` and records it. Prints `DESIGN APPROVED <branch> by
-      <ID>`; NOT DONE (exit 1) when no linked worktree has B checked out.
+      the owner records it, in a plain terminal, when the reviewer's own call was refused: an agent
+      session or an agent host above the process is refused (registry.hostless_caller). ID is the
+      analyst's agent id: one that is S, the coordinator's own approval, is refused on any host;
+      its final report is judged as above. With no transcript, or a host with no reader, it prints
+      `NOTE: the design review is not checked: ...` and records it. ID and S are given together.
+      Both forms: each refusal prints `REFUSED: ...` and an `Instead:` line (exit 2, nothing
+      written). Prints `DESIGN APPROVED <branch> by <ID>`; NOT DONE (exit 1) when no linked
+      worktree has B checked out.
   verdict.py carry --branch B [-C DIR]
       after a main sync of a queued branch: move B's verdict to B's head when every commit after
       the review is a conflict-free merge of main and B's own diff against main is the one
@@ -78,8 +88,8 @@ exits. Exit codes: 0 done; 1 not done (git gave no answer, a queue file cannot b
 the kit configuration cannot be read by add or carry,
 nothing queued to drop or carry, a carry refused, or list found a file that is not an entry); 2 usage (the arguments, or an
 entry add finds malformed, or a self-review, model mismatch, reviewer's SEND BACK, report lines,
-follow-up, design approval or light review it refuses, or a design review design refuses;
-nothing written); 3 tip mismatch (add: SHA is not the branch's head, or
+follow-up, design approval or light review it refuses, or a caller or design review design
+refuses; nothing written); 3 tip mismatch (add: SHA is not the branch's head, or
 there is no such branch; nothing written).
 """
 import argparse
@@ -92,6 +102,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _host                                                        # noqa: E402
 from kitlib import config as kconfig                              # noqa: E402
 from kitlib.coordstate.render import main_as_fetched                # noqa: E402,F401
+from kitlib.guard import commands, rules_owner, shell               # noqa: E402
 from kitlib.landing import verdicts                                 # noqa: E402
 from kitlib.records import verdict_entry
 from kitlib.git import refs, repo                                  # noqa: E402
@@ -107,6 +118,26 @@ class Parser(argparse.ArgumentParser):
         self.print_usage(sys.stderr)
         sys.stderr.write('USAGE: %s\n' % message)
         sys.exit(USAGE)
+
+
+class _NoMatch(Exception):
+    """A command's words are not verdict.py design's (matcher)."""
+
+
+class _Words(argparse.ArgumentParser):
+    """The matcher's parser: an error, or an option it lacks (-h), is _NoMatch, nothing printed."""
+
+    def error(self, message):
+        raise _NoMatch(message)
+
+
+def _design_args(p):
+    """Give `p` the arguments of `verdict.py design`."""
+    p.add_argument('--branch', required=True)
+    p.add_argument('--design-reviewer-id', metavar='ID',
+                   help="the owner's form: the analyst design reviewer's agent id (never --session)")
+    p.add_argument('--session', help="the owner's form: the coordinator session that asked for it")
+    p.add_argument('-C', dest='root', default='.', help='a path in the repository (default: here)')
 
 
 def parser():
@@ -133,11 +164,7 @@ def parser():
                          '(repeatable)')
     common(ad)
     de = sub.add_parser('design', help="record a branch's approved design")
-    de.add_argument('--branch', required=True)
-    de.add_argument('--design-reviewer-id', required=True, metavar='ID',
-                    help="the analyst design reviewer's agent id (never --session)")
-    de.add_argument('--session', required=True, help='the coordinator session recording it')
-    common(de)
+    _design_args(de)
     ca = sub.add_parser('carry', help="move a queued verdict to the branch's head after a main sync")
     ca.add_argument('--branch', required=True)
     common(ca)
@@ -251,8 +278,60 @@ def carry(a, common_dir):
     return DONE
 
 
-def design(a):
-    """verdict.py design: the design reviewer's transcript is read when the host has a reader."""
+def matcher(branch, common_dir):
+    """match(command, cwd, tool): True when the shell call `command`, made through `tool` in `cwd`,
+    runs `verdict.py design` for `branch` in the repository whose git common dir is `common_dir`.
+    Read as the guard reads a line (kitlib.guard); a folder or a word the text does not show is no
+    match."""
+    shells = {'Bash': shell.BASH, 'PowerShell': shell.PS}
+    words = _Words(prog='verdict.py', add_help=False)
+    _design_args(words)
+
+    def takes(cmd):
+        inv = commands.invocation(cmd)
+        script, args = rules_owner.script_run(inv) or rules_owner.computed_script(inv) or (None, ())
+        if script != 'verdict.py' or cmd.cwd is None or cmd.cwd_alt or any(w.dyn for w in args):
+            return False
+        texts = [w.text for w in args]
+        if texts[:1] != ['design']:
+            return False
+        try:
+            a = words.parse_args(texts[1:])
+        except _NoMatch:
+            return False
+        root = shell.resolve_path(a.root, cmd.cwd, cmd.shell)
+        return a.branch == branch and root is not None and repo.common_dir(root)[0] == common_dir
+
+    def match(command, cwd, tool):
+        return tool in shells and any(takes(c) for c in shell.parse(command, shells[tool], cwd)[1])
+    return match
+
+
+def design_by_caller(a, common_dir):
+    """verdict.py design with no reviewer named: its caller, told by the host, is the reviewer."""
+    read = _adapter_reader('agent_caller', None)
+    callers = read(matcher(a.branch, common_dir)) if read is not None else None
+    got, why = verdicts.design_caller(callers)
+    if why:
+        raise verdicts.ReviewerSaid('%s\n%s' % (why, verdicts.DESIGN_INSTEAD))
+    rid, session, said = got
+    verdicts.record_design(os.path.abspath(a.root), a.branch, rid, session, said)
+    print('DESIGN APPROVED %s by %s' % (a.branch, rid), flush=True)
+    return DONE
+
+
+def design(a, common_dir):
+    """verdict.py design: the reviewer's own call (design_by_caller), or the owner's that names it,
+    whose transcript is read when the host has a reader."""
+    if a.design_reviewer_id is None and a.session is None:
+        return design_by_caller(a, common_dir)
+    if a.design_reviewer_id is None or a.session is None:
+        raise verdict_entry.BadEntry('--design-reviewer-id and --session are given together, or neither')
+    why = registry.hostless_caller()
+    if why:
+        raise verdicts.ReviewerSaid('--design-reviewer-id and --session are the owner\'s form, run in a '
+                                    'plain terminal, and %s; nothing was recorded\n%s'
+                                    % (why, verdicts.DESIGN_INSTEAD))
     reader = verdict_reader()
     said = verdicts.seen_reports(a.design_reviewer_id, reader) if reader is not None else None
     verdicts.record_design(os.path.abspath(a.root), a.branch, a.design_reviewer_id, a.session, said)
@@ -294,7 +373,7 @@ def run(a, common_dir):
         print('QUEUED %s %s' % (stored['branch'], stored['tip']), flush=True)
         return DONE
     if a.cmd == 'design':
-        return design(a)
+        return design(a, common_dir)
     if a.cmd == 'list':
         good, bad = verdicts.scan(common_dir)
         main, why = main_as_fetched(a.root) if good else (None, None)

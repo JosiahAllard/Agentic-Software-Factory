@@ -3679,6 +3679,12 @@
   },
   {
    "from": "tools",
+   "to": "guard",
+   "kind": "build",
+   "why": "entry uses guard"
+  },
+  {
+   "from": "tools",
    "to": "host",
    "kind": "build",
    "why": "entry uses facts"

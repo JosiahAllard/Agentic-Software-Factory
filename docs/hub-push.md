@@ -35,7 +35,8 @@ store's git push (the `push` setting).
   that name, a live session of the entry's own stem (`<stem>-a<N>[-r<k>]`, `kitlib.launcher.lookup`
   `of_stem`; the newest if several, logged `ambiguous`), so a successor sessions.json never recorded
   still hears; `pm` through coordinators.json's `pm_session_id` (a
-  `launch.py pm-relaunch` fork's own id), then the names `Project Manager` and `pm-session`; its `pm_name`
+  `launch.py pm-relaunch` fork's own id), then the names `Project Manager` and `pm-session`, in that
+  order and in any case ("How it is sent on Claude Code"); its `pm_name`
   counts as a PM sender, never as a fallback target.
 - **Filed answers** (`filed`): who hears depends on what the filing did to the record, the question's
   `filed_as` (docs/hub-questions.md "Filing the answer"):
@@ -102,7 +103,15 @@ store's git push (the `push` setting).
   checked against the record's creation time, and never logged or stored. The hub publishes no registry
   record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
   read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
-  `ambiguous`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
+  `ambiguous`. The PM session is found at send time from the registry alone (sessions.json and
+  `launch.py` play no part, so a PM run in the desktop app counts): the live record whose `sessionId`
+  is coordinators.json's `pm_session_id`; else a live record named `Project Manager` in any case (a
+  desktop session the owner named `Project manager` is found); else one named `pm-session` (any case;
+  `peer.py` `HubPush.resolve`). So with that id stale and both a launcher `pm-session` and a desktop
+  `Project manager` live, the desktop one receives. A PM session of any other name is not found: the
+  push to the PM is `no-live-session`, and each open to-do's note box on the hub page then says the last
+  push found no PM session and the note waits for the PM's next check (refilled at every snapshot read,
+  `pmUnreachableText`). Whether a desktop session wakes on a push is unproven; a session also reads `pending
   --for <key>` at each start, which catches what a push missed.
 - The session watch: every `push.WATCHER_POLL_S` (30 s) the worker's thread reads the health block of
   the `session-watch` job, the one session watcher (docs/session-watch.md), through `Api.jobs_seen`.
@@ -260,7 +269,8 @@ store's git push (the `push` setting).
     them. A `session-watch` job never seen `up` gives no `watcher down` push (docs/session-watch.md
     "Limits").
 
-Tests: tests/hubsite/test_push.py, tests/host/test_claude_peer.py, tests/launcher/test_pipes.py.
+Tests: tests/hubsite/test_push.py, tests/host/test_claude_peer.py, tests/launcher/test_pipes.py,
+tests/hubsite/test_page.py (the note beside a to-do's note box).
 
 ### Store upkeep
 

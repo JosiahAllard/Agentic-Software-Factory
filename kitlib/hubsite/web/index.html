@@ -589,7 +589,8 @@ ul.hist .sch-line{display:block}
   }
 
   // What the server last knew of the PM, as information only: nothing here is a control.
-  const seenLine = () => { $("#readseen").textContent = ready && lastRead ? "Read from the hub server " + when(new Date(lastRead).toISOString()) + "." : ""; $("#pmseen").textContent = ready ? pmSeenText(state.seen, Date.now(), state.push, state.watcher) : ""; $("#pushseen").textContent = ready ? pushText(state.push) : ""; $("#pmpill").textContent = ready ? (Number(state.seen && state.seen.waiting) > 0 ? "PM listening" : "No PM listening") : ""; };
+  const seenLine = () => { $("#readseen").textContent = ready && lastRead ? "Read from the hub server " + when(new Date(lastRead).toISOString()) + "." : ""; $("#pmseen").textContent = ready ? pmSeenText(state.seen, Date.now(), state.push, state.watcher) : ""; $("#pushseen").textContent = ready ? pushText(state.push) : ""; $("#pmpill").textContent = ready ? (Number(state.seen && state.seen.waiting) > 0 ? "PM listening" : "No PM listening") : "";
+    for (const n of document.querySelectorAll(".pm-unreach")) n.textContent = ready ? pmUnreachableText(state.push, state.seen) : ""; };
   // A redraw gives the focus and the caret back to a field it rebuilt (a question's note, found by its id)
   // or moved.
   function render(){
@@ -1094,6 +1095,12 @@ ul.hist .sch-line{display:block}
     const last = [seen.waited, seen.pulled].map(v => new Date(v || NaN).getTime()).filter(t => !isNaN(t)).sort((a, b) => a - b).pop();
     return (last == null ? "No PM is listening, and none has asked since the hub server started." : "No PM is listening; one last asked " + pmAgo(now - last) + " ago.") + w;
   }
+  // Beside a to-do's note box: the latest push to the PM found no PM session and none waits on the hub. It names the last
+  // try, not now: the snapshot's push.last changes only at the next try. Null push (no worker) or no try yet: nothing.
+  function pmUnreachableText(push, seen){
+    if (!push || typeof push !== "object" || push.last !== "no-live-session" || Number(seen && seen.waiting) > 0) return "";
+    return "The last push found no PM session; your note waits for the PM's next check.";
+  }
   // The snapshot's push (null: this hub server sends no push notifications) as one line: delivery up or down, and
   // how many items still wait for a written delivery.
   function pushText(p){
@@ -1477,7 +1484,8 @@ ul.hist .sch-line{display:block}
       el("div", {class:"meta"}, t.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"id", text: t.id}), t.repo ? el("span", {class:"chip", text: t.repo}) : null, t.from ? el("span", {text: "from " + t.from}) : null, t.added_at ? el("span", {text: "added " + when(t.added_at)}) : null, isDone && t.done_at ? el("span", {class:"chip ok st-done", text: "done " + when(t.done_at)}) : null));
     body.append(el("h2", {}, el("label", {for: "t-" + t.id, text: t.title || "(untitled)"})));
     { const d = detailParts(t.detail); if (d.length) body.append(el("div", {class:"detail"}, ...d)); }
-    if (noteIn) body.append(el("div", {class:"note"}, noteIn));
+    // seenLine refills the .pm-unreach span on every read, so it follows push.last with no redraw, typing included.
+    if (noteIn) body.append(el("div", {class:"note"}, noteIn, el("span", {class:"status pm-unreach", role:"status", text: pmUnreachableText(state.push, state.seen)})));
     else if (typeof t.done_note === "string" && t.done_note) body.append(el("div", {class:"detail"}, el("strong", {text:"Your note: "}), el("span", {text: t.done_note})));
     const cmds = pmCommands(t);
     if (cmds.length) {

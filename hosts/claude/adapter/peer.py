@@ -36,7 +36,8 @@ Linux socket half is still open, docs/linux-support-plan.md slice 15).
 
 Resolution: a launcher key is its sessions.json name; `pm` is coordinators.json's pm_session_id
 matched against the record's sessionId (a relaunched PM's fork matches by its id), then the names
-PM_NAME and pm-session; anything else is
+PM_NAME and pm-session, in that order and in any case (a desktop session the owner named by hand);
+anything else is
 taken as a session name. Only a live record counts (its pid runs with the record's creation time:
 launch.py stop leaves records behind). Several live records of one name: the one pipes.json names
 when its pid and creation time match, else the newest creation time, flagged ambiguous.
@@ -201,6 +202,11 @@ def read_token(folder, rec):
     if type(token) is not str or len(token) != TOKEN_LEN:
         raise ValueError('no usable peer token')
     return token
+
+
+def _same_name(a, b):
+    """Two session names that are equal ignoring case (the owner names a desktop session by hand)."""
+    return isinstance(a, str) and isinstance(b, str) and a.casefold() == b.casefold()
 
 
 def _usable(rec):
@@ -457,7 +463,7 @@ class HubPush(object):
         return ((name,) if name else ()) + PM_NAMES
 
     def is_pm(self, recipient):
-        return recipient == push.PM_KEY or self._name(recipient) in self._pm_names()
+        return recipient == push.PM_KEY or any(_same_name(self._name(recipient), n) for n in self._pm_names())
 
     def _live(self):
         return [(d, r) for d, r in pipes.records(pipes.registry_dirs(self.settings))
@@ -484,7 +490,7 @@ class HubPush(object):
             if hits:
                 return self._pick(hits, hits[0][1].get('name') or PM_NAMES[0])
             for name in PM_NAMES:
-                hits = [h for h in live if h[1].get('name') == name]
+                hits = [h for h in live if _same_name(h[1].get('name'), name)]
                 if hits:
                     return self._pick(hits, name)
             return None

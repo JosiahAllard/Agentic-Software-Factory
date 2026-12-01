@@ -212,6 +212,19 @@ class Resolve(unittest.TestCase):
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid-gone', 'pm_name': '<name>'})
         self.assertFalse(hub.is_pm('<name>'))
 
+    def test_a_desktop_pm_named_in_another_case_gets_written(self):
+        # a desktop-app PM the owner named by hand, with coordinators.json's session id stale
+        self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'gone-sid'})
+        self.m.session(31, 'Project manager', sid='desk-sid')
+        hub = self.m.hub()
+        self.assertEqual(hub.deliver(push.PM_KEY, 'hi'), push.Sent(push.WRITTEN, 'Project Manager', 'desk-sid', False))
+        self.assertTrue(hub.is_pm('Project manager'))
+        self.m.session(32, 'pm-session', sid='rc-sid')
+        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 31, 'Project Manager is tried before pm-session')
+        del self.m.procs[31], self.m.procs[32]
+        self.m.session(33, 'Project Manager x', sid='other-sid')
+        self.assertIsNone(hub.resolve(push.PM_KEY), 'the same name, not a name holding it')
+
     def demo_entry(self):
         self.m.put(self.m.state, 'sessions.json', {'demo': {
             'repo': 'demo', 'agent': True, 'stem': 'demo-coord', 'account': 3,

@@ -515,6 +515,16 @@ class StateTest(unittest.TestCase):
         self.assertEqual(got["push"], {"state": "down", "last": "uncertain", "undelivered": 2})
         self.assertIsNone(js("hubState(items)", snapshot())["push"])
 
+    def test_a_pm_not_reachable_is_said_beside_the_note_box(self):
+        say = lambda p, waiting=0: js("pmUnreachableText(items.push, items.seen)",  # noqa: E731
+                                      {"push": p, "seen": {"waited": None, "pulled": None, "waiting": waiting}})
+        missed = {"state": "down", "last": "no-live-session", "undelivered": 1}
+        self.assertEqual(say(missed), "The last push found no PM session; your note waits for the PM's next check.")
+        self.assertEqual(say(missed, waiting=1), "")
+        self.assertEqual(say({"state": "up", "last": "written", "undelivered": 0}), "")
+        self.assertEqual(say({"state": "up", "last": None, "undelivered": 0}), "")
+        self.assertEqual(say(None), "")
+
     def test_retry_honours_retry_after_and_backs_off(self):
         self.assertEqual(js("hubRetryMs(1, items)", 7), 7000)
         self.assertEqual(js("hubRetryMs(9, items)", 1), 1000)
@@ -1438,6 +1448,29 @@ class DomTest(unittest.TestCase):
         self.assertEqual(dom(body, down), {"pm": "No PM is listening, and none has asked since the hub server started.",
                                            "push": "Push delivery is down (last try: not-written); 2 items undelivered."})
         self.assertEqual(dom(body, snapshot(collections=LISTS))["push"], "Push notifications are off on this hub server.")
+
+    def test_the_pm_note_beside_a_note_box_follows_each_read_while_typing(self):
+        # push.last moves with no revision change: the cheap read path and a typing owner both skip the redraw
+        got = dom("""
+            await start();
+            const ta = $("#tn-T-1");
+            await type(ta, "half written"); ta.focus();
+            const first = text($("#todo-T-1 .pm-unreach"));
+            server.snap.push = { state: "down", last: "no-live-session", undelivered: 1 };
+            await wake();
+            const missed = text($("#todo-T-1 .pm-unreach"));
+            server.snap.push = { state: "up", last: "written", undelivered: 0 };
+            await wake();
+            return { first, missed, cleared: text($("#todo-T-1 .pm-unreach")), same: $("#tn-T-1") === ta,
+                     kept: ta.value, focus: document.activeElement === ta };
+        """, snapshot(collections={"todos": {"T-1": {"status": "open", "title": "x", "from": "pm"}}},
+                      push={"state": "up", "last": None, "undelivered": 0}), hash="#todo")
+        self.assertEqual(got["first"], "")
+        self.assertEqual(got["missed"], "The last push found no PM session; your note waits for the PM's next check.")
+        self.assertEqual(got["cleared"], "")
+        self.assertTrue(got["same"])
+        self.assertEqual(got["kept"], "half written")
+        self.assertTrue(got["focus"])
 
     def test_the_pm_line_says_the_session_watch_has_no_success(self):
         got = dom("""

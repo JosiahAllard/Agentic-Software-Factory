@@ -40,6 +40,12 @@ class DesignReview(unittest.TestCase):
         design = os.path.join(self.git_dir, 'design.md')
         self.put('design.md', b'# design\n')
         self.assertEqual(dr.file_sha256(design), (hashlib.sha256(b'# design\n').hexdigest(), None))
+        drive, rest = os.path.splitdrive(design)
+        # a path that leaves its drive or its folder to the cwd (a Python before 3.13 calls `\x` absolute)
+        if drive:
+            for path in ('\\' + rest.lstrip('\\/'), drive + os.path.basename(design)):
+                with self.subTest(path):
+                    self.assertEqual(dr.file_sha256(path), (None, 'it is not an absolute path'))
         self.put('design.md', b'x' * (dr.HASH_MAX + 1))
         refused = {'relative': 'design.md', 'UNC': '\\\\server\\share\\design.md', 'gone': design + '.gone',
                    'over 1 MiB': design, 'a folder': self.git_dir}

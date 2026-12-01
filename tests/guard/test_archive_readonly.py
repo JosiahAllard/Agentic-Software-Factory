@@ -574,7 +574,8 @@ class ArchiveAdviceNamesTheCheckout(ArchiveWorld):
     """A refused git archive's alternative names the checkout it reads with -C: an agent's shell
     does not keep a cd between calls, so a bare `git archive` run again from the main checkout
     archives main, not the branch. From a worktree it names that worktree literally; from a main
-    checkout, the worktree the agent works in (`<worktree>`); a -C the line gave is kept."""
+    checkout, the worktree the agent works in (`<worktree>`); a -C the line gave is kept. Its output
+    file is aimed at temp, never at a checkout."""
 
     def outside(self):
         return W.fwd(os.path.join(self.w.base, 'a.tar'))
@@ -587,7 +588,8 @@ class ArchiveAdviceNamesTheCheckout(ArchiveWorld):
     def test_from_the_main_checkout_it_names_the_worktree(self):
         d = self.sub(bash('git archive -o %s HEAD' % self.outside(), self.w.main, sub=True))
         self.assertEqual('write-jail', d.rule, d.reason)
-        self.assertTrue(d.instead.startswith('git -C "<worktree>" archive -o "<worktree>/a.tar"'), d.instead)
+        self.assertTrue(d.instead.startswith('git -C "<worktree>" archive -o "%s/a.tar"' % W.fwd(self.w.temp)),
+                        d.instead)
 
     def test_a_given_c_is_kept(self):
         d = self.sub(bash('git -C %s archive -o %s HEAD' % (self.wt, self.outside()), self.w.main, sub=True))

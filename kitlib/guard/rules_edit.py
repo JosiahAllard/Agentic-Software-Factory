@@ -1055,17 +1055,19 @@ def jail_aim(event, ctx, cwd, dest, rewrite):
     return (own_worktree(ctx, cwd, place.top) or '<worktree>') if barred else None
 
 
-def dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite=None, run=None):
+def dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite=None, run=None,
+                    kinds=(jail.CHECKOUT, jail.TEMP)):
     """The outer bound: `target`, which the jail's roots allow (or a dropped root holds), refused
     when it is not on the Dev Drive `dev` (jail.on_drive: links and junctions resolved). None when
     `dev` is None (dev_drive unset, or the rule off) or the target is on it. The alternative aims
-    at the session's own checkout, else temp, on the Dev Drive (jail.destination)."""
+    at the first root of `kinds` on the Dev Drive (jail.destination): the session's own checkout,
+    else temp; with no checkout in `kinds` and no rewrite, `pwd`."""
     if not dev or not target or jail.on_drive(target, dev):
         return None
     why = ('%s: %s is not on the Dev Drive (%s): an agent session writes only there, whatever folder it may '
            'otherwise write. %s' % (what, fwd(target), fwd(dev), JAIL_ASK))
-    dest = jail.destination(rs, dev)
-    if dest is None:
+    dest = jail.destination(rs, dev, kinds)
+    if dest is None or (rewrite is None and jail.CHECKOUT not in kinds):
         return refuse(DEV_DRIVE, role, why + ' To see where this session runs:', 'pwd')
     if rewrite is not None:
         name = os.path.basename(target.rstrip('\\/')) or 'out'
@@ -1112,10 +1114,12 @@ def jail_why(rs, verdict, root, what, target):
             % (what, fwd(target), jail.describe(rs), JAIL_ASK))
 
 
-def jail_refusal(role, rs, verdict, root, what, target, rewrite=None, run=None, aim=None):
+def jail_refusal(role, rs, verdict, root, what, target, rewrite=None, run=None, aim=None,
+                 kinds=(jail.CHECKOUT, jail.TEMP)):
     """The write-jail refusal; `aim`, when given, is the folder the rewrite names in place of the
-    jail's destination (write_jail: a main checkout the role may not edit)."""
-    dest = jail.destination(rs)
+    jail's destination (write_jail: a main checkout the role may not edit). The destination is the
+    first root of `kinds` (jail.destination); with no checkout in `kinds` and no rewrite, `pwd`."""
+    dest = jail.destination(rs, kinds=kinds)
     why = jail_why(rs, verdict, root, what, target)
     if verdict == jail.ADD_ONLY:
         if rewrite is not None:
@@ -1123,7 +1127,7 @@ def jail_refusal(role, rs, verdict, root, what, target, rewrite=None, run=None, 
             return refuse('write-jail', role, why + ' To write a new file:',
                           rewrite(fwd(folder) + '/<new file name>'))
         return refuse('write-jail', role, why + ' To see the folder\'s files:', 'ls %s' % quote(root.path))
-    if dest is None:
+    if dest is None or (rewrite is None and jail.CHECKOUT not in kinds):
         return refuse('write-jail', role, why + ' To see where this session runs:', 'pwd')
     if rewrite is not None:
         name = os.path.basename(target.rstrip('\\/')) or 'out'

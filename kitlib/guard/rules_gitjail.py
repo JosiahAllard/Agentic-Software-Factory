@@ -166,12 +166,13 @@ def git_jail(event, ctx, cmd, inv, cwd, role):
             continue
         # a word an inline alias gave has no span in the line to aim (inline_alias)
         rewrite = None if w.start is None else git_retarget(ctx, cmd, inv, gc, w, cwd)
+        # the repository or archive it makes is aimed at temp, never at a checkout
         if allowed:
-            d = dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite)
+            d = dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite, kinds=(jail.TEMP,))
             if d:
                 return d
             continue
-        return jail_refusal(role, rs, verdict, root, what, target, rewrite=rewrite)
+        return jail_refusal(role, rs, verdict, root, what, target, rewrite=rewrite, kinds=(jail.TEMP,))
     if git_reads(gc):
         return None
     rs, dev, dropped = view or jail_view(event, ctx, cwd)
@@ -231,7 +232,8 @@ def git_retarget(ctx, cmd, inv, gc, w, cwd):
     at `path`. A git archive with no -C of its own also names the checkout it archives: an agent's
     shell keeps no cd between calls, so the bare command run again from a main checkout archives
     main, not the branch. That is the session's own worktree of the main checkout git runs in
-    (`<worktree>` when it has none, its output aimed there too), else the folder git runs in."""
+    (`<worktree>` when it has none); the output itself is aimed at temp (git_jail). Else the folder
+    git runs in."""
     def rewrite(path):
         if gc.sub != 'archive' or inv.via is not None or inv.word is None or inv.word.start is None or \
                 any(x.text.startswith('-C') for x in gc.before()):

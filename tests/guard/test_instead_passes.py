@@ -179,6 +179,24 @@ CASES = [
      lambda w: bash('git archive --prefix p -o "%s/out.tar" HEAD' % f(w.plain), w.wt, True), None, 'write-jail'),
     ('git archive --prefix <p>/ -o into a read-only data root', jail_world,
      lambda w: bash('git archive --prefix p/ -o "%s/out.tar" HEAD' % f(w.ro), w.wt, True), None, 'write-jail'),
+    # a repository or archive git makes out of the jail: the same command aimed at temp, from a worktree
+    # and from a main checkout
+    ('git worktree add out of the jail from a worktree', jail_world,
+     lambda w: bash('git worktree add --detach "%s/rtb" origin/staging' % f(w.plain), w.wt, True), None, 'write-jail'),
+    ('git clone out of the jail from a worktree', jail_world,
+     lambda w: bash('git clone https://example.invalid/r.git "%s/rtb"' % f(w.plain), w.wt, True), None, 'write-jail'),
+    ('git archive -o out of the jail from a worktree', jail_world,
+     lambda w: bash('git -C "%s" archive -o "%s/a.tar" HEAD' % (f(w.main), f(w.plain)), w.wt, True), None,
+     'write-jail'),
+    ('git worktree add out of the jail from the main checkout', main_world,
+     lambda w: bash('git -C "%s" worktree add --detach "%s/rtb" origin/staging' % (f(w.main), f(w.plain)), w.main,
+                    True), None, 'write-jail'),
+    ('git clone out of the jail from the main checkout', main_world,
+     lambda w: bash('git clone https://example.invalid/r.git "%s/rtb"' % f(w.plain), w.main, True), None,
+     'write-jail'),
+    ('git archive -o out of the jail from the main checkout', main_world,
+     lambda w: bash('git -C "%s" archive -o "%s/a.tar" HEAD' % (f(w.main), f(w.plain)), w.main, True), None,
+     'write-jail'),
     # an alias that runs a heavy program: the machine lock's run line, wherever the git call sits
     ('git alias running a heavy program, PowerShell', jail_world,
      lambda w: ps("git -c 'alias.x=!godot --headless' x", w.wt, True), None, 'git-alias'),
@@ -346,7 +364,7 @@ class JailForms(unittest.TestCase):
 
     def test_git_archive_names_its_output_file_as_the_write_target(self):
         # --prefix takes the next word (p), so the -o after it is read; out of the jail the answer is the
-        # same archive written into the worktree, and that Instead passes
+        # same archive with its output in temp
         for prefix in ('p', 'p/'):
             with self.subTest(prefix):
                 ev = bash('git archive --prefix %s -o "%s/out.tar" HEAD' % (prefix, f(self.w.plain)), self.w.wt, True)
@@ -354,7 +372,7 @@ class JailForms(unittest.TestCase):
                 self.assertEqual((d.verdict, d.rule), ('deny', 'write-jail'))
                 self.assertIn('makes %s/out.tar' % f(self.w.plain), d.reason)
                 self.assertEqual(d.instead, 'git -C "%s" archive --prefix %s -o "%s/out.tar" HEAD'
-                                 % (self.wt, prefix, self.wt))
+                                 % (self.wt, prefix, f(self.w.temp)))
         # the same archive into the worktree writes inside the jail
         self.assertIsNone(decide(bash('git archive --prefix p -o out.tar HEAD', self.w.wt, True), self.w.ctx()))
 

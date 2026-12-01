@@ -84,11 +84,11 @@ class Snapshot(ApiCase):
         self.assertEqual(s["runs"][0]["tree"][0], os.getpid())
         self.assertIsNone(s["runs"][0]["gpu_mem_mb"])
         self.assertIsNone(s["runs"][0]["usage"].get("partial"))
-        self.assertAlmostEqual(s["runs"][0]["running_s"], 30, delta=3)
+        self.assertIn(s["runs"][0].get("running_s"), range(27, 34))
         self.assertFalse({"ran_s", "running_since"} & set(s["runs"][0]))
         rec = api.run_record(R_LIVE, self.store)
         self.assertTrue(rec["live"])
-        self.assertAlmostEqual(rec["running_s"], 30, delta=3)
+        self.assertIn(rec.get("running_s"), range(27, 34))
         self.assertEqual(rec["ran_s"], 0)
         self.assertIsNone(api.run_record(R_NONE, self.store))
 
@@ -1044,7 +1044,8 @@ class Stats(ApiCase):
         self.assertEqual(r["wait_s"]["median"], 10)
         self.assertEqual(r["cpu_s"], 15)
         # The lines that carry running_s are summed; a group with none has null.
-        self.assertEqual([(x["repo"], x["running_s"]) for x in rows], [("kit", 50), ("other", None)])
+        self.assertEqual([(x["repo"], x.get("running_s", "absent")) for x in rows],
+                         [("kit", 50), ("other", None)])
         self.assertEqual(self.snap()["stats"]["rows"][0]["runs"], 3)
 
     def test_range(self):

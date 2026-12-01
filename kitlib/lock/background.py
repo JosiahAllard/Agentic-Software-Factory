@@ -9,6 +9,10 @@ holds nothing, and it starts again after settings.bg_resume_s with no demand on 
 (never what a hold covers). A child still running settings.bg_yield_s after it was asked has its
 tree ended (yield-late). Failures write alerts/<run id>.json for the PM's watcher.
 
+Its record sums the child's running time: ran_s, the seconds of finished stints (a stint runs
+from the child's start to the wrapper seeing it end, whole seconds), and running_since, the
+start of the stint now running (null when none). running_s() reads the running time from them.
+
 A tree is ended (yield-late, a stop past bg_stop_grace_s, Ctrl+C) as a foreground run's is
 (end_child, kitlib.lock.run_end end_sparing): a build daemon another job's client uses or may use is
 left running with its tree, and its judgement is listed in the record's `daemons`. When it spares
@@ -37,7 +41,8 @@ from kitlib.lock.run_end import child_code, end_sparing, move_leftovers, settle
 from kitlib.lock.run_held import (NEST_ENV, ORIGIN_ENV, XLA_DEFAULT_FRACTION, XLA_FRACTION_ENV,
                                   docker_cpu_env, export_threads, no_shared_daemons,
                                   pin_fields)
-from kitlib.lock.store import EXIT_REQUIRE, EXIT_USAGE, LockError, Store, iso, write_json
+from kitlib.lock.store import (EXIT_REQUIRE, EXIT_USAGE, LockError, Store, epoch, iso, utc_now,
+                               write_json)
 from kitlib.proc.job import Job, cores_text
 
 BG_CONTROL_ENV, BG_DIR_ENV, BG_ROOT_ENV = ("MACHINE_LOCK_BG_CONTROL", "MACHINE_LOCK_BG_DIR",
@@ -50,6 +55,22 @@ def demand_text(fg_gpu, fg_cpu, mine):
     return "; ".join((["foreground gpu work: " + ", ".join(fg_gpu)] if fg_gpu else [])
                      + (["foreground cpu work: " + ", ".join(fg_cpu)] if fg_cpu else [])
                      + ["%s over its slot" % h for h in mine])
+
+
+def running_s(rec, now=None):
+    """Seconds background run rec's child has run: its finished stints (ran_s) plus the open
+    stint (running_since) up to now, never below 0 if the clock steps back. None for a record
+    with no ran_s (a foreground run, or one written before the field). An ended record's open
+    stint is not counted (a reaped run's wrapper died mid-stint; its child died with it, before
+    the reap): ran_s alone, a lower bound; so is an unreadable running_since. Pure: no I/O, and
+    it raises on no record."""
+    ran = rec.get("ran_s")
+    if not isinstance(ran, (int, float)):
+        return None
+    start = epoch(rec.get("running_since")) if rec.get("state") != "ended" else None
+    if start is None:
+        return ran
+    return ran + max(0, int((now or utc_now()).timestamp() - start))
 
 
 def alert(store, run, how, code, reason):
@@ -154,7 +175,7 @@ def run_background(cmd, repo, slug, expect_s=None, note=None, store=None, env=No
     try:
         need_mem, mem_from = mem_need(store, repo, "background", "other", mem_mb, None)
         run.rec.update(need=need, background=True, expect_s=expect_s, kind="background",
-                       need_mem_mb=need_mem, mem_from=mem_from)
+                       need_mem_mb=need_mem, mem_from=mem_from, ran_s=0, running_since=None)
         try:
             os.makedirs(ctl_dir, exist_ok=True)
             run.save(child="waiting", shares={"gpu": "medium"})
@@ -302,13 +323,15 @@ def run_background(cmd, repo, slug, expect_s=None, note=None, store=None, env=No
                         "" if first else " again"))
                     first = False
                     with contextlib.suppress(OSError):
-                        run.save(child="running", **pin_fields(job))
+                        run.save(child="running", running_since=iso(), **pin_fields(job))
             else:
                 if run.usage.sample(job):
                     with contextlib.suppress(OSError):
                         run.save(**run.usage.fields())
                 rc = p.poll()
                 if rc is not None:
+                    # The stint closes first, so bg_free's save writes it: a pause, an end, a crash.
+                    run.rec.update(ran_s=running_s(run.rec), running_since=None)
                     rc = child_code(rc)
                     run.usage.sample(job)
                     run.usage.job_ended()
@@ -362,4 +385,8 @@ def run_background(cmd, repo, slug, expect_s=None, note=None, store=None, env=No
         except BaseException:   # OSError, or a second Ctrl+C: the job ends with this process
             pass
         finally:
+            # Every other end (yield-late, stop past its grace, Ctrl+C, an exception) closes the
+            # open stint here: arithmetic on run.rec only, which cannot raise, so settle runs.
+            if run.rec.get("running_since"):
+                run.rec.update(ran_s=running_s(run.rec), running_since=None)
             settle(store, run, code, how, mutex)

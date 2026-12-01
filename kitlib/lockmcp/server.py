@@ -50,7 +50,7 @@ TOOLS = {
              ["revision"])),
     "lock_stats": (
         "Run history per kind and repo (the snapshot's stats): runs, done, failed, interrupted, "
-        "held_s, wait_s, cpu_s, peaks.",
+        "held_s, wait_s, cpu_s, peaks, running_s (background runs' summed running time).",
         _obj({"days": {"type": "number"}, "since": _ISO, "until": _ISO})),
     "lock_run": (
         "One run's record, live (live: true) or ended; found: false when there is none.",

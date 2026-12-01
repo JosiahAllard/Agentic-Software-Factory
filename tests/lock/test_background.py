@@ -1,6 +1,8 @@
 """kitlib.lock.background.run_background: however it ends (its child exits, Ctrl+C), it settles
 (queue entry gone, record ended with how and code, the child's process tree ended), and holds
-that cannot be read are never read as none: it starts nothing until they read."""
+that cannot be read are never read as none: it starts nothing until they read. Its record sums
+the child's running time across pauses (running_s)."""
+import datetime
 import gc
 import os
 import sys
@@ -9,6 +11,7 @@ import unittest
 import warnings
 from unittest import mock
 
+from kitlib.lock.background import running_s
 from .helpers import StoreCase, clean_env
 from .test_run import store_files
 
@@ -21,6 +24,31 @@ if os.name == "nt":
 
 REAL_SLEEP = time.sleep
 PID_THEN_WAIT = "import os,sys,time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"
+# Counts its starts in sys.argv[1], runs 1 s, then pauses (exit 75) twice and ends 0.
+PAUSE_TWICE = ("import os,sys,time; p=sys.argv[1]; n=int(open(p).read()) if os.path.exists(p) "
+               "else 0; open(p,'w').write(str(n+1)); time.sleep(1); sys.exit(75 if n < 2 else 0)")
+
+
+class RunningS(unittest.TestCase):
+    """running_s: finished stints plus the open one up to now; pure, so off Windows too."""
+    NOW = datetime.datetime(2026, 10, 6, 12, 0, 40, tzinfo=datetime.timezone.utc)
+
+    def test_finished_stints_plus_the_open_one(self):
+        rec = {"state": "bg", "ran_s": 7, "running_since": "2026-10-06T12:00:00Z"}
+        self.assertEqual(running_s(rec, self.NOW), 47)
+        self.assertEqual(running_s(dict(rec, running_since=None), self.NOW), 7)
+
+    def test_what_counts_ran_s_alone_and_what_has_none(self):
+        self.assertIsNone(running_s({"state": "held"}, self.NOW))
+        self.assertIsNone(running_s({"ran_s": None, "running_since": "2026-10-06T12:00:00Z"},
+                                    self.NOW))
+        self.assertEqual(running_s({"ran_s": 7, "running_since": "soon"}, self.NOW), 7)
+        # A reaped run's open stint is never counted to its end: the lower bound.
+        self.assertEqual(running_s({"state": "ended", "ran_s": 7,
+                                    "running_since": "2026-10-06T12:00:00Z"}, self.NOW), 7)
+        # The clock stepped back: never below ran_s.
+        self.assertEqual(running_s({"ran_s": 7, "running_since": "2026-10-06T12:01:00Z"},
+                                   self.NOW), 7)
 
 
 class Background(StoreCase):
@@ -61,6 +89,24 @@ class Background(StoreCase):
         e = self.ended()
         self.assertEqual((e["how"], e["code"]), ("done", 0))
         self.assertEqual([d["id"] for d in self.store.history_records()], [e["id"]])
+
+    def test_a_run_paused_twice_keeps_only_its_running_time(self):
+        counter = os.path.join(self.tmp, "starts.txt")
+        store = self.make_store(bg_resume_s=3)
+        store.say = self.said.append
+        code = bg.run_background([sys.executable, "-c", PAUSE_TWICE, counter], "kit", "bg",
+                                 store=store, env=clean_env())
+        self.assertEqual(code, 0)
+        with open(counter, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "3")
+        e = self.ended()
+        self.assertIsNone(e["running_since"])
+        [h] = self.store.history_records()
+        # Three stints of at least 1 s each; two pauses of at least 3 s each, less up to 1 s
+        # truncation per stint.
+        self.assertGreaterEqual(e["ran_s"], 3)
+        self.assertLessEqual(e["ran_s"], h["held_s"] - 2)
+        self.assertEqual(h["running_s"], e["ran_s"])
 
     def test_its_child_gets_gradles_daemon_off_after_the_callers_opts(self):
         seen = os.path.join(self.tmp, "gradle-opts.txt")
@@ -153,6 +199,9 @@ class Background(StoreCase):
                           and "still running" in str(w.message)], [])
         e = self.ended()
         self.assertEqual((e["how"], e["code"]), ("interrupted", 130))
+        # The open stint is closed in the finally, before settle writes the ended record.
+        self.assertIsNone(e.get("running_since", "absent"))
+        self.assertIsInstance(e.get("ran_s"), int)
         with open(pid_file, encoding="utf-8") as f:
             pid = int(f.read())
         deadline = time.monotonic() + 10

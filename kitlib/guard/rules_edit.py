@@ -1055,13 +1055,11 @@ def jail_aim(event, ctx, cwd, dest, rewrite):
     return (own_worktree(ctx, cwd, place.top) or '<worktree>') if barred else None
 
 
-def dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite=None, run=None,
-                    kinds=(jail.CHECKOUT, jail.TEMP)):
+def dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite=None, run=None, kinds=(jail.CHECKOUT, jail.TEMP)):
     """The outer bound: `target`, which the jail's roots allow (or a dropped root holds), refused
     when it is not on the Dev Drive `dev` (jail.on_drive: links and junctions resolved). None when
     `dev` is None (dev_drive unset, or the rule off) or the target is on it. The alternative aims
-    at the first root of `kinds` on the Dev Drive (jail.destination): the session's own checkout,
-    else temp; with no checkout in `kinds` and no rewrite, `pwd`."""
+    at the first root of `kinds` on the Dev Drive (jail.destination): by default the own checkout, else temp."""
     if not dev or not target or jail.on_drive(target, dev):
         return None
     why = ('%s: %s is not on the Dev Drive (%s): an agent session writes only there, whatever folder it may '
@@ -1114,8 +1112,7 @@ def jail_why(rs, verdict, root, what, target):
             % (what, fwd(target), jail.describe(rs), JAIL_ASK))
 
 
-def jail_refusal(role, rs, verdict, root, what, target, rewrite=None, run=None, aim=None,
-                 kinds=(jail.CHECKOUT, jail.TEMP)):
+def jail_refusal(role, rs, verdict, root, what, target, rewrite=None, run=None, aim=None, kinds=(jail.CHECKOUT, jail.TEMP)):
     """The write-jail refusal; `aim`, when given, is the folder the rewrite names in place of the
     jail's destination (write_jail: a main checkout the role may not edit). The destination is the
     first root of `kinds` (jail.destination); with no checkout in `kinds` and no rewrite, `pwd`."""

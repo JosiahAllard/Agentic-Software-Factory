@@ -9,6 +9,7 @@
   apibase  what the api's handlers share: role and status constants, Route, Request, the request readers
   apilock  the api's machine-lock routes: the lock reads and owner writes, each a handler
   apifindings the api's finding routes: the maintenance lint's findings and the owner's marks
+  apisettings the api's settings routes: the owner's crossover mode and coordinator switches
   apiskills the api's skill-edit routes: the owner's edits of a kit skill, draft to committed
   apirecord the checks a bound ask shares: the record it is bound to, an agent's claim
   apitodos the api's to-do routes: add, steps, done, edit and withdraw

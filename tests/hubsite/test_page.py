@@ -4242,7 +4242,7 @@ def settings_answer():
             "coordinators": [dict(stamp, key="kit", repo="Kit", state="on", source="hub", version=3),
                              {"key": "paused", "repo": "P", "state": "off", "source": "sessions.json",
                               "set_at": None, "via": None, "version": None},
-                             {"key": "combat", "repo": "C", "state": "default", "source": "sessions.json",
+                             {"key": "spare", "repo": "C", "state": "default", "source": "sessions.json",
                               "set_at": None, "via": None, "version": None}]}
 
 
@@ -4260,18 +4260,18 @@ class SettingsTest(unittest.TestCase):
     def test_the_three_states_show_and_a_switch_posts_with_its_version(self):
         got = self.run_page("""
             await start();
-            const states = ["kit", "paused", "combat"].map(k => text($("#set-coordinator-" + k + "-state")));
+            const states = ["kit", "paused", "spare"].map(k => text($("#set-coordinator-" + k + "-state")));
             const mode = $("#set-mode").value, from = text($("#set-mode-from"));
-            await click($("#set-coordinator-combat-on"));
+            await click($("#set-coordinator-spare-on"));
             return { states, mode, from, kitOn: $("#set-coordinator-kit-on").disabled,
                      posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]),
-                     said: text($("#set-coordinator-combat-status")), gets: calls.filter(c => c.path === "/settings" && c.method === "GET").length };
-        """, {"status": 200, "body": {"ok": True, "id": "coordinator-combat", "version": 1}})
+                     said: text($("#set-coordinator-spare-status")), gets: calls.filter(c => c.path === "/settings" && c.method === "GET").length };
+        """, {"status": 200, "body": {"ok": True, "id": "coordinator-spare", "version": 1}})
         self.assertEqual(got["states"], ["On", "Off", "Default (restarts after a crash or a wake only)"])
         self.assertEqual(got["mode"], "full")
         self.assertTrue(got["from"].startswith("From the hub, set "), got["from"])
         self.assertTrue(got["kitOn"])
-        self.assertEqual(got["posts"], [["/settings", {"setting": "coordinator", "key": "combat", "value": "on"}]])
+        self.assertEqual(got["posts"], [["/settings", {"setting": "coordinator", "key": "spare", "value": "on"}]])
         self.assertTrue(got["said"].startswith("Saved."), got["said"])
         self.assertEqual(got["gets"], 2)                                       # read again after the save
 

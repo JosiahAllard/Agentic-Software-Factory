@@ -3912,7 +3912,7 @@ class SettingsTest(ApiCase):
         self.addCleanup(load.stop)
         self.entries = [('kit', {'repo': 'Kit', 'agent': True}),
                         ('paused', {'repo': 'P', 'agent': True, 'autostart': False}),
-                        ('combat', {'repo': 'C', 'agent': True})]
+                        ('spare', {'repo': 'C', 'agent': True})]
         self.api = api.Api(self.store, clock=CLOCK, coordinator_entries=lambda: list(self.entries))
 
     def switch(self, key, value, **kw):
@@ -3930,14 +3930,14 @@ class SettingsTest(ApiCase):
                          {'setting': 'coordinator', 'key': 'kit', 'value': 'off', 'set_at': NOW, 'via': 'web'})
 
     def test_each_row_says_its_state_and_where_it_comes_from(self):
-        self.switch('combat', 'on')
+        self.switch('spare', 'on')
         self.assertEqual(self.rows(), {'kit': ('default', 'sessions.json'), 'paused': ('off', 'sessions.json'),
-                                       'combat': ('on', 'hub')})
+                                       'spare': ('on', 'hub')})
         self.switch('paused', 'on')
-        self.switch('combat', 'off', if_version=1)
+        self.switch('spare', 'off', if_version=1)
         got = self.ok('GET', '/settings', OWNER)
-        self.assertEqual(got['toggles'], {'paused': 'on', 'combat': 'off'})
-        row = [r for r in got['coordinators'] if r['key'] == 'combat'][0]
+        self.assertEqual(got['toggles'], {'paused': 'on', 'spare': 'off'})
+        row = [r for r in got['coordinators'] if r['key'] == 'spare'][0]
         self.assertEqual((row['state'], row['repo'], row['set_at'], row['via'], row['version']),
                          ('off', 'C', NOW, 'web', 2))
 

@@ -13,6 +13,7 @@ from kitlib import platform as kitplatform
 from kitlib.hubsite import api, auth, httpd
 from kitlib.hubsite.api import AGENT, ANY, BASE, OWNER
 from tests.gitfixture import TempRepo
+from tests.home import temp_home
 from tests.hubsite import httpfix
 from tests.hubsite import test_api_roles as roles
 from tests.hubsite.httpfix import TIMEOUT, get, post, send
@@ -554,11 +555,13 @@ class ApiCase(httpfix.ListenerCase):
     def test_every_route_answers_its_role_and_never_a_500(self):
         git = TempRepo()                # the checkout POST /approvals reads its bases from
         self.addCleanup(git.cleanup)
+        temp_home(self)                 # GET settings reads local.json's crossover mode
         lis = self.listener(api.Api(self.store, views=httpfix.Views(), clock=httpfix.CLOCK,
                                     approval_key=lambda: roles.KEY, checkout=lambda r: git.root,
                                     lock=roles.LockDoor(),
                                     schedule_repos=lambda: [('r', git.root, 'r')],
                                     tick_seen=lambda: None, tick_state=lambda: {},
+                                    coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
                                     # the branch a skill edit's done names holds its text
                                     kit_blob=lambda branch, path: roles.skilledits.git_blob(
                                         roles.SKILL_EDIT.encode('utf-8'))))

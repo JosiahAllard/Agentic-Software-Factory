@@ -833,20 +833,7 @@ def design_record(event, ctx, target, role, what):
                   'would let source writes through with no design review read. To name a design review, write '
                   'the design reviewer\'s agent id, alone, to the file this command names; the guard writes %s '
                   'itself, and %s is no longer written:' % (what, fwd(target), name, dr.PASS_FILE, dr.OLD_FILE),
-                  'git -C "%s" rev-parse --git-path %s' % (_worktree_of(gitdir) or '<worktree>', dr.POINTER))
-
-
-def _worktree_of(gitdir):
-    """The worktree whose git dir is `gitdir`, forward-slashed: the folder above a .git, else the one its gitdir
-    file names (git writes `<worktree>/.git` there for a linked worktree). None when neither says."""
-    if os.path.basename(gitdir).lower() == '.git':
-        return fwd(os.path.dirname(gitdir))
-    try:
-        with open(os.path.join(gitdir, 'gitdir'), encoding='utf-8', errors='replace') as f:
-            named = fwd(f.read().strip()).rstrip('/')
-    except OSError:
-        return None
-    return named[:-len('/.git')] if named.lower().endswith('/.git') else None
+                  'git --git-dir "%s" rev-parse --git-path %s' % (fwd(gitdir), dr.POINTER))
 
 
 # The refusal of a provider item the guard reads as a file only because of the line around it

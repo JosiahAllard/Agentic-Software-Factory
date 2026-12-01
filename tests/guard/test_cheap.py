@@ -189,10 +189,12 @@ class KeptDenies(World):
                                 W.bash('echo {} > %s' % W.fwd(rec), self.w.main, sub=sub)):
                     d = self.decide(payload, role_resolver=lambda *a, r=role: r)
                     self.assertEqual((d.verdict, d.rule), ('deny', 'design-record'), (role, payload))
-                    self.assertEqual(d.instead, 'git -C "%s" rev-parse --git-path kit-design-review' % W.fwd(self.w.wt))
+                    self.assertEqual(d.instead, 'git --git-dir "%s" rev-parse --git-path kit-design-review'
+                                     % W.fwd(gd))
         d = self.decide(write_ev(os.path.join(self.w.main, '.git', 'kit-design-pass'), self.w.main, sub=False),
                         role_resolver=lambda *a: 'coordinator')
-        self.assertEqual(d.instead, 'git -C "%s" rev-parse --git-path kit-design-review' % W.fwd(self.w.main))
+        self.assertEqual(d.instead, 'git --git-dir "%s/.git" rev-parse --git-path kit-design-review'
+                         % W.fwd(self.w.main))
         d = self.decide(write_ev(os.path.join(gd, 'kit-design-review'), self.w.main, sub=False),
                         role_resolver=lambda *a: 'coordinator')
         self.assertEqual(d, Decision('allow'))

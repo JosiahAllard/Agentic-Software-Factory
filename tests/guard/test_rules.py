@@ -172,7 +172,7 @@ ROWS = [
     # ---------------------------------------------------------------- design records (design-record)
     ('design pass record written by the main session', lambda w: event('Write', {'file_path': os.path.join(
         w.main, '.git', 'worktrees', 'wt', 'kit-design-pass'), 'content': '{}'}, w.wt), 'deny', 'design-record',
-     'git -C "{wt}" rev-parse --git-path kit-design-review'),
+     'git --git-dir "{main}/.git/worktrees/wt" rev-parse --git-path kit-design-review'),
     ('design review pointer written by the main session', lambda w: event('Write', {'file_path': os.path.join(
         w.main, '.git', 'worktrees', 'wt', 'kit-design-review'), 'content': 'a1b2c3d4e5f60718a'}, w.wt),
      None, None, None),

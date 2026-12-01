@@ -186,8 +186,6 @@ class World(object):
         if self.approve_wt:
             self.approve_wt = False
             self.approve(os.path.join(self.main, '.git', 'worktrees', 'wt'), 'kit/wt')
-            with open(os.path.join(self.main, '.git', 'worktrees', 'wt', 'gitdir'), 'w', encoding='utf-8') as f:
-                f.write(fwd(self.wt) + '/.git\n')         # as git writes it: wt's design-record Instead names wt
         args = dict(environ=self.environ, home=self.home, classify=self.classify, gate_ok=self.gate_ok,
                     git=self.git, lock_held=lambda: (self.held, None if self.held else 'MACHINE_LOCK_RUN is not set'),
                     tempdir=self.temp, kit=self.kit_dir)

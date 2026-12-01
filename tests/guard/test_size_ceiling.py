@@ -23,7 +23,7 @@ SLACK_PERCENT = 5
 # judging in each (rules_gitjail.git_place, git_named_refusal); raised for DESIGN-GO-POINTER: design-first judges the
 # review the kit-design-review pointer names, with its pass record, and the design-record rule (rules_edit.py),
 # and the review reader decide() hands the rules (context.py, rules.py)
-TOTAL_CEILING = 18950
+TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1230,
@@ -48,7 +48,7 @@ CEILINGS = {
     'rolepolicy.py': 626,
     'rules.py': 740,
     'rules_base.py': 491,
-    'rules_edit.py': 1250,
+    'rules_edit.py': 1236,
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
     'rules_gitjail.py': 333,

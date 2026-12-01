@@ -15,7 +15,7 @@ ends them all too. A browser that is not paired is told on the page to run `pyth
 open` in the kit folder. The server's health is `GET /api/v1/health`.
 
 The sidebar lists the sections in groups: Home on its own; Your work (Questions, To-dos, Approvals);
-Projects (Backlog, Schedule, Docs, Landings); More (Message the PM, Usage, Agents, Skills); Upkeep (Lint findings,
+Projects (Backlog, Schedule, Docs, Landings); More (Message the PM, Usage, Agents, Skills, Settings); Upkeep (Lint findings,
 Automatic tasks). A count sits at the right edge of an entry and is highlighted for what waits on
 you: any pending approval, urgent question or to-do. Lint findings shows a dash until the page has
 read `GET /api/v1/findings` once (at the start and after each wait wake). On a phone the sidebar
@@ -73,6 +73,14 @@ under the title.
 - **Skills** (`#skills`, its own entry in More). The kit's skills, read only: a row is a skill's name and
   description, and its detail is the header and the body of `content/skills/<name>/SKILL.md` as plain
   text, read from `GET /skills/<name>` when the card opens (the snapshot carries no body). The source only, never a host's rendered copy; the page edits nothing.
+- **Settings** (`#settings`, its own entry in More), read from `GET /api/v1/settings` each time it is
+  shown (docs/hub-records.md "settings/<setting>"). A select sets the usage crossover mode, with where
+  the mode in force comes from (the hub, or local.json) and when and how it was last set. Each
+  coordinator row shows its state: On, Off, or Default (restarts after a crash or a wake only), the
+  sessions.json rule when no switch is set; its On and Off buttons set the hub's switch, which the
+  restart job acts on at its next run (docs/launcher.md "Hub restart"). Each save is pinned to the
+  version read and the section reads again after it; a setting changed meanwhile (`conflict`) or
+  refused is said under its control, and is shown as it is now.
 - **Schedule** (`#schedule`, the sidebar's Projects group and the phone's Schedule tab), drawn from
   `GET /lock/view` (docs/hub-views.md "Machine lock routes"), with four tabs:
   - Now: the runs now (each with a progress line against the time expected, and a Late chip past it),
@@ -128,7 +136,7 @@ ignores the query and answers whole.
 
 Links ending `#home`, `#questions`, `#inbox`, `#approvals`, `#more`, `#todo`, `#topm`, `#backlog` (or
 `#stories`), `#parked`, `#docs`, `#schedule`, `#autotasks`, `#findings` or `#info` open that section;
-`#agents` opens Agents, `#skills` Skills, `#landings` Landings; `#usage` and `#notices` open that Info tab. The Questions, Answers, To do and Docs lists
+`#agents` opens Agents, `#skills` Skills, `#settings` Settings, `#landings` Landings; `#usage` and `#notices` open that Info tab. The Questions, Answers, To do and Docs lists
 filter by repository; Questions, To do and Docs also by id or title. Automatic tasks lists the
 schedules ("schedules/") under "Schedules", and the two PC-set sweeps (`worktree-sweep`,
 `agent-temp-sweep`, which machine setup registers with Windows) under "Set on the PC": read-only, with

@@ -460,8 +460,8 @@ def _watched(sessions):
 
 def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=None):
     """The REMOTE check for Watcher: check(lost) -> (lines, lost), over rc_events for the names in
-    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's (kitlib.launcher.stop.PM_RC_NAME: the PM has
-    no sessions.json entry). reader(dirs) gives the host's session records
+    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's
+    (kitlib.launcher.stop.PM_RC_NAME: the PM has no sessions.json entry). reader(dirs) gives the host's session records
     (on Claude, hosts.claude.adapter.claude_host.rc_records); dirs() the registry folders (default:
     every configured account's, kitlib.launcher.pipes.registry_dirs, read again on each call);
     ctime(pid) the process creation time; rc_pids() the running sessions' --remote-control names.

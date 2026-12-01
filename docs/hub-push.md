@@ -196,7 +196,7 @@ store's git push (the `push` setting).
   limit, the PM included: a fresh PM on the target through `launch.py pm-crossover`, and a
   launched consultant or deep-worker with no sessions.json entry through hand-off files
   (docs/launcher.md "Usage crossover"); `unmanaged`'s detail is `<name>:<reason>`. It is on `notify` until the owner sets
-  `launcher.usage_crossover`. Its words are all in `push.JOB_EACH`: `crossing`, `would-cross`,
+  the mode in the hub's Settings, or `launcher.usage_crossover` (the hub's wins; docs/hub-records.md "settings/<setting>"). Its words are all in `push.JOB_EACH`: `crossing`, `would-cross`,
   `crossed`, `cross-cleared`, `cross-failed`, `stalled`, `no-ready`, `no-checkin`, `no-room`,
   `pm-limit`, `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
   `serve.build` sets to the newest of each session. A `no-room` detail may end in `:signin:aN`

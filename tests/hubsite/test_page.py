@@ -1523,7 +1523,7 @@ class DomTest(unittest.TestCase):
             return out;
         """, snapshot(views=views))
         # The sidebar's order is its groups'.
-        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "topm", "info", "agents", "skills", "findings", "autotasks"])
+        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "topm", "info", "agents", "skills", "settings", "findings", "autotasks"])
         self.assertEqual(got["first"], {"say": "3 parked", "off": False, "hot": True})       # seen from any section
         self.assertEqual(got["badge"], "sec-backlog")
         self.assertEqual(got["tab"], {"chosen": "true", "n": "3", "section": "true", "row": False})
@@ -2935,6 +2935,7 @@ class ShellTest(unittest.TestCase):
                  "#usage": ("info", None, None, "usage", "#usage"),
                  "#agents": ("agents", None, None, None, "#agents"),
                  "#skills": ("skills", None, None, None, "#skills"),
+                 "#settings": ("settings", None, None, None, "#settings"),
                  "#landings": ("landings", None, None, None, "#landings"),
                  "#nowhere": ("questions", "questions", None, None, "#questions")}
         for hash_, (sec, qt, sf, nf, shown) in cases.items():
@@ -2994,7 +2995,7 @@ class ShellTest(unittest.TestCase):
             return { first, rows, after: now(), tabs: $$("#tabbar .tb").map(b => b.id) };
         """, snapshot(collections=LISTS), hash="#more")
         self.assertEqual((got["first"]["sec"], got["first"]["tb"], got["first"]["hash"], got["first"]["len"]), ([], ["more"], "#more", 1))
-        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-topm", "more-info", "more-agents", "more-skills", "more-findings", "more-autotasks"])
+        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-topm", "more-info", "more-agents", "more-skills", "more-settings", "more-findings", "more-autotasks"])
         self.assertEqual([r[1] for r in got["rows"]][:2], ["To-dos2", "Backlog0"])
         self.assertEqual((got["after"]["sec"], got["after"]["tb"], got["after"]["hash"]), (["backlog"], ["more"], "#backlog"))
         self.assertEqual(got["tabs"], ["tb-home", "tb-questions", "tb-approvals", "tb-schedule", "tb-more"])
@@ -4233,6 +4234,57 @@ class TriageListTest(unittest.TestCase):
         self.assertEqual(got, ["row-T-2", "0", True])
 
 
+def settings_answer():
+    """What GET /settings answers (apisettings.settings_list): the three row states."""
+    stamp = {"set_at": NOW, "via": "web"}
+    return {"ok": True, "usage_crossover": dict(stamp, value="full", source="hub", version=2),
+            "toggles": {"kit": "on"},
+            "coordinators": [dict(stamp, key="kit", repo="Kit", state="on", source="hub", version=3),
+                             {"key": "paused", "repo": "P", "state": "off", "source": "sessions.json",
+                              "set_at": None, "via": None, "version": None},
+                             {"key": "combat", "repo": "C", "state": "default", "source": "sessions.json",
+                              "set_at": None, "via": None, "version": None}]}
+
+
+@unittest.skipUnless(NODE, "node is needed to run the page's logic")
+class SettingsTest(unittest.TestCase):
+    """The Settings section: GET /settings's mode and switches, each save a POST /settings pinned to its version."""
+
+    def run_page(self, body, post):
+        src = """
+            const listed = SETS, POST = ANSWER;
+            server.route = c => c.path === "/settings" ? (c.method === "GET" ? { status: 200, body: listed } : POST) : undefined;
+        """.replace("SETS", json.dumps(settings_answer())).replace("ANSWER", json.dumps(post)) + body
+        return dom(src, snapshot(), hash="#settings")
+
+    def test_the_three_states_show_and_a_switch_posts_with_its_version(self):
+        got = self.run_page("""
+            await start();
+            const states = ["kit", "paused", "combat"].map(k => text($("#set-coordinator-" + k + "-state")));
+            const mode = $("#set-mode").value, from = text($("#set-mode-from"));
+            await click($("#set-coordinator-combat-on"));
+            return { states, mode, from, kitOn: $("#set-coordinator-kit-on").disabled,
+                     posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]),
+                     said: text($("#set-coordinator-combat-status")), gets: calls.filter(c => c.path === "/settings" && c.method === "GET").length };
+        """, {"status": 200, "body": {"ok": True, "id": "coordinator-combat", "version": 1}})
+        self.assertEqual(got["states"], ["On", "Off", "Default (restarts after a crash or a wake only)"])
+        self.assertEqual(got["mode"], "full")
+        self.assertTrue(got["from"].startswith("From the hub, set "), got["from"])
+        self.assertTrue(got["kitOn"])
+        self.assertEqual(got["posts"], [["/settings", {"setting": "coordinator", "key": "combat", "value": "on"}]])
+        self.assertTrue(got["said"].startswith("Saved."), got["said"])
+        self.assertEqual(got["gets"], 2)                                       # read again after the save
+
+    def test_a_mode_change_pins_its_version_and_a_conflict_is_said_inline(self):
+        got = self.run_page("""
+            await start();
+            const m = $("#set-mode"); m.value = "normal"; await fire(m, "change");
+            return { posts: calls.filter(c => c.method === "POST").map(c => c.body), said: text($("#set-usage_crossover-status")) };
+        """, {"status": 409, "body": {"ok": False, "error": {"code": "conflict", "field": "if_version", "message": "changed", "id": "usage_crossover"}}})
+        self.assertEqual(got["posts"], [{"setting": "usage_crossover", "value": "normal", "if_version": 2}])
+        self.assertTrue(got["said"].startswith("Not saved: it was changed meanwhile."), got["said"])
+
+
 def schedules(items=None, last=NOW, running=True):
     """What GET /schedules answers (api.schedules_list)."""
     if items is None:
@@ -5387,10 +5439,10 @@ class PageTextTest(unittest.TestCase):
         self.assertNotIn("style:", self.script)
 
     def test_only_the_decided_routes(self):
-        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
+        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
         roots = set(re.findall(r'(?:write|writeQuick|hub\.post|delButton)\("(/[a-z_]+)', self.script))
         self.assertEqual(roots, {"/questions", "/todos", "/stories", "/records", "/to_pm", "/inbox", "/approvals", "/pages", "/schedules",
-                                 "/finding_marks", "/skill_edits"})
+                                 "/finding_marks", "/skill_edits", "/settings"})
         # A skill edit is written and withdrawn by the owner; done and fail are the committing agent's, never the page's.
         self.assertEqual(sorted(re.findall(r'"/skill_edits/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script)), ["/edit", "/withdraw"])
         self.assertEqual(re.findall(r'"/approvals/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script), ["/decide"])
@@ -5434,7 +5486,7 @@ class TriageShellTest(unittest.TestCase):
         side = re.search(r'<div class="sections".*?</div>\s*<div class="sidefoot"', self.markup, re.S).group(0)
         order = re.findall(r'class="(sechead|sec)"[^>]*?(?:id="([\w-]+)")', side)
         self.assertEqual([i for _, i in order], ["sec-home", "sh-work", "sec-questions", "sec-todo", "sec-approvals", "sh-projects",
-                                                 "sec-backlog", "sec-schedule", "sec-docs", "sec-landings", "sh-more", "sec-topm", "sec-info", "sec-agents", "sec-skills",
+                                                 "sec-backlog", "sec-schedule", "sec-docs", "sec-landings", "sh-more", "sec-topm", "sec-info", "sec-agents", "sec-skills", "sec-settings",
                                                  "sh-upkeep", "sec-findings", "sec-autotasks"])
         self.assertNotIn("data-nf=\"agents\"", self.markup)      # Agents is its own entry under More, not a Usage tab
         heads = re.findall(r'<div class="sechead" id="[\w-]+">([^<]+)</div>', side)

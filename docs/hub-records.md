@@ -1,4 +1,4 @@
-# Action Hub: inbox, PM notes, to-dos, stories, repos, schedules, finding marks
+# Action Hub: inbox, PM notes, to-dos, stories, repos, schedules, settings, finding marks
 
 ## inbox/M-NNN
 The owner's inbox: the PM's answer to every question the owner asks in a note (on a question, a to-do or
@@ -187,6 +187,44 @@ schedule also carries three derived fields, never stored: `last_outcome`, the ti
 `tick_run_state`; null for none); `last_run`, that record's time when it is `started` (null otherwise, so
 a `failed` record is no run); and `next_due`, the first slot after now by `kitlib.autotasks.due`'s rule,
 in the hub machine's local time like `first_run` (null when off).
+
+## settings/<setting>
+The owner's settings that the hub's jobs read on their next run, set from the page's Settings section
+(`kitlib.hubsite.apisettings`; the ids and the one parser are `kitlib.hubclient.ownersettings`). Two
+kinds: `settings/usage_crossover`, the usage crossover mode, and `settings/coordinator-<key>`, one
+coordinator's switch, `<key>` a sessions.json agent entry's key.
+
+| Field | Meaning |
+|---|---|
+| setting | `usage_crossover` or `coordinator` |
+| value | the mode, one of `notify`, `normal`, `full` (`kitlib.launcher.settings.CROSSOVER_MODES`); for a coordinator `on` or `off` |
+| key | coordinator only: the sessions.json agent entry's key |
+| set_at, via | server: when and by which path it was last set |
+
+`POST /api/v1/settings` (owner) takes {setting, value, key?, if_version?}; an agent is refused
+`forbidden`. A mode with a key, a value not in the lists above, or a key that is not a sessions.json
+agent entry (a plain entry's included, and any key while the entries cannot be read) is `invalid`
+naming the field, with nothing written. Setting one again takes its `if_version`; without it, or with
+another, it is `conflict`, whose error names the setting's `id`. Nothing writes sessions.json or
+local.json, and no switch ever stops a running session.
+
+`GET /api/v1/settings` (anyone) answers:
+- `usage_crossover`: {value, source, set_at, via, version}, the mode the usage crossover job acts on:
+  the hub's when it holds a valid mode (source `hub`), else local.json's `launcher.usage_crossover`
+  (source `local.json`); a local.json that cannot be read gives a null value and `error` when the hub
+  has none.
+- `coordinators`: one row {key, repo, state, source, set_at, via, version} per sessions.json agent
+  entry. `state` is `on` or `off` from the hub's switch (source `hub`); with no switch it is `off`
+  when the entry's `autostart` is false and `default` when it is absent or true (source
+  `sessions.json`): the restart job's own rule, which restarts it after a crash or on a wake only
+  (docs/launcher.md "Hub restart"). When the entries cannot be read the answer carries
+  `coordinators_error`, and the rows come from the hub's switches alone. A stored switch whose value
+  is neither on nor off counts as none.
+- `toggles`: {key: `on`|`off`} of the hub's switches only, what `ownersettings.read` takes.
+
+A switch is the entry's effective `autostart` (`ownersettings.apply`) for every reader of it: the
+restart job (docs/launcher.md "Hub restart"), the PM checklist's coordinator lines (docs/pm-start.md,
+`sessions_file`) and the PM watcher's session list.
 
 ## finding_marks/<fingerprint>
 The owner's mark on one maintenance-lint finding (docs/maint-lint.md), so it stops showing: {status, repo,

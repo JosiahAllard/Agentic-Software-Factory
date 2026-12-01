@@ -58,15 +58,20 @@ class Run(unittest.TestCase):
         self.assertEqual(run(a, {'kind': 'shell'}, lambda *x, **k: Decision('allow')), (0, ''))
         self.assertEqual(run(a, {'kind': 'shell'}, lambda *x, **k: Decision('deny', 'r', 'why')), (3, 'deny r\n'))
 
-    def test_decide_gets_the_action_the_environment_and_the_adapters_profile(self):
-        a, seen = FakeAdapter(), {}
+    def test_decide_gets_the_action_the_environment_and_the_adapters_profile_and_review_reader(self):
+        class Reviewing(FakeAdapter):
+            def agent_review(self):
+                return 'reader'
+        a, seen = Reviewing(), {}
 
-        def decide(action, ctx=None, environ=None, profile=None):
-            seen.update(action=action, environ=environ, profile=profile())
+        def decide(action, ctx=None, environ=None, profile=None, review=None):
+            seen.update(action=action, environ=environ, profile=profile(), review=review)
             return Decision('allow')
         run(a, {'kind': 'edit', 'who': 'a1'}, decide)
         self.assertEqual(seen['action'], Action('edit', agent='a1'))
-        self.assertEqual((seen['environ'], seen['profile']), ({}, a.profile))
+        self.assertEqual((seen['environ'], seen['profile'], seen['review']()), ({}, a.profile, 'reader'))
+        run(FakeAdapter(), {'kind': 'edit'}, decide)
+        self.assertIsNone(seen['review'])
 
     def test_an_ask_is_lowered_only_on_a_host_without_ask(self):
         ask = lambda *x, **k: Decision('ask', 'r', 'why', 'cmd')       # noqa: E731
@@ -176,7 +181,7 @@ class Several(unittest.TestCase):
     def by_path(self, verdicts):
         seen = []
 
-        def decide(action, ctx=None, environ=None, profile=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None):
             seen.append(action.path)
             v = verdicts.get(action.path, 'allow')
             return Decision(v, 'r-' + action.path, 'about ' + action.path)
@@ -227,7 +232,7 @@ class NoIdentity(unittest.TestCase):
     def seen(self, adapter, payload, environ):
         got = []
 
-        def decide(action, ctx=None, environ=None, profile=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None):
             got.append(action)
             return Decision('allow')
         with mock.patch('kitlib.guard.decide', decide):
@@ -252,7 +257,7 @@ class NoIdentity(unittest.TestCase):
                 return tuple(Action('edit', path=str(i)) for i in range(5))
         budgets = []
 
-        def fake(guard, action, environ, profile, deadline):
+        def fake(guard, action, environ, profile, deadline, review=None):
             budgets.append(deadline)
             time.sleep(0.03)
             return Decision('allow')
@@ -268,7 +273,7 @@ class NoIdentity(unittest.TestCase):
         the budget early; the timeout reason names the whole budget, not what was left of it."""
         budgets = []
 
-        def fake(guard, action, environ, profile, deadline):
+        def fake(guard, action, environ, profile, deadline, review=None):
             budgets.append(deadline)
             return None                                 # still deciding
         a = FakeAdapter()
@@ -379,7 +384,7 @@ class RefusalLog(unittest.TestCase):
         a.capabilities = HostCapabilities(('PreToolUse',), True, False, True, True, 'x')
         tags = []
 
-        def deny(action, ctx=None, environ=None, profile=None):
+        def deny(action, ctx=None, environ=None, profile=None, review=None):
             role = 'subagent' if action.agent else 'main'
             tags.append(role)
             return Decision('deny', 'r', 'why [kit guard: rule=r role=%s]' % role)

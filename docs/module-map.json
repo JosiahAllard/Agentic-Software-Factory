@@ -1555,6 +1555,12 @@
   },
   {
    "from": "guard",
+   "to": "landing",
+   "kind": "build",
+   "why": "guard uses work"
+  },
+  {
+   "from": "guard",
    "to": "ledger",
    "kind": "build",
    "why": "guard uses services"

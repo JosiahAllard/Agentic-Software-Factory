@@ -20,8 +20,10 @@ GUARD = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abs
 SLACK_PERCENT = 5
 # raised for judging a git write after a cd that may fail or may not run in every folder it may run in: cdfail.py,
 # cdtrack.track's other folders (the cd block moved out of shell.py), commands_git.alt_dirs and the git rules'
-# judging in each (rules_gitjail.git_place, git_named_refusal)
-TOTAL_CEILING = 18900
+# judging in each (rules_gitjail.git_place, git_named_refusal); raised as design-first came to judge the
+# review the kit-design-review pointer names, with its pass record, and the design-record rule (rules_edit.py),
+# and the review reader decide() hands the rules (context.py, rules.py)
+TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1230,
@@ -31,7 +33,7 @@ CEILINGS = {
     'commands_env.py': 302,
     'commands_git.py': 169,
     'commands_nested.py': 616,
-    'context.py': 591,
+    'context.py': 615,
     'delegfile.py': 579,
     'fallback.py': 526,
     'gaterole.py': 89,
@@ -44,9 +46,9 @@ CEILINGS = {
     'prepush.py': 582,
     'refusal_log.py': 169,
     'rolepolicy.py': 626,
-    'rules.py': 734,
+    'rules.py': 740,
     'rules_base.py': 491,
-    'rules_edit.py': 1183,
+    'rules_edit.py': 1236,
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
     'rules_gitjail.py': 333,

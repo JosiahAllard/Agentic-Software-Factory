@@ -275,7 +275,7 @@ class HostConformance(object):
             with self.subTest(case=c['name']):
                 seen = []
 
-                def decide(action, ctx=None, environ=None, profile=None, last=want[-1]):
+                def decide(action, ctx=None, environ=None, profile=None, review=None, last=want[-1]):
                     seen.append(action)
                     return Decision('deny', 'r', 'no') if action == last else Decision('allow')
                 self.assertEqual(self.hook(c['event'], c['payload'], decide)[:2], ('deny', 'no'))

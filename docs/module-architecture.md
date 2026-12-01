@@ -234,6 +234,7 @@ None: no module is open to every other.
 | guard | host | build | guard uses facts |
 | guard | hubvalidate | build | guard uses services |
 | guard | kitlib-root | build | guard uses base |
+| guard | landing | build | guard uses work |
 | guard | ledger | build | guard uses services |
 | guard | lock | build | guard uses services |
 | guard | ownerfiles | build | guard uses services |

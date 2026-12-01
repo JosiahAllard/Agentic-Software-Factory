@@ -183,6 +183,20 @@ class AgentModels(unittest.TestCase):
         self.assertEqual(AM.models(RID, self.env, self.home), ['claude-opus-5-5', 'claude-sonnet-5-5'])
         self.assertIsNone(AM.file_models(os.path.join(self.dir, 'gone.jsonl')))
 
+    def test_agent_review_reads_type_and_final_report(self):
+        self.assertIsNone(AM.agent_review('9f1c2a3b-0000-4000-8000-000000000001', self.env, self.home))
+        self.assertEqual(AM.agent_review(RID, self.env, self.home), (False, None, None))
+        os.makedirs(os.path.join(self.dir, 'agent-%s.jsonl' % RID2))         # a folder: open() fails
+        self.assertEqual(AM.agent_review(RID2, self.env, self.home), (True, None, None))
+        report = {'type': 'assistant', 'message': {'role': 'assistant', 'model': 'claude-opus-5-5', 'content': [
+            {'type': 'tool_use', 'id': 't1', 'name': AM.HANDBACK, 'input': {'message': 'Design: APPROVE'}}]}}
+        self.write(RID, [json.dumps(r) for r in records('claude-opus-5-5')] + [json.dumps(report)])
+        self.assertEqual(AM.agent_review(RID, self.env, self.home), (True, None, 'Design: APPROVE'))
+        with open(os.path.join(self.dir, 'agent-%s.meta.json' % RID), 'w', encoding='utf-8') as f:
+            json.dump({'agentType': 'pm-kit:analyst'}, f)
+        self.assertEqual(AM.agent_review(' %s ' % RID, self.env, self.home),
+                         (True, 'pm-kit:analyst', 'Design: APPROVE'))
+
     def test_a_folder_reached_twice_is_read_once(self):
         self.write(RID, [json.dumps(r) for r in records('claude-opus-5-5')])
         dirs = AM.projects_dirs(self.env, self.home)

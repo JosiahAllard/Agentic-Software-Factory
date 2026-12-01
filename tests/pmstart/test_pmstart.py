@@ -229,8 +229,33 @@ class LivenessTest(unittest.TestCase):
 
     def test_a_consultant_entry_is_left_to_the_coordinator_line(self):
         sess = json.dumps({"k": {"name": "consultant-kit", "repo": "kit", "agent": "pm-kit:consultant"}})
-        (line,) = pmstart.liveness(CFG, [], read=lambda p: sess, account=lambda: "2")
+        (line,) = pmstart.liveness(CFG, [], read=lambda p: sess, account=lambda: "2", toggles=lambda: ({}, None))
         self.assertTrue(line.startswith("coordinator k "), line)
+
+    TOGGLED = json.dumps({"on": {"name": "on-a1", "agent": True, "autostart": False},
+                          "off": {"name": "off-a1", "agent": True}})
+
+    def coordinators(self, toggles):
+        return pmstart.liveness(CFG, [], read=lambda p: self.TOGGLED, account=lambda: "2",
+                                repos={}, toggles=toggles)
+
+    def test_the_owners_hub_switches_decide_which_coordinators_are_listed(self):
+        out = self.coordinators(lambda: ({"on": True, "off": False}, None))
+        self.assertEqual([l.split()[1] for l in out], ["on"])
+
+    def test_an_unread_hub_says_so_and_answers_from_sessions_json(self):
+        out = self.coordinators(lambda: ({}, "NotRunning"))
+        self.assertEqual(out[0], "coordinator lines use sessions.json autostart: hub settings not read (NotRunning)")
+        self.assertEqual([l.split()[1] for l in out[1:]], ["off"])
+
+    def test_the_default_reader_gives_why_when_the_hub_key_is_unreadable(self):
+        def broken():
+            raise pmstart.HubSettingsError("no hub key")
+        with mock.patch.object(pmstart, "hub_settings", broken):
+            self.assertEqual(pmstart.hub_toggles(), ({}, "HubSettingsError"))
+            out = self.coordinators(None)
+        self.assertIn("(HubSettingsError)", out[0])
+        self.assertEqual([l.split()[1] for l in out[1:]], ["off"])
 
 
 class ChecklistTest(unittest.TestCase):

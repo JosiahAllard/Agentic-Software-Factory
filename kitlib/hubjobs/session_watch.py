@@ -35,6 +35,7 @@ import re
 import time
 
 from kitlib import pmwatch as W
+from kitlib.hubclient import ownersettings
 from kitlib.hubsite import jobs
 
 NAME = 'session-watch'
@@ -62,7 +63,9 @@ def make(sources):
         host = host_module()
     except (ImportError, AttributeError, OSError, ValueError):     # registry.RegistryError
         return None
-    return jobs.Job(NAME, EVERY_S, SessionWatch(host))
+    # sources.settings is read at each check: the hub sets it once its store is open
+    return jobs.Job(NAME, EVERY_S, SessionWatch(
+        host, settings=lambda: (getattr(sources, 'settings', None) or dict)()))
 
 
 def push_of(events):
@@ -85,10 +88,14 @@ class SessionWatch(object):
     (host_module), `config()` the "pm_watch" dict (default kitlib.pmwatch.load_config),
     `notice_dir()` the lock notice folder (default configured_notice_dir), `usage` the usage
     reader (default kitlib.pmwatch.usage when the config has a launcher key, else none), `rc` the
-    REMOTE check (None: rc_check over the host's records; False: none), `clock` epoch seconds."""
+    REMOTE check (None: rc_check over the host's records; False: none), `clock` epoch seconds,
+    `settings()` the hub store's settings/ documents (default none), whose coordinator switches
+    every check applies to sessions.json's autostart (kitlib.hubclient.ownersettings)."""
 
-    def __init__(self, host, config=None, notice_dir=None, usage=None, rc=None, clock=None):
+    def __init__(self, host, config=None, notice_dir=None, usage=None, rc=None, clock=None,
+                 settings=None):
         self.host = host
+        self.settings = settings or dict
         self.config = config or W.load_config
         self.notice_dir = notice_dir or W.configured_notice_dir
         self.usage = usage
@@ -123,13 +130,14 @@ class SessionWatch(object):
 
     def _build(self, cfg, sessions, path):
         state = W.load_state(path)
+        files = W.SessionsFile(sessions, lambda: ownersettings.toggles_from_docs(self.settings()))
         usage = self.usage
         if usage is None:
             usage = W.usage if W.launcher_configured() else (lambda: {})
         rc = self.rc
         if rc is None:
-            rc = W.rc_check(sessions, self.host.rc_records)
+            rc = W.rc_check(files, self.host.rc_records)
         return W.Watcher(state if isinstance(state, dict) else {}, usage,
-                         cfg.get('alerts_dir') or self.host.default_alerts_dir(), sessions,
+                         cfg.get('alerts_dir') or self.host.default_alerts_dir(), files,
                          self.host.newest_finder(), notice_dir=self.notice_dir(),
                          rc=rc or None, preload_modules=self.host.PRELOAD)

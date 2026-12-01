@@ -222,6 +222,7 @@ class IdleEvents(unittest.TestCase):
                        "n": {"repo": "x", "agent": True}}, f)
         self.assertEqual(W.watched_sessions(p), ["gamma", "n7"])
         self.assertEqual(W.watched_sessions(os.path.join(self.root, "none.json")), [])
+        self.assertEqual(W.watched_sessions(p, {"r": False, "g": True}), ["gamma", "gb"])
 
     def test_watched_sessions_reads_bom_file(self):
         p = os.path.join(self.root, "bom-sessions.json")
@@ -320,7 +321,7 @@ class WatcherRun(unittest.TestCase):
 
     def watcher(self, state, usage_reader=None):
         return W.Watcher(state, usage_reader or (lambda: dict(self.use)),
-                         self.alerts, self.sessions, self.mt.get)
+                         self.alerts, W.SessionsFile(self.sessions, None), self.mt.get)
 
     def test_first_run_is_baseline_only(self):
         with open(os.path.join(self.alerts, "old.json"), "w") as f:

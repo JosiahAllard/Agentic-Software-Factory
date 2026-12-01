@@ -182,6 +182,11 @@ class DesignFirst(unittest.TestCase):
                 self.passed(self.write('pkg', 'new.py'))
                 self.assertEqual(self.calls, [AID])
 
+    def test_a_matching_pass_record_does_not_pass_its_own_reviewer(self):
+        dr.write_pass(self.git_dir, BUILDER, 'kit/wt', self.design, self.sha)
+        self.point(BUILDER)
+        self.refused(self.write('pkg', 'new.py'))
+
     def test_a_test_or_a_doc_is_written_before_it(self):
         for parts in (('tests', 'test_new.py'), ('pkg', 'test_old.py'), ('src', 'test', 'X.java'),
                       ('README.md',), ('docs', 'guide.txt')):

@@ -13,7 +13,7 @@ from kitlib import config as kconfig
 from kitlib import guard
 from kitlib.git import repo
 from kitlib.guard import commands_nested as cn
-from kitlib.guard import context, rules
+from kitlib.guard import context, modes, rules
 from kitlib.guard import shell as sh
 from kitlib.host.registry import PLUGIN_NAME
 
@@ -740,6 +740,25 @@ class ShellForms(Base):
         self.jailed(self.run_bash('git clone https://example.invalid/r.git "%s"' % W.fwd(os.path.join(self.w.plain, 'r'))))
         self.allowed(self.run_bash('git worktree add "%s" -b x' % W.fwd(os.path.join(self.w.temp, 'wt2'))))
         self.allowed(self.run_bash('git clone https://example.invalid/r.git "%s"' % W.fwd(os.path.join(self.w.temp, 'r'))))
+
+    def test_a_refused_repository_or_archive_is_aimed_at_temp(self):
+        # a repository or archive made inside a checkout would sit there untracked (a main checkout's
+        # stalls every landing), so the Instead aims it at temp from a main checkout and a worktree alike
+        plain, main = W.fwd(self.w.plain), W.fwd(self.w.main)
+        for text, name in (('git -C "%s" worktree add --detach "%s/rtb" origin/staging' % (main, plain), 'rtb'),
+                           ('git clone https://example.invalid/r.git "%s/rtb"' % plain, 'rtb'),
+                           ('git -C "%s" archive -o "%s/a.tar" HEAD' % (main, plain), 'a.tar')):
+            for cwd in (self.w.main, self.w.wt):
+                with self.subTest(text=text, cwd=cwd):
+                    d = self.jailed(self.run_bash(text, cwd=cwd))
+                    self.assertIn('%s/%s' % (W.fwd(self.w.temp), name), d.instead)
+                    self.assertNotIn('%s/%s' % (main, name), d.instead)
+                    self.assertNotIn('%s/%s' % (W.fwd(self.w.wt), name), d.instead)
+        # an inline alias's word has no span to aim: where the session runs, never a cd into a checkout
+        # (git-alias at its kit default, warn, so the jail's own refusal is the one made)
+        with mock.patch.dict(modes.DEFAULTS, {'git-alias': modes.WARN}):
+            d = self.jailed(self.run_bash("git -c alias.a='archive --output=%s/a.tar' a HEAD" % plain))
+        self.assertEqual(d.instead, 'pwd')
 
     def test_git_reads_anywhere(self):
         for text in ('git -C "%s" status' % W.fwd(self.w.sib), 'git -C "%s" log --oneline -3' % W.fwd(self.w.plain),
@@ -1929,7 +1948,19 @@ class DevDrive(Base):
         d = self.jailed(self.run_bash('git worktree add "%s/w" -b x/y' % W.fwd(self.off), env=self.agents),
                         'dev-drive')
         self.assertIn('is not on the Dev Drive', d.reason)
+        self.assertIn(W.fwd(self.w.temp), d.instead)        # temp on the Dev Drive, never a checkout
+        self.assertNotIn(W.fwd(self.off), d.instead)
+        self.assertNotIn(W.fwd(self.w.wt), d.instead)
         self.allowed(self.run_bash('git worktree add "%s/w" -b x/y' % W.fwd(self.w.temp), env=self.agents))
+
+    def test_git_making_a_folder_with_no_temp_on_the_dev_drive_gives_pwd(self):
+        self.bound()
+        away = tempfile.mkdtemp(prefix='kit-guard-offtmp-', dir=os.path.dirname(self.w.base))
+        self.addCleanup(shutil.rmtree, away, True)
+        ctx = self.w.ctx(environ={'AGENT_TEMP': self.off}, tempdir=away)
+        d = self.jailed(guard.decide(action(bash('git worktree add "%s/w" -b x/y' % W.fwd(self.off), self.w.wt, True)),
+                                     ctx), 'dev-drive')
+        self.assertEqual(d.instead, 'pwd')
 
     def test_a_mark_root_off_the_dev_drive_is_dropped_with_a_warning(self):
         notes = os.path.join(self.off, 'pmnotes')

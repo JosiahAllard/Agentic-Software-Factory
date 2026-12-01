@@ -310,11 +310,11 @@ def judge(target, rs):
     return OUTSIDE, None
 
 
-def destination(rs, dev=None):
-    """Where the alternative aims: the session's own checkout, else the temp folder; never one a
-    read-only or add-only root holds (a role whose checkout is read-only is pointed at temp), nor,
-    with `dev` (the Dev Drive's root), one off the Dev Drive."""
-    for kind in (CHECKOUT, TEMP):
+def destination(rs, dev=None, kinds=(CHECKOUT, TEMP)):
+    """Where the alternative aims: the first root of `kinds`, by default the session's own checkout,
+    else the temp folder; never one a read-only or add-only root holds (a role whose checkout is
+    read-only is pointed at temp), nor, with `dev` (the Dev Drive's root), one off the Dev Drive."""
+    for kind in kinds:
         for r in rs:
             if r.kind == kind and judge(r.path, rs)[0] is None and (not dev or on_drive(r.path, dev)):
                 return r

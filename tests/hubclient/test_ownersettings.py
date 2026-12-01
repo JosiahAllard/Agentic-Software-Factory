@@ -28,6 +28,12 @@ class OwnerSettings(unittest.TestCase):
         self.assertEqual(OS.toggles_from_docs(docs), {'a': True, 'b': False})
         self.assertEqual(OS.doc_id(OS.COORDINATOR, 'a'), 'coordinator-a')
 
+    def test_read_gives_on_and_off_as_bools_and_leaves_any_other_value_out(self):
+        class Up(object):
+            def get(self, path, timeout=None):
+                return {'ok': True, 'toggles': {'a': 'on', 'b': 'off', 'c': 'x'}}
+        self.assertEqual(OS.read(Up(), 1.5), ({'a': True, 'b': False}, None))
+
     def test_read_gives_the_class_name_when_the_hub_is_not_running(self):
         class Down(object):
             def get(self, path, timeout=None):

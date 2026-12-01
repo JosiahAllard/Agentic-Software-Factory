@@ -71,6 +71,7 @@ from kitlib.hubjobs import session_watch
 from kitlib.hubsite import jobs
 from kitlib.launcher import accounts as A
 from kitlib.launcher import handoff, lookup, pipes, relaunch, state
+from kitlib.launcher import settings as lsettings
 from kitlib.launcher import stop as lstop
 from kitlib.launcher import unlisted as UL
 from kitlib.launcher.settings import LaunchError
@@ -206,7 +207,6 @@ def pm_crossover_argv(kit, target, name, state_path=None, what_if=False):
 
 def make(sources):
     from kitlib.hubclient import push
-    from kitlib.launcher import settings as lsettings
     home = getattr(sources, 'home', None)
     try:
         lsettings.load(home).state_dir()
@@ -236,7 +236,6 @@ def hub_load(home, read):
     when `read()` (the store's settings/ documents; None: none) holds a valid one, else
     local.json's (kitlib.hubsite.apisettings.crossover_mode)."""
     from kitlib.hubsite import apisettings
-    from kitlib.launcher import settings as lsettings
     s = lsettings.load(home)
     s.usage_crossover = apisettings.crossover_mode(read() if read else {}, s.usage_crossover)[0]
     return s

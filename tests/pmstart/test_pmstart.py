@@ -257,6 +257,19 @@ class LivenessTest(unittest.TestCase):
         self.assertIn("(HubSettingsError)", out[0])
         self.assertEqual([l.split()[1] for l in out[1:]], ["off"])
 
+    def test_the_default_reader_asks_the_loopback_hub_on_its_port(self):
+        from kitlib.hubclient import client as hubclient
+        asked = []
+
+        class Up(object):
+            def get(self, path, timeout=None):
+                asked.append((path, timeout))
+                return {"toggles": {"a": "on", "b": "off"}}
+        with mock.patch.object(pmstart, "hub_settings", lambda: mock.Mock(port=8790)), \
+                mock.patch.object(hubclient, "hub_client", lambda port: Up() if port == 8790 else None):
+            self.assertEqual(pmstart.hub_toggles(), ({"a": True, "b": False}, None))
+        self.assertEqual(asked, [("/settings", hubclient.HUB_SITE_TIMEOUT_S)])
+
 
 class ChecklistTest(unittest.TestCase):
     def test_all_pass(self):

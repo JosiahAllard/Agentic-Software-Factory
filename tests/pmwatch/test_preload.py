@@ -16,7 +16,7 @@ WATCH_PATH = ('kitlib.pmwatch',) + PRELOADED
 BUILD = """
 from hosts.claude.adapter import claude_host
 from kitlib import pmwatch
-pmwatch.Watcher({}, lambda: {}, 'alerts', 'sessions.json', lambda name: None,
+pmwatch.Watcher({}, lambda: {}, 'alerts', pmwatch.SessionsFile('sessions.json', None), lambda name: None,
                 preload_modules=claude_host.PRELOAD)
 """
 

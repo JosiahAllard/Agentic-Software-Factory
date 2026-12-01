@@ -43,7 +43,7 @@ The machine config (docs/kit-json.md "Machine config keys"), key `launcher` (che
 | `orgs` | `"<n>"`: an organization sign-in's config folder, for `--org n` | `--org` refused |
 | `coordinator_agent` | the agent file a coordinator runs as | `coordinator` |
 | `pm_resume_beside_desktop` | `true`: `after-reboot` resumes the PM session even while the desktop app or an unnamed session runs | `false`: it skips |
-| `usage_crossover` | what the hub's usage crossover job may do: `notify`, `normal` or `full` ("Usage crossover") | `notify`: it only says what it would do |
+| `usage_crossover` | what the hub's usage crossover job may do: `notify`, `normal` or `full` ("Usage crossover"); the mode set in the hub's Settings wins over it | `notify`: it only says what it would do |
 | `terminal` | Linux: the terminal command a window opens in, a list of words, with `/bin/bash -c <script>` appended (`["xterm", "-e"]`; "The window") | a detached tmux session |
 
 `repos` keys match case-sensitively and must equal the `repo` values in sessions.json.
@@ -160,7 +160,7 @@ Tests: tests/launcher/test_pipes.py.
 
 The hub's timed job `usage-crossover` (`kitlib/hubjobs/usage_crossover.py`; its decisions are in `kitlib/hubjobs/_crossover_decide.py`, whose docstring holds its states; docs/hub-push.md "Push notifications", which lists the timed jobs) moves a session to another account as its account nears the weekly limit, every 300 s, the first run 60 s after the hub starts. The decision is `_crossover_decide.decide`, which reads nothing itself.
 
-`launcher.usage_crossover`, read again at each run so a change needs no hub restart, sets what it may do:
+The mode sets what it may do. It is read again at each run, so a change needs no hub restart: the mode set in the hub's Settings when there is one (docs/hub-records.md "settings/<setting>"), else `launcher.usage_crossover`. Its messages name it as the crossover mode (hub Settings, else launcher.usage_crossover).
 
 | Value | What the job does |
 |---|---|
@@ -208,7 +208,7 @@ Known limits:
 
 ## Hub restart
 
-The hub server's timed job `coord-restart` (`kitlib/hubjobs/coord_restart.py`; docs/hub-push.md "Push notifications") restarts a stopped coordinator, every 300 s, the first run 120 s after the hub starts. It looks only at agent entries of sessions.json that the PM checklist lists as not running (`kitlib.launcher.lookup` `down_entries`: a name, `autostart` not false); plain sessions are left alone. A start runs `launch.py start --session KEY --account N` as a windowless child, the line the checklist prints, at most one per run; that start rewrites the entry's account and name in sessions.json (and coordinators.json for a repo's main coordinator), as `start --session` does ("Start"). The decision is `coord_restart.decide`, which reads nothing itself.
+The hub server's timed job `coord-restart` (`kitlib/hubjobs/coord_restart.py`; docs/hub-push.md "Push notifications") restarts a stopped coordinator, every 300 s, the first run 120 s after the hub starts. It looks only at agent entries of sessions.json that the PM checklist lists as not running (`kitlib.launcher.lookup` `down_entries`: a name, `autostart` not false, after the owner's switches are applied); plain sessions are left alone. A start runs `launch.py start --session KEY --account N` as a windowless child, the line the checklist prints, at most one per run; that start rewrites the entry's account and name in sessions.json (and coordinators.json for a repo's main coordinator), as `start --session` does ("Start"). The decision is `coord_restart.decide`, which reads nothing itself.
 
 The account is the one that resets first among those under the limit (`accounts.restart_pick`): of the signed-in accounts whose week has reset (`accounts.week_state`, "Usage": its recorded reset passed, 0%, even on a stale reading) or whose reading (each account's usage file with the newest `updated_at`) is fresh, at most 60 minutes old (`kitlib.pmwatch` `STALE_MINUTES`, the stale line of "Usage"), and under `accounts.HEADROOM_LIMIT` (95%) of its week, the one whose week resets soonest. A tie goes to the last account, then the lowest number. A missing file, a week with no percentage or no reset time, and a reading more than 60 minutes old or of unknown age whose week has not reset never count as under the limit. The five-hour window is never read.
 
@@ -225,7 +225,15 @@ It holds, starting nothing, when:
 
 A start is pushed as `restarted`, or as `restarted-unchecked` when the account has no usage file, so its limit was not checked (as `check_headroom` does for other launches). A push's detail is `KEY:aN`, and each word goes out once per down spell. The hub keeps one owed push per job and a newer one replaces it, so a run pushes at most one event: one word (a start first, then `gave-up`, `over-limit`, `not-signed-in`), its detail every `KEY:aN` of that word that fits the 64-character field, joined by `.`. Only what that event carries counts as sent; the rest goes out on a later run. A start that ends a failing streak (3 failures in a row) pushes its `restarted` on the next run, since the hub pushes `recovered` straight after that run and it would replace the start's push. A child that exits non-zero or runs past 180 s is a job failure (hub health) and still counts toward the cap. `coord-restart.json` in `launcher.state_dir` keeps `{key: {seen_at, started_at, account, starts, held}}`, so a hub restart keeps the cap and the wake baseline. Hub health's `note` lists every entry's state.
 
-To keep a coordinator down until its repository gains startable work, stop it with `launch.py stop --name <name>` and no `--successor` (the PM's step on `ready to stop:`); to keep it down for good, set `"autostart": false` on its entry. The PM checklist line is unchanged.
+To keep a coordinator down until its repository gains startable work, stop it with `launch.py stop --name <name>` and no `--successor` (the PM's step on `ready to stop:`); to keep it down for good, switch it off in the hub's Settings, or set `"autostart": false` on its entry.
+
+The owner's switch. Each run reads the hub's settings once (`Sources.settings`, the store's `settings` documents; docs/hub-records.md "settings/<setting>") and applies each coordinator switch as the entry's `autostart` (`kitlib.hubclient.ownersettings.apply`), so a switch wins over sessions.json and the PM checklist's coordinator lines follow the same effective value (docs/pm-start.md, `sessions_file`). A switch never stops a running session. Each entry is in one of three states:
+
+- off (the switch, or `"autostart": false` with none): never started, and noted `autostart off`;
+- default (no switch, `autostart` absent or true): the rules above, unchanged: a crash restarts it, and a deliberate stop holds it until a wake;
+- on (the switch): as default, except that a deliberate stop does not hold it, so it starts with no wake and no wake read (`coord_restart.decide`'s `owner_on`); the start cap, backoff, claims and account pick still apply. A fill hold for its repository or the machine (`fill-hold.json`, read once in a run that has an on entry down) keeps the default rule for it; a `fill-hold.json` that cannot be read keeps the default rule for every on entry, with the note `<key>: owner on, fill-hold.json unreadable: wake rule kept`.
+
+The first run that sees a switch's new version records it as `toggle_seen` in the entry's record, down or running; an entry newly switched on that is down then counts as seen down twice, so it starts on that run rather than waiting a second one. The version is kept, so a hub restart does not repeat that; a later stop waits the two runs as before.
 
 Each run's note names every agent entry (`agent` true, key not `_`) that is not running, meaning neither its name nor another session of its stem is live (`coord_restart.not_running`). An entry the job decides on gets its own `KEY: <reason>`. Entries it never restarts are listed in one `left down: KEY (autostart off), ...` note, with the first reason that holds, tested in this order: `no name` (its liveness cannot be read), `no stem`, `autostart off`. The note reads `every coordinator is running` only when no entry is left down, so a coordinator kept down by `"autostart": false` after a reboot shows on `hub.py status` rather than looking up.
 
@@ -277,7 +285,7 @@ In `launcher.state_dir`, machine state outside git; copy the examples to start:
 - `sessions.json` (`docs/launcher.sessions.example.json`): `{key: {repo, agent, stem, state, brief?, account, name, autostart?}}`. `agent` true runs the coordinator agent, a string that agent, false a plain session. A `_` key is a note.
 - `coordinators.json` (`docs/launcher.coordinators.example.json`): `{repo: account, pm_session_id, pm_folder, pm_account, pm_name?}`; `pm_name` is the name `pm-relaunch` or `pm-crossover` gave the PM, and `pm-crossover` also writes `pm_account`. A value starting with `<` is a placeholder and is ignored.
 - `stop.log`, `after-reboot.log`: one timestamped line per action.
-- `coord-restart.json`: the hub's coordinator restart job's sightings and starts, and the boot it last ran `after-reboot` for ("Hub restart").
+- `coord-restart.json`: the hub's coordinator restart job's sightings and starts, the version of each owner switch it has seen (`toggle_seen`), and the boot it last ran `after-reboot` for ("Hub restart").
 - `usage-crossover.json`: the hub's usage crossover job's open crossings, starts, asks, targets, last pushes, readings, each account's week readings of the last 2 hours (`weeks`, the PM's burn rate), the PM's old process after a crossover (`pm_old`) and the crossings cleared this week; `usage-crossover.log`: one timestamped line per reading change and per changed decision ("Usage crossover").
 - `fill-hold.json`: the PM's holds on new work, `{"machine": hold, "repos": {name: hold}}`, a hold `{reason, set_at, until?}`, written by `launch.py fill-hold` and read by the hub's fill watch (docs/hub-fill.md "PM hold and usage").
 - `pipes.json`: `{name: {pid, session_id, pipe, proc_start, entrypoint, recorded_at}}`, written by `start` and trimmed by `stop` ("Pipe addresses").

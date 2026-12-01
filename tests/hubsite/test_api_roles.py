@@ -13,6 +13,7 @@ from kitlib.hubsite import skilledits
 from kitlib.hubsite.api import AGENT, ANY, APPROVER, BASE, LOCK_WRITE, OWNER
 from kitlib.hubsite.store import Store
 from tests.gitfixture import TempRepo
+from tests.home import temp_home
 from tests.hubsite.httpfix import FINDING
 
 CLOCK = lambda: '2026-01-02T03:04:05+00:00'      # noqa: E731
@@ -235,6 +236,8 @@ def seed_skill_edit(store, status='draft'):
 MARK_BODY = {'fingerprint': FINDING['fingerprint'], 'status': 'dismissed'}
 ACT_BODY = {'kind': 'act', 'finding': FINDING['fingerprint']}
 SCHEDULE_BODY = {'task': 'maint-lint', 'repo': 'r', 'cadence': 'daily', 'at': '04:00'}
+# a switch for the one agent entry RolesCase's coordinator_entries gives
+SETTINGS_BODY = {'setting': 'coordinator', 'key': 'kit', 'value': 'on'}
 ADD_BODY = {'repo': URL, 'title': 't', 'head': None, 'branch': 'kit/x',   # head: setUpModule
             'files': [{'path': 'new.md', 'base_blob': None, 'content': 'x\n'}]}
 
@@ -293,6 +296,8 @@ ROWS = {
                                     {'kind': 'plan', 'folder': 'f', 'if_version': 1}, None),
     ('GET', '/schedules'): (None, None, None),
     ('POST', '/schedules'): (seed_repo, SCHEDULE_BODY, None),
+    ('GET', '/settings'): (None, None, None),
+    ('POST', '/settings'): (None, SETTINGS_BODY, None),
     ('GET', '/findings'): (None, None, None),
     ('GET', '/finding_marks'): (None, None, None),
     ('POST', '/finding_marks'): (None, MARK_BODY, None),
@@ -392,12 +397,14 @@ class RolesCase(unittest.TestCase):
     def fresh(self, seed):
         root = tempfile.mkdtemp(prefix='kit-hubapi-')
         self.addCleanup(shutil.rmtree, root, True)
+        temp_home(self)         # GET settings reads local.json's crossover mode
         store = Store.open(root, clock=CLOCK)
         self.addCleanup(store.close)
         doc_id = seed(store) if seed else 'X-1'
         return store, api.Api(store, views=Views(), clock=CLOCK, approval_key=lambda: KEY,
                               checkout=lambda repo: GIT[0].root, lock=LockDoor(),
                               schedule_repos=lambda: [('r', root, 'r')],
+                              coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
                               tick_seen=lambda: None, tick_state=lambda: {},
                               kit_blob=lambda branch, path: skilledits.git_blob(
                                   SKILL_EDIT.encode('utf-8'))), doc_id
@@ -452,6 +459,8 @@ class RolesCase(unittest.TestCase):
                 ('POST', '/pages/{id}/place'): ANY,
                 # the owner sets the kit's automatic tasks; an agent only reads them
                 ('GET', '/schedules'): ANY, ('POST', '/schedules'): OWNER,
+                # the owner's crossover mode and coordinator switches, as for schedules
+                ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
                 ('POST', '/records/{repo}'): OWNER, ('POST', '/records/{repo}/{id}/edit'): OWNER,
                 ('POST', '/records/{repo}/{id}/delete'): OWNER,
                 ('POST', '/records/{repo}/{id}/unblock'): OWNER,
@@ -510,6 +519,13 @@ class RolesCase(unittest.TestCase):
                 # and it reads them
                 status, obj = a.call('GET', BASE + '/schedules', AGENT)
                 self.assertEqual((status, obj['items']), (200, []))
+
+    def test_an_agent_cannot_change_a_setting(self):
+        store, a, _ = self.fresh(None)
+        status, obj = a.call('POST', BASE + '/settings', AGENT, dict(SETTINGS_BODY),
+                             via=api.TUNNEL_VIA, strong=True)
+        self.assertEqual((status, obj['error']['code']), (403, 'forbidden'))
+        self.assertEqual(store.docs('settings'), {})
 
     def test_an_agent_cannot_mark_a_finding_unblock_a_record_or_pass_one_on(self):
         # every write of the lint findings slice, by any listener, strong or not, with a body

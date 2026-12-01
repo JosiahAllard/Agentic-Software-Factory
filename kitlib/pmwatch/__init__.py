@@ -7,6 +7,7 @@ standalone watcher gave them. Transcript reading is host-specific and lives in h
 The package keeps its name for the machine config's `pm_watch` key (KEY: sessions_file, alerts_dir,
 state_file), which the job, kitlib.pmstart and kitlib.hubsite.push read through it.
 """
+import collections
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import time
 
 from kitlib.config import pm as pmconfig
 from kitlib.config import user as kuser
+from kitlib.hubclient import ownersettings
 
 KEY = "pm_watch"
 WEEK_BANDS = (95, 98, 99)
@@ -209,14 +211,22 @@ def notice_events(seen, notice_dir):
     return ev, now
 
 
-def watched_sessions(sessions):
+# sessions.json's path and toggles() -> the owner's coordinator switches {key: bool} from the hub
+# (kitlib.hubclient.ownersettings), or None for none: what the Watcher and rc_check read
+SessionsFile = collections.namedtuple("SessionsFile", "path toggles")
+
+
+def watched_sessions(sessions, toggles=None):
     """Sorted names of the sessions.json entries to watch: every entry with a name (coordinator or
-    plain), except autostart=false. Empty if the file is unreadable."""
+    plain), except autostart=false, after `toggles` (the owner's switches, {key: bool}) are applied
+    to it. Empty if the file is unreadable."""
     try:
         with open(sessions, encoding="utf-8-sig") as f:
             d = json.load(f)
     except (OSError, ValueError):
         return []
+    if toggles and isinstance(d, dict):
+        d = ownersettings.apply(d, toggles)
     return sorted({v["name"] for v in d.values() if isinstance(v, dict) and v.get("name")
                    and v.get("autostart") is not False})
 
@@ -443,10 +453,15 @@ def limit_check(names, records, alive, accounts):
     return check
 
 
+def _watched(sessions):
+    """watched_sessions of a SessionsFile, its toggles read now."""
+    return watched_sessions(sessions.path, sessions.toggles() if sessions.toggles else None)
+
+
 def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=None):
     """The REMOTE check for Watcher: check(lost) -> (lines, lost), over rc_events for the names in
-    sessions.json (watched_sessions) and the PM's (kitlib.launcher.stop.PM_RC_NAME: the PM has
-    no sessions.json entry). reader(dirs) gives the host's session records
+    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's
+    (kitlib.launcher.stop.PM_RC_NAME: the PM has no sessions.json entry). reader(dirs) gives the host's session records
     (on Claude, hosts.claude.adapter.claude_host.rc_records); dirs() the registry folders (default:
     every configured account's, kitlib.launcher.pipes.registry_dirs, read again on each call);
     ctime(pid) the process creation time; rc_pids() the running sessions' --remote-control names.
@@ -469,7 +484,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
         return pipes.is_live({"pid": r.get("pid"), "procStart": r.get("proc_start")}, ctime)
 
     def names():
-        return set(watched_sessions(sessions)) | {stop.PM_RC_NAME}
+        return set(_watched(sessions)) | {stop.PM_RC_NAME}
 
     def check(lost):
         return rc_events(names(), reader(dirs()), alive, rc_pids, list(lost or []), time.time())
@@ -501,7 +516,8 @@ class Watcher:
 
     usage_reader() -> parse_usage's {account: {"five", "week", "age", "stale", "missing"}} (five
     or week None: unknown);
-    sessions: path of sessions.json; newest(name) -> mtime or None;
+    sessions: a SessionsFile (sessions.json's path and the owner's switches); newest(name) -> mtime
+    or None;
     rc: check(lost) -> (lines, lost) (rc_check), or None for no REMOTE check; on the idle cadence.
     limit: check(fired, readings, now) -> (lines, fired) (limit_check), or None for rc's own `limit`,
     if it has one; on the idle cadence, after the usage check. Like REMOTE it has no baseline.
@@ -513,7 +529,7 @@ class Watcher:
                  usage_poll=600, idle_poll=300, notice_dir=None, preload_modules=(), stopped=None,
                  rc=None, limit=None):
         preload(preload_modules)
-        self.stopped = stop_log_reader(sessions) if stopped is None else stopped
+        self.stopped = stop_log_reader(sessions.path) if stopped is None else stopped
         self.s = state
         self.usage_reader = usage_reader
         self.alerts_dir = alerts_dir
@@ -539,7 +555,7 @@ class Watcher:
         if self.notice_dir and "lock_notices" not in s:
             s["lock_notices"] = notice_events([], self.notice_dir)[1]
         if "idle" not in s:                         # first run: sessions already quiet are baseline
-            s["idle"] = idle_baseline(watched_sessions(self.sessions), self.newest, now,
+            s["idle"] = idle_baseline(_watched(self.sessions), self.newest, now,
                                       self.idle_minutes, self.stopped)
 
     def _failed(self, what, e, events):
@@ -562,7 +578,7 @@ class Watcher:
             self.next_i = now + self.idle_poll
             try:
                 ev, s["idle"], s["idle_nolog"] = idle_events(
-                    watched_sessions(self.sessions), self.newest, s.get("idle", {}),
+                    _watched(self.sessions), self.newest, s.get("idle", {}),
                     s.get("idle_nolog", []), now, self.idle_minutes, self.stopped)
                 events += ev
                 self.fails["idle"] = 0

@@ -1256,7 +1256,7 @@ class OwnerJob(JobBase):
     def new_job(self):
         return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
                             kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
-                            backlog=self.backlog, pending=self.pending)
+                            backlog=self.backlog, hub=C.HubReads(self.pending, None))
 
     def procs(self):
         rows = [proc(n) for n in self.live]
@@ -1418,6 +1418,92 @@ class OwnerJob(JobBase):
             job.run.pending('kit', ENTRY)                         # the hub has not set it yet
         src.pending = lambda key: [item('question', 'EX-Q1', NOW), item('todo', 'EX-T1', NOW)]
         self.assertEqual([i['id'] for i in job.run.pending('kit', ENTRY)], ['EX-Q1'])
+
+
+
+class OwnerSwitch(JobBase):
+    """The owner's coordinator switch (the hub's settings/ documents, `self.docs`) over OwnerJob's
+    job (its own tests not run again here)."""
+
+    def setUp(self):
+        self.docs, self.items, self.pend_reads, self.offer, self.reads = {}, [], [], set(), []
+        self.created = NOW - 3600
+        super().setUp()
+
+    procs, backlog, pending = OwnerJob.procs, OwnerJob.backlog, OwnerJob.pending
+    stop, held_run, down = OwnerJob.stop, OwnerJob.held_run, OwnerJob.down
+
+    def new_job(self):
+        return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
+                            kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
+                            backlog=self.backlog, hub=C.HubReads(self.pending, lambda: self.docs))
+
+    def switch(self, value, version=1):
+        self.docs = {'coordinator-kit': {'setting': 'coordinator', 'key': 'kit', 'value': value,
+                                         'version': version}}
+
+    def test_switched_off_and_down_is_never_started(self):
+        self.switch('off')
+        self.down(4)
+        self.assertEqual(self.calls, [])
+
+    def test_switched_on_from_off_starts_on_the_first_run_after_a_deliberate_stop(self):
+        self.held_run()
+        self.sessions['kit']['autostart'] = False
+        self.write('sessions.json', self.sessions)
+        self.down(3)                                    # off: never counted down
+        self.assertEqual(self.calls, [])
+        self.switch('on')
+        self.now += 300
+        self.run_job()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.ctx.events, [('restarted-unchecked', 'kit:a1')])
+
+    def test_a_switch_a_new_job_already_saw_waits_the_down_runs(self):
+        self.switch('on')
+        self.held_run()                                 # toggle_seen kept while it ran
+        self.job = self.new_job()
+        self.now += 300
+        self.run_job()
+        self.assertEqual(self.calls, [])
+        self.now += 300
+        self.run_job()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_switch_whose_key_differs_from_its_id_still_lets_the_run_restart(self):
+        self.docs = {'coordinator-other': {'setting': 'coordinator', 'key': 'kit', 'value': 'on',
+                                           'version': 4}}      # synced in by hand: id and key differ
+        self.down(2)
+        self.assertEqual(len(self.calls), 1)               # the run did not fail on the lookup
+
+    def test_switched_on_after_a_deliberate_stop_reads_no_wake(self):
+        self.held_run()
+        self.down(2)                                    # held: the wake baseline is taken
+        held = self.records()['kit']['held']
+        reads, pend = list(self.reads), list(self.pend_reads)
+        self.switch('on')
+        self.now += 300
+        self.run_job()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual((self.reads, self.pend_reads), (reads, pend))
+        self.assertEqual(self.records()['kit']['held'], held)
+
+    def test_switched_on_under_a_repo_fill_hold_keeps_the_wake_rule(self):
+        self.write('fill-hold.json', {'repos': {'kit': {'reason': 'pm', 'set_at': NOW - 10}}})
+        self.held_run()
+        self.switch('on')
+        note = self.down(2).note
+        self.assertEqual(self.calls, [])
+        self.assertIn('kit: stopped on purpose', note)
+
+    def test_switched_on_with_an_unreadable_fill_hold_keeps_the_wake_rule_and_says_so(self):
+        with open(os.path.join(self.state, 'fill-hold.json'), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        self.held_run()
+        self.switch('on')
+        note = self.down(2).note
+        self.assertEqual(self.calls, [])
+        self.assertIn('kit: owner on, fill-hold.json unreadable: wake rule kept', note)
 
 
 class ChildFlags(unittest.TestCase):

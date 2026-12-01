@@ -117,6 +117,7 @@ class InWatcher(unittest.TestCase):
         sessions = os.path.join(d, "sessions.json")
         with open(sessions, "w", encoding="utf-8") as f:
             json.dump({"k": {"name": "kit-a1"}}, f)
+        sessions = W.SessionsFile(sessions, None)
         rc = W.rc_check(sessions, lambda dirs: records(), dirs=lambda: [], ctime=ctime,
                         rc_pids=lambda: {11: "pm-session", 12: "kit-a1"})
         return W.Watcher({}, lambda: {}, os.path.join(d, "none"), sessions, lambda n: NOW,

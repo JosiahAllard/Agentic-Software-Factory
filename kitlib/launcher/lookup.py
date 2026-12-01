@@ -89,7 +89,9 @@ def down_entries(sessions, alive):
     """[(key, entry)] of the sessions.json entries that should run and do not: an object with a
     name, `autostart` not false, and no live session of exactly that name in `alive` (exact,
     case-sensitive, as find_exact). The PM checklist's coordinator lines
-    and the hub's coordinator restart job (kitlib.hubjobs.coord_restart) both read it."""
+    and the hub's coordinator restart job (kitlib.hubjobs.coord_restart) both read it, each
+    passing sessions with the owner's hub switches already applied
+    (kitlib.hubclient.ownersettings.apply), so `autostart` is the effective value."""
     return [(key, e) for key, e in sessions.items()
             if isinstance(e, dict) and e.get("name") and e.get("autostart") is not False
             and e["name"] not in alive]

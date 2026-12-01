@@ -327,6 +327,7 @@ ul.hist .sch-line{display:block}
     <button class="sec" role="tab" data-s="info" aria-selected="false" id="sec-info">Usage</button>
     <button class="sec" role="tab" data-s="agents" aria-selected="false" id="sec-agents">Agents <span class="n" id="n-a">0</span></button>
     <button class="sec" role="tab" data-s="skills" aria-selected="false" id="sec-skills">Skills <span class="n" id="n-sk">0</span></button>
+    <button class="sec" role="tab" data-s="settings" aria-selected="false" id="sec-settings">Settings</button>
     <div class="sechead" id="sh-upkeep">Upkeep</div>
     <button class="sec" role="tab" data-s="findings" aria-selected="false" id="sec-findings">Lint findings <span class="n" id="n-f">–</span></button>
     <button class="sec" role="tab" data-s="autotasks" aria-selected="false" id="sec-autotasks">Automatic tasks</button>
@@ -442,7 +443,7 @@ ul.hist .sch-line{display:block}
   // know leaves the page where it is.
   const ROUTES = { "#home": {section:"home"}, "#questions": {section:"questions"}, "#inbox": {section:"inbox"}, "#todo": {section:"todo"}, "#topm": {section:"topm"}, "#approvals": {section:"approvals"}, "#more": {section:"more"}, "#schedule": {section:"schedule"},
     "#backlog": {section:"backlog"}, "#stories": {section:"backlog"}, "#parked": {section:"backlog", sfilter:"parked"},
-    "#docs": {section:"docs"}, "#autotasks": {section:"autotasks"}, "#findings": {section:"findings"}, "#info": {section:"info"}, "#usage": {section:"info", infotab:"usage"}, "#agents": {section:"agents"}, "#skills": {section:"skills"}, "#landings": {section:"landings"}, "#notices": {section:"info", infotab:"notices"} };
+    "#docs": {section:"docs"}, "#autotasks": {section:"autotasks"}, "#findings": {section:"findings"}, "#info": {section:"info"}, "#usage": {section:"info", infotab:"usage"}, "#agents": {section:"agents"}, "#skills": {section:"skills"}, "#settings": {section:"settings"}, "#landings": {section:"landings"}, "#notices": {section:"info", infotab:"notices"} };
   const route = h => Object.prototype.hasOwnProperty.call(ROUTES, h) ? ROUTES[h] : null;
   try { const it = localStorage.getItem("oq.infotab"); if (it === "usage" || it === "notices") state.infotab = it; } catch(e){}
   Object.assign(state, route(location.hash));
@@ -526,7 +527,7 @@ ul.hist .sch-line{display:block}
   const why = e => (e && e.message) || "the hub server refused the write";
   const NOT_READY = "Waiting for the hub server", NOT_READY_WHY = "Nothing has been read from the hub server yet. The line at the top says why when it cannot be reached.";
 
-  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#topm", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
+  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#topm", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule", "#settings"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
   // An answer's draft is kept in the browser's storage and in the page itself, so it survives a redraw
   // where the browser gives the page no storage.
   const draftKey = id => "oq.draft." + id, drafts = new Map();
@@ -634,6 +635,7 @@ ul.hist .sch-line{display:block}
     const sc = state.section, q = sc === "questions";
     if (sc === "autotasks" && drewSection !== "autotasks") sched.read = false;     // the schedules are read again each time the section is shown
     if (sc === "findings" && drewSection !== "findings") lint.read = false;        // and so are the findings
+    if (sc === "settings" && drewSection !== "settings") sets.read = false;        // and the settings
     if (sc === "landings" && drewSection !== "landings") state.lf = lfNew();     // the Landings filters start fresh each visit
     drewSection = sc;
     const inb = q || sc === "inbox";
@@ -664,7 +666,7 @@ ul.hist .sch-line{display:block}
     $("#n-p").textContent = state.parked.length; $("#n-p").classList.toggle("hot", state.parked.length > 0);
     $("#n-sp").textContent = state.parked.length + " parked"; $("#n-sp").hidden = !state.parked.length;
     const pb = pmBadge(state.topm); $("#n-pm").textContent = pb.n; $("#n-pm").classList.toggle("hot", pb.hot);
-    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "topm" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule";
+    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "topm" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule" || sc === "settings";
     $("#n-d").textContent = state.pages.length;
     $("#n-l").textContent = state.landings.length;
     schCounts();
@@ -675,7 +677,7 @@ ul.hist .sch-line{display:block}
     if (sc === "topm") pmCompose.fill();     // the repos arrive after the form is built: the menu is filled without a click
     $("#addform").hidden = sc !== "todo" || !ready;
     $("#rec-new").hidden = sc !== "backlog" || !ready;
-    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "topm" ? renderToPm() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
+    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "topm" ? renderToPm() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "settings" ? renderSettings() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
     // A section with a detail pane keeps its frame when nothing is open (an emptied list too), so the layout never jumps.
     // A phone shows the pane in the list's place, so there it stays hidden until a row opens.
     if (!detailKids.length && hasDetail(sc) && !phone()) detailKids = [dempty];
@@ -1974,12 +1976,67 @@ ul.hist .sch-line{display:block}
   }
 
   // ---- More (the phone's last tab): the sections the tab bar has no room for, each with its count.
-  const MORE_ROWS = [["todo", "To-dos", "n-t"], ["backlog", "Backlog", "n-s"], ["docs", "Docs", "n-d"], ["landings", "Landings", "n-l"], ["topm", "Message the PM", "n-pm"], ["info", "Usage", "n-u"], ["agents", "Agents", "n-a"], ["skills", "Skills", "n-sk"], ["findings", "Lint findings", "n-f"], ["autotasks", "Automatic tasks", ""]];
+  const MORE_ROWS = [["todo", "To-dos", "n-t"], ["backlog", "Backlog", "n-s"], ["docs", "Docs", "n-d"], ["landings", "Landings", "n-l"], ["topm", "Message the PM", "n-pm"], ["info", "Usage", "n-u"], ["agents", "Agents", "n-a"], ["skills", "Skills", "n-sk"], ["settings", "Settings", ""], ["findings", "Lint findings", "n-f"], ["autotasks", "Automatic tasks", ""]];
   function renderMore(){
     place($("#list"), MORE_ROWS.map(([sec, label, of]) => {
       const o = of ? document.getElementById(of) : null;
       return el("button", {class:"morerow", type:"button", id:"more-" + sec, onclick: () => pickSection(sec)}, label, o ? el("span", {class:o.className, text:o.textContent, "data-of": of}) : null);
     }));
+  }
+
+  // ---- Settings: the owner's crossover mode and coordinator switches, which the hub's jobs read on their next run
+  // (docs/hub-records.md "settings/<setting>"). They are not in the snapshot: GET /settings reads them each time the
+  // section is shown and after each save. POST /settings, the owner's route, sets one, pinned to the version read; a
+  // refusal (conflict: changed meanwhile; invalid) is said under the control it came from, and the section reads again.
+  const MODES = ["notify", "normal", "full"];
+  const SWITCH_TEXT = { on: "On", off: "Off", default: "Default (restarts after a crash or a wake only)" };
+  // got: GET /settings's answer; said: the last save's answer by setting id ("usage_crossover", "coordinator-<key>").
+  const sets = { got: null, err: "", read: false, busy: false, said: new Map() };
+  async function readSettings(){
+    if (sets.busy) return;
+    sets.busy = true;
+    try { sets.got = await hub.call("GET", "/settings"); sets.err = ""; }
+    catch (e) { sets.err = (e && e.message) || "no reason given"; }
+    finally { sets.busy = false; sets.read = true; }
+    if (state.section === "settings") render();
+  }
+  async function saveSetting(id, body, version){
+    sets.said.delete(id);
+    try { await hub.post("/settings", { ...body, ...pinAt(version) }); sets.said.set(id, "Saved. The hub's jobs act on it on their next run."); }
+    catch (e) {
+      sets.said.set(id, e && e.code === "conflict" ? "Not saved: it was changed meanwhile. It is shown as it is now; set it again to change it."
+        : "Not saved: " + ((e && e.message) || "no reason given"));
+    }
+    await readSettings();
+  }
+  const setFrom = d => "From " + (d.source === "hub" ? "the hub" : String(d.source || "?")) + (d.set_at ? ", set " + when(d.set_at) + (d.via ? " via " + d.via : "") : "");
+  const setSaid = id => sets.said.has(id) ? el("p", {class: "status", role: "status", id: "set-" + id + "-status", text: sets.said.get(id)}) : null;
+  function renderSettings(){
+    if (!sets.read && !sets.busy) readSettings();
+    const g = sets.got || {}, m = g.usage_crossover || {}, rows = Array.isArray(g.coordinators) ? g.coordinators : [];
+    const mode = el("select", {id: "set-mode", "aria-label": "Usage crossover mode", disabled: !ready || !sets.got,
+      onchange: e => saveSetting("usage_crossover", {setting: "usage_crossover", value: e.target.value}, m.version)},
+      ...MODES.map(v => el("option", {value: v, text: v})));
+    mode.value = m.value || "";
+    const row = r => {
+      const id = "coordinator-" + r.key, set = v => saveSetting(id, {setting: "coordinator", key: r.key, value: v}, r.version);
+      return el("div", {class: "setrow", id: "set-" + id},
+        el("strong", {text: String(r.key) + (r.repo ? " (" + r.repo + ")" : "")}),
+        el("span", {class: "chip", id: "set-" + id + "-state", text: SWITCH_TEXT[r.state] || String(r.state)}),
+        el("p", {class: "sch-line", text: setFrom(r)}),
+        el("div", {class: "act"},
+          el("button", {type: "button", id: "set-" + id + "-on", text: "On", disabled: !ready || r.state === "on", onclick: () => set("on")}),
+          el("button", {type: "button", id: "set-" + id + "-off", text: "Off", disabled: !ready || r.state === "off", onclick: () => set("off")})),
+        setSaid(id));
+    };
+    show([], el("h3", {class: "sch-group", text: "Usage crossover"}),
+      sets.err ? el("p", {class: "gone", role: "status", text: "The settings could not be read: " + sets.err}) : null,
+      !sets.got ? el("div", {class: "empty"}, el("strong", {text: "Reading the settings…"})) : [
+        el("label", {}, "Mode ", mode), el("p", {class: "sch-line", id: "set-mode-from", text: setFrom(m)}),
+        m.error ? el("p", {class: "gone", text: m.error}) : null, setSaid("usage_crossover"),
+        el("h3", {class: "sch-group", text: "Coordinators"}),
+        g.coordinators_error ? el("p", {class: "gone", text: g.coordinators_error}) : null,
+        ...(rows.length ? rows.map(row) : [el("div", {class: "empty"}, el("strong", {text: "No coordinators in sessions.json"}))])]);
   }
 
   // ---- List and detail. A question, a to-do or an approval is one short row in the list; the card the row opens (the

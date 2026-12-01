@@ -106,6 +106,21 @@ class Baseline(Base):
         self.assertEqual(self.pushed, [])
 
 
+class OwnerSwitches(Base):
+    def test_the_hub_switches_decide_the_watched_names(self):
+        from kitlib.hubclient import ownersettings as OS
+        with open(self.sessions, 'w', encoding='utf-8') as f:
+            json.dump({'a': {'name': 'coord-a', 'agent': True},
+                       'b': {'name': 'coord-b', 'agent': True, 'autostart': False}}, f)
+        docs = {OS.doc_id(OS.COORDINATOR, k): {'setting': OS.COORDINATOR, 'key': k, 'value': v}
+                for k, v in (('a', OS.OFF), ('b', OS.ON))}
+        j = SW.SessionWatch(self.host, config=lambda: self.cfg, notice_dir=lambda: None,
+                            usage=lambda: {}, rc=False, clock=lambda: self.now, settings=lambda: docs)
+        j(self.ctx())
+        files = j.watcher.sessions
+        self.assertEqual(W.watched_sessions(files.path, files.toggles()), ['coord-b'])
+
+
 class Pushes(Base):
     def test_one_event_names_kind_and_subject(self):
         j = self.job()

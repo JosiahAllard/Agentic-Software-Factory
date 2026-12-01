@@ -381,6 +381,7 @@ class InWatcher(unittest.TestCase):
         self.sessions = os.path.join(self.tmp.name, "sessions.json")
         with open(self.sessions, "w", encoding="utf-8") as f:
             json.dump({"k": {"name": "kit-a1"}}, f)
+        self.sessions = W.SessionsFile(self.sessions, None)
         self.usage = {"1": {"week": 100, "stale": False}}
         self.records = [rec(proc_start="5")]
 

@@ -246,7 +246,8 @@ JOB_EACH = {'stale-code': 'The hub server (serve.py, job name hub) will not rest
                         'replies ready, the hub runs the next step. No reply is needed. Detail '
                         'pm:a<account> is you, the PM: follow the checkpoint message the hub sent.',
             'would-cross': _CROSSOVER + 'would move detail (<session>:a<account>) now, but '
-                           'launcher.usage_crossover is notify: nothing was stopped or started. '
+                           'the crossover mode is notify (the hub\'s Settings, else '
+                           'launcher.usage_crossover): nothing was stopped or started. '
                            'For your information; no reply is needed.',
             'stalled': _CROSSOVER + 'detail stands stopped at the weekly limit. On `full` the hub '
                        'stops it and starts a successor on its state note; otherwise it is yours.'

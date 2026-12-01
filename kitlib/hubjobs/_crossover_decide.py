@@ -197,6 +197,8 @@ LEAD_S = 20 * 60               # a session or the PM crosses early when its week
 BURN_SPAN_S = 2 * 3600         # the readings burn_eta reads
 BURN_MIN_S = 10 * 60           # fewer minutes of readings than this: no burn rate
 LOGIN_LEAD_S = 3 * 24 * 3600   # a login ending this soon: an urgent sign-in to-do only (usage_crossover)
+# the effective crossover mode's name in a note: the hub's setting wins over local.json
+MODE = 'the crossover mode (hub Settings, else launcher.usage_crossover)'
 LOGIN_RANK_LAST_S = 12 * 3600  # a login ending this soon: ranked last as a target, and its sessions cross
 
 ASKED, READY, STARTING, STARTED, STOPPING, STALL_STOP = (
@@ -503,7 +505,7 @@ def _trigger_on(key, acct, skip, stall, quiet_s, accounts, starts, running, land
     if not login and reset - now < RESET_NEAR_S:
         return _hold('the week resets within %d min' % (RESET_NEAR_S // 60))
     if stalled and mode not in (FULL, NOTIFY):     # before the cleared hold, which says nothing
-        return _hold('stalled, left to the PM (usage_crossover is not full)', 'stalled', key)
+        return _hold('stalled, left to the PM (%s is not full)' % MODE, 'stalled', key)
     if login and _login_cleared(cleared, acct, st.login_end):
         return _hold('its login crossing cleared on account %s for this login: not asked again before '
                      'a new one' % acct)
@@ -570,8 +572,8 @@ def _phase_step(key, entry, c, live, stall, quiet_s, accounts, newest, starts, r
         return _gone('its sessions.json entry is gone', detail=key)
     if mode == NOTIFY:
         if phase in (ASKED, READY):
-            return _gone('usage_crossover is notify: crossing dropped', detail=key)
-        return _hold('usage_crossover is notify: %s left as it is' % phase)
+            return _gone('%s is notify: crossing dropped' % MODE, detail=key)
+        return _hold('%s is notify: %s left as it is' % (MODE, phase))
     old = [l for l in live if l.pid == c.get('old_pid') and l.created == c.get('old_created')]
     new = c.get('new_name')
     up = [l for l in live if new and l.name == new]
@@ -660,8 +662,8 @@ def _asked(args, stalled, stall_now, accounts, newest, running, landed, now):
     if stalled:
         return _stall_first(key, entry, c, accounts, running, landed, now)
     if stall_now:               # stopped at the limit before its reply: it cannot send one now
-        return _gone('stalled before its ready record: left to the PM (usage_crossover is not '
-                     'full)', 'stalled', key)
+        return _gone('stalled before its ready record: left to the PM (%s is not full)'
+                     % MODE, 'stalled', key)
     back = _resigned(key, c, accounts, now)
     if back is not None:
         return back
@@ -898,8 +900,8 @@ def _unlisted_phase(key, c, live, stall, quiet_s, accounts, starts, running, lan
     stopped = bool(c.get('stopped') or c.get('stalled'))
     if mode == NOTIFY:
         if phase in (ASKED, READY) and not stopped:
-            return _gone('usage_crossover is notify: crossing dropped', detail=key)
-        return _hold('usage_crossover is notify: %s left as it is' % phase)
+            return _gone('%s is notify: crossing dropped' % MODE, detail=key)
+        return _hold('%s is notify: %s left as it is' % (MODE, phase))
     mine = (c.get('old_pid'), c.get('old_created'))
     old = [l for l in live if (l.pid, l.created) == mine]
     up = [l for l in live if c.get('new_name') and l.name == c['new_name'] and (l.pid, l.created) != mine]
@@ -942,7 +944,7 @@ def _u_asked(key, c, old, others, stalled, stall_now, accounts, running, landed,
     if stalled:
         return _stall_first(key, None, c, accounts, running, landed, now)
     if stall_now:
-        return _gone('stalled before its ready file: left to the PM (usage_crossover is not full)', 'stalled', key)
+        return _gone('stalled before its ready file: left to the PM (%s is not full)' % MODE, 'stalled', key)
     back = _resigned(key, c, accounts, now)
     if back is not None:
         return back
@@ -1180,7 +1182,7 @@ def _pm_trigger(pms, stall, quiet_s, accounts, starts, running, landed, mode, no
         return _hold('coordinators.json records no PM session id or account: pm-crossover cannot move it',
                      'pm-limit', PM_DETAIL)
     if stalled and mode not in (FULL, NOTIFY):
-        return _hold('stalled, left to the owner (usage_crossover is not full)', 'stalled', PM_DETAIL)
+        return _hold('stalled, left to the owner (%s is not full)' % MODE, 'stalled', PM_DETAIL)
     if login and _login_cleared(cleared, acct, st.login_end):
         return _hold('its login crossing cleared on account %s for this login: not asked again before '
                      'a new one' % acct)
@@ -1223,8 +1225,8 @@ def _pm_phase(pms, c, stall, quiet_s, accounts, newest, starts, running, landed,
                      detail=PM_DETAIL)
     if mode == NOTIFY:
         if phase in (ASKED, READY):
-            return _gone('usage_crossover is notify: crossing dropped', detail=PM_DETAIL)
-        return _hold('usage_crossover is notify: %s left as it is' % phase)
+            return _gone('%s is notify: crossing dropped' % MODE, detail=PM_DETAIL)
+        return _hold('%s is notify: %s left as it is' % (MODE, phase))
     old = [p for p in pms if p.pid == c.get('old_pid') and p.created == c.get('old_created')]
     stall_now = bool(old) and is_stalled(stall, quiet_s, now)
     if phase == ASKED:
@@ -1254,7 +1256,7 @@ def _pm_asked(c, old, pms, stall_now, accounts, newest, mode, now):
         return _advance(READY, 'stalled before its hand-off: start on the hand-off file as it is',
                         stalled=True)
     if stall_now:
-        return _gone('stalled before its hand-off: left to the owner (usage_crossover is not full)',
+        return _gone('stalled before its hand-off: left to the owner (%s is not full)' % MODE,
                      'stalled', PM_DETAIL)
     back = _resigned(PM_DETAIL, c, accounts, now)
     if back is not None:
@@ -1283,7 +1285,7 @@ def _pm_ready(c, old, pms, stall_now, accounts, starts, running, landed, mode, n
             return _advance(READY, 'stalled: start on the hand-off file as it is', stalled=True)
         if stall_now:
             return _gone('stalled before its successor started: left to the owner '
-                         '(usage_crossover is not full)', 'stalled', PM_DETAIL)
+                         '(%s is not full)' % MODE, 'stalled', PM_DETAIL)
         back = _resigned(PM_DETAIL, c, accounts, now)
         if back is not None:
             return back

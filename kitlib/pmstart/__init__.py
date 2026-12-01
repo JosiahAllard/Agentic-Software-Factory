@@ -348,7 +348,24 @@ def reminders(cfg, today, read=None):
     return out
 
 
-def liveness(cfg, procs, read=None, account=None, repos=None, load_repos=None):
+def hub_toggles():
+    """liveness's default toggles: (the owner's coordinator switches {key: bool}, why) from the
+    loopback hub's GET settings (kitlib.hubclient.ownersettings.read); any error on the way, the
+    hub key's settings included, is ({}, its class name): the checklist never fails on the hub."""
+    try:
+        from kitlib.hubclient import client as hubclient, ownersettings
+        return ownersettings.read(hubclient.hub_client(hub_settings().port),
+                                  hubclient.HUB_SITE_TIMEOUT_S)
+    except Exception as e:      # noqa: BLE001 - the sessions.json answer stands, said so
+        return {}, type(e).__name__
+
+
+def liveness(cfg, procs, read=None, account=None, repos=None, load_repos=None, toggles=None):
+    """The coordinator lines: one per sessions.json entry down by its effective autostart (the
+    owner's hub switches applied first: `toggles()` -> (switches, why), default hub_toggles, asked
+    only when an agent entry exists; with `why` set, a line says sessions.json alone was read),
+    then the consultant lines."""
+    from kitlib.hubclient import ownersettings
     path = cfg.get("sessions_file")
     if not path:
         raise KeyError("sessions_file not configured")
@@ -358,6 +375,11 @@ def liveness(cfg, procs, read=None, account=None, repos=None, load_repos=None):
     alive = lookup.live_session_names(procs)
     label = None
     out = []
+    if any(isinstance(e, dict) and e.get("agent") and not k.startswith("_") for k, e in sessions.items()):
+        got, why = (toggles or hub_toggles)()
+        sessions = ownersettings.apply(sessions, got)
+        if why:
+            out.append("coordinator lines use sessions.json autostart: hub settings not read (%s)" % why)
     for key, e in lookup.down_entries(sessions, alive):
         if label is None:     # read once, and only when something is down
             from kitlib.launcher import accounts

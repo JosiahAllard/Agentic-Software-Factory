@@ -256,8 +256,11 @@ The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`; wit
   note stays the lasting record; the keys already handed over are in `reminders-pushed.json` next to
   the file). It never removes a reminder; a malformed entry is skipped and counted as a job failure,
   and until the file is fixed the new reminders are handed over again each run. The checklist's `reminders` check is unchanged.
-- `sessions_file`: `{"<key>": {"name": "<remote-control name>", "repo": "<repo>"}}`; an entry
-  with `autostart: false` is not checked.
+- `sessions_file`: `{"<key>": {"name": "<remote-control name>", "repo": "<repo>"}}`. An agent
+  entry is checked by its effective switch: the hub's Settings `on` or `off` when set
+  (docs/hub-records.md "settings/<setting>"), else its `autostart`; one that is off is not checked.
+  When the hub's settings cannot be read the check uses sessions.json alone and prints
+  `coordinator lines use sessions.json autostart: hub settings not read (<reason>)`.
 - `pm_watch_cmd` (retired): the standalone watcher is gone; a config still setting the key is
   ignored without a word. The owner removes it.
 - `eng_review` (optional, list of strings): the owner's design-review flags

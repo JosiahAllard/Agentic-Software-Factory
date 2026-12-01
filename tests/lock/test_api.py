@@ -76,13 +76,20 @@ class Snapshot(ApiCase):
         self.assertEqual(s["stats"]["rows"], [])
 
     def test_a_live_run_is_listed(self):
-        self.live_record(R_LIVE, repo="kit", slug="t")
+        # A background run never paused: its running time is the open stint, not ran_s's 0.
+        self.live_record(R_LIVE, repo="kit", slug="t", background=True, ran_s=0,
+                         running_since=iso(utc_now() - datetime.timedelta(seconds=30)))
         s = self.snap()
         self.assertEqual([r["id"] for r in s["runs"]], [R_LIVE])
         self.assertEqual(s["runs"][0]["tree"][0], os.getpid())
         self.assertIsNone(s["runs"][0]["gpu_mem_mb"])
         self.assertIsNone(s["runs"][0]["usage"].get("partial"))
-        self.assertTrue(api.run_record(R_LIVE, self.store)["live"])
+        self.assertAlmostEqual(s["runs"][0]["running_s"], 30, delta=3)
+        self.assertFalse({"ran_s", "running_since"} & set(s["runs"][0]))
+        rec = api.run_record(R_LIVE, self.store)
+        self.assertTrue(rec["live"])
+        self.assertAlmostEqual(rec["running_s"], 30, delta=3)
+        self.assertEqual(rec["ran_s"], 0)
         self.assertIsNone(api.run_record(R_NONE, self.store))
 
     def test_a_partial_runs_usage_says_so(self):
@@ -1015,25 +1022,29 @@ class Caller(StoreCase):
 
 
 class Stats(ApiCase):
-    def ended(self, rid, how, code):
+    def ended(self, rid, how, code, repo="kit", **fields):
         t = utc_now()
-        self.store.history_append({
-            "id": rid, "repo": "kit", "slug": "t", "kind": "engine-test", "how": how,
+        self.store.history_append(dict({
+            "id": rid, "repo": repo, "slug": "t", "kind": "engine-test", "how": how,
             "code": code, "since": iso(t - datetime.timedelta(seconds=70)),
-            "held_since": iso(t - datetime.timedelta(seconds=60)), "ended": iso(t), "cpu_s": 5})
+            "held_since": iso(t - datetime.timedelta(seconds=60)), "ended": iso(t), "cpu_s": 5},
+            **fields))
 
     def test_rows_by_kind_and_repo(self):
-        self.ended("r-1", "done", 0)
-        self.ended("r-2", "done", 1)
+        self.ended("r-1", "done", 0, ran_s=20)
+        self.ended("r-2", "done", 1, ran_s=30)
         self.ended("r-3", "stopped", None)
+        self.ended("r-4", "done", 0, repo="other")
         rows = api.stats(self.store)["rows"]
-        self.assertEqual(len(rows), 1)
+        self.assertEqual(len(rows), 2)
         r = rows[0]
         self.assertEqual((r["kind"], r["repo"], r["runs"], r["done"], r["failed"],
                           r["interrupted"]), ("engine-test", "kit", 3, 1, 1, 1))
         self.assertEqual(r["held_s"]["median"], 60)
         self.assertEqual(r["wait_s"]["median"], 10)
         self.assertEqual(r["cpu_s"], 15)
+        # The lines that carry running_s are summed; a group with none has null.
+        self.assertEqual([(x["repo"], x["running_s"]) for x in rows], [("kit", 50), ("other", None)])
         self.assertEqual(self.snap()["stats"]["rows"][0]["runs"], 3)
 
     def test_range(self):

@@ -91,6 +91,14 @@ class Snapshot(ApiCase):
         self.assertIn(rec.get("running_s"), range(27, 34))
         self.assertEqual(rec["ran_s"], 0)
         self.assertIsNone(api.run_record(R_NONE, self.store))
+        # Ended: a background run reaped mid-stint reads ran_s alone (the open stint is not
+        # counted to its end); a foreground run has none.
+        self.store.write("ended/%s.json" % R_A, {
+            "id": R_A, "state": "ended", "how": "reaped", "background": True, "ran_s": 40,
+            "running_since": iso(utc_now() - datetime.timedelta(seconds=30))})
+        self.store.write("ended/%s.json" % R_B, {"id": R_B, "state": "ended", "how": "done"})
+        self.assertEqual(api.run_record(R_A, self.store).get("running_s", "absent"), 40)
+        self.assertIsNone(api.run_record(R_B, self.store).get("running_s", "absent"))
 
     def test_a_partial_runs_usage_says_so(self):
         # The record's partial (kitlib.lock.run_held.Usage): its job held the docker client.

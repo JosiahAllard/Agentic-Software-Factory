@@ -199,6 +199,9 @@ class Background(StoreCase):
                           and "still running" in str(w.message)], [])
         e = self.ended()
         self.assertEqual((e["how"], e["code"]), ("interrupted", 130))
+        # The open stint is closed in the finally, before settle writes the ended record.
+        self.assertIsNone(e.get("running_since", "absent"))
+        self.assertIsInstance(e.get("ran_s"), int)
         with open(pid_file, encoding="utf-8") as f:
             pid = int(f.read())
         deadline = time.monotonic() + 10

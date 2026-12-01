@@ -12,7 +12,8 @@ is given, acts on the step and keeps the state file.
                                      holds them); LaunchError for a bad state file
   CrossoverJob(load, ...)            its run(ctx)
 
-launcher.usage_crossover, read again at each run, sets what the job may do. `notify` (the default,
+The crossover mode, read again at each run (hub_load: the hub's Settings when set, else
+launcher.usage_crossover), sets what the job may do. `notify` (the default,
 and unset): decide, log, run `launch.py handoff --what-if` and `stop --dry-run` on each change and
 push `would-cross`; nothing is stopped or started. `normal`: crossings that ask first. `full`:
 those and the stop-first path for a stalled session.
@@ -225,8 +226,20 @@ def make(sources):
         read = getattr(sources, 'handoffs', None)
         return None if read is None else read()
 
-    job = CrossoverJob(lambda: lsettings.load(home), deliver, handoffs, host)
+    # sources.settings is read at each run: the hub sets it once its store is open
+    job = CrossoverJob(lambda: hub_load(home, getattr(sources, 'settings', None)), deliver, handoffs, host)
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
+
+
+def hub_load(home, read):
+    """The launcher Settings with usage_crossover the mode the job acts on: the hub's Settings
+    when `read()` (the store's settings/ documents; None: none) holds a valid one, else
+    local.json's (kitlib.hubsite.apisettings.crossover_mode)."""
+    from kitlib.hubsite import apisettings
+    from kitlib.launcher import settings as lsettings
+    s = lsettings.load(home)
+    s.usage_crossover = apisettings.crossover_mode(read() if read else {}, s.usage_crossover)[0]
+    return s
 
 
 class CrossoverJob(object):

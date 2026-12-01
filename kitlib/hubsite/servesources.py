@@ -76,6 +76,9 @@ class Sources(object):
                    marks (the routing's own clean-up of marks for items gone is not one).
       handoffs     callable() -> {session key: its newest hand-off record} (api.newest_handoffs).
                    Set by build() as `pending` is; None before. Read only.
+      settings     callable() -> {id: document} of the store's settings/ (the owner's crossover
+                   mode and coordinator switches, kitlib.hubsite.apisettings). Set by build() as
+                   `pending` is; None before. Read only.
     """
 
     def __init__(self, tokens=None, static_dir=STATIC_DIR, pm_data=None, notices=None, repos=None,
@@ -86,6 +89,7 @@ class Sources(object):
         self.home = home
         self.pending = None
         self.handoffs = None
+        self.settings = None
         self.findings = findings
         self.lock = lock
         self.push = push

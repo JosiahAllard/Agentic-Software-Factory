@@ -318,3 +318,4 @@ class ApiConfig(object):
     kit_blob: object = None
     kit_text: object = None
     coordinators: object = None
+    coordinator_entries: object = None

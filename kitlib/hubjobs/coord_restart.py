@@ -2,7 +2,8 @@
 resets first among those under the limit, else its last account (docs/launcher.md "Hub restart").
 
   make(sources) -> jobs.Job | None   the job; None when launcher.state_dir is not set
-  decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=None, claimed=False)
+  decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=None, claimed=False,
+         owner_on=False)
                                      -> Decision: the whole restart decision, pure: no file,
                                      process or clock is read
   backlog_wake(offered, baseline)    a Wake when the offer holds a record id the baseline does not
@@ -77,6 +78,14 @@ the same boot does not. With no boot kept at all (a first install, a lost file) 
 BOOT_S or more, the boot is only kept: that hub start is not a boot's. A bad state file is read as
 no boot kept and nothing is written. after-reboot logs to after-reboot.log itself.
 
+Owner switches. Each run reads the hub's settings/ documents once (HubReads.settings) and
+applies the owner's coordinator switches to sessions.json's `autostart` before anything reads it
+(kitlib.hubclient.ownersettings.apply): off is never started, and on with no PM fill hold on its
+repo (fill_watch's fill-hold.json; an unreadable one keeps the wake rule, with a note) starts
+after a deliberate stop with no wake (decide's owner_on). The first run that sees a switch version
+new to it keeps it as `toggle_seen`, and a key switched on in it and down counts DOWN_RUNS at once,
+so it starts on that run; every other hold still applies.
+
 A run's note names every agent entry (sessions.json `agent` true, key not `_`-prefixed) that is
 not running, neither its name nor another session of its stem live (not_running): one the job
 decides on gets its own `KEY: <reason>`; one it never restarts is in one `left down: KEY
@@ -85,9 +94,10 @@ decides on gets its own `KEY: <reason>`; one it never restarts is in one `left d
 `every coordinator is running` only when there is none.
 
 State kept across hub restarts, in <launcher.state_dir>/coord-restart.json:
-{key: {seen_at, started_at, account, starts, held}}: the last time a session of the stem was seen
-running, when it started (its process's creation time), the account it ran on, the epoch seconds of the job's own starts, and the wake baseline of the
-deliberate stop it is held on (dropped once it is seen running); and BOOT_KEY: {boot_at}, the
+{key: {seen_at, started_at, account, starts, held, toggle_seen}}: the last time a session of the stem was seen
+running, when it started (its process's creation time), the account it ran on, the epoch seconds of the job's own starts, the wake baseline of the
+deliberate stop it is held on (dropped once it is seen running), and the version of the owner's
+switch for it the job last saw (Owner switches); and BOOT_KEY: {boot_at}, the
 boot (epoch seconds) after-reboot last ran for. The down count and what was pushed are in memory
 only, so a hub restart waits DOWN_RUNS runs again.
 """
@@ -101,6 +111,7 @@ import sys
 import time
 
 from kitlib import kitroot, platform, pmwatch
+from kitlib.hubclient import ownersettings
 from kitlib.hubsite import jobs
 from kitlib.launcher import accounts as A
 from kitlib.launcher import lookup, state
@@ -140,6 +151,9 @@ AccountState = collections.namedtuple('AccountState', 'signed_in usage login_end
 # why a deliberate stop is started again; `then`: what the start's prompt says to do first
 Wake = collections.namedtuple('Wake', 'reason ids then', defaults=('run backlog next',))
 OWNER_KINDS = ('question', 'approval')    # the pending items that are an answer or a decision
+# what the job reads from the hub: pending(key, entry) its owner items, settings() the store's
+# settings/ documents; either None: none
+HubReads = collections.namedtuple('HubReads', 'pending settings')
 
 
 class BacklogUnread(Exception):
@@ -280,9 +294,11 @@ def pace_hold(record, down_runs, now):
     return None
 
 
-def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=None, claimed=False):
+def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=None, claimed=False,
+           owner_on=False):
     """The restart decision for one sessions.json entry. `claimed`: the usage crossover is moving
-    it. `live`: the names of the launched
+    it. `owner_on`: the owner switched it on in the hub's Settings, with no PM fill hold on its
+    repo: a deliberate stop does not hold it, wake or none. `live`: the names of the launched
     sessions running now; `record`: the job's {seen_at, account, starts} for it (or None);
     `last_stop`: epoch seconds of the newest stop.log line with no successor for a session of the
     stem (or None); `down_runs`: the runs in a row, this one included, it was seen down;
@@ -301,7 +317,7 @@ def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=N
         return _hold('the usage crossover is moving it')
     if not deliberate_stop(record, last_stop):
         wake = None                     # a crash restart: nothing to lift, no wake prompt
-    elif wake is None:
+    elif wake is None and not owner_on:
         return _hold('stopped on purpose (stop.log, no successor): left down')
     woke = '' if wake is None else 'woken (%s): ' % wake.reason
     held = pace_hold(record, down_runs, now)
@@ -577,8 +593,10 @@ def make(sources):
         s.state_dir()
     except LaunchError:
         return None                     # no launcher state on this machine: nothing to restart
-    # sources.pending is read at each run: the hub sets it once its Api is built
-    job = RestartJob(s, pending=lambda key, entry: owner_items(getattr(sources, 'pending', None), key))
+    # sources.pending and .settings are read at each run: the hub sets them once its Api is built
+    job = RestartJob(s, hub=HubReads(
+        lambda key, entry: owner_items(getattr(sources, 'pending', None), key),
+        lambda: (getattr(sources, 'settings', None) or dict)()))
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
 
 
@@ -588,14 +606,16 @@ class RestartJob(object):
     run_child), `clock` epoch seconds, `kit` the kit checkout whose tools/launch.py runs,
     `uptime()` seconds since boot (default uptime_s), `detached(argv, cwd)` the after-reboot
     start (default spawn_detached), `backlog(key, entry)` the ids the coordinator is offered
-    (default offered_ids with the run's session_liveness; BacklogUnread when unread), `pending(key, entry)` the entry's pending
-    owner answers and decided approvals (default none; make gives the hub's; OwnerUnread when
-    unread)."""
+    (default offered_ids with the run's session_liveness; BacklogUnread when unread), `hub` a
+    HubReads: `pending(key, entry)` the entry's pending owner answers and decided approvals (OwnerUnread when unread) and `settings()` the store's
+    settings/ documents (the owner's coordinator switches); default HubReads(None, None), no
+    pending item and no switch; make gives the hub's."""
 
     def __init__(self, settings, procs=None, child=None, clock=None, kit=None, uptime=None, detached=None,
-                 backlog=None, pending=None):
+                 backlog=None, hub=None):
         self.settings = settings
-        self.pending = pending or (lambda key, entry: [])
+        self.hub = hub or HubReads(None, None)
+        self.pending = self.hub.pending or (lambda key, entry: [])
         self._session_live = None       # this run's session liveness (_run), for the wake
         self.backlog = backlog or (lambda key, entry: offered_ids(
             settings, key, entry, session_live=self._session_live))
@@ -632,6 +652,9 @@ class RestartJob(object):
         from kitlib.hubjobs import usage_crossover      # it imports this module
         claimed = usage_crossover.claims(self.settings, now)
         sessions = state.read_sessions(self.settings)
+        docs = self.hub.settings() if self.hub.settings else {}     # read once per run
+        toggles = ownersettings.toggles_from_docs(docs)
+        sessions = ownersettings.apply(sessions, toggles)
         try:
             listed = self.procs()
         except subprocess.TimeoutExpired as e:     # not a failure: no push, the next run lists again
@@ -647,6 +670,14 @@ class RestartJob(object):
             if t is not None:
                 created[n] = t if n not in created else min(created[n], t)
         changed = self._note_sightings(sessions, live, records, now, created)
+        fresh_on = set()            # switched on in a switch version this job had not seen
+        for key, on in sorted(toggles.items()):
+            version = docs[ownersettings.doc_id(ownersettings.COORDINATOR, key)].get('version')
+            if version != records.get(key, {}).get('toggle_seen'):
+                records.setdefault(key, {})['toggle_seen'] = version
+                changed = True
+                if on:
+                    fresh_on.add(key)
         down = {k: e for k, e in lookup.down_entries(sessions, live)
                 if not k.startswith('_') and e.get('agent') and e.get('stem')}
         for key in list(self._down):
@@ -655,6 +686,7 @@ class RestartJob(object):
                 self._told.pop(key, None)
         stops = accts = None
         notes, started, owed = ([booted] if booted else []), None, []
+        owner_on = self._owner_on([k for k in down if toggles.get(k)], down, now, notes)
         for key in sorted(down):
             entry = down[key]
             if any(of_stem(n, entry['stem']) for n in live):    # another session of the stem runs
@@ -662,6 +694,8 @@ class RestartJob(object):
                 self._told.pop(key, None)
                 continue
             self._down[key] = self._down.get(key, 0) + 1
+            if key in fresh_on:     # just switched on: the next run is this one (docs/launcher.md)
+                self._down[key] = max(self._down[key], DOWN_RUNS)
             if started is not None:
                 notes.append('%s: down; decided on the next run (one start per run)' % key)
                 continue
@@ -669,14 +703,15 @@ class RestartJob(object):
                 stops, accts = self._read_stops(), self._accounts()
             last_stop = stem_stop(stops, entry['stem'])
             wake = None
-            if (entry.get('autostart') is not False and deliberate_stop(records.get(key), last_stop)
+            if (key not in owner_on and entry.get('autostart') is not False
+                    and deliberate_stop(records.get(key), last_stop)
                     and pace_hold(records.get(key), self._down[key], now) is None):
                 wake, note, moved = self._wake(key, entry, records, last_stop)
                 changed = changed or moved
                 if note:
                     notes.append(note)
             d = decide(key, entry, live, records.get(key), last_stop, self._down[key], accts, now,
-                       wake=wake, claimed=key in claimed)
+                       wake=wake, claimed=key in claimed, owner_on=key in owner_on)
             if not d.start:
                 notes.append('%s: %s' % (key, d.reason))
                 if d.word and self._told.get(key) != d.word:
@@ -742,6 +777,22 @@ class RestartJob(object):
         if action == MARK:
             return None
         return 'after a boot: launch.py after-reboot started (plain sessions and the PM; after-reboot.log)'
+
+    def _owner_on(self, on_down, down, now, notes):
+        """The keys of `on_down` (switched on in the hub's Settings and down) with no PM fill hold
+        on their repo (kitlib.hubjobs.fill_watch), the hold file read once and only when there
+        is one; such a key needs no wake after a deliberate stop. A hold file that cannot be read
+        gives none, with a note per key: the wake rule is kept (fails closed)."""
+        if not on_down:
+            return set()
+        from kitlib.hubjobs import fill_watch      # it imports this module
+        try:
+            holds = fill_watch.read_hold(state.path(self.settings, fill_watch.HOLD_FILE))
+        except fill_watch.StandDownUnread:
+            notes.extend('%s: owner on, %s unreadable: wake rule kept' % (k, fill_watch.HOLD_FILE)
+                         for k in sorted(on_down))
+            return set()
+        return {k for k in on_down if fill_watch.hold_reason(holds, down[k].get('repo'), now) is None}
 
     def _wake(self, key, entry, records, last_stop):
         """(Wake or None, note or None, records changed) for an entry held on the deliberate stop

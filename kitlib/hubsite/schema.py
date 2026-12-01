@@ -24,7 +24,8 @@ import re
 from kitlib import hubvalidate
 
 COLLECTIONS = ('questions', 'inbox', 'todos', 'to_pm', 'stories', 'pages', 'page_html', 'repos',
-               'approvals', 'schedules', 'finding_marks', 'skill_edits', 'landings', 'handoffs')
+               'approvals', 'schedules', 'finding_marks', 'skill_edits', 'landings', 'handoffs',
+               'settings')
 ID_PREFIX = {coll: prefix for prefix, coll in hubvalidate.REF_COLLECTIONS.items()}
 STORE_KEYS = ('version', 'updated_at')
 CODE = 'schema-field'
@@ -91,6 +92,9 @@ FIELDS = {
     # takes from, kind and state_path only and sets at
     'handoffs': (('from', 'kind', 'state_path', 'at'), {
         'from': _STR, 'kind': _STR, 'state_path': _STR, 'at': _STR}),
+    # kitlib.hubsite.apisettings, "Settings": the owner's crossover mode and coordinator switches
+    'settings': (('setting', 'value'), {
+        'setting': _STR, 'value': _STR, 'key': _STR, 'set_at': _STR, 'via': _STR}),
 }
 KINDS = {'to_pm': ('question', 'fyi', 'act'), 'handoffs': hubvalidate.HANDOFF_KINDS}
 # {collection: {kind: more required fields}}: a document of such a collection needs its kind's

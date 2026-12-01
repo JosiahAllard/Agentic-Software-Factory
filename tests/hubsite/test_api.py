@@ -22,6 +22,7 @@ from kitlib.hubsite import backlog as hbacklog
 from kitlib.hubsite import jobs, refile
 from kitlib.hubsite.api import AGENT, BASE, OWNER
 from kitlib.hubsite.store import HubError, Store
+from kitlib.launcher import settings as lsettings
 from kitlib.maintlint import result as lint_result
 from tests.backlog.helpers import rec
 from tests.gitfixture import TempRepo
@@ -3897,6 +3898,95 @@ def finding(**kw):
            'started': '2026-01-02T03:04:05Z'}
     out.update(kw)
     return out
+
+
+class SettingsTest(ApiCase):
+    """POST settings (the owner's) and GET settings (anybody's): docs/hub-records.md
+    "settings/<setting>"."""
+
+    def setUp(self):
+        ApiCase.setUp(self)
+        self.local = lsettings.Settings({'usage_crossover': 'normal'}, home=self.store.root)
+        load = mock.patch.object(lsettings, 'load', lambda home=None: self.local)
+        load.start()
+        self.addCleanup(load.stop)
+        self.entries = [('kit', {'repo': 'Kit', 'agent': True}),
+                        ('paused', {'repo': 'P', 'agent': True, 'autostart': False}),
+                        ('combat', {'repo': 'C', 'agent': True})]
+        self.api = api.Api(self.store, clock=CLOCK, coordinator_entries=lambda: list(self.entries))
+
+    def switch(self, key, value, **kw):
+        return self.ok('POST', '/settings', OWNER,
+                       dict({'setting': 'coordinator', 'key': key, 'value': value}, **kw), via='web')
+
+    def rows(self, role=AGENT):
+        return {r['key']: (r['state'], r['source']) for r in self.ok('GET', '/settings', role)['coordinators']}
+
+    def test_the_owner_sets_a_switch_with_when_and_how(self):
+        got = self.switch('kit', 'off')
+        self.assertEqual((got['id'], got['version']), ('coordinator-kit', 1))
+        d = self.store.get('settings', 'coordinator-kit')
+        self.assertEqual({k: d.get(k) for k in ('setting', 'key', 'value', 'set_at', 'via')},
+                         {'setting': 'coordinator', 'key': 'kit', 'value': 'off', 'set_at': NOW, 'via': 'web'})
+
+    def test_each_row_says_its_state_and_where_it_comes_from(self):
+        self.switch('combat', 'on')
+        self.assertEqual(self.rows(), {'kit': ('default', 'sessions.json'), 'paused': ('off', 'sessions.json'),
+                                       'combat': ('on', 'hub')})
+        self.switch('paused', 'on')
+        self.switch('combat', 'off', if_version=1)
+        got = self.ok('GET', '/settings', OWNER)
+        self.assertEqual(got['toggles'], {'paused': 'on', 'combat': 'off'})
+        row = [r for r in got['coordinators'] if r['key'] == 'combat'][0]
+        self.assertEqual((row['state'], row['repo'], row['set_at'], row['via'], row['version']),
+                         ('off', 'C', NOW, 'web', 2))
+
+    def test_the_mode_is_the_hubs_when_valid_else_local_jsons(self):
+        mode = lambda: self.ok('GET', '/settings', AGENT)['usage_crossover']    # noqa: E731
+        self.assertEqual((mode()['value'], mode()['source']), ('normal', 'local.json'))
+        self.ok('POST', '/settings', OWNER, {'setting': 'usage_crossover', 'value': 'full'})
+        self.assertEqual((mode()['value'], mode()['source']), ('full', 'hub'))
+        self.store.put('settings', 'usage_crossover', {'setting': 'usage_crossover', 'value': 'off'})
+        self.assertEqual((mode()['value'], mode()['source']), ('normal', 'local.json'))
+
+    def test_a_bad_value_key_or_unreadable_entries_is_invalid_and_writes_nothing(self):
+        cross = {'setting': 'usage_crossover', 'value': 'full'}
+        self.refused('invalid', 'value', 'POST', '/settings', OWNER, dict(cross, value='off'))
+        self.refused('invalid', 'key', 'POST', '/settings', OWNER, dict(cross, key='kit'))
+        sw = {'setting': 'coordinator', 'key': 'kit', 'value': 'on'}
+        self.refused('invalid', 'value', 'POST', '/settings', OWNER, dict(sw, value='yes'))
+        self.refused('invalid', 'key', 'POST', '/settings', OWNER, dict(sw, key='nobody'))
+        self.refused('invalid', 'setting', 'POST', '/settings', OWNER, dict(sw, setting='theme'))
+
+        def unreadable():
+            raise OSError('sessions.json')
+        self.api.coordinator_entries = unreadable
+        self.refused('invalid', 'key', 'POST', '/settings', OWNER, sw)
+
+    def test_unreadable_entries_give_rows_from_the_hub_alone(self):
+        self.switch('kit', 'on')
+
+        def unreadable():
+            raise OSError('sessions.json')
+        self.api.coordinator_entries = unreadable
+        got = self.ok('GET', '/settings', AGENT)
+        self.assertIn('OSError', got['coordinators_error'])
+        self.assertEqual([(r['key'], r['state']) for r in got['coordinators']], [('kit', 'on')])
+
+    def test_a_stored_value_neither_on_nor_off_falls_back_and_keeps_its_version(self):
+        self.store.put('settings', 'coordinator-paused', {'setting': 'coordinator', 'key': 'paused',
+                                                          'value': 'maybe'})
+        got = self.ok('GET', '/settings', AGENT)
+        self.assertEqual(got['toggles'], {})
+        row = [r for r in got['coordinators'] if r['key'] == 'paused'][0]
+        self.assertEqual((row['state'], row['source'], row['version']), ('off', 'sessions.json', 1))
+
+    def test_setting_it_again_is_pinned_to_the_version_read(self):
+        self.switch('kit', 'on')
+        got = self.refused('conflict', 'if_version', 'POST', '/settings', OWNER,
+                           {'setting': 'coordinator', 'key': 'kit', 'value': 'off'}, more=('id',))
+        self.assertEqual(got['error']['id'], 'coordinator-kit')
+        self.assertEqual(self.switch('kit', 'off', if_version=1)['version'], 2)
 
 
 class FindingViews(object):

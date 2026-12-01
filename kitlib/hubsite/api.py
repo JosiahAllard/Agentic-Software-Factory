@@ -32,7 +32,7 @@ lock's reservation and division writes. LOCK_WRITE is a route role too: OWNER, a
 well when the call came over the tunnel ("Machine lock" in kitlib.hubsite.apilock).
 
 Moved to the module that holds each route group: Approvals (apiapprovals), Pages (apipages),
-Schedules (apisched), Findings (apifindings), Landings and Hand-offs (apilog), Skill edits
+Schedules (apisched), Settings (apisettings), Findings (apifindings), Landings and Hand-offs (apilog), Skill edits
 (apiskills), Machine lock (apilock), Fields and Creators (apibase).
 
 Results. status is 200 with the route's object, or the status of STATUS[code] with
@@ -223,6 +223,8 @@ from .apisched import (  # noqa: F401 - re-exported: callers and tests read thes
     SCHEDULE_TASKS, CADENCES, DAYS, _AT, _schedule_repo, launcher_checkouts, tick_last_seen,
     TICK_STALE_S, tick_every_s, _aware, _tick_status, tick_run_state, _next_due, schedules_list,
     _first_run, _one_checkout, schedules_set)
+from .apisettings import (  # noqa: F401 - re-exported: callers and tests read these off api
+    SETTINGS, crossover_mode, settings_list, settings_set)
 from .apitodos import (  # noqa: F401 - re-exported: callers and tests read these off api
     todos_list, todo_steps, todos_add, _ASKS_REPORT,
     TODO_ASKS_REPORT, _asks_report, TODO_NOTE_MAX, _NOTE_CONTROL, _todo_note, todos_done, todos_ack,
@@ -337,6 +339,12 @@ def launcher_coordinators():
     return {k: e.get('repo') for k, e in _launcher_entries() if e.get('agent')}
 
 
+def launcher_agents():
+    """[(session key, entry)] of the launcher's sessions.json agent entries, read now: Api's
+    default coordinator_entries ("Settings" in apisettings). Raises as launcher_keys does."""
+    return [(k, e) for k, e in _launcher_entries() if e.get('agent')]
+
+
 def _for(d, for_key):
     """Whether pending item d (with `from`, `route` and `note`) is listed for for_key: every
     item with none; for AGENT_FROM, the ones routed to it, every question not filed (the PM logs
@@ -375,8 +383,11 @@ class Api(object):
     the kit checkout (CRLF read as LF), or None (default: always None) ("Skill edits" in apiskills).
     `coordinators()` gives {session key: repo} of sessions.json's coordinator sessions, read on
     each supersede (default: launcher_coordinators; coordinator_keys).
+    `coordinator_entries()` gives [(key, entry)] of sessions.json's agent entries, read on each
+    settings call (default: launcher_agents; "Settings" in apisettings).
     The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
-    tick_state, kit_key, kit_blob, kit_text, coordinators) are the fields of an ApiConfig, given
+    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries) are the fields of
+    an ApiConfig, given
     as `config` or as keywords; a keyword overrides the config's field."""
 
     def __init__(self, store, views=None, clock=None, now=None, lock=None, config=None, **hooks):
@@ -386,6 +397,7 @@ class Api(object):
         self.store = store
         self.config = config
         self.coordinators = config.coordinators or launcher_coordinators
+        self.coordinator_entries = config.coordinator_entries or launcher_agents
         self.kit_text = config.kit_text or (lambda blob: None)
         self.kit_key = config.kit_key or (lambda: '')
         self.kit_blob = config.kit_blob or (lambda branch, path: None)
@@ -1323,6 +1335,8 @@ ROUTES = (
     _r('POST', '/pages/{id}/place', ANY, pages_place),
     _r('GET', '/schedules', ANY, schedules_list),
     _r('POST', '/schedules', OWNER, schedules_set),
+    _r('GET', '/settings', ANY, settings_list),
+    _r('POST', '/settings', OWNER, settings_set),
     _r('POST', '/approvals', AGENT, approvals_add),
     _r('POST', '/approvals/{id}/decide', APPROVER, approvals_decide),
     _r('POST', '/approvals/{id}/apply', OWNER, approvals_apply),

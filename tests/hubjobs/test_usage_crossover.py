@@ -1443,6 +1443,25 @@ class Job(JobBase):
         self.run_job()
         self.assertEqual(self.calls[-1], ['handoff', '--session', 'kit', '--account', '2'])
 
+    def through_the_hub(self, local, hub):
+        """The job loading its mode as make does (hub_load): local.json `local`, the hub's `hub`."""
+        self.mode = local
+        docs = {'usage_crossover': {'setting': 'usage_crossover', 'value': hub, 'version': 1}}
+        with mock.patch.object(lsettings, 'load', lambda home=None: self.load()):
+            self.job.load = lambda: U.hub_load(self.tmp, lambda: docs)
+            self.usage['1'] = reading(50)
+            self.stall(OLD.name, OLD.pid, '1')
+            return self.run_job()
+
+    def test_the_hubs_full_mode_crosses_a_stall_local_json_leaves(self):
+        self.through_the_hub('normal', 'full')
+        self.assertEqual(self.calls, [['stop', '--name', OLD.name, '--pid', '11']])
+
+    def test_the_hubs_normal_mode_leaves_a_stall_local_json_crosses(self):
+        result = self.through_the_hub('full', 'normal')
+        self.assertEqual(self.calls, [])
+        self.assertIn('stalled, left to the PM', str(getattr(result, 'note', result)))
+
     def test_a_stall_with_a_successor_up_names_it_to_the_stop(self):
         self.mode = 'full'
         self.put(crossing(D.STARTED))

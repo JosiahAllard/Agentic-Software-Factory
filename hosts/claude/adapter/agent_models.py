@@ -186,33 +186,59 @@ def file_final_report(path):
     return last
 
 
+def _newest(agent_id, environ=None, home=None):
+    """The transcript of the subagent `agent_id` last written and its final report
+    (file_final_report): `(path, report)`. `report` is None when a transcript found cannot be read,
+    its time or its text (fail closed: the one unread may be the newest), `path` then that one.
+    None when no transcript is found."""
+    best = None
+    for p in transcripts(agent_id, environ, home):
+        try:
+            when = os.path.getmtime(p)
+        except OSError:
+            return (p, None)
+        text = file_final_report(p)
+        if text is None:
+            return (p, None)
+        if best is None or when >= best[0]:
+            best = (when, p, text)
+    return None if best is None else best[1:]
+
+
 def verdict(agent_id, environ=None, home=None):
     """What the subagent `agent_id` said in its final report: `(found, verdict, report)`. `found`
     is True when a transcript of it was found; `verdict` is the final report's last `Verdict:` line
     (report_verdict) or None, or UNREAD when a transcript found cannot be read (its time or its
     text): fail closed, since the one unread may be the newest; `report` is the final report's
-    text (kitlib.landing.verdicts reads its `Checks:`, `Done-when:` and `Design:` lines), None when
+    text (kitlib.landing.verdicts reads its `Checks:` and `Done-when:` lines), None when
     none was read. The final report is the last assistant turn carrying text or a SubagentHandback
     call, in the transcript last written when there is more than one (a resumed subagent appends
-    to its own). `(False, None, None)` when no transcript is found; None when `agent_id` is not a
-    Claude agent id."""
+    to its own: _newest). `(False, None, None)` when no transcript is found; None when `agent_id` is
+    not a Claude agent id."""
     rid = agent_id.strip() if isinstance(agent_id, str) else agent_id
     if not is_agent_id(rid):
         return None
-    best = None
-    for p in transcripts(rid, environ, home):
-        try:
-            when = os.path.getmtime(p)
-        except OSError:
-            return (True, UNREAD, None)
-        text = file_final_report(p)
-        if text is None:
-            return (True, UNREAD, None)
-        if best is None or when >= best[0]:
-            best = (when, text)
-    if best is None:
+    got = _newest(rid, environ, home)
+    if got is None:
         return (False, None, None)
-    return (True, report_verdict(best[1]), best[1])
+    if got[1] is None:
+        return (True, UNREAD, None)
+    return (True, report_verdict(got[1]), got[1])
+
+
+def agent_review(agent_id, environ=None, home=None):
+    """The design review reader (docs/new-host.md `agent_review`; kitlib.landing.verdicts.design_go
+    judges its answer): None when `agent_id` is not a Claude agent id; `(False, None, None)` when no
+    transcript of it is found; `(True, type, None)` when one found cannot be read; else `(True, type,
+    report)`, `type` the "agentType" of the meta file beside the newest transcript (None when it has
+    none) and `report` that transcript's final report (_newest, as verdict reads it)."""
+    rid = agent_id.strip() if isinstance(agent_id, str) else agent_id
+    if not is_agent_id(rid):
+        return None
+    got = _newest(rid, environ, home)
+    if got is None:
+        return (False, None, None)
+    return (True, _agent_type(got[0]), got[1])
 
 
 def _recent(when, now):

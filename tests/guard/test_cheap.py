@@ -703,7 +703,7 @@ class HookRunner(unittest.TestCase):
 
         class Guard(object):
             @staticmethod
-            def decide(a, environ=None, profile=None):
+            def decide(a, environ=None, profile=None, review=None):
                 return next(it)
 
         class Adapter(object):

@@ -151,14 +151,14 @@ def _role(adapter, payload, action):
     return 'subagent' if agent else 'main'
 
 
-def _decide(guard, action, environ, profile, deadline):
+def _decide(guard, action, environ, profile, deadline, review=None):
     if deadline is None:
-        return guard.decide(action, environ=environ, profile=profile)
+        return guard.decide(action, environ=environ, profile=profile, review=review)
     box = {}
 
     def work():
         try:
-            box['d'] = guard.decide(action, environ=environ, profile=profile)
+            box['d'] = guard.decide(action, environ=environ, profile=profile, review=review)
         except BaseException as e:              # handed to the caller's fail-closed path
             box['e'] = e
     t = threading.Thread(target=work, name='kit-guard', daemon=True)
@@ -201,6 +201,7 @@ def _judge(adapter, guard, actions, environ, deadline, started=None):
     budget for the whole call, every Action's guard together. None when the guard was still
     deciding when it ran out. `started`: run's."""
     screen = getattr(adapter, 'screen', None)
+    review = getattr(adapter, 'agent_review', None)     # the design review reader's maker (Ctx.agent_review)
     end = None if deadline is None else (time.monotonic() if started is None else started) + deadline
     found = []
     for action in actions:
@@ -208,7 +209,7 @@ def _judge(adapter, guard, actions, environ, deadline, started=None):
         d = screen(action, environ) if screen is not None else None
         if d is None or d.verdict == 'allow':
             left = None if end is None else max(0.0, end - time.monotonic())
-            d = _decide(guard, action, environ, lambda: adapter.profile, left)
+            d = _decide(guard, action, environ, lambda: adapter.profile, left, review=review)
             if d is None:
                 return None
         if d.verdict == 'deny':

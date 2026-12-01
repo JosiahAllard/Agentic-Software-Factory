@@ -11,7 +11,7 @@ from unittest import mock
 from kitlib.config import user
 from kitlib.git import repo
 from kitlib.guard import context
-from kitlib.guard.rules_edit import DESIGN_FILE
+from kitlib.records.design_review import OLD_FILE
 
 SHA_HEAD = '1' * 40
 SHA_WT = '2' * 40
@@ -128,7 +128,7 @@ class World(object):
         (rules_edit.design_first reads it). ctx() writes wt's once, not __init__, so a subclass's own `git init` and
         `git worktree add` find no git dir there before them."""
         os.makedirs(git_dir, exist_ok=True)
-        with open(os.path.join(git_dir, DESIGN_FILE), 'w', encoding='utf-8') as f:
+        with open(os.path.join(git_dir, OLD_FILE), 'w', encoding='utf-8') as f:
             json.dump({'branch': branch, 'design_reviewer_id': 'a' * 17, 'session': 'coord-1'}, f)
 
     def stub_main_checkout(self, case):

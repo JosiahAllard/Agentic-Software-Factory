@@ -35,7 +35,7 @@ class Base(unittest.TestCase):
     def judge(self, payload, role='worker'):
         """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's)."""
         env = {'PM_KIT_ROLE': role} if role else {}
-        guard = SimpleNamespace(decide=lambda a, environ=None, profile=None:
+        guard = SimpleNamespace(decide=lambda a, environ=None, profile=None, review=None:
                                 decide(a, self.w.ctx(environ=environ, kit=kitroot.root())))
         actions = ADAPTER.parse('PreToolUse', payload)
         return hookrun._judge(ADAPTER, guard, actions if isinstance(actions, tuple) else (actions,), env, None)

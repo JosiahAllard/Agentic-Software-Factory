@@ -409,6 +409,68 @@ def branch_block(text, branch):
     return ['\n'.join(lines) for value, lines in blocks if value == branch]
 
 
+# A design review block's `Design-file: <absolute path> sha256:<64 hex>` line (design_go, check i)
+DESIGN_FILE_HEAD = report_head('design-file')
+DESIGN_FILE_RE = re.compile(DESIGN_FILE_HEAD.pattern + r'[*_`\s]*(.+?)[*_`\s]+sha256:([0-9a-f]{64})'
+                            r'[*_`\s.]*$', re.IGNORECASE)
+NO_READER = 'no-reader'     # the guard's answer for a host with no design review reader (Ctx.agent_review)
+
+
+def design_go(rid, said, branch, writer=None, sha=None):
+    """Whether the design review `rid` names approves `branch` (docs/guard-rules.md `design-first`,
+    checks a-i): `(design, None)` on a pass, `design` the `(path, sha256)` its `Design-file:` line
+    names (None when `sha` is None and it names none); else `(None, why)`. `rid`: the pointer's one
+    token, None when it holds none (a). `said`: the host's review reader's answer for `rid`
+    (docs/new-host.md `agent_review`): NO_READER when the host has none (b); None for a token that
+    is not an agent id, `(False, None, None)` for no transcript, `(True, type, None)` for one that
+    cannot be read (c), else `(True, type, report)`. The agent's bare type must be DESIGN_REVIEWER
+    (d) and the id not `writer`'s, the agent asking to write (e). The report must hold exactly one
+    block for `branch` (f: branch_block; another block's lines never count) whose `Design:` line
+    is APPROVE (g), whose `Checks:` line gives every DESIGN_CHECKS id PASS (h: FAIL, N/A or a
+    missing id blocks) and whose `Design-file:` line's hash is what `sha(path)` gives now (i:
+    records.design_review.file_sha256's `(hex, why)`); with `sha` None, (i) is not checked (verdict.py
+    add: the design file may be gone by landing time). Pure but for `sha`."""
+    if not rid:
+        return None, 'kit-design-review names no one agent id'
+    if said == NO_READER:
+        return None, 'this host has no design review reader (docs/new-host.md agent_review)'
+    if said is None:
+        return None, '%s in kit-design-review is not an agent id' % rid
+    found, kind, report = said
+    if not found:
+        return None, 'no transcript of the agent %s is found' % rid
+    if report is None:
+        return None, 'a transcript of the agent %s cannot be read' % rid
+    if agentname.bare(kind) != DESIGN_REVIEWER:
+        return None, 'the agent %s is of type %s, not %s' % (rid, kind or 'unknown', DESIGN_REVIEWER)
+    if writer and rid == writer:
+        return None, 'the agent %s is the one writing, not its reviewer' % rid
+    blocks = branch_block(report, branch)
+    if len(blocks) != 1:
+        return None, 'the final report of %s has %s for %s' % (
+            rid, '%d Branch: blocks' % len(blocks) if blocks else 'no Branch: block', branch)
+    said_design = design_of(blocks[0])
+    if said_design != 'APPROVE':
+        return None, 'the design review %s %s' % (rid, 'said REVISE' if said_design else 'gave no Design: line')
+    checks = checks_of(blocks[0]) or {}
+    short = ['%s %s' % (c, checks.get(c, 'missing')) for c in DESIGN_CHECKS if checks.get(c) != 'PASS']
+    if short:
+        return None, 'the design review %s\'s Checks: line has %s' % (rid, ', '.join(short))
+    m = DESIGN_FILE_RE.match(_last_line(DESIGN_FILE_HEAD, blocks[0]) or '')
+    design = (m.group(1).strip('`"\' '), m.group(2).lower()) if m else None
+    if sha is None:
+        return design, None
+    if design is None:
+        return None, 'the design review %s has no Design-file: <absolute path> sha256:<hex> line' % rid
+    now, why = sha(design[0])
+    if why:
+        return None, 'the design file %s it reviewed (sha256:%s): %s' % (design[0], design[1], why)
+    if now != design[1]:
+        return None, 'the design file %s changed since its review: sha256:%s reviewed, sha256:%s now' % (
+            design[0], design[1], now)
+    return design, None
+
+
 def _lacking(checks, ids):
     return [c for c in ids if c not in (checks or {})]
 

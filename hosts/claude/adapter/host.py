@@ -53,6 +53,10 @@ kitlib.hookrun.main.dispatch.
   agent_verdict()      the reviewer verdict reader (hosts.claude.adapter.agent_models.verdict)
                        that tools/verdict.py add refuses LAND over a reviewer's SEND BACK with.
                        Optional, asked for with getattr the same way
+  agent_review()       the design review reader (hosts.claude.adapter.agent_models.agent_review)
+                       the guard's design-first judges the kit-design-review pointer with
+                       (kitlib.hookrun.main hands it to kitlib.guard.decide). Optional, asked for
+                       with getattr: a host without it fails design-first closed
   agent_caller()       the pending-call reader (hosts.claude.adapter.agent_models.callers) that
                        tools/verdict.py design tells its caller with. Optional, asked for with
                        getattr the same way: a host without it records no reviewer's own call
@@ -235,6 +239,13 @@ class ClaudeAdapter(object):
         not an agent id)."""
         from hosts.claude.adapter import agent_models
         return agent_models.verdict
+
+    def agent_review(self):
+        """The design review reader the guard's design-first judges a pointer with:
+        hosts.claude.adapter.agent_models.agent_review (agent id -> None, `(False, None, None)`,
+        `(True, type, None)` or `(True, type, report)`)."""
+        from hosts.claude.adapter import agent_models
+        return agent_models.agent_review
 
     def agent_caller(self):
         """The pending-call reader tools/verdict.py design tells its caller with:

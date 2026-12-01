@@ -1,0 +1,54 @@
+"""kitlib.records.design_review: the three design files of a linked worktree's git dir, read and written in a temp
+folder standing for one."""
+import hashlib
+import os
+import shutil
+import tempfile
+import unittest
+
+from kitlib.records import design_review as dr
+
+
+class DesignReview(unittest.TestCase):
+
+    def setUp(self):
+        self.git_dir = tempfile.mkdtemp(prefix='kit-design-review-')
+        self.addCleanup(shutil.rmtree, self.git_dir, True)
+
+    def put(self, name, data):
+        with open(os.path.join(self.git_dir, name), 'wb') as f:
+            f.write(data)
+
+    def test_pointer_pass_and_hash_read_their_shapes(self):
+        self.assertIsNone(dr.read_pointer(self.git_dir))                        # missing
+        for data, want in ((b' a0123456789abcdef\r\n', 'a0123456789abcdef'), (b'', None), (b' \n', None),
+                           (b'a b', None), (b'x' * dr.POINTER_MAX, 'x' * dr.POINTER_MAX),
+                           (b'x' * (dr.POINTER_MAX + 1), None), (b'\xff', None)):
+            with self.subTest(data=data[:20]):
+                self.put(dr.POINTER, data)
+                self.assertEqual(dr.read_pointer(self.git_dir), want)
+
+        self.assertIsNone(dr.read_pass(self.git_dir))                           # missing
+        dr.write_pass(self.git_dir, 'a1', 'kit/b', 'C:/t/design.md', 'f' * 64)
+        self.assertEqual(dr.read_pass(self.git_dir),
+                         {'reviewer': 'a1', 'branch': 'kit/b', 'file': 'C:/t/design.md', 'sha256': 'f' * 64})
+        self.assertEqual(sorted(os.listdir(self.git_dir)), [dr.PASS_FILE, dr.POINTER])   # no temp file left
+        for data in (b'{}', b'[]', b'{', b'{"reviewer": "a1", "branch": "kit/b", "file": "f", "sha256": 1}'):
+            self.put(dr.PASS_FILE, data)
+            self.assertIsNone(dr.read_pass(self.git_dir), data)
+
+        design = os.path.join(self.git_dir, 'design.md')
+        self.put('design.md', b'# design\n')
+        self.assertEqual(dr.file_sha256(design), (hashlib.sha256(b'# design\n').hexdigest(), None))
+        self.put('design.md', b'x' * (dr.HASH_MAX + 1))
+        refused = {'relative': 'design.md', 'UNC': '\\\\server\\share\\design.md', 'gone': design + '.gone',
+                   'over 1 MiB': design, 'a folder': self.git_dir}
+        for name, path in refused.items():
+            with self.subTest(name):
+                got, why = dr.file_sha256(path)
+                self.assertIsNone(got)
+                self.assertTrue(why, name)
+
+
+if __name__ == '__main__':
+    unittest.main()

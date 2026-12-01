@@ -62,6 +62,26 @@ DESIGN = 'Branch: kit/b\nChecks: ' + ', '.join('%s PASS' % c for c in V.DESIGN_C
 ANALYST, BUILDER = 'pm-kit:analyst', 'pm-kit:senior-worker'
 
 
+def write_turns(path, turns):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'review'}}) + '\n')
+        for t in turns:
+            f.write(json.dumps(t) + '\n')
+    return path
+
+
+def plant(home, rid, *turns, role=None):
+    """The subagent transcript of `rid` under the config folder `<home>/.claude`, with a meta file
+    when `role` is its type."""
+    d = os.path.join(home, '.claude', 'projects', 'Q--repo', 'sess-1', 'subagents')
+    os.makedirs(d, exist_ok=True)
+    path = write_turns(os.path.join(d, 'agent-%s.jsonl' % rid), turns)
+    if role is not None:
+        with open(os.path.join(d, 'agent-%s.meta.json' % rid), 'w', encoding='utf-8') as f:
+            json.dump({'agentType': role}, f)
+    return path
+
+
 def report(verdict, extra='', tip=''):
     """A final report; `tip` is the tip it names (verdicts.tip_why), none when ''."""
     return ('Reviewed %s.\nFindings, most severe first:\n1. none blocking\n%s\n%s\nVerdict: %s'
@@ -84,28 +104,11 @@ class ReviewerVerdict(GateRepoCase):
         tree.start()
         self.addCleanup(tree.stop)
 
-    def plant(self, rid, *turns, role=None):
-        """The subagent transcript of `rid`, with a meta file when `role` is its type."""
-        d = os.path.join(self.home, '.claude', 'projects', 'Q--repo', 'sess-1', 'subagents')
-        os.makedirs(d, exist_ok=True)
-        path = self.write_turns(os.path.join(d, 'agent-%s.jsonl' % rid), turns)
-        if role is not None:
-            with open(os.path.join(d, 'agent-%s.meta.json' % rid), 'w', encoding='utf-8') as f:
-                json.dump({'agentType': role}, f)
-        return path
-
     def plant_main(self, *turns):
         """The transcript of the main session itself."""
         d = os.path.join(self.home, '.claude', 'projects', 'Q--repo')
         os.makedirs(d, exist_ok=True)
-        return self.write_turns(os.path.join(d, 'sess-1.jsonl'), turns)
-
-    def write_turns(self, path, turns):
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'review'}}) + '\n')
-            for t in turns:
-                f.write(json.dumps(t) + '\n')
-        return path
+        return write_turns(os.path.join(d, 'sess-1.jsonl'), turns)
 
     def add(self, **over):
         a = {'--risk': 'High', '--reviewer': 'pm-kit:analyst', '--reviewer-id': RID,
@@ -124,7 +127,7 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_land_over_a_send_back_is_refused(self):
         """The observed gap: the coordinator queued LAND over its reviewer's SEND BACK."""
-        self.plant(RID, tool_turn(), handback_turn(report('SEND BACK')))
+        plant(self.home, RID, tool_turn(), handback_turn(report('SEND BACK')))
         for verdict in ('LAND', 'LAND WITH FOLLOW-UP'):
             out = self.assert_refused(**{'--verdict': verdict})
             self.assertIn('the reviewer %s said SEND BACK (its final Verdict: line)' % RID, out)
@@ -132,7 +135,7 @@ class ReviewerVerdict(GateRepoCase):
         self.assertEqual(V.scan(self.repo.common_dir()), ([], []))
 
     def test_land_is_queued_and_the_reviewer_verdict_printed(self):
-        self.plant(RID, handback_turn(report('LAND', tip=self.tip)))
+        plant(self.home, RID, handback_turn(report('LAND', tip=self.tip)))
         code, out, err = self.add()
         self.assertEqual(code, 0, (out, err))
         self.assertEqual(out.strip().splitlines(),
@@ -143,17 +146,17 @@ class ReviewerVerdict(GateRepoCase):
         """The observed gap: LAND queued under a reviewer's id at a tip it never reviewed."""
         tip10 = self.tip[:10]
         for named in ('', self.main, self.tip[:7], 'ab' + tip10):  # none, older, short, mid-run
-            self.plant(RID, handback_turn(report('LAND', tip=named)))
+            plant(self.home, RID, handback_turn(report('LAND', tip=named)))
             out = self.assert_refused()
             self.assertIn("the reviewer %s's final report does not name the tip %s; nothing was "
                           'queued\nInstead: resume reviewer %s to review %s; its report must name '
                           'the tip' % (RID, tip10, RID, self.tip), out, named)
         for named in (tip10, self.tip.upper(), '%s..%s' % (self.main[:10], tip10)):
-            self.plant(RID, handback_turn(report('LAND', tip=named)))
+            plant(self.home, RID, handback_turn(report('LAND', tip=named)))
             self.assertEqual(self.add()[0], 0, named)
 
     def test_a_markdown_line_in_a_text_report_is_read(self):
-        self.plant(RID, text_turn('Review of %s.\n\n%s\n**Verdict:** land with follow-up\n'
+        plant(self.home, RID, text_turn('Review of %s.\n\n%s\n**Verdict:** land with follow-up\n'
                                   % (self.tip, CHECKS)))
         with self.backlog({'EX-9': 'open'}):
             code, out, err = self.add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
@@ -161,7 +164,7 @@ class ReviewerVerdict(GateRepoCase):
         self.assertIn('reviewer %s said LAND WITH FOLLOW-UP at %s\n' % (RID, self.tip), out)
 
     def test_a_transcript_with_no_verdict_line_is_refused(self):
-        self.plant(RID, handback_turn('Findings: none.'))
+        plant(self.home, RID, handback_turn('Findings: none.'))
         out = self.assert_refused()
         self.assertIn('the reviewer %s gave no final Verdict: line' % RID, out)
         self.assertIn('\nInstead: resume the reviewer %s (SendMessage to its id), ask for its final '
@@ -169,18 +172,18 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_only_the_final_turn_counts(self):
         # an earlier turn's line is not the final verdict ...
-        self.plant(RID, handback_turn(report('SEND BACK')),
+        plant(self.home, RID, handback_turn(report('SEND BACK')),
                    text_turn('Re-read %s: fixed.\n%s\nVerdict: LAND' % (self.tip, CHECKS)))
         self.assertEqual(self.add()[0], 0)
         # ... and a resumed reviewer appends its new final turn to the same transcript (inference)
-        self.plant(RID, handback_turn(report('LAND')), tool_turn(), handback_turn('Still open.'))
+        plant(self.home, RID, handback_turn(report('LAND')), tool_turn(), handback_turn('Still open.'))
         self.assertIn('gave no final Verdict: line', self.assert_refused())
-        self.plant(RID, handback_turn('No line yet.'), handback_turn(report('SEND BACK')))
+        plant(self.home, RID, handback_turn('No line yet.'), handback_turn(report('SEND BACK')))
         self.assertIn('said SEND BACK', self.assert_refused())
 
     def test_one_of_two_reviewers_sending_back_is_refused(self):
-        self.plant(RID, handback_turn(report('LAND')))
-        self.plant(RID2, handback_turn(report('SEND BACK')))
+        plant(self.home, RID, handback_turn(report('LAND')))
+        plant(self.home, RID2, handback_turn(report('SEND BACK')))
         out = self.assert_refused(**{'--reviewer-id': '%s/%s' % (RID, RID2)})
         self.assertIn('the reviewer %s said SEND BACK' % RID2, out)
         self.assertNotIn('reviewer %s said' % RID, out)
@@ -193,7 +196,7 @@ class ReviewerVerdict(GateRepoCase):
         self.assertNotIn(' said ', out)
 
     def test_a_host_with_no_reader_skips_the_check(self):
-        self.plant(RID, handback_turn(report('SEND BACK')))
+        plant(self.home, RID, handback_turn(report('SEND BACK')))
         with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
             self.assertIsNone(self.tool.verdict_reader())
             code, out, err = self.add()
@@ -214,7 +217,7 @@ class ReviewerVerdict(GateRepoCase):
         self.assertNotIn(' said ', out)
 
     def test_a_transcript_whose_time_cannot_be_read_is_refused(self):
-        self.plant(RID, handback_turn(report('LAND')))
+        plant(self.home, RID, handback_turn(report('LAND')))
         with mock.patch.object(AM.os.path, 'getmtime', side_effect=OSError('denied')):
             self.assertEqual(AM.verdict(RID, home=self.home), (True, 'unread', None))
 
@@ -244,7 +247,7 @@ class ReviewerVerdict(GateRepoCase):
     def test_a_low_coordinator_review_under_an_agent_id_is_refused(self):
         """The classifier's case: a coordinator's own Low review queued under an agent id is still
         its own, so verdict.py refuses it on any host, before its transcript is weighed."""
-        self.plant('a' + '0' * 16, handback_turn(report('LAND', tip=self.tip)))
+        plant(self.home, 'a' + '0' * 16, handback_turn(report('LAND', tip=self.tip)))
         for env in ({}, {'PM_KIT_HOST': 'codex'}):
             with mock.patch.dict(os.environ, env):
                 out = self.assert_refused(**{'--risk': 'Low', '--reviewer': 'pm-kit:coordinator',
@@ -265,19 +268,19 @@ class ReviewerVerdict(GateRepoCase):
                                      for i in ids})
 
     def test_a_report_with_no_full_checks_line_is_refused(self):
-        self.plant(RID, handback_turn('Findings at %s: none.\nVerdict: LAND' % self.tip))
+        plant(self.home, RID, handback_turn('Findings at %s: none.\nVerdict: LAND' % self.tip))
         out = self.assert_refused()
         self.assertIn('the reviewer %s gave no Checks: line (its final report)' % RID, out)
         self.assertIn('\nInstead: resume the reviewer %s (SendMessage to its id) and ask it to give '
                       'its full final lines again: each Done-when: line, the Checks: line' % RID,
                       out)
         self.assertIn('and the Verdict: line', out)
-        self.plant(RID, handback_turn(report('LAND', tip=self.tip).replace(', copies PASS', '')))
+        plant(self.home, RID, handback_turn(report('LAND', tip=self.tip).replace(', copies PASS', '')))
         self.assertIn("the reviewer %s's Checks: line lacks copies" % RID, self.assert_refused())
 
     def test_a_plain_land_over_an_unmet_done_when_is_refused(self):
         unmet = 'Done-when: EX-1 (c) UNMET - no test names it'
-        self.plant(RID, handback_turn(report('LAND WITH FOLLOW-UP', unmet, self.tip)))
+        plant(self.home, RID, handback_turn(report('LAND WITH FOLLOW-UP', unmet, self.tip)))
         out = self.assert_refused(**{'--verdict': 'LAND'})
         self.assertIn('--verdict LAND, but the reviewer %s reports %s' % (RID, unmet), out)
         self.assertIn('\nInstead: queue it with --verdict "LAND WITH FOLLOW-UP" --follow-up <ID>', out)
@@ -287,7 +290,7 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_land_with_follow_up_needs_an_open_follow_up(self):
         """The CLI wiring; verdicts.follow_up_why's cases are test_verdicts'."""
-        self.plant(RID, handback_turn(report('LAND WITH FOLLOW-UP', tip=self.tip)))
+        plant(self.home, RID, handback_turn(report('LAND WITH FOLLOW-UP', tip=self.tip)))
         with self.backlog({'EX-9': 'open'}):
             out = self.assert_refused(**{'--verdict': 'LAND WITH FOLLOW-UP',
                                          '--follow-up': 'EX-CLOSED'})
@@ -295,7 +298,7 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_a_store_that_cannot_be_read_is_not_done(self):
         """opener.follow_up_states's `why` is NOT DONE (exit 1), not a refusal."""
-        self.plant(RID, handback_turn(report('LAND WITH FOLLOW-UP')))
+        plant(self.home, RID, handback_turn(report('LAND WITH FOLLOW-UP')))
         with mock.patch('kitlib.backlog.opener.follow_up_states',
                         return_value=(None, 'the PM data worktree cannot be read')) as got:
             code, out, err = self.add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
@@ -309,7 +312,7 @@ class ReviewerVerdict(GateRepoCase):
     def test_a_follow_up_the_landing_closes_is_refused(self):
         """The CLI wiring: the read gets --branch, the reviewed --tip and main as fetched;
         verdicts.follow_up_why's cases are test_verdicts', the read's test_follow_up_states'."""
-        self.plant(RID, handback_turn(report('LAND WITH FOLLOW-UP', tip=self.tip)))
+        plant(self.home, RID, handback_turn(report('LAND WITH FOLLOW-UP', tip=self.tip)))
         with mock.patch('kitlib.backlog.opener.follow_up_states',
                         return_value=({'EX-9': ('pulled', True, True)}, None)) as got:
             out = self.assert_refused(**{'--verdict': 'LAND WITH FOLLOW-UP',
@@ -368,7 +371,7 @@ class ReviewerVerdict(GateRepoCase):
                 (DESIGN, call_turn('& python Q:\\kit\\tools\\verdict.py design `\n--branch=kit/b', wt, 'PowerShell')),
                 (DESIGN, call_turn(self.command(rest='').replace('--branch', '--bran'), wt))):
             with self.subTest(call=call):
-                self.plant(RID, text_turn(text), call, role=ANALYST)
+                plant(self.home, RID, text_turn(text), call, role=ANALYST)
                 self.assert_recorded(self.own_call())
                 os.remove(V.design_path(self.repo.root, 'kit/b'))
 
@@ -377,15 +380,15 @@ class ReviewerVerdict(GateRepoCase):
         self.new_class_branch()
         self.plant_main(text_turn(DESIGN), call_turn(self.command()))
         self.assert_no_approval(self.own_call(), "it is the main session's call; only the design reviewer")
-        self.plant(RID, handback_turn(DESIGN), role=ANALYST)
+        plant(self.home, RID, handback_turn(DESIGN), role=ANALYST)
         with mock.patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 'sess-1'}):
             self.assert_no_approval(self.design(RID, 'sess-1'), 'it runs in an agent session')
 
     def test_the_builders_call_is_refused(self):
         self.new_class_branch()
-        self.plant(RID, text_turn(DESIGN), call_turn(self.command()), role=BUILDER)
+        plant(self.home, RID, text_turn(DESIGN), call_turn(self.command()), role=BUILDER)
         self.assert_no_approval(self.own_call(), 'it is the call of %s, an agent of type %s' % (RID, BUILDER))
-        self.plant(RID2, handback_turn(DESIGN), role=ANALYST)
+        plant(self.home, RID2, handback_turn(DESIGN), role=ANALYST)
         with mock.patch.dict(os.environ, {'CLAUDE_CODE_SESSION_ID': 'sess-1'}):
             self.assert_no_approval(self.design(RID2), 'it runs in an agent session')
 
@@ -451,19 +454,19 @@ class ReviewerVerdict(GateRepoCase):
             with self.subTest(name):
                 shutil.rmtree(top, ignore_errors=True)
                 for rid, role, turns in planted:
-                    self.plant_main(*turns) if role == MAIN else self.plant(rid, *turns, role=role)
+                    self.plant_main(*turns) if role == MAIN else plant(self.home, rid, *turns, role=role)
                 with mock.patch.object(AM, 'TAIL_BYTES', 8000 if name == 'before the tail' else AM.TAIL_BYTES):
                     self.assert_no_approval(self.own_call(), want)
         with self.subTest('kit/a of a two-block report'):
             shutil.rmtree(top)
-            self.plant(RID, text_turn(a_revise + DESIGN), call_turn(self.command('kit/a')), role=ANALYST)
+            plant(self.home, RID, text_turn(a_revise + DESIGN), call_turn(self.command('kit/a')), role=ANALYST)
             self.assert_no_approval(self.own_call('kit/a'), 'said REVISE', 'kit/a')
         approving = (text_turn(DESIGN), call_turn(at))
         with self.subTest('a transcript long unwritten'):
-            os.utime(self.plant(RID, *approving, role=ANALYST), (1700000000, 1700000000))
+            os.utime(plant(self.home, RID, *approving, role=ANALYST), (1700000000, 1700000000))
             self.assert_no_approval(self.own_call(), unseen)
         with self.subTest('another session, and none'):
-            self.plant(RID, *approving, role=ANALYST)
+            plant(self.home, RID, *approving, role=ANALYST)
             for env in ({'CLAUDE_CODE_SESSION_ID': 'sess-2'}, {}):
                 with mock.patch.dict(os.environ, env):
                     self.assert_no_approval(self.run_tool('design', '--branch', 'kit/b'), unseen)
@@ -483,7 +486,7 @@ class ReviewerVerdict(GateRepoCase):
         def unreadable():
             raise OSError('no snapshot')
         self.new_class_branch()
-        self.plant(RID, handback_turn(DESIGN), role=ANALYST)
+        plant(self.home, RID, handback_turn(DESIGN), role=ANALYST)
         rows = [(tree, {}, want) for tree, want in (
             (unreadable, "could not be read (OSError), so it is not taken as the owner's"),
             (lambda: clean + [image('node')], 'it runs under %s, a ' % image('node')),
@@ -506,7 +509,7 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_the_owners_form_is_judged_on_the_branchs_own_block(self):
         self.new_class_branch()
-        self.plant(RID, handback_turn(DESIGN.replace('kit/b', 'kit/a')))
+        plant(self.home, RID, handback_turn(DESIGN.replace('kit/b', 'kit/a')))
         self.assert_no_approval(self.design(RID), 'has no Branch: block for kit/b')
 
     def test_the_reviewer_and_session_are_given_together(self):
@@ -518,11 +521,11 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_a_new_source_needs_an_approved_design_review(self):
         wt, tip, over = self.new_class_branch()
-        self.plant(RID, handback_turn(report('LAND', tip=tip)))
+        plant(self.home, RID, handback_turn(report('LAND', tip=tip)))
         out = self.assert_refused(**over)
         self.assertIn('the diff adds pkg/mod.py, pkg/mod.py:Fresh, but no design approval is recorded', out)
         self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
-        self.plant(RID2, handback_turn(DESIGN.replace('APPROVE', 'REVISE')))
+        plant(self.home, RID2, handback_turn(DESIGN.replace('APPROVE', 'REVISE')))
         code, out, _ = self.design(RID2)
         self.assertEqual(code, 2, out)
         self.assertIn('REFUSED: the design reviewer %s said REVISE' % RID2, out)
@@ -533,7 +536,7 @@ class ReviewerVerdict(GateRepoCase):
                        'approved_utc': '2026-01-01T00:00:00Z'}, f)
         self.assertEqual(V.read_design(wt, 'kit/b')['design_reviewer_id'], 'coord-1')
         self.assertIn("the coordinator's own (coord-1)", self.assert_refused(**over))
-        self.plant(RID2, handback_turn(DESIGN))
+        plant(self.home, RID2, handback_turn(DESIGN))
         code, out, err = self.design(RID2)
         self.assertEqual((code, out.strip().splitlines()[-1]), (0, 'DESIGN APPROVED kit/b by %s' % RID2), err)
         code, out, err = self.add(**over)

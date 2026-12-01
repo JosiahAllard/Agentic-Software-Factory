@@ -3,7 +3,6 @@ rulings ledger and the git calls that reach it, the machine lock's state, the PM
 main checkout, .kit.json, the machine config folder, the gate result folder, generated files, and the
 write jail with its Dev Drive bound, with the refusals and alternatives they give."""
 import fnmatch
-import json
 import os
 import re
 from kitlib.host import agentname
@@ -708,8 +707,18 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         ledger_unread(ctx, role, what)          # last: any refusal above wins over the unread ask
 
 
+DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh analyst review the design file '
+                        '(skill branch-review, A.2) and writes that analyst\'s agent id, alone, to %s. A design file '
+                        'that changed or is gone (a reboot or cleanup can clear the agent temp folder) also needs a '
+                        'fresh review: write the design file again and report it.')
+
+
 def design_first(event, ctx, target, role, what):
-    """A source write in a linked worktree with no design approval for its branch (docs/guard-rules.md `design-first`)."""
+    """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
+    `design-first`): the old approval (design_review.read_old) naming the branch passes; so does the pass record
+    (design_review.read_pass) when it holds the pointer's reviewer, the branch and the design file's hash now and the
+    writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
+    (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
     if place.kind != repo.LINKED:
         return None
@@ -718,15 +727,31 @@ def design_first(event, ctx, target, role, what):
     if rel is not None and (rel.endswith('.md') or rel.startswith('docs/') or kconfig.policy.is_test_path(rel)):
         return None
     from . import gaterole
-    try:
-        with open(os.path.join(place.git_dir, DESIGN_FILE), encoding='utf-8') as f:
-            branch = json.load(f).get('branch')
-    except (OSError, ValueError, RecursionError, AttributeError):   # unreadable or not an object: no approval
-        branch = None
-    if gaterole.may_allow(event, ctx) or isinstance(branch, str) and branch and branch == ctx._head_branch(target)[0]:
+    if gaterole.may_allow(event, ctx):
         return None
-    return refuse('design-first', role, '%s: the branch of the worktree %s has no design approval recorded.'
-                  % (what, fwd(place.top)), 'report your design to your coordinator and wait for approval')
+    from kitlib.records import design_review as dr
+    branch, git_dir, writer = ctx._head_branch(target)[0], place.git_dir, getattr(event, 'agent', None)
+    if branch:
+        if dr.read_old(git_dir) == branch:
+            return None
+        rid, done = dr.read_pointer(git_dir), dr.read_pass(git_dir)
+        if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
+                dr.file_sha256(done['file'])[0] == done['sha256']:
+            return None
+        from kitlib.landing import verdicts
+        design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
+                                         sha=dr.file_sha256)
+        if why is None:
+            try:
+                dr.write_pass(git_dir, rid, branch, design[0], design[1])
+            except OSError:
+                pass
+            return None
+    else:
+        why = 'its HEAD is detached'
+    return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design review: %s.'
+                  % (what, branch or '(none)', fwd(place.top), why),
+                  DESIGN_FIRST_INSTEAD % fwd(os.path.abspath(os.path.join(git_dir, dr.POINTER))))
 
 
 # the rules a write the guard cannot place would otherwise be refused under (unplaced())
@@ -756,7 +781,6 @@ def in_git_dir(target):
 
 
 GATE_RESULT = 'kit-gate-result'                 # gate.result.DIR_NAME
-DESIGN_FILE = 'kit-design.json'                 # verdicts.DESIGN_FILE, in a linked worktree's git dir
 
 
 def gate_result(event, ctx, target, role, what):

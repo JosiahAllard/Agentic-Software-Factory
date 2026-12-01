@@ -247,6 +247,54 @@ class ReportLines(unittest.TestCase):
         for did, said, want in cases:
             self.assertIn(want, V.design_why(did, 'coord-1', said, 'kit/b') or '', (did, said))
 
+    def test_design_go_judges_the_branchs_one_block(self):
+        hexa, hexb = 'a' * 64, 'b' * 64
+        line = 'Design-file: C:/t/design v4.md sha256:%s' % hexa
+        approve = 'Branch: kit/b\n%s\n%s\nDesign: APPROVE' % (ALL_DESIGN, line)
+        other = approve.replace('kit/b', 'kit/a')
+        sha = {'C:/t/design v4.md': (hexa, None)}.get
+        hashes = lambda path: sha(path, (None, 'it is gone'))           # noqa: E731
+
+        def go(said, rid='d1', writer='w1', sha=hashes, branch='kit/b'):
+            return V.design_go(rid, said, branch, writer=writer, sha=sha)
+        for text, design in ((approve, ('C:/t/design v4.md', hexa)),
+                             (other + '\n' + approve, ('C:/t/design v4.md', hexa)),
+                             (approve.replace(line, '- **Design-file:** `C:/t/design v4.md` sha256:%s' % hexa.upper()),
+                              ('C:/t/design v4.md', hexa))):
+            self.assertEqual(go((True, 'pm-kit:analyst', text)), (design, None), text)
+            self.assertEqual(go((True, 'analyst', text), writer=None), (design, None), text)
+        self.assertEqual(go((True, 'analyst', approve), sha=None), (('C:/t/design v4.md', hexa), None))
+        self.assertEqual(go((True, 'analyst', approve.replace(line, '')), sha=None), (None, None))
+        cases = [
+            (None, {'rid': None}, 'kit-design-review names no one agent id'),
+            (V.NO_READER, {}, 'this host has no design review reader'),
+            (None, {}, 'd1 in kit-design-review is not an agent id'),
+            ((False, None, None), {}, 'no transcript of the agent d1'),
+            ((True, 'analyst', None), {}, 'a transcript of the agent d1 cannot be read'),
+            ((True, 'pm-kit:senior-worker', approve), {}, 'is of type pm-kit:senior-worker, not analyst'),
+            ((True, None, approve), {}, 'is of type unknown'),
+            ((True, 'analyst', approve), {'writer': 'd1'}, 'the agent d1 is the one writing'),
+            ((True, 'analyst', other), {}, 'has no Branch: block for kit/b'),
+            ((True, 'analyst', approve + '\n' + approve), {}, 'has 2 Branch: blocks for kit/b'),
+            ((True, 'analyst', approve + '\n' + other.replace('kit/a', 'kit/b').replace('APPROVE', 'REVISE')), {},
+             'has 2 Branch: blocks'),
+            ((True, 'analyst', approve.replace('APPROVE', 'REVISE')), {}, 'd1 said REVISE'),
+            ((True, 'analyst', approve.replace('Design: APPROVE', '') + '\n' + other), {}, 'gave no Design: line'),
+            ((True, 'analyst', approve.replace('scope PASS', 'scope FAIL')), {}, 'Checks: line has scope FAIL'),
+            ((True, 'analyst', approve.replace('size PASS', 'size N/A')), {}, 'Checks: line has size N/A'),
+            ((True, 'analyst', approve.replace(', layering PASS', '')), {}, 'Checks: line has layering missing'),
+            ((True, 'analyst', approve.replace(line, '')), {}, 'has no Design-file: <absolute path> sha256:<hex>'),
+            ((True, 'analyst', approve.replace(line, line[:-1])), {}, 'has no Design-file:'),
+            ((True, 'analyst', approve.replace(hexa, hexb)), {},
+             'changed since its review: sha256:%s reviewed, sha256:%s now' % (hexb, hexa)),
+            ((True, 'analyst', approve.replace('C:/t/design', 'C:/t/gone')), {},
+             'the design file C:/t/gone v4.md it reviewed (sha256:%s): it is gone' % hexa),
+        ]
+        for said, kw, want in cases:
+            got, why = go(said, **kw)
+            self.assertIsNone(got, (said, kw))
+            self.assertIn(want, why or '', (said, kw))
+
     def test_branch_block_splits_a_report_by_its_branch_lines(self):
         for text, want in (
                 ('Branch: kit/b\nDesign: APPROVE', ['Branch: kit/b\nDesign: APPROVE']),

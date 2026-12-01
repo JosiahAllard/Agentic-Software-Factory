@@ -133,20 +133,19 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   not), `verdict` its final report's last `Verdict:` line (`LAND`, `LAND WITH FOLLOW-UP`, `SEND
   BACK`) or `None` (refused), or `'unread'` when a transcript was found and cannot be read
   (refused: fail closed), `report` that final report's text (`None` when none was read), whose
-  `Checks:` and `Done-when:` lines `add` checks too, and whose `Checks:` and `Design:` lines `design`
-  checks (a design review); `None` for an id that is not a
+  `Checks:` and `Done-when:` lines `add` checks too; `None` for an id that is not a
   subagent's. Asked for with `getattr` the
   same way; without it no reviewer verdict is checked (Codex; docs/gate-landing-policy.md "Strict paths";
   Claude: `hosts/claude/adapter/agent_models.py` `verdict`).
-- `agent_caller()` (optional): the reader `tools/verdict.py design` tells its caller with, a function
-  from `match(command, cwd, tool)` to the list of `(kind, id, agent_type, session, report)` of the
-  running session's pending shell calls `match` takes: `kind` `agent` for a subagent's call (`id` its
-  agent id, `agent_type` its type or `None`, `session` its parent session) or `session` for the main
-  session's own; `report` its text so far (`''` none, `None` unreadable). A call it cannot see is not
-  listed, and no call is refused. Asked for with `getattr` the same way; without it a design reviewer
-  cannot record its own approval, so every design approval is an owner to-do (Codex, whose analyst
-  also runs in a read-only sandbox; docs/gate-landing-policy.md "Strict paths"; Claude:
-  `hosts/claude/adapter/agent_models.py` `callers`).
+- `agent_review()`, **required for design-first**: the design review reader the guard's `design-first`
+  rule and `tools/verdict.py add` judge the review the `kit-design-review` pointer names with
+  (docs/guard-rules.md `design-first`), a maker returning a function from an agent id (with
+  `environ=` and `home=`) to: `None`, not an agent id; `(False, None, None)`, no transcript of it was
+  found; `(True, agent_type, None)`, found and unreadable; `(True, agent_type, report)`, its final
+  report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it every
+  source write in a linked worktree is refused except an owner's, coordinator's or pm's, and so is a
+  queued branch adding a source file or class: this holds on Codex today (Claude:
+  `hosts/claude/adapter/agent_models.py` `agent_review`).
 - The renderer's optional `vendored(root)`: `{path: bytes}` of kit files the host's plugin ships a
   copy of, read from the kit checkout `root` and drift-checked with the rest. A plugin root that is
   not the whole kit cannot reach the kit's `boot/` from a plugin cache, so it would ship

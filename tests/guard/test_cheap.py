@@ -179,6 +179,24 @@ class KeptDenies(World):
             self.assertEqual((d.verdict, d.rule), ('deny', 'gate-result'), payload)
             self.assertIn('wait-result', d.instead)
 
+    def test_every_session_is_refused_a_design_record_write(self):
+        gd = os.path.join(self.w.main, '.git', 'worktrees', 'wt')
+        for name in ('kit-design-pass', 'kit-design.json'):
+            rec = os.path.join(gd, name)
+            for role in ('owner', 'coordinator', 'topic', 'subagent'):
+                sub = role == 'subagent'
+                for payload in (write_ev(rec, self.w.wt if sub else self.w.main, sub=sub),
+                                W.bash('echo {} > %s' % W.fwd(rec), self.w.main, sub=sub)):
+                    d = self.decide(payload, role_resolver=lambda *a, r=role: r)
+                    self.assertEqual((d.verdict, d.rule), ('deny', 'design-record'), (role, payload))
+                    self.assertEqual(d.instead, 'git -C "%s" rev-parse --git-path kit-design-review' % W.fwd(self.w.wt))
+        d = self.decide(write_ev(os.path.join(self.w.main, '.git', 'kit-design-pass'), self.w.main, sub=False),
+                        role_resolver=lambda *a: 'coordinator')
+        self.assertEqual(d.instead, 'git -C "%s" rev-parse --git-path kit-design-review' % W.fwd(self.w.main))
+        d = self.decide(write_ev(os.path.join(gd, 'kit-design-review'), self.w.main, sub=False),
+                        role_resolver=lambda *a: 'coordinator')
+        self.assertEqual(d, Decision('allow'))
+
     def test_a_folder_of_that_name_outside_a_git_directory_is_not_it(self):
         target = os.path.join(self.w.wt, 'docs', 'kit-gate-result', 'x.md')
         self.assertEqual(self.decide(write_ev(target, self.w.wt)), Decision('allow'))

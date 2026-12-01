@@ -700,7 +700,7 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         lock_state(event, ctx, target, role, what) or hub_secret_edit(event, ctx, target, role, what) or \
         delegations_edit(event, ctx, target, role, what, stand_in) or \
         machine_config(event, ctx, target, role, what) or kit_json(event, ctx, target, role, what) or \
-        gate_result(event, ctx, target, role, what) or \
+        gate_result(event, ctx, target, role, what) or design_record(event, ctx, target, role, what) or \
         generated_file(ctx, target, role, what) or backlog_edit(event, ctx, target, role, what) or \
         main_checkout(event, ctx, target, cwd, role, what, unknown_why, rewrite, run, redirect, shell, item, gone) or \
         write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what) or \
@@ -789,20 +789,64 @@ def gate_result(event, ctx, target, role, what):
     The folder is matched by name under a git directory (a folder named .git, or one holding HEAD and objects)."""
     if not target or not agent_session(event, ctx):
         return None
+    gitdir, name = _git_dir_item(target, (GATE_RESULT,))
+    if gitdir is None:
+        return None
+    return refuse('gate-result', role, '%s: %s is in the gate result folder %s, which only the '
+                  'gate writes (gate.result); a record written by hand would tell a waiting '
+                  'session a gate or a landing ended as it did not. To wait for a result:'
+                  % (what, fwd(target), fwd(os.path.join(gitdir, name))),
+                  'python %s wait-result <branch> --tip <sha>' % kit_tool(ctx, 'gate'))
+
+
+def _git_dir_item(target, names):
+    """`(git dir, item)`: the first folder or file on the path `target` (as written, then where it
+    really is) whose name is one of `names` (lower case) and whose parent is a git dir: a folder named
+    .git, one holding HEAD and objects, or a linked worktree's (one holding commondir). `(None, None)`
+    when there is none."""
     for p in (target, jail.real(target)):
         parts = paths.norm(p, fold=False).replace('/', '\\').split('\\')
         for k in range(1, len(parts)):
-            if parts[k].lower() != GATE_RESULT:
+            if parts[k].lower() not in names:
                 continue
             gitdir = ('/' if paths.posix() else '\\').join(parts[:k])
-            if parts[k - 1].lower() == '.git' or (os.path.isfile(os.path.join(gitdir, 'HEAD')) and
-                                                  os.path.isdir(os.path.join(gitdir, 'objects'))):
-                return refuse('gate-result', role, '%s: %s is in the gate result folder %s, which only the '
-                              'gate writes (gate.result); a record written by hand would tell a waiting '
-                              'session a gate or a landing ended as it did not. To wait for a result:'
-                              % (what, fwd(target), fwd(os.path.join(gitdir, parts[k]))),
-                              'python %s wait-result <branch> --tip <sha>' % kit_tool(ctx, 'gate'))
-    return None
+            if parts[k - 1].lower() == '.git' or os.path.isfile(os.path.join(gitdir, 'commondir')) or (
+                    os.path.isfile(os.path.join(gitdir, 'HEAD')) and os.path.isdir(os.path.join(gitdir, 'objects'))):
+                return gitdir, parts[k]
+    return None, None
+
+
+def design_record(event, ctx, target, role, what):
+    """Any session's literal write of a design record the guard owns (records.design_review.GUARD_OWNED:
+    the pass record design-first writes itself, the old approval nothing writes now) in a git dir
+    (_git_dir_item), the owner's own included: a forged one would let source writes through with no
+    review read. The pointer, kit-design-review, is not one of them (docs/guard-rules.md
+    `design-record`)."""
+    if not target:
+        return None
+    from kitlib.records import design_review as dr
+    gitdir, name = _git_dir_item(target, dr.GUARD_OWNED)
+    if gitdir is None:
+        return None
+    return refuse('design-record', role, '%s: %s is the design record %s, which only the guard\'s design-first '
+                  'writes (kit-design-pass) or nothing writes now (kit-design.json); one written by hand '
+                  'would let source writes through with no design review read. To name a design review, write '
+                  'the design reviewer\'s agent id, alone, to the file this command names; the guard writes %s '
+                  'itself, and %s is no longer written:' % (what, fwd(target), name, dr.PASS_FILE, dr.OLD_FILE),
+                  'git -C "%s" rev-parse --git-path %s' % (_worktree_of(gitdir) or '<worktree>', dr.POINTER))
+
+
+def _worktree_of(gitdir):
+    """The worktree whose git dir is `gitdir`, forward-slashed: the folder above a .git, else the one its gitdir
+    file names (git writes `<worktree>/.git` there for a linked worktree). None when neither says."""
+    if os.path.basename(gitdir).lower() == '.git':
+        return fwd(os.path.dirname(gitdir))
+    try:
+        with open(os.path.join(gitdir, 'gitdir'), encoding='utf-8', errors='replace') as f:
+            named = fwd(f.read().strip()).rstrip('/')
+    except OSError:
+        return None
+    return named[:-len('/.git')] if named.lower().endswith('/.git') else None
 
 
 # The refusal of a provider item the guard reads as a file only because of the line around it

@@ -14,9 +14,6 @@
                               the owner (hooks with no subagent identity)
   unowned_caller(tree, path)  why this process runs for such a host (one of its images above it,
                               or a tree or registry that cannot be read), else None
-  hostless_caller(tree, path, environ)  why this process runs for any agent host (a session
-                              variable set, an agent image above it, or a tree or registry that
-                              cannot be read), else None
   host_folders(path)          the repo folder each host keeps its own files in (".claude")
   state_path(home, *parts)    a path in the kit's per-user state folder (~/.claude)
   host_module_name(path)      the default host's file readers' module: <adapter>.<name>_host
@@ -479,29 +476,6 @@ def unowned_caller(tree=None, path=None):
     keeping it openable) shows only what it can reach, so a broken chain with none of those
     images left in it is taken as the owner's."""
     return _tree_why(lambda: unowned_images(path), tree)
-
-
-def hostless_caller(tree=None, path=None, environ=None):
-    """Why this process runs for an agent host, any of them, in words for a refusal, else None: a
-    host's session variable (HostProfile.session_env) set in `environ` (default os.environ), one of
-    any host's agent images (process_names, the running platform's) anywhere above this process
-    (`tree`: unowned_caller), or a tree or hosts.json that cannot be read (fail closed). The owner's
-    plain terminal gives None. Known limits: unowned_caller's broken chain (here a cleared session
-    variable plus a detached start), and a terminal under an image an agent host shares (a VS Code
-    terminal's node) is refused."""
-    environ = os.environ if environ is None else environ
-    try:
-        env = next((n for n in union('session_env', path) if n in environ), None)
-    except Exception as e:
-        return _unread(e)
-    if env is not None:
-        return 'it runs in an agent session (%s is set), which is never the owner' % env
-
-    def images():
-        from kitlib import platform
-        return {image.lower(): profile.attribution.name for profile in profiles(path)
-                for image in dict(profile.process_names).get(platform.NAME, ())}
-    return _tree_why(images, tree)
 
 
 def _tree_why(images, tree):

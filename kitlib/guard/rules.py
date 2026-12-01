@@ -3,7 +3,8 @@
 decide(action, ctx) -> kitlib.host.Decision ('allow' when no rule refuses). `action` is the neutral
 kitlib.host.Action a host adapter parsed its hook payload into (hosts/claude/adapter/events.py for
 Claude Code); no rule here reads a host's payload. Every rule is a read-only check of real state, except
-the one record design-first writes, the design pass record (records.design_review), and every deny names the exact command to use instead (also in Decision.instead). Each rule below
+the one record design-first writes, the design pass record (records.design_review), and every deny names the
+exact command to use instead (also in Decision.instead). Each rule below
 takes the Action as its first argument, named `event` from before the split; a rule answers None
 for an allow, and decide() turns that into Decision('allow'). A deny reason ends with the tag
 `[kit guard: rule=<rule> role=<role>]`; hosts.claude.adapter.guard_selftest reads those tags back out of

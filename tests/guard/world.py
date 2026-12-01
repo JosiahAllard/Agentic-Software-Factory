@@ -128,6 +128,9 @@ class World(object):
         (rules_edit.design_first reads it). ctx() writes wt's once, not __init__, so a subclass's own `git init` and
         `git worktree add` find no git dir there before them."""
         os.makedirs(git_dir, exist_ok=True)
+        if not os.path.exists(os.path.join(git_dir, 'commondir')):     # as git makes a linked worktree's
+            with open(os.path.join(git_dir, 'commondir'), 'w', encoding='utf-8') as f:
+                f.write('../..\n')
         with open(os.path.join(git_dir, OLD_FILE), 'w', encoding='utf-8') as f:
             json.dump({'branch': branch, 'design_reviewer_id': 'a' * 17, 'session': 'coord-1'}, f)
 
@@ -183,6 +186,8 @@ class World(object):
         if self.approve_wt:
             self.approve_wt = False
             self.approve(os.path.join(self.main, '.git', 'worktrees', 'wt'), 'kit/wt')
+            with open(os.path.join(self.main, '.git', 'worktrees', 'wt', 'gitdir'), 'w', encoding='utf-8') as f:
+                f.write(fwd(self.wt) + '/.git\n')         # as git writes it: wt's design-record Instead names wt
         args = dict(environ=self.environ, home=self.home, classify=self.classify, gate_ok=self.gate_ok,
                     git=self.git, lock_held=lambda: (self.held, None if self.held else 'MACHINE_LOCK_RUN is not set'),
                     tempdir=self.temp, kit=self.kit_dir)

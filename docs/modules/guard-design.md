@@ -4,12 +4,12 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 
 ## Contract
 
-- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it.
+- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it, except the one record design-first writes, the design pass record (`records.design_review`).
 - **It never answers allow.** A call is denied, asked about (deny on a host with no ask), warned about, or passed in silence. A crash, a payload it cannot read or a state it cannot place fails closed.
 - **A refusal names the command to use instead**, with kit paths filled in, and is written to the refusal log.
 - **Command lines are read as commands.** Bash, PowerShell and cmd are tokenized into what runs; the rules judge that. A line the parser cannot read goes to the fallback's patterns, and the kept rules still judge its text.
 - **A rule's mode** is deny, warn or off: the kit's defaults, overlaid by the machine config's `guard_rules`, and by nothing a branch carries.
-- **Always deny**: an agent's edit in a main checkout; a write outside the session's jail or off the dev drive; destructive git in a main checkout, `branch -D`, forcing or deleting main, a push to main without a record; an edit of an owner-only path, `.kit.json`, the ledger, the machine config, the lock's state, PM data, a gate result or a generated file; the hub's secrets and owner verbs; the owner's lock tools and delegation list; the owner's identity; killing by name; a raw backlog write.
+- **Always deny**: an agent's edit in a main checkout; a write outside the session's jail or off the dev drive; destructive git in a main checkout, `branch -D`, forcing or deleting main, a push to main without a record; an edit of an owner-only path, `.kit.json`, the ledger, the machine config, the lock's state, PM data, a gate result, a guard-owned design record (`kit-design-pass`, `kit-design.json`) or a generated file; the hub's secrets and owner verbs; the owner's lock tools and delegation list; the owner's identity; killing by name; a raw backlog write.
 - **Role bypass by script is closed in the guard**: a script, interpreter or unreadable line that names `backlog.py` is denied. No hook rewrites a subagent's command to carry its role; that is reopened only if a live write gets past the deny.
 - **A raw heavy program outside the lock is a warning** by default: lock etiquette, not a wall.
 - **Role policy** is the same on every host: what each role's mode may edit, read-only owner paths, the shell-cwd check, the lock-verb allowlist. One switch per repository turns it on.
@@ -32,7 +32,7 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 
 ## State
 
-The refusal log, one JSON line per deny, in the PM-data worktree. Nothing else: every other fact is read fresh for each call.
+The refusal log, one JSON line per deny, in the PM-data worktree, and the design pass record (`kit-design-pass` in a linked worktree's git dir), a cache of design-first's last pass that a changed pointer, branch or design file makes it judge afresh. Nothing else: every other fact is read fresh for each call.
 
 ## Errors
 

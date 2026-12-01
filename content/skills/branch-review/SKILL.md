@@ -10,7 +10,7 @@ No build without approved design, no land queue without your verdict. Checks: sk
 ## A. Design review (before the build)
 
 1. Builder reports design (skill builder, step 3), or brief carried yours (reviewed the same way).
-2. Every risk: fresh analyst, skill `specialty-review`, design review; tier by "Reviewer model" (roster.md); brief: record, builder's brief, design, profile **Review** design docs. It records its approval under its own id; `verdict.py design` refuses yours and a builder's.
+2. Every risk: fresh analyst, skill `specialty-review`, design review; tier by "Reviewer model" (roster.md); brief: record, builder's brief, design, profile **Review** design docs. On APPROVE, write the analyst's agent id, alone, to the pointer `<worktree git dir>/kit-design-review` with your Write tool (`git -C <worktree> rev-parse --git-path kit-design-review`). The guard checks its report; nothing is recorded.
 3. APPROVE: builder builds. REVISE: numbered findings; re-review reads the whole revised design file, not the revision only. Unsettled: owner, both positions fairly.
 
 No architecture review after build: code review checks approved design.
@@ -24,7 +24,7 @@ No architecture review after build: code review checks approved design.
 5. Known-flake-list flake (`--find flakes`): one rerun; other failures real.
 6. Findings to author, same agent: numbered, file, symbol, BLOCKING/FIX-HERE/NOTE. Author fixes, re-runs touched tests; re-review fix only. After verdict: author's one gate on reviewed tip; later changes, gate fixes included, reviewed before landing.
 7. Folding finding (skill builder, design rule 7): fixed on branch, never filed. Follow-up: non-folding work only (record bar: skill backlog-ops step 2); `backlog.py add` warns on branch scope overlap: note in `## Found`.
-8. Verdict: LAND; LAND WITH FOLLOW-UP (recorded, `--follow-up <ID>`; required on reviewer's UNMET); SEND BACK. Queue with branch, full tip, reviewed range (skill land-branch); new non-test source file or class: the design approval recorded (A.2).
+8. Verdict: LAND; LAND WITH FOLLOW-UP (recorded, `--follow-up <ID>`; required on reviewer's UNMET); SEND BACK. Queue with branch, full tip, reviewed range (skill land-branch); new non-test source file or class: the pointer names an approving design review (A.2).
 
 ## Prevent, once
 

@@ -169,6 +169,14 @@ ROWS = [
     ('bare push from main', lambda w: ps('git push', w.main), 'deny', 'git-push-main', None),
     ('push a branch', lambda w: bash('git push -u origin kit/wt', w.wt), None, None, None),
 
+    # ---------------------------------------------------------------- design records (design-record)
+    ('design pass record written by the main session', lambda w: event('Write', {'file_path': os.path.join(
+        w.main, '.git', 'worktrees', 'wt', 'kit-design-pass'), 'content': '{}'}, w.wt), 'deny', 'design-record',
+     'git -C "{wt}" rev-parse --git-path kit-design-review'),
+    ('design review pointer written by the main session', lambda w: event('Write', {'file_path': os.path.join(
+        w.main, '.git', 'worktrees', 'wt', 'kit-design-review'), 'content': 'a1b2c3d4e5f60718a'}, w.wt),
+     None, None, None),
+
     # ---------------------------------------------------------------- edits in a main checkout
     ('subagent Edit in main', lambda w: event('Edit', {'file_path': os.path.join(w.main, 'src', 'a.py'),
                                                       'old_string': 'a', 'new_string': 'b'}, w.wt, sub=True),

@@ -672,7 +672,8 @@ class RestartJob(object):
         changed = self._note_sightings(sessions, live, records, now, created)
         fresh_on = set()            # switched on in a switch version this job had not seen
         for key, on in sorted(toggles.items()):
-            version = docs[ownersettings.doc_id(ownersettings.COORDINATOR, key)].get('version')
+            # .get: a document whose key field differs from its id (one written by hand or synced) has none
+            version = (docs.get(ownersettings.doc_id(ownersettings.COORDINATOR, key)) or {}).get('version')
             if version != records.get(key, {}).get('toggle_seen'):
                 records.setdefault(key, {})['toggle_seen'] = version
                 changed = True
@@ -686,7 +687,8 @@ class RestartJob(object):
                 self._told.pop(key, None)
         stops = accts = None
         notes, started, owed = ([booted] if booted else []), None, []
-        owner_on = self._owner_on([k for k in down if toggles.get(k)], down, now, notes)
+        owner_on = self._owner_on([k for k in down if toggles.get(k)       # the ones the loop may start
+                                   and not any(of_stem(n, down[k]['stem']) for n in live)], down, now, notes)
         for key in sorted(down):
             entry = down[key]
             if any(of_stem(n, entry['stem']) for n in live):    # another session of the stem runs

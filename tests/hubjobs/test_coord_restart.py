@@ -1470,6 +1470,12 @@ class OwnerSwitch(JobBase):
         self.run_job()
         self.assertEqual(len(self.calls), 1)
 
+    def test_a_switch_whose_key_differs_from_its_id_still_lets_the_run_restart(self):
+        self.docs = {'coordinator-other': {'setting': 'coordinator', 'key': 'kit', 'value': 'on',
+                                           'version': 4}}      # synced in by hand: id and key differ
+        self.down(2)
+        self.assertEqual(len(self.calls), 1)               # the run did not fail on the lookup
+
     def test_switched_on_after_a_deliberate_stop_reads_no_wake(self):
         self.held_run()
         self.down(2)                                    # held: the wake baseline is taken

@@ -50,7 +50,7 @@
       the rule land.py checks again at landing, where a strict branch needs one too); when
       hosts.json "tiers" cannot be read it is NOT DONE (exit 1, nothing written).
   verdict.py design [ANY ARGUMENTS]
-      removed (DESIGN-GO-POINTER): prints `REFUSED: ...` and an `Instead:` line naming the pointer
+      removed: prints `REFUSED: ...` and an `Instead:` line naming the pointer
       kit-design-review (exit 2, nothing written). A design review is named, not recorded: the
       coordinator writes the approving analyst's agent id to that file (skill branch-review, A.2).
   verdict.py carry --branch B [-C DIR]
@@ -131,7 +131,7 @@ def parser():
                     help='an open backlog record for the unmet part of a LAND WITH FOLLOW-UP '
                          '(repeatable)')
     common(ad)
-    de = sub.add_parser('design', help='removed (DESIGN-GO-POINTER): refuses, nothing written', add_help=False)
+    de = sub.add_parser('design', help='removed: refuses, nothing written', add_help=False)
     de.add_argument('words', nargs=argparse.REMAINDER)
     ca = sub.add_parser('carry', help="move a queued verdict to the branch's head after a main sync")
     ca.add_argument('--branch', required=True)
@@ -301,7 +301,7 @@ def run(a, common_dir):
     return DONE
 
 
-DESIGN_REMOVED = ('verdict.py design is removed (DESIGN-GO-POINTER); nothing was recorded\n'
+DESIGN_REMOVED = ('verdict.py design is removed; nothing was recorded\n'
                   'Instead: after an analyst\'s design review says APPROVE, write its agent id, alone, to '
                   '<worktree git dir>/kit-design-review (git -C <worktree> rev-parse --git-path kit-design-review)')
 

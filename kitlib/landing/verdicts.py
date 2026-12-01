@@ -604,7 +604,7 @@ def design_path(root, branch, name):
 
 def read_design(root, branch):
     """The old design approval of `branch` (records.design_review.OLD_FILE, which `verdict.py design`
-    wrote before DESIGN-GO-POINTER), or None when there is none, it cannot be read, or it is not one
+    wrote before it was removed), or None when there is none, it cannot be read, or it is not one
     for `branch`. VerdictError when git gives no answer."""
     path = design_path(root, branch, dr.OLD_FILE)
     try:

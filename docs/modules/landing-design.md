@@ -35,7 +35,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 
 ## State
 
-The verdict queue (one file per branch in the git common dir), each branch's design review files in the git dir of the linked worktree on the branch, removed by git with the worktree (`records.design_review`): the pointer `kit-design-review`, the coordinator's, naming the analyst whose design review `verdict.py add` and the guard's `design-first` rule judge (`verdicts.design_go`, `design_approval`); the pass record `kit-design-pass`, the guard's; and the old approval `kit-design.json`, read only (nothing writes it since DESIGN-GO-POINTER), the landing lock (through `records`), the landing's own tree, the result record (through `gate`). The landing lock is held from the merge to the push or the end.
+The verdict queue (one file per branch in the git common dir), each branch's design review files in the git dir of the linked worktree on the branch, removed by git with the worktree (`records.design_review`): the pointer `kit-design-review`, the coordinator's, naming the analyst whose design review `verdict.py add` and the guard's `design-first` rule judge (`verdicts.design_go`, `design_approval`); the pass record `kit-design-pass`, the guard's; and the old approval `kit-design.json`, read only (nothing writes it now that `verdict.py design` is removed), the landing lock (through `records`), the landing's own tree, the result record (through `gate`). The landing lock is held from the merge to the push or the end.
 
 ## Errors
 

@@ -20,6 +20,8 @@ import json
 import os
 import stat
 
+from kitlib import platform
+
 POINTER = 'kit-design-review'
 PASS_FILE = 'kit-design-pass'
 OLD_FILE = 'kit-design.json'
@@ -80,7 +82,7 @@ def file_sha256(path):
     larger than HASH_MAX bytes."""
     if not isinstance(path, str) or path[:2] in ('\\\\', '//', '\\/', '/\\'):
         return None, 'it is not a local absolute path'
-    if not os.path.isabs(path) or (os.name == 'nt' and not os.path.splitdrive(path)[0]):
+    if not os.path.isabs(path) or (platform.NAME == 'windows' and not os.path.splitdrive(path)[0]):
         return None, 'it is not an absolute path'
     try:
         with open(path, 'rb') as f:

@@ -20,7 +20,7 @@ GUARD = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abs
 SLACK_PERCENT = 5
 # raised for judging a git write after a cd that may fail or may not run in every folder it may run in: cdfail.py,
 # cdtrack.track's other folders (the cd block moved out of shell.py), commands_git.alt_dirs and the git rules'
-# judging in each (rules_gitjail.git_place, git_named_refusal); raised for DESIGN-GO-POINTER: design-first judges the
+# judging in each (rules_gitjail.git_place, git_named_refusal); raised as design-first came to judge the
 # review the kit-design-review pointer names, with its pass record, and the design-record rule (rules_edit.py),
 # and the review reader decide() hands the rules (context.py, rules.py)
 TOTAL_CEILING = 18920

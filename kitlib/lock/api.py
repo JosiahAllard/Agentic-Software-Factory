@@ -25,6 +25,7 @@ import os
 import subprocess
 import time
 
+from kitlib.lock import background as bg
 from kitlib.lock import game
 from kitlib.lock import holds as hl
 from kitlib.lock import kinds as kinds_mod
@@ -323,6 +324,7 @@ def snapshot(store=None, history_days=7, since=None, until=None):
                    gpu_mem_mb=None if gpu is None else sum(gpu.get(p, 0) for p in tree),
                    expected_end=expected_end(start_at, r.get("expect_s")),
                    background=bool(r.get("background")),
+                   running_s=bg.running_s(r, now),
                    stale=stale_mod.reason(store, r, now),
                    mem_wait={"need_mb": e["mem_wait"], "headroom_mb": head}
                    if e and type(e.get("mem_wait")) is int else None,
@@ -409,7 +411,8 @@ def stats(store=None, days=7, since=None, until=None):
     """History per kind and repo over [since, until) (ISO times; default the last `days`):
     {range: {since, until}, rows: [{kind, repo, runs, done (exit 0), failed (the command's exit
     not 0), interrupted (stopped, cancelled, killed), held_s: {median, p90, max},
-    wait_s: {median, max}, cpu_s, peak_cpu_cores, peak_mem_mb}]}."""
+    wait_s: {median, max}, cpu_s, peak_cpu_cores, peak_mem_mb, running_s (the sum over the lines
+    that carry one, a background run's running time; null when none does)}]}."""
     store = _store(store)
     t0 = _time(since, "since", None) or utc_now() - datetime.timedelta(days=days)
     t1 = _time(until, "until", None)
@@ -422,6 +425,7 @@ def stats(store=None, days=7, since=None, until=None):
         held = sorted(float(d["held_s"]) for d in ds if isinstance(d.get("held_s"), (int, float)))
         wait = [float(d["wait_s"]) for d in ds if isinstance(d.get("wait_s"), (int, float))]
         num = lambda k: [d[k] for d in ds if isinstance(d.get(k), (int, float))]
+        ran = num("running_s")
         rows.append({"kind": kind, "repo": repo, "runs": len(ds),
                      "done": sum(1 for d in ds if d.get("how") == "done" and d.get("code") == 0),
                      "failed": sum(1 for d in ds if d.get("how") == "done" and d.get("code") != 0),
@@ -432,7 +436,8 @@ def stats(store=None, days=7, since=None, until=None):
                      "wait_s": {"median": _median(wait), "max": max(wait) if wait else None},
                      "cpu_s": round(sum(num("cpu_s")), 1),
                      "peak_cpu_cores": max(num("peak_cpu_cores"), default=None),
-                     "peak_mem_mb": max(num("peak_mem_mb"), default=None)})
+                     "peak_mem_mb": max(num("peak_mem_mb"), default=None),
+                     "running_s": sum(ran) if ran else None})
     return {"range": {"since": iso(t0), "until": iso(t1) if t1 else None}, "rows": rows}
 
 
@@ -784,7 +789,9 @@ def _active_record(store, rid):
 def run_record(rid, store=None):
     """One run's record, live (with live: true) or ended, or None. An id the lock does not make
     (store.ID_RE, r-) is the invalid error result, never a path; a live record that cannot be
-    read (_active_record) is the store error result, never None."""
+    read (_active_record) is the store error result, never None. A record adds running_s
+    (kitlib.lock.background.running_s: a background run's running time up to now, or to its
+    end; null for a foreground run)."""
     store = _store(store)
     try:
         _id(rid, "r")
@@ -792,8 +799,9 @@ def run_record(rid, store=None):
     except ApiError as e:
         return _fail(store, e.code, e.message, e.field)
     if d and store.run_live(d):
-        return dict(d, live=True)
-    return read_json(store.path("ended", rid + ".json"))
+        return dict(d, live=True, running_s=bg.running_s(d))
+    ended = read_json(store.path("ended", rid + ".json"))
+    return dict(ended, running_s=bg.running_s(ended)) if isinstance(ended, dict) else ended
 
 
 def hold_record(hid, store=None):

@@ -278,6 +278,21 @@ class DotnetJudge(Case):
         green = DOTNET_LOG.replace('Failed!  - Failed:     1, Passed:   543',
                                    'Passed!  - Failed:     0, Passed:   544').replace(
             '  Failed ' + self.ID + ' [5 s]', '')
+        # A second, filtered run of the same dll and framework: 4 tests, none skipped.
+        second = ('Test run for {top}\\node\\N.Tests\\bin\\Debug\\net10.0\\N.Tests.dll '
+                  '(.NETCoreApp,Version=v10.0)\n%s'
+                  '%s!  - Failed:     %d, Passed:     %d, Skipped:     0, Total:     4, '
+                  'Duration: 1 s - N.Tests.dll (net10.0)\n')
+        clean = second % ('', 'Passed', 0, 4)
+        red_other = second % ('  Failed N.Tests.RoutingTests.Other [1 s]\n', 'Failed', 1, 3)
+        red_id = second % ('  Failed %s [1 s]\n' % self.ID, 'Failed', 1, 3)
+        stray = '  Failed %s [1 s]\n' % self.ID
+        p_red = ('Failed!  - Failed:     1, Passed:  1070, Skipped:     0, Total:  1071, '
+                 'Duration: 1 s - P.Tests.dll (net10.0)\n')
+        other_red = green.replace('\nPassed!  - Failed:     0, Passed:  1071',
+                                  '\n  Failed P.Tests.Other [1 s]\n'
+                                  'Failed!  - Failed:     1, Passed:  1070')
+        self.assertIn('Failed P.Tests.Other', other_red)
         cases = [
             ('the same run with no failure', green, 'ok'),
             ('it failed again', DOTNET_LOG, 'Failed'),
@@ -287,6 +302,22 @@ class DotnetJudge(Case):
             ('another test failed', green.replace('Passed!  - Failed:     0',
                                                   'Failed!  - Failed:     1'), 'not run'),
             ('no summary of its dll', 'Build FAILED.\n', 'not run'),
+            ('a whole run, then a filtered one', green + clean, 'ok'),
+            ('a filtered run, then a whole one', clean + green, 'ok'),
+            ('a red filtered run, then a whole one', red_other + green, 'not run'),
+            ('a whole run, then a red filtered one', green + red_other, 'not run'),
+            ('a filtered run naming it, then a whole one', red_id + green, 'Failed'),
+            ('a whole run, then a filtered one naming it', green + red_id, 'Failed'),
+            ('another total, then a filtered run',
+             green.replace('Total:   546', 'Total:   545') + clean, 'not run'),
+            ('the whole run twice', green + green, 'ok'),
+            ('a Failed line of it and no summary after', green + stray, 'Failed'),
+            ("a Failed line of it in another dll's summary", green + stray + p_red, 'Failed'),
+            ('another dll', green.replace('N.Tests.dll (net10.0)', 'M.Tests.dll (net10.0)'),
+             'not run'),
+            ('another framework', green.replace('N.Tests.dll (net10.0)', 'N.Tests.dll (net9.0)'),
+             'not run'),
+            ('another project red on another test', other_red, 'ok'),
         ]
         for what, text, want in cases:
             with self.subTest(what):

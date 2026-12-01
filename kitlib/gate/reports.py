@@ -18,8 +18,9 @@ ran again whole, judges each id from that run's reports (judge):
   aborted or crashed test host, or a summary of no test is uncovered.
 
 An id passes its rerun (judge) when the step's fresh XML shows it run with no failure, error or
-skip (gradle), or when the same dll and framework show no failed test and the red run's total
-and skipped counts (dotnet). Anything else is not a pass.
+skip (gradle), or when the log names it failed nowhere, no summary of the same dll and framework
+shows a failed test, and at least one has the red run's total and skipped counts: a step may
+test one project more than once (dotnet). Anything else is not a pass.
 """
 import glob
 import os
@@ -366,19 +367,23 @@ def dotnet_red(lines, top):
 
 
 def dotnet_judge(failures, text):
-    """{id: status} of the dotnet `failures` of a red run from the rerun's log `text`: `ok` when
-    the latest summary of the same dll and framework shows no failed test, the red run's total and
-    its skipped count; `Failed` when it names the id failed; else `not run`."""
-    summaries, _, _ = _dotnet_runs((text or '').splitlines())
-    last = {(dll.lower(), fw): (failed, skipped, total, names)
-            for dll, fw, failed, skipped, total, names in summaries}
+    """{id: status} of the dotnet `failures` of a red run from the rerun's log `text`, in order:
+
+    - `Failed`: the log names the id failed, in the names of any summary, of any dll or framework,
+      or on a Failed line no summary follows.
+    - `ok`: at least one summary of the same dll (case-insensitive) and framework has the red
+      run's skipped and total counts, and no summary of that dll and framework has a failed test.
+    - `not run`: anything else."""
+    runs, _, stray = _dotnet_runs((text or '').splitlines())
+    named = set(stray).union(*(s[5] for s in runs))
     out = {}
     for f in failures:
         r = f['report']
-        got = last.get((r['dll'].lower(), r['fw']))
-        if got and f['id'] in got[3]:
+        mine = [s for s in runs if (s[0].lower(), s[1]) == (r['dll'].lower(), r['fw'])]
+        shown = any(s[3:5] == (r['skipped'], r['total']) for s in mine)
+        if f['id'] in named:
             out[f['id']] = 'Failed'
-        elif got and got[0] == 0 and (got[1], got[2]) == (r['skipped'], r['total']):
+        elif shown and not any(s[2] for s in mine):
             out[f['id']] = 'ok'
         else:
             out[f['id']] = 'not run'

@@ -604,9 +604,9 @@ class Checks(object):
         members = found.members(tops)
         outside = []
         for p in rest:
-            src = generated.one_source(self.root, p)
+            err = _path_error(p)        # an undecidable path is no agent file either
+            src = None if err else generated.one_source(self.root, p)
             if not _covers(members, p) and not (src and _covers(members, src)):
-                err = _path_error(p)
                 outside.append((p, 'undecidable: %s' % err if err else
                                 'no scope member can name it' if _unnamed(p) else None))
         if not outside:

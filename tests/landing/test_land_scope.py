@@ -16,7 +16,9 @@ from kitlib import gate as G
 from kitlib.backlog import record as rmod
 from kitlib.backlog import scope as scmod
 from kitlib.landing import lander as land
+from kitlib.git import cmd as gitcmd
 from kitlib.landing import checks
+from tests import gitfixture
 from tests.landing import test_land_store as tls
 from tests.landing.test_land_store import BRANCH, StoreLandCase, pulled
 
@@ -171,14 +173,28 @@ class Refuses(ScopeCase):
         self.assertIn('(FOO): a.py;', line)
         self.assertIn('set FOO --scope "a.py";', line)       # `none` is not kept beside a path
 
-    def rendered_branch(self, scope):
+    def rendered_branch(self, scope, odd=None):
         """FOO pulled with `scope`; main a kit checkout; the tip of a branch changing role x and
-        both hosts' agent files rendered from it."""
+        both hosts' agent files rendered from it, then, given `odd`, a commit adding that path
+        through the index alone."""
         self.on_main({'content/roles/x.md': 'x\n', 'tools/render_content.py': '\n'})
         self.seed(pulled('FOO', scope=scope))
-        _, tip = self.branch('feature', {'content/roles/x.md': 'y\n', 'hosts/claude/shell/agents/x.md': 'y\n',
-                                         'hosts/codex/shell/agents/kit-x.toml': 'y\n'})
-        return tip
+        wt, tip = self.branch('feature', {'content/roles/x.md': 'y\n', 'hosts/claude/shell/agents/x.md': 'y\n',
+                                          'hosts/codex/shell/agents/kit-x.toml': 'y\n'})
+        if odd is None:
+            return tip
+        blob = self.git_in(wt, 'y\n', 'hash-object', '-w', '--stdin')
+        self.git_in(wt, '100644 %s\t%s\n' % (blob, odd), 'update-index', '--index-info')
+        self.repo.git('commit', '-q', '-m', 'odd path', cwd=wt)
+        return self.repo.head(wt)
+
+    @staticmethod
+    def git_in(wt, data, *args):
+        """`git <args>` in `wt` with `data` on its stdin: its stdout, stripped."""
+        r = gitcmd.subprocess_run(('git',) + args, cwd=wt, input=data, capture_output=True, text=True,
+                                  encoding='utf-8', env=gitfixture.fixture_env())
+        assert r.returncode == 0, (args, r.stderr)
+        return r.stdout.strip()
 
     def test_an_agent_file_is_in_scope_with_its_role_file(self):
         self.clean(self.rendered_branch(['content/roles/x.md']))
@@ -187,6 +203,12 @@ class Refuses(ScopeCase):
         line = self.miss(self.rendered_branch(['content/roles/y.md']))
         self.assertIn('changes 3 path(s) %s (FOO): content/roles/x.md, hosts/claude/shell/agents/x.md, '
                       'hosts/codex/shell/agents/kit-x.toml;' % OUTSIDE, line)
+
+    def test_a_backslash_named_agent_file_stays_undecidable(self):
+        """One component named `hosts\\claude\\shell\\agents\\x.md` (no folder can hold it on
+        Windows, so the index is written directly) is not role x's agent file."""
+        line = self.miss(self.rendered_branch(['content/roles/x.md'], odd='hosts\\claude\\shell\\agents\\x.md'))
+        self.assertIn('(FOO): hosts\\claude\\shell\\agents\\x.md (undecidable: a backslash', line)
 
     def test_more_paths_than_shown_name_the_diff_that_lists_them(self):
         self.seed(pulled('FOO', scope=['a/**']))

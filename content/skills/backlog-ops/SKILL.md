@@ -25,7 +25,7 @@ Exit 0 OK (`ENDED:`, empty `next`/`list`); 1 `NOT FOUND:`, `ERROR:`, red check; 
 ## Refusals
 
 The kit's one statement of the refusal rule; the kit header and every role cite it.
-- A classifier refusal or a permission denial is final: it ends that action. Send your caller the exact command, directory and verbatim message (a coordinator: one hub to-do, the message in `--detail`; the PM to the owner) and go on with other work. Never retry, reword, add a pre-emption flag, or route it through another tool, agent, shell or session.
+- A classifier refusal or a permission denial is final: it ends that action. Send your caller the exact command, directory and verbatim message (a coordinator: one hub to-do, the command, folder and message in `--detail`, none in `--command`; the PM to the owner) and go on with other work. Never retry, reword, add a pre-emption flag, or route it through another tool, agent, shell or session.
 - A tool's `REFUSED:` on substance is final the same way. A refusal of the form only, whose message names the literal form, may be retried once, by a fresh agent, on the owner's word on that to-do.
 - A kit-guard (hook) refusal is neither: fix the form its `Instead:` line gives, then retry.
 

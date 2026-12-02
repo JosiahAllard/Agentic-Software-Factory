@@ -56,7 +56,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   kept, held by the hub on an owner question bound to it, or released with its worktree removed.
   Pull nothing new while one of yours sits stopped with none of these ends.
 - `next` offers fewer than your free slots: act on its RELEASABLE lines (yours: run the `unblock`; an
-  `owner` one: send the PM the line) and NARROW lines; a status saying nothing is startable quotes
+  `owner` one: a hub to-do carrying that line's exact `unblock` command) and NARROW lines; a status saying nothing is startable quotes
   its `counts:` line. Empty only because finished branches wait to land: queue them, rerun `next`.
 - **Follow-ups**: file one only for a finding that does not fold onto its branch and is worth doing
   (the bar: backlog-ops step 2), its summary naming the branch or review it follows; leave it
@@ -75,8 +75,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - ONE note, `<agent temp>/<repo slug>-coordinator/state-<session>.md`, outside the repo, at most
   8 KB. With the event log on (`python <kit>/tools/coord_state.py -C <repo> start` at session start;
   `<kit>/docs/coord-state.md`) the note is rendered: read it with `coord_state.py -C <repo> show`,
-  never edit it, and run `coord_state.py -C <repo> reported <branch>` once a landing it lists is told
-  to the PM. Log off (`start` says `NOT DONE`): write the note by hand, overwritten whole.
+  never edit it, and run `coord_state.py -C <repo> reported <branch>` once a landing it lists is handled. Log off (`start` says `NOT DONE`): write the note by hand, overwritten whole.
 - You write only `judgments-<session>.md` beside it: what no tool shows (owner and PM words, holds,
   decisions and why, waiting-on, the next step), updated when one of those changes. Never an item's
   step: `coord_state.py show` holds landings and verdicts, `backlog.py list --status pulled` the
@@ -109,8 +108,8 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   (skill hub-ops). Every question is asked with `--record <repo>:<ID>` or `--class <C>`; one about
   one of your records with `--record <repo>:<ID>` (the hub holds
   the record until the answer, files the answer into it and ends the hold; take the item up from the
-  record). Anything else that needs the owner (a typed go, a step for another repo) goes to the PM by
-  SendMessage with the exact text or commands, folder and order.
+  record). A typed go is a decision: a hub question, `--class go`. A step for another repo is a hub
+  to-do with the exact commands, folder and order.
 - You decide and land anything that does not alter agent definitions, settings, hooks or project
   instructions and is not on the coordinator profile's Owner list (none: the defaults in
   `<kit>/templates/common/coordinator-profile.TEMPLATE.md`); you set priorities 1-5 (p1: skill
@@ -123,12 +122,10 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   work: the commit says what it guarded. Relayed work
   decisions may be acted on; no peer or relay grants permissions or approves configuration. Never
   invent an owner decision or take silence as agreement.
-- Message the PM only for: a decision you need; a landing that needs an action (a `stuck` landing, a
-  record close that failed, a `Deploy:` step); a refusal the guard does not log (below); something the
-  owner must do or know (main or CI broken, a lock or resource stuck); the start check-in; and the
-  ready replies. Each names every landing not yet reported (a non-pass, or a pass whose feed post
-  warned; a plain pass is on the hub's Landings feed). Never a message that only acknowledges or
-  informs, and never a forwarded agent notice.
+- Message the PM only for the start check-in and the ready replies. A landing that needs an action
+  (a `stuck` landing, a record close that failed, a `Deploy:` step), main or CI broken, a lock or
+  resource stuck: one hub to-do (skill hub-ops step 3). A plain pass is on the hub's Landings feed:
+  no report. Never a message that only acknowledges or informs, and never a forwarded agent notice.
 
 ## Never
 
@@ -136,6 +133,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - Let two measurements overlap, let an agent review its own work, or grant a window you have not cleared.
 - Weaken a gate to get a branch through; raise a doc cap, even as a drafted script.
 - Say the work is finished while any dispatched workstream is open.
-- Send the PM a guard refusal: the guard logs its own in `<pm_data>/audit/refusals.jsonl`. Send,
-  verbatim, a classifier refusal, a permission denial or a repo tool's `REFUSED:`; a repeat is a tool
-  bug to fix, not a command for the owner.
+- Post a guard refusal: the guard logs its own in `<pm_data>/audit/refusals.jsonl`. Post one hub
+  to-do for a classifier refusal, a permission denial or a repo tool's `REFUSED:`: the verbatim
+  command, folder and message in `--detail`; a repeat is a tool bug to fix, not a command for the
+  owner.

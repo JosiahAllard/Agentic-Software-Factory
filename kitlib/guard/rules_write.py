@@ -673,10 +673,10 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
             continue
         # a provider item's refusal runs the whole line from the worktree: a statement before the call may set what it
         # reads (PROVIDER_ITEM_WHY)
-        d = edit_target(event, ctx, t, cwd, role, what, why, rewrite=aim,
-                        run=whole_line(ctx, cmd) if item else bare(cmd), redirect=output,
-                        shell=outer_shell(cmd), item=item, gone=gone,
-                        stand_in=piped or w.start == w.end or unread_write(cmd, inv, w))
+        d = edit_target(event, ctx, t, cwd, role, what, why, rewrite=aim, redirect=output, shell=outer_shell(cmd),
+                        run=whole_line(ctx, cmd) if item else bare(cmd), item=item, gone=gone,
+                        stand_in=piped or w.start == w.end or unread_write(cmd, inv, w),
+                        code=unread != NET_UNPLACED and (unread is not None or unread_write(cmd, inv, w) and inv.via != 'xargs'))
         if not placed:
             d = unplaced(d, role) or ledger_unread(ctx, role, what)   # a warned refusal leaves the ask
         d = asked.firm(d)

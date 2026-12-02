@@ -192,9 +192,25 @@ class DesignFirst(unittest.TestCase):
                       ('README.md',), ('docs', 'guide.txt')):
             self.passed(self.write(*parts))
 
-    def test_python_c_counts_as_a_write_of_the_folder_it_runs_in(self):
-        d = decide(W.bash('python -c "print(1)"', self.w.wt, sub=True), self.w.ctx())
-        self.refused(d)
+    def test_interpreter_code_is_not_judged_a_write_of_its_folder_but_real_writes_are(self):
+        t, wt, kit = W.fwd(self.w.temp), W.fwd(self.w.wt), W.fwd(self.w.kit_dir)
+        wait = ('cd %s && for i in $(seq 1 55); do [ -f %s/mod2.log ] && grep -qE "BUILD (SUCCESSFUL|FAILED)" %s/mod2.log '
+                '&& break; python -c "import time;time.sleep(10)"; done; grep -E "FAILED|BUILD|tests completed" '
+                '%s/mod1.log %s/mod2.log' % (wt, t, t, t, t))
+        passes = [W.bash(c, self.w.wt, sub=True) for c in (
+            wait, 'python -c "import time;time.sleep(10)"', 'python - <<EOF\nprint(1)\nEOF', 'node -e "1"', 'ruby -e 1',
+            'perl -e 1', 'ls | xargs python -c "print(1)"', 'python %s/gen.py' % t, 'bash %s/wait.sh' % t)]
+        passes += [W.ps("python %s/gen.py ''" % t, self.w.wt, sub=True),
+                   W.ps("Start-Process python -ArgumentList '%s/gen.py' -WorkingDirectory '%s'" % (t, wt), self.w.main,
+                        sub=True),
+                   W.ps("python %s/tools/backlog.py -C '%s' show x -m ''" % (kit, wt), self.w.main, sub=True)]
+        for ev in passes:
+            with self.subTest(ev['tool_input']['command']):
+                self.passed(decide(ev, self.w.ctx()))
+        for c in ('echo x > pkg.py', 'tar -xf %s/a.tar' % t, 'ls | xargs sed -i s/a/b/',
+                  'ls | xargs perl -pi -e s/a/b/', 'ls | xargs ruby -i -e 1', 'ls | xargs node -e 1'):
+            with self.subTest(c):
+                self.refused(decide(W.bash(c, self.w.wt, sub=True), self.w.ctx()))
 
     def test_a_coordinator_session_passes_and_a_topic_session_is_held(self):
         self.passed(self.write('pkg', 'new.py', env={context.ROLE_ENV: 'coordinator'}, sub=False))

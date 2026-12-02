@@ -66,6 +66,18 @@ class Deep(Base):
         self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app, or "
                       "''pm-session'' when the launcher resumed it", out)
 
+    def test_a_relaunched_pm_is_named_first_by_coordinators_json_pm_name(self):
+        relaunched = "ListAgents shows its session as ''pm-b'', the name launch.py pm-relaunch gave it"
+        self.h.write_state('coordinators.json', {'alpha': 1, 'pm_session_id': 's', 'pm_name': 'pm-b'})
+        out = self.deep()
+        self.assertIn(relaunched, out)
+        self.assertIn("else ''Project Manager'' or ''pm-session''", out)
+        for unset in ({'alpha': 1}, {'alpha': 1, 'pm_name': '<the PM name>'}):
+            self.h.write_state('coordinators.json', unset)
+            out = self.deep()
+            self.assertNotIn('pm-relaunch gave it', out)
+            self.assertIn("''Project Manager'' in the desktop app", out)
+
     def test_command_has_agent_model_effort_window_and_name(self):
         out = self.deep()
         self.assertIn('Would open a new window running:', out)
@@ -468,23 +480,9 @@ class Start(Base):
         self.assertIn('AGENT_TEMP else TEMP', start.DEFAULT_PROMPT)
         self.assertIn('state-<your session name>.md', start.DEFAULT_PROMPT)
 
-    def test_every_prompt_names_the_pm_by_both_live_session_names(self):
+    def test_no_start_prompt_has_the_session_check_in_with_the_pm(self):
         for out in (self.go(), self.go(brief='b.md')):
-            self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app, or "
-                          "''pm-session'' when the launcher resumed it", out)
-        self.assertEqual((start.PM_DESKTOP_NAME, start.PM_NAME), ('Project Manager', 'pm-session'))
-
-    def test_a_relaunched_pm_is_named_first_by_coordinators_json_pm_name(self):
-        relaunched = "ListAgents shows its session as ''pm-b'', the name launch.py pm-relaunch gave it"
-        self.h.write_state('coordinators.json', {'alpha': 1, 'pm_session_id': 's', 'pm_name': 'pm-b'})
-        for out in (self.go(), self.go(brief='b.md')):
-            self.assertIn(relaunched, out)
-            self.assertIn("else ''Project Manager'' or ''pm-session''", out)
-        for unset in ({'alpha': 1}, {'alpha': 1, 'pm_name': '<the PM name>'}):
-            self.h.write_state('coordinators.json', unset)
-            out = self.go()
-            self.assertNotIn('pm-relaunch gave it', out)
-            self.assertIn(window.q(start.DEFAULT_PROMPT), out)
+            self.assertNotIn('Project Manager', out)
 
     def test_the_predecessor_text_serialises_no_landing(self):
         text = start.predecessor_text('x')

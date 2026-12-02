@@ -1270,6 +1270,7 @@ class Job(JobBase):
         self.run_job()
         self.assertEqual(self.ctx.events, [('crossed', NEW.name)])
         self.assertIsNone(self.crossing())
+        self.assertEqual({name for name, _ in self.sent}, {OLD.name})     # no message to the PM
 
     def test_a_ready_record_on_a_note_older_than_the_ask_never_starts(self):
         self.run_job()

@@ -454,7 +454,7 @@ OPTIONS = {
 GLOBAL = {'-C': True, '--session': True, '--as': True, '--no-fetch': False}
 HELP = ('-h', '--help')
 
-Argv = collections.namedtuple('Argv', 'root branch verb rid given help')
+Argv = collections.namedtuple('Argv', 'root branch verb rid given help odd', defaults=((),))
 
 
 def verb_options(verb):
@@ -464,9 +464,10 @@ def verb_options(verb):
 def read_argv(words):
     """What the backlog.py command line `words` (each (text, readable: True, False or ONE)) gives:
     Argv with -C's folder, --as's branch (UNREAD: a ONE word), the verb (None: not read), the
-    record id (None: none or not read), sort's `given` and `help` (true: -h or --help, so nothing
-    runs)."""
+    record id (None: none or not read), sort's `given`, `help` (true: -h or --help, so nothing
+    runs) and `odd`, the option names it does not know (an abbreviation argparse may expand)."""
     root = branch = verb = rid = None
+    odd = []
     given = {'fields': [], 'priority': [], 'on': [], 'priority_by': [], 'blocked_on': []}
     k, n = 0, len(words)
     plain = False                               # after `--` past the verb: every word is an operand
@@ -498,7 +499,7 @@ def read_argv(words):
                     root, k = text[2:], k + 1
                     continue
                 if name not in GLOBAL:
-                    return Argv(root, branch, None, None, {UNKNOWN: True}, False)
+                    return Argv(root, branch, None, None, {UNKNOWN: True}, False, (name,))
                 if GLOBAL[name] and not eq:
                     value = value_at(k + 1, name)
                     if value is None:
@@ -524,6 +525,7 @@ def read_argv(words):
         name, eq, value = text.partition('=')
         if name not in opts:
             given[UNKNOWN] = True
+            odd.append(name)
             k += 1
             continue
         if opts[name] and not eq:
@@ -536,7 +538,7 @@ def read_argv(words):
             k += 1
         _given_add(given, verb, name, value)
         k += 1
-    return Argv(root, branch, verb, rid, given, False)
+    return Argv(root, branch, verb, rid, given, False, tuple(odd))
 
 
 def _given_add(given, verb, name, value):

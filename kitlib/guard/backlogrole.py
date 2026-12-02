@@ -172,84 +172,19 @@ def role_run(event, ctx, cmd, inv, cwd, role):
             if name != 'any row' else
             '`%s`: the guard cannot read the verb, so the run could take a backlog action that is the owner\'s or the '
             'PM\'s alone (kitlib/backlog/roles.py TOP), which the guard never lets a subagent take' % rules.bare(cmd))
-    odd = _unknown_options(pairs)
-    if decided and odd and all(ok is True for _, ok in pairs):
-        return _unknown_option_refusal(ctx, cmd, inv, pairs, odd, role)
+    if decided and argv.odd and all(ok is True for _, ok in pairs):
+        return rules.refuse(ROLE_RULE, role, '`%s`: the guard does not know the option %s (argparse may take a prefix '
+                            'for a longer option), so it sorted the run as the strictest it could be: write each '
+                            'option in full. Its options:' % (rules.bare(cmd), ', '.join('`%s`' % o for o in argv.odd)),
+                            'python %s %s--help' % (rules.kit_tool(ctx, TOOL), argv.verb + ' ' if argv.verb else ''))
     if decided:
-        unread = ', '.join(['`%s`' % t for t, ok in pairs if ok is not True] + ['`%s`' % w for w in odd])
+        unread = ', '.join(['`%s`' % t for t, ok in pairs if ok is not True] + ['`%s`' % o for o in argv.odd])
         return rules.refuse(ROLE_RULE, role, '%s. The guard cannot read %s (computed, or a word that can split), so it '
                             'sorted the run as the strictest those words could make it: write them out (a variable '
                             'in double quotes, "$p", is one word; --body-file <file> for text). %s'
                             % (text, unread, LITERAL_WHY), literal_form(ctx))
     return rules.refuse(ROLE_RULE, role, '%s. Report it to your session and let it run:' % text,
                         session_form(ctx, cmd, argv, cm.run_dir(inv)))
-
-
-def _unknown_options(pairs):
-    """The read option words policy.read_argv does not know (an abbreviation argparse may expand, a misspelling),
-    before the verb against policy.GLOBAL and after it against the verb's options, as read_argv walks them."""
-    from kitlib.backlog import policy
-    out, verb, k, n = [], None, 0, len(pairs)
-    while k < n:
-        text, ok = pairs[k]
-        k += 1
-        if ok is not True or text == '--':
-            continue
-        if verb is None and not text.startswith('-'):
-            verb = text
-            if verb not in policy.OPTIONS:
-                return out
-            continue
-        opts = policy.GLOBAL if verb is None else policy.verb_options(verb)
-        if opts is None or not text.startswith('-') or text == '-' or re.match(r'^-\d', text) or text in policy.HELP:
-            continue
-        name, eq, _ = text.partition('=')
-        if verb is None and name.startswith('-C') and not name.startswith('--'):
-            k += 0 if len(name) > 2 else 1
-        elif name not in opts:
-            out.append(name)
-        elif opts[name] and not eq:
-            k += 1
-    return out
-
-
-def _expansions(name, verb):
-    """The options argparse would take `name` for (a long option is taken by any unique prefix)."""
-    from kitlib.backlog import policy
-    opts = dict(policy.GLOBAL, **(policy.verb_options(verb) or {}))
-    return sorted(o for o in opts if name.startswith('--') and o.startswith(name))
-
-
-def _unknown_option_refusal(ctx, cmd, inv, pairs, odd, role):
-    """Every word reads but `odd`, options the guard does not know: name each with what argparse may take it for.
-    The Instead is the run with each written in full when that takes no TOP row; the session's form when it does;
-    the verb's --help when one is no option of the tool or could be several (argparse refuses it, writing nothing)."""
-    from kitlib.backlog import policy
-    verb = policy.read_argv(pairs).verb
-    full = dict((w, _expansions(w, verb)) for w in odd)
-    said = '; '.join('`%s` %s' % (w, 'is `%s` to the tool' % e[0] if len(e) == 1 else
-                                  'could be %s' % ', '.join('`%s`' % x for x in e) if e else 'is no option of the tool')
-                     for w, e in full.items())
-    head = ('`%s`: the guard does not know the option %s (%s), so it sorted the run as the strictest it could be'
-            % (rules.bare(cmd), ', '.join('`%s`' % w for w in odd), said))
-    if any(len(e) != 1 for e in full.values()):
-        return rules.refuse(ROLE_RULE, role, '%s. Spell each option in full; its options:' % head,
-                            'python %s %s --help' % (rules.kit_tool(ctx, TOOL), verb))
-    written = [(_spell_full(t, full), ok) for t, ok in pairs]
-    argv = policy.read_argv(written)
-    top = policy.top_only(policy.sort(argv.verb, argv.given))
-    if top:
-        return rules.refuse(ROLE_RULE, role, '%s; written in full it takes `%s`, the owner\'s or the PM\'s alone '
-                            '(kitlib/backlog/roles.py TOP), which the guard never lets a subagent take. Report it to '
-                            'your session and let it run:' % (head, top[0]),
-                            session_form(ctx, cmd, argv, cm.run_dir(inv)))
-    return rules.refuse(ROLE_RULE, role, '%s. Write each option in full:' % head,
-                        'python %s %s' % (rules.kit_tool(ctx, TOOL), ' '.join(rules.spelt(t) for t, _ in written)))
-
-
-def _spell_full(text, full):
-    name, eq, value = text.partition('=')
-    return full[name][0] + eq + value if full.get(name) else text
 
 
 def _root(cmd, here, argv):

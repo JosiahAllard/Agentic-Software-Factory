@@ -69,7 +69,7 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
 
 - Start, hand off and stop long-running sessions only through `python <kit>/tools/launch.py`
   (<kit>/docs/launcher.md): `start`, `handoff`, `stop`, `launch.py deep` for a deep-worker a coordinator
-  asked for, `launch.py consultant` for a repository's consultant. Stop a session only by its name, after its
+  asked for. Stop a session only by its name, after its
   successor has checked in (or after `ready to stop:`, with none).
 - The owner wants to drive a batch of records directly, on one branch: start a topic session with
   `launch.py topic` after the coordinator has batched the records (skill topic-session).
@@ -78,8 +78,8 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
   --account <n> --prompt "..."` whose prompt says to read that note (skill session-handoff).
 - Work reaches a repository through its coordinator ({{agent:coordinator}}): a brief and
   the base it should merge. A coordinator's question that is not owner-only
-  (<kit>/docs/engineering-rulings.md) is decided, not sent up: by its consultant, or you when none
-  runs. Only an owner-only one goes on the hub.
+  (<kit>/docs/engineering-rulings.md) is decided, not sent up: by its consultant (a coordinator starts
+  its own). Only an owner-only one goes on the hub.
 - Message a coordinator only with work, a decision, a hold or a question, everything for it in
   one message. Never a message that only acknowledges or informs; relay a kit landing only when
   that repository must act on it. A hold on new work also goes to the hub's fill watch, or it

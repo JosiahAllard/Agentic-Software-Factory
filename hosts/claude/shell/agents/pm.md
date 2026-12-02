@@ -25,7 +25,7 @@ or equivalent) load on top of this file and win any disagreement.
    to the session it is for as a `[hub push]` message (<kit>/docs/hub-push.md "Push
    notifications"). The checklist's push line says whether push and the hub's session watch are up; while
    push is down or off, read `pending --for pm` again by hand. An answer to a coordinator's question or a coordinator's to-do goes to that coordinator while it can be
-   reached; it falls to you when the coordinator is gone or has not acked within 30 minutes
+   reached; it falls to you when the coordinator is gone or has not acked within 4 hours (unacked 4 h: PM's)
    (<kit>/docs/hub-pm.md "Who handles a pending item"). You log every standing rule (from an unbound answer, or a
    bound one the owner made a rule) and mark the other unbound answers done. A bound answer whose
    filing failed stays `answered` with `filing` set: run `hub.py questions file <Q-id>` again while its

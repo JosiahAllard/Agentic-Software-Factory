@@ -42,6 +42,38 @@ class AddBody(StoreCase):
         self.assertIn('  body:       your `--body-file`, `## Found`, `## Why this is here`',
                       change.lines)
 
+    def test_a_body_with_a_found_section_gets_the_finding_merged_into_it(self):
+        fenced = '```\n## Found\n```\n'
+        body = '## What\n\n%s\n## found\n\nold line\n\n### sub\n\nmore\n\n## Other\n\ntail\n' % fenced
+        change = self.verb('add', 'NEW', 'a short title', ['docs/y.md'], body=body, **ADD_NONE)
+        text = self.get('NEW').body
+        self.assertEqual(text.count('## Why this is here'), 1, text)
+        found = text.index('Found on no branch')
+        self.assertTrue(text.index('## found') < text.index('old line') < text.index('more')
+                        < found < text.index('## Other') < text.index('tail'), text)
+        self.assertEqual(self.found_headings(text), 1, text)
+        self.assertIn('  body:       your `--body-file`, `## Found`, `## Why this is here`',
+                      change.lines)
+
+    def test_a_found_section_last_with_no_final_newline_is_merged_into_too(self):
+        self.verb('add', 'NEW', 'a short title', ['docs/y.md'],
+                  body='## What\n\nstory\n\n## Found\n\nold line', **ADD_NONE)
+        text = self.get('NEW').body
+        self.assertEqual(self.found_headings(text), 1, text)
+        self.assertTrue(text.index('old line') < text.index('Found on no branch')
+                        < text.index('## Why this is here'), text)
+
+    @staticmethod
+    def found_headings(text):
+        """The `## Found` heading lines of `text`, any case, outside a code fence."""
+        count, fenced = 0, False
+        for line in text.split('\n'):
+            if line.startswith('```'):
+                fenced = not fenced
+            elif not fenced and line.strip().casefold() == '## found':
+                count += 1
+        return count
+
     def test_with_no_body_the_record_still_says_where_it_was_found(self):
         self.verb('add', 'NEW', 'a short title', ['docs/y.md'], **ADD_NONE)
         new = self.get('NEW')

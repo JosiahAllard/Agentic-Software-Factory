@@ -155,9 +155,10 @@ PM's log is not returned again at once. It too only hides: nothing is marked.
 
 Routes. Every pending item also carries `route`: who is to handle it now. It is its `from` key
 while that session can be reached, else `pm`, so the PM is the fallback for a creator that is
-gone. An item whose `from` is `pm` is the PM's. Otherwise, once a GET pending or GET wait `for`
-its key has handed the item to that key (an agent call), the route is the key for
-ACK_WINDOW_S after that first hand-over and `pm` from then on while it is still pending (the
+gone. An item whose `from` is `pm` is the PM's, as is one whose key has left sessions.json.
+Otherwise, once a GET pending or GET wait `for` its key has handed the item to that key (an
+agent call), the route is the key for HAND_OVER_S (4 h, so a live coordinator keeps it through a
+long build) after that first hand-over and `pm` from then on while it is still pending (the
 creator clears a to-do with its ack). Before any hand-over the route is the key while the key is
 reachable: a wait `for` it is blocked now, one started or ended within REACH_GRACE_S, or a push
 written to it within ACK_WINDOW_S (Api.pushed, which the push worker calls for each written try
@@ -196,8 +197,8 @@ from .store import HubError
 from .apibase import (  # noqa: F401 - re-exported: callers and tests read these off api
     BASE, API_VERSION, OWNER, AGENT, ANY, APPROVER, LOCK_WRITE, ROLES, CALLERS, NOT_STRONG,
     NOT_LOCK_WRITER, WRITES_WHY, STATUS, FEED_MAX, LIMIT_DIGITS, LOCK_POLL_S,
-    LOCK_DAYS_MAX, TUNNEL_VIA, ACK_WINDOW_S, REACH_GRACE_S, ROUTE_SLACK_S, VIEWS, OWNER_FROM,
-    AGENT_FROM, ApiConfig, DAYS_MAX, AGENT_SAYS, Route, Request, _TRUE, _FALSE,
+    LOCK_DAYS_MAX, TUNNEL_VIA, ACK_WINDOW_S, HAND_OVER_S, REACH_GRACE_S, ROUTE_SLACK_S, VIEWS,
+    OWNER_FROM, AGENT_FROM, ApiConfig, DAYS_MAX, AGENT_SAYS, Route, Request, _TRUE, _FALSE,
     _NAME, _SURROGATE, _REF_SHAPED, PAGE_HTML_MAX, error_body, _invalid, _natural,
     _version, _fields, _typed, _text, _flag, _pin, _q, _q_flag, _q_int, _when, _via, _reason, _timeout,
     _one_of, _SEGMENT, SEGMENT_SAYS, _record_view, _agent_from, _session_from)
@@ -418,6 +419,7 @@ class Api(object):
         # routes (module docstring "Routes"): one dict step per note, no lock
         self.now = now or time.monotonic
         self.ack_window_s = ACK_WINDOW_S
+        self.hand_over_s = HAND_OVER_S
         self.reach_grace_s = REACH_GRACE_S
         self._listening = {}        # session key -> {wait token: True} for its blocked waits
         self._heard = {}            # session key -> `now` its last wait started or ended
@@ -665,7 +667,8 @@ class Api(object):
 
     def route_change_in(self):
         """Seconds until the route of a pending item next turns to AGENT_FROM with no write
-        (a hand-over's window or a key's grace running out), or None when none will."""
+        (a hand-over's HAND_OVER_S window, a push's ACK_WINDOW_S reach or a wait's grace running
+        out), or None when none will."""
         at = self._routed()[1]
         return None if at is None else max(0.0, at - self.now())
 
@@ -728,7 +731,7 @@ class Api(object):
             return AGENT_FROM, None
         handed = self._handed.get((d['kind'], d['id']))
         if handed is not None and handed[0] == key:
-            until = handed[1] + self.ack_window_s
+            until = handed[1] + self.hand_over_s
             return (key, until) if now < until else (AGENT_FROM, None)
         if self._listening.get(key):
             return key, None
@@ -763,7 +766,7 @@ class Api(object):
     def handed(self, req, items):
         """Note that items went to the session key the request is `for` (an agent's call, a key
         other than AGENT_FROM): each of that key's own is handed over, the first time only. An
-        item it now holds within the ack window gets the key as its `route` in `items` too, so
+        item it now holds within the hand-over window (hand_over_s) gets the key as its `route` in `items` too, so
         the answer says who has it after this call, not before."""
         key = _q(req, 'for')
         if req.role != AGENT or key in ('', AGENT_FROM):
@@ -772,7 +775,7 @@ class Api(object):
         for d in items:
             if d.get('from') == key:
                 got = self._handed.setdefault((d['kind'], d['id']), (key, now))
-                if got[0] == key and now < got[1] + self.ack_window_s:
+                if got[0] == key and now < got[1] + self.hand_over_s:
                     d['route'] = key
 
     def handed_to(self, kind, doc_id):

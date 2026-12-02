@@ -71,7 +71,10 @@ LIMIT_DIGITS = 9                    # GET landings `limit`: longer is refused, n
 LOCK_POLL_S = 0.5                   # how often GET lock/wait looks at the lock's revision
 LOCK_DAYS_MAX = 366                 # GET lock/stats `days`
 TUNNEL_VIA = 'tunnel'               # the tunnel listener's via (kitlib.hubsite.httpd): a remote view
-ACK_WINDOW_S = 30 * 60              # a creator's time to handle an item handed to it ("Routes")
+ACK_WINDOW_S = 30 * 60              # a key is reachable this long after a push written to it ("Routes")
+# a creator's time to handle an item handed to it ("Routes"): the same set time as the backlog's
+# quiet bar (kitlib.worktree.quiet QUIET_AFTER_S), so a live coordinator keeps it through a long build
+HAND_OVER_S = 4 * 3600
 REACH_GRACE_S = hubvalidate.WAIT_MAX_S + 30   # a key is reachable this long after its last wait ("Routes")
 ROUTE_SLACK_S = 0.01                # a PM wait looks again this long after a route's turn is due
 VIEWS = ('backlog', 'completed', 'notices', 'repos', 'usage', 'agents', 'skills')

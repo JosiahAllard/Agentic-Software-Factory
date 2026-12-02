@@ -324,8 +324,13 @@ def do_next(args, ctx, snap):
         say(note)
     for line in [line for _, line in released]:
         say(line)
-    for rid in sorted(stale):
+    aged = omod.aged_only(snap, stale)
+    shown = aged[:omod.AGED_SHOWN]
+    for rid in [r for r in sorted(stale) if r not in aged] + shown:
         say(omod.stale_line(snap.get(rid), omod.rank_label(snap.get(rid), ranks), stale[rid]))
+    if len(aged) > len(shown):
+        say('%d more aged holds%s: list --blocked'
+            % (len(aged) - len(shown), ' in this session' if ctx.session else ''))
     restores = omod.restore_lines(snap, ctx.session, ctx.history(snap))
     for line in restores:
         say(line)
@@ -354,7 +359,8 @@ def releasable_holds(ctx, snap, hub=None):
 def stale_holds(ctx, snap, recs, hub=None):
     """omod.stale_holds for `recs`: the store's block commits, this machine's hub and ledger."""
     return omod.stale_holds(recs, hub or omod.hub_once(),
-                            lambda rid, members: ctx.store.blocked_at(rid, members, snap))
+                            lambda rid, members: ctx.store.blocked_at(rid, members, snap),
+                            ctx.date())
 
 
 def narrow_lines(ctx, passed, holding, own):

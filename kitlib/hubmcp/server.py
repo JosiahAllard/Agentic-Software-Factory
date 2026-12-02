@@ -40,16 +40,15 @@ SERVER_VERSION = "0.1.0"
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")    # newest first
 WAIT_MAX_S = hubvalidate.WAIT_MAX_S                         # one tools/call waits at most this long
 WAIT_DEFAULT_S = 30
-LISTS = ("questions", "todos", "stories", "to_pm", "pages")
+LISTS = ("questions", "todos", "stories", "pages")
 VIEWS = ("notices", "repos", "usage", "agents")
 ANY, AGENT = hubclient.ANY, hubclient.AGENT
 PAGE_SUFFIXES = (".html", ".htm")                           # the files hub_page_publish reads
 GUARD_WAIT = ("the guard already denies them to agents by name, but the tools themselves are not "
               "shipped yet")
 INSTRUCTIONS = ("The Action Hub on this machine (docs/hub-mcp.md): read tools for its questions, "
-                "to-dos, stories, notes to the PM, inbox, pages and views, and the agent's "
-                "writes. The owner's writes (answering, marking done, submitting, sending, "
-                "deleting a page) are not tools here.")
+                "to-dos, stories, inbox, pages and views, and the agent's writes. The owner's "
+                "writes (answering, marking done, submitting, deleting a page) are not tools here.")
 
 _ID = {"type": "string", "description": "The document's id, as the hub gave it (Q-12, T-3, ...)."}
 _PIN = {"type": "integer", "description": "The version of the document you read: the write is "
@@ -137,7 +136,7 @@ TOOLS = {
               "timeout_s": {"type": "number", "description": "Seconds to wait, at most 55."},
               "pending": {"type": "boolean"}, "for": _FOR}), "GET", "/wait", ANY),
     "hub_list": (
-        "The documents of one collection (GET /<collection>): questions, todos, stories, to_pm or "
+        "The documents of one collection (GET /<collection>): questions, todos, stories or "
         "pages (the page cards, no body), as {ok, items}; each item carries its id and version.",
         _obj({"collection": _one_of(LISTS, "The collection."),
               "status": {"type": "string", "description": "Only this status (all: every one)."},
@@ -251,10 +250,6 @@ TOOLS = {
               "backlog_id": {"type": "string"}, "closed_note": {"type": "string"},
               "if_version": _PIN}, ["id", "status", "if_version"]),
         "POST", "/stories/{id}", AGENT),
-    "hub_to_pm_reply": (
-        "Replies to a note the owner sent the PM (POST /to_pm/<id>/reply); the note is then done.",
-        _obj({"id": _ID, "reply": {"type": "string"}, "if_version": _PIN}, ["id"]),
-        "POST", "/to_pm/{id}/reply", AGENT),
     "hub_inbox_post": (
         "Puts a document in the owner's inbox (POST /inbox): an answer to something the owner "
         "asked, or a report.",

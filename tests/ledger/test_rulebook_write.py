@@ -196,6 +196,20 @@ class WriteTest(WriteBase):
         self.assertEqual(got.warnings, [])
         self.assertNotIn('Budget', self.read(self.kit_path()))
 
+    def test_a_set_writes_the_repos_own_book_when_one_is_in_its_checkout(self):
+        own = os.path.join(self.home, 'checkout', 'rulings', 'rules')     # files.of_config's later folder
+        os.makedirs(own)
+        self.put(os.path.join(own, 'kit.md'), KIT.replace('Alpha_Checkout', 'kit'))
+        before = self.read(self.kit_path())
+        folders = (self.rules, own)
+        books = write.load_books(folders)
+        text = 'Small branches land fast.'
+        checked = rulebook.digest(books, rulebook.target(books, 'kit'), 'Landing', 'landing.fast', text)
+        change = write.RuleChange(folders, 'set', 'landing.fast', 'Landing', text, checked)
+        write.add(self.log, 'kit', 'selected', 'q', 'a', text, 's', when=WHEN, rule=change)
+        self.assertIn('- landing.fast: %s (from %s)' % (text, rid(4)), self.read(os.path.join(own, 'kit.md')))
+        self.assertEqual(self.read(self.kit_path()), before)
+
     def test_a_set_that_grows_a_book_over_the_cap_is_refused_and_nothing_written(self):
         self.book('kit', big('kit'))
         log, kit = self.read(self.log), self.read(self.kit_path())

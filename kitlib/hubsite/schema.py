@@ -5,7 +5,7 @@ field tables), checked by the store before every write.
   ID_PREFIX              {collection: prefix} of the collections whose ids the store assigns
   STORE_KEYS             the keys the store itself sets on every document (version, updated_at)
   check(coll, fields)    [kitlib.hubvalidate.Finding]: an `error` per missing required field, per
-                         field of the wrong type, and per to_pm, handoffs or approvals kind that is not
+                         field of the wrong type, and per handoffs or approvals kind that is not
                          known (an unknown status is kitlib.hubvalidate's status-unknown error);
                          an approval's required fields depend on its kind (BY_KIND)
   check_id(doc_id)       an error message for a document id that cannot be a file name, else None
@@ -15,7 +15,7 @@ field tables), checked by the store before every write.
                          store
 
 A field that is absent or null passes its type check unless it is required: the page writes many
-fields as null until they are set (sent_at, q, reply). Unknown fields pass. The status values and
+fields as null until they are set (done_at, detail). Unknown fields pass. The status values and
 the ref prefixes stay in kitlib.hubvalidate (STATUSES, REF_COLLECTIONS), the single source.
 Nothing here prints, parses arguments or exits.
 """
@@ -23,7 +23,7 @@ import re
 
 from kitlib import hubvalidate
 
-COLLECTIONS = ('questions', 'inbox', 'todos', 'to_pm', 'stories', 'pages', 'page_html', 'repos',
+COLLECTIONS = ('questions', 'inbox', 'todos', 'stories', 'pages', 'page_html', 'repos',
                'approvals', 'schedules', 'finding_marks', 'skill_edits', 'landings', 'handoffs',
                'settings')
 ID_PREFIX = {coll: prefix for prefix, coll in hubvalidate.REF_COLLECTIONS.items()}
@@ -46,10 +46,6 @@ FIELDS = {
         'status': _STR, 'title': _STR, 'detail': _STR, 'commands': _LIST, 'repo': _STR,
         'from': _STR, 'added_at': _STR, 'refs': _LIST, 'done_at': _STR, 'urgent': _BOOL,
         'done_note': _STR, 'pm_ack': (bool, str), 'record': _DICT, 'park': _DICT}),
-    'to_pm': (('status', 'kind', 'text'), {
-        'status': _STR, 'kind': _STR, 'text': _STR, 'repo': _STR, 'urgent': _BOOL,
-        'created_at': _STR, 'sent_at': _STR, 'reply': _STR, 'done_at': _STR,
-        'refs': _LIST, 'finding': _STR}),
     'stories': (('status', 'repo', 'title', 'story'), {
         'status': _STR, 'repo': _STR, 'title': _STR, 'story': _STR, 'urgent': _BOOL,
         'from': _STR, 'submitted_at': _STR, 'reviewer': _STR, 'review_note': _STR,
@@ -96,7 +92,7 @@ FIELDS = {
     'settings': (('setting', 'value'), {
         'setting': _STR, 'value': _STR, 'key': _STR, 'set_at': _STR, 'via': _STR}),
 }
-KINDS = {'to_pm': ('question', 'fyi', 'act'), 'handoffs': hubvalidate.HANDOFF_KINDS}
+KINDS = {'handoffs': hubvalidate.HANDOFF_KINDS}
 # {collection: {kind: more required fields}}: a document of such a collection needs its kind's
 # fields too, None standing for a document with no kind; any other kind is an error
 BY_KIND = {'approvals': {None: ('head', 'files'), 'op': ('op', 'line', 'args_sha256')}}

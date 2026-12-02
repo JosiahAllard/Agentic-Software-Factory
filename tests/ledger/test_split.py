@@ -10,8 +10,10 @@ import threading
 import unittest
 from unittest import mock
 
+from tests.gitfixture import TempRepo
 from tests.home import machine_config
-from kitlib.ledger import files, fmt, precommit, read, write
+from kitlib.git import repo as gitrepo
+from kitlib.ledger import files, fmt, precommit, read, rulebook, write
 from kitlib.ledger.errors import Refused, Usage
 
 WHEN = '2026-10-06 08:00Z'
@@ -260,6 +262,64 @@ class FilesTest(Base):
         texts, whys = files.others(f, self.paths['alpha'])
         self.assertEqual(whys, [])
         self.assertEqual(texts, [self.text('pm')])
+
+
+BOOK = """# Repo rules
+Repos: repo
+
+## Landing
+- landing.%s: %s (from H-repo-0001)
+"""
+
+
+class InRepoTest(unittest.TestCase):
+    """A repo whose checkout holds rulings/rules/<repo>.md keeps its log and rulebook there."""
+
+    def setUp(self):
+        self.repo = TempRepo()                       # its checkout folder is `repo`
+        self.addCleanup(self.repo.cleanup)
+        self.dir = os.path.join(self.repo.base, 'ledger')
+        self.cfg = {'ledger_dir': self.dir, 'ledger_repos': ['repo', 'pm'], 'ledger_path': None,
+                    'launcher': {'repos': {'Repo': self.repo.root}}}
+
+    def put(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+
+    def own(self, root, *rest):
+        return os.path.join(root, 'rulings', *rest)
+
+    def test_without_its_book_the_ledger_dir_holds_it(self):
+        f = files.of_config(self.cfg)
+        self.assertEqual(f.repos['repo'], os.path.join(self.dir, 'repo.md'))
+        self.assertEqual(f.rules, (os.path.join(self.dir, 'rules'),))
+        self.assertEqual(f.homes, {'repo': self.repo.root})
+        self.assertEqual(files.held_rules(f), [os.path.join(self.dir, 'rules'),
+                                               self.own(self.repo.root, 'rules')])
+
+    def test_its_own_copy_replaces_the_ledger_dir_one_with_no_error(self):
+        self.put(os.path.join(self.dir, 'rules', 'repo.md'), BOOK % ('old', 'The ledger_dir copy.'))
+        self.put(self.own(self.repo.root, 'rules', 'repo.md'), BOOK % ('new', 'The repo copy.'))
+        f = files.of_config(self.cfg)
+        self.assertEqual(f.repos['repo'], self.own(self.repo.root, 'repo.md'))
+        self.assertEqual(f.repos['pm'], os.path.join(self.dir, 'pm.md'))
+        books, errs = rulebook.load(f.rules)
+        self.assertEqual(errs, [])
+        self.assertEqual([r.key for r in books['repo'].rules], ['landing.new'])
+
+    def test_a_linked_worktree_reads_its_own_copy(self):
+        wt = os.path.join(self.repo.base, 'wt')
+        self.repo.git('worktree', 'add', '-q', wt, '-b', 'kit/wt')
+        self.put(self.own(self.repo.root, 'rules', 'repo.md'), BOOK % ('main', 'The main copy.'))
+        self.put(self.own(wt, 'rules', 'repo.md'), BOOK % ('wt', 'The worktree copy.'))
+        f = files.of_config(self.cfg, here=wt)
+        self.assertTrue(gitrepo.same_path(f.homes['repo'], wt))
+        self.assertTrue(gitrepo.same_path(f.repos['repo'], self.own(wt, 'repo.md')))
+        books, _ = rulebook.load(f.rules)
+        self.assertEqual([r.key for r in books['repo'].rules], ['landing.wt'])
+        main = files.of_config(self.cfg, here=self.repo.root)
+        self.assertEqual(main.homes, {'repo': self.repo.root})
 
 
 class PrecommitTargetsTest(unittest.TestCase):

@@ -65,13 +65,6 @@ def canon(repos, tags):
                      % (json.dumps(repos), m.group(0), json.dumps(tags)))
 
 
-def item(i, status, **kw):
-    d = {"id": "P-%03d" % i, "status": status, "kind": "question", "repo": "", "urgent": False,
-         "text": "t%d" % i, "created_at": "2026-10-01T00:00:00Z"}
-    d.update(kw)
-    return d
-
-
 def parked(repo, item_id, at, **kw):
     d = {"id": "%s:%s" % (repo, item_id), "repo": repo, "item": item_id, "status": "parked", "parked_at": at}
     d.update(kw)
@@ -79,8 +72,7 @@ def parked(repo, item_id, at, **kw):
 
 
 def snapshot(**kw):
-    d = {"revision": 3, "pending": [], "collections": {}, "views": {}, "unavailable": {},
-         "pm_seen": {"waited": None, "pulled": None, "waiting": 0}}
+    d = {"revision": 3, "pending": [], "collections": {}, "views": {}, "unavailable": {}}
     d.update(kw)
     return d
 
@@ -132,7 +124,7 @@ class ServedTest(httpfix.ListenerCase):
         self.assertEqual(got["revision"], snap.json()["revision"])
         self.assertEqual([(t["title"], t["from"]) for t in got["todos"]], [(title, "you")])
         self.assertEqual(got["todos"][0]["id"], made.json()["id"])
-        for k in ("docs", "inbox", "stories", "topm", "repos", "backlog", "completed", "parked", "usage", "agents", "skills", "pages"):
+        for k in ("docs", "inbox", "stories", "repos", "backlog", "completed", "parked", "usage", "agents", "skills", "pages"):
             self.assertEqual(got[k], [], k)
         self.assertNotIn("pageHtml", got)
         self.assertEqual(got["gone"], snap.json()["unavailable"])
@@ -267,35 +259,7 @@ class PlaceTest(httpfix.ListenerCase):
 
 @unittest.skipUnless(NODE, "node is needed to run the page's logic")
 class LogicTest(unittest.TestCase):
-    """The To PM rows and the freshness, on the page's pure block."""
-
-    def test_badge_is_queued_plus_sent(self):
-        items = [item(1, "queued"), item(2, "sent"), item(3, "done"), item(4, "sent", urgent=True)]
-        self.assertEqual(js("pmBadge(items)", items), {"n": 3, "hot": True})
-        self.assertEqual(js("pmBadge(items)", [item(1, "done")]), {"n": 0, "hot": False})
-
-    def test_done_window_is_30_days(self):
-        old = item(1, "done", done_at="2026-09-01T00:00:00Z")                 # 36 days
-        edge = item(2, "done", done_at="2026-09-07T12:00:00Z")                # exactly 30 days: kept
-        new = item(3, "done", done_at="2026-10-06T00:00:00Z")
-        items = [old, edge, new]
-        got = js("pmRows(items, 'done', %s, false)" % NOW_MS, items)
-        self.assertEqual([r["id"] for r in got["rows"]], ["P-003", "P-002"])  # newest first
-        self.assertEqual(got["hidden"], 1)
-        got = js("pmRows(items, 'done', %s, true)" % NOW_MS, items)
-        self.assertEqual([r["id"] for r in got["rows"]], ["P-003", "P-002", "P-001"])
-        self.assertEqual(got["hidden"], 0)
-
-    def test_window_does_not_touch_queued_or_sent(self):
-        items = [item(1, "queued", created_at="2026-01-01T00:00:00Z"), item(2, "sent", sent_at="2026-01-01T00:00:00Z")]
-        self.assertEqual(len(js("pmRows(items, 'queued', %s, false)" % NOW_MS, items)["rows"]), 1)
-        self.assertEqual(len(js("pmRows(items, 'sent', %s, false)" % NOW_MS, items)["rows"]), 1)
-
-    def test_order_urgent_first_then_oldest(self):
-        items = [item(1, "queued", created_at="2026-10-03T00:00:00Z"), item(2, "queued", created_at="2026-10-02T00:00:00Z"),
-                 item(3, "queued", created_at="2026-10-04T00:00:00Z", urgent=True)]
-        got = js("pmRows(items, 'queued', 0, false)", items)
-        self.assertEqual([r["id"] for r in got["rows"]], ["P-003", "P-002", "P-001"])
+    """The freshness and the status lines, on the page's pure block."""
 
     def test_refs_hide_both_ledger_id_forms(self):
         refs = ["Q-12", "R-" + "0007", "H-" + "kit-0007", "H-" + "some-long-repo-0001", "H-x"]
@@ -394,7 +358,7 @@ class StateTest(unittest.TestCase):
     def test_an_empty_or_odd_snapshot_is_empty_lists(self):
         for snap in ({}, None, snapshot(views={"usage": [], "agents": [], "backlog": "x"}, collections={"todos": []})):
             got = js("hubState(items)", snap)
-            for k in ("docs", "inbox", "todos", "stories", "topm", "repos", "backlog", "completed", "parked", "usage", "agents",
+            for k in ("docs", "inbox", "todos", "stories", "repos", "backlog", "completed", "parked", "usage", "agents",
                       "skills", "pages"):
                 self.assertEqual(got[k], [], (k, snap))
         self.assertEqual(js("hubState(items).revision", {}), 0)
@@ -465,43 +429,16 @@ class StateTest(unittest.TestCase):
             got = node_json(block() + "\nconsole.log(JSON.stringify(resetText(%s, Date.parse('%s'))));" % (json.dumps(bad), NOW))
             self.assertEqual(got, "reset unknown", bad)
 
-    def test_the_pm_line_is_information(self):
-        seen = lambda **kw: dict({"waited": None, "pulled": None, "waiting": 0}, **kw)   # noqa: E731
-        say = lambda s: js("pmSeenText(items, %s)" % NOW_MS, s)                           # noqa: E731
-        self.assertEqual(say(seen(waiting=1, waited="2026-10-07T11:00:00Z")), "A PM is listening.")
-        self.assertIn("No PM is listening", say(seen()))
-        self.assertIn("since the hub server started", say(seen()))
-        self.assertEqual(say(seen(waited="2026-10-07T11:30:00Z")), "No PM is listening; one last asked 30 min ago.")
-        self.assertEqual(say(seen(waited="2026-10-01T00:00:00Z", pulled="2026-10-07T09:00:00Z")),
-                         "No PM is listening; one last asked 3 h ago.")
+    def test_the_watch_line_says_the_hubs_session_watch(self):
+        say = lambda w: js("watcherText(items)", w)      # noqa: E731
+        self.assertEqual(say({"state": "up", "age": 40}), "The hub's session watch is running.")
+        self.assertEqual(say({"state": "down", "age": 1800}), "The hub's session watch has had no success for 30 min.")
+        self.assertEqual(say({"state": "down", "age": None}), "The hub's session watch has had no recent success.")
+        self.assertEqual(say({"state": "none", "age": None}), "No session watch runs on this hub.")
         self.assertEqual(say(None), "")
-
-    def test_the_pm_line_counts_push_delivery_and_says_the_hubs_session_watch(self):
-        seen = {"waited": "2026-10-07T11:30:00Z", "pulled": None, "waiting": 0}
-        up, down = {"state": "up", "last": "written", "undelivered": 0}, {"state": "down", "last": "uncertain", "undelivered": 1}
-        say = lambda p, w: js("pmSeenText(items.seen, %s, items.push, items.watcher)" % NOW_MS,  # noqa: E731
-                              {"seen": seen, "push": p, "watcher": w})
-        self.assertEqual(say(up, None), "Push delivery reaches the PM.")
-        self.assertEqual(say(down, None), "No PM is listening; one last asked 30 min ago.")
-        self.assertEqual(say(None, None), "No PM is listening; one last asked 30 min ago.")
-        self.assertEqual(say(up, {"state": "up", "age": 40}), "Push delivery reaches the PM. The hub's session watch is running.")
-        self.assertEqual(say(up, {"state": "down", "age": 1800}),
-                         "Push delivery reaches the PM. The hub's session watch has had no success for 30 min.")
-        self.assertEqual(say(up, {"state": "down", "age": None}),
-                         "Push delivery reaches the PM. The hub's session watch has had no recent success.")
-        self.assertEqual(say(down, {"state": "none", "age": None}),
-                         "No PM is listening; one last asked 30 min ago. No session watch runs on this hub.")
         got = js("hubState(items)", snapshot(watcher={"state": "down", "age": 400}))
         self.assertEqual(got["watcher"], {"state": "down", "age": 400})
         self.assertIsNone(js("hubState(items)", snapshot())["watcher"])
-
-    def test_push_up_before_any_try_to_the_pm_does_not_say_it_reaches_the_pm(self):
-        # PushWorker._summarize reports 'up' with `last` None before its first try to the PM
-        seen = {"waited": "2026-10-07T11:30:00Z", "pulled": None, "waiting": 0}
-        fresh = {"state": "up", "last": None, "undelivered": 0}
-        got = js("pmSeenText(items.seen, %s, items.push, items.watcher)" % NOW_MS,
-                 {"seen": seen, "push": fresh, "watcher": None})
-        self.assertEqual(got, "No PM is listening; one last asked 30 min ago.")
 
     def test_the_push_line_says_up_or_down_and_how_many_are_undelivered(self):
         say = lambda p: js("pushText(items)", p)        # noqa: E731
@@ -514,16 +451,6 @@ class StateTest(unittest.TestCase):
         got = js("hubState(items)", snapshot(push={"state": "down", "last": "uncertain", "undelivered": 2}))
         self.assertEqual(got["push"], {"state": "down", "last": "uncertain", "undelivered": 2})
         self.assertIsNone(js("hubState(items)", snapshot())["push"])
-
-    def test_a_pm_not_reachable_is_said_beside_the_note_box(self):
-        say = lambda p, waiting=0: js("pmUnreachableText(items.push, items.seen)",  # noqa: E731
-                                      {"push": p, "seen": {"waited": None, "pulled": None, "waiting": waiting}})
-        missed = {"state": "down", "last": "no-live-session", "undelivered": 1}
-        self.assertEqual(say(missed), "The last push found no PM session; your note waits for the PM's next check.")
-        self.assertEqual(say(missed, waiting=1), "")
-        self.assertEqual(say({"state": "up", "last": "written", "undelivered": 0}), "")
-        self.assertEqual(say({"state": "up", "last": None, "undelivered": 0}), "")
-        self.assertEqual(say(None), "")
 
     def test_retry_honours_retry_after_and_backs_off(self):
         self.assertEqual(js("hubRetryMs(1, items)", 7), 7000)
@@ -580,8 +507,6 @@ def record(**kw):
 
 
 LISTS = {
-    "to_pm": {"P-1": {"status": "queued", "kind": "question", "text": "first", "version": 1, "created_at": NOW},
-              "P-2": {"status": "queued", "kind": "fyi", "text": "second", "version": 1, "created_at": NOW}},
     "todos": {"T-1": {"status": "open", "title": "mine", "detail": "d", "from": "you", "version": 1, "added_at": NOW},
               "T-2": {"status": "open", "title": "theirs", "from": "pm", "version": 1, "added_at": NOW}},
     "questions": {"Q-1": {"status": "open", "title": "which", "context": "as asked", "version": 1, "asked_at": NOW,
@@ -598,8 +523,8 @@ class DomTest(unittest.TestCase):
     def test_server_text_with_markup_is_drawn_as_text(self):
         day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         names = ("q-title", "q-context", "q-from", "q-label", "q-description", "q-ref", "i-title", "i-text", "i-asked",
-                 "p-text", "t-title", "t-detail", "t-command", "s-title", "s-story", "s-note", "b-title", "b-error",
-                 "c-title", "c-stale", "k-branch", "gone", "account", "repo", "d-title", "d-summary", "d-from", "d-repo",
+                 "t-title", "t-detail", "t-command", "s-title", "s-story", "s-note", "b-title", "b-error",
+                 "c-title", "c-stale", "k-branch", "gone", "account", "d-title", "d-summary", "d-from", "d-repo",
                  "d-ref", "r-field", "r-ask", "r-body", "r-branch")
         m = {n: mark(n) for n in names}
         rec = record(fields=[["id", "B-1"], ["summary", m["r-field"]], ["owner_ask", m["r-ask"]]], body=m["r-body"],
@@ -612,7 +537,6 @@ class DomTest(unittest.TestCase):
                                       "options": [{"label": m["q-label"], "description": m["q-description"]}],
                                       "refs": [m["q-ref"]], "version": 1}},
                 "inbox": {"I-1": {"title": m["i-title"], "text": m["i-text"], "asked": m["i-asked"], "read": False, "at": day}},
-                "to_pm": {"P-1": {"status": "queued", "text": m["p-text"], "version": 1}},
                 "todos": {"T-1": {"status": "open", "title": m["t-title"], "detail": m["t-detail"], "from": "pm",
                                   "commands": [m["t-command"]]}},
                 "stories": {"S-1": {"status": "review", "title": m["s-title"], "story": m["s-story"], "review_note": m["s-note"]}},
@@ -621,7 +545,7 @@ class DomTest(unittest.TestCase):
                                      "refs": [m["d-ref"]], "at": day}},
                 "page_html": {"plan-1": {"html": mark("d-body")}}},
             views={
-                "repos": [{"name": m["repo"], "aliases": []}],
+                "repos": [{"name": "alpha", "aliases": []}],
                 "backlog": [{"repo": "alpha", "fetched_at": day, "items": [
                     {"id": "B-1", "t": m["b-title"], "p": 1, "s": "open"},
                     {"id": "B-2", "t": "parked one", "p": 2, "s": "parked", "parked_at": day, "branch": m["k-branch"]}]},
@@ -634,7 +558,7 @@ class DomTest(unittest.TestCase):
             let shown = text(body);
             const see = async sel => { await click($(sel)); shown += "\\n" + text(body); };
             await see("#qtabs [data-qt=inbox]");
-            for (const s of ["topm", "todo", "docs", "info"]) await see("#sections [data-s=" + s + "]");
+            for (const s of ["todo", "docs", "info"]) await see("#sections [data-s=" + s + "]");
             await see("#sections [data-s=agents]");
             await see("#sections [data-s=backlog]");
             for (const f of ["current", "parked", "done"]) await see("#stabs [data-sf=" + f + "]");
@@ -821,10 +745,10 @@ class DomTest(unittest.TestCase):
             server.route = c => c.method !== "POST" ? undefined
               : { status: 403, body: { ok: false, error: { code: "forbidden", message: %s, field: "access" } } };
             await start();
-            await type($("#pm-fields textarea"), "kept text");
-            await fire($("#pmform"), "submit");
-            return { said: text($("#pm-addstatus")), kept: $("#pm-fields textarea").value };
-        """ % json.dumps(words), snapshot(collections=LISTS), hash="#topm")
+            await type($("#add-title"), "kept text");
+            await fire($("#addform"), "submit");
+            return { said: text($("#add-status")), kept: $("#add-title").value };
+        """ % json.dumps(words), snapshot(collections=LISTS), hash="#todo")
         self.assertIn(words, wrote["said"])
         self.assertNotIn("not paired", wrote["said"])
         self.assertEqual(wrote["kept"], "kept text")
@@ -866,13 +790,13 @@ class DomTest(unittest.TestCase):
     def test_an_open_edit_keeps_what_was_typed_through_a_refresh(self):
         got = dom("""
             await start();
-            await click(button($("#pm-P-1"), "Edit"));
-            const ta = $("#pm-P-1 textarea");
+            await click(button($("#todo-T-1"), "Edit"));
+            const ta = $("#todo-T-1 input[type=text]");
             await type(ta, "half written");
-            const pm = () => ({ kept: $("#pm-P-1 textarea") && $("#pm-P-1 textarea").value, p2: text($("#row-P-2")),
+            const pm = () => ({ kept: $("#todo-T-1 input[type=text]") && $("#todo-T-1 input[type=text]").value, t2: text($("#row-T-2")),
               focus: document.activeElement === ta && ta.isConnected, caret: ta.selectionStart });
             // Another item changes while the field does not have the focus.
-            server.snap.collections.to_pm["P-2"].text = "changed by an agent"; server.snap.revision++;
+            server.snap.collections.todos["T-2"].title = "changed by an agent"; server.snap.revision++;
             await wake();
             const other = pm();
             // Only the time of a backlog read moves.
@@ -881,34 +805,26 @@ class DomTest(unittest.TestCase):
             const moved = pm();
             // Another item changes while the owner is in the field.
             ta.focus(); ta.setSelectionRange(4, 4);
-            server.snap.collections.to_pm["P-2"].text = "changed again"; server.snap.revision++;
+            server.snap.collections.todos["T-2"].title = "changed again"; server.snap.revision++;
             await wake();
             const focused = pm();
-            // The same for a to-do of the owner's own, and the edit is still there on coming back to its section.
+            // The edit is still there on coming back to its section.
+            await click($("#sections [data-s=docs]"));
             await click($("#sections [data-s=todo]"));
-            await click(button($("#todo-T-1"), "Edit"));
-            await type($("#todo-T-1 input[type=text]"), "a new title, half");
-            server.snap.collections.todos["T-2"].title = "changed too"; server.snap.revision++;
-            await wake();
-            const todo = { kept: $("#todo-T-1 input[type=text]") && $("#todo-T-1 input[type=text]").value, t2: text($("#row-T-2")) };
-            await click($("#sections [data-s=topm]"));
-            return { other, moved, focused, todo, back: pm().kept, err: text($("#loaderr")) };
-        """, snapshot(collections=LISTS, views={"backlog": BACKLOG}), hash="#topm")
+            return { other, moved, focused, back: pm().kept, err: text($("#loaderr")) };
+        """, snapshot(collections=LISTS, views={"backlog": BACKLOG}), hash="#todo")
         self.assertEqual(got["err"], "")
         self.assertEqual(got["other"]["kept"], "half written")
-        self.assertIn("changed by an agent", got["other"]["p2"])                 # the list was redrawn around the edit
+        self.assertIn("changed by an agent", got["other"]["t2"])                 # the list was redrawn around the edit
         self.assertEqual(got["moved"]["kept"], "half written")
         self.assertEqual(got["focused"]["kept"], "half written")
-        self.assertIn("changed again", got["focused"]["p2"])
+        self.assertIn("changed again", got["focused"]["t2"])
         self.assertTrue(got["focused"]["focus"])
         self.assertEqual(got["focused"]["caret"], 4)
-        self.assertEqual(got["todo"]["kept"], "a new title, half")
-        self.assertIn("changed too", got["todo"]["t2"])
         self.assertEqual(got["back"], "half written")
 
     def test_after_a_conflict_an_edit_takes_the_new_version(self):
-        for hash_, card, field, coll, path in (("#topm", "#pm-P-1", "textarea", "to_pm", "/to_pm/P-1/edit"),
-                                               ("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit")):
+        for hash_, card, field, coll, path in (("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit"),):
             got = dom("""
                 const CARD = %s, FIELD = CARD + " " + %s, COLL = %s, ID = CARD.slice(-3), PATH = %s;
                 await start();
@@ -1056,13 +972,13 @@ class DomTest(unittest.TestCase):
             server.route = c => c.method !== "POST" ? undefined
               : { status: 403, body: { ok: false, error: { code: "forbidden", message: words[field], field } } };
             await start();
-            await type($("#pm-fields textarea"), "kept text");
-            await fire($("#pmform"), "submit");
-            const origin = text($("#pm-addstatus"));
+            await type($("#add-title"), "kept text");
+            await fire($("#addform"), "submit");
+            const origin = text($("#add-status"));
             field = "role";
-            await fire($("#pmform"), "submit");
-            return { origin, role: text($("#pm-addstatus")), kept: $("#pm-fields textarea").value, err: text($("#loaderr")) };
-        """, snapshot(collections=LISTS), hash="#topm")
+            await fire($("#addform"), "submit");
+            return { origin, role: text($("#add-status")), kept: $("#add-title").value, err: text($("#loaderr")) };
+        """, snapshot(collections=LISTS), hash="#todo")
         self.assertIn("the Origin header is not the hub server's own", got["origin"])
         self.assertNotIn("not paired", got["origin"])
         self.assertIn("not paired with the hub", got["role"])
@@ -1071,45 +987,12 @@ class DomTest(unittest.TestCase):
         self.assertEqual(got["kept"], "kept text")
         self.assertEqual(got["err"], "")
 
-    def test_send_all_waits_for_an_open_edit(self):
-        got = dom("""
-            await start();
-            await click(button($("#pm-P-1"), "Edit"));
-            await type($("#pm-P-1 textarea"), "half written");
-            const sends = () => calls.filter(c => c.path === "/to_pm/send").length;
-            await click($("#pm-sendall"));
-            const held = { say: text($("#pm-sendstatus")), sends: sends(), kept: $("#pm-P-1 textarea") && $("#pm-P-1 textarea").value };
-            await click(button($("#pm-P-1"), "Cancel"));
-            await click($("#pm-sendall"));
-            return { held, sends: sends(), say: text($("#pm-sendstatus")) };
-        """, snapshot(collections=LISTS), hash="#topm")
-        self.assertEqual(got["held"]["say"], "Not sent: save or cancel the open edit first.")
-        self.assertEqual(got["held"]["sends"], 0)
-        self.assertEqual(got["held"]["kept"], "half written")
-        self.assertEqual(got["sends"], 1)
-        self.assertNotIn("open edit", got["say"])
-
     def test_an_edit_whose_item_is_gone_keeps_its_card_and_what_was_typed(self):
         got = dom("""
             await start();
             const lost = id => { const c = $(id); return c && { note: text(c.querySelector(".gone")), shown: !c.querySelector(".gone").hidden,
               fields: c.querySelectorAll("textarea, input[type=text]").map(f => f.value), save: !!button(c, "Save"), dismiss: !!button(c, "Dismiss") }; };
-            await click(button($("#pm-P-1"), "Edit"));
-            await type($("#pm-P-1 textarea"), "half written");
-            // The item is sent meanwhile, in another tab.
-            server.snap.collections.to_pm["P-1"].status = "sent"; server.snap.revision++;
-            await wake();
-            const pm = lost("#lost-pm-P-1");
-            await click($("#pm-sendall"));                  // an edit that is gone does not hold Send all back
-            const sends = calls.filter(c => c.path === "/to_pm/send").length;
-            await click($("#pmtabs [data-pf=sent]"));
-            const sent = { lost: !!$("#lost-pm-P-1"), own: text($("#pm-P-1")) };
-            await click($("#pmtabs [data-pf=queued]"));
-            const back = lost("#lost-pm-P-1");
-            await click(button($("#lost-pm-P-1"), "Dismiss"));
-            const dismissed = !$("#lost-pm-P-1") && $$("#list textarea").length === 0;
             // A to-do of the owner's own is deleted meanwhile.
-            await click($("#sections [data-s=todo]"));
             await click(button($("#todo-T-1"), "Edit"));
             await type($("#todo-T-1 input[type=text]"), "a new title, half");
             await type($("#todo-T-1 textarea"), "and its detail");
@@ -1119,47 +1002,21 @@ class DomTest(unittest.TestCase):
             await click($("#ttabs [data-tf=done]"));
             const onDone = !!$("#lost-todo-T-1");
             await click(button($("#lost-todo-T-1"), "Dismiss"));
-            return { pm, sends, sent, back, dismissed, todo, onDone, left: !!$("#lost-todo-T-1"), err: text($("#loaderr")) };
-        """, snapshot(collections=LISTS), hash="#topm")
-        notice = "This item is gone; your text is below, copy it."
-        for card, fields in ((got["pm"], ["half written"]), (got["back"], ["half written"]),
-                             (got["todo"], ["a new title, half", "and its detail"])):
-            self.assertIsNotNone(card)
-            self.assertIn(notice, card["note"])
-            self.assertTrue(card["shown"])
-            self.assertEqual(card["fields"], fields)
-            self.assertEqual((card["save"], card["dismiss"]), (False, True))
-        self.assertEqual(got["sends"], 1)
-        self.assertFalse(got["sent"]["lost"])
-        self.assertIn("first", got["sent"]["own"])                               # the sent item has its own card, the server's text
-        self.assertTrue(got["dismissed"])
+            return { todo, onDone, left: !!$("#lost-todo-T-1"), err: text($("#loaderr")) };
+        """, snapshot(collections=LISTS), hash="#todo")
+        card = got["todo"]
+        self.assertIsNotNone(card)
+        self.assertIn("This item is gone; your text is below, copy it.", card["note"])
+        self.assertTrue(card["shown"])
+        self.assertEqual(card["fields"], ["a new title, half", "and its detail"])
+        self.assertEqual((card["save"], card["dismiss"]), (False, True))
         self.assertTrue(got["onDone"])
         self.assertFalse(got["left"])
         self.assertEqual(got["err"], "")
 
-    def test_a_save_on_an_item_that_is_gone_says_so_and_keeps_the_text(self):
-        got = dom("""
-            await start();
-            await click(button($("#pm-P-1"), "Edit"));
-            await type($("#pm-P-1 textarea"), "my edit");
-            server.route = c => {
-              if (c.path !== "/to_pm/P-1/edit") return undefined;
-              server.snap.collections.to_pm["P-1"].status = "sent"; server.snap.revision++;
-              return CONFLICT;
-            };
-            await click(button($("#pm-P-1"), "Save"));
-            const c = $("#lost-pm-P-1");
-            return { card: text(c), kept: c && c.querySelector("textarea").value, save: !!button(c, "Save"), dismiss: !!button(c, "Dismiss") };
-        """.replace("CONFLICT", json.dumps(conflict("to_pm/P-1 is sent, not queued"))), snapshot(collections=LISTS), hash="#topm")
-        self.assertIn("This item is gone; your text is below, copy it.", got["card"])
-        self.assertNotIn("press Save again", got["card"])
-        self.assertEqual(got["kept"], "my edit")
-        self.assertEqual((got["save"], got["dismiss"]), (False, True))
-
     def test_a_conflict_shows_what_the_server_holds_now_as_text(self):
         theirs = mark("theirs")
-        for hash_, card, field, coll, path in (("#topm", "#pm-P-1", "textarea", "to_pm", "/to_pm/P-1/edit"),
-                                               ("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit")):
+        for hash_, card, field, coll, path in (("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit"),):
             got = dom("""
                 const CARD = %s, FIELD = CARD + " " + %s, COLL = %s, ID = CARD.slice(-3), PATH = %s, THEIRS = %s;
                 await start();
@@ -1184,8 +1041,7 @@ class DomTest(unittest.TestCase):
             with self.subTest(card=card):
                 self.assertTrue(got["quiet"])
                 self.assertIn("The hub server now holds:" + theirs, got["refused"]["card"])
-                if coll == "todos":
-                    self.assertIn("their detail", got["refused"]["card"])
+                self.assertIn("their detail", got["refused"]["card"])
                 self.assertIn("changed on the hub server", got["refused"]["status"])
                 self.assertEqual(got["refused"]["kept"], "my edit")
                 self.assertEqual(got["sinks"], [])
@@ -1195,8 +1051,7 @@ class DomTest(unittest.TestCase):
 
     def test_a_conflict_whose_reread_fails_does_not_show_the_old_text_as_the_servers(self):
         down = {"status": 500, "body": {"ok": False, "error": {"code": "internal", "message": "store unreadable", "field": ""}}}
-        for hash_, card, field, coll, path in (("#topm", "#pm-P-1", "textarea", "to_pm", "/to_pm/P-1/edit"),
-                                               ("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit")):
+        for hash_, card, field, coll, path in (("#todo", "#todo-T-1", "input[type=text]", "todos", "/todos/T-1/edit"),):
             got = dom("""
                 const CARD = %s, FIELD = CARD + " " + %s, COLL = %s, ID = CARD.slice(-3), PATH = %s;
                 await start();
@@ -1388,114 +1243,29 @@ class DomTest(unittest.TestCase):
         got = dom("""
             server.route = c => c.method === "POST" ? { status: 200, body: null, cut: true } : undefined;
             await start();
-            await type($("#pm-fields textarea"), "kept text");
-            await fire($("#pmform"), "submit");
-            return { say: text($("#pm-addstatus")), kept: $("#pm-fields textarea").value };
-        """, snapshot(collections=LISTS), hash="#topm")
-        self.assertEqual(got["say"], "Not added: the hub server did not answer. Your text is kept.")
+            await type($("#add-title"), "kept text");
+            await fire($("#addform"), "submit");
+            return { say: text($("#add-status")), kept: $("#add-title").value };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual(got["say"], "Not added: the hub server did not answer. Try again.")
         self.assertEqual(got["kept"], "kept text")
 
-    def test_the_to_pm_repo_menu_lists_the_repos_without_being_clicked(self):
-        got = dom("""
-            await start();
-            return $("#pm-fields select").options.map(o => [o.value, text(o)]);
-        """, snapshot(collections=LISTS, views={"repos": [{"name": "beta"}, {"name": "alpha"}]}), hash="#topm")
-        self.assertEqual(got, [["", "No repo"], ["alpha", "alpha"], ["beta", "beta"]])
-
-    def test_a_queued_note_says_it_is_saved_and_not_yet_sent(self):
-        got = dom("""
-            await start();
-            await type($("#pm-fields textarea"), "a question");
-            await fire($("#pmform"), "submit");
-            return { say: text($("#pm-addstatus")), sent: calls.filter(c => c.path === "/to_pm").map(c => c.body) };
-        """, snapshot(collections=LISTS), hash="#topm")
-        self.assertEqual(got["say"], "Saved as EX-1. It is not sent yet: press Send all.")
-        self.assertEqual(got["sent"], [{"kind": "question", "repo": "", "urgent": False, "text": "a question"}])
-
-    def test_send_all_with_no_pm_listening_says_the_message_is_saved_for_when_one_connects(self):
-        body = """
-            server.route = c => c.path === "/to_pm/send" ? { status: 200, body: { ok: true, sent: ["P-1", "P-2"] } } : undefined;
-            await start();
-            await click($("#pm-sendall"));
-            return text($("#pm-sendstatus"));
-        """
-        self.assertEqual(dom(body, snapshot(collections=LISTS), hash="#topm"),
-                         "Sent 2. No PM is listening now: your message is saved and the PM gets it when one connects.")
-        listening = snapshot(collections=LISTS, pm_seen={"waited": NOW, "pulled": None, "waiting": 1})
-        self.assertEqual(dom(body, listening, hash="#topm"), "Sent 2. A PM is listening.")
-
-    def test_send_all_says_a_pm_is_listening_when_the_send_itself_ended_the_pms_wait(self):
-        got = dom("""
-            server.route = c => {
-                if (c.path !== "/to_pm/send") return undefined;
-                server.snap.pm_seen = { waited: server.snap.pm_seen.waited, pulled: null, waiting: 0 };
-                server.snap.revision++;
-                return { status: 200, body: { ok: true, sent: ["P-1", "P-2"] } };
-            };
-            await start();
-            await click($("#pm-sendall"));
-            return { say: text($("#pm-sendstatus")), snapshots: calls.filter(c => c.path === "/snapshot").length };
-        """, snapshot(collections=LISTS, pm_seen={"waited": NOW, "pulled": None, "waiting": 1}), hash="#topm")
-        self.assertEqual(got["say"], "Sent 2. A PM is listening.")
-        self.assertGreater(got["snapshots"], 1, "the page read the snapshot again after the send")
-
-    def test_the_push_line_is_drawn_under_the_pm_line(self):
+    def test_the_push_line_is_drawn_under_the_watch_line(self):
         body = """
             await start();
-            return { pm: text($("#pmseen")), push: text($("#pushseen")) };
+            return { watch: text($("#watchseen")), push: text($("#pushseen")) };
         """
         down = snapshot(collections=LISTS, push={"state": "down", "last": "not-written", "undelivered": 2})
-        self.assertEqual(dom(body, down), {"pm": "No PM is listening, and none has asked since the hub server started.",
+        self.assertEqual(dom(body, down), {"watch": "",
                                            "push": "Push delivery is down (last try: not-written); 2 items undelivered."})
         self.assertEqual(dom(body, snapshot(collections=LISTS))["push"], "Push notifications are off on this hub server.")
 
-    def test_the_pm_note_beside_a_note_box_follows_each_read_while_typing(self):
-        # push.last moves with no revision change: the cheap read path and a typing owner both skip the redraw
+    def test_the_watch_line_says_the_session_watch_has_no_success(self):
         got = dom("""
             await start();
-            const ta = $("#tn-T-1");
-            await type(ta, "half written"); ta.focus();
-            const first = text($("#todo-T-1 .pm-unreach"));
-            server.snap.push = { state: "down", last: "no-live-session", undelivered: 1 };
-            await wake();
-            const missed = text($("#todo-T-1 .pm-unreach"));
-            server.snap.push = { state: "up", last: "written", undelivered: 0 };
-            await wake();
-            return { first, missed, cleared: text($("#todo-T-1 .pm-unreach")), same: $("#tn-T-1") === ta,
-                     kept: ta.value, focus: document.activeElement === ta };
-        """, snapshot(collections={"todos": {"T-1": {"status": "open", "title": "x", "from": "pm"}}},
-                      push={"state": "up", "last": None, "undelivered": 0}), hash="#todo")
-        self.assertEqual(got["first"], "")
-        self.assertEqual(got["missed"], "The last push found no PM session; your note waits for the PM's next check.")
-        self.assertEqual(got["cleared"], "")
-        self.assertTrue(got["same"])
-        self.assertEqual(got["kept"], "half written")
-        self.assertTrue(got["focus"])
-
-    def test_the_pm_line_says_the_session_watch_has_no_success(self):
-        got = dom("""
-            await start();
-            return text($("#pmseen"));
+            return text($("#watchseen"));
         """, snapshot(collections=LISTS, watcher={"state": "down", "age": 600}))
         self.assertIn("The hub's session watch has had no success for 10 min.", got)
-
-    def test_an_empty_to_pm_queue_says_to_add_first(self):
-        hint = "Nothing is queued. Write your message below and press Add, then Send all."
-        got = dom("""
-            await start();
-            const empty = { say: text($("#pm-sendstatus")), off: $("#pm-sendall").disabled };
-            server.snap.collections.to_pm = { "P-1": { status: "queued", kind: "question", text: "first", version: 1 } }; server.snap.revision++;
-            await wake();
-            const queued = { say: text($("#pm-sendstatus")), off: $("#pm-sendall").disabled };
-            server.route = c => c.path === "/to_pm/send" ? { status: 200, body: { ok: true, sent: ["P-1"] } } : undefined;
-            await click($("#pm-sendall"));
-            server.snap.collections.to_pm["P-1"].status = "sent"; server.snap.revision++;
-            await wake();
-            return { empty, queued, after: text($("#pm-sendstatus")) };
-        """, snapshot(collections={"to_pm": {}}), hash="#topm")
-        self.assertEqual(got["empty"], {"say": hint, "off": True})
-        self.assertEqual(got["queued"], {"say": "", "off": False})
-        self.assertTrue(got["after"].startswith("Sent 1."), got["after"])        # the hint never replaces what a send said
 
     def test_the_usage_chip_names_the_account_and_window_of_its_figure(self):
         def chip(accounts):
@@ -1556,7 +1326,7 @@ class DomTest(unittest.TestCase):
             return out;
         """, snapshot(views=views))
         # The sidebar's order is its groups'.
-        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "topm", "info", "agents", "skills", "settings", "findings", "autotasks"])
+        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "info", "agents", "skills", "settings", "findings", "autotasks"])
         self.assertEqual(got["first"], {"say": "3 parked", "off": False, "hot": True})       # seen from any section
         self.assertEqual(got["badge"], "sec-backlog")
         self.assertEqual(got["tab"], {"chosen": "true", "n": "3", "section": "true", "row": False})
@@ -2046,18 +1816,18 @@ class DomTest(unittest.TestCase):
         stale = [dict(BACKLOG[0], stale=True, error="the local read failed")]
         got = dom("""
             await start();
-            await click(button($("#pm-P-1"), "Edit"));
-            const ta = $("#pm-P-1 textarea");
+            await click(button($("#todo-T-1"), "Edit"));
+            const ta = $("#todo-T-1 input[type=text]");
             await type(ta, "half written"); ta.focus();
-            const before = $("#row-P-2");
+            const before = $("#row-T-2");
             server.snap.views.backlog[0].fetched_at = "2026-10-07T12:05:00Z"; server.snap.revision++;
             await wake();
-            const still = $("#row-P-2") === before;
+            const still = $("#row-T-2") === before;
             // A real change is still drawn.
             server.snap.views.backlog[0].error = "another reason"; server.snap.revision++;
             await wake();
-            return { still, redrawn: $("#row-P-2") !== before, kept: ta.value, focus: document.activeElement === ta };
-        """, snapshot(collections=LISTS, views={"backlog": stale}), hash="#topm")
+            return { still, redrawn: $("#row-T-2") !== before, kept: ta.value, focus: document.activeElement === ta };
+        """, snapshot(collections=LISTS, views={"backlog": stale}), hash="#todo")
         self.assertTrue(got["still"])
         self.assertTrue(got["redrawn"])
         self.assertEqual(got["kept"], "half written")
@@ -2078,11 +1848,9 @@ class DomTest(unittest.TestCase):
         self.assertTrue(broken[0].startswith(bad), broken[0])
         self.assertTrue(any(good in c and "cannot be shown" not in c for c in cards), cards)
 
-    def test_a_to_pm_to_do_story_or_inbox_card_that_cannot_be_drawn_stands_alone(self):
+    def test_a_to_do_story_or_inbox_card_that_cannot_be_drawn_stands_alone(self):
         bad = self.BAD_TIME
-        lists = {"to_pm": {"P-1": {"status": "queued", "text": "pm bad", "version": 1, "created_at": bad},
-                           "P-2": {"status": "queued", "text": "pm good", "version": 1, "created_at": NOW}},
-                 "todos": {"T-1": {"status": "open", "title": "todo bad", "from": "pm", "added_at": bad},
+        lists = {"todos": {"T-1": {"status": "open", "title": "todo bad", "from": "pm", "added_at": bad},
                            "T-2": {"status": "open", "title": "todo good", "from": "pm", "added_at": NOW}},
                  "stories": {"S-1": {"status": "submitted", "title": "story bad", "story": "x", "submitted_at": bad},
                              "S-2": {"status": "submitted", "title": "story good", "story": "x", "submitted_at": NOW}},
@@ -2090,14 +1858,12 @@ class DomTest(unittest.TestCase):
                            "I-2": {"title": "inbox good", "text": "x", "read": False, "at": NOW}}}
         got = dom(self.UNSHOWABLE + """
             await start();
-            const out = { topm: cards() };
-            await click($("#sections [data-s=todo]")); out.todo = cards();
+            const out = { todo: cards() };
             await click($("#qtabs [data-qt=inbox]")); out.inbox = cards();
             await click($("#sections [data-s=backlog]")); await click($("#stabs [data-sf=current]")); out.story = cards();
             out.err = text($("#loaderr")); out.sleeps = sleeps();
             return out;
-        """, snapshot(collections=lists), hash="#topm")
-        self.one_bad_one_good(got["topm"], "P-1", "pm good")
+        """, snapshot(collections=lists), hash="#todo")
         self.one_bad_one_good(got["todo"], "T-1", "todo good")
         self.one_bad_one_good(got["inbox"], "I-1", "inbox good")
         self.one_bad_one_good(got["story"], "S-1", "story good")
@@ -2713,7 +2479,7 @@ class DocsTest(unittest.TestCase):
         self.assertTrue(all(h.split(" · ")[0] in ("This week", "Earlier") for h in got["heads"]))
         for id in got["shown"]: self.assertEqual(got["shown"][id]["pane"], ["doc-" + id])   # one document at a time
         self.assertEqual(got["title"], "The <b>plan</b>")                    # markup in a title is drawn as text
-        for part in ("plan-1", "alpha", "from worker", "what we build", "Refs: Q-1", "Read full screen", "Ask the PM about it"):
+        for part in ("plan-1", "alpha", "from worker", "what we build", "Refs: Q-1", "Read full screen"):
             self.assertIn(part, got["shown"]["plan-1"]["text"], part)
         self.assertFalse(got["idq"])
         self.assertFalse(got["shown"]["plan-1"]["disabled"])
@@ -2957,7 +2723,6 @@ class ShellTest(unittest.TestCase):
                  "#inbox": ("questions", "inbox", None, None, "#inbox"),
                  "#todo": ("todo", None, None, None, "#todo"),
                  "#approvals": ("approvals", None, None, None, "#approvals"),
-                 "#topm": ("topm", None, None, None, "#topm"),
                  "#autotasks": ("autotasks", None, None, None, "#autotasks"),
                  "#findings": ("findings", None, None, None, "#findings"),
                  "#backlog": ("backlog", None, "current", None, "#backlog"),
@@ -3028,7 +2793,7 @@ class ShellTest(unittest.TestCase):
             return { first, rows, after: now(), tabs: $$("#tabbar .tb").map(b => b.id) };
         """, snapshot(collections=LISTS), hash="#more")
         self.assertEqual((got["first"]["sec"], got["first"]["tb"], got["first"]["hash"], got["first"]["len"]), ([], ["more"], "#more", 1))
-        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-topm", "more-info", "more-agents", "more-skills", "more-settings", "more-findings", "more-autotasks"])
+        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-info", "more-agents", "more-skills", "more-settings", "more-findings", "more-autotasks"])
         self.assertEqual([r[1] for r in got["rows"]][:2], ["To-dos2", "Backlog0"])
         self.assertEqual((got["after"]["sec"], got["after"]["tb"], got["after"]["hash"]), (["backlog"], ["more"], "#backlog"))
         self.assertEqual(got["tabs"], ["tb-home", "tb-questions", "tb-approvals", "tb-schedule", "tb-more"])
@@ -3309,22 +3074,6 @@ class HomeTest(unittest.TestCase):
             return text($("#home-title"));
         """, snapshot(), hash="#home")
         self.assertEqual(got, "Today Wed 7 Oct")
-
-    def test_replies_from_the_pm_are_the_last_seven_days_newest_first(self):
-        day = lambda n: "2026-10-%02dT12:00:00Z" % (7 - n)
-        done = lambda t, n, **kw: dict({"status": "done", "kind": "question", "text": "ask " + t, "reply": "answer " + t, "version": 1,
-                                         "created_at": "2026-09-01T00:00:00Z", "done_at": day(n)}, **kw)
-        collections = {"to_pm": {"P-1": done("in", 6), "P-2": dict(done("out", 0), done_at="2026-09-29T12:00:00Z"),
-                                 "P-3": done("new", 1), "P-4": done("silent", 2, reply=""), "P-5": dict(done("sent", 2), status="sent")}}
-        got = dom("""
-            Date.now = () => Date.parse("2026-10-07T12:00:00Z");
-            await start();
-            return { rows: $$("#list article").map(a => a.id), heads: $$("#list h3").map(text), detail: !!$("#pane-detail #pm-P-3") };
-        """, snapshot(collections=collections), hash="#home")
-        # P-1 is 6 days old (in), P-2 is 8 days old (out); a note with no reply text or not yet answered is not a reply
-        self.assertEqual(got["rows"], ["row-P-3", "row-P-1"])
-        self.assertEqual(got["heads"], ["Replies from the PM (2)"])
-        self.assertTrue(got["detail"])                                      # a reply opens its message and the PM's words
 
     def test_the_first_item_is_not_opened_by_itself_on_a_phone(self):
         got = dom("""
@@ -4959,10 +4708,10 @@ MARKS = [{"id": "fp9", "repo": "alpha", "check": "dead-pull", "target": "R-9", "
          {"id": "fp8", "repo": "alpha", "check": "audit", "target": "notes", "text": "an old audit", "status": "dismissed",
           "note": "", "marked_at": NOW, "via": "web", "version": 1}]
 
-# The findings and marks the page reads, and the two writes: POST /finding_marks marks one (it moves from the findings
-# to the marks), POST /to_pm answers the act note's id. lintS.markFail / lintS.actFail / lintS.readFail answer instead.
+# The findings and marks the page reads, and the write: POST /finding_marks marks one (it moves from the findings
+# to the marks). lintS.markFail / lintS.readFail answer instead.
 FINDINGS_ROUTE = """
-    const lintS = { items: FOUND, marks: MARKS, runs: RUNS, markFail: null, actFail: null, readFail: null };
+    const lintS = { items: FOUND, marks: MARKS, runs: RUNS, markFail: null, readFail: null };
     server.route = c => {
       if (c.path === "/findings" && c.method === "GET") return lintS.readFail || { status: 200, body: { ok: true, items: lintS.items, runs: lintS.runs } };
       if (c.path === "/finding_marks" && c.method === "GET") return { status: 200, body: { ok: true, items: lintS.marks } };
@@ -4973,7 +4722,6 @@ FINDINGS_ROUTE = """
                            note: c.body.note || "", marked_at: d.started, via: "web", version: 1 });
         return { status: 200, body: { ok: true, id: d.fingerprint, version: 1 } };
       }
-      if (c.path === "/to_pm" && c.method === "POST") return lintS.actFail || { status: 200, body: { ok: true, id: "P-9" } };
       if (c.path.startsWith("/records/")) {                        // the record a finding names: GET reads it, a POST is one of the owner's writes
         const id = c.path.split("/")[3];
         if (c.method === "GET") return lintS.recFail || { status: 200, body: Object.assign({ ok: true }, lintS.recs[id]) };
@@ -5044,9 +4792,9 @@ class FindingsTest(unittest.TestCase):
             await click(button($("#pane-detail #finding-fp1"), "Open R-1")); await settle();
             return { one, two, three, inline, sec: $("#sections .sec[aria-selected=true]").dataset.s };
         """)
-        self.assertEqual(got["one"], ["Set priority R-1", "Open R-1", "Pass on", "Dismiss"])
-        self.assertEqual(got["two"], ["Retire R-2", "Open R-2", "Retire R-3", "Open R-3", "Pass on", "Dismiss"])
-        self.assertEqual(got["three"], ["Pass on", "Dismiss"])
+        self.assertEqual(got["one"], ["Set priority R-1", "Open R-1", "Dismiss"])
+        self.assertEqual(got["two"], ["Retire R-2", "Open R-2", "Retire R-3", "Open R-3", "Dismiss"])
+        self.assertEqual(got["three"], ["Dismiss"])
         self.assertEqual(got["inline"], {"read": ["/records/alpha/R-1"], "sec": "findings", "panel": True})   # read here, no navigation
         self.assertEqual(got["sec"], "backlog")                                                              # Open R-1 is the link to the page
 
@@ -5154,55 +4902,19 @@ class FindingsTest(unittest.TestCase):
         """)
         self.assertEqual(got, {"said": "R-1 is completed: there is nothing to change here.", "inputs": 0, "posts": []})
 
-    def test_pass_on_sends_an_act_note_then_marks_it(self):
-        got = self.run_page("""
-            await start();
-            const note = $("#f-fp1-note").value;
-            await click(button($("#pane-detail #finding-fp1"), "Pass on")); await settle();
-            return { note, posts: posts(), said: text($("#f-fp1-status")), form: !!$("#f-fp1-note"),
-                     chips: $$("#row-fp1 .chip").map(text) };
-        """)
-        self.assertEqual(got["note"], "Act on maintenance finding unpriced R-1: R-1 has no priority (fix: fix it)")
-        self.assertEqual(got["posts"], [["/to_pm", {"kind": "act", "finding": "fp1"}],          # the server writes the note it prefills
-                                        ["/finding_marks", {"fingerprint": "fp1", "status": "passed_on", "note": "Passed on as P-9"}]])
-        self.assertEqual(got["said"], "Passed on as P-9: it is queued in To PM, so press Send all there to send it.")
-        self.assertFalse(got["form"])
-        self.assertEqual(got["chips"], ["unpriced", "alpha", "Passed on"])
-
-    def test_an_edited_note_is_sent_as_typed(self):
-        got = self.run_page("""
-            await start();
-            await type($("#f-fp1-note"), "Price R-1 first.");
-            await click(button($("#pane-detail #finding-fp1"), "Pass on")); await settle();
-            return posts()[0];
-        """)
-        self.assertEqual(got, ["/to_pm", {"kind": "act", "finding": "fp1", "text": "Price R-1 first."}])
-
-    def test_a_refused_pass_on_keeps_the_note_and_marks_nothing(self):
-        got = self.run_page("""
-            lintS.actFail = REFUSED;
-            await start();
-            await type($("#f-fp1-note"), "my words");
-            await click(button($("#pane-detail #finding-fp1"), "Pass on")); await settle();
-            return { posts: posts().map(p => p[0]), said: text($("#f-fp1-status")), note: $("#f-fp1-note").value };
-        """.replace("REFUSED", json.dumps(refusal("not_found", "no finding fp1"))))
-        self.assertEqual(got["posts"], ["/to_pm"])
-        self.assertEqual(got["said"], "Not passed on: no finding fp1. Your note is kept.")
-        self.assertEqual(got["note"], "my words")
-
-    def test_a_failed_mark_is_marked_again_without_a_second_note(self):
+    def test_a_failed_mark_says_why_and_is_marked_again(self):
         got = self.run_page("""
             lintS.markFail = REFUSED;
             await start();
-            await click(button($("#pane-detail #finding-fp1"), "Pass on")); await settle();
+            await click(button($("#pane-detail #finding-fp1"), "Dismiss")); await settle();
             const first = text($("#f-fp1-status"));
             lintS.markFail = null;
-            await click(button($("#pane-detail #finding-fp1"), "Pass on")); await settle();
+            await click(button($("#pane-detail #finding-fp1"), "Dismiss")); await settle();
             return { first, posts: posts().map(p => p[0]), said: text($("#f-fp1-status")) };
         """.replace("REFUSED", json.dumps(refusal("store", "store busy", 503))))
-        self.assertEqual(got["first"], "Passed on as P-9, but not marked: store busy. Pass on again marks it, without a second note.")
-        self.assertEqual(got["posts"], ["/to_pm", "/finding_marks", "/finding_marks"])
-        self.assertEqual(got["said"], "Passed on as P-9: it is queued in To PM, so press Send all there to send it.")
+        self.assertEqual(got["first"], "Not dismissed: store busy.")
+        self.assertEqual(got["posts"], ["/finding_marks", "/finding_marks"])
+        self.assertEqual(got["said"], "Dismissed.")
 
     def test_dismiss_marks_it_dismissed(self):
         got = self.run_page("""
@@ -5215,40 +4927,16 @@ class FindingsTest(unittest.TestCase):
         self.assertEqual(got["said"], "Dismissed.")
         self.assertEqual(got["chips"], ["worktree-A", "alpha", "Dismissed"])
 
-    # As in AutoTasksTest.EDIT_WHILE: one request held while the owner types in the note.
-    EDIT_WHILE = AutoTasksTest.EDIT_WHILE.replace(
-        'const isPost = (u, i) => /\\/schedules$/.test(u) && i.method === "POST", isRead = (u, i) => /\\/schedules$/.test(u) && i.method === "GET";',
-        'const isAct = (u, i) => /\\/to_pm$/.test(u) && i.method === "POST", isRead = (u, i) => /\\/findings$/.test(u) && i.method === "GET";').replace(
-        "const posts = () => calls.filter(c => c.method === \"POST\").map(c => c.body);", "")
-
-    def test_a_note_typed_while_the_pass_on_is_out_is_kept_under_the_mark(self):
-        got = self.run_page(self.EDIT_WHILE + """
-            await start();
-            await editWhile(isAct, button($("#pane-detail #finding-fp1"), "Pass on"), () => type($("#f-fp1-note"), "late words"));
-            const c = $("#pane-detail #finding-fp1");
-            return { posts: posts(), card: text(c), form: !!$("#f-fp1-note") };
-        """)
-        self.assertEqual(got["posts"][0], ["/to_pm", {"kind": "act", "finding": "fp1"}])
-        self.assertFalse(got["form"])
-        self.assertIn("What you typed after pressing Pass on (it is not in the note):late words", got["card"])
-
-    def test_a_note_typed_while_the_read_after_a_mark_is_out_is_kept_under_the_mark(self):
-        got = self.run_page(self.EDIT_WHILE + """
-            await start();
-            await editWhile(isRead, button($("#pane-detail #finding-fp1"), "Pass on"), () => type($("#f-fp1-note"), "later words"));
-            return text($("#pane-detail #finding-fp1"));
-        """)
-        self.assertIn("(it is not in the note):later words", got)
-
     def test_a_mark_whose_read_fails_keeps_the_form_and_says_why(self):
-        got = self.run_page(self.EDIT_WHILE + """
+        got = self.run_page("""
             await start();
-            await editWhile(isRead, button($("#pane-detail #finding-fp1"), "Pass on"), async () => { lintS.readFail = FAIL; await type($("#f-fp1-note"), "keep me"); });
-            return { note: $("#f-fp1-note") && $("#f-fp1-note").value, said: text($("#f-fp1-status")),
+            lintS.readFail = FAIL;
+            await click(button($("#pane-detail #finding-fp1"), "Dismiss")); await settle();
+            return { form: !!button($("#pane-detail #finding-fp1"), "Dismiss"), said: text($("#f-fp1-status")),
                      err: $$("#list p.gone").map(text) };
         """.replace("FAIL", json.dumps(refusal("store", "store busy", 503))))
-        self.assertEqual(got["note"], "keep me")
-        self.assertEqual(got["said"], "Passed on as P-9: it is queued in To PM, so press Send all there to send it.")
+        self.assertTrue(got["form"])
+        self.assertEqual(got["said"], "Dismissed.")
         self.assertEqual(got["err"], ["Could not read the findings (store busy)."])
 
     def test_the_ledger_is_counts_and_a_skip_shows_only_when_later_than_the_run(self):
@@ -5283,30 +4971,6 @@ class FindingsTest(unittest.TestCase):
         self.assertEqual(got["sinks"], [])
         self.assertNotIn("script", got["tags"])
         self.assertNotIn("img", got["tags"])
-
-    def test_an_act_note_shows_as_act_offers_no_kind_and_shows_the_servers_refusal(self):
-        lists = json.loads(json.dumps(LISTS))
-        lists["to_pm"]["P-3"] = {"status": "queued", "kind": "act", "repo": "alpha", "text": "Act on maintenance finding unpriced R-1",
-                                 "version": 1, "created_at": NOW}
-        got = dom("""
-            await start();
-            await click($("#row-P-3"));
-            const meta = $$("#pm-P-3 .chip").map(text);
-            await click(button($("#pm-P-3"), "Edit"));
-            const c = $("#pm-P-3"), chips = [...c.querySelectorAll(".chip")].map(text), radios = [...c.querySelectorAll("[role=radio]")].length;
-            await type($("#pm-P-3 textarea"), "Act on it now");
-            server.route = c => c.path === "/to_pm/P-3/edit" ? REFUSED : undefined;
-            await click(button($("#pm-P-3"), "Save")); await settle();
-            return { meta, chips, radios, body: calls.filter(c => c.path === "/to_pm/P-3/edit").map(c => c.body), said: text($("#pm-P-3 .status")) };
-        """.replace("REFUSED", json.dumps(refusal("invalid", "an act note stays an act note and no other note becomes one: P-3 is act"))),
-            snapshot(collections=lists), hash="#topm")
-        self.assertIn("Act", got["meta"])
-        self.assertIn("Act: a finding passed on", got["chips"])
-        self.assertEqual(got["radios"], 0)
-        self.assertEqual(len(got["body"]), 1)
-        self.assertNotIn("kind", got["body"][0])
-        self.assertEqual(got["body"][0]["text"], "Act on it now")
-        self.assertEqual(got["said"], "Not saved: an act note stays an act note and no other note becomes one: P-3 is act. Your text is kept.")
 
 
 class PageTextTest(unittest.TestCase):
@@ -5474,7 +5138,7 @@ class PageTextTest(unittest.TestCase):
     def test_only_the_decided_routes(self):
         self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
         roots = set(re.findall(r'(?:write|writeQuick|hub\.post|delButton)\("(/[a-z_]+)', self.script))
-        self.assertEqual(roots, {"/questions", "/todos", "/stories", "/records", "/to_pm", "/inbox", "/approvals", "/pages", "/schedules",
+        self.assertEqual(roots, {"/questions", "/todos", "/stories", "/records", "/inbox", "/approvals", "/pages", "/schedules",
                                  "/finding_marks", "/skill_edits", "/settings"})
         # A skill edit is written and withdrawn by the owner; done and fail are the committing agent's, never the page's.
         self.assertEqual(sorted(re.findall(r'"/skill_edits/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script)), ["/edit", "/withdraw"])
@@ -5483,8 +5147,9 @@ class PageTextTest(unittest.TestCase):
         self.assertEqual(re.findall(r'"/pages/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script), ["/delete"])
         self.assertEqual(self.script.count('"/pages'), 2)
         for route in ("/alert", "/logout", "/sessions", "/session", "/pair", "/alias", "/aliases", "/page\"",
-                      "/health", "/notices"):
+                      "/health", "/notices", "/to_pm"):
             self.assertNotIn('"%s' % route, self.script, route)
+        self.assertNotIn('data-s="topm"', self.p)                          # no Message the PM section
         self.assertEqual(re.findall(r'"/inbox[^"]*"[^;]*?"(/[a-z]+)"', self.script), ["/read"])
 
     def test_a_row_is_not_a_pointer_target_and_no_stale_name_is_left(self):
@@ -5519,18 +5184,19 @@ class TriageShellTest(unittest.TestCase):
         side = re.search(r'<div class="sections".*?</div>\s*<div class="sidefoot"', self.markup, re.S).group(0)
         order = re.findall(r'class="(sechead|sec)"[^>]*?(?:id="([\w-]+)")', side)
         self.assertEqual([i for _, i in order], ["sec-home", "sh-work", "sec-questions", "sec-todo", "sec-approvals", "sh-projects",
-                                                 "sec-backlog", "sec-schedule", "sec-docs", "sec-landings", "sh-more", "sec-topm", "sec-info", "sec-agents", "sec-skills", "sec-settings",
+                                                 "sec-backlog", "sec-schedule", "sec-docs", "sec-landings", "sh-more", "sec-info", "sec-agents", "sec-skills", "sec-settings",
                                                  "sh-upkeep", "sec-findings", "sec-autotasks"])
         self.assertNotIn("data-nf=\"agents\"", self.markup)      # Agents is its own entry under More, not a Usage tab
         heads = re.findall(r'<div class="sechead" id="[\w-]+">([^<]+)</div>', side)
         self.assertEqual(heads, ["Your work", "Projects", "More", "Upkeep"])
-        for label in ("Message the PM", "Usage", "Agents", "Skills", "Lint findings", "Automatic tasks", "Schedule", "Approvals"):
+        for label in ("Usage", "Agents", "Skills", "Lint findings", "Automatic tasks", "Schedule", "Approvals"):
             self.assertIn(label, side)
         self.assertRegex(side, r'<button class="sec" role="tab" data-s="schedule"[^>]*id="sec-schedule">Schedule <span class="n" id="n-sch">0</span></button>')
         self.assertRegex(self.markup, r'id="tb-schedule">Schedule <span class="n" data-of="n-sch">0</span></button>')   # the owner's word, not "Machine schedule"
         self.assertNotIn('href="/lock.html"', self.markup)
         self.assertNotIn("Machine schedule", self.markup)
         self.assertNotIn(">Findings", side)                                  # renamed Lint findings
+        self.assertNotIn("Message the PM", self.markup)
         self.assertNotIn("Message to the PM", self.markup)
 
     def test_the_counts_sit_at_the_right_edge_and_a_hot_one_is_loud(self):
@@ -5590,32 +5256,18 @@ class TriageShellTest(unittest.TestCase):
                    snapshot(strong=True, collections={"approvals": {"A-2": dict(APPROVAL, status="approved")}}))
         self.assertEqual(calm, ["0", False])
 
-    def test_the_sidebar_foot_holds_the_read_the_pm_and_the_push_lines_and_the_header_holds_none(self):
+    def test_the_sidebar_foot_holds_the_read_the_watch_and_the_push_lines_and_the_header_holds_none(self):
         got = dom("""
             await start();
             const foot = $("#sidefoot");
-            return { inFoot: ["readseen", "pmseen", "pushseen"].map(i => foot.contains(document.getElementById(i))),
-                     inHeader: !!$("header #pmseen") || !!$("header #pushseen"), foot: text(foot), pill: text($("#pmpill")),
-                     pillIn: !!$("header #pmpill") };
-        """, snapshot(collections=LISTS, pm_seen={"waited": NOW, "pulled": None, "waiting": 1}))
+            return { inFoot: ["readseen", "watchseen", "pushseen"].map(i => foot.contains(document.getElementById(i))),
+                     inHeader: !!$("header #watchseen") || !!$("header #pushseen"), foot: text(foot) };
+        """, snapshot(collections=LISTS, watcher={"state": "up", "age": 5}))
         self.assertEqual(got["inFoot"], [True, True, True])
         self.assertFalse(got["inHeader"])
-        self.assertTrue(got["pillIn"])
-        self.assertEqual(got["pill"], "PM listening")
         self.assertIn("Read from the hub server", got["foot"])
+        self.assertIn("The hub's session watch is running.", got["foot"])
         self.assertIn("Push notifications are off", got["foot"])
-        none = dom("await start(); return text($('#pmpill'));", snapshot(collections=LISTS))
-        self.assertEqual(none, "No PM listening")
-
-    def test_the_pill_is_for_a_phone_only(self):
-        style = re.search(r"<style[^>]*>(.*?)</style>", self.p, re.S).group(1)
-        self.assertRegex(style, r"(?m)^\.pill\{display:none;")
-        media = re.search(r"@media \(max-width:760px\)\{(.*?)\n\}", style, re.S)
-        self.assertIn(".pill{display:inline-block}", media.group(1))
-        # Same specificity: the plain rule must come before the media block or it wins at every width.
-        plain = [m.start() for m in re.finditer(r"(?m)^\.pill\{display:none;", style)]
-        self.assertEqual(len(plain), 1)
-        self.assertLess(plain[0], media.start())
 
     def test_the_lint_findings_count_is_a_dash_until_read_then_the_open_ones_and_hot(self):
         route = FINDINGS_ROUTE.replace("FOUND", json.dumps(FOUND[:2])).replace("MARKS", "[]").replace("RUNS", "[]")
@@ -5847,7 +5499,7 @@ class TriageViewsTest(unittest.TestCase):
         self.assertEqual(got["scope"], ["docs/z.md"])
         self.assertEqual(got["body"], "Done body.")
 
-    def test_documents_are_grouped_this_week_and_earlier_and_ask_the_pm_keeps_typed_text(self):
+    def test_documents_are_grouped_this_week_and_earlier(self):
         today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         snap = snapshot(collections={"pages": {
             "new-1": {"title": "New one", "repo": "alpha", "from": "worker", "summary": "an excerpt", "at": today, "version": 1},
@@ -5855,48 +5507,16 @@ class TriageViewsTest(unittest.TestCase):
             views={"repos": [{"name": "alpha", "aliases": []}, {"name": "beta", "aliases": []}]})
         got = dom("""
             await start();
-            await click($("#sections [data-s=topm]"));
-            await type($("#pm-fields textarea"), "my own words");
             await click($("#sections [data-s=docs]"));
-            const out = { heads: $$("#list h3").map(text), rows: $$("#list .row").map(a => a.id), detail: text($("#pane-detail")),
-                          sec: null, reads: calls.filter(c => c.path.startsWith("/pages")).length };
-            await click(button($("#pane-detail"), "Ask the PM about it"));
-            out.sec = $("#sections .sec[aria-selected=true]").dataset.s;
-            out.ta = $("#pm-fields textarea").value;
-            out.sent = calls.filter(c => c.method === "POST").length;
-            out.focus = document.activeElement === $("#pm-fields textarea");
-            return out;
+            return { heads: $$("#list h3").map(text), rows: $$("#list .row").map(a => a.id), detail: text($("#pane-detail")),
+                     reads: calls.filter(c => c.path.startsWith("/pages")).length, ask: !!button($("#pane-detail"), "Ask the PM about it") };
         """, snap)
         self.assertEqual(got["heads"], ["This week \u00b7 1", "Earlier \u00b7 1"])
         self.assertEqual(got["rows"], ["row-new-1", "row-old-2"])
         self.assertIn("an excerpt", got["detail"])
         self.assertIn("Read full screen", got["detail"])
         self.assertEqual(got["reads"], 0)
-        self.assertEqual(got["sec"], "topm")
-        self.assertTrue(got["ta"].startswith("my own words\n\n"), got["ta"])               # typed text is kept, the line goes under it
-        self.assertIn("new-1", got["ta"])
-        self.assertEqual(got["sent"], 0)                                                  # nothing is sent: the owner presses Add
-        self.assertTrue(got["focus"])
-
-    def test_messages_to_the_pm_are_rows_with_the_whole_text_in_the_detail(self):
-        lists = {"to_pm": {"P-1": {"status": "queued", "kind": "question", "text": "first line\nsecond line", "version": 1, "created_at": NOW},
-                           "P-2": {"status": "queued", "kind": "fyi", "text": "other", "urgent": True, "version": 1, "created_at": NOW}}}
-        got = dom("""
-            await start();
-            const rows = $$("#list .row").map(a => [a.id, text(a)]);
-            const first = $$("#pane-detail article").map(a => a.id);
-            await click($("#row-P-1"));
-            return { rows, first, second: $$("#pane-detail article").map(a => [a.id, text(a)]), buttons: $$("#pane-detail button").map(text) };
-        """, snapshot(collections=lists), hash="#topm")
-        self.assertEqual([r[0] for r in got["rows"]], ["row-P-2", "row-P-1"])             # the urgent one first
-        self.assertIn("Urgent", got["rows"][0][1])
-        self.assertIn("first line", got["rows"][1][1])
-        self.assertNotIn("second line", got["rows"][1][1])                                # the row has the first line only
-        self.assertEqual(got["first"], ["pm-P-2"])
-        self.assertEqual([x[0] for x in got["second"]], ["pm-P-1"])
-        self.assertIn("second line", got["second"][0][1])                                 # the detail has all of it
-        self.assertIn("Edit", got["buttons"])
-        self.assertIn("Delete", got["buttons"])
+        self.assertFalse(got["ask"])
 
     def test_skills_are_rows_and_the_body_is_read_when_the_card_opens_not_carried_in_the_snapshot(self):
         views = {"skills": {"available": True, "skills": [
@@ -6218,7 +5838,7 @@ def contrast(a, b):
 class DetailPaneStaysTest(unittest.TestCase):
     """KIT-HUB-DETAIL-PANE-STAYS: a view with a detail pane keeps its frame, with an empty-state message, when its list is empty."""
 
-    VIEWS = ("#home", "#questions", "#todo", "#topm", "#approvals", "#backlog", "#parked", "#docs", "#autotasks",
+    VIEWS = ("#home", "#questions", "#todo", "#approvals", "#backlog", "#parked", "#docs", "#autotasks",
              "#findings", "#usage", "#agents", "#skills")
 
     @unittest.skipUnless(NODE, "node is needed to run the page's logic")

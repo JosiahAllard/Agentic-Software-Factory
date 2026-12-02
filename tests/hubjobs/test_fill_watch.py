@@ -74,7 +74,8 @@ class Watch(WatchFixture, unittest.TestCase):
         self.assertEqual(key, 'game')
         self.assertIn('fill: 2 free, 3 startable: EX-A, EX-B, EX-C', text.splitlines()[0])
         self.assertIn('backlog.py next', text)
-        self.assertIn('unless the PM holds new work or you are checkpointing or standing down', text)
+        self.assertIn('unless a fill hold stops new work or you are checkpointing or standing down',
+                      text)
         self.assertNotIsInstance(out, jobs.Skip)
         self.assertIn('game', out)
 
@@ -596,19 +597,24 @@ class Persist(Watch):
         self.run_job()
         self.assertEqual([k for k, _ in self.sent], ['game', 'lane'])   # game not nudged again
 
-    def test_a_file_written_before_the_pull_marks_reads_and_pulls(self):
-        with open(self.path, 'w', encoding='utf-8') as f:
-            json.dump({'game': {'told': [2, ['EX-A', 'EX-B', 'EX-C'], None], 'since': 100.0,
-                                'in_flight': 3}}, f)
-        pulls = []
-        self.clock.t = 2000.0
-        self.job = W.FillWatch(lambda: self.sessions, lambda: self.live, self.job.read,
-                               self.job.deliver, store=W.FileState(self.path), now=self.clock,
-                               pull=lambda *a: pulls.append(a) or ([], []))
-        self.run_job()
-        self.assertEqual(len(pulls), 1)
-        self.assertEqual((self.saved()['game']['pulled'], self.saved()['game']['pm']),
-                         (100.0, 100.0))
+    def test_a_file_with_no_marks_or_an_older_hubs_pm_marks_reads_and_pulls(self):
+        # an older hub wrote `pm` on a key and on a waits pair: both are read and left alone
+        for old in ({}, {'pm': 50.0}):
+            with self.subTest(old=old), open(self.path, 'w', encoding='utf-8') as f:
+                json.dump({'game': dict({'told': [2, ['EX-A', 'EX-B', 'EX-C'], None],
+                                         'since': 100.0, 'in_flight': 3}, **old),
+                           W.WAITS: {'game': {'EX-H>EX-L': dict({'since': 1.0, 'told': True},
+                                                                  **{k: True for k in old})}}}, f)
+            pulls = []
+            self.clock.t = 2000.0
+            self.job = W.FillWatch(lambda: self.sessions, lambda: self.live, self.job.read,
+                                   self.job.deliver, store=W.FileState(self.path), now=self.clock,
+                                   pull=lambda *a: pulls.append(a) or ([], []))
+            self.run_job()
+            self.assertEqual(len(pulls), 1)
+            self.assertEqual(self.saved()['game'], dict({'told': [2, ['EX-A', 'EX-B', 'EX-C'], None],
+                                                         'since': 100.0, 'in_flight': 3,
+                                                         'pulled': 100.0}, **old))
 
     def test_a_bad_pull_mark_fails_the_run(self):
         for name in ('pulled', 'pm'):
@@ -879,8 +885,8 @@ class EventCtx(object):
 
 
 class AutoPull(WatchFixture, unittest.TestCase):
-    """Stages 3 and 5: PULL_AFTER_S into an episode with no stand-down the hub pulls, once per
-    episode; a stand-down, or slots the pull left free, tell the PM once per episode."""
+    """Stage 3: PULL_AFTER_S into an episode with no stand-down the hub pulls, once per
+    episode; nothing goes to the PM."""
 
     def setUp(self):
         super(AutoPull, self).setUp()
@@ -946,61 +952,30 @@ class AutoPull(WatchFixture, unittest.TestCase):
         self.run_at(2500.0 + 1200)
         self.assertEqual(len(self.pulls), 2)
 
-    def test_slots_left_free_tell_the_pm_once_per_episode(self):
-        self.run_at(1000.0)
-        self.run_at(2200.0)                     # one pulled of two free
-        self.assertEqual(self.c.events, [('fill', 'game:1:unfilled')])
-        self.run_at(2500.0)
-        self.assertEqual(self.c.events, [])
-
-    def test_every_slot_filled_tells_the_pm_nothing(self):
-        self.pulled = [([('EX-A', 'game/fill-ex-a'), ('EX-B', 'game/fill-ex-b')], [])]
-        self.run_at(1000.0)
-        self.run_at(2200.0)
-        self.assertEqual(self.c.events, [])
-
-    def test_slots_taken_by_not_open_skips_are_not_unfilled(self):
-        self.pulled = [([], [('EX-A', 'not-open'), ('EX-B', 'not-open')])]
-        self.run_at(1000.0)
-        self.run_at(2200.0)
-        self.assertEqual(self.c.events, [])
-
-    def test_an_unsure_skip_takes_a_slot_and_the_rest_is_unfilled(self):
-        self.slots['game'] = (5, 2, ['EX-A', 'EX-B', 'EX-C'])   # free 3
-        self.pulled = [([('EX-A', 'game/fill-ex-a')], [('EX-B', 'unsure+tree-kept')])]
-        self.run_at(1000.0)
-        self.run_at(2200.0)
-        self.assertEqual(self.c.events, [('fill', 'game:1:unfilled')])
-
     def test_nothing_pulled_and_nothing_skipped_sends_no_pull_push(self):
         self.pulled = [([], [])]
         self.run_at(1000.0)
         self.run_at(2200.0)
-        self.assertEqual(len(self.sent), 1)     # the nudge alone
-        self.assertEqual(self.c.events, [('fill', 'game:2:unfilled')])
+        self.assertEqual((len(self.sent), self.c.events), (1, []))     # the nudge alone
 
-    def test_a_stand_down_never_pulls_and_tells_the_pm_once(self):
+    def test_a_stand_down_never_pulls_and_tells_the_pm_nothing(self):
         self.reasons = ['queued 3>=3']
-        self.run_at(1000.0)
-        self.run_at(1000.0 + 1199)
-        self.assertEqual(self.c.events, [])
-        self.run_at(2200.0)
-        self.assertEqual(self.c.events, [('fill', 'game:2:queued')])
-        self.run_at(2500.0)
-        self.assertEqual((self.c.events, self.pulls), ([], []))
+        for t in (1000.0, 2200.0, 2500.0):
+            self.run_at(t)
+            self.assertEqual((self.c.events, self.pulls), ([], []))
 
     def test_fill_queued_max_zero_is_off(self):
         self.reasons = ['off']
         self.run_at(1000.0)
         self.run_at(2200.0)
-        self.assertEqual((self.c.events, self.pulls), ([('fill', 'game:2:off')], []))
+        self.assertEqual((self.c.events, self.pulls), ([], []))
 
     def test_a_pending_hand_off_stands_down_and_is_named(self):
         self.handoffs = {'game': {'kind': 'restart', 'from': 'game'}}
         self.run_at(1000.0)
         self.assertEqual(self.sent[0][1].splitlines()[1], 'auto-pull stood down: handoff restart')
         self.run_at(2200.0)
-        self.assertEqual((self.c.events, self.pulls), ([('fill', 'game:2:handoff')], []))
+        self.assertEqual((self.c.events, self.pulls), ([], []))
 
     def test_a_session_started_after_the_hand_off_ends_it_with_no_check_in(self):
         # a stop, then a fresh session (launch.py start or a coord-restart wake): no check-in
@@ -1061,7 +1036,6 @@ class AutoPull(WatchFixture, unittest.TestCase):
         self.run_at(1000.0)
         out = self.run_at(2200.0)
         self.assertIn('RuntimeError', out.note if isinstance(out, jobs.Skip) else out)
-        self.assertEqual(self.c.events, [('fill', 'game:2:unfilled')])
         self.run_at(2500.0)
         self.assertEqual(len(self.pulls), 1)
 
@@ -1092,7 +1066,7 @@ class AutoPull(WatchFixture, unittest.TestCase):
 
 class Waits(WatchFixture, unittest.TestCase):
     """The waits notices: a record waiting on a lower live pull it outranks is one push
-    to the coordinator per pair, and one `fill` event to the PM 24 h after first sight."""
+    to the coordinator per pair; nothing goes to the PM."""
 
     ROW = ('EX-H', '1', 'EX-L', '3', 'game/ex-l')
 
@@ -1142,19 +1116,8 @@ class Waits(WatchFixture, unittest.TestCase):
         self.run_at(3000.0)
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.saved()[W.WAITS],
-                         {'game': {'EX-H>EX-L': {'since': 1000.0, 'told': True, 'pm': False}}})
-
-    def test_the_pm_hears_once_24_hours_after_first_sight(self):
-        self.assertEqual(W.WAITS_PM_AFTER_S, 86400)
-        self.run_at(1000.0)
-        self.run_at(1000.0 + 86399)
+                         {'game': {'EX-H>EX-L': {'since': 1000.0, 'told': True}}})
         self.assertEqual(self.c.events, [])
-        self.job = self.fresh()
-        self.run_at(1000.0 + 86400)
-        self.assertEqual(self.c.events, [('fill', 'game:waits:EX-H:EX-L')])
-        self.run_at(1000.0 + 90000)
-        self.assertEqual(self.c.events, [])
-        self.assertEqual(len(self.sent), 1)
 
     def test_a_pair_gone_is_dropped_and_its_return_is_a_new_first_sight(self):
         self.run_at(1000.0)
@@ -1197,10 +1160,6 @@ class PullText(unittest.TestCase):
         self.assertEqual(text.splitlines()[:2], ['[hub push] fill: pulled EX-A as game/fill-ex-a '
                                                  'route:game', 'skipped EX-B not-theirs'])
         self.assertIn('pulled none route:game', W.pull_text('game', [], [('EX-B', 'refused')]))
-
-    def test_the_fill_event_is_owed_once_per_detail_with_its_text(self):
-        self.assertIn('fill', P.JOB_EACH)
-        self.assertIn('unfilled', P.JOB_EACH['fill'])
 
 
 class AutoPullSteps(unittest.TestCase):
@@ -1580,7 +1539,7 @@ class Keys(unittest.TestCase):
 
 
 class HoldAndUsage(unittest.TestCase):
-    """The quiet stand-downs through make's own stand-down read: a PM hold (fill-hold.json) or
+    """The quiet stand-downs through make's own stand-down read: a fill hold (fill-hold.json) or
     every account at the usage limit sends no nudge and pulls nothing; once it ends, the same run
     nudges and then pulls."""
 
@@ -1693,8 +1652,8 @@ class HoldAndUsage(unittest.TestCase):
         self.assertEqual(self.pulls, [['EX-A', 'EX-B']])
 
     def test_a_hold_or_usage_beats_a_repository_stand_down(self):
-        """A repository stand-down alone nudges and tells the PM; a hold or usage over it is
-        silent: no nudge, no PM event, nothing pulled."""
+        """A repository stand-down alone nudges; a hold or usage over it is silent: no nudge,
+        nothing pulled."""
         def held():
             W.set_hold(self.path, 'game', 'owner hold', None, 900.0)
 
@@ -1711,17 +1670,15 @@ class HoldAndUsage(unittest.TestCase):
             self.run_at(5000.0)
             self.run_at(5000.0 + W.PULL_AFTER_S)
         self.assertIn('auto-pull stood down: queued 3>=3', self.sent[0])
-        self.assertEqual([w for w, _d in self.events], ['fill'])
-        self.assertEqual(self.pulls, [])
+        self.assertEqual((self.events, self.pulls), ([], []))
 
     def test_a_hold_silences_the_waits_notices(self):
         self.job.waits = lambda key, entry: [('EX-H', 1, 'EX-L', 3, 'b')]
         self.job.read = lambda key, entry: (3, 3, [])   # no free slot: the waits alone
         W.set_hold(self.path, 'game', 'owner hold', None, 900.0)
-        self.assert_quiet(1000.0, 1000.0 + W.WAITS_PM_AFTER_S + 1)
-        self.assertEqual(self.events, [])
+        self.assert_quiet(1000.0, 1000.0 + 2 * W.PULL_AFTER_S)
         W.clear_hold(self.path, 'game')
-        self.run_at(1000.0 + W.WAITS_PM_AFTER_S + 2)
+        self.run_at(1000.0 + 2 * W.PULL_AFTER_S + 1)
         self.assertEqual(len(self.sent), 1)             # the waits push, once the hold ends
         self.assertIn('EX-H', self.sent[0])
 

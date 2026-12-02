@@ -113,7 +113,7 @@ and a commit that undoes or adds to the approved change does not.
 
 A decided approval that is not consumed is pending owner input (docs/hub-pm.md "Who handles a pending item"): for the
 coordinator of its repository and for the PM, until it is consumed, superseded or expires, and a denied one for 24
-hours after the decision. The server pushes it to both at the decision and, if it is still approved and
+hours after the decision. The server pushes it to that coordinator at the decision and, if it is still approved and
 not consumed, once more 4 hours before it expires (docs/hub-push.md "Push notifications").
 
 An agent asks for one with `hub.py approvals add --title T --file PATH CONTENT_FILE [--file ...]

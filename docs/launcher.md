@@ -287,7 +287,7 @@ In `launcher.state_dir`, machine state outside git; copy the examples to start:
 - `stop.log`, `after-reboot.log`: one timestamped line per action.
 - `coord-restart.json`: the hub's coordinator restart job's sightings and starts, the version of each owner switch it has seen (`toggle_seen`), and the boot it last ran `after-reboot` for ("Hub restart").
 - `usage-crossover.json`: the hub's usage crossover job's open crossings, starts, asks, targets, last pushes, readings, each account's week readings of the last 2 hours (`weeks`, the PM's burn rate), the PM's old process after a crossover (`pm_old`) and the crossings cleared this week; `usage-crossover.log`: one timestamped line per reading change and per changed decision ("Usage crossover").
-- `fill-hold.json`: the PM's holds on new work, `{"machine": hold, "repos": {name: hold}}`, a hold `{reason, set_at, until?}`, written by `launch.py fill-hold` and read by the hub's fill watch (docs/hub-fill.md "PM hold and usage").
+- `fill-hold.json`: the fill holds on new work, `{"machine": hold, "repos": {name: hold}}`, a hold `{reason, set_at, until?}`, written by `launch.py fill-hold` and read by the hub's fill watch (docs/hub-fill.md "Fill hold and usage").
 - `pipes.json`: `{name: {pid, session_id, pipe, proc_start, entrypoint, recorded_at}}`, written by `start` and trimmed by `stop` ("Pipe addresses").
 - `push-outbox.json`, `push-undelivered.jsonl`: the hub's push notifications, written by the hub server, never by the launcher (docs/hub-push.md "Push notifications").
 

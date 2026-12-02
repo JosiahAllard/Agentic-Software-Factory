@@ -119,9 +119,9 @@ CONSULTANT_PROMPT = (
     "You are %(name)s, a consultant session for the repository at %(repo_path)s. Read its conventions digest "
     "docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if it is missing), "
     "reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. Answer engineering "
-    "questions by SendMessage to whoever asked; record every call and durable fact in your notes file, and "
-    "SendMessage each call to %(pm)s as 'engineering call for delegated logging' with the "
-    "question, answer and reason. Never edit code, commit, land or dispatch builds. After a compaction, "
+    "questions by SendMessage to whoever asked, and an owner-policy question a standing rule covers from the "
+    "repo's rulebook (ledger.py rules --repo), citing the rule's key; record every call and durable fact in your "
+    "notes file, which alone keeps them. Never edit code, commit, land or dispatch builds. After a compaction, "
     "reread the digest and the notes file.")
 # --checkin: the file a session moved by the hub writes once it has read its notes (docs/launcher.md "Usage crossover")
 CHECKIN_NOTE = (" Once you have done that first reading, write any text to the file %s: the hub's usage crossover "
@@ -642,7 +642,7 @@ def consultant(settings, host, repo_path, repo=None, account='auto', autocompact
         if host.git_ignored(repo_path, notes) is False:
             out.append("Warning: git does not ignore %s; add it to the repo's .gitignore before the consultant's "
                        'first call.' % notes)
-    prompt = CONSULTANT_PROMPT % dict(name=name, repo_path=repo_path, notes=notes, pm=PM_REF)
+    prompt = CONSULTANT_PROMPT % dict(name=name, repo_path=repo_path, notes=notes)
     if checkin:
         prompt += CHECKIN_NOTE % checkin
     old = os.path.join(repo_path, OLD_NOTES)

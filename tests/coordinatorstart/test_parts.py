@@ -106,7 +106,7 @@ class CommandPartsTest(unittest.TestCase):
 
         def run(args, timeout):
             seen.append((args[2:], timeout))
-            return "question EX-1 [r] to=pm from=k t\nto-do EX-2 [r] to=k from=pm t\n"
+            return "question EX-1 [r] to=k from=k t\nto-do EX-2 [r] to=k from=pm t\n"
         out = parts.hub_pending("k", run)
         self.assertEqual(seen, [(["pending", "--for", "k"], parts.PART_TIMEOUT)])
         self.assertEqual(out[0], "hub pending for k: 2")

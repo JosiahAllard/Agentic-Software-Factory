@@ -87,9 +87,8 @@ restarts the revision from what it holds, 0 when it is missing), so the caller r
 instead.
 
 pending(): the owner input nobody has handled yet (design section 4): answered questions,
-submitted stories, sent to_pm items, to-dos that are done or added by the owner without
-pm_ack, and approvals the owner decided that are not consumed (approval_decided), read at the
-store's clock. PENDING_COLLECTIONS names the collections it reads: a write to any other leaves
+submitted stories, to-dos that are done or added by the owner without pm_ack, and approvals
+the owner decided that are not consumed (approval_decided), read at the store's clock. PENDING_COLLECTIONS names the collections it reads: a write to any other leaves
 it as it was.
 
 Nothing here prints, parses arguments or exits.
@@ -122,15 +121,14 @@ TMP_SUFFIX = '.tmp'
 ID_FLOOR = {'Q': 1000}
 # the collections pending_items reads (and Store.pick, for the api's pending, reads questions): a
 # write to any other cannot change what is pending (kitlib.hubsite.apiread._wait_for)
-PENDING_COLLECTIONS = ('questions', 'stories', 'to_pm', 'todos', 'approvals', 'skill_edits')
+PENDING_COLLECTIONS = ('questions', 'stories', 'todos', 'approvals', 'skill_edits')
 
 Result = collections.namedtuple('Result', 'id version revision warnings')
 Event = collections.namedtuple('Event', 'rev collection id op status')
 Changes = collections.namedtuple('Changes', 'revision events reset')
 # sender: the document's own `from` as stored ('' when it has none); the api routes on it.
-# note: a to_pm note's own `kind` as stored, 'filed' for a question filed into its record ('' for
-# the rest); the api cuts an act note's title and routes a filed question on it, and no caller is
-# sent it
+# note: 'filed' for a question filed into its record ('' for the rest); the api lists a filed
+# question on it, and no caller is sent it
 Pending = collections.namedtuple('Pending', 'kind id title repo at sender note',
                                  defaults=('', ''))
 
@@ -571,11 +569,11 @@ def approval_decided(doc, now):
 def pending_items(docs, now=None):
     """[Pending] of owner input not yet handled in docs ({collection: {id: document}}), oldest
     first: questions answered or filed and not yet logged or done (a filed one's `note` is
-    'filed': its asker still reads the answer), stories submitted, to_pm items sent, to-dos done
+    'filed': its asker still reads the answer), stories submitted, to-dos done
     or added by the owner (`from: you`) with no pm_ack, approvals decided and not consumed
     (approval_decided at `now`, an aware datetime; the current time when None), and skill edits
     submitted. Inbox reads are not pending. A question's and a to-do's `sender` is its stored
-    `from`; a story's, a note's, an approval's and a skill edit's is '' (the api routes an
+    `from`; a story's, an approval's and a skill edit's is '' (the api routes an
     approval by its repo and a skill edit to the kit's coordinator)."""
     if now is None:
         now = datetime.datetime.now(datetime.timezone.utc)
@@ -590,12 +588,6 @@ def pending_items(docs, now=None):
         if d.get('status') == 'submitted':
             out.append(Pending('story', doc_id, _s(d.get('title')), _s(d.get('repo')),
                                _s(d.get('submitted_at'))))
-    for doc_id, d in docs.get('to_pm', {}).items():
-        if d.get('status') == 'sent':
-            text = _s(d.get('text')).strip()
-            out.append(Pending('to_pm', doc_id, text.splitlines()[0] if text else '',
-                               _s(d.get('repo')), _s(d.get('sent_at')),
-                               note=_s(d.get('kind'))))
     for doc_id, d in docs.get('todos', {}).items():
         if not d.get('pm_ack') and (d.get('status') == 'done' or d.get('from') == 'you'):
             out.append(Pending('todo', doc_id, _s(d.get('title')), _s(d.get('repo')),

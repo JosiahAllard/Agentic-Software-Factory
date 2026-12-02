@@ -1,5 +1,5 @@
 """kitlib.hubsite.cli.asks: the verbs of tools/hub.py over the owner's questions, to-dos,
-stories, notes to the PM, inbox and hand-offs, and pending and wait.
+stories, inbox and hand-offs, and pending and wait.
 
   hub.py questions [--status S] [--repo R]          `Q-1 v2 open [repo] title` for each; a
                                                      done one ends ` (done by the hub: WHY)`
@@ -72,10 +72,6 @@ stories, notes to the PM, inbox and hand-offs, and pending and wait.
         [--review-note TEXT] [--backlog-id ID] [--closed-note TEXT] --if-version V
                                                      `SET S-1 <status>`
   hub.py stories withdraw S-1                       (owner) `WITHDRAWN S-1`
-  hub.py to-pm [--status S] [--repo R]              `P-1 queued [repo] text` for each
-  hub.py to-pm add --text T [--kind K] [--repo R] [--urgent]            (owner) `QUEUED P-2`
-  hub.py to-pm send                                 (owner) `SENT P-1 P-2`, or `SENT nothing`
-  hub.py to-pm reply P-1 TEXT [--if-version V]                          `REPLIED P-1`
   hub.py inbox                                      `M-1 unread [repo] title` for each
   hub.py inbox add --text T [--title T] [--repo R] [--ref ID] [--asked TEXT] [--refs ID ...]
         [--from NAME]                                `POSTED M-2`
@@ -87,12 +83,11 @@ stories, notes to the PM, inbox and hand-offs, and pending and wait.
                                                      reply (skill session-handoff), K handoff,
                                                      restart or stop, PATH the state note
 
-  hub.py pending [--for KEY]                        `<kind> <id> [repo] to=R from=K title` for
-                                                     each item of owner input not yet handled: R
-                                                     is the session key to handle it now (pm
-                                                     when its creator K cannot be reached);
+  hub.py pending [--for KEY]                        `<kind> <id> [repo] from=K title` for
+                                                     each item of owner input not yet handled: K
+                                                     is the session key it is for;
                                                      --for KEY: only the items for session KEY
-                                                     (--for pm: the ones routed to the PM and
+                                                     (--for pm: the PM's own and
                                                      every answered question, the classed
                                                      answers last, after an `AUDIT` line);
                                                      class=C on a classed question
@@ -101,8 +96,8 @@ stories, notes to the PM, inbox and hand-offs, and pending and wait.
       with --pending, until an item is pending (one that is pending already ends it at once);
       with --for KEY as well, until an item for session KEY is pending; with --except, items
       with those ids (ones already acted on, still pending until the PM logs them) are left out.
-      The PM waits with --for pm. Prints `HUB <rev> <kind> <id> to=R from=K <title>` for each
-      pending item (R and K as for pending) and `HUB <rev> <collection>
+      The PM waits with --for pm. Prints `HUB <rev> <kind> <id> from=K <title>` for each
+      pending item (K as for pending) and `HUB <rev> <collection>
       <id> <op> <status>` for each change, exit 0. With --timeout S: exit 4 and no line when S
       seconds pass with neither. Without it the wait has no end of its own. A hub that goes
       down after a poll of the wait was answered (port closed, or `REFUSED store`: a restart) is
@@ -305,23 +300,6 @@ def stories(a, out, stop=None):
     return common.listed(a, out, 'stories', version=True)
 
 
-def to_pm(a, out, stop=None):
-    hub = common.hub(a)
-    if a.sub == 'add':
-        got = hub.post('/to_pm', client.OWNER, common.body(
-            text=a.text, kind=a.kind, repo=getattr(a, 'repo', None), urgent=a.urgent))
-        return common.wrote(a, out, got, 'QUEUED %s' % got.get('id'))
-    if a.sub == 'send':
-        got = hub.post('/to_pm/send', client.OWNER)
-        sent = [str(x) for x in got.get('sent') or []]
-        return common.show(a, out, got, ['SENT %s' % (' '.join(sent) or 'nothing')])
-    if a.sub == 'reply':
-        got = hub.post(common.one('to_pm', a) + '/reply', client.AGENT, common.body(
-            reply=a.reply, if_version=a.if_version))
-        return common.wrote(a, out, got, 'REPLIED %s' % got.get('id'))
-    return common.listed(a, out, 'to_pm')
-
-
 def inbox(a, out, stop=None):
     hub = common.hub(a)
     if a.sub == 'add':
@@ -368,15 +346,15 @@ def pending(a, out, stop=None):
 
 
 def pending_line(p):
-    """`<kind> <id> [repo] to=R from=K [class=C] title` of pending item p."""
+    """`<kind> <id> [repo] from=K [class=C] title` of pending item p."""
     return '%s %s [%s] %s %s%s' % (p.get('kind'), p.get('id'), p.get('repo') or '-', routed(p),
                                    'class=%s ' % p['class'] if p.get('class') else '', title(p))
 
 
 def routed(p):
-    """`to=<route> from=<from>` of pending item p: the session key that is to handle it now and
-    the key it is for (docs/hub-pm.md "Who handles a pending item"); `-` for one not given."""
-    return 'to=%s from=%s' % (p.get('route') or '-', p.get('from') or '-')
+    """`from=<from>` of pending item p: the key it is for (docs/hub-pm.md "Who handles a
+    pending item"); `-` for one not given."""
+    return 'from=%s' % (p.get('from') or '-')
 
 
 def title(p):

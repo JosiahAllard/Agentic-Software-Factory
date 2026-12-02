@@ -92,28 +92,18 @@ with `filed` true, until its asker has it: the push worker then marks it done it
 `hub`, kitlib.hubsite.push "Done by the hub"), never in the filing's own write; the asker may
 still log it or mark it done (POST questions/{id}/log or done; its done of one the hub marked
 done is no conflict). So an asker between waits still reads the answer; the PM's list carries it
-only when it is the PM's or routed to `pm` (Routes), or a standing rule. One the hub marked done
+only when the PM asked it (Routes), or a standing rule. One the hub marked done
 takes a new answer, which reopens it, and a promote, which files it again (HUB_DONE_CLEARED).
 One that failed stays `answered` with `filing`,
 for the PM. A filed question carries `filed_as`, what the answer did to its record (pulled,
 freed, held: _filed_as, from the `record` view read before and after), which the push reads to
 choose who hears it. `standing` {at, via} marks an answer the owner made a standing rule (the
 answer's `standing` true, or later `standing` alone: _promote): the PM logs it.
-POST questions/{id}/log and POST to_pm/{id}/reply take no ruling id (questions_log): a question
-is marked logged with none. Documents an older hub logged keep their `ruling`; nothing reads it.
+POST questions/{id}/log takes no ruling id (questions_log): a question is marked logged with none. Documents an older hub logged keep their `ruling`; nothing reads it.
 
 Nothing here opens a socket, starts a thread, prints, parses arguments or exits. GET wait (and GET
 lock/wait) blocks in Store.wait for at most WAIT_MAX_S; how many may wait at once is the listener's
 rule.
-
-PM seen. GET snapshot carries `pm_seen`: {"waited", "pulled", "waiting"}. waited is the time
-(the Api's clock) an AGENT-role caller last entered or left GET wait, pulled the time one last
-read the pending work (GET pending, or GET wait with pending=1), waiting the number of agent
-waits blocked in Store.wait right now. All three live in this Api object, not in the store: a
-new Api (a server restart) starts at null, null and 0 until the next agent call. The owner's
-own calls never count, nor does a call with `for` a key other than `pm` (another session's
-wait for its own answers is not the PM listening). No lock is taken: each note is one assignment, and an open wait is one
-key put into and popped from a dict, which the interpreter does as one step each.
 
 Push status. GET snapshot carries `push`: null when this hub runs no push-notification worker,
 else {"state", "last", "undelivered", "set_aside"} from PushWorker.status (kitlib.hubsite.push
@@ -153,29 +143,19 @@ GET wait (with pending=1) also takes `except=<id>,<id>`: the ids the caller has 
 on are left out, and such a wait is woken only by another item, so an answer that waits for the
 PM's log is not returned again at once. It too only hides: nothing is marked.
 
-Routes. Every pending item also carries `route`: who is to handle it now. It is its `from` key
-while that session can be reached, else `pm`, so the PM is the fallback for a creator that is
-gone. An item whose `from` is `pm` is the PM's, as is one whose key has left sessions.json.
-Otherwise, once a GET pending or GET wait `for` its key has handed the item to that key (an
-agent call), the route is the key for HAND_OVER_S (4 h, so a live coordinator keeps it through a
-long build) after that first hand-over and `pm` from then on while it is still pending (the
-creator clears a to-do with its ack). Before any hand-over the route is the key while the key is
-reachable: a wait `for` it is blocked now, one started or ended within REACH_GRACE_S, or a push
-written to it within ACK_WINDOW_S (Api.pushed, which the push worker calls for each written try
-to a key other than `pm`), so a session told by push with no wait open keeps its items. `for=pm`
-lists the items routed to `pm`, every answered question, whoever it is from (the PM logs each
-ruling), and every decided approval; a filed question only when it is routed to `pm` (its asker
-reads it). An approval has no `from`: it is for the coordinator of its
+Routes. A pending item is its `from` key's until it is handled, whether or not that session can
+be reached now: nothing hands it to another (owner, 2026-12-02). It stays on the owner's hub, and
+a session with the same key reads it at `pending --for`. An item whose `from` is none,
+`pm` or the owner's is `pm`'s. `for=pm` lists those, every answered question,
+whoever it is from (the PM logs each ruling), and every decided approval; a filed question only
+when it is `pm`'s or a standing rule. An approval has no `from`: it is for the coordinator of its
 repository, the configured repository whose origin remote is the approval's `repo` (Api's
 repo_name): the first of its coordinator keys (coordinator_keys, the name first, then its
-coordinator sessions) that is in sessions.json, else for `pm`. A
-skill edit has no `from` either: it is for the kit's coordinator, the key Api's kit_key gives
-(kit_session_key), on the same terms. A wait
-`for=pm` is also woken when an item's route turns to `pm` with no write. All of
-this lives in this Api object: a new Api (a server restart) routes every item to `pm` until its
-creator waits again. As for PM seen, no lock is taken: each note is one dict step, a dict is
-copied before it is walked, and a key's map of blocked waits is never removed, so a wait that
-opens while another closes is not lost.
+coordinator sessions) that is in sessions.json, else the first of them. A skill edit has no
+`from` either: it is for the kit's coordinator, the key Api's kit_key gives (kit_session_key).
+A GET pending or GET wait `for` a key notes each of its items it returns as handed to it, the
+first time only (Api.handed, handed_to: the push worker's sign that the asker has it). That note
+lives in this Api object; a dict step each, no lock.
 
 Revision. A read's `revision` is taken before the data is copied, so it is never later than the
 data: a client that waits `since` it is told of any write the copy missed. GET health gives the
@@ -184,7 +164,6 @@ store's folder to the owner only.
 import contextlib
 import contextvars
 import dataclasses
-import math
 import re
 import time
 
@@ -197,7 +176,7 @@ from .store import HubError
 from .apibase import (  # noqa: F401 - re-exported: callers and tests read these off api
     BASE, API_VERSION, OWNER, AGENT, ANY, APPROVER, LOCK_WRITE, ROLES, CALLERS, NOT_STRONG,
     NOT_LOCK_WRITER, WRITES_WHY, STATUS, FEED_MAX, LIMIT_DIGITS, LOCK_POLL_S,
-    LOCK_DAYS_MAX, TUNNEL_VIA, ACK_WINDOW_S, HAND_OVER_S, REACH_GRACE_S, ROUTE_SLACK_S, VIEWS,
+    LOCK_DAYS_MAX, TUNNEL_VIA, VIEWS,
     OWNER_FROM, AGENT_FROM, ApiConfig, DAYS_MAX, AGENT_SAYS, Route, Request, _TRUE, _FALSE,
     _NAME, _SURROGATE, _REF_SHAPED, PAGE_HTML_MAX, error_body, _invalid, _natural,
     _version, _fields, _typed, _text, _flag, _pin, _q, _q_flag, _q_int, _when, _via, _reason, _timeout,
@@ -219,7 +198,7 @@ from .apiskills import (  # noqa: F401 - re-exported: callers and tests read the
 from .apifindings import (  # noqa: F401 - re-exported: callers and tests read these off api
     _FINGERPRINT, FINDING_COPY, FINDING_PATHS, _PATH_HEAD, _PATH_WORD, _ABS_PATH, _unpathed, _seen,
     _fp_field, _finding, findings_list, LEDGER_COUNTS, _utc, _lint_runs, _unresolved_marks,
-    finding_marks_list, finding_marks_set, finding_marks_delete, _act_note)
+    finding_marks_list, finding_marks_set, finding_marks_delete)
 from .apisched import (  # noqa: F401 - re-exported: callers and tests read these off api
     SCHEDULE_TASKS, CADENCES, DAYS, _AT, _schedule_repo, launcher_checkouts, tick_last_seen,
     TICK_STALE_S, tick_every_s, _aware, _tick_status, tick_run_state, _next_due, schedules_list,
@@ -232,15 +211,12 @@ from .apitodos import (  # noqa: F401 - re-exported: callers and tests read thes
     _own, todos_edit, todos_delete)
 from .apirecord import (  # noqa: F401 - re-exported: callers and tests read these off api
     RECORD_SHAPE, _holders, _bound, _no_record, _creator, _still_open, _withdrawn)
-from .apiposts import (  # noqa: F401 - re-exported: callers and tests read these off api
-    to_pm_list, _unpath_act, to_pm_add, _queued, to_pm_edit, to_pm_delete, _refusal, to_pm_send,
-    to_pm_reply)
 from .apiapprovals import (  # noqa: F401 - re-exported: callers and tests read these off api
     _approval, approvals_add, approvals_decide, approvals_apply, _narrowed, _applied,
     approvals_consume, approvals_delete, approvals_supersede, approvals_verify)
 from .apiread import (  # noqa: F401 - re-exported: callers and tests read these off api
     backlog, completed, _segment, skill_get, skill_source_get, record, record_new, _strings,
-    record_add, record_edit, record_delete, record_unblock, _listing, pending, _unpath_pending,
+    record_add, record_edit, record_delete, record_unblock, _listing, pending, _filed,
     wait, _wait_for, SNAPSHOT_SKIP, _snapshot_colls, snapshot, health)
 from .apiask import (  # noqa: F401 - re-exported: callers and tests read these off api
     questions_list, _class, questions_add, _pulled_refs, _asked, _cited,
@@ -347,15 +323,14 @@ def launcher_agents():
 
 
 def _for(d, for_key):
-    """Whether pending item d (with `from`, `route` and `note`) is listed for for_key: every
-    item with none; for AGENT_FROM, the ones routed to it, every question not filed (the PM logs
-    each ruling; a filed answer is its asker's while the asker can be reached), every filed one
-    the owner made a standing rule (`standing`: the PM logs it) and every approval (the owner's
-    decision); for another key, its own."""
+    """Whether pending item d (with `from` and `note`) is listed for for_key: every item with
+    none; for AGENT_FROM, its own, every question not filed (the PM logs each ruling; a filed
+    answer is its asker's), every filed one the owner made a standing rule (`standing`: the PM
+    logs it) and every approval (the owner's decision); for another key, its own."""
     if not for_key:
         return True
     if for_key == AGENT_FROM:
-        return (d['route'] == AGENT_FROM or d['kind'] == 'approval'
+        return (d['from'] == AGENT_FROM or d['kind'] == 'approval'
                 or (d['kind'] == 'question'
                     and (d.get('note') != 'filed' or d.get('standing') is True)))
     return d['from'] == for_key
@@ -413,18 +388,9 @@ class Api(object):
         self.checkout = config.checkout or (lambda repo: None)
         self.repo_name = config.repo_name or (lambda repo: None)
         self._session_keys = config.session_keys or launcher_keys
-        self._seen = {'waited': None, 'pulled': None}
-        self._waits = {}            # one key per agent wait that is blocked right now
         self.push_status = None     # PushWorker.status, set by the worker ("Push status")
-        # routes (module docstring "Routes"): one dict step per note, no lock
         self.now = now or time.monotonic
-        self.ack_window_s = ACK_WINDOW_S
-        self.hand_over_s = HAND_OVER_S
-        self.reach_grace_s = REACH_GRACE_S
-        self._listening = {}        # session key -> {wait token: True} for its blocked waits
-        self._heard = {}            # session key -> `now` its last wait started or ended
         self._handed = {}           # (kind, id) -> (session key, `now` of the first hand-over)
-        self._pushed = {}           # session key -> `now` of the latest push written to it
         self.watcher_status = None  # PushWorker.watcher_status, set by the worker ("Watcher")
         self.code_status = None     # Hub.code_state, set by serve.build ("Code")
         self.jobs_status = None     # jobs.Jobs.status, set by serve.build ("Jobs")
@@ -656,28 +622,19 @@ class Api(object):
 
     def pending(self, for_key=''):
         """The pending items, each with the session key it is for as `from`: a question's or a
-        to-do's own `from` when that is a session key, else AGENT_FROM (so the owner's to-dos,
-        free-text names, stories and notes are the PM's), and the key that is to handle it now
-        as `route` (module docstring "Routes"). With for_key, only the items for that key; for
-        AGENT_FROM, the items routed to it, every question and every approval. An approval's
-        `from` is its repository's coordinator key (the first of coordinator_keys that is a
-        session key). Reading never changes an item: what a filtered read leaves out stays
-        pending for every other reader."""
-        return [d for d in self._routed()[0] if _for(d, for_key)]
-
-    def route_change_in(self):
-        """Seconds until the route of a pending item next turns to AGENT_FROM with no write
-        (a hand-over's HAND_OVER_S window, a push's ACK_WINDOW_S reach or a wait's grace running
-        out), or None when none will."""
-        at = self._routed()[1]
-        return None if at is None else max(0.0, at - self.now())
+        to-do's own `from`, else AGENT_FROM (so the owner's to-dos and stories are the PM's;
+        module docstring "Routes"). With
+        for_key, only the items for that key (_for). An approval's `from` is its repository's
+        coordinator key (the first of coordinator_keys that is a session key). Reading never
+        changes an item: what a filtered read leaves out stays pending for every other reader."""
+        return [d for d in self._routed() if _for(d, for_key)]
 
     def _routed(self):
-        """([item], `now` of the next route change or None): the pending items with `from` and
-        `route`. Hand-overs of items no longer pending are forgotten here. Each approval's
-        repository's coordinator keys are resolved (coordinator_keys) once per call, however many approvals name it, the
-        kit coordinator's key (kit_session_key) once for every skill edit, and sessions.json is
-        read once for all of them (sessions_once)."""
+        """[item]: the pending items with `from`. Hand-overs of items no longer pending are
+        forgotten here. Each approval's repository's coordinator keys are resolved
+        (coordinator_keys) once per call, however many approvals name it, the kit coordinator's
+        key (kit_session_key) once for every skill edit, and sessions.json is read once for all
+        of them (sessions_once)."""
         with sessions_once():
             return self._routed_once()
 
@@ -704,9 +661,7 @@ class Api(object):
                     kit = self.kit_session_key()    # the kit's coordinator commits it
                 sender = kit
             mine = sender and sender not in (AGENT_FROM, OWNER_FROM)
-            if mine and keys is None:
-                keys = self.session_keys()          # read once, and only when it can matter
-            d['from'] = sender if mine and sender in keys else AGENT_FROM
+            d['from'] = sender if mine else AGENT_FROM
             if d['kind'] == 'question':
                 q = asked.get(d['id']) or {}
                 if d.get('note') == 'filed' and isinstance(q.get('standing'), dict):
@@ -714,69 +669,21 @@ class Api(object):
                 if not isinstance(q.get('record'), dict) and q.get('class') in hubvalidate.QUESTION_CLASSES:
                     d['class'] = q['class']     # the PM audits a classed answer (hub.py pending)
             out.append(d)
-        now, flips = self.now(), []
         live = {(d['kind'], d['id']) for d in out}
         for gone in [k for k in list(self._handed) if k not in live]:
             self._handed.pop(gone, None)
-        for d in out:
-            d['route'], flip = self._route(d, now)
-            if flip is not None:
-                flips.append(flip)
-        return out, (min(flips) if flips else None)
-
-    def _route(self, d, now):
-        """(route, `now` it turns to AGENT_FROM or None) of item d."""
-        key = d['from']
-        if key == AGENT_FROM:
-            return AGENT_FROM, None
-        handed = self._handed.get((d['kind'], d['id']))
-        if handed is not None and handed[0] == key:
-            until = handed[1] + self.hand_over_s
-            return (key, until) if now < until else (AGENT_FROM, None)
-        if self._listening.get(key):
-            return key, None
-        heard, pushed = self._heard.get(key), self._pushed.get(key)
-        until = max(heard + self.reach_grace_s if heard is not None else -math.inf,
-                    pushed + self.ack_window_s if pushed is not None else -math.inf)
-        if now < until:
-            return key, until
-        return AGENT_FROM, None
-
-    def pushed(self, key):
-        """Note that a push to session key `key` was written: its items route to it for
-        ack_window_s (module docstring "Routes"). One dict step; the push worker's thread."""
-        if isinstance(key, str) and key not in ('', AGENT_FROM):
-            self._pushed[key] = self.now()
-
-    def listen(self, req, opened=None, closed=None):
-        """Note that a wait `for` a session key other than AGENT_FROM started (`opened`, a
-        token for a wait that now blocks), ended (`closed`, that token) or was answered at once
-        (neither): the key is reachable (module docstring "Routes"). The owner's calls are not
-        noted."""
-        key = _q(req, 'for')
-        if req.role != AGENT or key in ('', AGENT_FROM):
-            return
-        self._heard[key] = self.now()
-        waits = self._listening.setdefault(key, {})
-        if opened is not None:
-            waits[opened] = True
-        if closed is not None:
-            waits.pop(closed, None)
+        return out
 
     def handed(self, req, items):
         """Note that items went to the session key the request is `for` (an agent's call, a key
-        other than AGENT_FROM): each of that key's own is handed over, the first time only. An
-        item it now holds within the hand-over window (hand_over_s) gets the key as its `route` in `items` too, so
-        the answer says who has it after this call, not before."""
+        other than AGENT_FROM): each of that key's own is handed over, the first time only."""
         key = _q(req, 'for')
         if req.role != AGENT or key in ('', AGENT_FROM):
             return
         now = self.now()
         for d in items:
             if d.get('from') == key:
-                got = self._handed.setdefault((d['kind'], d['id']), (key, now))
-                if got[0] == key and now < got[1] + self.hand_over_s:
-                    d['route'] = key
+                self._handed.setdefault((d['kind'], d['id']), (key, now))
 
     def handed_to(self, kind, doc_id):
         """The session key item (kind, doc_id) was first handed over to by handed(), or None.
@@ -784,29 +691,6 @@ class Api(object):
         the session a push went to picked the item up."""
         got = self._handed.get((kind, doc_id))
         return got[0] if got is not None else None
-
-    def seen(self, req, what, opened=None, closed=None):
-        """Note that an agent (a PM session) just waited or pulled (`what`). `opened` is a key
-        for a wait that now blocks, `closed` the key of one that ended. The owner's calls are
-        not noted, nor another session's (`for` a key other than AGENT_FROM). An ended wait
-        stops counting before the clock is read, and a clock that fails then leaves the earlier
-        time: it never hides how the wait itself ended."""
-        if req.role != AGENT or _q(req, 'for') not in ('', AGENT_FROM):
-            return
-        if closed is not None:
-            self._waits.pop(closed, None)
-            try:
-                self._seen[what] = self.clock()
-            except Exception:       # noqa: BLE001 - the wait's own answer or error stands
-                pass
-            return
-        self._seen[what] = self.clock()
-        if opened is not None:
-            self._waits[opened] = True
-
-    def pm_seen(self):
-        return {'waited': self._seen['waited'], 'pulled': self._seen['pulled'],
-                'waiting': len(self._waits)}
 
     def push_seen(self):
         """The push worker's status, or None when this hub runs none (module docstring "Push
@@ -1319,12 +1203,6 @@ ROUTES = (
     _r('POST', '/stories', OWNER, stories_add),
     _r('POST', '/stories/{id}', AGENT, stories_set),
     _r('POST', '/stories/{id}/withdraw', OWNER, stories_withdraw),
-    _r('GET', '/to_pm', ANY, to_pm_list),
-    _r('POST', '/to_pm', OWNER, to_pm_add),
-    _r('POST', '/to_pm/send', OWNER, to_pm_send),
-    _r('POST', '/to_pm/{id}/reply', AGENT, to_pm_reply),
-    _r('POST', '/to_pm/{id}/edit', OWNER, to_pm_edit),
-    _r('POST', '/to_pm/{id}/delete', OWNER, to_pm_delete),
     _r('POST', '/inbox', AGENT, inbox_add),
     _r('POST', '/inbox/{id}/read', OWNER, inbox_read),
     _r('GET', '/landings', ANY, landings_list),

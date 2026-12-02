@@ -393,6 +393,34 @@ class Rulebooks(unittest.TestCase):
         d = decide(bash('git rm a.py', src, sub=True), self.w.ctx())
         self.assertTrue(d is None or d.rule != 'ledger', d and d.reason)
 
+    def in_repo(self):
+        """ledger_dir in pm/split, and the repo `repo` mapped to the main checkout (launcher.repos):
+        its rulings/rules folder is held whether or not it exists."""
+        split = os.path.join(self.w.base, 'pm', 'split')
+        os.makedirs(os.path.join(split, 'rules'))
+        self.w.user_config({'ledger_dir': split, 'ledger_repos': ['repo'],
+                            'launcher': {'repos': {'repo': self.w.main}}})
+        return os.path.join(self.w.main, 'rulings', 'rules', 'repo.md')
+
+    def test_a_main_checkout_rulebook_is_refused_made_or_not(self):
+        book = self.in_repo()
+        self.assertFalse(os.path.exists(os.path.dirname(os.path.dirname(book))))
+        self.refused(event('Write', {'file_path': book, 'content': '# Repo rules\n'}, self.w.main))
+        os.makedirs(os.path.dirname(book))
+        open(book, 'w').close()
+        self.refused(event('Edit', {'file_path': book, 'old_string': 'a', 'new_string': 'b'}, self.w.main))
+        self.refused(bash('echo "- a rule" >> rulings/rules/repo.md', self.w.main))
+
+    def test_its_worktree_copy_and_git_that_brings_it_in_pass_the_rule(self):
+        self.in_repo()
+        copy = os.path.join(self.w.wt, 'rulings', 'rules', 'repo.md')
+        for ev in (event('Write', {'file_path': copy, 'content': '# Repo rules\n'}, self.w.wt, sub=True),
+                   bash('git merge --ff-only origin/main', self.w.main, sub=True),
+                   bash('git pull --ff-only', self.w.main, sub=True)):
+            with self.subTest(ev['tool_input']):
+                d = decide(ev, self.w.ctx())
+                self.assertTrue(d is None or d.rule != 'ledger', d and d.reason)
+
     def test_the_pm_tool_write_passes(self):
         # the command line is not refused; the hook never sees the tool's own writes
         self.w.user_config({'ledger_path': self.w.ledger})

@@ -48,11 +48,11 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/hub-pm.md` | Action Hub, for the PM: the hub.py verbs and who handles a pending item | the PM working the hub | kw: hub-pm, hub, pending, verbs, pm
 - `docs/hub-push.md` | Action Hub push notifications: who hears what, the timed jobs, store upkeep | a push, a timed job or the store's upkeep | kw: hub-push, hub, push, notifications, timed-jobs, store-upkeep
 - `docs/hub-questions.md` | Action Hub questions: fields, class, binding to a record, filing the answer, done by the hub, standing rules | asking or answering a question | kw: hub-questions, hub, questions, filing, binding, standing-rule
-- `docs/hub-records.md` | Action Hub inbox, PM notes, to-dos, stories, repos, schedules and finding marks | a hub record other than a question | kw: hub-records, hub, inbox, to_pm, todos, stories, repos, schedules, finding_marks
+- `docs/hub-records.md` | Action Hub inbox, to-dos, stories, repos, schedules and finding marks | a hub record other than a question | kw: hub-records, hub, inbox, todos, stories, repos, schedules, finding_marks
 - `docs/hub-skill-pages.md` | Action Hub skill edits and published pages | editing a skill on the hub or publishing a page | kw: hub-skill-pages, hub, skill_edits, pages, page_html
 - `docs/hub-approvals.md` | Action Hub approvals, landing events and hand-offs | an owner approval, a landing event or a hand-off | kw: hub-approvals, hub, approvals, landings, handoffs
 - `docs/hub-views.md` | Action Hub machine lock routes, live views and the record page | the hub's lock routes, views or record page | kw: hub-views, hub, lock-routes, views, record-page
-- `docs/hub-fill.md` | Hub fill watch: a live coordinator with a free slot and startable work is nudged; its saved state, the auto-pull, its stand-down and the PM fill event | coordinators under-filling their slots | kw: hub, fill, slots, nudge, auto-pull, stand-down, fill-watch
+- `docs/hub-fill.md` | Hub fill watch: a live coordinator with a free slot and startable work is nudged; its saved state, the auto-pull and its stand-down | coordinators under-filling their slots | kw: hub, fill, slots, nudge, auto-pull, stand-down, fill-watch
 - `docs/hub-mcp.md` | hub MCP server: the Action Hub's api as MCP tools, the owner's tools pinned | the hub from an agent | kw: hub-mcp, hub, mcp
 - `docs/hub-remote-access.md` | Hub remote access | reaching the hub from a phone | kw: hub, remote-access, tunnel, cloudflared
 - `docs/blender-mcp.md` | Blender MCP bridge: a live headless Blender per agent, booked through the machine lock, through the pinned Blender Lab MCP add-on | inspecting or rendering a scene from an agent | kw: blender-mcp, blender, mcp, render

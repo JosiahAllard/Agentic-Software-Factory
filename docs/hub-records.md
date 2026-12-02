@@ -1,4 +1,4 @@
-# Action Hub: inbox, PM notes, to-dos, stories, repos, schedules, settings, finding marks
+# Action Hub: inbox, to-dos, stories, repos, schedules, settings, finding marks
 
 ## inbox/M-NNN
 The owner's inbox: the PM's answer to every question the owner asks in a note (on a question, a to-do or
@@ -30,26 +30,6 @@ is the runs with a start notice and no end notice yet, marked while any is open.
 because it is stale (docs/lock-api.md "Stale runs") also gets `L-<run id>-stale` (phase `stale`, file
 `<run id>-stale.json`), whatever its kind, whenever the folder is set; it is listed and printed like the
 others and does not change the count.
-
-## to_pm/P-NNN
-The owner's questions and FYIs to the PM. Inbox is PM -> owner and To PM is owner -> PM; replies to To PM
-items do not go to inbox/.
-
-| Field | Written by | Meaning |
-|---|---|---|
-| (doc id) | server | `P-001`, `P-002`, ...: the document's id, not a field |
-| kind | owner | `question`, `fyi` or `act` (pass a maintenance finding on: below) |
-| repo | owner | a repo name, `pm`, `all`, or empty |
-| urgent | owner | true marks it Urgent and makes the badge hot |
-| text | owner | the message, as written |
-| refs, finding | owner | ids the note names; `finding`, an `act` note's only, is the finding's fingerprint |
-| status | owner, PM | `queued`, `sent` (Send all), `done` (PM) |
-| created_at, sent_at | server | ISO times; sent_at is null until sent |
-| reply | PM | the answer, complete on its own (null or empty shows as "noted") |
-| done_at | server | ISO time the PM replied; the Done window and order use it |
-
-PM steps: each sent item is pending. Answer a Question with its reply; for an FYI reply with a short
-acknowledgement. `to-pm reply` sets `done`.
 
 ## todos/T-NNN (or a generated id for the owner's own items)
 | Field | Meaning |
@@ -239,9 +219,6 @@ server's `lint_runs` view, always there: an empty list when there is no lint fol
 /api/v1/finding_marks` (owner) takes {fingerprint, status, note?, if_version?}; a fingerprint the lint
 does not show is `not_found`, and marking again takes the mark's `if_version`, as for a schedule. `POST
 /api/v1/finding_marks/{fingerprint}/delete` (owner) takes the mark back; `GET /api/v1/finding_marks`
-(anyone) lists the marks. `POST /api/v1/to_pm` with kind `act` and `finding` passes one on: repo, refs
-(the fingerprint and the finding's target first) and, when none is given, text are filled from the
-finding; an edit never changes a kind to or from `act`. Only the local owner sees a target or fix whole:
-any other caller, the tunnel included, gets each absolute path cut to `.../<its last part>`, and no act
-note's refs carry one. An agent is refused `forbidden` on each write (`kitlib.hubsite.api` "Findings").
+(anyone) lists the marks. Only the local owner sees a target or fix whole: any other caller, the
+tunnel included, gets each absolute path cut to `.../<its last part>`. An agent is refused `forbidden` on each write (`kitlib.hubsite.api` "Findings").
 

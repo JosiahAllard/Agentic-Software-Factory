@@ -26,12 +26,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(codes(f), [('recommended', 'schema-field'), ('urgent', 'schema-field')])
 
     def test_null_optional_fields_pass(self):
-        self.assertEqual(schema.check('to_pm', {'status': 'queued', 'kind': 'fyi', 'text': 'x',
-                                                'sent_at': None, 'reply': None}), [])
-
-    def test_an_unknown_to_pm_kind_is_an_error(self):
-        self.assertEqual(codes(schema.check('to_pm', {'status': 'queued', 'kind': 'rant',
-                                                      'text': 'x'})), [('kind', 'schema-field')])
+        self.assertEqual(schema.check('todos', {'status': 'open', 'title': 'x',
+                                                'done_at': None, 'detail': None}), [])
 
     def test_a_page_card_may_carry_kind_and_folder_as_text(self):
         self.assertEqual(schema.check('pages', {'title': 't'}), [])     # an old card stays valid

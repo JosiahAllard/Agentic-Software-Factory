@@ -28,7 +28,6 @@ from tests.backlog.helpers import rec
 from tests.gitfixture import TempRepo
 from tests.home import pm_repo
 from tests.hubsite import test_record_write as trw
-from tests.hubsite.test_notify_creator import RouteCase
 
 NOW = '2026-01-02T03:04:05+00:00'
 CLOCK = lambda: NOW      # noqa: E731
@@ -120,8 +119,6 @@ class ModuleTest(unittest.TestCase):
         route, params = api.match('post', BASE + '/questions/Q-001/answer')
         self.assertEqual((route.pattern, params), (BASE + '/questions/{id}/answer',
                                                    {'id': 'Q-001'}))
-        # the literal `send` wins over `{id}`
-        self.assertIs(api.match('POST', BASE + '/to_pm/send')[0].handler, api.to_pm_send)
         for method, path in (('GET', '/questions'), ('GET', BASE + '/questions/'),
                              ('GET', BASE + '/questions/Q-001'), ('DELETE', BASE + '/questions'),
                              ('POST', BASE + '/questions//answer'), ('GET', BASE),
@@ -193,7 +190,6 @@ class ErrorTest(ApiCase):
                 ('POST', '/todos/T-404/ack', AGENT, None),
                 ('POST', '/stories/S-404', AGENT, {'status': 'review', 'if_version': 1}),
                 ('POST', '/stories/S-404/withdraw', OWNER, None),
-                ('POST', '/to_pm/P-404/reply', AGENT, {'reply': 'r'}),
                 ('POST', '/inbox/M-404/read', OWNER, None),
                 ('POST', '/inbox/..%5C..%5Cx/read', OWNER, None),
                 ('POST', '/inbox/nul/read', OWNER, None)):
@@ -674,48 +670,6 @@ class StoryTest(ApiCase):
                                                    {'status': 'withdrawn'})['items']], [sid])
 
 
-class ToPmTest(ApiCase):
-    def test_queue_send_reply(self):
-        a = self.ok('POST', '/to_pm', OWNER, {'text': 'one'})
-        b = self.ok('POST', '/to_pm', OWNER, {'text': 'two', 'kind': 'fyi', 'repo': 'kit',
-                                              'urgent': True})
-        self.assertEqual((a['id'], a['status'], b['id']), ('P-001', 'queued', 'P-002'))
-        d = self.store.get('to_pm', 'P-001')
-        self.assertEqual((d['status'], d['kind'], d['created_at']), ('queued', 'question', NOW))
-        self.assertEqual(self.ok('GET', '/pending', AGENT)['items'], [])
-        self.refused('invalid', 'status', 'POST', '/to_pm/P-001/reply', AGENT, {'reply': 'r'})
-        obj = self.ok('POST', '/to_pm/send', OWNER)
-        self.assertEqual((obj['sent'], obj['sent_at']), (['P-001', 'P-002'], NOW))
-        self.assertEqual(self.store.get('to_pm', 'P-002')['status'], 'sent')
-        self.assertEqual(self.store.get('to_pm', 'P-002')['sent_at'], NOW)
-        self.assertEqual([p['id'] for p in self.ok('GET', '/pending', AGENT)['items']],
-                         ['P-001', 'P-002'])
-        obj = self.ok('POST', '/to_pm/send', OWNER)
-        self.assertEqual((obj['sent'], obj['sent_at']), ([], None))
-        obj = self.ok('POST', '/to_pm/P-001/reply', AGENT, {'reply': 'r'})
-        d = self.store.get('to_pm', 'P-001')
-        self.assertEqual((obj['status'], d['status'], d['reply'], d['done_at']),
-                         ('done', 'done', 'r', NOW))
-        self.refused('invalid', 'status', 'POST', '/to_pm/P-001/reply', AGENT, {'reply': 'again'})
-        self.ok('POST', '/to_pm/P-002/reply', AGENT)
-        self.assertEqual([d['id'] for d in self.ok('GET', '/to_pm', OWNER, None,
-                                                   {'status': 'done'})['items']],
-                         ['P-001', 'P-002'])
-
-    def test_refused_fields(self):
-        self.refused('invalid', 'text', 'POST', '/to_pm', OWNER, {})
-        self.refused('invalid', 'kind', 'POST', '/to_pm', OWNER, {'text': 'x', 'kind': 'order'})
-        for name in ('status', 'reply', 'sent_at', 'done_at', 'ruling'):
-            self.refused('invalid', name, 'POST', '/to_pm', OWNER, {'text': 'x', name: 'sent'})
-        self.refused('invalid', 'ids', 'POST', '/to_pm/send', OWNER, {'ids': ['P-001']})
-        self.ok('POST', '/to_pm', OWNER, {'text': 'x'})
-        self.ok('POST', '/to_pm/send', OWNER)
-        for name in ('status', 'text', 'kind'):
-            self.refused('invalid', name, 'POST', '/to_pm/P-001/reply', AGENT,
-                         {'reply': 'r', name: 'queued'})
-        self.refused('invalid', 'reply', 'POST', '/to_pm/P-001/reply', AGENT, {'reply': 3})
-
-
 class InboxTest(ApiCase):
     def test_add_and_read(self):
         obj = self.ok('POST', '/inbox', AGENT, {'text': 'x', 'title': 't', 'repo': 'kit',
@@ -792,7 +746,7 @@ class ReadTest(ApiCase):
         self.ok('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0})
         self.assertEqual(self.ok('GET', '/pending', AGENT)['items'],
                          [{'kind': 'question', 'id': qid, 'title': 't', 'repo': 'kit',
-                           'at': NOW, 'from': 'pm', 'class': 'go', 'route': 'pm'}])
+                           'at': NOW, 'from': 'pm', 'class': 'go'}])
 
     def test_snapshot(self):
         qid = self.question()
@@ -826,7 +780,7 @@ class ReadTest(ApiCase):
 
 
 class SnapshotCostTest(ApiCase):
-    """What GET snapshot, POST to_pm/send and a pending read copy out of the store
+    """What GET snapshot and a pending read copy out of the store
     (KIT-HUB-STORE-SNAPSHOT-DEEPCOPY, KIT-HUB-SMALL-COSTS)."""
 
     def setUp(self):
@@ -873,15 +827,6 @@ class SnapshotCostTest(ApiCase):
         self.assertNotIn('page_html', obj['collections'])
         self.assertNotIn('handoffs', obj['collections'])
         self.assertIn('plan-1', obj['collections']['pages'])
-
-    def test_sending_the_queue_copies_the_notes_alone(self):
-        self.ok('POST', '/to_pm', OWNER, {'text': 'one'})
-        self.question()
-        obj, seen = self.copied(lambda: self.ok('POST', '/to_pm/send', OWNER))
-        self.assertEqual(obj['sent'], ['P-001'])
-        self.assertTrue(self.holding(seen, 'to_pm'), 'the spy sees the copies')
-        self.assertEqual(self.bodies_in(seen), [])
-        self.assertEqual(self.holding(seen, 'questions'), [])
 
     def test_a_snapshot_of_named_collections_gives_those_alone(self):
         self.ok('POST', '/inbox', AGENT, {'text': 'x', 'title': 't'})
@@ -977,13 +922,13 @@ class PendingReadsTest(ApiCase):
         self.assertEqual([i.get('class') for i in items if i['kind'] == 'question'], ['go', 'go'])
         self.assertNotIn('questions', got)
 
-    def test_a_failed_read_is_said_once_and_routes_to_the_pm(self):
+    def test_a_failed_read_is_said_once_and_keeps_each_items_from(self):
         def refusing(home=None):
             self.reads.append(1)
             raise OSError('locked')
         with mock.patch.object(api.lsettings, 'load', refusing):
             items = self.ok('GET', '/pending', AGENT)['items']
-        self.assertEqual({i['from'] for i in items if i['kind'] == 'question'}, {'pm'})
+        self.assertEqual({i['from'] for i in items if i['kind'] == 'question'}, {'zeta'})
         self.assertEqual(len(self.reads), 1)
 
 
@@ -1073,7 +1018,7 @@ class PagesTest(ApiCase):
                 self.assertEqual(self.publish(doc_id)[0], 200)
 
     def test_every_ref_the_validator_finds_in_an_id_is_refused(self):
-        for doc_id in ('plan-Q-1', 'Q-1.v2', 'a.P-7', 'S-9_b'):
+        for doc_id in ('plan-Q-1', 'Q-1.v2', 'a.T-7', 'S-9_b'):
             with self.subTest(id=doc_id):
                 self.assertTrue(hubvalidate._REF.search(doc_id))
                 self.refused('invalid', 'id', 'POST', '/pages', AGENT,
@@ -1292,11 +1237,6 @@ def seeded(case, files):
 class FixTest(ApiCase):
     """The behaviours the first review asked for."""
 
-    def note(self, **kw):
-        body = {'text': 'one'}
-        body.update(kw)
-        return self.ok('POST', '/to_pm', OWNER, body)['id']
-
     # ---- the revision of a read
     def test_a_read_revision_is_never_later_than_its_data(self):
         self.question()
@@ -1403,25 +1343,6 @@ class FixTest(ApiCase):
         self.assertEqual(obj['collections']['questions'][qid]['title'], 't')
         self.assertNotIn('a-folder-on-this-machine', json.dumps(obj))
 
-    # ---- to_pm: the reply takes no ruling id
-    def test_a_reply_takes_no_ruling(self):
-        pid = self.note()
-        self.ok('POST', '/to_pm/send', OWNER)
-        path = '/to_pm/%s/reply' % pid
-        for given in (HK25, 'decision-7', '', None):
-            with self.subTest(ruling=given):
-                obj = self.refused('invalid', 'ruling', 'POST', path, AGENT,
-                                   {'reply': 'r', 'ruling': given})
-                self.assertIn("this route takes no 'ruling' field", obj['error']['message'])
-        self.assertEqual(self.store.get('to_pm', pid)['status'], 'sent')
-        obj = self.ok('POST', path, AGENT, {'reply': 'r'})
-        d = self.store.get('to_pm', pid)
-        self.assertEqual((obj['status'], d['status'], d['reply']), ('done', 'done', 'r'))
-        self.assertNotIn('ruling', d)
-        # the owner's routes take none either
-        self.refused('invalid', 'ruling', 'POST', '/to_pm', OWNER,
-                     {'text': 'x', 'ruling': 'decision-7'})
-
     # ---- via
     def test_every_write_records_the_path_it_came_by(self):
         tid = self.ok('POST', '/todos', OWNER, {'title': 't'}, via='web')['id']
@@ -1448,39 +1369,15 @@ class FixTest(ApiCase):
         self.assertEqual(self.store.get('inbox', mid)['via'], 'cli')
         self.ok('POST', '/inbox/%s/read' % mid, OWNER, via='web')
         self.assertEqual(self.store.get('inbox', mid)['via'], 'web')
-        pid = self.note()
-        self.assertEqual(self.store.get('to_pm', pid)['via'], 'api')
-        self.ok('POST', '/to_pm/send', OWNER, via='web')
-        self.assertEqual(self.store.get('to_pm', pid)['via'], 'web')
-        self.ok('POST', '/to_pm/%s/reply' % pid, AGENT, {'reply': 'r'}, via='cli')
-        self.assertEqual(self.store.get('to_pm', pid)['via'], 'cli')
 
     def test_via_is_the_callers_never_the_bodys(self):
         tid = self.ok('POST', '/todos', OWNER, {'title': 't'})['id']
         for method, path, role, body in (
                 ('POST', '/todos', OWNER, {'title': 't', 'via': 'web'}),
                 ('POST', '/todos/%s/done' % tid, OWNER, {'via': 'web'}),
-                ('POST', '/inbox', AGENT, {'text': 'x', 'via': 'web'}),
-                ('POST', '/to_pm', OWNER, {'text': 'x', 'via': 'web'})):
+                ('POST', '/inbox', AGENT, {'text': 'x', 'via': 'web'})):
             with self.subTest(path=path):
                 self.refused('invalid', 'via', method, path, role, body)
-
-    # ---- to_pm: send all or none
-    def test_send_with_one_bad_note_sends_none(self):
-        self.store.close()
-        self.store = seeded(self, {
-            'to_pm/P-001.json': {'status': 'queued', 'kind': 'fyi', 'text': 'good'},
-            'to_pm/P-002.json': {'status': 'queued', 'kind': 'fyi'},        # no text
-            'to_pm/P-003.json': {'status': 'queued', 'kind': 'fyi', 'text': 'good too'}})
-        self.api = api.Api(self.store, clock=CLOCK)
-        obj = self.refused('invalid', 'text', 'POST', '/to_pm/send', OWNER)
-        self.assertIn('to_pm/P-002', obj['error']['message'])
-        self.assertEqual([d['status'] for d in self.store.docs('to_pm').values()], ['queued'] * 3)
-        self.assertEqual(self.ok('GET', '/pending', AGENT)['items'], [])
-        # mended, they all go
-        self.store.update('to_pm', 'P-002', {'text': 'now it has one'})
-        self.assertEqual(self.ok('POST', '/to_pm/send', OWNER)['sent'],
-                         ['P-001', 'P-002', 'P-003'])
 
     # ---- from: you
     def test_an_agent_cannot_spell_you_with_characters_nobody_sees(self):
@@ -1521,89 +1418,10 @@ class FixTest(ApiCase):
         self.assertEqual(self.ok('POST', '/todos/%s/done' % tid, OWNER,
                                  {'if_version': None})['status'], 'done')
 
-    # ---- to_pm: the owner edits or deletes a queued note
-    def test_the_owner_edits_a_queued_note(self):
-        pid = self.note()
-        path = '/to_pm/%s/edit' % pid
-        obj = self.ok('POST', path, OWNER, {'text': 'new', 'urgent': True, 'kind': 'fyi',
-                                            'repo': 'kit'}, via='web')
-        self.assertEqual((obj['id'], obj['status'], obj['version']), (pid, 'queued', 2))
-        d = self.store.get('to_pm', pid)
-        self.assertEqual((d['text'], d['urgent'], d['kind'], d['repo'], d['status'], d['via'],
-                          d['created_at']), ('new', True, 'fyi', 'kit', 'queued', 'web', NOW))
-        self.ok('POST', path, OWNER, {'urgent': False, 'if_version': 2})
-        d = self.store.get('to_pm', pid)
-        self.assertEqual((d['text'], d['urgent']), ('new', False))
-        self.refused('invalid', 'body', 'POST', path, OWNER, {})
-        self.refused('invalid', 'body', 'POST', path, OWNER, {'if_version': 3})
-        self.refused('invalid', 'text', 'POST', path, OWNER, {'text': '  '})
-        self.refused('invalid', 'text', 'POST', path, OWNER, {'text': 3})
-        self.refused('invalid', 'urgent', 'POST', path, OWNER, {'urgent': None})
-        self.refused('invalid', 'kind', 'POST', path, OWNER, {'kind': 'order'})
-        self.refused('conflict', 'if_version', 'POST', path, OWNER, {'text': 'x', 'if_version': 1})
-        for name in ('status', 'reply', 'ruling', 'sent_at', 'done_at', 'created_at', 'via'):
-            with self.subTest(field=name):
-                self.refused('invalid', name, 'POST', path, OWNER, {'text': 'x', name: 'sent'})
-
-    def test_the_owner_deletes_a_queued_note(self):
-        pid, keep = self.note(), self.note(text='two')
-        obj = self.ok('POST', '/to_pm/%s/delete' % pid, OWNER, via='web')
-        self.assertEqual((obj['id'], obj['deleted'], obj['revision']),
-                         (pid, True, self.store.revision))
-        self.assertIsNone(self.store.get('to_pm', pid))
-        self.assertEqual(list(self.store.docs('to_pm')), [keep])
-        self.refused('not_found', 'id', 'POST', '/to_pm/%s/delete' % pid, OWNER)
-        self.refused('invalid', 'text', 'POST', '/to_pm/%s/delete' % keep, OWNER, {'text': 'x'})
-        self.refused('conflict', 'if_version', 'POST', '/to_pm/%s/delete' % keep, OWNER,
-                     {'if_version': 5})
-        self.ok('POST', '/to_pm/%s/delete' % keep, OWNER, {'if_version': 1})
-        self.assertEqual(self.ok('POST', '/to_pm/send', OWNER)['sent'], [])
-
-    def test_an_agent_cannot_edit_or_delete_a_note(self):
-        pid = self.note()
-        self.refused('forbidden', 'role', 'POST', '/to_pm/%s/edit' % pid, AGENT, {'text': 'x'})
-        self.refused('forbidden', 'role', 'POST', '/to_pm/%s/delete' % pid, AGENT)
-        self.assertEqual(self.store.get('to_pm', pid)['text'], 'one')
-
-    def test_a_note_the_pm_has_is_not_edited_or_deleted(self):
-        pid = self.note()
-        self.ok('POST', '/to_pm/send', OWNER)
-        for status in ('sent', 'done'):
-            with self.subTest(status=status):
-                obj = self.refused('conflict', 'status', 'POST', '/to_pm/%s/edit' % pid, OWNER,
-                                   {'text': 'changed'})
-                self.assertIn(status, obj['error']['message'])
-                self.refused('conflict', 'status', 'POST', '/to_pm/%s/delete' % pid, OWNER)
-                self.assertEqual(self.store.get('to_pm', pid)['text'], 'one')
-            self.store.update('to_pm', pid, {'status': 'done', 'reply': 'r'})
-
-    def test_edit_or_delete_of_a_note_that_is_not_there(self):
-        self.refused('not_found', 'id', 'POST', '/to_pm/P-404/edit', OWNER, {'text': 'x'})
-        self.refused('not_found', 'id', 'POST', '/to_pm/P-404/delete', OWNER)
-
-    def test_a_delete_is_pinned_to_the_version_the_check_read(self):
-        # the note is sent between this module's read and its delete: it is not deleted
-        pid = self.note()
-        real = self.store.get
-
-        def get(coll, doc_id):
-            d = real(coll, doc_id)
-            self.store.get = real
-            self.store.update(coll, doc_id, {'status': 'sent'})
-            return d
-        self.store.get = get
-        status, obj = self.call('POST', '/to_pm/%s/delete' % pid, OWNER)
-        self.assertEqual((status, obj['error']['code']), (409, 'conflict'))
-        self.assertEqual(self.store.get('to_pm', pid)['status'], 'sent')
 
 
 class SecondFixTest(ApiCase):
     """The behaviours the second review asked for."""
-
-    def note(self, **kw):
-        body = {'text': 'one'}
-        body.update(kw)
-        return self.ok('POST', '/to_pm', OWNER, body)['id']
 
     def agent_todo(self, name):
         return {'title': 't', 'commands': ['dir'], 'from': name}
@@ -1643,22 +1461,10 @@ class SecondFixTest(ApiCase):
         self.ok('POST', '/todos/T-3/delete', OWNER)
 
     # ---- the revision a write answers
-    def test_send_answers_the_revision_after_its_last_note(self):
-        self.note()
-        self.note(text='two')
-        obj = self.ok('POST', '/to_pm/send', OWNER)
-        self.assertEqual(obj['revision'], self.store.revision)
-        got = self.ok('GET', '/wait', OWNER, None, {'since': str(obj['revision']),
-                                                    'timeout': '0'})
-        self.assertEqual((got['timed_out'], got['changes']), (True, []))
-        # nothing queued: nothing written, and the revision is the store's still
-        self.assertEqual(self.ok('POST', '/to_pm/send', OWNER)['revision'], self.store.revision)
-
     def test_every_write_answers_the_revision_after_it(self):
         qid = self.question()
         sid = self.story()
         gone = self.story()
-        pid, edited, dropped = self.note(), self.note(), self.note()
         tid = self.ok('POST', '/todos', OWNER, {'title': 't'})['id']
         mid = self.ok('POST', '/inbox', AGENT, {'text': 'x'})['id']
         asked, theirs = self.question(), self.question()
@@ -1683,11 +1489,6 @@ class SecondFixTest(ApiCase):
                 ('POST', '/stories', OWNER, {'repo': 'kit', 'title': 't', 'story': 's'}),
                 ('POST', '/stories/%s' % sid, AGENT, {'status': 'review', 'if_version': 1}),
                 ('POST', '/stories/%s/withdraw' % gone, OWNER, None),
-                ('POST', '/to_pm', OWNER, {'text': 'x'}),
-                ('POST', '/to_pm/%s/edit' % edited, OWNER, {'text': 'newer'}),
-                ('POST', '/to_pm/%s/delete' % dropped, OWNER, None),
-                ('POST', '/to_pm/send', OWNER, None),
-                ('POST', '/to_pm/%s/reply' % pid, AGENT, {'reply': 'r'}),
                 ('POST', '/inbox', AGENT, {'text': 'x'}),
                 ('POST', '/inbox/%s/read' % mid, OWNER, None)):
             with self.subTest(path=path):
@@ -1829,49 +1630,6 @@ class SecondFixTest(ApiCase):
         self.assertNotIn(json.dumps(self.store.root)[1:-1], json.dumps(obj))
 
     # ---- the send check and the store
-    def test_the_send_check_refuses_exactly_what_the_store_refuses(self):
-        good = {'status': 'queued', 'kind': 'fyi', 'text': 'good'}
-        notes = {
-            'P-001': good,
-            'P-002': {'status': 'queued', 'kind': 'fyi'},                      # no text
-            'P-003': {'status': 'queued', 'text': 'no kind'},
-            'P-004': dict(good, text=7),
-            'P-005': dict(good, text=''),
-            'P-006': dict(good, kind='order'),
-            'P-007': dict(good, kind=None),
-            'P-008': dict(good, urgent='yes'),
-            'P-009': dict(good, reply=7),
-            'P-010': dict(good, refs='Q-999'),
-            'P-011': dict(good, refs=['Q-999', 'T-404'], repo='no-such-repo'),  # warnings only
-            'P-012': dict(good, repo=3),
-            'P-013': dict(good, done_at=5, sent_at=5),
-            'P-014': dict(good, surprise={'a': 1}),
-            'P-015': dict(good, created_at='yesterday'),
-            'P-016': dict(good, text='  '),
-        }
-        self.store.close()
-        self.store = seeded(self, dict(('to_pm/%s.json' % k, v) for k, v in notes.items()))
-        _, docs = self.store.snapshot()
-        self.assertEqual(sorted(docs['to_pm']), sorted(notes))
-        changes = {'status': 'sent', 'sent_at': NOW, 'via': 'web'}
-        told = {}
-        for pid in sorted(notes):
-            why = api._refusal(docs, 'to_pm', pid, changes)
-            try:
-                self.store.update('to_pm', pid, changes, if_version=api._version(docs['to_pm'][pid]))
-                real = None
-            except HubError as e:
-                real = e
-            with self.subTest(id=pid, note=notes[pid]):
-                self.assertEqual(why and (why.code, why.field), real and (real.code, real.field))
-                if why and real:    # the store's own words, after the note they are about
-                    self.assertEqual(why.message, 'to_pm/%s: %s' % (pid, real.message))
-            told[pid] = real.field if real else None
-        self.assertIsNone(told['P-001'])
-        self.assertIsNone(told['P-011'])
-        self.assertEqual((told['P-002'], told['P-006']), ('text', 'kind'))
-        self.assertGreaterEqual(len([v for v in told.values() if v]), 4, told)
-
     # ---- the store closes while a wait is open
     def test_a_store_closed_during_a_wait_is_the_stores_refusal(self):
         real = self.store.wait
@@ -1882,10 +1640,9 @@ class SecondFixTest(ApiCase):
                     self.addCleanup(shutil.rmtree, root, True)
                     store = Store.open(root, clock=CLOCK)
                     self.addCleanup(store.close)
-                    real, entered = store.wait, []
+                    real = store.wait
 
-                    def wait(since, timeout, _real=real, _store=store, _entered=entered):
-                        _entered.append(self.api.pm_seen()['waiting'])
+                    def wait(since, timeout, _real=real, _store=store):
                         _store.close()          # the server stops while this call waits
                         return _real(since, timeout)
                     store.wait = wait
@@ -1893,16 +1650,12 @@ class SecondFixTest(ApiCase):
                     status, obj = self.api.call('GET', BASE + '/wait', role, None, query)
                     self.assertEqual((status, obj['error']['code']), (503, 'store'))
                     self.assertNotIn('timed_out', obj)
-                    self.assertEqual(entered, [1 if role == AGENT else 0])
-                    self.assertEqual(self.api.pm_seen()['waiting'], 0)
 
     # ---- null and "" on an edit
     def test_a_null_repo_on_an_edit_clears_it_as_an_empty_one_does(self):
-        pid = self.note(repo='kit')
         tid = self.ok('POST', '/todos', OWNER, {'title': 't', 'repo': 'kit', 'detail': 'd'})['id']
-        for coll, path, doc_id, names in (('to_pm', '/to_pm/%s/edit' % pid, pid, ('repo',)),
-                                          ('todos', '/todos/%s/edit' % tid, tid,
-                                           ('repo', 'detail'))):
+        for coll, path, doc_id, names in (('todos', '/todos/%s/edit' % tid, tid,
+                                           ('repo', 'detail')),):
             for name in names:
                 for empty in (None, ''):
                     with self.subTest(coll=coll, name=name, value=empty):
@@ -1911,10 +1664,9 @@ class SecondFixTest(ApiCase):
                         self.ok('POST', path, OWNER, {name: empty})
                         self.assertEqual(self.store.get(coll, doc_id)[name], '')
         # any other null field is still read as absent: alone it changes nothing
-        self.refused('invalid', 'body', 'POST', '/to_pm/%s/edit' % pid, OWNER, {'text': None})
         self.refused('invalid', 'body', 'POST', '/todos/%s/edit' % tid, OWNER, {'title': None})
-        self.ok('POST', '/to_pm/%s/edit' % pid, OWNER, {'text': None, 'repo': None})
-        self.assertEqual(self.store.get('to_pm', pid)['text'], 'one')
+        self.ok('POST', '/todos/%s/edit' % tid, OWNER, {'title': None, 'repo': None})
+        self.assertEqual(self.store.get('todos', tid)['title'], 't')
 
 
 class OwnTodoTest(ApiCase):
@@ -2196,116 +1948,7 @@ class CreatorTest(ApiCase):
         self.unchanged('todos', tid, before)
 
 
-class PmSeenTest(ApiCase):
-    """The snapshot says when an agent last waited and last pulled."""
-
-    def setUp(self):
-        super().setUp()
-        self.now = ['2026-01-02T03:00:00+00:00']
-        self.api = api.Api(self.store, clock=lambda: self.now[0])
-
-    def at(self, minute):
-        self.now[0] = '2026-01-02T03:%02d:00+00:00' % minute
-        return self.now[0]
-
-    def seen(self, role=OWNER):
-        return self.ok('GET', '/snapshot', role)['pm_seen']
-
-    def test_nobody_seen_yet_is_null(self):
-        self.assertEqual(self.seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-        self.assertEqual(self.seen(AGENT), {'waited': None, 'pulled': None, 'waiting': 0})
-
-    def test_an_agents_wait_and_pull_are_noted_with_their_time(self):
-        t1 = self.at(1)
-        self.ok('GET', '/wait', AGENT, None, {'timeout': '0'})
-        self.assertEqual(self.seen(), {'waited': t1, 'pulled': None, 'waiting': 0})
-        t2 = self.at(2)
-        self.ok('GET', '/pending', AGENT)
-        self.assertEqual(self.seen(), {'waited': t1, 'pulled': t2, 'waiting': 0})
-        t3 = self.at(3)
-        self.ok('GET', '/wait', AGENT, None, {'timeout': '0', 'pending': '1'})
-        self.assertEqual(self.seen(), {'waited': t3, 'pulled': t3, 'waiting': 0})
-        self.at(4)
-        self.assertEqual(self.seen(AGENT), {'waited': t3, 'pulled': t3, 'waiting': 0})
-
-    def test_a_wait_with_work_pending_is_a_wait_and_a_pull(self):
-        self.ok('POST', '/to_pm', OWNER, {'text': 'x'})
-        self.ok('POST', '/to_pm/send', OWNER)
-        t = self.at(5)
-        got = self.ok('GET', '/wait', AGENT, None, {'timeout': '30', 'pending': '1'})
-        self.assertEqual(len(got['pending']), 1)
-        self.assertEqual(self.seen(), {'waited': t, 'pulled': t, 'waiting': 0})
-
-    def test_the_owners_own_calls_are_not_the_pm(self):
-        self.at(1)
-        self.ok('GET', '/wait', OWNER, None, {'timeout': '0', 'pending': '1'})
-        self.ok('GET', '/pending', OWNER)
-        self.assertEqual(self.seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-
-    def test_a_refused_call_is_not_seen(self):
-        self.at(1)
-        self.call('GET', '/wait', AGENT, None, {'timeout': 'x'})
-        self.call('GET', '/wait', 'nobody', None, {'timeout': '0'})
-        self.call('GET', '/pending', 'nobody')
-        self.assertEqual(self.seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-
-    def test_a_wait_in_progress_counts_as_listening(self):
-        real, during = self.store.wait, []
-
-        def blocked(since, timeout):
-            during.append(self.seen())          # what the page reads while the wait is open
-            self.at(9)
-            return real(since, 0)
-        self.store.wait = blocked
-        t1 = self.at(1)
-        self.ok('GET', '/wait', AGENT, None, {'timeout': '30'})
-        self.assertEqual(during, [{'waited': t1, 'pulled': None, 'waiting': 1}])
-        self.assertEqual(self.seen(), {'waited': self.now[0], 'pulled': None, 'waiting': 0})
-        del during[:]
-        self.ok('GET', '/wait', OWNER, None, {'timeout': '30'})     # the page's own wait
-        self.assertEqual(during[0]['waiting'], 0)
-
-    def test_a_wait_that_fails_stops_counting(self):
-        def broken(since, timeout):
-            raise HubError('store', 'gone')
-        self.store.wait = broken
-        self.at(1)
-        status, _ = self.call('GET', '/wait', AGENT, None, {'timeout': '30'})
-        self.assertEqual(status, 503)
-        self.assertEqual(self.seen()['waiting'], 0)
-
-    def test_a_new_api_object_starts_at_null(self):
-        self.at(1)
-        self.ok('GET', '/pending', AGENT)
-        self.api = api.Api(self.store, clock=lambda: self.now[0])       # a server restart
-        self.assertEqual(self.seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-
-
 class ThirdFixTest(ApiCase):
-    def test_a_clock_that_fails_as_a_wait_ends_neither_counts_nor_hides_the_error(self):
-        calls = []
-
-        def clock():
-            calls.append(1)
-            if len(calls) == 2:                 # the stamp as the wait ends
-                raise RuntimeError('no clock')
-            return CLOCK()
-
-        def broken(since, timeout):
-            raise HubError('store', 'gone')
-        real = self.store.wait
-        self.api = api.Api(self.store, clock=clock)
-        self.store.wait = broken
-        status, obj = self.call('GET', '/wait', AGENT, None, {'timeout': '30'})
-        self.assertEqual((status, obj['error']['code']), (503, 'store'))
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(self.api.pm_seen()['waiting'], 0)
-        del calls[:]
-        self.store.wait = lambda since, timeout: real(since, 0)
-        self.ok('GET', '/wait', AGENT, None, {'timeout': '30'})
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(self.api.pm_seen(), {'waited': CLOCK(), 'pulled': None, 'waiting': 0})
-
     def test_an_agents_from_on_an_inbox_item_follows_the_to_do_rule(self):
         path, coll, body = '/inbox', 'inbox', {'text': 'x'}
         for bad in ('you', 'Y o u', ' YOU ', 'уou', 'yｏu', 'pm͏', 'a\x00b',
@@ -2345,33 +1988,6 @@ class ThirdFixTest(ApiCase):
         self.ok('POST', '/todos/%s/ack' % tid, AGENT)
         self.assertEqual(pending(), [])
 
-    def test_two_agent_waits_at_once_are_both_counted(self):
-        real, entered, answers = self.store.wait, [], []
-        both = threading.Event()
-
-        def wait(since, timeout):
-            entered.append(1)
-            if len(entered) == 2:
-                both.set()
-            return real(since, timeout)
-        self.store.wait = wait
-
-        def waiter():
-            answers.append(self.api.call('GET', BASE + '/wait', AGENT, None, {'timeout': '30'}))
-        threads = [threading.Thread(target=waiter, daemon=True) for _ in range(2)]
-        for t in threads:
-            t.start()
-        self.assertTrue(both.wait(20), 'both waits reached the store')
-        self.assertEqual(self.api.pm_seen()['waiting'], 2)
-        self.assertEqual(answers, [])           # neither has answered: both are blocked
-        self.assertEqual(self.ok('GET', '/snapshot', OWNER)['pm_seen']['waiting'], 2)
-        self.ok('POST', '/todos', OWNER, {'title': 'wake'})
-        for t in threads:
-            t.join(20)
-            self.assertFalse(t.is_alive())
-        self.assertEqual([(s, o['timed_out']) for s, o in answers], [(200, False)] * 2)
-        self.assertEqual(self.api.pm_seen()['waiting'], 0)
-
 
 class ParkedTest(ApiCase):
     def test_the_parked_state_reaches_the_backlog_view(self):
@@ -2394,7 +2010,7 @@ class IdGuardTest(ApiCase):
         self.store.get = lambda coll, doc_id: seen.append(doc_id) or real(coll, doc_id)
         for bad in ('..', '..\\..\\x', 'a\\b', '..\\_meta', '.hidden', 'nul', 'x.', 'a b'):
             for method, tail, role, body in (('POST', '/inbox/%s/read', OWNER, None),
-                                             ('POST', '/to_pm/%s/delete', OWNER, None),
+                                             ('POST', '/todos/%s/delete', OWNER, None),
                                              ('POST', '/questions/%s/answer', OWNER,
                                               {'choice': 0})):
                 with self.subTest(id=bad, route=tail):
@@ -3468,8 +3084,13 @@ class PushStatusTest(ApiCase):
         self.fake.states['kit'] = push.NO_SESSION
         self.run_worker()
         self.answered(**{'from': 'kit'})
-        got = self.until({'last': push.WRITTEN, 'undelivered': 1})
-        self.assertEqual(got['state'], 'up', 'the PM heard it; only the ended session did not')
+        for _ in range(200):
+            if self.fake.calls:
+                break
+            threading.Event().wait(0.05)
+        self.assertEqual(self.fake.calls[:1], ['kit'])
+        got = self.status()
+        self.assertEqual((got['state'], got['last'], got['undelivered']), ('up', None, 1), got)
 
     def test_the_last_state_is_the_pms_whatever_order_the_round_tries(self):
         # poll() on this thread, so the order is fixed: the PM's earlier item makes the PM the
@@ -3545,38 +3166,6 @@ class PushStatusTest(ApiCase):
         self.run_worker()
         self.assertTrue(self.worker.stop(5))
         self.assertEqual(self.ok('GET', '/health', OWNER)['push']['state'], 'down')
-
-
-class PushedRouteTest(RouteCase):
-    """A push written to a session keeps its items routed to it for the ack window, with no wait
-    open (module docstring "Routes")."""
-
-    def test_a_written_push_routes_to_the_key_for_the_ack_window_then_to_the_pm(self):
-        tid = self.todo()
-        self.assertEqual(self.routes(), {tid: 'pm'}, 'never heard from')
-        self.api.pushed('kit')
-        self.assertEqual(self.routes(), {tid: 'kit'})
-        self.assertEqual(self.api.route_change_in(), api.ACK_WINDOW_S)
-        self.assertEqual(self.pending(**{'for': 'pm'}), [])
-        self.t[0] += api.ACK_WINDOW_S - 1
-        self.assertEqual(self.routes(), {tid: 'kit'})
-        self.t[0] += 1
-        self.assertEqual(self.routes(), {tid: 'pm'})
-        self.assertIsNone(self.api.route_change_in())
-
-    def test_a_push_lasts_past_a_shorter_grace(self):
-        self.heard()
-        tid = self.todo()
-        self.api.pushed('kit')
-        self.t[0] += api.REACH_GRACE_S + 1
-        self.assertLess(api.REACH_GRACE_S + 1, api.ACK_WINDOW_S)
-        self.assertEqual(self.routes(), {tid: 'kit'})
-
-    def test_the_pm_and_an_empty_key_are_not_noted(self):
-        self.api.pushed('pm')
-        self.api.pushed('')
-        self.api.pushed(None)
-        self.assertEqual(self.api._pushed, {})
 
 
 class ScheduleTest(ApiCase):
@@ -4113,53 +3702,12 @@ class FindingsTest(ApiCase):
         self.views.fail = OSError('C:\\secret\\maint-lint\\kit\\result.json')
         for method, path, body in (('GET', '/findings', None),
                                    ('POST', '/finding_marks', {'fingerprint': FP,
-                                                               'status': 'done'}),
-                                   ('POST', '/to_pm', {'kind': 'act', 'finding': FP})):
+                                                               'status': 'done'})):
             with self.subTest(path=path):
                 obj = self.refused('unavailable', 'views', method, path, OWNER, body)
                 self.assertNotIn('secret', obj['error']['message'])
         self.api = api.Api(self.store, views=None, clock=CLOCK)
         self.refused('unavailable', 'views', 'GET', '/findings', AGENT)
-
-    def test_an_act_note_to_the_pm_is_prefilled_from_the_finding(self):
-        obj = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})
-        d = self.store.get('to_pm', obj['id'])
-        self.assertEqual((d['kind'], d['status'], d['repo'], d['finding'], d['refs']),
-                         ('act', 'queued', 'kit', FP, [FP, 'KIT-A']))
-        for part in ('stale-pull', 'KIT-A', 'pulled, no branch', 'release it'):
-            self.assertIn(part, d['text'])
-        self.assertEqual(self.store.get('finding_marks', FP), None)    # the page marks it
-        # what the owner gives is kept, the finding's refs first and each once
-        obj = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP2, 'repo': 'pm',
-                                                'text': 'look at this', 'urgent': True,
-                                                'refs': ['Q-3', FP2, 'OT-1']})
-        d = self.store.get('to_pm', obj['id'])
-        self.assertEqual((d['repo'], d['text'], d['urgent'], d['refs']),
-                         ('pm', 'look at this', True, [FP2, 'OT-1', 'Q-3']))
-        # a marked finding can still be passed on
-        self.mark('passed_on')
-        self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})
-
-    def test_an_act_note_needs_a_finding_the_lint_shows(self):
-        self.refused('invalid', 'finding', 'POST', '/to_pm', OWNER, {'kind': 'act'})
-        self.refused('not_found', 'finding', 'POST', '/to_pm', OWNER,
-                     {'kind': 'act', 'finding': 'a' * 16})
-        self.refused('invalid', 'finding', 'POST', '/to_pm', OWNER,
-                     {'kind': 'act', 'finding': '../x'})
-        for kind in ('question', 'fyi'):
-            with self.subTest(kind=kind):
-                self.refused('invalid', 'finding', 'POST', '/to_pm', OWNER,
-                             {'kind': kind, 'text': 't', 'finding': FP})
-                self.refused('invalid', 'text', 'POST', '/to_pm', OWNER, {'kind': kind})
-        self.refused('invalid', 'refs', 'POST', '/to_pm', OWNER,
-                     {'kind': 'act', 'finding': FP, 'refs': ['Q-1', 3]})
-        self.refused('invalid', 'refs', 'POST', '/to_pm', OWNER,
-                     {'kind': 'act', 'finding': FP, 'refs': ['  ']})
-        self.refused('invalid', 'kind', 'POST', '/to_pm', OWNER, {'kind': 'acts', 'text': 't'})
-        # a question still takes refs
-        obj = self.ok('POST', '/to_pm', OWNER, {'text': 't', 'refs': ['Q-1']})
-        self.assertEqual(self.store.get('to_pm', obj['id'])['refs'], ['Q-1'])
-        self.assertEqual(self.store.get('to_pm', obj['id'])['kind'], 'question')
 
     def test_hostile_finding_text_round_trips_as_data(self):
         row = finding(text=HOSTILE, target='..\\..\\Windows\\x', fix='<b>%s</b>' % HOSTILE,
@@ -4175,14 +3723,6 @@ class FindingsTest(ApiCase):
         m = self.store.get('finding_marks', FP)
         self.assertEqual((m['text'], m['target'], m['check'], m['note']),
                          (HOSTILE, '..\\..\\Windows\\x', '<i>c</i>', HOSTILE))
-        obj = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})
-        d = self.store.get('to_pm', obj['id'])
-        self.assertIn(HOSTILE, d['text'])
-        self.assertEqual(d['refs'], [FP, '..\\..\\Windows\\x'])
-        self.assertEqual([f['text'] for f in self.ok('GET', '/to_pm', OWNER)['items']],
-                         [d['text']])
-        self.assertEqual([f['text'] for f in self.ok('GET', '/to_pm', AGENT)['items']],
-                         [d['text'].replace('D:\\data\\..\\y', '.../y')])
 
     def test_a_path_is_the_local_owners_to_see(self):
         wt = 'Q:\\work\\Repo\\.claude\\worktrees\\my-slug'
@@ -4209,18 +3749,6 @@ class FindingsTest(ApiCase):
         for kw in remote:
             with self.subTest(caller=kw):
                 self.assertEqual(get('/finding_marks', **kw)[0]['target'], cut[0])
-        # an act note: the caller's view in its text, and never a path in its refs
-        obj = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})
-        d = self.store.get('to_pm', obj['id'])
-        self.assertEqual(d['refs'], [FP, '.../my-slug'])
-        self.assertIn(wt, d['text'])
-        obj = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP}, via='tunnel',
-                      agent_words=True)
-        d = self.store.get('to_pm', obj['id'])
-        self.assertEqual(d['refs'], [FP, '.../my-slug'])
-        self.assertNotIn('Q:', d['text'])
-        self.assertNotIn('\\\\share', d['text'])
-        self.assertIn(cut[1], d['text'])
 
     # every caller but the local owner (Request.full), as test_a_path_is_the_local_owners_to_see
     REMOTE = ({'role': AGENT}, {'role': OWNER, 'via': 'tunnel', 'agent_words': True},
@@ -4250,95 +3778,6 @@ class FindingsTest(ApiCase):
             with self.subTest(caller=kw):
                 self.assertEqual(self.seen_fix(fix, **kw),
                                  'split on \\\\ or \\\\n, not \\\\host alone; .../b.py is a path')
-
-    def test_get_to_pm_cuts_an_act_notes_paths_for_all_but_the_local_owner(self):
-        wt = 'Q:\\work\\Repo\\.claude\\worktrees\\my-slug'
-        self.views.rows = [finding(target=wt, fix='python Q:/kit/tools/x.py')]
-        act = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP,
-                                                'refs': ['Q:\\work\\Repo\\x']})['id']
-        note = self.ok('POST', '/to_pm', OWNER, {'text': 'a question'})['id']
-        made = self.store.get('to_pm', act)
-        self.assertIn(wt, made['text'])                     # made locally: the paths whole
-        self.mark()
-        for kw in self.REMOTE:
-            with self.subTest(caller=kw):
-                kw = dict(kw)
-                role = kw.pop('role')
-                got = {d['id']: d for d in self.ok('GET', '/to_pm', role, **kw)['items']}
-                cols = self.ok('GET', '/snapshot', role, **kw)['collections']
-                self.assertEqual(cols['to_pm'][act],
-                                 {k: v for k, v in got[act].items() if k != 'id'})
-                self.assertEqual(cols['finding_marks'][FP]['target'], '.../my-slug')
-                self.assertNotIn('Q:', json.dumps(got[act]))
-                self.assertNotIn('Q:', json.dumps(cols))
-                self.assertIn('.../my-slug', got[act]['text'])
-                self.assertIn('.../x.py', got[act]['text'])
-                self.assertEqual(got[act]['refs'], [FP, '.../my-slug', '.../x'])
-                self.assertEqual(got[note]['text'], 'a question')
-        cols = self.ok('GET', '/snapshot', OWNER)['collections']   # the local owner: whole
-        self.assertEqual(cols['to_pm'][act], made)
-        self.assertEqual(cols['finding_marks'][FP]['target'], wt)
-
-    def test_a_sent_act_notes_pending_title_is_cut_for_all_but_the_local_owner(self):
-        wt = 'Q:\\work\\Repo\\.claude\\worktrees\\my-slug'
-        self.views.rows = [finding(target=wt, fix='python Q:/kit/tools/x.py')]
-        act = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})['id']
-        note = self.ok('POST', '/to_pm', OWNER, {'text': 'see Q:\\mine\\a.txt'})['id']
-        self.assertEqual(self.ok('POST', '/to_pm/send', OWNER)['sent'], [act, note])
-        made = self.store.get('to_pm', act)
-        self.assertIn(wt, made['text'])                     # stored whole
-        whole = made['text'].splitlines()[0]
-
-        def titles(items):
-            return {d['id']: d['title'] for d in items if d['kind'] == 'to_pm'}
-        for kw in self.REMOTE:
-            with self.subTest(caller=kw):
-                kw = dict(kw)
-                role = kw.pop('role')
-                for got in (titles(self.ok('GET', '/pending', role, **kw)['items']),
-                            titles(self.ok('GET', '/snapshot', role, **kw)['pending']),
-                            titles(self.ok('GET', '/wait', role, query=self.WAIT,
-                                           **kw)['pending'])):
-                    self.assertNotIn('Q:', got[act])
-                    self.assertIn('.../my-slug', got[act])
-                    self.assertIn('.../x.py', got[act])
-                    self.assertEqual(got[note], 'see Q:\\mine\\a.txt')   # the owner's words
-        self.assertEqual(self.store.get('to_pm', act), made)   # nothing stored was cut
-        for got in (titles(self.ok('GET', '/pending', OWNER)['items']),
-                    titles(self.ok('GET', '/snapshot', OWNER)['pending']),
-                    titles(self.ok('GET', '/wait', OWNER, query=self.WAIT)['pending'])):
-            self.assertEqual(got[act], whole)               # the local owner: whole
-
-    WAIT = {'pending': '1', 'timeout': '0'}
-
-    def test_an_act_note_deleted_mid_request_keeps_its_title_cut(self):
-        # the kind is read with the pending item: a note gone by the time its title is cut
-        # (a re-read would find None) is still cut, and no item carries the kind out
-        wt = 'Q:\\work\\Repo\\.claude\\worktrees\\my-slug'
-        self.views.rows = [finding(target=wt, fix='python Q:/kit/tools/x.py')]
-        act = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})['id']
-        self.ok('POST', '/to_pm/send', OWNER)
-        real = self.store.get
-
-        def gone(collection, doc_id, *a, **k):
-            return None if (collection, doc_id) == ('to_pm', act) else real(
-                collection, doc_id, *a, **k)
-        with mock.patch.object(self.store, 'get', side_effect=gone):
-            for kw in self.REMOTE:
-                with self.subTest(caller=kw):
-                    kw = dict(kw)
-                    role = kw.pop('role')
-                    for items in (self.ok('GET', '/pending', role, **kw)['items'],
-                                  self.ok('GET', '/snapshot', role, **kw)['pending'],
-                                  self.ok('GET', '/wait', role, query=self.WAIT,
-                                          **kw)['pending']):
-                        got = {d['id']: d for d in items}[act]
-                        self.assertNotIn('Q:', got['title'])
-                        self.assertIn('.../my-slug', got['title'])
-                        self.assertNotIn('note', got)
-            for items in (self.ok('GET', '/pending', OWNER)['items'],
-                          self.ok('GET', '/wait', OWNER, query=self.WAIT)['pending']):
-                self.assertNotIn('note', {d['id']: d for d in items}[act])
 
     def test_a_json_escaped_share_is_cut(self):
         # a share path inside JSON text: each backslash doubled (\\\\nas\\share\\...)
@@ -4400,28 +3839,6 @@ class FindingsTest(ApiCase):
                                                                                 fix=fix)])
         self.mark()
         self.assertEqual(self.ok('GET', '/finding_marks', OWNER)['items'][0]['target'], wt)
-        act = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP,
-                                                'refs': ['Q:\\home\\Jane Doe\\x']})['id']
-        made = self.store.get('to_pm', act)
-        got = self.ok('GET', '/to_pm', OWNER)['items']
-        self.assertEqual([(d['text'], d['refs']) for d in got], [(made['text'], made['refs'])])
-        self.assertIn(fix, made['text'])
-        self.assertIn('Q:\\home\\Jane Doe\\x', made['refs'])
-
-    def test_an_edit_never_makes_or_unmakes_an_act_note(self):
-        act = self.ok('POST', '/to_pm', OWNER, {'kind': 'act', 'finding': FP})['id']
-        note = self.ok('POST', '/to_pm', OWNER, {'kind': 'question', 'text': 't'})['id']
-        for pid, kind in ((act, 'question'), (act, 'fyi'), (note, 'act')):
-            with self.subTest(id=pid, kind=kind):
-                self.refused('invalid', 'kind', 'POST', '/to_pm/%s/edit' % pid, OWNER,
-                             {'kind': kind})
-        self.assertEqual(self.store.get('to_pm', act)['kind'], 'act')
-        self.assertEqual(self.store.get('to_pm', note)['kind'], 'question')
-        # the same kind, or any other change, is still an edit
-        self.ok('POST', '/to_pm/%s/edit' % act, OWNER, {'kind': 'act', 'text': 'reworded'})
-        self.assertEqual(self.store.get('to_pm', act)['text'], 'reworded')
-        self.ok('POST', '/to_pm/%s/edit' % note, OWNER, {'kind': 'fyi'})
-        self.assertEqual(self.store.get('to_pm', note)['kind'], 'fyi')
 
 
 class FindingsSourceTest(unittest.TestCase):
@@ -4691,13 +4108,10 @@ class FilingTest(ApiCase):
             got = self.ok('GET', '/wait', AGENT, query={'pending': '1', 'for': key, 'timeout': '0'})
             return [(p['id'], p.get('filed')) for p in got['pending']]
         self.assertEqual(wait('kit-1'), [(logs, True), (dones, True)])
-        # the PM: its own filed question; the asker's handed ones only once its 4 h hand-over
-        # (HAND_OVER_S) has run out, not after the 30 min push reach
+        # the PM: its own filed question alone, however long the asker's wait
         self.assertEqual(wait('pm'), [(mine, True)])
-        mono[0] += api.ACK_WINDOW_S
+        mono[0] += 5 * 3600
         self.assertEqual(wait('pm'), [(mine, True)])
-        mono[0] += api.HAND_OVER_S
-        self.assertEqual(wait('pm'), [(logs, True), (dones, True), (mine, True)])
         self.ok('POST', '/questions/%s/log' % logs, AGENT,
                 {'if_version': self.doc(logs)['version']})
         self.ok('POST', '/questions/%s/done' % dones, AGENT,

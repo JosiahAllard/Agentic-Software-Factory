@@ -20,5 +20,4 @@ OWNER_ROUTES = {
     'hub_answer': ('POST', '/questions/{id}/answer'),
     'hub_todo_done': ('POST', '/todos/{id}/done'),
     'hub_story_submit': ('POST', '/stories'),
-    'hub_to_pm_send': ('POST', '/to_pm/send'),
 }

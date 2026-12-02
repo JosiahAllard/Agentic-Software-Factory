@@ -36,6 +36,13 @@ class HoldCitations(unittest.TestCase):
         self.assertEqual(len(res.warnings), 1)
         self.assertIn('`blocked_on: owner` cites no', res.warnings[0].message)
         self.assertIn('so the hold is void', res.warnings[0].message)
+        # the form it suggests is one `block --on owner` takes: a hub id, never an R-nnnn alone
+        self.assertIn('hub.py questions add --record <REPO>:FOO', res.warnings[0].message)
+        self.assertIn('`block FOO --on owner --owner-ask "<Q-nnn: the question>"`',
+                      res.warnings[0].message)
+        self.assertNotIn('R-nnnn: until', res.warnings[0].message)
+        self.assertIsNone(rmod.owner_citation_error('FOO', owner_ask='Q-1027: the question'))
+        self.assertIsNotNone(rmod.owner_citation_error('FOO', reason='R-9092: until it lands'))
         self.assertEqual((res.subject, res.findings, res.red), (1, [], False))
 
     def test_the_block_reason_note_cites_the_hold(self):

@@ -144,9 +144,10 @@ def check_hold_citations(snap):
             if not rmod.hold_citations(rec):
                 warned.append(rmod.Finding(HOLD_CITATIONS, rec.path, n, '`blocked_on: %s` cites '
                                            'no R-nnnn, H-<repo>-nnnn, Q-nnn, T-nnn, A-nnn or '
-                                           'item:<ID> it waits on, so the hold is void: unblock it, or cite the ruling and '
-                                           'its end condition with `block %s --on %s --reason '
-                                           '"R-nnnn: until ..."`' % (value, rec.id, value)))
+                                           'item:<ID> it waits on, so the hold is void: unblock it, '
+                                           'or cite the hub ask that ends it, a question '
+                                           % value + rmod.OWNER_HOLD_FORM
+                                           % {'hub': 'hub.py', 'id': rec.id}))
     return CheckResult(HOLD_CITATIONS, subjects, (), unit='owner holds',
                        warnings=warned, proxy='reads the ids in q, owner_ask, blocked_on and the '
                        '`Blocked on` body lines; hold_ruling and resume are not citations')

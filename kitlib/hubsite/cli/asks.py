@@ -97,7 +97,7 @@ stories, notes to the PM, inbox and hand-offs, and pending and wait.
       with --for KEY as well, until an item for session KEY is pending; with --except, items
       with those ids (ones already acted on, still pending until the PM logs them) are left out.
       The PM waits with --for pm. Prints `HUB <rev> <kind> <id> from=K <title>` for each
-      pending item (R and K as for pending) and `HUB <rev> <collection>
+      pending item (K as for pending) and `HUB <rev> <collection>
       <id> <op> <status>` for each change, exit 0. With --timeout S: exit 4 and no line when S
       seconds pass with neither. Without it the wait has no end of its own. A hub that goes
       down after a poll of the wait was answered (port closed, or `REFUSED store`: a restart) is

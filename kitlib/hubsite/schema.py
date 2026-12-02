@@ -15,7 +15,7 @@ field tables), checked by the store before every write.
                          store
 
 A field that is absent or null passes its type check unless it is required: the page writes many
-fields as null until they are set (sent_at, q, reply). Unknown fields pass. The status values and
+fields as null until they are set (done_at, detail). Unknown fields pass. The status values and
 the ref prefixes stay in kitlib.hubvalidate (STATUSES, REF_COLLECTIONS), the single source.
 Nothing here prints, parses arguments or exits.
 """

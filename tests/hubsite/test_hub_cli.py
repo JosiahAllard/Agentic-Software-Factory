@@ -138,7 +138,7 @@ class UsageCase(CliCase):
         code, out, err = self.run_cli()
         self.assertEqual((code, out), (2, ''))
         self.assertIn('USAGE: give a verb: serve, status, setup, open, unpair, stop, restart, '
-                      'questions, answer, todos, stories, to-pm, inbox, pages, approvals, '
+                      'questions, answer, todos, stories, inbox, pages, approvals, '
                       'handoffs, skill-edit, pending, wait or validate\n', err)
         self.assertEqual(sorted(HUB.VERBS), sorted(cli_usage.VERB_NAMES))     # every verb it has
         self.assertEqual(self.run_cli('launch')[0], 2)
@@ -1553,18 +1553,15 @@ class PendingCase(VerbCase):
         self.assertEqual(self.ok('pending'), [])
         self.assertEqual(self.ask(), ['ASKED Q-1000'])
         self.assertEqual(self.ok('answer', 'Q-1000', '--choice', '1'), ['ANSWERED Q-1000 right'])
-        self.assertEqual(self.ok('to-pm', 'add', '--text', 'look at this', '--repo', 'kit'),
-                         ['QUEUED P-001'])
-        self.assertEqual(self.ok('to-pm', 'send'), ['SENT P-001'])
         want = self.direct('/pending')
-        self.assertEqual(len(want['items']), 2, want)
+        self.assertEqual(len(want['items']), 1, want)
         self.assertEqual(json.loads('\n'.join(self.ok('pending', '--json'))), want)
         self.assertEqual(self.ok('pending'), [
-            '%s %s [%s] to=%s from=%s %s%s' % (i['kind'], i['id'], i['repo'] or '-', i['route'],
-                                               i['from'], 'class=%s ' % i['class']
-                                               if 'class' in i else '', i['title'])
+            '%s %s [%s] from=%s %s%s' % (i['kind'], i['id'], i['repo'] or '-', i['from'],
+                                         'class=%s ' % i['class'] if 'class' in i else '',
+                                         i['title'])
             for i in want['items']])
-        self.assertIn('Q-1000 [kit] to=pm from=pm class=go which way', self.ok('pending')[0])
+        self.assertIn('Q-1000 [kit] from=pm class=go which way', self.ok('pending')[0])
 
     def filed_pair(self):
         """Q-1000 answered and filed into its record (as the store holds it), Q-1001 only answered."""
@@ -1588,12 +1585,12 @@ class PendingCase(VerbCase):
         for qid in ('Q-1000', 'Q-1001'):
             self.ok('answer', qid, '--choice', '0')
         self.assertEqual(self.ok('pending', '--for', 'pm'), [
-            'question Q-1000 [kit] to=pm from=pm which way',
+            'question Q-1000 [kit] from=pm which way',
             'AUDIT classed answers, no record to file into:',
-            'question Q-1001 [kit] to=pm from=pm class=go which go'])
+            'question Q-1001 [kit] from=pm class=go which go'])
         self.assertEqual(self.ok('pending'), [
-            'question Q-1000 [kit] to=pm from=pm which way',
-            'question Q-1001 [kit] to=pm from=pm class=go which go'])
+            'question Q-1000 [kit] from=pm which way',
+            'question Q-1001 [kit] from=pm class=go which go'])
 
     def test_wait_pending_marks_a_filed_question(self):
         self.filed_pair()
@@ -1888,23 +1885,6 @@ class WriteCase(VerbCase):
             'stories', 'add', '--repo', 'kit', '--title', 't', '--story-file',
             os.path.join(self.home, 'absent.md')))
 
-    def test_messages_to_the_pm_are_queued_sent_and_replied_to(self):
-        self.assertEqual(self.ok('to-pm', 'send'), ['SENT nothing'])
-        self.assertEqual(self.ok('to-pm', 'add', '--text', 'first', '--repo', 'kit'),
-                         ['QUEUED P-001'])
-        self.assertEqual(self.ok('to-pm', 'add', '--text', 'second\nline', '--urgent'),
-                         ['QUEUED P-002'])
-        self.assertEqual(self.ok('to-pm'), ['P-001 queued [kit] first', 'P-002 queued [-] second line'])
-        self.assertEqual(self.ok('to-pm', 'send'), ['SENT P-001 P-002'])
-        (code, out, err) = self.run_cli('to-pm', 'reply', 'P-001', 'done as asked', RULING)
-        self.assertEqual(code, 2, 'a ruling id is no argument of reply: %r' % ((out, err),))
-        self.assertEqual(self.ok('to-pm', 'reply', 'P-001', 'done as asked'),
-                         ['REPLIED P-001'])
-        self.assertEqual(self.ok('to-pm', 'reply', 'P-002', 'seen'), ['REPLIED P-002'])
-        docs = self.direct('/to_pm?status=all')['items']
-        self.assertEqual([(d['reply'], d.get('ruling')) for d in docs],
-                         [('done as asked', None), ('seen', None)])
-
     def test_the_inbox_is_posted_to_listed_and_read(self):
         self.assertEqual(self.ok('inbox'), [])
         self.assertEqual(self.ok('inbox', 'add', '--text', 'the answer', '--title', 'about it',
@@ -2086,8 +2066,8 @@ class WaitVerbCase(VerbCase):
         items = self.direct('/pending')['items']
         self.assertEqual([i['id'] for i in items], ['Q-1000'])
         self.assertEqual(self.ok('wait', '--pending', '--timeout', '5'),
-                         ['HUB %d %s Q-1000 to=pm from=pm which way' % (self.hub.store.revision,
-                                                                       items[0]['kind'])])
+                         ['HUB %d %s Q-1000 from=pm which way' % (self.hub.store.revision,
+                                                                 items[0]['kind'])])
 
     def test_a_wait_argument_that_is_no_number_is_a_usage_error(self):
         for argv in (('wait', '--timeout', 'soon'), ('wait', '--timeout', '-1'),
@@ -2129,25 +2109,24 @@ class DirectQuestionCase(VerbCase):
         self.assertEqual(sorted(line.split()[1] for line in self.ok('pending')),
                          sorted([mine, theirs, pms]))
         self.assertEqual(self.ok('wait', '--pending', '--for', 'other', '--timeout', '5'),
-                         ['HUB %d %s %s to=other from=other theirs' % (
+                         ['HUB %d %s %s from=other theirs' % (
                              self.hub.store.revision, got['items'][0]['kind'], theirs)])
 
-    def test_pending_and_wait_lines_say_who_handles_each_item_and_whose_it_is(self):
+    def test_pending_and_wait_lines_say_whose_each_item_is(self):
         mine, pms = self.asks('kit', 'mine'), self.ask('pms')[0].split()[1]
         for qid in (mine, pms):
             self.ok('answer', qid, '--choice', '0')
         kind = self.direct('/pending')['items'][0]['kind']
-        # kit has never waited: the PM handles its answer too
         self.assertEqual(sorted(self.ok('pending')),
-                         sorted(['%s %s [kit] to=pm from=kit class=go mine' % (kind, mine),
-                                 '%s %s [kit] to=pm from=pm class=go pms' % (kind, pms)]))
+                         sorted(['%s %s [kit] from=kit class=go mine' % (kind, mine),
+                                 '%s %s [kit] from=pm class=go pms' % (kind, pms)]))
         rev = self.hub.store.revision
         self.assertEqual(self.ok('wait', '--pending', '--for', 'kit', '--timeout', '5'),
-                         ['HUB %d %s %s to=kit from=kit mine' % (rev, kind, mine)])
-        # handed over to kit: kit handles it now, and the PM still logs it
+                         ['HUB %d %s %s from=kit mine' % (rev, kind, mine)])
+        # the PM logs every answered question, whoever asked it
         self.assertEqual(sorted(self.ok('wait', '--pending', '--for', 'pm', '--timeout', '5')),
-                         sorted(['HUB %d %s %s to=kit from=kit mine' % (rev, kind, mine),
-                                 'HUB %d %s %s to=pm from=pm pms' % (rev, kind, pms)]))
+                         sorted(['HUB %d %s %s from=kit mine' % (rev, kind, mine),
+                                 'HUB %d %s %s from=pm pms' % (rev, kind, pms)]))
 
     def test_a_wait_for_a_key_with_nothing_for_it_times_out(self):
         self.ok('answer', self.asks('other', 'theirs'), '--choice', '0')
@@ -2314,8 +2293,7 @@ class ArgumentCase(CliCase):
              ('todos',), ('todos', 'add', '--title', 't'), ('todos', 'done', 'T-001'),
              ('todos', 'ack', 'T-001'), ('stories',),
              ('stories', 'set', 'S-001', '--status', 'review', '--if-version', '1'),
-             ('stories', 'withdraw', 'S-001'), ('to-pm',), ('to-pm', 'add', '--text', 't'),
-             ('to-pm', 'send'), ('to-pm', 'reply', 'P-001', 'text'), ('inbox',),
+             ('stories', 'withdraw', 'S-001'), ('inbox',),
              ('inbox', 'add', '--text', 't'), ('inbox', 'read', 'M-001'), ('pages',),
              ('pages', 'show', 'plan'), ('approvals',),
              ('approvals', 'show', 'A-001'), ('handoffs',),
@@ -2375,8 +2353,7 @@ class ArgumentCase(CliCase):
     def test_a_repo_given_before_add_is_sent_as_one_given_after_it(self):
         self.assertEqual(self.run_cli('setup')[0], 0)
         for verb, path, rest in (('questions', '/questions', ('--title', 't')),
-                                 ('todos', '/todos', ('--title', 't')),
-                                 ('to-pm', '/to_pm', ('--text', 't'))):
+                                 ('todos', '/todos', ('--title', 't'))):
             for argv in ((verb, '--repo', 'kit', 'add') + rest, (verb, 'add', '--repo', 'kit') + rest,
                          (verb, 'add') + rest + ('--repo', 'kit'),
                          (verb, '--repo', 'other', 'add', '--repo', 'kit') + rest):
@@ -2451,7 +2428,7 @@ class ArgumentCase(CliCase):
                      ('questions', '--status', 'nonsense'), ('todos', 'add'), ('todos', 'done'),
                      ('todos', 'ack'), ('stories', 'add', '--title', 't', '--story-file', 'f'),
                      ('stories', 'add', '--repo', 'r', '--title', 't'), ('stories', 'set', 'S-001'),
-                     ('to-pm', 'add'), ('to-pm', 'reply', 'P-001'), ('inbox', 'add'),
+                     ('inbox', 'add'),
                      ('inbox', 'read'), ('pending', 'now'), ('pending', '--port', '0'),
                      ('answer', 'Q-001', '--choice', '0', '--if-version', 'x'),
                      ('validate', '--store', ''), ('validate', '--port', '8790')):
@@ -2500,9 +2477,6 @@ class ArgumentCase(CliCase):
                     (('stories', 'withdraw', 'S-001'), ('POST', '/stories/S-001/withdraw', 'owner')),
                     (('stories', 'set', 'S-001', '--status', 'review', '--if-version', '4'),
                      ('POST', '/stories/S-001', 'agent')),
-                    (('to-pm', 'add', '--text', 't'), ('POST', '/to_pm', 'owner')),
-                    (('to-pm', 'send'), ('POST', '/to_pm/send', 'owner')),
-                    (('to-pm', 'reply', 'P-001', 'text'), ('POST', '/to_pm/P-001/reply', 'agent')),
                     (('inbox', 'add', '--text', 't'), ('POST', '/inbox', 'agent')),
                     (('inbox', 'read', 'M-001'), ('POST', '/inbox/M-001/read', 'owner')),
                     (('handoffs', 'add', '--kind', 'stop', '--state', 'C:/s.md', '--from',

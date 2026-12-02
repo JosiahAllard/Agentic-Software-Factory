@@ -38,7 +38,6 @@
 }
 /* The reader holds the window: nothing under it scrolls (openDoc puts .reading on the body, closeDoc takes it off). */
 body.reading{overflow:hidden}
-.pill{display:none;margin:0;font-size:.8rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
 @media (max-width:760px){
   .wrap,.wrap:has(> #pane-detail:not([hidden])){grid-template-columns:minmax(0,1fr)}
   .side{display:none}
@@ -46,7 +45,6 @@ body.reading{overflow:hidden}
   .wrap:has(> #pane-detail:not([hidden])) > .listpane{display:none}
   .detailpane{position:static;height:auto;border-left:0;padding:16px 16px 88px}
   .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);padding:4px 0 calc(6px + env(safe-area-inset-bottom))}
-  .pill{display:inline-block}
 }
 /* Between a phone and a wide window the detail pane stacks under the list instead of squeezing beside it. */
 @media (min-width:761px) and (max-width:1100px){

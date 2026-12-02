@@ -129,25 +129,24 @@ class PushCase(unittest.TestCase):
 
 
 class FiresTest(PushCase):
-    def test_an_answer_pushes_once_to_the_asking_session_and_once_to_the_pm(self):
+    def test_an_answer_pushes_once_to_the_asking_session_alone(self):
         qid = self.ask(**{'from': 'kit'})
         self.worker.poll()
         self.assertEqual(self.push.calls, [], 'an open question is nothing to push')
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['kit', 'pm'])
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
         self.assertIn('[hub push] question %s answered repo:kit from:kit route:kit attempt:1' % qid,
                       self.push.to('kit')[0])
-        self.assertIn('route:pm attempt:1', self.push.to('pm')[0])
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'pushed again with nothing new')
+        self.assertEqual(len(self.push.calls), 1, 'pushed again with nothing new')
 
-    def test_a_done_todo_pushes_once_to_its_session_and_once_to_the_pm(self):
+    def test_a_done_todo_pushes_once_to_its_session_alone(self):
         tid = self.todo(**{'from': 'kit'})
         self.worker.poll()
         self.done(tid)
         self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['kit', 'pm'])
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
         text = self.push.to('kit')[0]
         self.assertIn('[hub push] todo %s done repo:kit from:kit route:kit attempt:1' % tid, text)
         self.assertIn('A done mark is not proof: verify each step on disk, then: hub todo ack %s'
@@ -185,13 +184,13 @@ class FiresTest(PushCase):
         tid = self.todo(**{'from': 'kit'})
         self.done(tid)
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2)
+        self.assertEqual(len(self.push.calls), 1)
         self.store.update('todos', tid, {'title': 'changed'})
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'a title change pushed')
+        self.assertEqual(len(self.push.calls), 1, 'a title change pushed')
         self.ack(tid)
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'a pm_ack pushed')
+        self.assertEqual(len(self.push.calls), 1, 'a pm_ack pushed')
 
     def test_a_reanswer_pushes_again(self):
         qid = self.ask(**{'from': 'kit'})
@@ -201,11 +200,9 @@ class FiresTest(PushCase):
         self.answer(qid, 1)
         self.worker.poll()
         self.assertEqual(self.attempts('kit'), [1, 1])
-        self.assertEqual(self.attempts('pm'), [1, 1])
         self.later(push.SCHEDULE_S[0])
         self.assertEqual(self.attempts('kit'), [1, 1],
                          'a session that held it before is acknowledged by the written push')
-        self.assertEqual(self.attempts('pm'), [1, 1, 2])
 
     def test_a_session_that_picked_up_a_first_answer_or_done_before_the_worker_saw_it_hears_nothing(self):
         # red proof: PushWorker._fire without its `held and first` skip sends both once
@@ -216,11 +213,8 @@ class FiresTest(PushCase):
         self.done(tid)
         self.pick_up('kit')
         self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'])
-        self.assertIn('question %s answered' % qid, self.push.calls[0][1])
-        self.assertIn('todo %s done' % tid, self.push.calls[0][1])
         self.later(3 * 3600)
-        self.assertEqual(self.push.to('kit'), [])
+        self.assertEqual(self.push.calls, [])
 
     def test_a_reanswer_in_the_same_second_pushes_again(self):
         # red proof: fingerprint() without the answer's digest sees the same status and time
@@ -230,7 +224,7 @@ class FiresTest(PushCase):
         self.worker.poll()
         self.answer(qid, 1)
         self.worker.poll()
-        self.assertEqual(self.attempts('pm'), [1, 1])
+        self.assertEqual(self.attempts('kit'), [1, 1])
 
     def test_a_reopen_pushes_once_and_is_not_retried_after_written(self):
         tid = self.todo(**{'from': 'kit'})
@@ -238,11 +232,11 @@ class FiresTest(PushCase):
         self.worker.poll()
         self.done(tid, False)
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 4)
+        self.assertEqual(len(self.push.calls), 2)
         self.assertIn('[hub push] todo %s open' % tid, self.push.to('kit')[1])
         self.assertIn('Reopened by the owner', self.push.to('kit')[1])
         self.later(3 * 3600)
-        self.assertEqual(len(self.push.calls), 4, 'a written reopen was sent again')
+        self.assertEqual(len(self.push.calls), 2, 'a written reopen was sent again')
 
     def test_a_todo_the_owner_adds_goes_to_the_pm_only_until_acked(self):
         tid = self.ok('POST', '/todos', OWNER, {'title': PLANTED})['id']
@@ -267,7 +261,6 @@ class RetryTest(PushCase):
         self.later(push.SCHEDULE_S[1])
         self.later(push.SCHEDULE_S[2])
         self.assertEqual(self.attempts('kit'), [1, 2, 3, 4])
-        self.assertEqual(self.attempts('pm'), [1, 2, 3, 4])
 
     def test_an_uncertain_write_waits_for_the_next_slot(self):
         self.push.states['kit'] = push.UNCERTAIN
@@ -292,20 +285,19 @@ class RetryTest(PushCase):
 
 
 class AckTest(PushCase):
-    def test_the_session_picking_it_up_stops_its_pushes_and_the_pm_goes_on(self):
+    def test_the_session_picking_it_up_stops_its_pushes(self):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
         self.pick_up('kit')
         self.later(push.SCHEDULE_S[0])
         self.assertEqual(self.attempts('kit'), [1])
-        self.assertEqual(self.attempts('pm'), [1, 2])
 
     def test_a_quiet_round_reads_no_owed_item_whole_and_an_ack_or_a_log_still_ends_it(self):
         # red proof: _acks reading each owed item whole (store.get) and fingerprinting it again
         # every round, so a round's cost grows with the outbox (KIT-HUB-PUSH-OUTBOX-GROWTH)
-        qids = [self.ask(**{'from': 'kit'}) for _ in range(3)]
-        for qid in qids:
+        kits, qids = self.ask(**{'from': 'kit'}), [self.ask() for _ in range(3)]
+        for qid in [kits] + qids:
             self.answer(qid)
         tid = self.todo()
         self.done(tid)
@@ -344,13 +336,13 @@ class AckTest(PushCase):
         self.later(3 * 3600)
         self.assertEqual(self.attempts('pm'), [1])
 
-    def test_a_logged_question_stops_both(self):
+    def test_a_logged_question_stops_its_asker(self):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
         self.store.update('questions', qid, {'status': 'logged'})
         self.later(3 * 3600)
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], [1]))
+        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], []))
 
     def test_a_filed_question_goes_on_pushing_its_asker_until_it_is_picked_up_or_logged(self):
         # red proof: the fingerprint's raw status (answered -> filed fires nothing and drops the
@@ -361,10 +353,9 @@ class AckTest(PushCase):
         self.store.update('questions', qid, {'status': 'filed'})
         self.later(push.SCHEDULE_S[0])
         self.assertEqual(self.attempts('kit'), [1, 2], 'its asker reads it')
-        self.assertEqual(self.attempts('pm'), [1], 'the asker, not the PM, handles it')
         self.store.update('questions', qid, {'status': 'logged'})
         self.later(3 * 3600)
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1, 2], [1]))
+        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1, 2], []))
 
     def test_a_question_filed_before_the_worker_saw_it_answered_still_pushes_its_asker(self):
         qid = self.ask(**{'from': 'kit'})
@@ -405,7 +396,7 @@ class AckTest(PushCase):
         self.worker.poll()
         self.store.delete('todos', tid)
         self.later(3 * 3600)
-        self.assertEqual(len(self.push.calls), 2)
+        self.assertEqual(len(self.push.calls), 1)
         with open(os.path.join(self.folder, push.OUTBOX), encoding='utf-8') as f:
             self.assertEqual(json.load(f), {})
 
@@ -494,9 +485,9 @@ class RestartTest(PushCase):
         self.worker.poll()
         self.worker = self.make()
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'a written push was sent again at the start')
+        self.assertEqual(len(self.push.calls), 1, 'a written push was sent again at the start')
         self.later(push.SCHEDULE_S[0])
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1, 2], [1, 2]))
+        self.assertEqual(self.attempts('kit'), [1, 2])
 
     def test_an_item_answered_again_while_down_fires_afresh_at_the_start(self):
         qid = self.ask(**{'from': 'kit'})
@@ -524,17 +515,17 @@ class RestartTest(PushCase):
                 return None
             return {r: st['attempt'] for r, st in entry.get('recipients', {}).items()}
         deadline = time.monotonic() + 10
-        while owed() != {'kit': 1, 'pm': 1} and time.monotonic() < deadline:
+        while owed() != {'kit': 1} and time.monotonic() < deadline:
             threading.Event().wait(0.05)
-        self.assertEqual(owed(), {'kit': 1, 'pm': 1}, 'the running worker did not save its round')
+        self.assertEqual(owed(), {'kit': 1}, 'the running worker did not save its round')
         self.worker._save = lambda: None        # the process dies: no save on the way out
         self.assertTrue(self.worker.stop(push.STOP_S))
-        self.assertEqual(len(self.push.calls), 2)
+        self.assertEqual(len(self.push.calls), 1)
         self.worker = self.make()
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'the restart sent again at once')
+        self.assertEqual(len(self.push.calls), 1, 'the restart sent again at once')
         self.later(push.SCHEDULE_S[0])
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1, 2], [1, 2]))
+        self.assertEqual(self.attempts('kit'), [1, 2])
 
     def test_an_outbox_entry_with_no_status_is_dropped_and_the_others_still_go(self):
         # red proof: without the key checks in _entry_ok the entry survives begin() and every
@@ -636,7 +627,7 @@ class RestartTest(PushCase):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'the worker still delivers')
+        self.assertEqual(len(self.push.calls), 1, 'the worker still delivers')
         self.worker._save()
         with open(path, 'rb') as f:
             self.assertEqual(f.read(), bad, 'the unmoved outbox was written over')
@@ -652,7 +643,7 @@ class RestartTest(PushCase):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual(len(self.push.calls), 2, 'the worker still delivers')
+        self.assertEqual(len(self.push.calls), 1, 'the worker still delivers')
         self.worker._save()
         self.assertTrue(os.path.isdir(path), 'the unread outbox was replaced')
         self.assertEqual(os.listdir(path), [])
@@ -692,19 +683,19 @@ class ResetTest(unittest.TestCase):
                                                  'class': 'go'})['id']
         call('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0})
         w.poll()
-        self.assertEqual(len(fake.calls), 2)
+        self.assertEqual(len(fake.calls), 1)
         tid = call('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir']})['id']
         for i in range(20):
             st.update('todos', tid, {'title': 't%d' % i})
         self.assertTrue(st.changes_since(w._rev).reset)
         w.poll()
-        self.assertEqual(len(fake.calls), 2, 'a reset pushed what was pushed already')
+        self.assertEqual(len(fake.calls), 1, 'a reset pushed what was pushed already')
         call('POST', '/todos/%s/done' % tid, OWNER, {'done': True})
         for i in range(20):
             st.update('todos', tid, {'title': 'u%d' % i})
         w.poll()
-        self.assertEqual([r for r, _ in fake.calls[2:]], ['pm'], 'a done hidden by a reset')
-        self.assertIn('todo %s done' % tid, fake.calls[2][1])
+        self.assertEqual([r for r, _ in fake.calls[1:]], ['pm'], 'a done hidden by a reset')
+        self.assertIn('todo %s done' % tid, fake.calls[1][1])
 
 
 class ApplyEventTest(unittest.TestCase):
@@ -750,10 +741,8 @@ class TextTest(PushCase):
         with open(os.path.join(self.folder, push.OUTBOX), encoding='utf-8') as f:
             self.assertNotIn('PUSHPROOF', f.read())
 
-    def test_a_story_or_a_note_pushes_no_free_text(self):
+    def test_a_story_pushes_no_free_text(self):
         self.ok('POST', '/stories', OWNER, {'repo': 'kit', 'title': PLANTED, 'story': NOTE})
-        self.ok('POST', '/to_pm', OWNER, {'text': PLANTED})
-        self.ok('POST', '/to_pm/send', OWNER)
         self.worker.poll()
         self.assertEqual(len(self.push.calls), 1)
         self.assertNotIn('PUSHPROOF', self.push.calls[0][1])
@@ -763,14 +752,9 @@ class TextTest(PushCase):
         self.assertEqual(push.field(None), '-')
 
 
-class StoryAndNoteTest(PushCase):
+class StoryTest(PushCase):
     def story(self):
         return self.ok('POST', '/stories', OWNER, {'repo': 'kit', 'title': 't', 'story': 's'})['id']
-
-    def sent_note(self):
-        pid = self.ok('POST', '/to_pm', OWNER, {'text': 'one'})['id']
-        self.ok('POST', '/to_pm/send', OWNER)
-        return pid
 
     def test_a_submitted_story_pushes_to_the_pm_once_until_its_status_changes(self):
         sid = self.story()
@@ -788,22 +772,6 @@ class StoryAndNoteTest(PushCase):
         self.assertEqual(self.attempts('pm'), [1, 2], 'its status changed: acknowledged')
         self.assertEqual(self.worker.status()['undelivered'], 0)
 
-    def test_a_sent_note_pushes_to_the_pm_once_until_it_is_replied_to(self):
-        self.ok('POST', '/to_pm', OWNER, {'text': 'queued only'})
-        self.worker.poll()
-        self.assertEqual(self.push.calls, [], 'a queued note is not sent yet')
-        self.ok('POST', '/to_pm/send', OWNER)
-        self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'])
-        self.assertIn('[hub push] to_pm P-001 sent repo:- from:- route:pm attempt:1',
-                      self.push.to('pm')[0])
-        self.assertIn('hub to-pm reply P-001', self.push.to('pm')[0])
-        self.worker.poll()
-        self.assertEqual(len(self.push.calls), 1, 'pushed again with nothing new')
-        self.ok('POST', '/to_pm/P-001/reply', AGENT, {'reply': 'r'})
-        self.later(push.SCHEDULE_S[0])
-        self.assertEqual(len(self.push.calls), 1, 'replied: acknowledged')
-
     def test_the_outbox_keeps_a_story_push_across_a_restart(self):
         self.push.states['pm'] = push.NO_SESSION
         self.story()
@@ -812,15 +780,6 @@ class StoryAndNoteTest(PushCase):
         self.worker = self.make()
         self.later(push.SCHEDULE_S[0])
         self.assertEqual(self.attempts('pm'), [1, 2])
-
-    def test_a_written_push_to_a_session_is_told_to_the_api(self):
-        told = []
-        self.api.pushed = told.append
-        self.push.states['zeta'] = push.NOT_WRITTEN
-        self.answer(self.ask(**{'from': 'kit'}))
-        self.answer(self.ask(**{'from': 'zeta'}))
-        self.worker.poll()
-        self.assertEqual(told, ['kit'], 'the PM and a try not written are not told')
 
 
 class WatcherTest(PushCase):
@@ -1082,7 +1041,7 @@ class ApprovalRouteTest(PushCase):
         # red proof: before this change it went to the repository's name, NO_SESSION every try
         self.route({'kit'})
         self.decide()
-        self.assertEqual(sorted(r for r, _t in self.push.calls), ['kit', push.PM_KEY])
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
         self.assertIn(' route:kit attempt:1', self.push.to('kit')[0])
         self.assertEqual(self.undelivered(), [], 'every try was written')
         self.assertEqual(self.worker._outbox, {}, 'sent once: nothing more is owed')
@@ -1093,7 +1052,7 @@ class ApprovalRouteTest(PushCase):
         self.route(())
         self.push.states['kit'] = push.NO_SESSION
         self.decide()
-        self.assertEqual(sorted(r for r, _t in self.push.calls), ['kit', push.PM_KEY])
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
         self.assertEqual([(u['recipient'], u['reason']) for u in self.undelivered()],
                          [('kit', push.NO_SESSION)])
         self.push.live.add('kit')               # the coordinator starts
@@ -1110,9 +1069,8 @@ class ApprovalRouteTest(PushCase):
         self.route({'kit'})
         self.api.handed_to = lambda kind, doc_id: 'kit' if (kind, doc_id) == ('approval', 'A-001') else None
         self.decide()
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY])
         self.later(push.schedule(1))
-        self.assertEqual(self.push.to('kit'), [])
+        self.assertEqual(self.push.calls, [])
         self.assertEqual(self.worker._outbox, {})
 
 
@@ -1202,18 +1160,20 @@ class FiledRecipientsTest(FiledPushCase):
         self.assertIn('asked by zeta', text)
         self.assertIn('hub view %s' % qid, text)
 
-    def test_a_held_answer_with_nobody_live_stays_owed_to_its_asker(self):
-        for push_obj in ('no resolve', 'none live'):
-            with self.subTest(push=push_obj):
-                self.bind('blocked', live=None if push_obj == 'no resolve' else ())
-                qid = self.ask_bound()
-                self.answer(qid)
-                self.worker.poll()
-                self.assertEqual(self.store.get('questions', qid)['filed_as'], 'held')
-                self.assertEqual([r for r, _t in self.push.calls], ['kit'],
-                                 'tried at its asker, which reads it at its next start anyway')
-                self.assertIn(qid, [p['id'] for p in self.ok('GET', '/pending', AGENT,
-                                                              query={'for': 'kit'})['items']])
+    def test_a_held_or_freed_answer_with_nobody_live_stays_owed_to_its_asker(self):
+        for after, filed_as in ((None, 'held'), ('open', 'freed')):
+            for push_obj in ('no resolve', 'none live'):
+                with self.subTest(filed_as=filed_as, push=push_obj):
+                    self.push = FakePush()
+                    self.bind('blocked', after, live=None if push_obj == 'no resolve' else ())
+                    qid = self.ask_bound()
+                    self.answer(qid)
+                    self.worker.poll()
+                    self.assertEqual(self.store.get('questions', qid)['filed_as'], filed_as)
+                    self.assertEqual([r for r, _t in self.push.calls], ['kit'],
+                                     'tried at its asker, which reads it at its next start anyway')
+                    self.assertIn(qid, [p['id'] for p in self.ok('GET', '/pending', AGENT,
+                                                                  query={'for': 'kit'})['items']])
 
     def test_a_held_answer_the_pm_asked_tells_the_pm_once(self):
         self.bind('blocked', live=())
@@ -1223,20 +1183,6 @@ class FiledRecipientsTest(FiledPushCase):
         self.later(130)
         self.assertEqual(self.attempts(push.PM_KEY), [1])
         self.assertIn('does not free record kit:EX-1', self.push.to(push.PM_KEY)[0])
-
-    def test_a_freed_record_with_no_live_coordinator_pings_the_pm_once(self):
-        self.bind('parked', 'open', live=())
-        qid = self.ask_bound()
-        self.answer(qid)
-        self.worker.poll()
-        self.later(130)
-        self.later(400)
-        self.assertEqual(self.store.get('questions', qid)['filed_as'], 'freed')
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY])
-        text = self.push.to(push.PM_KEY)[0]
-        self.assertIn('frees it, and no coordinator of repo kit is running', text)
-        self.assertIn('no ack needed', text)
-        self.assertEqual(self.push.resolved, ['kit'], 'the asker and the repo are one key here')
 
     def test_a_freed_answer_goes_to_its_live_asker(self):
         # red proof: before this change a freed filing with a live session pushed to nobody
@@ -1336,7 +1282,7 @@ class FiledRecipientsTest(FiledPushCase):
         tid = self.todo(**{'from': 'kitcoord', 'record': {'repo': 'pmrepo', 'id': 'KIT-X'}})
         self.done(tid)
         self.worker.poll()
-        self.assertEqual(sorted(r for r, _t in self.push.calls), sorted(['kitcoord', push.PM_KEY]))
+        self.assertEqual([r for r, _t in self.push.calls], ['kitcoord'])
         self.assertNotIn('start one', ''.join(t for _r, t in self.push.calls))
 
     def test_another_repo_bound_answer_does_not_go_to_the_kit_coordinator(self):
@@ -1344,8 +1290,7 @@ class FiledRecipientsTest(FiledPushCase):
         qid = self.ask(**{'from': 'zeta', 'record': {'repo': 'other', 'id': 'KIT-X'}})
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual(self.push.to('kitcoord'), [])
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY])
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
     def ask_pm_folder(self, repo='pmrepo'):
         return self.ask(**{'from': 'zeta', 'record': {'repo': repo, 'id': 'KIT-X'}})
@@ -1357,13 +1302,11 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kitcoord'])
 
-    def test_a_freed_pm_folder_record_with_no_live_kit_coordinator_names_the_kit(self):
+    def test_a_freed_pm_folder_record_with_no_live_kit_coordinator_stays_its_askers(self):
         self.bind_pm_folder(())
         self.answer(self.ask_pm_folder())
         self.worker.poll()
-        text = self.push.to(push.PM_KEY)[0]
-        self.assertIn('no coordinator of repo kitcoord is running', text)
-        self.assertNotIn('repo pmrepo', text)
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
     def test_a_fenced_home_in_the_pm_folder_reader_routes_as_before(self):
         self.bind_pm_folder({'kitcoord'})
@@ -1373,7 +1316,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.pm_folder = fenced
         self.answer(self.ask_pm_folder())
         self.worker.poll()
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY])
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
     def test_the_pm_folder_is_read_once_per_worker(self):
         self.bind_pm_folder({'kitcoord'})
@@ -1395,13 +1338,6 @@ class FiledRecipientsTest(FiledPushCase):
             with mock.patch('kitlib.config.pm.load_config', return_value=cfg):
                 self.assertEqual(push.machine_pm_folder(), '')
 
-    def test_a_freed_record_without_resolve_pings_the_pm(self):
-        self.bind('blocked', 'open')
-        qid = self.ask_bound()
-        self.answer(qid)
-        self.worker.poll()
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY])
-
     def test_nothing_fires_while_an_answer_is_being_filed(self):
         self.bind('pulled')
         qid = self.ask_bound()
@@ -1416,14 +1352,14 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
 
-    def test_an_answer_whose_filing_failed_goes_to_its_asker_and_the_pm(self):
+    def test_an_answer_whose_filing_failed_goes_to_its_asker(self):
         self.bind('pulled')
         self.views.fail = HubError('store', 'disk full', 'views')
         qid = self.ask_bound()
         self.answer(qid)
         self.worker.poll()
         self.assertIsNotNone(self.store.get('questions', qid)['filing'])
-        self.assertEqual(sorted(r for r, _t in self.push.calls), sorted(['kit', push.PM_KEY]))
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
 
     def test_a_re_answer_seen_while_it_is_filed_reaches_an_asker_that_held_the_first(self):
         self.bind('pulled')
@@ -1550,30 +1486,29 @@ class AutoDoneTest(FiledPushCase):
         self.assertEqual(self.attempts(push.PM_KEY), [1, 2])
         self.assert_hub_done(qid)
 
-    def test_a_freed_record_still_pings_the_pm_and_stays_its_askers_until_it_reads_it(self):
+    def test_a_freed_record_with_nobody_live_is_sent_its_asker_until_it_reads_it(self):
         self.bind('parked', 'open', live=())
         qid = self.ask_bound()
         self.answer(qid)
         self.worker.poll()
         self.later(130)
         self.later(400)
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY],
-                         'the freed ping still fires; the asker is not sent it')
-        self.assertIn('no coordinator of repo kit is running', self.push.to(push.PM_KEY)[0])
+        self.assertEqual(self.attempts('kit'), [1, 2, 3])
+        self.assertEqual(self.push.to(push.PM_KEY), [])
         self.assert_not_done(qid)
         self.assertEqual(self.pending_for('kit'), [qid], 'pending for its asker (the wake)')
         self.later(3600)
         self.assert_hub_done(qid)
 
     def test_an_asker_never_sent_it_counts_as_no_undelivered_try_and_no_give_up(self):
-        self.bind('parked', 'open', live=())
-        qid = self.ask_bound()
+        self.bind('blocked', live={'kit'})      # the record's coordinator stands in for zeta
+        qid = self.ask_bound(asker='zeta')
         self.answer(qid)
         self.worker.poll()
         self.later(push.GIVE_UP_S + 10)
         self.assertEqual(self.undelivered(), [])
         self.assert_not_done(qid)
-        self.assertEqual(self.pending_for('kit'), [qid], 'its asker still reads it at its start')
+        self.assertEqual(self.pending_for('zeta'), [qid], 'its asker still reads it at its start')
 
     def test_a_held_answer_told_to_the_records_coordinator_waits_for_its_asker(self):
         self.bind('blocked', live={'kit'})
@@ -1747,14 +1682,14 @@ class AutoDoneTest(FiledPushCase):
 
     def test_a_silent_asker_still_owed_the_answer_is_not_counted_undelivered(self):
         # mutation proof: _summarize counting a silent recipient reports 1 undelivered here
-        self.bind('parked', 'open', live=())
-        qid = self.ask_bound()
+        self.bind('blocked', live={'kit'})
+        qid = self.ask_bound(asker='zeta')
         self.answer(qid)
         self.worker.poll()
         self.later(10)
-        self.assertEqual([r for r, _t in self.push.calls], [push.PM_KEY], 'the freed ping alone')
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'], 'the coordinator alone')
         recipients = self.entry(qid)['recipients']
-        self.assertTrue(recipients['kit'].get('silent'), recipients)    # still owed, unsent
+        self.assertTrue(recipients['zeta'].get('silent'), recipients)   # still owed, unsent
         self.assertEqual([r for r, st in recipients.items() if not st.get('silent')
                           and st.get('last') != push.WRITTEN], [], recipients)
         self.assertEqual(self.worker.status()['undelivered'], 0)
@@ -1762,14 +1697,14 @@ class AutoDoneTest(FiledPushCase):
     def test_a_standing_rule_made_of_an_owed_answer_drops_the_hub_done_and_the_silent_asker(self):
         # mutation proof: the merge keeping `done`, `version` or `has_it`, or the silent asker,
         # leaves them on the entry (push-outbox.json) of a standing rule, which the PM logs
-        self.bind('parked', 'open', live=())
-        qid = self.ask_bound()
+        self.bind('blocked', live={'kit'})
+        qid = self.ask_bound(asker='zeta')
         self.answer(qid)
         self.worker.poll()
         self.later(10)
         before = self.entry(qid)
-        self.assertEqual((before.get('done'), type(before.get('version'))), ('kit', int))
-        self.assertTrue(before['recipients']['kit'].get('silent'))
+        self.assertEqual((before.get('done'), type(before.get('version'))), ('zeta', int))
+        self.assertTrue(before['recipients']['zeta'].get('silent'))
         self.promote(qid)
         self.worker.poll()
         after = self.entry(qid)
@@ -1778,7 +1713,7 @@ class AutoDoneTest(FiledPushCase):
         self.assertEqual(sorted(after['recipients']), [push.PM_KEY], after['recipients'])
         self.assertFalse(after['recipients'][push.PM_KEY]['once'])
         self.assertIn('standing rule', self.push.to(push.PM_KEY)[-1])
-        self.pick_up('kit')
+        self.pick_up('zeta')
         self.later(400)
         self.assert_not_done(qid)       # a standing rule is the PM's to log
 

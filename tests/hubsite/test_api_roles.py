@@ -160,10 +160,6 @@ def seed_story(store):
                                  'story': 's'}).id
 
 
-def seed_to_pm(store, status='sent'):
-    return store.add('to_pm', {'status': status, 'kind': 'fyi', 'text': 'x'}).id
-
-
 def seed_inbox(store):
     return store.add('inbox', {'text': 'x'}).id
 
@@ -234,7 +230,6 @@ def seed_skill_edit(store, status='draft'):
 
 
 MARK_BODY = {'fingerprint': FINDING['fingerprint'], 'status': 'dismissed'}
-ACT_BODY = {'kind': 'act', 'finding': FINDING['fingerprint']}
 SCHEDULE_BODY = {'task': 'maint-lint', 'repo': 'r', 'cadence': 'daily', 'at': '04:00'}
 # a switch for the one agent entry RolesCase's coordinator_entries gives
 SETTINGS_BODY = {'setting': 'coordinator', 'key': 'kit', 'value': 'on'}
@@ -274,12 +269,6 @@ ROWS = {
     ('POST', '/stories'): (None, {'repo': 'r', 'title': 't', 'story': 's'}, None),
     ('POST', '/stories/{id}'): (seed_story, {'status': 'review', 'if_version': 1}, None),
     ('POST', '/stories/{id}/withdraw'): (seed_story, None, None),
-    ('GET', '/to_pm'): (None, None, None),
-    ('POST', '/to_pm'): (None, {'text': 'x'}, None),
-    ('POST', '/to_pm/send'): (lambda s: seed_to_pm(s, 'queued'), None, None),
-    ('POST', '/to_pm/{id}/reply'): (seed_to_pm, {'reply': 'r'}, None),
-    ('POST', '/to_pm/{id}/edit'): (lambda s: seed_to_pm(s, 'queued'), {'text': 'y'}, None),
-    ('POST', '/to_pm/{id}/delete'): (lambda s: seed_to_pm(s, 'queued'), None, None),
     ('POST', '/inbox'): (None, {'text': 'x'}, None),
     ('POST', '/inbox/{id}/read'): (seed_inbox, None, None),
     ('GET', '/landings'): (None, None, None),
@@ -446,9 +435,7 @@ class RolesCase(unittest.TestCase):
                 ('POST', '/questions/{id}/edit'): AGENT, ('POST', '/questions/{id}/delete'): ANY,
                 ('POST', '/todos/{id}/edit'): ANY, ('POST', '/todos/{id}/delete'): ANY,
                 ('POST', '/stories'): OWNER, ('POST', '/stories/{id}'): AGENT,
-                ('POST', '/stories/{id}/withdraw'): OWNER, ('POST', '/to_pm'): OWNER,
-                ('POST', '/to_pm/send'): OWNER, ('POST', '/to_pm/{id}/reply'): AGENT,
-                ('POST', '/to_pm/{id}/edit'): OWNER, ('POST', '/to_pm/{id}/delete'): OWNER,
+                ('POST', '/stories/{id}/withdraw'): OWNER,
                 ('POST', '/inbox'): AGENT, ('POST', '/inbox/{id}/read'): OWNER,
                 # a landing's event is posted by tools/land.py, an agent; the owner only reads it
                 ('POST', '/landings'): AGENT,
@@ -527,13 +514,12 @@ class RolesCase(unittest.TestCase):
         self.assertEqual((status, obj['error']['code']), (403, 'forbidden'))
         self.assertEqual(store.docs('settings'), {})
 
-    def test_an_agent_cannot_mark_a_finding_unblock_a_record_or_pass_one_on(self):
+    def test_an_agent_cannot_mark_a_finding_or_unblock_a_record(self):
         # every write of the lint findings slice, by any listener, strong or not, with a body
         # the owner's call takes: the role alone decides, and nothing is written
         writes = (('/finding_marks', None, MARK_BODY),
                   ('/finding_marks/%s/delete', seed_mark, None),
-                  ('/records/r/X-1/unblock', None, {'on': 'owner', 'reason': 'r'}),
-                  ('/to_pm', None, ACT_BODY))
+                  ('/records/r/X-1/unblock', None, {'on': 'owner', 'reason': 'r'}))
         for via, strong in (('', False), ('cli', False), (api.TUNNEL_VIA, False),
                             (api.TUNNEL_VIA, True)):
             for where, seed, body in writes:

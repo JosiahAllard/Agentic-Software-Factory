@@ -308,11 +308,11 @@ class WiredTest(ServeCase):
             'answer': {'choice': 1, 'label': 'second', 'at': '2026-10-01T01:00:00Z'}})
         api = hub.api
         api._session_keys = lambda: {'kit'}           # not the launcher's sessions.json
-        marks = lambda: (dict(api._handed), dict(api._heard), dict(api._seen))
+        marks = lambda: dict(api._handed)
         before = marks()
         got = seen[0]('kit')
         self.assertEqual([(i['kind'], i['id']) for i in got], [('question', qid)])
-        self.assertEqual(marks(), before)             # no handed/heard/seen marks (_routed's own pops aside)
+        self.assertEqual(marks(), before)             # no handed marks
 
     def test_a_maker_gets_the_stores_newest_handoff_of_each_session_in_sources(self):
         seen = []

@@ -7,6 +7,8 @@ description: Use before any heavy work on the shared machine - builds beyond the
 
 Heavy work locked, light (ordinary gates, unit tiers) never. Agent run max agent cap of cores.
 
+Run needs nothing local? A remote worker may take it instead (skill coordinator-dispatch).
+
 1. Look first: `python <kit>/tools/machine_lock.py status` (queue positions, expected starts).
 2. Book only through a kit wrapper. Self-booking kit tool (`kitlib.lock.run.book`, or re-runs itself under `machine_lock.py run`): run directly, never under `machine_lock.py run`. Wrappers: `<kit>/tools/gate.py` (gates), `<kit>/tools/land.py` (landings), `<kit>/tools/daily_full.py` (daily full runs), `<kit>/tools/redfirst.py` (red-first runs), `<kit>/optional/comfy/comfy_gen.py` (local-AI generation; `up`/`down` per session), `<kit>/optional/comfy/render_glb.py` (renders). Repo runners: wrappers only if booking the kit lock; profile names them (`python <kit>/tools/doc_index.py -C <worktree> --find lock`). Other heavy: step 3.
 3. `python <kit>/tools/machine_lock.py run --repo <repo> --slug <slug> --kind <kind> [--cores N] [--within THREADS] [--expect D] [--max-wait 5m | --no-wait] [--resource NAME] -- <command>`, kind, ports from brief; `--resource`: one-holder shared thing (`ports:e2e-a`). Opted-in repo may route to a load node (`running on load node NAME: <why>`); kept here by `--node main`, `--resource`, `--cores`, `--hold`, `--within`, uncommitted tracked changes, Windows commands. Node runs committed HEAD from checkout top: no untracked/ignored files; outputs deleted unless `--artifact GLOB`. Training (`--gpu-share training`, pausable): `training.md` beside this file.

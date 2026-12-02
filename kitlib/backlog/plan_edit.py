@@ -143,8 +143,11 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
         notes.append('WARNING: scope overlaps the work of %s (filed anyway; fold it there if it '
                      'belongs there):\n  %s' % (found_on, '\n  '.join(hits)))
         found += '\nScope overlaps the work of %s when filed:\n  %s\n' % (found_on, '\n  '.join(hits))
-    sections = [body.rstrip('\n') + '\n'] if (body or '').strip() else []
-    sections += ['## Found\n\n' + found, ADD_BODY]
+    has_body = bool((body or '').strip())
+    merged = _with_found(body.rstrip('\n'), found) if has_body else None
+    sections = [merged] if merged else [body.rstrip('\n') + '\n'] if has_body else []
+    sections += [] if merged else ['## Found\n\n' + found]
+    sections.append(ADD_BODY)
     summary = summary.strip()
     pairs = [('id', rid), ('area', smod.area_from_scope(scopes)), ('priority', '-'),
              ('priority_by', '-'), ('effort', effort or '-'), ('state', 'open'),
@@ -168,10 +171,40 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
         lines.append('Marked for review: not pullable until a coordinator runs `clear-review %s '
                      '--reason T`.' % rid)
     lines.append('  body:       %s`## Found`, `## Why this is here`'
-                 % ('your `--body-file`, ' if len(sections) == 3 else ''))
+                 % ('your `--body-file`, ' if has_body else ''))
     return Change({rid: _text(pairs, '\n'.join(sections))},
                   'backlog: add %s, found on %s' % (rid, where),
                   lines)
+
+
+def _with_found(body, found):
+    """`body` with `found` added at the end of its `## Found` section, or None when it has none.
+    The section is read as offer.files_section reads `## Files`: a level-2 heading in any letter
+    case, running to the next heading of level 1 or 2; a heading inside a code fence is not one."""
+    lines = body.split('\n')
+    start = end = None
+    fenced = False
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith(omod._FENCE):
+            fenced = not fenced
+            continue
+        h = None if fenced else omod._HEADING.match(s)
+        if not h:
+            continue
+        level = len(h.group(1))
+        if start is not None and level <= 2:
+            end = i
+            break
+        if start is None and level == 2 and \
+                ' '.join((h.group(2) or '').split()).casefold() == 'found':
+            start = i
+    if start is None:
+        return None
+    end = len(lines) if end is None else end
+    head = '\n'.join(lines[:end]).rstrip('\n')
+    rest = '\n'.join(lines[end:])
+    return head + '\n\n' + found + ('\n' + rest + '\n' if rest else '')
 
 
 NAMED_FILE = re.compile(r'(?<![\w./-])[\w.-]+(?:/[\w.-]+)*/[\w-]+\.[\w-]+(?![\w/-])')

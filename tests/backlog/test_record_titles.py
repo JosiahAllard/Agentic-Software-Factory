@@ -42,6 +42,19 @@ class AddBody(StoreCase):
         self.assertIn('  body:       your `--body-file`, `## Found`, `## Why this is here`',
                       change.lines)
 
+    def test_a_body_with_a_found_section_gets_the_finding_merged_into_it(self):
+        fenced = '```\n## Found\n```\n'
+        body = '## What\n\n%s\n## found\n\nold line\n\n### sub\n\nmore\n\n## Other\n\ntail\n' % fenced
+        change = self.verb('add', 'NEW', 'a short title', ['docs/y.md'], body=body, **ADD_NONE)
+        text = self.get('NEW').body
+        self.assertEqual(text.count('## Why this is here'), 1, text)
+        found = text.index('Found on no branch')
+        self.assertTrue(text.index('## found') < text.index('old line') < text.index('more')
+                        < found < text.index('## Other') < text.index('tail'), text)
+        self.assertEqual(text.count('## Found'), 1, text)        # the fenced one only
+        self.assertIn('  body:       your `--body-file`, `## Found`, `## Why this is here`',
+                      change.lines)
+
     def test_with_no_body_the_record_still_says_where_it_was_found(self):
         self.verb('add', 'NEW', 'a short title', ['docs/y.md'], **ADD_NONE)
         new = self.get('NEW')

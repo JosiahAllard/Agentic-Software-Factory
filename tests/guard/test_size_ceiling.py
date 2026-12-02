@@ -26,7 +26,7 @@ SLACK_PERCENT = 5
 TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
-    'backlogrole.py': 1100,   # the own-pull and --as worktree reads went (backlog-role judges TOP rows only)
+    'backlogrole.py': 1170,   # own-pull reads went (TOP rows only); an unknown option is named with its full form
     'cdfail.py': 87,
     'cdtrack.py': 282,
     'commands.py': 766,

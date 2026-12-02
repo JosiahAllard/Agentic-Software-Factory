@@ -160,6 +160,26 @@ class Verbs(Base):
             with self.subTest(args):
                 self.refused(self.cmd('python "%s" %s' % (self.tool, args)))
 
+    def test_an_option_the_guard_does_not_know_is_named_with_a_form_that_works(self):
+        # argparse takes a unique prefix of a long option: the refusal names the option and what the tool reads
+        # it as, never an empty list of unread words
+        kit = backlogrole.rules.kit_tool(self.w.ctx(environ={}), backlogrole.TOOL)
+        d = self.refused(self.cmd(self.bl('set X-1 --summ s')))
+        self.assertIn('`--summ` is `--summary` to the tool', d.reason)
+        self.assertEqual(d.instead, 'python %s -C %s set X-1 --summary s' % (kit, self.wt))
+        self.allowed(self.cmd(d.instead))
+        d = self.refused(self.cmd(self.bl('set X-1 --unse priority')))
+        self.assertIn('`--unse` is `--unset` to the tool', d.reason)
+        self.assertIn('written in full it takes `', d.reason)
+        self.assertEqual(d.instead, 'python %s -C "%s" set X-1 %s' % (kit, self.wt, backlogrole.REST))
+        for args, said in (('set X-1 --prio 2', 'could be `--priority`'), ('set X-1 --nosuch 2', 'is no option')):
+            with self.subTest(args):
+                d = self.refused(self.cmd(self.bl(args)))
+                self.assertIn(said, d.reason)
+                self.assertNotIn('cannot read  ', d.reason)
+                self.assertEqual(d.instead, 'python %s set --help' % kit)
+                self.allowed(self.cmd(d.instead))
+
     def test_an_unread_word_that_could_be_a_price_says_write_them_out(self):
         for args in ('set X-1 $(cat f)', 'set X-1 --add-scope $p'):
             with self.subTest(args):

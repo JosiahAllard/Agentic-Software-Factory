@@ -29,7 +29,7 @@ Fields:
 - Resources: assigned locks, ports, devices.
 - Tests: touched tests while building; no gate before review; one gate on reviewed tip after verdict.
 - Owner: where the owner's answer is kept (record's `## Owner answer`); never restated.
-- Limits: no land, merge or push.
+- Limits: no land, merge or push (a remote worker pushes its own branch).
 
 Rules:
 - Extra checks, overridden steps only; never restates or shortens a skill checklist. No-tests brief keeps skill builder's "Delete stale tests" (commit names current cover).
@@ -42,6 +42,8 @@ Rules:
 ## Which role, which tier
 
 `roster.md` beside this file: roles, tiers, reviewer model, deep-worker requests, routing. Tiers, host model maps: `<kit>/docs/ROSTER.md`.
+
+- **Remote worker** (where your host offers a remote agent): a heavy run needing nothing local (no lock resource: GPU, device, port, live client, hub; no owner paths, local-only data or secrets) goes there, not to the lock queue. Brief self-contained. Nothing is pushed before dispatch: it starts from the work base on a new branch `kit/<slug>` and pushes only that branch (never the base, never force, never lands). It has no `<kit>` folder: the brief gives the commit form, `git commit` by explicit paths (never `git add -A`) with `Co-Authored-By: Claude <model> <noreply@anthropic.com>`, the model named in the brief (`<kit>/docs/commit.md`). Fetch the branch, `new_worktree.py --existing`; then as any branch: the one gate on the reviewed tip stays local (its record lives here), which checks what the kit's tools would. Landing removes the remote branch. No remote agent, or unreachable: dispatch locally, note why.
 
 ## Shared resources and measurements
 

@@ -868,10 +868,12 @@ def held_records(snap, session=None):
                    and (session is None or r.get('session') == session)), key=lambda r: r.id)
 
 
-def stale_holds(recs, hub, held_since, ledger=None):
+def stale_holds(recs, hub, held_since, today, ledger=None):
     """`({rid: [(id, why)]}, notes)`: for each record of `recs` held on `deliberate` with no
     `until` (record.deliberate_note), the ids its note cites that have ended since the hold was
-    written (conditions.stale). Flagged, never released.
+    written (conditions.stale). Flagged, never released. A `deliberate` hold with no `until`,
+    not held on the owner too, that is due for review (conditions.aged against `today`, ISO; a
+    hold with no usable note is due) also gets a last `(None, why)` entry.
 
     `hub()` -> `(items, why)` (hub_once) is asked only when a note cites a Q- or T- id, and the
     ledger (`ledger()` -> `(entries, why)`, default kitlib.backlog.ledger.read_all) only when one
@@ -912,18 +914,41 @@ def stale_holds(recs, hub, held_since, ledger=None):
         found = cmod.stale(note, items.get, since, ruling)
         if found:
             out[rec.id] = found
+    for rec in recs:
+        if ('deliberate' in rec.all('blocked_on') and not rmod.is_owner_held(rec)
+                and not any(m == 'deliberate' for m, _c in rmod.until_lines(rec))):
+            note = rmod.deliberate_note(rec)
+            why = cmod.aged(note.date if note else None, today)
+            if why:
+                out.setdefault(rec.id, []).append((None, why))
     return out, notes
 
 
+AGED_SHOWN = 5          # `next` prints this many aged-only STALE HOLD lines, then one overflow line
+
+
 def stale_text(found):
-    """`stale hold: <id> ended (<why>)[, ...]`: what a stale hold's line and row say."""
-    return 'stale hold: ' + ', '.join('%s ended (%s)' % f for f in found)
+    """`stale hold: <id> ended (<why>)[, ...]`: what a stale hold's line and row say; an entry
+    with no id (an aged hold, conditions.aged) says its why alone."""
+    return 'stale hold: ' + ', '.join('%s ended (%s)' % f if f[0] else f[1] for f in found)
 
 
 def stale_line(rec, rank, found):
-    """`next`'s STALE HOLD line: what ended, and what to do (flagged, never released)."""
-    return ('STALE HOLD %s (rank %s): %s -> unblock %s --on deliberate, or block it again citing '
-            'what holds it now' % (rec.id, rank, stale_text(found), rec.id))
+    """`next`'s STALE HOLD line: what ended or is due, and the renew and release commands
+    (flagged, never released)."""
+    return ('STALE HOLD %s (rank %s): %s -> renew: block %s --on deliberate --reason "<what holds '
+            'it now>"; or release: unblock %s --on deliberate --reason "<why>"'
+            % (rec.id, rank, stale_text(found), rec.id, rec.id))
+
+
+def aged_only(snap, stale):
+    """The ids of `stale` whose every entry is an aged one (no id), oldest note first (no or
+    unreadable date first), ties by id: the lines `next` caps at AGED_SHOWN."""
+    def key(rid):
+        note = rmod.deliberate_note(snap.get(rid))
+        return (note.date if note else '', rid)
+    return sorted((rid for rid, found in stale.items() if all(f[0] is None for f in found)),
+                  key=key)
 
 
 def ended_reader(snap, history):

@@ -207,12 +207,12 @@ class StaleHolds(unittest.TestCase):
     """A `deliberate` hold with no `until` whose note cites an id that has ended since the hold
     was written is flagged `stale hold: <id> ended`, never released (offer.stale_holds)."""
 
-    def judge(self, *records, hub=None, since=None, ledger=LEDGER):
+    def judge(self, *records, hub=None, since=None, ledger=LEDGER, today='2026-11-17'):
         s = snap(*records)
         got = omod.stale_holds(
             omod.held_records(s), lambda: (hub, None) if hub is not None else
             (None, 'TimeoutError: timed out'),
-            since or mock.Mock(side_effect=AssertionError('hold time read')),
+            since or mock.Mock(side_effect=AssertionError('hold time read')), today,
             ledger=lambda: ({e.id: e for e in lread.parse(ledger)}, None) if ledger else
             (None, 'no ledger_path or ledger_dir'))
         return got
@@ -225,8 +225,8 @@ class StaleHolds(unittest.TestCase):
         self.assertEqual(omod.stale_line(snap(deliberate('NODE', 'Q-2289')).get('NODE'), 3,
                                          found['NODE']),
                          'STALE HOLD NODE (rank 3): stale hold: Q-2289 ended (done 2026-11-17 '
-                         '10:06) -> unblock NODE --on deliberate, or block it again citing what '
-                         'holds it now')
+                         '10:06) -> renew: block NODE --on deliberate --reason "<what holds it '
+                         'now>"; or release: unblock NODE --on deliberate --reason "<why>"')
 
     def test_on_the_notes_day_the_end_must_come_after_the_block_commit(self):
         hold = deliberate('NODE', 'Q-2289: the WSL runtime choice')
@@ -281,16 +281,38 @@ class StaleHolds(unittest.TestCase):
         self.assertEqual((found, notes), ({}, [
             'stale holds: ledger not read (no ledger_path or ledger_dir); ruling cites not checked']))
 
-    def test_only_a_deliberate_hold_with_no_until_and_a_live_note_is_judged(self):
+    def test_only_a_deliberate_hold_with_no_until_and_a_live_note_is_judged_for_ids(self):
         # an `until` states the end (RELEASABLE's); an `Unblocked (` line after the note ended its
-        # wait; an owner hold's ask clears it itself; no note (set by hand): nothing to read
+        # wait; an owner hold's ask clears it itself; no note (set by hand): no id to read, so no
+        # hub read. The last two deliberate holds have no usable note: due for review.
         hub = mock.Mock(side_effect=AssertionError('hub read'))
         s = snap(deliberate('UNTIL', 'Q-2289', until='deliberate question:Q-2289 answered'),
                  deliberate('ENDED', '', body='Blocked on deliberate (2026-11-16): Q-2289\n'
                             'Unblocked (2026-11-17): pull by kit/x restored.'),
                  owner_held('OWN', 'Q-2289 first'),
                  deliberate('BARE', '', body='notes'))
-        self.assertEqual(omod.stale_holds(omod.held_records(s), hub, None), ({}, []))
+        self.assertEqual(omod.stale_holds(omod.held_records(s), hub, None, '2026-11-17'),
+                         ({'BARE': [(None, 'no review date')],
+                           'ENDED': [(None, 'no review date')]}, []))
+
+    def test_a_deliberate_hold_is_due_for_review_after_seven_days(self):
+        self.assertIsNone(cmod.aged('2026-11-10', '2026-11-17'))
+        self.assertEqual(cmod.aged('2026-11-09', '2026-11-17'),
+                         'held since 2026-11-09 (over 7 days)')
+        self.assertEqual(cmod.aged(None, '2026-11-17'), 'no review date')
+        self.assertEqual(cmod.aged('2026-13-45', '2026-11-17'), 'invalid review date')
+
+    def test_aged_holds_are_found_but_never_owner_or_until_holds(self):
+        found, _ = self.judge(
+            deliberate('OLD', 'nothing cited', day='2026-11-01'),
+            deliberate('NEW', 'nothing cited', day='2026-11-12'),
+            deliberate('BAD', 'x', day='2026-13-45'),
+            rec('BOTH', priority='2', priority_by='agent', state='blocked', owner_ask='Q-1 first',
+                blocked_on=['deliberate', 'owner'], body='Blocked on deliberate (2026-11-01): x'),
+            deliberate('UNTIL', 'x', day='2026-11-01', until='deliberate after Q-9'),
+            owner_held('OWN', 'Q-1 first'))
+        self.assertEqual(found, {'OLD': [(None, 'held since 2026-11-01 (over 7 days)')],
+                                 'BAD': [(None, 'invalid review date')]})
 
     def test_the_note_head_follows_a_stopped_pull_line_and_names_several_members(self):
         body = ('Stopped on branch kit/x at abc1234567, branch kept.\n'
@@ -545,17 +567,56 @@ class NextCli(unittest.TestCase):
         self.ledger(LEDGER)
         out = self.ok('next', '--all')
         self.assertIn('STALE HOLD DONE (rank 2): stale hold: Q-2289 ended (done ', out)
-        self.assertIn('STALE HOLD CMB (rank 1): stale hold: R-9197 ended (superseded by R-9204) '
-                      '-> unblock CMB --on deliberate, or block it again citing what holds it '
-                      'now', out)
-        self.assertNotIn('STALE HOLD OPEN', out)
-        self.assertIn(' | 2 stale', out.splitlines()[-1])
+        self.assertIn('STALE HOLD CMB (rank 1): stale hold: R-9197 ended (superseded by R-9204), '
+                      'held since 2026-11-10 (over 7 days) -> renew: block CMB --on deliberate '
+                      '--reason "<what holds it now>"; or release: unblock CMB --on deliberate '
+                      '--reason "<why>"', out)
+        # an open question is no end, but the hold is past seven days: due for review
+        self.assertIn('STALE HOLD OPEN (rank ', out)
+        self.assertIn('): stale hold: held since 2026-11-10 (over 7 days) -> renew: block OPEN',
+                      out)
+        self.assertIn(' | 3 stale', out.splitlines()[-1])
         rows = {line.split()[1]: line for line in self.ok('list', '--blocked').splitlines()
                 if line[:4].strip().isdigit() or line.startswith('   ')}
         self.assertIn('[stale hold: Q-2289 ended (done ', rows['DONE'])
         self.assertTrue(rows['CMB'].endswith('[deliberate]  [stale hold: R-9197 ended '
-                                             '(superseded by R-9204)]'), rows['CMB'])
-        self.assertTrue(rows['OPEN'].endswith('[deliberate]'), rows['OPEN'])
+                                             '(superseded by R-9204), held since 2026-11-10 '
+                                             '(over 7 days)]'), rows['CMB'])
+        self.assertTrue(rows['OPEN'].endswith('[deliberate]  [stale hold: held since 2026-11-10 '
+                                              '(over 7 days)]'), rows['OPEN'])
+
+    def aged_holds(self, n, **over):
+        """`n` deliberate holds `H0..`, each noted a day apart in 2026-10 (so oldest first is by
+        index), plus one open record."""
+        texts = {'H%d' % i: record_text(
+            id='H%d' % i, priority='2', priority_by='agent', state='blocked',
+            blocked_on='deliberate', scope='a/h%d.py' % i, body='Blocked on deliberate '
+            '(2026-10-%02d): nothing cited' % (n - i), **over) for i in range(n)}
+        texts['BBB'] = record_text(id='BBB', priority='3', priority_by='agent', scope='a/bbb.py')
+        self.publish(texts)
+
+    def test_aged_holds_print_five_oldest_first_then_one_overflow_line(self):
+        self.aged_holds(7)
+        out = self.ok('next')
+        lines = [ln for ln in out.splitlines() if ln.startswith('STALE HOLD ')]
+        self.assertEqual([ln.split()[2] for ln in lines], ['H6', 'H5', 'H4', 'H3', 'H2'])
+        self.assertIn('2 more aged holds: list --blocked', out)
+        self.assertIn(' | 7 stale', out.splitlines()[-1])
+        self.assertEqual(self.ok('list', '--blocked').count('[stale hold: held since'), 7)
+
+    def test_the_overflow_line_under_a_session_says_so(self):
+        self.aged_holds(6, session='kit')
+        self.assertIn('1 more aged holds in this session: list --blocked',
+                      self.ok('--session', 'kit', 'next'))
+
+    def test_the_printed_renew_and_release_commands_clear_the_due_state(self):
+        self.aged_holds(2)
+        self.assertIn('STALE HOLD H0 ', self.ok('next'))
+        self.ok('block', 'H0', '--on', 'deliberate', '--reason', 'R-9197: still held')
+        self.ok('unblock', 'H1', '--on', 'deliberate', '--reason', 'no longer held')
+        out = self.ok('next')
+        self.assertNotIn('STALE HOLD H0', out)
+        self.assertNotIn('STALE HOLD H1', out)
 
     def test_next_under_a_session_judges_only_its_held_records(self):
         def held(rid, session):

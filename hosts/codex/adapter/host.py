@@ -32,6 +32,9 @@ hands it to kitlib.hookrun.main.dispatch.
                        --apply runs to install the export into Codex
                        (hosts.codex.adapter.plugin_copy.Step; docs/plugin-source.md)
   content()            hosts.codex.adapter.content (the content renderer)
+  agent_review()       the design review reader (hosts.codex.adapter.rollouts.agent_review) the
+                       guard's design-first and tools/verdict.py add judge the kit-design-review
+                       pointer with: a spawned kit-analyst thread's rollout
 """
 import json
 
@@ -118,6 +121,10 @@ class CodexAdapter(object):
 
     def plugin_installer(self):
         return None
+
+    def agent_review(self):
+        from hosts.codex.adapter import rollouts
+        return rollouts.agent_review
 
     def plugin_copy(self, home=None, environ=None):
         from hosts.codex.adapter import plugin_copy

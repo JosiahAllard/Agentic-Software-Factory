@@ -39,8 +39,8 @@
       class (verdicts.new_sources), the branch's design review must approve it
       (verdicts.design_approval, approval_why): the analyst whose agent id kit-design-review in its
       linked worktree's git dir names, its report read through the ADAPTER's optional
-      agent_review() (Claude: hosts.claude.adapter.agent_models.agent_review; a host without one
-      refuses) and judged as the guard judges it (verdicts.design_go, docs/guard-rules.md
+      agent_review() (Claude: hosts.claude.adapter.agent_models.agent_review; Codex:
+      hosts.codex.adapter.rollouts.agent_review; a host without one refuses) and judged as the guard judges it (verdicts.design_go, docs/guard-rules.md
       `design-first`) but for the design file's hash; else an old approval (kit-design.json) that
       names a reviewer other than the session that recorded it.
       Each refusal prints `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).
@@ -161,7 +161,7 @@ def line(e):
 
 def _adapter_reader(name, environ):
     """The selected host's ADAPTER.<name>() reader, or None when that host has no such method
-    (Codex) or hosts.json cannot be read."""
+    (Codex has agent_review only) or hosts.json cannot be read."""
     try:
         make = getattr(_host.adapter_module(environ=environ).ADAPTER, name, None)
     except (ImportError, AttributeError, registry.RegistryError):

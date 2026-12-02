@@ -5,9 +5,9 @@ this module reads it and never widens it.
 Two places ask. tools/backlog.py asks for its own session (cli_role: the session mark; unmarked is
 the owner, unless a host whose chats are never the owner runs above it or the process tree cannot
 be read: then unlisted) before a write plans, with the record the write reads. The guard asks for
-a subagent (its role is the hook payload's agent type, so a PM_KIT_ROLE the command sets changes
-nothing), from the command's words (read_argv) and, only when a builder's own pull could decide,
-the record as the store holds it locally.
+a subagent, whatever its session's mark or agent type: it sorts the command's words (read_argv)
+without reading the record, the strictest, and refuses a run that could take a row only TOP may
+take (top_only); every other row is this check's, as the session.
 
   sort(verb, given, rec)        the row names a command takes, after each row's `over` narrowing
   refusal(role, rows, facts)    the text naming the first row `role` may not take, or None

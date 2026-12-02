@@ -281,9 +281,14 @@ class GivenAndHeld(Base):
         self.assertIn('default model', self.text(self.view('worker', renderer=NoModel(), brief=True), 'Model, tools'))
 
     def test_backlog_rights_are_the_policy_rows(self):
-        for name, action, want in (('worker', 'pull', 'may'), ('analyst', 'add', 'may not'),
-                                   ('analyst', 'read', 'may'), ('lander', 'close', 'only through the landing tool'),
-                                   ('worker', 'release', 'only on a record it pulled itself')):
+        # a dispatched role takes its session's rows but TOP's (owner ruling 2026-12-02); a launched
+        # session its own role's, the grant facts in plain words
+        top, none = agentview.TOP_ROWS, agentview.NO_ROWS
+        for name, action, want in (('worker', 'pull', 'as its session'), ('analyst', 'add', 'as its session'),
+                                   ('worker', 'set-price-owner', top), ('analyst', 'close-held', top),
+                                   ('worker', 'pull-held', none), ('lander', 'close', 'as its session'),
+                                   ('topic', 'release', 'only on a record it pulled itself'),
+                                   ('coordinator', 'pull', 'may')):
             with self.subTest(role=name, action=action):
                 lines = self.section(self.view(name, brief=True), 'Backlog rights').lines
                 row = next(line for line in lines if (' %s (' % action) in ' ' + line.split(': ', 1)[-1])

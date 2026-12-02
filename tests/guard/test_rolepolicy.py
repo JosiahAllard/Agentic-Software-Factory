@@ -8,7 +8,6 @@ a role with none is judged by the shared rules alone, exactly as before. The Wor
 import os
 import re
 import unittest
-from unittest import mock
 
 from kitlib import content as kcontent
 from kitlib import kitroot
@@ -21,14 +20,6 @@ from . import world as W
 MODES = {'senior-worker': 'write', 'reviewer': 'read', 'test-runner': 'test', 'lander': 'lander',
          'pm': 'controller', 'coordinator': 'read'}
 LOCK = 'python tools/machine_lock.py'
-
-
-class Rec(dict):
-    """A backlog record as kitlib.backlog.store_read's Snapshot gives it: get() and all()."""
-
-    def all(self, key):
-        v = self.get(key)
-        return [] if v is None else v if isinstance(v, list) else [v]
 
 
 def kit(modes=MODES, on=True):
@@ -404,7 +395,7 @@ class LockVerbs(Base):
         reads only the file a command runs (rules.tool_run)."""
         kit_tools, pm = self.w.kit_dir.replace('\\', '/') + '/tools', self.w.data.replace('\\', '/')
         backlog = 'python %s/backlog.py -C %s --session kit ' % (kit_tools, pm)
-        refused = (backlog + 'set EX-LOCK-SLOTS --scope kitlib/lock --scope tests/lock '
+        writes = (backlog + 'set EX-LOCK-SLOTS --scope kitlib/lock --scope tests/lock '
                              '--scope tools/machine_lock.py --scope docs/lock-api.md',
                    backlog + 'set EX-LOCK-RUN-ID --scope kitlib/lock '
                              '--scope tools/machine_lock.py --scope tests/lock/test_run.py',
@@ -425,22 +416,19 @@ class LockVerbs(Base):
                   'uv run python -m unittest tests.lock.test_machine_lock',
                   "Get-ChildItem env: | Where-Object { $_.Name -match 'MACHINE_LOCK|KIT|GATE' } | "
                   "Format-Table Name, Value")
-        # the backlog writes are judged by the backlog's roles (tests/guard/test_backlog_role.py),
-        # never as a lock call: a pm subagent is unlisted there, so backlog-role refuses them; a
-        # builder may add, and may set a record's text on its own pull (the record read pulled by
-        # the branch checked out where the tool runs: FakeGit's `main` for the PM data folder)
-        own = {'id': 'EX-LOCK', 'state': 'pulled', 'pulled_by': 'main'}
+        # the backlog writes are judged by backlog-role (tests/guard/test_backlog_role.py), never as
+        # a lock call: a set of scope or text and an add take no TOP row, so they are the tool's own
+        # check, as the session, for any subagent (owner ruling 2026-12-02; a pm subagent's TOP
+        # row: test_backlog_role.Verbs.test_a_session_only_agent_type_takes_no_top_row)
         for shell in ('bash', 'powershell'):
             for role in ('pm', 'reviewer', 'lander', 'senior-worker'):
-                for text in refused + others:
+                for text in writes + others:
                     with self.subTest(shell=shell, role=role, text=text):
                         self.assertIsNone(rolepolicy.check(self.shell(text, role, shell=shell), self.w.ctx()))
-            for text in refused:
-                with self.subTest(shell=shell, text=text):
-                    self.denied(self.shell(text, 'pm', shell=shell), 'backlog-role')
-                with self.subTest(shell=shell, text=text, role='senior-worker'), \
-                        mock.patch('kitlib.guard.backlogrole.read_record', lambda root, rid: Rec(own, id=rid)):
-                    self.allowed(self.shell(text, 'senior-worker', shell=shell))
+            for text in writes:
+                for role in ('pm', 'senior-worker'):
+                    with self.subTest(shell=shell, text=text, role=role):
+                        self.allowed(self.shell(text, role, shell=shell))
 
     def test_every_real_lock_call_is_still_read(self):
         """The lock CLI as the program, or as the script python runs, through the wrappers the

@@ -357,13 +357,22 @@ def switches(kit, repo, role, ctx=None):
         return Section(title, ['could not read: %s: %s' % (type(e).__name__, e)])
 
 
+SESSION_ROWS = 'as its session'
+TOP_ROWS = 'may not (owner or PM only; the guard refuses it)'
+NO_ROWS = 'may not (no role may)'
+
+
 def backlog(role):
-    """Its rights over every kitlib.backlog.roles ACTIONS row, grouped by the answer."""
+    """Its rights over every kitlib.backlog.roles ACTIONS row, grouped by the answer. A dispatched
+    subagent takes its session's rows (the tool judges it by its session's mark) but the ones only
+    TOP may take (policy.top_only), which the guard's backlog-role rule refuses it."""
     from kitlib.backlog import roles as broles
     subagent = role.run != 'session'
     who = broles.role_of(role.name, subagent)
-    lines = ['as %s: %s' % ('a dispatched subagent' if subagent else 'a launched session',
-                            'role %s' % who if who else 'unlisted (only risk %s)' % ', '.join(broles.UNLISTED_MAY))]
+    named = 'role %s' % who if who else 'unlisted (only risk %s)' % ', '.join(broles.UNLISTED_MAY)
+    if subagent:
+        return _subagent_backlog(named)
+    lines = ['as a launched session: %s' % named]
     # The grant facts (broles.FACTS) in plain words; one missing here shows as `with <fact>`.
     plain = {broles.OWN_PULL: 'on a record it pulled itself', broles.VIA_LAND: 'through the landing tool'}
     answers = {}
@@ -376,5 +385,20 @@ def backlog(role):
         answers.setdefault(say, []).append('%s (%s)' % (action, ', '.join(row.verbs) or 'a raw write'))
     order = lambda say: (say != 'may', say == 'may not', say)     # noqa: E731
     lines.extend('%s: %s' % (say, ', '.join(answers[say])) for say in sorted(answers, key=order))
+    lines.append('each action\'s risk and who may take it: kitlib/backlog/roles.py ACTIONS')
+    return Section('Backlog rights (kitlib/backlog/roles.py)', lines)
+
+
+def _subagent_backlog(named):
+    from kitlib.backlog import policy, roles as broles
+    top = set(policy.top_only(list(broles.ACTIONS)))
+    answers = {}
+    for action, row in broles.ACTIONS.items():
+        say = TOP_ROWS if action in top else NO_ROWS if not row.allowed and not row.when else SESSION_ROWS
+        answers.setdefault(say, []).append('%s (%s)' % (action, ', '.join(row.verbs) or 'a raw write'))
+    lines = ['as a dispatched subagent (%s): its session\'s rows (the tool judges it by its session\'s mark), '
+             'except the owner\'s and the PM\'s own rows, which the guard refuses where it reads the run' % named]
+    lines.extend('%s: %s' % (say, ', '.join(answers[say])) for say in (SESSION_ROWS, TOP_ROWS, NO_ROWS)
+                 if say in answers)
     lines.append('each action\'s risk and who may take it: kitlib/backlog/roles.py ACTIONS')
     return Section('Backlog rights (kitlib/backlog/roles.py)', lines)

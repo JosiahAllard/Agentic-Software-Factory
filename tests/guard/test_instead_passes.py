@@ -9,8 +9,8 @@ new failing form fails the test and so does a known one that now passes (take it
 It is strict: every name on it must be a row or case that was fed back, so a stale entry (a row
 renamed, removed or skipped for a placeholder) fails too.
 DecisionPins pins the refusal itself for every input whose Instead this branch changed: the same
-(verdict, rule) before and after (the own-pull rows are pinned in
-test_backlog_role.OwnPullDecision)."""
+(verdict, rule) before and after (the backlog-role rows are pinned in
+test_backlog_role.Verbs)."""
 import copy
 import os
 import re
@@ -429,8 +429,8 @@ class ExecForms(unittest.TestCase):
 
 class DecisionPins(unittest.TestCase):
     """The refusal of every input whose Instead this branch changed: the same (verdict, rule) at
-    the base and here (only the Instead text changed). The own-pull rows:
-    test_backlog_role.OwnPullDecision; test_rules.RuleTable pins the rows' own."""
+    the base and here (only the Instead text changed). The backlog-role rows:
+    test_backlog_role.Verbs; test_rules.RuleTable pins the rows' own."""
 
     def test_the_cases_refuse_as_before(self):
         for name, world, make, environ, rule in CASES:

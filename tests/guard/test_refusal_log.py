@@ -1,7 +1,8 @@
 """The guard's refusal log (kitlib/guard/refusal_log.py; docs/guard-core.md "Refusal log"): one JSON
 line per deny in `<pm_data>/audit/refusals.jsonl`, the folder made on the first write: FIELDS in
-order and nothing else, never the reason, the command, the path, the working directory or the
-Instead text, and never a folder name that could be the account's. Appends hold an OS lock
+order and nothing else, never the reason, the path or the working directory, the command and the
+Instead text only for backlog-role (masked, environment values dropped), and never a folder name
+that could be the account's. Appends hold an OS lock
 beside the log, so concurrent hooks never interleave a line, and nothing on the way starts a
 process, so a hung git cannot hold a deny up. record() never raises: no pm_data, an unreadable
 config, a busy lock or a failed write is no line."""
@@ -46,6 +47,11 @@ class Entry(unittest.TestCase):
         for secret in ('push', 'private', 'journal', 'other thing', 'You ran'):
             self.assertNotIn(secret, text)
 
+    def test_other_rules_carry_no_command_or_instead(self):
+        fields = refusal_log.entry(DENY, ACTION, 'claude', 'subagent', {}, NOW)
+        self.assertNotIn('command', fields)
+        self.assertNotIn('instead', fields)
+
     def test_absent_values_are_missing_and_no_rule_is_unknown(self):
         with mock.patch('kitlib.guard.place.classify', return_value=None):
             fields = refusal_log.entry(Decision('deny'), None, None, 'main', {}, NOW)
@@ -66,6 +72,55 @@ class Entry(unittest.TestCase):
         self.assertEqual(refusal_log.repo_of(Action('shell', cwd='C:/elsewhere', workdir=sub)), 'repo')
         with mock.patch('kitlib.guard.place.classify', return_value=None):
             self.assertEqual(refusal_log.repo_of(Action('shell', cwd=sub)), '-')
+
+
+class TextRule(unittest.TestCase):
+    """A backlog-role line (TEXT_RULES) adds the command and the Instead text, masked (_masked: the
+    profile folder and the account's name, any case, either slash) and with every environment
+    assignment's value dropped."""
+    ENV = {'USERPROFILE': 'C:\\Homes\\Name', 'USERNAME': 'Name'}
+
+    def line(self, command, instead='python C:/Homes/Name/kit/tools/backlog.py -C x close X-1 ...', env=None):
+        deny = Decision('deny', 'backlog-role', 'refused', instead)
+        return refusal_log.entry(deny, Action('shell', tool='Bash', command=command, agent='a', agent_role='worker'),
+                                 'claude', 'subagent', self.ENV if env is None else env, NOW)
+
+    def test_the_command_and_instead_are_logged(self):
+        fields = self.line('python tools/backlog.py close X-1')
+        self.assertEqual(tuple(fields), refusal_log.FIELDS + ('command', 'instead'))
+        self.assertEqual(fields['command'], 'python tools/backlog.py close X-1')
+        self.assertEqual(fields['instead'], 'python ~/kit/tools/backlog.py -C x close X-1 ...')
+
+    def test_the_profile_is_masked_in_any_case_and_either_slash(self):
+        for path in ('C:\\Homes\\Name\\x', 'c:/homes/name/x', 'C:/HOMES/NAME\\x', 'C:\\\\Homes//Name/x'):
+            with self.subTest(path):
+                self.assertEqual(self.line('python "%s"' % path)['command'], 'python "~%sx"' % path[-2])
+
+    def test_the_account_name_in_another_path_is_masked(self):
+        for path, want in (('Z:\\AgentTemp\\Name\\x', 'Z:\\AgentTemp\\<user>\\x'),
+                           ('Z:/agenttemp/NAME/x', 'Z:/agenttemp/<user>/x'),
+                           ('Z:/AgentTemp/Other/x', 'Z:/AgentTemp/Other/x'),
+                           ('Z:/AgentTemp/Names/x', 'Z:/AgentTemp/Names/x')):
+            with self.subTest(path):
+                self.assertEqual(self.line('cat %s' % path)['command'], 'cat %s' % want)
+
+    def test_environment_values_are_dropped(self):
+        for command, want in (
+                ('PM_KIT_ROLE=pm python b.py close X-1', 'PM_KIT_ROLE=... python b.py close X-1'),
+                ('export TOKEN=secret; python b.py', 'export TOKEN=...; python b.py'),
+                ('env A="x y" B=\'z\' python b.py', 'env A=... B=... python b.py'),
+                ("$env:PM_KIT_ROLE = 'coordinator'; python b.py", '$env:PM_KIT_ROLE = ...; python b.py'),
+                ('Set-Item env:TOKEN secret; python b.py', 'Set-Item env:TOKEN ...; python b.py'),
+                ('python b.py set X-1 --priority-by=agent', 'python b.py set X-1 --priority-by=agent')):
+            with self.subTest(command):
+                self.assertEqual(self.line(command)['command'], want)
+
+    def test_the_command_is_capped(self):
+        self.assertEqual(len(self.line('x' * 1000)['command']), refusal_log.COMMAND_CAP)
+
+    def test_no_command_or_instead_is_missing(self):
+        fields = self.line(None, instead=None)
+        self.assertEqual((fields['command'], fields['instead']), ('-', '-'))
 
 
 def git_dir(path):

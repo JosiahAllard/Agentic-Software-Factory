@@ -1,13 +1,13 @@
 """The backlog roles in the guard (docs/guard-jail-roles.md "Backlog roles"; docs/backlog.md "Roles").
 
-  backlog-role       a subagent's run of tools/backlog.py, judged by kitlib.backlog.roles for the role its hook payload
-                     names (Action.agent_role), from the command's words (kitlib.backlog.policy.read_argv). A
-                     PM_KIT_ROLE the line sets changes nothing. A builder's own pull (roles.OWN_PULL) is read from the
-                     store the run's folder opens, as it is locally, only when it alone would decide; an --as branch is
-                     its own from that branch's linked worktree (own_pull_refusal). A computed script word ending in
-                     /backlog.py is the tool (rules.computed_script). A script file a subagent runs, or feeds a shell
-                     on standard input, is read one level deep, its first SCRIPT_CAP bytes, a path not a regular file
-                     refused (script_file).
+  backlog-role       a subagent's run of tools/backlog.py that could take a row only TOP may take (the owner's
+                     or the PM's alone: kitlib.backlog.policy.top_only), sorted from the command's words
+                     (kitlib.backlog.policy.read_argv) without reading the record, so the strictest, whatever
+                     its session and its agent type; every other row is the tool's own check, as the session
+                     (the owner's ruling of 2026-12-02). A computed script word ending in
+                     /backlog.py is the tool (rules.computed_script). A script file a subagent runs, or feeds a
+                     shell on standard input, is read one level deep, its first SCRIPT_CAP bytes, a path not a
+                     regular file refused (script_file).
   backlog-raw-write  a write of the backlog that skips the tool and its role check: a subagent's python code that uses
                      kitlib.backlog or runs tools/backlog.py but to read (py_reach, piped_script), but not landed code
                      (landed_script); any session's but the owner's python code naming the hub's record writer
@@ -24,7 +24,6 @@ session's mark, so the tool's own check judges it there too.
 import os
 import re
 
-from kitlib.host import agentname
 from kitlib.git import refs, repo
 
 from . import commands as cm
@@ -39,8 +38,6 @@ AUDIT_FOLDER = 'audit'                          # kitlib.backlog.audit.FOLDER
 SCRIPT = 'backlog.py'
 TOOL = 'backlog'                                # rules.kit_tool's name for it
 UNIDENTIFIED = 'unidentified'                   # kitlib.hookrun.main.UNIDENTIFIED
-ASK = ('Ask a session whose role may take it (your coordinator; a coordinator asks the PM) to run it, '
-       'and say why. Every role may read the record:')
 # python code naming the backlog's library, tools/backlog.py or `kit backlog`: refused on it alone
 # unless the guard reads the code as python (py_reach: a script file, c_code, stdin_code).
 # STORE_NAME_RE: the store's ref or a folder store's records, named in code that writes (_file_write)
@@ -61,15 +58,6 @@ HUB_FILE = 'questions file [<question id>]'     # tools/hub.py's agent verb that
 REF_DIR = 'refs/backlog/'                     # kitlib.backlog.store.STORE_REF's folder
 BRANCH = 'backlog'                              # kitlib.backlog.store.BRANCH
 REMOTE_BRANCH_RE = re.compile(r'^refs/remotes/[^/]+/%s$' % BRANCH)
-
-
-def read_record(root, rid):
-    """The record `rid` as the store the checkout `root` opens holds it locally (no fetch), or
-    None: the tool's own opener, so a linked worktree whose .kit.json names no store reads its PM
-    data worktree's live store (kitlib.backlog.store_live.worktree_live_store). The guard's one read
-    of the store (patched in most tests), a read, so with no probes (opener.NO_PROBES)."""
-    from kitlib.backlog import opener
-    return opener.open_store(root, fetch=False, probes=opener.NO_PROBES).store.load().get(rid)
 
 
 def shell(event, ctx, cmd, inv, cwd, role):
@@ -153,24 +141,11 @@ def _one_word(cmd, w):
     return '"' not in w.text and '@' not in w.text and src[w.start:w.end] == '"%s"' % w.text
 
 
-def _unread(pairs, argv, who):
-    """(the sentence naming the unread words, own), ('', False) when none or the run without them
-    (a `set` with no field read judged as set-text), as its own pull, is refused too (an unread
-    `-C "$PWD"` on a `close` decides nothing); own: a verb read, so the coordinator is not the way."""
-    from kitlib.backlog import policy, roles
-    words = [t for t, ok in pairs if ok is not True]
-    if not words:
-        return '', False
-    if argv.verb is not None:
-        given = dict(argv.given, **{policy.UNKNOWN: False, 'fields': argv.given.get('fields') or ['scope']})
-        if policy.refusal(who, policy.sort(argv.verb, given, _Unheld()), (roles.OWN_PULL,)):
-            return '', False
-    return ' The guard cannot read %s (computed, or a word that can split), so it judged the run ' \
-           'as the strictest those words could make it; write them out.' \
-           % ', '.join('`%s`' % t for t in words), argv.verb is not None
-
-
 def role_run(event, ctx, cmd, inv, cwd, role):
+    """A judged subagent's run of the tool refused when it could take a row only TOP may take (policy.top_only), its
+    rows sorted from its words without reading the record (the strictest), whatever its session's mark and its agent
+    type; every other row is the tool's own check, as the session. A usage run (--help, or no verb with every word
+    read) is the tool's; a verb the guard cannot read is the strictest, every row."""
     if not _judged_subagent(event):
         return None
     mod = py_module(inv)
@@ -179,29 +154,32 @@ def role_run(event, ctx, cmd, inv, cwd, role):
     words = run_words(inv)
     if words is None:
         return None
-    from kitlib.backlog import policy, roles
+    from kitlib.backlog import policy
     pairs = argv_words(cmd, words)
     argv = policy.read_argv(pairs)
-    if argv.help:
+    unknown = bool(argv.given.get(policy.UNKNOWN))
+    if argv.help or (argv.verb is None and not unknown):
         return None
-    who = roles.role_of(agentname.bare(getattr(event, 'agent_role', None) or ''), True)
-    rows = policy.sort(argv.verb, argv.given)
-    text = policy.refusal(who, rows)
-    form, instead = '', None
-    here = cm.run_dir(inv)
-    if text and argv.rid and not argv.given.get(policy.UNKNOWN) and \
-            policy.refusal(who, rows, (roles.OWN_PULL,)) is None:
-        text, form, instead = own_pull_refusal(ctx, cmd, argv, who, here, pairs)
-    if not text:
+    top = policy.top_only(policy.sort(argv.verb, argv.given))
+    if not top:
         return None
-    # the rows were sorted as if the record were held (not read: the strictest); when the role
-    # may not take the unheld row either, that row is the one to name
-    text = policy.refusal(who, policy.sort(argv.verb, argv.given, _Unheld())) or text
-    unread, own = _unread(pairs, argv, who)     # own: written out, the own pull could allow it
-    return rules.refuse(ROLE_RULE, role, '`%s`: %s (kitlib/backlog/roles.py).%s%s%s'
-                        % (rules.bare(cmd), text, unread, form, '' if instead or own else ' ' + ASK),
-                        instead or read_alternative(ctx, cmd, here, argv))
-
+    # the unread words decided it only when the words that read take no TOP row on their own
+    read = dict((k, v) for k, v in argv.given.items() if k != policy.UNKNOWN)
+    decided = unknown and (argv.verb is None or not policy.top_only(policy.sort(argv.verb, read)))
+    name = top[0] if not decided or argv.verb is not None else 'any row'
+    text = ('`%s`: the backlog action `%s` is the owner\'s or the PM\'s alone (kitlib/backlog/roles.py TOP), and the '
+            'guard never lets a subagent take it, whatever its session' % (rules.bare(cmd), name)
+            if name != 'any row' else
+            '`%s`: the guard cannot read the verb, so the run could take a backlog action that is the owner\'s or the '
+            'PM\'s alone (kitlib/backlog/roles.py TOP), which the guard never lets a subagent take' % rules.bare(cmd))
+    if decided:
+        unread = ', '.join('`%s`' % t for t, ok in pairs if ok is not True)
+        return rules.refuse(ROLE_RULE, role, '%s. The guard cannot read %s (computed, or a word that can split), so it '
+                            'sorted the run as the strictest those words could make it: write them out (a variable '
+                            'in double quotes, "$p", is one word; --body-file <file> for text). %s'
+                            % (text, unread, LITERAL_WHY), literal_form(ctx))
+    return rules.refuse(ROLE_RULE, role, '%s. Report it to your session and let it run:' % text,
+                        session_form(ctx, cmd, argv, cm.run_dir(inv)))
 
 def _root(cmd, here, argv):
     """The folder the run names: its -C, read from `here`, the directory the tool runs in (commands.run_dir: the
@@ -213,146 +191,16 @@ def _root(cmd, here, argv):
     return rules.sh.resolve_path(argv.root, here, cmd.shell) if argv.root is not None else here
 
 
-def read_alternative(ctx, cmd, here, argv):
-    """The tool's read of the record the run names (`show <ID>`; `list` when it names none), at
-    the folder it runs on (_root: its -C, else the directory it runs in; <worktree> when unknown)."""
+REST = "<the run's other words>"   # a placeholder: the session fills the form in (no Instead ends in a full stop)
+
+
+def session_form(ctx, cmd, argv, here):
+    """The run for the session to make: the tool at the folder the run names (_root; <worktree> when unknown), its
+    verb and record (<ID> when none reads as one), the rest of its words left to the session."""
     root = _root(cmd, here, argv)
-    where = rules.quote(root) if root else '<worktree>'
-    what = 'show %s' % argv.rid if argv.rid and re.match(r'^[\w.-]+$', argv.rid) else 'list'
-    return 'python %s -C %s %s' % (rules.kit_tool(ctx, TOOL), where, what)
-
-
-class _Unheld(object):
-    """A record read as neither held nor priced, for naming the row a refusal is about."""
-
-    def get(self, key):
-        return None
-
-    def all(self, key):
-        return []
-
-
-def _branch_at(ctx, where):
-    """The branch checked out at `where` (ctx.git.current_branch), or None."""
-    try:
-        return ctx.git.current_branch(where)[0] or None
-    except Exception:                           # noqa: BLE001 - no branch: not its own
-        return None
-
-
-def _worktree_on(ctx, where, branch):
-    """True when the directory `where` is in a linked worktree whose checked-out branch is `branch`, as written: the
-    --as branch's own worktree. ctx.place reads the real path (a junction or symlink on the way goes to git) and
-    answers the main checkout, and the PM data worktree, as MAIN, so neither is ever one."""
-    if not where or not isinstance(branch, str) or not branch:
-        return False
-    place = ctx.place(where)
-    if place.kind != repo.LINKED or not place.top:
-        return False
-    return _branch_at(ctx, place.top) == branch
-
-
-def own_pull_refusal(ctx, cmd, argv, who, here=None, pairs=None):
-    """(policy.refusal, the form sentence, the form or None) for a run only a builder's own pull would allow: the
-    record read where the tool runs (_root; none when unknown) through that folder's store (read_record), its pull
-    compared with the branch the run acts as: the one checked out there, or an --as branch when `here` (run_dir; None
-    is never evidence) is its linked worktree (_worktree_on); never the main checkout or PM data worktree. The sentence
-    names the accepted way when the own pull alone would allow it, written out by own_form (no decision changes)."""
-    from kitlib.backlog import policy, roles
-    root = _root(cmd, here, argv)                # None: no record read, so never its own pull
-    rec, branch = None, None
-    if root:
-        branch = _branch_at(ctx, root)
-        if argv.branch is not None and argv.branch != branch and _worktree_on(ctx, here, argv.branch):
-            branch = argv.branch
-        if branch and argv.branch in (None, branch):
-            try:
-                rec = read_record(root, argv.rid)
-            except Exception:                   # noqa: BLE001 - a store that does not read: not its own
-                rec = None
-    facts = (roles.OWN_PULL,) if rec is not None and policy.own_pull(rec, branch) else ()
-    rows = policy.sort(argv.verb, argv.given, rec)
-    text = policy.refusal(who, rows, facts)
-    form, instead = '', None
-    if text and policy.refusal(who, rows, (roles.OWN_PULL,)) is None:
-        found = own_form(ctx, argv, who, root, here, pairs)
-        if found is not None:
-            b, wt, instead = found
-            form = OWN_FOUND % (b, rules.fwd(wt))
-        else:
-            form = OWN_FORM % (rules.kit_tool(ctx, TOOL), argv.verb,
-                               argv.rid if re.match(r'^[\w.-]+$', argv.rid) else '<ID>')
-    return text, form, instead
-
-
-def own_form(ctx, argv, who, root, here, pairs):
-    """(branch, worktree, form) for a refused run its own pull would allow: the branch it acts as (--as, else the one
-    checked out at its folder), that branch's linked worktree as the guard sees it (the tool's directory, else the -C
-    folder), and the run as one bare `python <tool> -C <worktree> <verb> <words>`, no --as, no cd. None when no such
-    worktree shows, its store (read_record) does not hold the record that branch pulled, or the words do not read."""
-    from kitlib.backlog import policy, roles
-    b = argv.branch if argv.branch is not None else (_branch_at(ctx, root) if root else None)
-    if not root or not isinstance(b, str) or not b:
-        return None
-    hp = ctx.place(here) if here else None
-    if hp is not None and hp.kind == repo.LINKED and hp.top:
-        wt = hp.top if _branch_at(ctx, hp.top) == b else None
-    else:
-        wt = ctx.place(root).top if _worktree_on(ctx, root, b) else None
-    if not wt:
-        return None
-    try:
-        rec = read_record(wt, argv.rid)
-    except Exception:                           # noqa: BLE001 - a store that does not read: not there
-        return None
-    if not policy.own_pull(rec, b) or \
-            policy.refusal(who, policy.sort(argv.verb, argv.given, rec), (roles.OWN_PULL,)) is not None:
-        return None
-    words = _rerun_words(pairs)
-    if words is None:
-        return None
-    return b, wt, 'python %s -C %s %s' % (rules.kit_tool(ctx, TOOL), rules.quote(rules.fwd(wt)), words)
-
-
-def _rerun_words(pairs):
-    """The run's words from its verb on, after its global options before the verb but -C and --as (own_form writes its
-    own -C, needs no --as), each a word both shells read as written (rules.shell_word); None when one does not read."""
-    from kitlib.backlog import policy
-    if not pairs or any(ok is not True for _t, ok in pairs):
-        return None
-    out, k = [], 0
-    while k < len(pairs):
-        text = pairs[k][0]
-        name, eq, _value = text.partition('=')
-        if text == '--':
-            k += 1
-            continue
-        if not text.startswith('-'):
-            break
-        if name.startswith('-C') and not name.startswith('--') and len(name) > 2:
-            k += 1
-            continue
-        if name not in policy.GLOBAL:
-            return None
-        take = 2 if policy.GLOBAL[name] and not eq else 1
-        if name not in ('-C', '--as'):
-            out.extend(t for t, _ok in pairs[k:k + take])
-        k += take
-    if k >= len(pairs):
-        return None
-    out.extend(t for t, _ok in pairs[k:])
-    return ' '.join(rules.shell_word(t) for t in out)
-
-
-# the form refusal sentence for a run its own pull would allow (own_pull_refusal)
-OWN_FORM = (' It is your own pull only when the record is pulled by the branch checked out in the '
-            'run\'s -C folder: run it as one call, `python %s -C <your worktree> %s %s ...`, with -C '
-            'your branch\'s linked worktree, no --as and no cd (it reads the store your worktree '
-            'opens); a worktree on another branch, the main checkout, the PM data worktree, or a '
-            'branch that does not hold the pull, does not count.')
-# the form refusal sentence when own_form found the worktree and the record in its store
-OWN_FOUND = (' The record is pulled by %s: run it as one call with -C that branch\'s worktree %s, no '
-             '--as and no cd:')
+    rid = argv.rid if isinstance(argv.rid, str) and re.match(r'^[\w.-]+$', argv.rid) else '<ID>'
+    return 'python %s -C %s %s %s %s' % (rules.kit_tool(ctx, TOOL), rules.quote(rules.fwd(root)) if root else
+                                          '<worktree>', argv.verb or '<verb>', rid, REST)
 
 
 # ---------------------------------------------------------------- code that skips the tool

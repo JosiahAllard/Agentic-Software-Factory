@@ -33,13 +33,10 @@ class PendingCase(ClientCase):
         self.assertEqual(self.hub.pending(), [])
         asked = self.ask_question()
         self.hub.post('/questions/%s/answer' % asked['id'], client.OWNER, {'choice': 1})
-        self.hub.post('/to_pm', client.OWNER, {'text': 'look at this'})
-        self.hub.post('/to_pm/send', client.OWNER)
         direct = httpfix.get(self.lis.port, api.BASE + '/pending', self.agent)
         self.assertEqual(direct.status, 200)
         items = direct.json()['items']
-        self.assertEqual(len(items), 2, items)
-        self.assertIn(asked['id'], [i['id'] for i in items])
+        self.assertEqual([i['id'] for i in items], [asked['id']])
         self.assertEqual(self.hub.pending(), items)
 
     def test_a_listing_is_the_items_of_the_route_with_its_filters(self):

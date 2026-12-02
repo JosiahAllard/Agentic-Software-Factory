@@ -1,4 +1,4 @@
-"""Push notifications: the hub tells the session that asked, and the PM, when the owner acts
+"""Push notifications: the hub tells the session that asked when the owner acts
 (docs/hub-push.md "Push notifications"). Not the store's git push (settings `push`).
 
 One PushWorker thread per hub (serve.build, when Sources.push and Sources.push_dir are set). It
@@ -15,9 +15,8 @@ item itself is read through the hub. Nothing here imports a host: the delivery o
 What fires (a fingerprint per item: a question's phase (question_phase), answer.at, a digest of
 its answer and, once it is a standing rule, standing.at, a to-do's status and done_at, an
 approval's status, decided_at and phase (and, once there is one, its commit and its failed
-apply's time), a story's and a skill edit's status and submitted_at,
-a note to the PM's status and sent_at; only a changed fingerprint fires, so a pm_ack, which leaves
-them alone, never does):
+apply's time), a story's and a skill edit's status and submitted_at; only a changed fingerprint
+fires, so a pm_ack, which leaves them alone, never does):
   answered    a question answered or answered again: not bound to a record, its filing failed,
               or filed with no `filed_as` (read as before that field)
   filed       a question's answer filed into its record, with `filed_as` (Filed answers below);
@@ -36,12 +35,12 @@ them alone, never does):
               approved
   submitted   a story the owner submitted (or submitted again): to the PM only; a skill edit
               the owner submitted: to the kit's coordinator (Api.kit_session_key) and the PM
-  sent        a note the owner sent the PM (to_pm): to the PM only
-Recipients: the item's `from` (a launcher key, or a to-do's free name) unless it is the PM's
-(PM_KEY, OWNER_FROM, empty, or is_pm), and the PM (PM_KEY) always, once. An approval has no
+Recipients: the item's `from` (a launcher key, or a to-do's free name) alone; the PM (PM_KEY)
+only when that is the PM's (PM_KEY, OWNER_FROM, empty, or is_pm). An approval has no
 `from` (its header's is Api.repo_key of its repo): it goes to that repository's coordinator, the
 first live key of Api.coordinator_keys (its name, then its coordinator sessions, as the kit's
-`kit`); with none live, its first coordinator session, else the name (_coordinator).
+`kit`); with none live, its first coordinator session, else the name (_coordinator). Nothing
+goes to the PM in place of a session that is gone: the item waits for its key.
 
 Filed answers (`filed`, by the question's `filed_as`, kitlib.hubsite.api _filed_as):
   pulled      its asker alone: someone is working on the record (the PM when the PM asked,
@@ -50,9 +49,9 @@ Filed answers (`filed`, by the question's `filed_as`, kitlib.hubsite.api _filed_
               none live; no resolve counts as none live): the asker while it is live, until it
               picks it up; else the coordinator of the record's repository or the question's
               repo (each through Api.repo_key, then as it is) while one is live, sent once;
-              else, freed: the PM, sent once (start a coordinator); held: the asker all the
-              same (it reads it at its next start too). The PM that asked is told once. A held
-              push says plainly the record is not freed: its park or block stays.
+              else the asker all the same (it reads it at its next start too). The PM that
+              asked is told once. A held push says plainly the record is not freed: its park
+              or block stays.
 An answer that is a standing rule (`standing`) also goes to the PM, who logs it, whatever its
 filed_as; a `standing` change of an answer already pushed adds the PM to the push still owed.
 
@@ -64,11 +63,11 @@ asker's key (`done`: its `from`, or the PM's when the PM asked) and the question
 the push fired (`version`). The asker has it (`has_it`) when its own pick-up acknowledges it
 (handed_to names it), when its once push is written, or when it picked the answer up before the
 push fired; one that held an earlier answer and is not sent this one gets no done. An asker the push is not sent to
-(the record's coordinator or the PM's freed ping stands in for it) is a `silent` recipient:
+(the record's coordinator stands in for it) is a `silent` recipient:
 never sent, left out of `undelivered`, acknowledged as any other and dropped at GIVE_UP_S with
 no gave-up line, so its pending item, and a stopped coordinator's wake on it, stay until it
 reads it. Only once every recipient is done with the entry is the done written: so the `filed`
-push and the `freed` ping are never cut short. The write is pinned to `version`: a new answer,
+push is never cut short. The write is pinned to `version`: a new answer,
 a promote, an asker's own log or done or any other write since wins, and the question stays as it
 is (logged here). A standing rule, an unbound answer, a classed one and one whose filing failed
 are never marked done here. A question the hub marked done takes a new answer and a promote
@@ -90,12 +89,10 @@ Each recipient is sent each item until it is acknowledged:
   from-session, to-do      the same, or pm_ack, or the to-do is no longer done
   PM, question             the question is no longer answered or filed (logged, or done: no
                            ruling), or it is filed and another session asked it (that asker
-                           reads it; it is the PM's again in `pending --for pm` once routed so),
-                           but never for a standing rule (only logging ends it: it is not
-                           marked done, kitlib.hubsite.api questions_done); the
-                           `freed` ping: its first written try
+                           reads it), but never for a standing rule (only logging ends it: it
+                           is not marked done, kitlib.hubsite.api questions_done)
   PM, to-do                pm_ack, or no longer done (an owner-added one: pm_ack)
-  PM, story or note        its status changed (hub stories set, hub to-pm reply)
+  PM, story               its status changed (hub stories set)
   either, skill edit       its status changed (hub skill-edit done or fail; the owner's
                            withdraw)
   either                   the item is withdrawn, or a newer fingerprint replaces the push
@@ -109,9 +106,6 @@ Retries: one message per recipient per round lists every item due for it (MAX_IT
 After a try the item is due again SCHEDULE_S later (2, 5, 15, 30, 60 min), then hourly, until GIVE_UP_S after its first try: then one gave-up line and it is dropped. Every
 outcome waits for the next slot; UNCERTAIN is never re-sent at once. A deliver that raises
 counts as UNCERTAIN.
-
-A try written to a session other than the PM's is told to the Api (Api.pushed): its items
-route to that key for a while with no wait open (kitlib.hubsite.api docstring "Routes").
 
 Watcher (the hub's session-watch job, kitlib.hubjobs.session_watch, docs/session-watch.md): the
 thread reads that job's health block (`jobs`, default Api.jobs_seen: GET health jobs) every
@@ -130,7 +124,7 @@ last success, `ok_at`, None before one) is the snapshot's and GET health's `watc
 Jobs (the hub's timed jobs, kitlib.hubsite.jobs): job_event(name, event, detail=None), on any
 thread, owes the PM one `job <name> <event>` push, with `detail:<detail>` after the event when
 one is given (one owed push per job name: a newer event of the same job replaces one still owed,
-its detail with it; an event in JOB_EACH, `unblocked`, `approval-expired`, `fill`, `stale-lock`,
+its detail with it; an event in JOB_EACH, `unblocked`, `approval-expired`, `stale-lock`,
 `promote-red`, `promote-revert`, `promote-machine-red` and the usage crossover's words, is owed
 once per detail instead, beside the rest, and its text says what to do: each names one thing);
 the
@@ -141,7 +135,7 @@ drops them, and the job pushes again when it fails again.
 Files, in `folder` (the launcher's state_dir):
   push-outbox.json         {"<kind>:<id>": {kind, id, event, fingerprint, status, repo, from,
                            first_at, recipients: {key: {attempt, next_at, last, once,
-                           silent}}}} (a question's also filed_as, record, record_repo, freed,
+                           silent}}}} (a question's also filed_as, record, record_repo,
                            asker_pm, coordinator and standing when they apply: its guidance;
                            done, version and has_it: "Done by the hub"), times in
                            epoch seconds, replaced whole after each round that changed it
@@ -295,12 +289,6 @@ JOB_EACH = {'stale-code': 'The hub server (serve.py, job name hub) will not rest
             'unmanaged': _CROSSOVER + 'a session with no sessions.json entry is at the weekly limit '
                          'and this job never crosses it; detail is <session>:<reason> (the reasons: '
                          'docs/launcher.md "Usage crossover"). It is left to you.',
-            'fill': 'The hub fill watch left a coordinator\'s slots free after its startable work '
-                    'waited 20 minutes; it was already nudged. Detail is <session>:<free '
-                    'slots>:<why>: `unfilled` (the auto-pull filled none or not all of them) or '
-                    'a stand-down code (off, queued, idle, unread, handoff; docs/hub-fill.md). '
-                    'Check on that coordinator: if it is not dispatching, ask it why, or clear '
-                    'what stands the auto-pull down. Once per episode; no reply is needed.',
             'stale-lock': 'The hub store-upkeep job found objects/maintenance.lock in the git '
                           'common dir of the PM data worktree older than 12 h, with no git '
                           'maintenance or gc process alive: git skips its own maintenance while '
@@ -340,11 +328,11 @@ JOB_EACH = {'stale-code': 'The hub server (serve.py, job name hub) will not rest
                                    'machine is fixed. Nothing was reverted or pushed.'}
 UNDELIVERED = 'push-undelivered.jsonl'
 COLLECTIONS = {'questions': 'question', 'todos': 'todo', 'approvals': 'approval',
-               'stories': 'story', 'to_pm': 'to_pm', 'skill_edits': 'skill_edit'}
+               'stories': 'story', 'skill_edits': 'skill_edit'}
 ANSWERED = ('answered', 'filed')          # a question's statuses that hold an unread answer
 FILED_AS = ('pulled', 'freed', 'held')    # what a filed answer did to its record (api._filed_as)
 EVENTS = ('answered', 'filed', 'standing', 'done', 'reopened', 'added', 'decided', 'expiring',
-          'applied', 'unapplied', 'submitted', 'sent')
+          'applied', 'unapplied', 'submitted')
 EXPIRING_LEAD_S = 4 * 3600                  # before expires_at: an approved one's reminder
 WATCHER_POLL_S = 30                         # between session-watch status reads on the thread
 DONE_BY = HUB_DONE_BY                       # a question's done_by when this worker marked it done
@@ -421,8 +409,6 @@ def fingerprint(kind, doc, now=None):
         return out
     if kind in ('story', 'skill_edit'):
         return [doc.get('status'), doc.get('submitted_at')]
-    if kind == 'to_pm':
-        return [doc.get('status'), doc.get('sent_at')]
     return [doc.get('status'), doc.get('done_at')]
 
 
@@ -463,8 +449,6 @@ def trigger(kind, doc, old, now=None):
         return phase
     if kind in ('story', 'skill_edit'):
         return 'submitted' if status == 'submitted' else None
-    if kind == 'to_pm':
-        return 'sent' if status == 'sent' else None
     if status == 'done':
         return 'done'
     if status == 'open' and old is not None and old[0] == 'done':
@@ -492,8 +476,8 @@ def schedule(attempt):
 
 def _question_guidance(doc_id, event, recipient, entry):
     """What to do about a question push: by its event and, for a filed answer, the record it
-    went into (`record`, `filed_as`), whether it owes the PM the `freed` ping and whether the
-    answer is a standing rule (entry flags, _fire)."""
+    went into (`record`, `filed_as`) and whether the answer is a standing rule (entry flags,
+    _fire)."""
     record = field(entry.get('record'))
     said = []
     if event == 'filed' and entry.get('filed_as') == 'pulled' and recipient != PM_KEY:
@@ -505,8 +489,8 @@ def _question_guidance(doc_id, event, recipient, entry):
                     'being worked on, so its worker reads it: hub view %s. For your information, '
                     'no ack needed.' % (record, doc_id))
     elif (event == 'filed' and entry.get('filed_as') in ('freed', 'held')
-          and not (recipient == PM_KEY and (entry.get('freed') or not entry.get('asker_pm')))):
-        # to the PM only when it asked (the freed ping and a standing rule say their own)
+          and not (recipient == PM_KEY and not entry.get('asker_pm'))):
+        # to the PM only when it asked (a standing rule says its own)
         if entry.get('filed_as') == 'held':
             said.append('The owner\'s answer is filed but does not free record %s: the record '
                         'stays as it was (still parked or blocked if it was), so do not take it '
@@ -525,11 +509,6 @@ def _question_guidance(doc_id, event, recipient, entry):
     elif event == 'answered':
         said.append('Read it: hub pending --for %s (or hub view %s). Picking it up acknowledges '
                     'this push.' % (recipient, doc_id))
-    if recipient == PM_KEY and entry.get('freed'):
-        said.append('The owner\'s answer is filed into record %s and frees it, and no '
-                    'coordinator of repo %s is running: start one to take it up (hub view %s). '
-                    'For your information, no ack needed.'
-                    % (record, field(entry.get('record_repo')), doc_id))
     if recipient == PM_KEY and entry.get('standing'):
         said.append('The owner made this answer a standing rule: hub view %s, then log it in the '
                     'ledger (hub questions log %s --if-version N); logging it '
@@ -564,9 +543,6 @@ def guidance(kind, doc_id, event, recipient, entry=None):
     if event == 'submitted':
         return ('The owner submitted a story: hub pending --for pm, then hub stories set %s '
                 '--status ... (setting its status acknowledges this push).' % doc_id)
-    if event == 'sent':
-        return ('The owner sent you a note: hub pending --for pm, then hub to-pm reply %s TEXT '
-                '(the reply acknowledges this push).' % doc_id)
     if kind == 'todo':
         return 'A done mark is not proof: verify each step on disk, then: hub todo ack %s' % doc_id
     return ('Read it: hub pending --for %s (or hub view %s). Picking it up acknowledges this push.'
@@ -928,16 +904,16 @@ class PushWorker(object):
         if kind == 'approval':
             sender = self._repo_key(doc.get('repo'))    # no `from`: its repository's coordinator
             to = self._coordinator(doc.get('repo'))     # that coordinator's live session key
-        elif kind in ('story', 'to_pm'):
+        elif kind == 'story':
             sender = ''                 # the owner's own, for the PM
         elif kind == 'skill_edit':
             sender = self._kit_key()    # the kit's coordinator commits it
         else:
             sender = doc.get('from') if isinstance(doc.get('from'), str) else ''
         to = sender if to is None else to
-        keys = [PM_KEY]
-        if event != 'added' and to and to not in (PM_KEY, OWNER_FROM) and not self._is_pm(to):
-            keys.insert(0, to)
+        # its raiser alone when that is a session's key; else (the owner's, none) the PM
+        mine = event != 'added' and to and to not in (PM_KEY, OWNER_FROM) and not self._is_pm(to)
+        keys = [to] if mine else [PM_KEY]
         now = self.clock()
         fp = self._print(kind, doc, now_at)
         first = self._first(kind, base, fp)         # not a re-answer or a re-done
@@ -1018,20 +994,16 @@ class PushWorker(object):
                     flags['asker_pm'] = True
             elif filed_as in ('freed', 'held'):
                 # the asker while it is live, else the record's coordinator while it is; with
-                # neither, a freed record pings the PM, a held answer stays owed to its asker
+                # neither, it stays owed to its asker (it reads it at its next start too)
                 live = self._live_session(doc, sender if mine else '')
                 if not mine:
                     r = PM_KEY                  # the PM asked: told once
                     flags['asker_pm'] = True
-                elif live == sender or (live is None and filed_as == 'held'):
+                elif live is None or live == sender:
                     r = sender
-                elif live is not None:
+                else:
                     r = live                    # the record's coordinator: told once
                     flags['coordinator'] = live
-                else:
-                    r = PM_KEY
-                if r == PM_KEY and filed_as == 'freed' and live is None:
-                    flags['freed'] = True       # the PM is to start a coordinator
                 if not (r == sender and mine and held == r and first):   # picked it up already
                     recipients[r] = {'attempt': 0, 'next_at': now, 'last': None,
                                      'once': r != sender or not mine or held == r}
@@ -1241,15 +1213,6 @@ class PushWorker(object):
             got = ''
         return got if isinstance(got, str) else ''
 
-    def _pushed(self, key):
-        """Tell the Api a try to `key` was written (Api.pushed: its route)."""
-        fn = getattr(self.api, 'pushed', None)
-        try:
-            if fn is not None:
-                fn(key)
-        except Exception as e:          # noqa: BLE001 - the push stands; only the route misses it
-            self.log('push: pushed(%s) failed: %s' % (field(key), type(e).__name__))
-
     def _handed(self, kind, doc_id):
         fn = getattr(self.api, 'handed_to', None)
         return fn(kind, doc_id) if fn is not None else None
@@ -1267,7 +1230,7 @@ class PushWorker(object):
         if entry['event'] == 'reopened' or entry['kind'] == 'approval':
             return False                # only a written try acknowledges it
         kind = entry['kind']
-        if kind in ('story', 'to_pm', 'skill_edit'):
+        if kind in ('story', 'skill_edit'):
             return False                # only its status changing (the fingerprint) does
         # a recipient that held the item when it fired (`once`) is acknowledged by a written try,
         # never by handed_to: that hand-over may be the old one (todos_done forgets it only after
@@ -1279,7 +1242,7 @@ class PushWorker(object):
                 return True
             if recipient == PM_KEY and (entry.get('standing')
                                         or entry['event'] in ('filed', 'standing')):
-                return False            # the PM logs it, or the freed ping's written try ends it
+                return False            # the PM logs it, or its once push's written try ends it
             if doc.get('status') == 'filed' and recipient == PM_KEY and self._asked_by(entry):
                 return True             # filed into its record: its asker reads it, not the PM
             return picked
@@ -1373,8 +1336,6 @@ class PushWorker(object):
         state = sent.state
         if recipient == PM_KEY:
             self._last = state
-        elif state == WRITTEN:
-            self._pushed(recipient)
         for key in shown:
             entry = self._outbox[key]
             st = entry['recipients'][recipient]
@@ -1460,7 +1421,7 @@ def _doc_version(doc):
 
 def _coll(kind):
     return {'question': 'questions', 'approval': 'approvals', 'story': 'stories',
-            'to_pm': 'to_pm', 'skill_edit': 'skill_edits'}.get(kind, 'todos')
+            'skill_edit': 'skill_edits'}.get(kind, 'todos')
 
 
 def _entry_ok(key, e):

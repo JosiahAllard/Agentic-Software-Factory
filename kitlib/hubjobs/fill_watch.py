@@ -2,7 +2,7 @@
 free slot and startable work is nudged, once per change (stage 1); what was told is kept in
 fill-watch.json, so a hub restart does not nudge again (stage 2); PULL_AFTER_S into an episode
 the hub pulls for it (stage 3); the nudge names the auto-pull stand-down when one holds (stage
-4); a stand-down, or slots the pull left free, tell the PM once per episode (stage 5).
+4).
 
   make(sources) -> jobs.Job | None   the job; None when launcher.repos names no repository or
                                      launcher.state_dir is not set
@@ -25,7 +25,7 @@ the hub pulls for it (stage 3); the nudge names the auto-pull stand-down when on
                                      `top`, or None; StandDownUnread when it cannot be read
   read_limits(top, cfg=None)         (backlog.fill_queued_max, backlog.fill_idle_max) of `top`
   read_survey(top)                   (queued, idle) of `top`; StandDownUnread when unread
-  read_hold(path)                    the PM's holds (fill-hold.json), {} when none; StandDownUnread
+  read_hold(path)                    the fill holds (fill-hold.json), {} when none; StandDownUnread
   hold_reason(data, repo, now)       `hold machine`, `hold repo` or None
   set_hold(path, repo, reason, until, now), clear_hold(path, repo)
                                      write or drop one hold (repo None: the machine's)
@@ -84,8 +84,8 @@ after the record's `at` (live_names' start): a session started since is a new on
 not. Records that cannot be read are `handoff unread`.
 Two stand-downs come first and are quiet (QUIET), read once per repository per run for every live
 coordinator not claimed, before its waits notices and slots: no nudge, no waits notice, no pull,
-no PM event; the key's told state is dropped, so the episode starts afresh once they end, and its
-waits pairs are kept as they were. A PM hold (fill-hold.json in launcher.state_dir, written by
+the key's told state is dropped, so the episode starts afresh once they end, and its
+waits pairs are kept as they were. A fill hold (fill-hold.json in launcher.state_dir, written by
 `launch.py fill-hold`): {"machine": hold, "repos": {launcher.repos name: hold}}, a hold {reason,
 set_at, until?} (epoch seconds; no until: until cleared), gives `hold machine` or `hold repo`
 while it is on; a file that cannot be read or has another shape is `unread` (the nudge and waits
@@ -104,16 +104,14 @@ pull_record pulls the record onto it under Session PULL_SESSION with the record'
 offer (plan.Context.offer_session); a record it does not pull has its tree and branch removed,
 but for one whose write may have landed (`unsure`). A `not-open` or `unsure` skip counts as a
 slot taken, so the coordinator's cap holds when both pull at once.
-One push to the coordinator names what was pulled and skipped (pull_text). Stage 5: a stand-down,
-or slots the pull left free, is one `fill` event to the PM (push.JOB_EACH), detail
-`<key>:<free>:<why>`, `pm` (= since) marking it told for the episode.
+One push to the coordinator names what was pulled and skipped (pull_text).
 
 One push per change: the job keeps, in fill-watch.json under launcher.state_dir (FileState), per
 key: `told` [free, ids, reason] last told, `since` (epoch seconds: the first nudge of the
 episode, reset to now when in_flight rises above the last read, and when a nudge is written whose
 free count is above the one told: the nudge that names a newly freed slot) and `in_flight` (the
-last read), and, once set, `pulled` and `pm` (the `since` of the episode pulled for and told to
-the PM). It pushes when (free, ids, reason) differ from `told`; a key with no free slot,
+last read), and, once set, `pulled` (the `since` of the episode pulled for; an older hub's
+`pm` mark is read and left alone). It pushes when (free, ids, reason) differ from `told`; a key with no free slot,
 nothing offered, or no live session is dropped, so the state coming back nudges again. A key the
 usage crossover claims, a key whose store cannot be read, and the keys a hub stop leaves unreached
 keep their state untouched. A deliver that is written or
@@ -135,18 +133,17 @@ pairs (H, L) where `next --all` passes H over on a live pull L that it outranks 
 ranked above L and in a strictly higher priority band, or a pre-emption; a tie within a band is
 no pair). A pair first seen is one push to the coordinator (waits_text: `p<n> H waits on p<m>
 pull L on B (lands first)`, a notice only: the live pull is never stopped or overridden), told
-once written or uncertain, else tried again next run. A pair still there WAITS_PM_AFTER_S (24 h)
-after first sight is one `fill` event to the PM, detail `<key>:waits:<H>:<L>`. The state is
-fill-watch.json's `_waits`: {key: {"H>L": {since (first sight, epoch seconds: a record's
-pulled_at is a date only), told, pm}}}, absent when empty. A key read drops the pairs no longer
+once written or uncertain, else tried again next run. The state is fill-watch.json's
+`_waits`: {key: {"H>L": {since (first sight, epoch seconds: a record's pulled_at is a date
+only), told}}} (an older hub's `pm` is read and left alone), absent when empty. A key read drops the pairs no longer
 there; a key with no live coordinator drops all; a claimed, unread or unreached key keeps them.
 
 Outcomes (kitlib.hubsite.jobs): a nudge is a success whose note names the keys; nothing to nudge
 is a Skip. A store or cap that cannot be read is a note. A sessions.json or crossover state that
 cannot be read (LaunchError), or a process listing that times out or fails (RuntimeError, OSError),
 is a Skip with a note: never a failure, so the runner never pushes `failing` to the PM for them.
-An auto-pull is a success whose note names it; one that raises is a note. Nothing else goes to
-the PM here but the `fill` event.
+An auto-pull is a success whose note names it; one that raises is a note. Nothing goes to the
+PM here.
 """
 import copy
 import datetime
@@ -169,11 +166,11 @@ UNREAD = 'unread'
 OFF = 'off'
 IDLE_CLASSES = ('B', 'C')
 DO_LINE = ('A hub fill watch saw a free slot and startable records: run `backlog.py next`, pull and '
-           'dispatch to fill your slots (coordinator role, Slots), unless the PM holds new work or '
+           'dispatch to fill your slots (coordinator role, Slots), unless a fill hold stops new work or '
            'you are checkpointing or standing down. No reply is needed.')
 PULL_AFTER_S = 1200             # into an episode with no stand-down: the hub pulls (stage 3)
 PULL_SESSION = 'hub-fill'       # the `Session:` of a hub pull's store commit
-MARKS = ('pulled', 'pm')        # a key's episode marks: pulled, and the PM told
+MARKS = ('pulled', 'pm')        # a key's episode marks: pulled; pm, an older hub's, read only
 UNSURE = 'unsure'               # a hub pull whose write may have landed: its tree is kept
 TAKES_SLOT = ('not-open', UNSURE)   # skips that still count against the free slots
 _UNSET = object()
@@ -181,8 +178,7 @@ PULL_DO_LINE = ('The hub fill watch pulled these records for you, each on its ow
                 'and branch: dispatch them (coordinator role, Slots). A skipped one was not '
                 'pulled, and the code says why. No reply is needed.')
 WAITS = '_waits'                # the told state's key of the waits notices (no sessions.json key)
-WAITS_PM_AFTER_S = 86400        # a pair still waiting this long after first sight tells the PM
-HOLD_FILE = 'fill-hold.json'    # the PM's holds on new work, in launcher.state_dir
+HOLD_FILE = 'fill-hold.json'    # the fill holds on new work, in launcher.state_dir
 HOLD = 'hold'
 USAGE = 'usage'
 QUIET = (HOLD, USAGE)           # stand-downs that stop the nudge too
@@ -400,7 +396,7 @@ def standdown(top, survey=None):
     return None
 
 
-# --- the PM's hold and usage (quiet stand-downs) ----------------------------------------------
+# --- the fill hold and usage (quiet stand-downs) ----------------------------------------------
 
 def _is_hold(h):
     return (isinstance(h, dict) and isinstance(h.get('reason'), str)
@@ -415,15 +411,15 @@ def read_hold(path):
     try:
         data = state.read_json(path)
     except LaunchError as e:
-        raise StandDownUnread('the PM hold cannot be read (%s)' % e)
+        raise StandDownUnread('the fill hold cannot be read (%s)' % e)
     if data is None:
         return {}
     if not isinstance(data, dict):
-        raise StandDownUnread('the PM hold %s holds another shape' % path)
+        raise StandDownUnread('the fill hold %s holds another shape' % path)
     repos = data.get('repos', {})
     if (set(data) - {'machine', 'repos'} or ('machine' in data and not _is_hold(data['machine']))
             or not isinstance(repos, dict) or not all(_is_hold(h) for h in repos.values())):
-        raise StandDownUnread('the PM hold %s holds another shape' % path)
+        raise StandDownUnread('the fill hold %s holds another shape' % path)
     return data
 
 
@@ -563,7 +559,7 @@ def check_state(data, where):
               and all(_seconds(e[m]) for m in MARKS if m in e))
         if not ok:
             raise LaunchError('%s: key %r is not {"told": [free, [ids], reason|null], "since": '
-                              'seconds, "in_flight": count}, with "pulled" and "pm" (seconds) '
+                              'seconds, "in_flight": count}, with "pulled" (seconds) '
                               'optional: remove the file or fix the key' % (where, key))
     return data
 
@@ -572,13 +568,13 @@ def _check_waits(e, where):
     from kitlib.launcher.settings import LaunchError
     ok = isinstance(e, dict) and all(
         isinstance(pairs, dict) and all(
-            isinstance(p, dict) and set(p) == {'since', 'told', 'pm'} and _seconds(p['since'])
-            and isinstance(p['told'], bool) and isinstance(p['pm'], bool)
+            isinstance(p, dict) and set(p) - {'pm'} == {'since', 'told'} and _seconds(p['since'])
+            and isinstance(p['told'], bool) and isinstance(p.get('pm', False), bool)
             for p in pairs.values())
         for pairs in e.values())
     if not ok:
-        raise LaunchError('%s: key %r is not {key: {"ID>PULL": {"since": seconds, "told": bool, '
-                          '"pm": bool}}}: remove the file or fix the key' % (where, WAITS))
+        raise LaunchError('%s: key %r is not {key: {"ID>PULL": {"since": seconds, "told": bool}}}: '
+                          'remove the file or fix the key' % (where, WAITS))
 
 
 class MemoryState(object):
@@ -696,7 +692,7 @@ class FillWatch(object):
                 wseen.add(key)
                 continue
             quiet = self._quiet(key, entry, quiets, reasons, notes)
-            if quiet:                   # no nudge, no waits, no pull, no PM event
+            if quiet:                   # no nudge, no waits, no pull
                 notes.append('%s: stood down (%s)' % (key, quiet))
                 wseen.add(key)          # its waits pairs stand; its told state is dropped, so
                 continue                # the episode starts afresh once the stand-down ends
@@ -766,9 +762,7 @@ class FillWatch(object):
 
     def _waits(self, ctx, key, entry, told, waited, notes, told_ok):
         """The waits notices of `key` (module docstring): a pair first seen is one push, told
-        once written or uncertain; one still there WAITS_PM_AFTER_S after first sight is one
-        `fill` event to the PM. A read that raises BacklogUnread keeps the pairs as they were."""
-        from kitlib.hubclient import push
+        once written or uncertain. A read that raises BacklogUnread keeps the pairs as they were."""
         try:
             rows = self.waits(key, entry)
         except coord_restart.BacklogUnread as e:
@@ -781,7 +775,7 @@ class FillWatch(object):
             pid = '%s>%s' % (row[0], row[2])
             if pid in pairs:
                 continue
-            pairs[pid] = dict(had.get(pid) or {'since': now, 'told': False, 'pm': False})
+            pairs[pid] = dict(had.get(pid) or {'since': now, 'told': False})
             if not pairs[pid]['told']:
                 fresh.append((pid, row))
         if fresh:
@@ -795,28 +789,14 @@ class FillWatch(object):
                 waited.append('%s (%s)' % (key, ' '.join(pid for pid, _row in fresh)))
             else:
                 notes.append('%s: waits %s, tried again next run' % (key, sent or 'not sent'))
-        for pid, p in sorted(pairs.items()):
-            if not p['pm'] and now - p['since'] >= WAITS_PM_AFTER_S:
-                h, l = pid.split('>', 1)
-                ctx.event('fill', '%s:waits:%s:%s' % (push.field(key), push.field(h),
-                                                       push.field(l)))
-                p['pm'] = True
         told.setdefault(WAITS, {})[key] = pairs
 
     def _fill(self, ctx, key, entry, told, free, ids, reason, now, acted, notes):
-        """Stages 3 and 5 for a key already nudged this episode (module docstring): PULL_AFTER_S
-        into it, a stand-down tells the PM once; with none the hub pulls once, the mark written
-        before the pull, and slots it left free tell the PM once."""
-        from kitlib.hubclient import push
+        """Stage 3 for a key already nudged this episode (module docstring): PULL_AFTER_S into
+        it, with no stand-down, the hub pulls once, the mark written before the pull."""
         e = told[key]
         since = e['since']
-        if now - since < PULL_AFTER_S or ctx.stop.is_set():
-            return
-        if reason:
-            if e.get('pm') != since:
-                ctx.event('fill', '%s:%d:%s' % (push.field(key), free,
-                                                push.field(reason.split()[0])))
-                e['pm'] = since
+        if now - since < PULL_AFTER_S or ctx.stop.is_set() or reason:
             return
         if e.get('pulled') == since:
             return
@@ -836,10 +816,6 @@ class FillWatch(object):
                 notes.append('%s: pull push %s' % (key, sent or 'not sent'))
         acted.append('%s (pulled %s%s)' % (key, ' '.join(r for r, _b in pulled) or 'none',
                                            ', skipped %d' % len(skipped) if skipped else ''))
-        left = free - len(pulled) - sum(1 for _r, c in skipped if c.split('+')[0] in TAKES_SLOT)
-        if left > 0 and e.get('pm') != since:
-            ctx.event('fill', '%s:%d:unfilled' % (push.field(key), left))
-            e['pm'] = since
 
     def _quiet(self, key, entry, quiets, reasons, notes):
         """The quiet stand-down (QUIET) of `entry`'s repository, read once per run, or None. A read
@@ -1066,7 +1042,7 @@ def make(sources):
         from kitlib.hubjobs import usage_crossover      # it imports coord_restart
         return usage_crossover.claims(s, time.time())
 
-    def quiet(key, entry):              # the PM's hold, then usage
+    def quiet(key, entry):              # the fill hold, then usage
         now = job.now()
         held = hold_reason(read_hold(state.path(s, HOLD_FILE)), entry.get('repo'), now)
         if held:

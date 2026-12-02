@@ -218,7 +218,6 @@ form.add select{font:inherit;padding:8px 10px;border-radius:var(--r-s);border:1p
 .fchip[aria-checked="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .pmf{display:grid;gap:8px;min-width:0}
 .pmf .row{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
-.pmbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .q.row{gap:8px}
 .row[aria-current="true"]{background:var(--accent-soft);border-color:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
 .row h2{font-size:1rem}
@@ -323,7 +322,6 @@ ul.hist .sch-line{display:block}
     <button class="sec" role="tab" data-s="docs" aria-selected="false" id="sec-docs">Docs <span class="n" id="n-d">0</span></button>
     <button class="sec" role="tab" data-s="landings" aria-selected="false" id="sec-landings">Landings <span class="n" id="n-l">0</span></button>
     <div class="sechead" id="sh-more">More</div>
-    <button class="sec" role="tab" data-s="topm" aria-selected="false" id="sec-topm">Message the PM <span class="n" id="n-pm">0</span></button>
     <button class="sec" role="tab" data-s="info" aria-selected="false" id="sec-info">Usage</button>
     <button class="sec" role="tab" data-s="agents" aria-selected="false" id="sec-agents">Agents <span class="n" id="n-a">0</span></button>
     <button class="sec" role="tab" data-s="skills" aria-selected="false" id="sec-skills">Skills <span class="n" id="n-sk">0</span></button>
@@ -332,13 +330,12 @@ ul.hist .sch-line{display:block}
     <button class="sec" role="tab" data-s="findings" aria-selected="false" id="sec-findings">Lint findings <span class="n" id="n-f">–</span></button>
     <button class="sec" role="tab" data-s="autotasks" aria-selected="false" id="sec-autotasks">Automatic tasks</button>
   </div>
-  <div class="sidefoot" id="sidefoot" role="status"><span id="readseen"></span><div id="pmseen"></div><div id="pushseen"></div></div>
+  <div class="sidefoot" id="sidefoot" role="status"><span id="readseen"></span><div id="watchseen"></div><div id="pushseen"></div></div>
   </nav>
 
   <main class="listpane" id="pane-list">
   <header>
     <h1>Action Hub</h1>
-    <p class="pill" id="pmpill" role="status"></p>
     <div class="status err" id="loaderr" role="alert" hidden></div>
     <div class="status err" id="codeerr" role="status" hidden></div>
   </header>
@@ -384,14 +381,6 @@ ul.hist .sch-line{display:block}
       <button class="tab" role="tab" data-nf="usage" aria-selected="true" id="ftab-usage">Usage <span class="n" id="n-u">–</span></button>
       <button class="tab" role="tab" data-nf="notices" aria-selected="false" id="ftab-notices">Lock notices <span class="n" id="n-n">0</span></button>
     </div>
-    <div class="pmbar" id="pmtabs" hidden>
-      <div class="tabs sw" role="tablist" data-for="topm">
-        <button class="tab" role="tab" data-pf="queued" aria-selected="true" id="ptab-queued">Queued <span class="n" id="n-pqueued">0</span></button>
-        <button class="tab" role="tab" data-pf="sent" aria-selected="false" id="ptab-sent">Sent <span class="n" id="n-psent">0</span></button>
-        <button class="tab" role="tab" data-pf="done" aria-selected="false" id="ptab-done">Done <span class="n" id="n-pdone">0</span></button>
-      </div>
-      <button class="primary" type="button" id="pm-sendall" disabled>Send all</button><span class="status" id="pm-sendstatus" role="status"></span>
-    </div>
     <select id="repo" aria-label="Filter by repository"><option value="">All repos</option></select>
     <input type="search" id="idq" placeholder="Find by id or title" aria-label="Find a question, to-do or document by id or title">
     <select id="brepo" aria-label="Backlog" hidden><option value="">All backlogs</option></select>
@@ -402,11 +391,6 @@ ul.hist .sch-line{display:block}
     <input type="text" id="add-title" placeholder="Add your own item" aria-label="New to-do item" maxlength="200">
     <textarea id="add-detail" placeholder="Details (optional)" aria-label="Details"></textarea>
     <div class="act"><label class="urg" for="add-urgent"><input type="checkbox" id="add-urgent"> Urgent</label><button class="primary" type="submit" id="add-btn" disabled>Add</button><span class="status" id="add-status" role="status"></span></div>
-  </form>
-
-  <form class="add" id="pmform" hidden aria-label="Write to the PM">
-    <div id="pm-fields"></div>
-    <div class="act"><button class="primary" type="submit" id="pm-add" disabled>Add</button><span class="status" id="pm-addstatus" role="status"></span></div>
   </form>
 
   <div class="list" id="list">
@@ -433,7 +417,7 @@ ul.hist .sch-line{display:block}
 <script>
 (function(){
   const $ = s => document.querySelector(s);
-  const state = { docs: [], inbox: [], ifilter: "unread", todos: [], stories: [], backlog: [], completed: [], period: 7, bprio: new Set(["1", "2", "3"]), bstat: new Set(["open", "blocked", "parked", "pulled"]), bq: "", idq: "", usage: [], agents: [], skills: [], skilledits: [], landings: [], lf: { repo: "", result: "", range: "", from: "", to: "" }, skEdit: new Map(), notices: [], parked: [], gone: {}, partial: {}, seen: null, repos: [], brepo: "", sfilter: "current", rec: null, infotab: "usage", inboxtab: "questions", afilter: "waiting", lintOpen: null, topm: [], approvals: [], decided: [], strong: false, pages: [], pfilter: "queued", pmOlder: false, pmEdit: new Map(), todoEdit: new Map(), stale: {}, section: "questions", filter: "open", tfilter: "open", repo: "", editing: new Set(), sel: null,
+  const state = { docs: [], inbox: [], ifilter: "unread", todos: [], stories: [], backlog: [], completed: [], period: 7, bprio: new Set(["1", "2", "3"]), bstat: new Set(["open", "blocked", "parked", "pulled"]), bq: "", idq: "", usage: [], agents: [], skills: [], skilledits: [], landings: [], lf: { repo: "", result: "", range: "", from: "", to: "" }, skEdit: new Map(), notices: [], parked: [], gone: {}, partial: {}, repos: [], brepo: "", sfilter: "current", rec: null, infotab: "usage", inboxtab: "questions", afilter: "waiting", lintOpen: null, approvals: [], decided: [], strong: false, pages: [], todoEdit: new Map(), stale: {}, section: "questions", filter: "open", tfilter: "open", repo: "", editing: new Set(), sel: null,
     // The Schedule view: its tab, the History filters, the Week grid's pick and shift, the reserve note and the run asked once.
     sch: { tab: "now", repo: "", kind: "", result: "", histOpen: false, shift: 0, pick: null, note: "", confirm: null, stats: null, days: 7, statsRev: null, statsWhy: "", status: "", bad: false, busy: false,
       // The open forms, each holding what is typed so a redraw never loses it: New hold, a hold's Edit (by its id), the games list, the division.
@@ -441,7 +425,7 @@ ul.hist .sch-line{display:block}
   // The address's hash names a section (and, for some, the tab inside it): what each route sets in state. The
   // page opens on the route it is given, Back and Forward return to the section before, and a hash it does not
   // know leaves the page where it is.
-  const ROUTES = { "#home": {section:"home"}, "#questions": {section:"questions"}, "#inbox": {section:"inbox"}, "#todo": {section:"todo"}, "#topm": {section:"topm"}, "#approvals": {section:"approvals"}, "#more": {section:"more"}, "#schedule": {section:"schedule"},
+  const ROUTES = { "#home": {section:"home"}, "#questions": {section:"questions"}, "#inbox": {section:"inbox"}, "#todo": {section:"todo"}, "#approvals": {section:"approvals"}, "#more": {section:"more"}, "#schedule": {section:"schedule"},
     "#backlog": {section:"backlog"}, "#stories": {section:"backlog"}, "#parked": {section:"backlog", sfilter:"parked"},
     "#docs": {section:"docs"}, "#autotasks": {section:"autotasks"}, "#findings": {section:"findings"}, "#info": {section:"info"}, "#usage": {section:"info", infotab:"usage"}, "#agents": {section:"agents"}, "#skills": {section:"skills"}, "#settings": {section:"settings"}, "#landings": {section:"landings"}, "#notices": {section:"info", infotab:"notices"} };
   const route = h => Object.prototype.hasOwnProperty.call(ROUTES, h) ? ROUTES[h] : null;
@@ -527,7 +511,7 @@ ul.hist .sch-line{display:block}
   const why = e => (e && e.message) || "the hub server refused the write";
   const NOT_READY = "Waiting for the hub server", NOT_READY_WHY = "Nothing has been read from the hub server yet. The line at the top says why when it cannot be reached.";
 
-  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#topm", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule", "#settings"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
+  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule", "#settings"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs", topm: "home"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
   // An answer's draft is kept in the browser's storage and in the page itself, so it survives a redraw
   // where the browser gives the page no storage.
   const draftKey = id => "oq.draft." + id, drafts = new Map();
@@ -588,9 +572,8 @@ ul.hist .sch-line{display:block}
     }
   }
 
-  // What the server last knew of the PM, as information only: nothing here is a control.
-  const seenLine = () => { $("#readseen").textContent = ready && lastRead ? "Read from the hub server " + when(new Date(lastRead).toISOString()) + "." : ""; $("#pmseen").textContent = ready ? pmSeenText(state.seen, Date.now(), state.push, state.watcher) : ""; $("#pushseen").textContent = ready ? pushText(state.push) : ""; $("#pmpill").textContent = ready ? (Number(state.seen && state.seen.waiting) > 0 ? "PM listening" : "No PM listening") : "";
-    for (const n of document.querySelectorAll(".pm-unreach")) n.textContent = ready ? pmUnreachableText(state.push, state.seen) : ""; };
+  // What the server last said of its reads, session watch and push, as information only: nothing here is a control.
+  const seenLine = () => { $("#readseen").textContent = ready && lastRead ? "Read from the hub server " + when(new Date(lastRead).toISOString()) + "." : ""; $("#watchseen").textContent = ready ? watcherText(state.watcher) : ""; $("#pushseen").textContent = ready ? pushText(state.push) : ""; };
   // A redraw gives the focus and the caret back to a field it rebuilt (a question's note, found by its id)
   // or moved.
   function render(){
@@ -626,7 +609,7 @@ ul.hist .sch-line{display:block}
   // The detail pane: what the view being drawn opened (pickDetail), put there once, in place.
   let detailKids = [], drewSection = null;
   // The sections whose views open a card in the detail pane (the views that call pickDetail), and the pane's empty state.
-  const hasDetail = sc => ["home", "questions", "todo", "topm", "approvals", "agents", "skills", "docs", "autotasks", "findings"].includes(sc)
+  const hasDetail = sc => ["home", "questions", "todo", "approvals", "agents", "skills", "docs", "autotasks", "findings"].includes(sc)
     || (sc === "info" && state.infotab !== "notices") || (sc === "backlog" && !state.rec);
   const dempty = el("div", {class:"empty", id:"detail-empty"}, el("strong", {text:"Nothing selected"}), "A row's detail opens here once the list has one.");
   function draw(){
@@ -666,19 +649,17 @@ ul.hist .sch-line{display:block}
     // Parked lives under Backlog: its count is on its tab, and on the Backlog section itself while something is parked.
     $("#n-p").textContent = state.parked.length; $("#n-p").classList.toggle("hot", state.parked.length > 0);
     $("#n-sp").textContent = state.parked.length + " parked"; $("#n-sp").hidden = !state.parked.length;
-    const pb = pmBadge(state.topm); $("#n-pm").textContent = pb.n; $("#n-pm").classList.toggle("hot", pb.hot);
-    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "topm" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule" || sc === "settings";
+    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule" || sc === "settings";
     $("#n-d").textContent = state.pages.length;
     $("#n-l").textContent = state.landings.length;
     schCounts();
     // The phone's tab bar shows the sidebar's counts: each copies the one it names.
     document.querySelectorAll("#tabbar [data-of]").forEach(n => { const o = document.getElementById(n.dataset.of); n.textContent = o.textContent; n.className = o.className; });
     $("#idq").hidden = !(q || sc === "todo" || sc === "docs");
-    $("#tabs").hidden = !q; $("#itabs").hidden = sc !== "inbox"; $("#atabs").hidden = sc !== "approvals"; $("#ttabs").hidden = sc !== "todo"; $("#pmtabs").hidden = sc !== "topm"; $("#pmform").hidden = sc !== "topm" || !ready; $("#stabs").hidden = $("#brepo").hidden = sc !== "backlog"; $("#ftabs").hidden = sc !== "info"; $("#sctabs").hidden = sc !== "schedule";
-    if (sc === "topm") pmCompose.fill();     // the repos arrive after the form is built: the menu is filled without a click
+    $("#tabs").hidden = !q; $("#itabs").hidden = sc !== "inbox"; $("#atabs").hidden = sc !== "approvals"; $("#ttabs").hidden = sc !== "todo"; $("#stabs").hidden = $("#brepo").hidden = sc !== "backlog"; $("#ftabs").hidden = sc !== "info"; $("#sctabs").hidden = sc !== "schedule";
     $("#addform").hidden = sc !== "todo" || !ready;
     $("#rec-new").hidden = sc !== "backlog" || !ready;
-    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "topm" ? renderToPm() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "settings" ? renderSettings() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
+    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "settings" ? renderSettings() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
     // A section with a detail pane keeps its frame when nothing is open (an emptied list too), so the layout never jumps.
     // A phone shows the pane in the list's place, so there it stays hidden until a row opens.
     if (!detailKids.length && hasDetail(sc) && !phone()) detailKids = [dempty];
@@ -1048,26 +1029,11 @@ ul.hist .sch-line{display:block}
     }, row)));
   }
 
-  // To PM: the owner's questions and FYIs to the PM, in to_pm/. Inbox is PM -> owner; this is owner -> PM.
   // The pure logic between the markers has no DOM; tests/hubsite/test_page.py runs it under node.
   // pm-pure:begin
-  const PM_DAY = 86400000, PM_DONE_DAYS = 30;
-  const pmDoneAt = x => x.done_at || x.sent_at || x.created_at || "";
-  const pmWhen = (x, tab) => tab === "queued" ? x.created_at : tab === "sent" ? x.sent_at : pmDoneAt(x);
-  const pmRecent = (x, now) => { const t = new Date(pmDoneAt(x)).getTime(); return isNaN(t) || t >= now - PM_DONE_DAYS * PM_DAY; };
-  // Rows of one tab: urgent first, then queued/sent oldest first, done newest first. Done shows the last 30 days unless older is true; hidden counts what the window leaves out.
-  function pmRows(items, tab, now, older){
-    let rows = items.filter(x => x.status === tab), hidden = 0;
-    if (tab === "done" && !older) { const all = rows.length; rows = rows.filter(x => pmRecent(x, now)); hidden = all - rows.length; }
-    const k = x => String(pmWhen(x, tab) || "");
-    rows.sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || (tab === "done" ? k(b).localeCompare(k(a)) : k(a).localeCompare(k(b))));
-    return { rows, hidden };
-  }
-  const pmBadge = items => { const w = items.filter(x => x.status === "queued" || x.status === "sent"); return { n: w.length, hot: w.some(x => x.urgent) }; };
+  const PM_DAY = 86400000;
   // Refs may be question ids (Q-nnn); entries shaped like a ledger id are never shown.
   const keptRefs = a => Array.isArray(a) ? a.filter(r => !/^(?:R-\d+|H-[a-z0-9][a-z0-9-]*-\d+)$/.test(String(r))) : [];
-  // A note's kind as the page names it: an act note (a lint finding passed on, docs/action-hub.md) is its own kind.
-  const pmKindText = k => k === "fyi" ? "FYI" : k === "act" ? "Act" : "Question";
   // A todo's commands as a list: an array, a lone string, or the older `command`.
   const pmCommands = t => Array.isArray(t.commands) ? t.commands.filter(c => typeof c === "string" && c.trim()) : typeof t.commands === "string" && t.commands.trim() ? [t.commands] : typeof t.command === "string" && t.command.trim() ? [t.command] : [];
   // The question tab a doc belongs to: a done one (no ruling needed) sits with logged, and an
@@ -1082,24 +1048,11 @@ ul.hist .sch-line{display:block}
   }
   // The hub server's page. Everything below reads what GET /api/v1/snapshot answers.
   const pmAgo = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? "under a minute" : m < 60 ? m + " min" : m < 1440 ? Math.floor(m / 60) + " h" : Math.floor(m / 1440) + " d"; };
-  // pm_seen as one line of information: whether a PM session is waiting on the hub now, else whether push delivery
-  // reaches the PM (the snapshot's push up) or when one last asked; then the hub's session watch (the snapshot's
-  // watcher; null: no push worker, nothing said).
-  function pmSeenText(seen, now, push, watcher){
-    if (!seen || typeof seen !== "object") return "";
-    const w = !watcher || typeof watcher !== "object" ? "" : watcher.state === "up" ? " The hub's session watch is running."
-      : watcher.state === "down" ? (Number.isFinite(watcher.age) ? " The hub's session watch has had no success for " + pmAgo(watcher.age * 1000) + "." : " The hub's session watch has had no recent success.")
-      : " No session watch runs on this hub.";
-    if (Number(seen.waiting) > 0) return "A PM is listening." + w;
-    if (push && typeof push === "object" && push.state === "up" && push.last === "written") return "Push delivery reaches the PM." + w;
-    const last = [seen.waited, seen.pulled].map(v => new Date(v || NaN).getTime()).filter(t => !isNaN(t)).sort((a, b) => a - b).pop();
-    return (last == null ? "No PM is listening, and none has asked since the hub server started." : "No PM is listening; one last asked " + pmAgo(now - last) + " ago.") + w;
-  }
-  // Beside a to-do's note box: the latest push to the PM found no PM session and none waits on the hub. It names the last
-  // try, not now: the snapshot's push.last changes only at the next try. Null push (no worker) or no try yet: nothing.
-  function pmUnreachableText(push, seen){
-    if (!push || typeof push !== "object" || push.last !== "no-live-session" || Number(seen && seen.waiting) > 0) return "";
-    return "The last push found no PM session; your note waits for the PM's next check.";
+  // The hub's session watch (the snapshot's watcher; null: no push worker, nothing said) as one line.
+  function watcherText(watcher){
+    return !watcher || typeof watcher !== "object" ? "" : watcher.state === "up" ? "The hub's session watch is running."
+      : watcher.state === "down" ? (Number.isFinite(watcher.age) ? "The hub's session watch has had no success for " + pmAgo(watcher.age * 1000) + "." : "The hub's session watch has had no recent success.")
+      : "No session watch runs on this hub.";
   }
   // The snapshot's push (null: this hub server sends no push notifications) as one line: delivery up or down, and
   // how many items still wait for a written delivery.
@@ -1182,10 +1135,10 @@ ul.hist .sch-line{display:block}
     const agents = list(a.agents).map(x => ({ id: String(x.name || ""), model: x.model, effort: x.effort === "-" ? "" : x.effort, role: x.description }));
     const skills = list(sk.skills).map(x => ({ id: String(x.name || ""), description: x.description }));
     const pages = pageRows(col);
-    return { pages, revision: Number.isInteger(s.revision) ? s.revision : 0, gone, partial, stale, seen: s.pm_seen && typeof s.pm_seen === "object" ? s.pm_seen : null,
+    return { pages, revision: Number.isInteger(s.revision) ? s.revision : 0, gone, partial, stale,
       push: s.push && typeof s.push === "object" ? s.push : null, code: s.code && typeof s.code === "object" ? s.code : null, watcher: s.watcher && typeof s.watcher === "object" ? s.watcher : null,
       docs: col("questions").map(d => ({ status: "open", ...d })), inbox: col("inbox"), todos: col("todos").map(d => ({ status: "open", ...d })),
-      stories: col("stories").map(d => ({ status: "submitted", ...d })), skilledits: col("skill_edits"), landings: col("landings"), topm: col("to_pm").map(d => ({ status: "queued", ...d })),
+      stories: col("stories").map(d => ({ status: "submitted", ...d })), skilledits: col("skill_edits"), landings: col("landings"),
       repos: list(views.repos).map(r => ({ id: String(r.name || ""), ...r })), backlog, completed, parked: backlog.filter(b => b.status === "parked"), usage, agents, skills, notices: noticeRows(views.notices),
       approvals: col("approvals").filter(d => d.status === "pending").sort((x, y) => String(x.created_at || "").localeCompare(String(y.created_at || ""))),
       decided: col("approvals").filter(d => DECIDED.includes(d.status)).sort((x, y) => String(y.decided_at || "").localeCompare(String(x.decided_at || ""))), strong: s.strong === true };
@@ -1227,68 +1180,6 @@ ul.hist .sch-line{display:block}
   };
   // pm-pure:end
 
-  // An act note keeps its kind (the server refuses a change to or from act): its form offers no kind and its Save
-  // sends none.
-  function pmFields(init){
-    const act = init.kind === "act";
-    const f = { kind: init.kind === "fyi" ? "fyi" : "question", repo: init.repo || "", urgent: !!init.urgent };
-    const kinds = act ? el("span", {class:"chip", text:"Act: a finding passed on"}) : el("div", {class:"row", role:"radiogroup", "aria-label":"Type"});
-    const drawKinds = () => act ? null : kinds.replaceChildren(...[["question", "Question"], ["fyi", "FYI"]].map(([v, t]) => el("button", {type:"button", class:"fchip", role:"radio", "aria-checked": String(f.kind === v), text: t, onclick: () => { f.kind = v; drawKinds(); }})));
-    drawKinds();
-    // The repos load after the compose form is built, so the menu refills when it is opened;
-    // an old tag maps to its repo (canonRepo) once the repos are known.
-    const sel = el("select", {"aria-label":"Repository (optional)"});
-    const fill = () => {
-      const c = canonRepo(f.repo); if (c || state.repos.length) f.repo = c;
-      const want = ["", ...knownRepos()];
-      if ([...sel.options].map(o => o.value).join("|") !== want.join("|")) sel.replaceChildren(...want.map(r => el("option", {value:r, text: r || "No repo"})));
-      sel.value = f.repo;
-    };
-    fill(); sel.addEventListener("pointerdown", fill); sel.addEventListener("focus", fill);
-    sel.addEventListener("change", () => { f.repo = sel.value; });
-    const urg = el("input", {type:"checkbox"}); urg.checked = f.urgent; urg.addEventListener("change", () => { f.urgent = urg.checked; });
-    const ta = el("textarea", {placeholder:"What you want to ask or tell the PM", "aria-label":"Message to the PM"}); ta.value = init.text || "";
-    const node = el("div", {class:"pmf"}, el("div", {class:"row"}, kinds, sel, el("label", {class:"urg"}, urg, " Urgent")), ta);
-    // A line put in the text, below what is already typed, with the repo it is about when there is one.
-    const prefill = (text, repo) => {
-      ta.value = ta.value.trim() ? ta.value.replace(/\s+$/, "") + "\n\n" + text : text;
-      if (repo) { f.repo = repo; fill(); }
-    };
-    return { node, ta, fill, prefill, get: () => ({ ...(act ? {} : { kind: f.kind }), repo: f.repo, urgent: f.urgent, text: ta.value.trim() }),
-      reset: () => { f.kind = "question"; f.repo = ""; f.urgent = false; sel.value = ""; urg.checked = false; ta.value = ""; drawKinds(); } };
-  }
-  const pmCompose = pmFields({});
-  $("#pm-fields").append(pmCompose.node);
-  pmCompose.ta.addEventListener("input", () => { $("#pm-add").disabled = !pmCompose.get().text; });
-  $("#pmform").addEventListener("submit", async e => {
-    e.preventDefault();
-    const v = pmCompose.get(), b = $("#pm-add"), st = $("#pm-addstatus"); if (!v.text) return;
-    b.disabled = true; st.className = "status"; st.textContent = "Adding…";
-    try {
-      const r = await write("/to_pm", { kind: v.kind, repo: v.repo, urgent: v.urgent, text: v.text });    // the server gives the id
-      pmCompose.reset(); st.textContent = "Saved as " + r.id + ". It is not sent yet: press Send all."; render();
-    } catch (err) { st.className = "status err"; st.textContent = "Not added: " + why(err) + ". Your text is kept."; b.disabled = false; }
-  });
-  $("#pmtabs").addEventListener("click", e => {
-    const t = e.target.closest(".tab"); if (!t) return;
-    state.pfilter = t.dataset.pf; render();
-  });
-  // Send all: one call moves every queued item to sent, or none of them. A listening PM is woken by the
-  // write itself; the line at the top says whether one is listening.
-  $("#pm-sendall").addEventListener("click", async () => {
-    const b = $("#pm-sendall"), st = $("#pm-sendstatus");
-    if (!state.topm.some(x => x.status === "queued")) return;
-    // Send all sends what the server holds: an edit not yet saved would go out as the old text.
-    if ([...state.pmEdit.values()].some(ed => !ed.gone)) { st.className = "status err"; st.textContent = "Not sent: save or cancel the open edit first."; return; }
-    b.disabled = true; st.className = "status"; st.textContent = "Sending…";
-    // Asked before the write: the send itself ends the PM's wait, so the snapshot after it says nobody waits.
-    const heard = state.seen && Number(state.seen.waiting) > 0;
-    try {
-      const r = await write("/to_pm/send", {});
-      st.textContent = "Sent " + (Array.isArray(r.sent) ? r.sent.length : 0) + (heard ? ". A PM is listening." :". No PM is listening now: your message is saved and the PM gets it when one connects.");
-    } catch (err) { st.className = "status err"; st.textContent = "Not sent: " + why(err) + ". Your queued items are kept."; }
-    render();
-  });
   // An edit names the version it was made on, so the server refuses it when the item changed meanwhile.
   const pinAt = v => Number.isInteger(v) ? { if_version: v } : {};
   const pin = d => pinAt(d.version);
@@ -1342,66 +1233,6 @@ ul.hist .sch-line{display:block}
     });
     return del;
   }
-  const pmMeta = (x, tab) => el("div", {class:"meta"}, x.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"id", text: x.id}), el("span", {class:"chip", text: pmKindText(x.kind)}), x.repo ? el("span", {class:"chip", text: x.repo}) : null,
-    x.created_at ? el("span", {text: "written " + when(x.created_at)}) : null, x.sent_at && tab !== "queued" ? el("span", {text: "sent " + when(x.sent_at)}) : null, tab === "done" && x.done_at ? el("span", {class:"chip ok st-done", text: "done " + when(x.done_at)}) : null);
-  // The card of a queued item being edited, built once for the edit `ed`.
-  function pmEditCard(x, ed){
-    const fl = pmFields(x), st = el("span", {class:"status", role:"status"});
-    const save = el("button", {class:"primary", type:"button", text:"Save"});
-    save.addEventListener("click", async () => {
-      const v = fl.get(); if (!v.text) { st.className = "status err"; st.textContent = "The text cannot be empty."; return; }
-      save.disabled = true; st.className = "status"; st.textContent = "Saving…";
-      try { await hub.post("/to_pm/" + seg(x.id) + "/edit", { ...v, ...pinAt(ed.version) }); state.pmEdit.delete(x.id); await refresh().catch(() => {}); render(); }
-      catch (err) { const t = await refused(err, ed, () => state.topm.find(y => y.id === x.id), cur => [el("p", {class:"reply", text: cur.text || ""})]); st.className = "status err"; st.textContent = t; save.disabled = false; }
-    });
-    editParts(ed);
-    ed.acts.append(save, el("button", {class:"link", type:"button", text:"Cancel", onclick: () => { state.pmEdit.delete(x.id); render(); }}), st);
-    return el("article", {class: "q queued" + (x.urgent ? " urgent" : ""), id: "pm-" + x.id}, pmMeta(x, "queued"), ed.note, fl.node, ed.theirs, ed.acts);
-  }
-  function pmCard(x, tab){
-    const ed = tab === "queued" ? state.pmEdit.get(x.id) : null;
-    if (ed && !ed.gone) return ed.node || (ed.node = pmEditCard(x, ed));
-    const parts = [pmMeta(x, tab), el("p", {class:"ctx", text: x.text || ""})];
-    if (tab === "queued") {
-      const st = el("span", {class:"status", role:"status"});
-      parts.push(el("div", {class:"act"}, el("button", {class:"link", type:"button", text:"Edit", onclick: () => { state.pmEdit.set(x.id, { version: x.version }); render(); }}), delButton("/to_pm/" + seg(x.id) + "/delete", st, x.version), st));
-    }
-    if (tab === "sent") parts.push(el("div", {class:"status", text:"Waiting on the PM."}));
-    if (tab === "done") parts.push(el("div", {class:"ans"}, el("b", {text:"PM:"}), el("p", {class:"reply", text: x.reply || "noted"})));
-    return el("article", {class: "q " + tab + (x.urgent && tab !== "done" ? " urgent" : ""), id: "pm-" + x.id}, ...parts);
-  }
-  const NO_QUEUE = "Nothing is queued. Write your message below and press Add, then Send all.";
-  function renderToPm(){
-    const c = { queued: 0, sent: 0, done: 0 };
-    for (const x of state.topm) if (x.status in c) c[x.status]++;
-    for (const k of Object.keys(c)) $("#n-p" + k).textContent = c[k];
-    document.querySelectorAll("#pmtabs .tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.pf === state.pfilter)));
-    const sb = $("#pm-sendall"); sb.textContent = c.queued ? "Send all (" + c.queued + ")" : "Send all"; sb.disabled = !c.queued || !ready;
-    // Send all is off with nothing queued: the line beside it says what to do first. It never replaces another word there.
-    const ss = $("#pm-sendstatus");
-    if (!c.queued && ready && !ss.textContent) { ss.className = "status"; ss.textContent = NO_QUEUE; }
-    else if ((c.queued || !ready) && ss.textContent === NO_QUEUE) ss.textContent = "";
-    const { rows, hidden } = pmRows(state.topm, state.pfilter, Date.now(), state.pmOlder);
-    // The card of an edit whose item is gone stays at the top of Queued, where the edit was made.
-    const lost = state.pfilter === "queued" ? lostCards(state.pmEdit) : [];
-    if (!rows.length && !hidden && !lost.length) {
-      const m = { queued: ["Nothing queued", "Write a question or an FYI above. It waits here, unsent, until you press Send all."], sent: ["Nothing waiting on the PM", "Items you send move here until the PM replies."], done: ["Nothing answered yet", "The PM's replies show here."] }[state.pfilter];
-      show([], el("div", {class:"empty"}, el("strong", {text: ready ? m[0] : NOT_READY}), ready ? m[1] : NOT_READY_WHY));
-      return;
-    }
-    const at = settle(rows.map(x => ["pm", x, state.pfilter]));
-    const out = [...lost, ...rows.map(x => drawn(pmRow, x))];
-    if (state.pfilter === "done" && hidden) out.push(el("button", {class:"link", type:"button", text: "Show older (" + hidden + ")", onclick: () => { state.pmOlder = true; render(); }}));
-    else if (state.pfilter === "done" && state.pmOlder) out.push(el("button", {class:"link", type:"button", text:"Show only the last " + PM_DONE_DAYS + " days", onclick: () => { state.pmOlder = false; render(); }}));
-    show([], out);
-    // On a phone an open detail takes the list's place, and with it the cards of lost edits: the detail says they are there.
-    pickDetail(at, at && lost.length && phone() ? [el("p", {class:"gone", role:"status", id:"lost-note", text: (lost.length === 1 ? "An edit of a message that is gone is" : lost.length + " edits of messages that are gone are") + " in the list, with your text. Back to the list to copy it."})] : []);
-  }
-  // One short row per message (its first line); the detail beside it has the whole text, and Edit, Delete or the reply.
-  const pmRow = x => rowCard("pm", { ...x, title: String(x.text || "").trim().split("\n")[0].slice(0, 140), urgent: x.urgent && state.pfilter !== "done" },
-    [x.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"chip", text: pmKindText(x.kind)}), x.repo ? el("span", {class:"chip", text: String(x.repo)}) : null],
-    x.created_at ? "written " + when(x.created_at) : "");
-
   function renderTodos(){
     fillRepos(state.todos);
     const open = state.todos.filter(t => t.status !== "done"), done = state.todos.filter(t => t.status === "done");
@@ -1484,8 +1315,7 @@ ul.hist .sch-line{display:block}
       el("div", {class:"meta"}, t.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"id", text: t.id}), t.repo ? el("span", {class:"chip", text: t.repo}) : null, t.from ? el("span", {text: "from " + t.from}) : null, t.added_at ? el("span", {text: "added " + when(t.added_at)}) : null, isDone && t.done_at ? el("span", {class:"chip ok st-done", text: "done " + when(t.done_at)}) : null));
     body.append(el("h2", {}, el("label", {for: "t-" + t.id, text: t.title || "(untitled)"})));
     { const d = detailParts(t.detail); if (d.length) body.append(el("div", {class:"detail"}, ...d)); }
-    // seenLine refills the .pm-unreach span on every read, so it follows push.last with no redraw, typing included.
-    if (noteIn) body.append(el("div", {class:"note"}, noteIn, el("span", {class:"status pm-unreach", role:"status", text: pmUnreachableText(state.push, state.seen)})));
+    if (noteIn) body.append(el("div", {class:"note"}, noteIn));
     else if (typeof t.done_note === "string" && t.done_note) body.append(el("div", {class:"detail"}, el("strong", {text:"Your note: "}), el("span", {text: t.done_note})));
     const cmds = pmCommands(t);
     if (cmds.length) {
@@ -1984,7 +1814,7 @@ ul.hist .sch-line{display:block}
   }
 
   // ---- More (the phone's last tab): the sections the tab bar has no room for, each with its count.
-  const MORE_ROWS = [["todo", "To-dos", "n-t"], ["backlog", "Backlog", "n-s"], ["docs", "Docs", "n-d"], ["landings", "Landings", "n-l"], ["topm", "Message the PM", "n-pm"], ["info", "Usage", "n-u"], ["agents", "Agents", "n-a"], ["skills", "Skills", "n-sk"], ["settings", "Settings", ""], ["findings", "Lint findings", "n-f"], ["autotasks", "Automatic tasks", ""]];
+  const MORE_ROWS = [["todo", "To-dos", "n-t"], ["backlog", "Backlog", "n-s"], ["docs", "Docs", "n-d"], ["landings", "Landings", "n-l"], ["info", "Usage", "n-u"], ["agents", "Agents", "n-a"], ["skills", "Skills", "n-sk"], ["settings", "Settings", ""], ["findings", "Lint findings", "n-f"], ["autotasks", "Automatic tasks", ""]];
   function renderMore(){
     place($("#list"), MORE_ROWS.map(([sec, label, of]) => {
       const o = of ? document.getElementById(of) : null;
@@ -2085,7 +1915,7 @@ ul.hist .sch-line{display:block}
   // With nothing picked (a section just shown), a to-do the owner is editing opens before the first row, so the edit
   // itself is in sight and not only its row's Editing chip.
   const editingRow = ([k, d]) => {
-    const ed = k === "todo" && d.from === "you" ? state.todoEdit.get(d.id) : k === "pm" ? state.pmEdit.get(d.id) : k === "skill" ? state.skEdit.get(d.id) : null;
+    const ed = k === "todo" && d.from === "you" ? state.todoEdit.get(d.id) : k === "skill" ? state.skEdit.get(d.id) : null;
     return !!ed && !ed.gone;
   };
   function settle(offered){
@@ -2105,7 +1935,7 @@ ul.hist .sch-line{display:block}
     if (!at) return;
     const [kind, d, extra] = at;
     openId = d.id;
-    const make = { approval: approvalCard, todo: todoCard, schedule: scheduleCard, finding: findingCard, item: b => itemCard(b, false), parked: b => itemCard(b, true), done: doneCard, doc: docCard, pm: pmCard, usage: usageCard, agent: agentCard, skill: skillCard }[kind] || card;
+    const make = { approval: approvalCard, todo: todoCard, schedule: scheduleCard, finding: findingCard, item: b => itemCard(b, false), parked: b => itemCard(b, true), done: doneCard, doc: docCard, usage: usageCard, agent: agentCard, skill: skillCard }[kind] || card;
     const c = drawn(make, d, extra);
     c.tabIndex = -1;
     place(dview, [dlinks, ...(notes || []), c]);
@@ -2411,7 +2241,7 @@ ul.hist .sch-line{display:block}
     try { if (state.section === "findings") render(); }
     catch (e) { loadSay("This page could not show the findings it read (" + ((e && e.message) || "no reason given") + "). Open the section again to redraw it."); }
   }
-  // What the owner can do about a finding of each check, besides Pass on and Dismiss: the record it names opens on
+  // What the owner can do about a finding of each check, besides Dismiss: the record it names opens on
   // its record page, where its priority, scope, blocker or hold is edited, or it is deleted.
   const FINDING_ACTS = { "unpriced": "Set priority", "keyword-hold": "Unblock", "dead-blocker": "Unblock", "answered-question": "Unblock",
     "scope-path-gone": "Edit scope", "body-path-gone": "Edit scope", "file-moved": "Edit scope", "duplicate": "Retire", "dead-pull": "Retire", "landed-still-pulled": "Retire" };
@@ -2423,8 +2253,6 @@ ul.hist .sch-line{display:block}
     return d.check === "duplicate" ? ids : ids.slice(0, 1);
   }
   const ageText = a => a == null || a === "" ? "" : "age " + String(a);
-  // The note the server writes for a finding passed on with none (api.py _act_note), from the finding as shown here.
-  const actText = d => { const s = v => typeof v === "string" ? v : "-"; return "Act on maintenance finding " + s(d.check) + " " + s(d.target) + ": " + s(d.text) + " (fix: " + s(d.fix) + ")"; };
   function findingChips(d){
     return [el("span", {class:"chip rec", text: String(d.check || "?")}), d.repo ? el("span", {class:"chip", text: String(d.repo)}) : null,
       d.new === true ? el("span", {class:"chip urgent", text:"New"}) : null,
@@ -2520,7 +2348,7 @@ ul.hist .sch-line{display:block}
         try { out = await send(); } catch (e) { say("status err", "Not done: " + why(e)); go.disabled = false; return; }
         if (out === null) { say("status", "Nothing changed."); go.disabled = false; return; }
         say("status", act + " done on " + id + ".");
-        lint.said.set(d.id, { text: act + " done on " + id + ".", kept: null });
+        lint.said.set(d.id, { text: act + " done on " + id + "." });
         try { await readFindings(); } catch (e) {}
         lintRedraw();
       });
@@ -2532,58 +2360,34 @@ ul.hist .sch-line{display:block}
   function findingCard(d){
     const told = lint.said.get(d.id);
     const say = told ? el("p", {class:"status", role:"status", id: "f-" + d.id + "-status", text: told.text}) : null;
-    const kept = told && told.kept ? el("div", {class:"ans"}, el("b", {text:"What you typed after pressing Pass on (it is not in the note):"}), el("p", {class:"reply", text: told.kept})) : null;
     const facts = [el("div", {class:"meta"}, ...findingChips(d), el("span", {class:"id", text: String(d.id)}), d.status == null && d.age != null ? el("span", {text: ageText(d.age)}) : null),
       el("h2", {text: d.target || "(no target)"}), el("p", {class:"ctx", text: String(d.text || "")}), d.fix ? el("p", {class:"ctx", text: "Fix: " + d.fix}) : null];
     if (d.status != null)
       return el("article", {class:"q", id: "finding-" + d.id}, ...facts, d.note ? el("p", {class:"ctx", text: "Note: " + d.note}) : null,
-        el("p", {class:"status", text: (MARKED[d.status] || String(d.status)) + (d.marked_at ? " " + when(d.marked_at) : "") + (d.via ? " via " + d.via : "") + "."}), say, kept);
+        el("p", {class:"status", text: (MARKED[d.status] || String(d.status)) + (d.marked_at ? " " + when(d.marked_at) : "") + (d.via ? " via " + d.via : "") + "."}), say);
     const shape = JSON.stringify([d.repo, d.check, d.target, d.text, d.fix, d.age, d.new]);
     const old = lint.forms.get(d.id);
-    if (old && (old.edits || old.saving || old.passed || (old.shape === shape && old.ready === ready))) { if (!old.saving) old.btns.forEach(b => { b.disabled = !ready; }); return old.node; }
-    const f = { shape, ready, edits: 0, saving: false, passed: null }; lint.forms.set(d.id, f);
-    const prefill = actText(d);
-    const ta = el("textarea", {id: "f-" + d.id + "-note", "aria-label":"Note to the PM", oninput: () => { f.edits++; }}); ta.value = prefill;
+    if (old && (old.edits || old.saving || (old.shape === shape && old.ready === ready))) { if (!old.saving) old.btns.forEach(b => { b.disabled = !ready; }); return old.node; }
+    const f = { shape, ready, edits: 0, saving: false }; lint.forms.set(d.id, f);
     const st = el("span", {class:"status", role:"status", id: "f-" + d.id + "-status", text: told ? told.text : ""});
-    // nothing changed on this form since `edits` was read: still the form drawn, not typed in, no write of it in flight
-    const still = edits => lint.forms.get(d.id) === f && f.edits === edits && !f.saving;
-    const pass = el("button", {class:"primary", type:"button", text:"Pass on", disabled: !ready});
     const dismiss = el("button", {class:"link", type:"button", text:"Dismiss", disabled: !ready});
-    f.btns = [pass, dismiss];
+    f.btns = [dismiss];
     const busy = on => { f.saving = on; f.btns.forEach(b => { b.disabled = on || !ready; }); };
     const tell = (cls, t) => { st.className = cls; st.textContent = t; };
-    // Pass on: an act note to the PM (queued in To PM, like any note), then the finding is marked passed on. A note the
-    // server took is not sent twice: when the mark is what failed, Pass on again only marks.
-    pass.addEventListener("click", async () => {
-      if (!ready || f.saving) return;
-      const sent = f.edits, txt = ta.value.trim();
-      busy(true); tell("status", "Passing on…");
-      if (!f.passed) {
-        let r;
-        try { r = await write("/to_pm", { kind: "act", finding: d.id, ...(txt && txt !== prefill ? { text: txt } : {}) }); }
-        catch (e) { busy(false); tell("status err", "Not passed on: " + why(e) + ". Your note is kept."); return; }
-        f.passed = r && r.id != null ? String(r.id) : "a note";
-      }
-      await markIt("passed_on", "Passed on as " + f.passed, sent,
-        "Passed on as " + f.passed + ": it is queued in To PM, so press Send all there to send it.",
-        e => "Passed on as " + f.passed + ", but not marked: " + why(e) + ". Pass on again marks it, without a second note.");
-    });
     dismiss.addEventListener("click", async () => {
       if (!ready || f.saving) return;
       busy(true); tell("status", "Dismissing…");
-      await markIt("dismissed", null, f.edits, "Dismissed.", e => "Not dismissed: " + why(e) + ".");
+      await markIt("dismissed", "Dismissed.", e => "Not dismissed: " + why(e) + ".");
     });
-    async function markIt(status, note, sent, ok, bad){
-      try { await hub.post("/finding_marks", { fingerprint: d.id, status, ...(note ? { note } : {}) }); }
+    async function markIt(status, ok, bad){
+      try { await hub.post("/finding_marks", { fingerprint: d.id, status }); }
       catch (e) { busy(false); tell("status err", bad(e)); return; }
       busy(false); tell("status", ok);
-      lint.said.set(d.id, { text: ok, kept: null });
+      lint.said.set(d.id, { text: ok });
       f.reading = true;
       try { await readFindings(); } finally { f.reading = false; }
-      // The form goes once the list read shows the finding marked (a read that failed keeps it, and what it holds).
-      // A note typed in after the press is not in the note sent: it is kept under the mark, to copy.
+      // The form goes once the list read shows the finding marked (a read that failed keeps it).
       if (lint.forms.get(d.id) !== f || lint.items.some(x => x.fingerprint === d.id)) return lintRedraw();
-      if (!still(sent) && status === "passed_on") lint.said.set(d.id, { text: ok, kept: ta.value });
       lint.forms.delete(d.id);
       lintRedraw();
     }
@@ -2599,34 +2403,26 @@ ul.hist .sch-line{display:block}
       });
       return [b, el("button", {class:"link", type:"button", text:"Open " + id, "aria-label":"Open the record " + id, onclick: () => goRecord(d.repo, id)})];
     }).flat();
-    f.ta = ta; f.st = st;
+    f.st = st;
     f.node = el("article", {class:"q", id: "finding-" + d.id}, ...facts, recs.length ? el("div", {class:"act"}, ...recs) : null, recs.length ? panels : null,
-      el("label", {class:"fld", for: ta.id}, "Note to the PM", ta), el("div", {class:"act"}, pass, dismiss, st));
+      el("div", {class:"act"}, dismiss, st));
     return f.node;
   }
 
   const sleep = ms => new Promise(done => setTimeout(done, ms));
-  // ---- Home: "Today <date>", the machine strip, then what waits on the owner in four groups. The first row is open in
+  // ---- Home: "Today <date>", the machine strip, then what waits on the owner in three groups. The first row is open in
   // the detail pane (a wide screen; none on a phone), as in the other views. Decisions are the open questions, Approvals
-  // the pending ones, Hand steps the open to-dos and Replies from the PM the owner's notes the PM has answered.
-  // A reply counts for HOME_REPLY_DAYS days from its done_at: it stands in for a read marker the snapshot doesn't have.
-  const HOME_REPLY_DAYS = 7;
+  // the pending ones, and Hand steps the open to-dos.
   function homeGroups(){
     const key = n => n.at ? String(n.at) : "￿";
     const sorted = list => list.sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || key(a).localeCompare(key(b))).map(n => n.pair);
-    const since = schNow() - HOME_REPLY_DAYS * 86400000;
-    const replies = state.topm.filter(x => x.status === "done" && x.reply && msOf(x.done_at) != null && msOf(x.done_at) >= since)
-      .sort((a, b) => msOf(b.done_at) - msOf(a.done_at));
     return [
       ["Decisions", sorted(state.docs.filter(d => d.status === "open").map(d => ({ at: d.asked_at, urgent: !!d.urgent, pair: ["q", d] })))],
       ["Approvals", sorted(state.approvals.map(d => ({ at: d.created_at, urgent: true, pair: ["approval", d] })))],
-      ["Hand steps", sorted(state.todos.filter(t => t.status !== "done").map(t => ({ at: t.added_at, urgent: !!t.urgent, pair: ["todo", t] })))],
-      ["Replies from the PM", replies.map(x => ["pm", x, "done"])]
+      ["Hand steps", sorted(state.todos.filter(t => t.status !== "done").map(t => ({ at: t.added_at, urgent: !!t.urgent, pair: ["todo", t] })))]
     ].filter(g => g[1].length);
   }
-  const homeReplyRow = x => rowCard("pm", { ...x, title: String(x.reply || "").trim().split("\n")[0].slice(0, 140), urgent: false },
-    [el("span", {class:"chip", text:"Reply"}), x.repo ? el("span", {class:"chip", text: String(x.repo)}) : null], x.done_at ? "replied " + when(x.done_at) : "");
-  const HOME_ROW = { q: questionRow, approval: approvalRow, todo: todoRow, pm: homeReplyRow };
+  const HOME_ROW = { q: questionRow, approval: approvalRow, todo: todoRow };
   // The machine lock, read from the owner routes GET /lock/view and GET /lock/wait (the lock's own two reads).
   // One watcher serves Home's machine line, the Schedule view and the Schedule count: it runs from the page's
   // start, stops while the tab is hidden and reads again when it is shown. A failed read keeps the last good view and
@@ -3523,7 +3319,7 @@ ul.hist .sch-line{display:block}
     return row;
   };
   // The detail of a document: its summary is the excerpt (the body is read only by Read full screen), its refs, and the
-  // buttons. Ask the PM puts a line about the document in the Message the PM form; nothing is sent.
+  // buttons.
   function docCard(p){
     const head = el("div", {class:"meta"},
       el("span", {class:"id", text: p.id}),
@@ -3539,15 +3335,8 @@ ul.hist .sch-line{display:block}
     const st = el("span", {class:"status", role:"status"});
     parts.push(el("div", {class:"act"},
       el("button", {class:"primary", type:"button", id: "dr-" + p.id, text: "Read full screen", onclick: () => openDoc(p.id)}),
-      el("button", {class:"link", type:"button", text: "Ask the PM about it", onclick: () => askAbout(p)}),
       delButton("/pages/" + seg(p.id) + "/delete", st, p.version), st));
     return el("article", {class:"q", id: "doc-" + p.id}, ...parts);
-  }
-  function askAbout(p){
-    pmCompose.prefill("About the document " + p.id + (p.title ? " (" + p.title + ")" : "") + ": ", p.repo);
-    pickSection("topm");
-    $("#pm-add").disabled = !pmCompose.get().text;
-    pmCompose.ta.focus();
   }
   const readerSays = (text, bad) => $("#reader-body").replaceChildren(el("p", {class: bad ? "status err" : "status", role:"status", text}));
   async function openDoc(id, from){
@@ -3714,9 +3503,8 @@ ul.hist .sch-line{display:block}
     lastCheap = cheap;
     rev = next.revision;
     const first = !ready; ready = true; lastRead = Date.now();
-    for (const k of ["docs", "inbox", "todos", "stories", "topm", "repos", "backlog", "completed", "parked", "usage", "agents", "skills", "skilledits", "landings", "notices", "pages", "gone", "partial", "stale", "seen", "push", "watcher", "approvals", "decided", "strong"]) state[k] = next[k];
+    for (const k of ["docs", "inbox", "todos", "stories", "repos", "backlog", "completed", "parked", "usage", "agents", "skills", "skilledits", "landings", "notices", "pages", "gone", "partial", "stale", "push", "watcher", "approvals", "decided", "strong"]) state[k] = next[k];
     // An edit outlasts its item: one that is gone, or no longer the owner's to edit, keeps its card (loseEdit).
-    for (const id of [...state.pmEdit.keys()]) if (!state.topm.some(x => x.id === id && x.status === "queued")) loseEdit(state.pmEdit, id);
     for (const id of [...state.todoEdit.keys()]) if (!state.todos.some(t => t.id === id && t.from === "you")) loseEdit(state.todoEdit, id);
     // What the lists show, without what moves on every read (the revision, and the time of each read or fetch
     // of a backlog or of the usage): when only those moved and the owner is typing, the lists are left alone.

@@ -13,7 +13,7 @@ subagent transcripts.
 Rules, in the order they are checked:
   lock-mcp         the lock MCP's owner-only tools: a subagent or a launcher-marked session is
                    denied; an unmarked main session (the owner's own) is allowed
-  hub-mcp          the hub MCP server's owner tools (hub_answer, hub_todo_done, hub_story_submit, hub_to_pm_send, a
+  hub-mcp          the hub MCP server's owner tools (hub_answer, hub_todo_done, hub_story_submit, a
                    hub tool named for decide or approve), in any session but the owner's own
   hub-browser      a browser or computer-use MCP call whose input names the hub's own origin (a
                    loopback host on a hub port), in any session but the owner's own
@@ -31,7 +31,7 @@ Rules, in the order they are checked:
   hub-owner-verb   a parsed hub tool run (hub_run_args: python, its options, then tools/hub.py or -m tools.hub;
                    tools/hub.py run as the program; python -m runpy tools.hub; at any depth of the line) whose
                    arguments run an owner verb (answer, open, pair, unpair, stop, restart, todos done, stories
-                   add|withdraw, to-pm add|send, inbox read, approvals approve|deny|apply, todos add --owner; a word
+                   add|withdraw, inbox read, approvals approve|deny|apply, todos add --owner; a word
                    the guard cannot read where the verb could be counts), in any session but the owner's own. Text
                    that only names the hub tool (prose, a pipe of a run into another program) is not read
   ledger          an edit of the machine config's ledger_path, of the rulebooks' folder or a

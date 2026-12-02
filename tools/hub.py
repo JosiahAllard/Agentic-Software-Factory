@@ -1,7 +1,7 @@
 """hub.py: the hub server of this machine (kitlib.hubsite) and the verbs that ask it.
 
   hub.py serve | status | setup | open | unpair | stop | restart
-  hub.py questions | answer | todos | stories | to-pm | inbox | pages | approvals | handoffs
+  hub.py questions | answer | todos | stories | inbox | pages | approvals | handoffs
          | skill-edit | pending | wait | validate
 
 What each verb does and prints: kitlib/hubsite/cli/ (its package docstring lists the verbs by
@@ -87,7 +87,7 @@ VERBS = {'serve': functools.partial(server.serve, machine_sources=hubjobs.machin
          'status': server.status, 'setup': setup.setup, 'open': server.open_page,
          'unpair': server.unpair, 'stop': server.stop, 'restart': server.restart,
          'questions': asks.questions, 'answer': asks.answer, 'todos': asks.todos,
-         'stories': asks.stories, 'to-pm': asks.to_pm, 'inbox': asks.inbox, 'pages': pages.pages,
+         'stories': asks.stories, 'inbox': asks.inbox, 'pages': pages.pages,
          'approvals': approvals.approvals, 'handoffs': asks.handoffs,
          'skill-edit': pages.skill_edit, 'pending': asks.pending,
          'wait': asks.wait, 'validate': setup.validate}

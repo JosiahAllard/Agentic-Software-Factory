@@ -5,7 +5,7 @@ calls the verb here with the parsed arguments and `out`, and exits with the code
   server    serve, status, open, unpair, stop and restart, and the server's log lines
   task      the scheduled task or Linux job that starts the server, in words and commands
   setup     setup (--autostart, --whatif, --check) and validate
-  asks      questions, answer, todos, stories, to-pm, inbox, handoffs, pending and wait
+  asks      questions, answer, todos, stories, inbox, handoffs, pending and wait
   pages     pages and skill-edit
   approvals approvals: list, show, add, apply, withdraw and supersede
 

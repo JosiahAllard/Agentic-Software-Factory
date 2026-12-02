@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1539,15 +1540,18 @@ def ready_rec(kind, n, at, key='kit'):
     return {'id': 'C-%03d' % n, 'from': key, 'kind': kind, 'state_path': STATE_NOTE, 'at': iso(at)}
 
 
-class ReadyJob(WakeJob):
+class ReadyJob(JobBase):
     """Ready records (docs/launcher.md "Hub restart"): the hub's newest hand-off records
     `self.newest` ({key: record}; `self.reread`, when set, runs on every read after the first),
     the transcript writes `self.wrote` ({name: epoch}) and the processes' pid and creation time
-    `self.born` ({name: (pid, epoch)})."""
+    `self.born` ({name: (pid, epoch)}), over WakeJob's backlog and stop (its tests not run again).
+    The hub reads are a namespace of HubReads' fields, so each test is red on an assertion at the base."""
 
     OLD, NEW = 'kit-coord-a1', 'kit-coord-a1-r2'
+    backlog, stop = WakeJob.backlog, WakeJob.stop
 
     def setUp(self):
+        self.offer, self.reads = set(), []
         self.newest, self.wrote, self.docs, self.reread, self.reads_newest = {}, {}, {}, None, 0
         self.born = {self.OLD: (10, NOW - 3600)}
         self.finder = lambda: self.wrote.get
@@ -1558,7 +1562,8 @@ class ReadyJob(WakeJob):
     def new_job(self):
         return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
                             kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
-                            backlog=self.backlog, hub=C.HubReads(None, lambda: self.docs, self.handoffs, self.finder))
+                            backlog=self.backlog, hub=types.SimpleNamespace(
+                                pending=None, settings=lambda: self.docs, handoffs=self.handoffs, finder=self.finder))
 
     def procs(self):
         return [dict(proc(n), ProcessId=self.born[n][0], Created=iso(self.born[n][1])) for n in self.live]

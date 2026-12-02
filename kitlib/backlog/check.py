@@ -130,15 +130,15 @@ HOLD_CITATIONS = 'hold citations'
 
 
 def check_hold_citations(snap):
-    """One WARN per `blocked_on: deliberate` or `owner` line on a blocked record whose hold cites
-    no ruling, question or item (record.hold_citations; an uncited hold is void). Never
-    red: the store holds such records already, and `block` refuses new ones."""
+    """One WARN per `blocked_on: owner` line on a blocked record whose hold cites no ruling,
+    question or item (record.hold_citations). Never red: the store holds such records already,
+    and `block` refuses new ones. A `deliberate` hold needs only a reason, so it is no subject."""
     subjects, warned = 0, []
     for rec in snap.readable:
         if rec.get('state') != 'blocked':
             continue
         for n, key, value in rec.entries:
-            if key != 'blocked_on' or value not in rmod.UNCITED_KINDS:
+            if key != 'blocked_on' or value != 'owner':
                 continue
             subjects += 1
             if not rmod.hold_citations(rec):
@@ -147,7 +147,7 @@ def check_hold_citations(snap):
                                            'item:<ID> it waits on, so the hold is void: unblock it, or cite the ruling and '
                                            'its end condition with `block %s --on %s --reason '
                                            '"R-nnnn: until ..."`' % (value, rec.id, value)))
-    return CheckResult(HOLD_CITATIONS, subjects, (), unit='deliberate or owner holds',
+    return CheckResult(HOLD_CITATIONS, subjects, (), unit='owner holds',
                        warnings=warned, proxy='reads the ids in q, owner_ask, blocked_on and the '
                        '`Blocked on` body lines; hold_ruling and resume are not citations')
 

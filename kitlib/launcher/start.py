@@ -8,8 +8,8 @@
   homes       list a main checkout's home worktrees, or remove one
 
 Every function returns the lines it says; a refusal is a LaunchError (nothing started, nothing
-written). None of them stops a running session: a hand-off starts the successor and the PM stops
-the old one with stop.py once the successor has checked in.
+written). None of them stops a running session: a hand-off starts the successor; stop the old
+one with stop.py once its successor has checked in.
 """
 import json
 import os

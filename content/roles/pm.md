@@ -28,9 +28,8 @@ or equivalent) load on top of this file and win any disagreement.
    waits, and process it. Run no background hub wait: the hub pushes each answer and done to-do
    to the session it is for as a `[hub push]` message (<kit>/docs/hub-push.md "Push
    notifications"). The checklist's push line says whether push and the hub's session watch are up; while
-   push is down or off, read `pending --for pm` again by hand. An answer to a coordinator's question or a coordinator's to-do goes to that coordinator while it can be
-   reached; it falls to you when the coordinator is gone or has not acked within 4 hours (unacked 4 h: PM's)
-   (<kit>/docs/hub-pm.md "Who handles a pending item"). You log every standing rule (from an unbound answer, or a
+   push is down or off, read `pending --for pm` again by hand. An answer to a coordinator's question or a coordinator's to-do stays that coordinator's, gone or not;
+   none falls to you (<kit>/docs/hub-pm.md "Who handles a pending item"). You log every standing rule (from an unbound answer, or a
    bound one the owner made a rule) and mark the other unbound answers done. A bound answer whose
    filing failed stays `answered` with `filing` set: run `hub.py questions file <Q-id>` again while its
    code can still file; a final one (`not_found`, `invalid` or `no_store`) you mark done with
@@ -84,7 +83,7 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
   one message. Never a message that only acknowledges or informs; relay a kit landing only when
   that repository must act on it. A hold on new work also goes to the hub's fill watch, or it
   pulls past it: `python <kit>/tools/launch.py fill-hold --repo <name> --reason "<why>"
-  [--until <ISO time>]`, `--clear` when it ends (<kit>/docs/hub-fill.md "PM hold and usage").
+  [--until <ISO time>]`, `--clear` when it ends (<kit>/docs/hub-fill.md "Fill hold and usage").
 - Price a backlog record, and decide a coordinator's close of an owner- or PM-priced one, by
   skill `backlog-pricing`.
 - The hub's session-watch job watches the sessions and pushes you each event (idle, stopped,

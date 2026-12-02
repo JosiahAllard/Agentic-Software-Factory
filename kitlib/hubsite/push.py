@@ -34,7 +34,7 @@ fires, so a pm_ack, which leaves them alone, never does):
   unapplied   an approved approval the hub could not apply: a new `apply` {at, error}; it stays
               approved
   submitted   a story the owner submitted (or submitted again): to the PM only; a skill edit
-              the owner submitted: to the kit's coordinator (Api.kit_session_key) and the PM
+              the owner submitted: to the kit's coordinator (Api.kit_session_key)
 Recipients: the item's `from` (a launcher key, or a to-do's free name) alone; the PM (PM_KEY)
 only when that is the PM's (PM_KEY, OWNER_FROM, empty, or is_pm). An approval has no
 `from` (its header's is Api.repo_key of its repo): it goes to that repository's coordinator, the

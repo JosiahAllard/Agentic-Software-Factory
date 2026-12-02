@@ -17,20 +17,21 @@ store's git push (the `push` setting).
   while the filing is under way), an answer already given made a standing rule (`standing`, to the PM:
   docs/hub-questions.md "A standing rule"), a to-do done (or done again), a done to-do reopened, a to-do the owner added (to the
   PM only), a story the owner submitted (`submitted`, PM only), a skill edit the owner submitted
-  (`submitted`), a note to the PM the owner sent (`sent`, PM only), an approval the owner approved or denied (`decided`), a file approval the hub applied, committed on its branch (`applied`, in place of `decided` when the approve applied it), an approved one the hub tried and could not apply, once per try (`unapplied`, its `apply.at`; docs/hub-approvals.md "Applying"), and an approval still approved and not
+  (`submitted`), an approval the owner approved or denied (`decided`), a file approval the hub applied, committed on its branch (`applied`, in place of `decided` when the approve applied it), an approved one the hub tried and could not apply, once per try (`unapplied`, its `apply.at`; docs/hub-approvals.md "Applying"), and an approval still approved and not
   consumed 4 hours before it expires (`expiring`, `push.EXPIRING_LEAD_S` before `approvals.expires_at`:
   30 days after the decision for a file approval, 24 hours for an op one), the one reminder. A phase
   that goes back from `expiring` to `decided` (an approval whose life grew, at a deploy) fires nothing. Each item has a fingerprint (a question's phase, `answer.at`, a digest of the
   answer and, once a standing rule, `standing.at`; a to-do's status and `done_at`; a story's status and
-  `submitted_at`, and a skill edit's too; a note's status and `sent_at`; an approval's status, `decided_at` and phase, `decided`
+  `submitted_at`, and a skill edit's too; an approval's status, `decided_at` and phase, `decided`
   then `expiring`, read at the worker's clock each round, and once there is one its `commit` and its failed `apply.at`), and only a changed fingerprint fires, so
   `pm_ack` alone never does. An approval's phase ending (consumed, expired, a denial's 24 hours past)
   drops what was still owed and sends nothing.
-- Who hears: the item's `from`, unless that is the PM's own (`pm`, the owner, empty), and the PM, once;
-  for an approval, its repository's coordinator (docs/hub-pm.md "Who handles a pending item"): the first live
+- Who hears: the item's `from` alone, or the PM when that is the PM's own (`pm`, the owner, empty).
+  Nothing goes to the PM in place of a session that is gone: the item waits for its key (owner,
+  2026-12-02). For an approval, its repository's coordinator (docs/hub-pm.md "Who handles a pending item"): the first live
   key of `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
-  with none live its first coordinator session, else the name (`push.py` `_coordinator`), and the PM; for
-  a skill edit, the kit's coordinator (`Api.kit_session_key`) and the PM. A
+  with none live its first coordinator session, else the name (`push.py` `_coordinator`); for
+  a skill edit, the kit's coordinator (`Api.kit_session_key`). A
   launcher key is resolved through sessions.json: its recorded `name`, else, when no live session has
   that name, a live session of the entry's own stem (`<stem>-a<N>[-r<k>]`, `kitlib.launcher.lookup`
   `of_stem`; the newest if several, logged `ambiguous`), so a successor sessions.json never recorded
@@ -47,8 +48,8 @@ store's git push (the `push` setting).
     as none live, and a key whose `resolve` raises as not live, logged; `push.py` `_live_session`): the
     asker while it is live, until it picks it up; else the coordinator of the record's repository or of
     the question's repo (each through the coordinator keys an approval's push uses, `Api.coordinator_keys`,
-    then as it is) while one is live, sent once; else, for `freed`, the PM, sent once, to start a
-    coordinator, and for `held`, the asker all the same (it also reads it at its next start). The PM that
+    then as it is) while one is live, sent once; else the asker all the same (it also reads it at
+    its next start). The PM that
     asked is told once. Until 2026-10-27 `held` went to nobody and `freed` only to the PM, on the
     assumption that a live session would find the answer by itself; live coordinators did not, and owner
     answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH). The PM start's digest still counts the answers
@@ -66,8 +67,7 @@ store's git push (the `push` setting).
   further line, framed as data, whitespace-collapsed, JSON-quoted and cut at 400 characters. A to-do's line is `A done mark is not proof: verify each
   step on disk, then: hub todo ack <id>`: the owner marks a to-do done even when a step inside it failed.
   A filed answer's line names the record (`<repo>:<id>`) and what to do: pick it up (`pulled`, the
-  asker), read it with no ack needed (`pulled` to the PM that asked, and `freed` to the PM, which also
-  says to start a coordinator of the record's repository), and, for a standing rule, log it in the
+  asker), read it with no ack needed (`pulled` to the PM that asked), and, for a standing rule, log it in the
   ledger (`hub questions log <id> --if-version N`), which acknowledges it. A `freed` or `held` line says
   first what the filing did: `frees record <repo>:<id>` (open to take up), or `does not free record
   <repo>:<id>: the record stays as it was (still parked or blocked if it was), so do not take it up as
@@ -78,11 +78,10 @@ store's git push (the `push` setting).
   the PM by `todos ack` for a to-do and by `questions log` or `questions done` for a question; for a
   question the hub filed into its record (status `filed`) asked by another session, by the filing itself,
   since its asker reads it; once the asker of a filed answer has it (its pick-up, or the PM that asked:
-  the first written try), the worker marks the question done (docs/hub-questions.md "Done by the hub"); for a filed answer's note to the PM that asked it, its `freed` ping and its
+  the first written try), the worker marks the question done (docs/hub-questions.md "Done by the hub"); for a filed answer's note to the PM that asked it and its
   push to a record's coordinator, by the first written try; for a standing rule, only by logging it (a standing rule is never
   marked done); for a story, any change of its status (`stories set`), for a skill edit, any change
-  of its status (`skill-edit done` or `fail`, the owner's withdraw), and for a note to the PM, its
-  reply (`to-pm reply`). An approval's push is sent once to each: the first written try acknowledges it.
+  of its status (`skill-edit done` or `fail`, the owner's withdraw). An approval's push is sent once to each: the first written try acknowledges it.
   An item withdrawn, reopened or answered again replaces or ends its push. A session that picked up a
   first answer or done mark before the worker saw it is not sent it. A question's phase is
   `push.question_phase`: an answer to a bound question that is neither filed nor failed is `filing` and
@@ -109,9 +108,7 @@ store's git push (the `push` setting).
   desktop session the owner named `Project manager` is found); else one named `pm-session` (any case;
   `peer.py` `HubPush.resolve`). So with that id stale and both a launcher `pm-session` and a desktop
   `Project manager` live, the desktop one receives. A PM session of any other name is not found: the
-  push to the PM is `no-live-session`, and each open to-do's note box on the hub page then says the last
-  push found no PM session and the note waits for the PM's next check (refilled at every snapshot read,
-  `pmUnreachableText`). Whether a desktop session wakes on a push is unproven; a session also reads `pending
+  push to the PM is `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
   --for <key>` at each start, which catches what a push missed.
 - The session watch: every `push.WATCHER_POLL_S` (30 s) the worker's thread reads the health block of
   the `session-watch` job, the one session watcher (docs/session-watch.md), through `Api.jobs_seen`.
@@ -170,13 +167,12 @@ store's git push (the `push` setting).
   back nothing it offers.
   `fill-watch` (`kitlib/hubjobs/fill_watch.py`, every 300 s, docs/hub-fill.md) sends a live coordinator
   with a free slot and startable work one `[hub push] fill: N free, M startable: <ids>` message, once per change,
-  that says to pull and dispatch unless the PM holds new work or it is checkpointing or standing down,
+  that says to pull and dispatch unless a fill hold stops new work or it is checkpointing or standing down,
   and names the auto-pull stand-down when one holds; what it told is kept in `fill-watch.json`.
   Twenty minutes into an episode with no stand-down the hub pulls up to the free count itself, each record
-  on its own new worktree under Session `hub-fill`, and tells the coordinator what it pulled; a stand-down,
-  or slots the pull left free, push `fill` to the PM once per episode, detail `<key>:<free>:<why>`.
-  A PM hold (`launch.py fill-hold`) or the usage stand-down (every account at its week limit) sends nothing:
-  no nudge, no waits notice, no pull, no PM event (docs/hub-fill.md "PM hold and usage").
+  on its own new worktree under Session `hub-fill`, and tells the coordinator what it pulled.
+  A fill hold (`launch.py fill-hold`) or the usage stand-down (every account at its week limit) sends nothing:
+  no nudge, no waits notice, no pull (docs/hub-fill.md "Fill hold and usage").
   `staging-promote` (`kitlib/hubjobs/staging_promote.py`, every 600 s; docs/modules/staging-design.md
   "The trigger") looks at each `launcher.repos` repository with staging on, with no fetch, and runs no
   gate itself: when a promotion is due, or a run left an attempt unfinished, it starts one detached

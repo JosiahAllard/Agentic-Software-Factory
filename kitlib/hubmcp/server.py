@@ -47,9 +47,8 @@ PAGE_SUFFIXES = (".html", ".htm")                           # the files hub_page
 GUARD_WAIT = ("the guard already denies them to agents by name, but the tools themselves are not "
               "shipped yet")
 INSTRUCTIONS = ("The Action Hub on this machine (docs/hub-mcp.md): read tools for its questions, "
-                "to-dos, stories, notes to the PM, inbox, pages and views, and the agent's "
-                "writes. The owner's writes (answering, marking done, submitting, sending, "
-                "deleting a page) are not tools here.")
+                "to-dos, stories, inbox, pages and views, and the agent's writes. The owner's "
+                "writes (answering, marking done, submitting, deleting a page) are not tools here.")
 
 _ID = {"type": "string", "description": "The document's id, as the hub gave it (Q-12, T-3, ...)."}
 _PIN = {"type": "integer", "description": "The version of the document you read: the write is "

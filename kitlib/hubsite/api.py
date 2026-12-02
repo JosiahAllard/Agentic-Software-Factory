@@ -145,8 +145,8 @@ PM's log is not returned again at once. It too only hides: nothing is marked.
 
 Routes. A pending item is its `from` key's until it is handled, whether or not that session can
 be reached now: nothing hands it to another (owner, 2026-12-02). It stays on the owner's hub, and
-a session with the same key reads it at `pending --for`. An item with no session key as its
-`from` (none, `pm`, the owner's) is `pm`'s. `for=pm` lists those, every answered question,
+a session with the same key reads it at `pending --for`. An item whose `from` is none,
+`pm` or the owner's is `pm`'s. `for=pm` lists those, every answered question,
 whoever it is from (the PM logs each ruling), and every decided approval; a filed question only
 when it is `pm`'s or a standing rule. An approval has no `from`: it is for the coordinator of its
 repository, the configured repository whose origin remote is the approval's `repo` (Api's
@@ -622,8 +622,8 @@ class Api(object):
 
     def pending(self, for_key=''):
         """The pending items, each with the session key it is for as `from`: a question's or a
-        to-do's own `from` when that is a session key, else AGENT_FROM (so the owner's to-dos,
-        free-text names, stories and notes are the PM's; module docstring "Routes"). With
+        to-do's own `from`, else AGENT_FROM (so the owner's to-dos and stories are the PM's;
+        module docstring "Routes"). With
         for_key, only the items for that key (_for). An approval's `from` is its repository's
         coordinator key (the first of coordinator_keys that is a session key). Reading never
         changes an item: what a filtered read leaves out stays pending for every other reader."""

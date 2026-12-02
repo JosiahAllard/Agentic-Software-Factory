@@ -143,8 +143,8 @@ The hub files the owner's answer to a bound question into the record itself, in 
    asker, with `filed` true, until the asker has it, and the hub then marks it done ("Done by the
    hub"); until then the asker may log it (`questions log`, once its ruling is in the ledger) or mark it
    done (`questions done`), so an asker busy when the owner answers still finds the answer in the push
-   and on its next `pending --for KEY`. It is the PM's only when the PM asked it or its asker
-   cannot be reached (docs/hub-pm.md "Who handles a pending item"). The page shows a filed card as `filed in <record id>
+   and on its next `pending --for KEY`. It is the PM's only when the PM asked it
+   (docs/hub-pm.md "Who handles a pending item"). The page shows a filed card as `filed in <record id>
    · waiting for <asker> to read it` (the PM for its own question) and keeps its Change answer button: a
    re-answer files again. A delegation run line answered on a bound question waits for the asker's log
    step too: a filed question is refused until it is logged (`kitlib.delegations.run` `hub_order`).

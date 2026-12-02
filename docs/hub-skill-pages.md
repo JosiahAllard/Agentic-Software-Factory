@@ -38,7 +38,7 @@ The routes ("Skill edits" in the `kitlib/hubsite/apiskills.py` docstring):
 | `GET /api/v1/skill_edits/<id>` | anyone | {item, source}: one edit, and for a superseded or failed one the source text at its `source_blob` (null when the server cannot read it) |
 
 - Who writes: the text is the owner's alone. The three owner writes are OWNER routes, as `POST stories`,
-  `stories/<id>/withdraw`, `to_pm` and `finding_marks` are, so an agent's key gets `forbidden` (field
+  `stories/<id>/withdraw` and `finding_marks` are, so an agent's key gets `forbidden` (field
   `role`) before the body is read, and nothing is written. An agent only reports: done and fail are
   AGENT routes.
 - The text: at most 65536 bytes of UTF-8 (`kitlib.hubsite.skilledits.MAX_BYTES`), no NUL, and front

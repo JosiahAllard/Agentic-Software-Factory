@@ -30,7 +30,7 @@ class DeadLand(test_cli.Cli):
         self.ok('start', '--slug', SLUG)
         self.running(dead_pid())
         out, _ = self.ok('show')
-        self.assertIn('Landings to report to the PM (1)', out)
+        self.assertIn('Landings needing action (1)', out)
         self.assertIn('Landings in flight (0)', out)
         self.assertEqual(result.read(self.repo.root, 'kit/b', 'land')[0]['verdict'], result.ERROR)
 

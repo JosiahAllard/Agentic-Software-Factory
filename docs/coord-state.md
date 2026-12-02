@@ -46,7 +46,7 @@ A landing not submitted (`land.py` without `--submit`) has no `land_submit` even
 `show` renders the note from the log, the judgments file and what the repository already records, held to 8 KB (`render.CAP`) by dropping the oldest lines of the least needed sections: backlog writes first, then reported landings, then landings on the feed. Judgments and open pulls are never trimmed, so they alone can pass the cap. In order:
 
 1. **Judgments**: `judgments-<session>.md`, verbatim.
-2. **Landings to report to the PM**, until `reported` names them.
+2. **Landings needing action**, until `reported` names them.
 3. **Landings in flight**.
 4. **Verdicts queued by this session** that still wait to land (`kitlib.landing.verdicts`, the entries whose `session` is it), or why the queue cannot be read. The queue keeps an entry after its branch lands, so `show` leaves out what `records.verdict_entry.expired` names against main as last fetched, with no network: a tip in main, or a branch that is gone. It only reads: every entry stays on disk. When main as fetched cannot be read, every entry is listed and a line under them says landed ones can be among them.
 5. **Open pulls**: every pulled record of the live store as last fetched (`kitlib.backlog.opener.pulled_rows`: the store `store_live.live_store_root` finds, no fetch), one line each with its id, branch, `pulled_session` and `pulled_at`, every session's, since a pull's `--session` key need not be the session name. Never trimmed, like judgments: a successor checks each one (skill session-handoff, start step 7). Tools cannot see agents, so the coordinator's judgments carry one `<ID>: agent <name>` line per pull that has a running agent; a pull with none has no known agent. A store that cannot be found or read is one `pulls not read (<why>)` line.
@@ -83,7 +83,7 @@ python <kit>/tools/coord_state.py -C <repo> stop
 |---|---|
 | `start` | Turns this session's log on: in the coordinator folder that holds its stopped log, state note or judgments, else `<agent temp>/<S>-coordinator` (S default: the main checkout's folder name). A state note not rendered by `show` is added to the judgments file first, since `show` overwrites it. Prints `STARTED <log>`, `RESUMED <log>` or `ALREADY ON <log>`. |
 | `show` | Prints the note and writes it to `state-<session>.md` by a temp file and a replace. A note there that `show` did not render is added to the judgments file first, as `start` does, once however often either runs; if that fails it stays where it is (`NOT DONE`). `--no-write` prints only and touches neither file, so it does not show such a note. `--session` reads another session's: a successor's read of its predecessor. |
-| `reported` | Marks BRANCH's latest submitted landing as told to the PM (with `--tip`, only when its tip starts with SHA). Prints `MARKED <branch>`. Writes nothing and exits 1 with `NOT FOUND` when the log holds no such landing, or `NOT MARKED` when it is in flight. |
+| `reported` | Marks BRANCH's latest submitted landing as handled (with `--tip`, only when its tip starts with SHA). Prints `MARKED <branch>`. Writes nothing and exits 1 with `NOT FOUND` when the log holds no such landing, or `NOT MARKED` when it is in flight. |
 | `stop` | Renames the log to `.off`. From then on the state note is written by hand again. Prints `STOPPED <off file>`. |
 
 Exit codes: 0 done; 1 not done (`NOT ON`: no log for the session; `NOT FOUND` and `NOT MARKED`: above; `NOT DONE: <why>`: no session, a file that cannot be read or written, a repository git cannot place); 2 usage.

@@ -4,6 +4,7 @@ Every record lands in exactly one bucket, and the banner refuses to print a part
 not add up. The offer is a greedy fill down the rank order: scopes of live pulls are occupied
 first, and a comparison that cannot be decided is a collision, never a clearance.
 """
+import datetime
 import re
 
 from kitlib.git import cmd, refs
@@ -943,10 +944,17 @@ def stale_line(rec, rank, found):
 
 def aged_only(snap, stale):
     """The ids of `stale` whose every entry is an aged one (no id), oldest note first (no or
-    unreadable date first), ties by id: the lines `next` caps at AGED_SHOWN."""
+    invalid date first), ties by id: the lines `next` caps at AGED_SHOWN."""
     def key(rid):
         note = rmod.deliberate_note(snap.get(rid))
-        return (note.date if note else '', rid)
+        date = ''
+        if note:
+            try:
+                datetime.date.fromisoformat(note.date)
+                date = note.date
+            except ValueError:
+                pass
+        return (date, rid)
     return sorted((rid for rid, found in stale.items() if all(f[0] is None for f in found)),
                   key=key)
 

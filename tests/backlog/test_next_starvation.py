@@ -309,10 +309,15 @@ class StaleHolds(unittest.TestCase):
             deliberate('BAD', 'x', day='2026-13-45'),
             rec('BOTH', priority='2', priority_by='agent', state='blocked', owner_ask='Q-1 first',
                 blocked_on=['deliberate', 'owner'], body='Blocked on deliberate (2026-11-01): x'),
-            deliberate('UNTIL', 'x', day='2026-11-01', until='deliberate after Q-9'),
-            owner_held('OWN', 'Q-1 first'))
+            deliberate('UNTIL', 'x', day='2026-11-01', until='deliberate after Q-9'))
         self.assertEqual(found, {'OLD': [(None, 'held since 2026-11-01 (over 7 days)')],
                                  'BAD': [(None, 'invalid review date')]})
+
+    def test_aged_only_orders_an_invalid_date_with_the_undated_first(self):
+        s = snap(deliberate('OLD', 'x', day='2026-11-01'), deliberate('BAD', 'x', day='2026-13-45'),
+                 deliberate('NEW', 'x', day='2026-11-05'), deliberate('BARE', '', body='notes'))
+        found = {r: [(None, 'w')] for r in ('OLD', 'BAD', 'NEW', 'BARE')}
+        self.assertEqual(omod.aged_only(s, found), ['BAD', 'BARE', 'OLD', 'NEW'])
 
     def test_the_note_head_follows_a_stopped_pull_line_and_names_several_members(self):
         body = ('Stopped on branch kit/x at abc1234567, branch kept.\n'

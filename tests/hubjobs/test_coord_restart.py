@@ -1531,5 +1531,222 @@ class ChildFlags(unittest.TestCase):
         self.assertIs(popen_kw.get('start_new_session', False), False)
 
 
+STATE_NOTE = r'C:\notes\kit-state.md'
+
+
+def ready_rec(kind, n, at, key='kit'):
+    """A hand-off record as the hub's newest_handoffs gives it."""
+    return {'id': 'C-%03d' % n, 'from': key, 'kind': kind, 'state_path': STATE_NOTE, 'at': iso(at)}
+
+
+class ReadyJob(WakeJob):
+    """Ready records (docs/launcher.md "Hub restart"): the hub's newest hand-off records
+    `self.newest` ({key: record}; `self.reread`, when set, runs on every read after the first),
+    the transcript writes `self.wrote` ({name: epoch}) and the processes' pid and creation time
+    `self.born` ({name: (pid, epoch)})."""
+
+    OLD, NEW = 'kit-coord-a1', 'kit-coord-a1-r2'
+
+    def setUp(self):
+        self.newest, self.wrote, self.docs, self.reread, self.reads_newest = {}, {}, {}, None, 0
+        self.born = {self.OLD: (10, NOW - 3600)}
+        self.finder = lambda: self.wrote.get
+        self.box = Ctx()                    # every run's events
+        super().setUp()
+        self.live = [self.OLD]
+
+    def new_job(self):
+        return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
+                            kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
+                            backlog=self.backlog, hub=C.HubReads(None, lambda: self.docs, self.handoffs, self.finder))
+
+    def procs(self):
+        return [dict(proc(n), ProcessId=self.born[n][0], Created=iso(self.born[n][1])) for n in self.live]
+
+    def handoffs(self):
+        self.reads_newest += 1
+        if self.reads_newest > 1 and self.reread:
+            self.reread()
+        return {k: dict(v) for k, v in self.newest.items()}
+
+    def asked(self, kind='restart', n=5, at_ago=600, wrote_after=10):
+        self.newest['kit'] = ready_rec(kind, n, self.now - at_ago)
+        self.wrote[self.OLD] = self.now - at_ago + wrote_after
+
+    def ready(self):
+        return self.records().get('kit', {}).get('ready')
+
+    def go(self, runs=1):
+        for i in range(runs):
+            if i:
+                self.now += 300
+            note = self.run_job(self.box)
+        return getattr(note, 'note', note)          # a run that acted on nothing is a Skip
+
+    def recycled(self, moved=True):
+        """A restart record taken and its successor up, sessions.json moved when `moved`."""
+        self.asked()
+        self.go()
+        if moved:
+            self.sessions['kit']['name'] = self.NEW
+            self.write('sessions.json', self.sessions)
+        self.born[self.NEW] = (11, self.now + 20)
+        self.live = [self.OLD, self.NEW]
+        self.now += 300
+
+    def test_a_restart_record_recycles_then_stops_the_old_once_its_successor_checked_in(self):
+        seen = []
+
+        def child(argv, cwd):
+            seen.append(self.ready()['c'])
+            return self.child(argv, cwd)
+        self.job.child = child
+        self.recycled()
+        self.assertEqual(self.calls[0][2:], ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
+        self.assertEqual(seen, [5], 'taken before the child')
+        self.assertNotIn('starts', self.records()['kit'], 'a recycle is no crash start')
+        self.go()
+        self.assertEqual(len(self.calls), 1, 'waiting for its check-in')
+        self.newest['kit'] = ready_rec('checkin', 6, self.now)
+        self.now += 300
+        self.go()
+        self.assertEqual(self.calls[1][2:], ['stop', '--name', self.OLD, '--successor', self.NEW, '--pid', '10'])
+        self.live = [self.NEW]
+        self.now += 300
+        self.go(2)
+        self.assertEqual(len(self.calls), 2, 'a record is taken once')
+        self.assertNotIn('kind', self.ready())
+        self.assertEqual(self.box.events, [])
+
+    def test_a_stop_record_stops_it_with_no_successor_and_a_new_record_wakes_it(self):
+        self.asked('stop')
+        self.go()
+        self.assertEqual(self.calls[0][2:], ['stop', '--name', self.OLD, '--pid', '10'])
+        self.stop(after=0)                  # launch.py stop's line: no successor
+        self.live = []
+        self.now += 300
+        self.go(3)
+        self.assertEqual(len(self.calls), 1, 'held as a deliberate stop')
+        self.assertNotIn('kind', self.ready())
+        self.offer = {'EX-B'}
+        self.now += 300
+        self.go()
+        self.assertEqual(self.calls[1][2:7], ['start', '--session', 'kit', '--account', '1'])
+        self.assertIn('--prompt', self.calls[1])
+
+    def test_an_open_crossing_holds_the_record(self):
+        self.write('usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW - 600}}})
+        self.asked()
+        self.assertIn("kit: ready to restart (C-005): the usage crossover has a crossing open", self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_record_older_than_the_session_is_taken_and_ignored(self):
+        self.asked(at_ago=7200)
+        self.go(2)
+        self.assertEqual((self.calls, self.box.events), ([], []))
+        self.assertEqual(self.ready()['c'], 5)
+
+    def test_a_record_waits_for_a_quiet_transcript(self):
+        self.asked(at_ago=40)               # written 30 s ago, 10 s after its record
+        self.assertIn('not quiet yet', self.go())
+        self.assertEqual(self.calls, [])
+        self.now += 300
+        self.go()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_record_the_session_wrote_after_is_stale_and_a_restart_says_gave_up_once(self):
+        self.asked(at_ago=1200, wrote_after=600)
+        self.go(2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.ready()['c'], 5)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.asked('stop', 6, at_ago=1200, wrote_after=600)
+        self.go(2)
+        self.assertEqual((self.calls, len(self.box.events)), ([], 1), 'a stale stop is only a note')
+        self.assertEqual(self.ready()['c'], 6)
+
+    def test_a_stop_record_of_a_key_the_owner_switched_on_leaves_it_running(self):
+        self.docs = {'coordinator-kit': {'setting': 'coordinator', 'key': 'kit', 'value': 'on', 'version': 1}}
+        self.asked('stop')
+        self.assertIn('kit: ready to stop, owner on: left running', self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_newer_record_or_a_crossing_seen_just_before_the_claim_takes_nothing(self):
+        crossing = {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW}}}
+        for reread in (lambda: self.newest.update(kit=ready_rec('restart', 6, self.now - 30)),
+                       lambda: self.write('usage-crossover.json', crossing)):
+            self.reads_newest, self.reread = 0, reread
+            self.asked()
+            self.assertIn('kit: changed before it was taken', self.go())
+            self.assertEqual(self.calls, [])
+            self.assertIsNone(self.ready())
+
+    def test_nothing_is_taken_while_the_hub_closes(self):
+        self.asked()
+        self.box.stop.set()
+        self.assertIn('the hub is closing', self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_checkin_hidden_by_a_newer_record_still_stops_the_old(self):
+        self.recycled()
+        self.newest['kit'] = ready_rec('restart', 7, self.now - 60)
+        self.go()
+        self.assertEqual(self.calls[1][2:5], ['stop', '--name', self.OLD])
+
+    def test_a_reused_pid_is_never_stopped(self):
+        self.recycled()
+        self.born[self.OLD] = (10, self.now - 100)
+        self.newest['kit'] = ready_rec('checkin', 6, self.now - 60)
+        self.go()
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn('kind', self.ready())
+
+    def test_a_successor_up_with_sessions_json_not_moved_is_moved(self):
+        self.recycled(moved=False)
+        self.assertIn('kit: sessions.json moved to %s' % self.NEW, self.go())
+        with open(os.path.join(self.state, 'sessions.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['kit']['name'], self.NEW)
+
+    def test_no_checkin_in_the_crossovers_wait_says_gave_up_once_and_stops_nothing(self):
+        self.recycled()
+        self.go(5)                          # 25 min after the start: still waiting
+        self.assertEqual(self.box.events, [])
+        self.now += 300
+        self.go(3)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_host_with_no_transcript_reader_holds(self):
+        self.finder = None
+        self.job = self.new_job()
+        self.asked()
+        self.assertIn('no transcript reader', self.go())
+        self.assertEqual(self.calls, [])
+
+    def test_a_failed_recycle_is_a_failure_not_retried_and_says_gave_up_once(self):
+        self.code = 1
+        self.asked()
+        with self.assertRaises(C.StartFailed):
+            self.go()
+        self.assertEqual(self.ready()['kind'], 'restart')
+        self.code = 0
+        self.now += 300
+        self.go(3)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertNotIn('kind', self.ready())
+
+    def test_the_seventh_recycle_in_a_day_is_not_acted_on(self):
+        self.write(C.STATE_FILE, {'kit': {'ready': {'c': 4, 'recycles': [NOW - 3600 * i for i in range(1, 7)]}}})
+        self.asked()
+        self.go(2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertEqual(self.ready()['c'], 5)
+
+
 if __name__ == '__main__':
     unittest.main()

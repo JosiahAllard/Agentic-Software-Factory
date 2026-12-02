@@ -78,15 +78,11 @@ def _owner_blocked(rec):
 
 def _price_rows(values, rec):
     """The rows a `set` of priority to each of `values` takes on `rec` (None: not read, so the
-    strictest: set-price-owner). A retired `-1` sorts as any low price, so the plan's refusal
-    (pointing at `block --on owner`) is what the caller reads, not a role refusal."""
-    out = set()
-    for value in values:
-        if value in roles.PRICE_TOP or _owner_priced(rec) or _owner_blocked(rec):
-            out.add('set-price-owner')
-        else:
-            out.add('set-price')
-    return out
+    strictest: set-price-owner): set-price-owner on an owner- or PM-priced record or one blocked
+    on the owner, else set-price, a price of 1 included. A retired `-1` sorts as any price, so
+    the plan's refusal (pointing at `block --on owner`) is what the caller reads."""
+    return set('set-price-owner' if _owner_priced(rec) or _owner_blocked(rec) else 'set-price'
+               for _value in values)
 
 
 # The price fields beside `priority`: on an owner- or PM-priced record they are the owner's price.
@@ -99,14 +95,9 @@ OWNER_CLEARS = ('resume',)
 
 def _price_field_row(key, given, rec):
     """The row a `set` of `key` (a PRICE_FIELDS one) takes: set-price-owner when it changes an
-    owner's or the PM's price (the record PRICED_BY_OWNER, or not read) or names one
-    (`priority_by` owner or pm, or a value not read), else set-other."""
-    if rec is None or _owner_priced(rec):
-        return 'set-price-owner'
-    if key == 'priority_by' and any(v is UNREAD or v in roles.PRICED_BY_OWNER
-                                    for v in given.get('priority_by') or ()):
-        return 'set-price-owner'
-    return 'set-other'
+    owner's or the PM's price (the record PRICED_BY_OWNER, or not read), else set-other: a lead
+    records an owner-given price (`priority_by: owner`) on any other record."""
+    return 'set-price-owner' if rec is None or _owner_priced(rec) else 'set-other'
 
 
 def top_only(rows):
@@ -206,8 +197,8 @@ def sort(verb, given=None, rec=None):
     elif verb in ('close', 'retire', 'delete'):
         if rec is None or _held(rec):
             rows.add('close-held')
-        elif verb != 'close' and _owner_priced(rec):
-            rows.add('retire-priced')           # the owner's or the PM's price
+        elif verb != 'close' and rec.get('priority_by') == roles.OWNER:
+            rows.add('retire-priced')           # the owner's price
         else:
             rows.add(verb)
     else:

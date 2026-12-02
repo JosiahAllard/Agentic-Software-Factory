@@ -59,7 +59,7 @@ class Close(TopCase):
 
 
 class RetireDelete(TopCase):
-    """close-held (TOP) covers a held record, retire-priced (TOP) an owner- or PM-priced one."""
+    """close-held (TOP) covers a held record, retire-priced (TOP) an owner-priced one (`priority_by: owner`)."""
 
     def test_a_held_record_retires_and_deletes_when_the_role_check_ran(self):
         self.seed(rec('A', **OWNER_BLOCKED), rec('B', **OWNER_BLOCKED))

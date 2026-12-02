@@ -54,12 +54,9 @@ class Set(VerbCase):
         self.verb('set', 'FOO', [('priority', ['3']), ('priority_by', ['agent'])])
         self.assertEqual(self.get('FOO').get('priority'), '3')
 
-    def test_a_pm_price_needs_the_role_check_and_records_no_ruling(self):
+    def test_a_pm_price_records_no_ruling(self):
         self.seed(rec('FOO'))
-        with self.assertRaises(Refusal) as cm:
-            self.verb('set', 'FOO', [('priority', ['2']), ('priority_by', ['pm'])])
-        self.assertIn('`set-price-owner`', str(cm.exception))
-        self.verb('set', 'FOO', [('priority', ['2']), ('priority_by', ['pm'])], role_checked=True)
+        self.verb('set', 'FOO', [('priority', ['2']), ('priority_by', ['pm'])])
         foo = self.get('FOO')
         self.assertEqual((foo.get('priority_by'), foo.get('priority_ruling')), ('pm', None))
 

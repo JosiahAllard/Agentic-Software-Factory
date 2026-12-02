@@ -37,7 +37,6 @@ CEILINGS = {
     'delegfile.py': 579,
     'fallback.py': 526,
     'gaterole.py': 89,
-    'generated.py': 76,
     'hub.py': 407,
     'jail.py': 325,
     'modes.py': 87,

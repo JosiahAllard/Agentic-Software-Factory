@@ -1,9 +1,12 @@
 """The files of a kit checkout that tools/render_content.py writes, and what each is rendered from
-(the guard's generated-file rule; docs/guard-jail-roles.md "Generated files").
+(the guard's generated-file rule, docs/guard-jail-roles.md "Generated files"; the landing's scope
+check, docs/gate-landing.md "Landing").
 
-  source(top, rel)   for `rel` (a path relative to the checkout `top`, either separator) that the
-                     renderer writes: the source a person edits instead; None for any other path,
-                     and for every path when `top` is not a kit checkout (kitlib.content.oncommit.is_kit)
+  source(top, rel)       for `rel` (a path relative to the checkout `top`, either separator) that the
+                         renderer writes: the source a person edits instead; None for any other path,
+                         and for every path when `top` is not a kit checkout (kitlib.content.oncommit.is_kit)
+  one_source(top, rel)   the role file of one agent file (hosts/<host>/shell/agents/<file>); None for
+                         every other path, as source() gives None
 
 What is rendered, by path (case folded, as Windows reads it):
   hosts/<host>/shell/agents/**     a role's agent file: content/roles/<role>.md (the host's agent
@@ -50,12 +53,34 @@ def _role_source(top, host, stem):
     return ROLES + names[-1] + '.md'
 
 
-def source(top, rel):
-    """The source of the rendered path `rel` in the kit checkout `top`, or None (module docstring)."""
+def _split(top, rel):
+    """(parts, their case-folded tuple) of `rel`; None for a `..` path or a `top` that is not a kit
+    checkout."""
     parts = [p for p in rel.replace('\\', '/').split('/') if p not in ('', '.')]
     low = tuple(p.lower() for p in parts)
     if '..' in low or not top or not oncommit.is_kit(top):
         return None
+    return parts, low
+
+
+def one_source(top, rel):
+    """The role file the agent file `rel` (hosts/<host>/shell/agents/<file>) in the kit checkout `top`
+    is rendered from; None for any other path: a file with several sources, a folder, a retired copy."""
+    got = _split(top, rel)
+    if got is None:
+        return None
+    parts, low = got
+    if len(low) != 5 or low[0] != 'hosts' or low[2:4] != ('shell', 'agents'):
+        return None
+    return _role_source(top, parts[1], os.path.splitext(parts[4])[0])
+
+
+def source(top, rel):
+    """The source of the rendered path `rel` in the kit checkout `top`, or None (module docstring)."""
+    got = _split(top, rel)
+    if got is None:
+        return None
+    parts, low = got
     if len(low) == 2 and low[0].startswith('.') and low[0].endswith('-plugin') and low[1] in ROOT_MANIFESTS:
         return _manifest_source(low[0][1:-len('-plugin')])
     if len(low) < 4 or low[0] != 'hosts' or low[2] != 'shell':

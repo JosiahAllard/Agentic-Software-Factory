@@ -16,6 +16,7 @@ from kitlib import gate as G
 from kitlib.backlog import record as rmod
 from kitlib.backlog import scope as scmod
 from kitlib.landing import lander as land
+from kitlib.gate import runner
 from kitlib.landing import checks
 from tests.landing import test_land_store as tls
 from tests.landing.test_land_store import BRANCH, StoreLandCase, pulled
@@ -170,6 +171,38 @@ class Refuses(ScopeCase):
         line = self.miss(tip)
         self.assertIn('(FOO): a.py;', line)
         self.assertIn('set FOO --scope "a.py";', line)       # `none` is not kept beside a path
+
+    def rendered_branch(self, scope):
+        """FOO pulled with `scope`; main a kit checkout; the tip of a branch changing role x and
+        both hosts' agent files rendered from it."""
+        self.on_main({'content/roles/x.md': 'x\n', 'tools/render_content.py': '\n'})
+        self.seed(pulled('FOO', scope=scope))
+        _, tip = self.branch('feature', {'content/roles/x.md': 'y\n', 'hosts/claude/shell/agents/x.md': 'y\n',
+                                         'hosts/codex/shell/agents/kit-x.toml': 'y\n'})
+        return tip
+
+    def test_an_agent_file_is_in_scope_with_its_role_file(self):
+        self.clean(self.rendered_branch(['content/roles/x.md']))
+
+    def test_an_agent_file_whose_role_file_is_out_of_scope_is_outside(self):
+        line = self.miss(self.rendered_branch(['content/roles/y.md']))
+        self.assertIn('changes 3 path(s) %s (FOO): content/roles/x.md, hosts/claude/shell/agents/x.md, '
+                      'hosts/codex/shell/agents/kit-x.toml;' % OUTSIDE, line)
+
+    def test_a_backslash_named_agent_file_stays_undecidable(self):
+        """One component named `hosts\\claude\\shell\\agents\\x.md`, added to the changed paths git
+        lists (real git on Windows commits no such name), is not role x's agent file."""
+        tip = self.rendered_branch(['content/roles/x.md'])
+        odd = 'hosts\\claude\\shell\\agents\\x.md'
+        listed = runner.changed_between
+
+        def with_odd(*args):
+            paths, why = listed(*args)
+            return paths + [odd], why
+
+        with mock.patch.object(runner, 'changed_between', with_odd):
+            line = self.miss(tip)
+        self.assertIn('(FOO): %s (undecidable: a backslash' % odd, line)
 
     def test_more_paths_than_shown_name_the_diff_that_lists_them(self):
         self.seed(pulled('FOO', scope=['a/**']))

@@ -44,7 +44,7 @@ Rules, in the order they are checked:
                    hub-secrets', the owner's delegation list owner-delegations')
   kit-json         an agent session's edit of a .kit.json in a checkout
   generated-file   an edit of a file tools/render_content.py writes in a kit checkout (a host's
-                   agents, skills copies, plugin manifests: kitlib.guard.generated), in any session
+                   agents, skills copies, plugin manifests: kitlib.content.generated), in any session
   main-checkout    an edit in a main checkout by a role whose edit_main_checkout is false
   write-jail       an agent session's write outside its own checkout, its repository's other worktrees, the temp
                    folder and the .kit.json data roots (kitlib.guard.jail); git that writes a checkout outside them

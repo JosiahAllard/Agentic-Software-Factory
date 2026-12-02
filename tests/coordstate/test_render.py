@@ -130,7 +130,7 @@ class Text(unittest.TestCase):
         note = render.text('coord-x', '/x/events-coord-x.jsonl', groups, backlog, [], None,
                            'my judgment\n', pulls=pulls)
         self.assertLessEqual(len(note.encode('utf-8')), render.CAP)
-        for part in ('# Coordinator state: coord-x', 'my judgment', 'Landings to report to the PM (1)',
+        for part in ('# Coordinator state: coord-x', 'my judgment', 'Landings needing action (1)',
                      '- b1 at aaaaaaaaaa', 'Verdicts queued by coord-x (0)', 'Backlog writes',
                      'Open pulls (40)', '- P00 kit/p00 session=coord-x pulled 2026-11-20',
                      '- P39 kit/p39 session=none pulled 2026-11-20'):

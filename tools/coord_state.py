@@ -67,7 +67,7 @@ def parser():
     sh = common(sub.add_parser('show', help='render the state note'))
     sh.add_argument('--session', default=None, help="another session's note (a successor's read)")
     sh.add_argument('--no-write', action='store_true', help='print only; leave state-<session>.md')
-    rp = common(sub.add_parser('reported', help='mark a landing as told to the PM'))
+    rp = common(sub.add_parser('reported', help='mark a landing as handled'))
     rp.add_argument('branch')
     rp.add_argument('--tip', default=None, metavar='SHA')
     return p
@@ -126,7 +126,7 @@ def do_reported(a):
             return _err('NOT FOUND: no submitted landing of %s in %s' % (named, events))
         if item['group'] == render.IN_FLIGHT:
             return _err('NOT MARKED: the landing of %s has not ended (%s); mark it once its end '
-                        'is told to the PM' % (named, item.get('say')))
+                        'is handled' % (named, item.get('say')))
         log.append(events, log.entry('reported', {'branch': a.branch, 'tip': a.tip}), log.WAIT * 10)
     except (log.LogError, OSError) as e:
         return _err('NOT DONE: %s' % e)

@@ -67,11 +67,11 @@ class Cli(TempAgentFolder):
         log.note('land_submit', self.env, branches=['kit/b'], tips=[TIP], output=output)
         result.write(self.repo.root, result.build('kit/b', TIP, None, 'land', 0, summary='landed'))
         out, _ = self.ok('show')
-        self.assertIn('Landings to report to the PM (1)', out)
+        self.assertIn('Landings needing action (1)', out)
         self.assertIn('was not posted to the hub feed', out)
         self.ok('reported', 'kit/b')
         out, _ = self.ok('show')
-        self.assertIn('Landings to report to the PM (0)', out)
+        self.assertIn('Landings needing action (0)', out)
         self.assertIn('## Reported (latest 1 of 1)', out)
 
     def test_a_mark_that_names_no_ended_landing_is_not_written(self):

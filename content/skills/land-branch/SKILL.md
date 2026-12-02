@@ -31,11 +31,11 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 
 | Verdict | Means | Do |
 |---|---|---|
-| `pass`, `LANDED ...` | landed, on hub feed | records, notices; feed `WARNING`: unreported |
+| `pass`, `LANDED ...` | landed, on hub feed | records, notices; feed `WARNING`: stays in `coord_state.py show` until handled |
 | `fail`, `CONFLICT ...: the author merges main` | no change | author merges main (skill branch-sync), re-review, gate, resubmit |
 | `fail`, `NOT LANDED: ...` | red gate/refused push; main untouched | send back with failing lines; main stray: `python <kit>/tools/stray_restore.py -C <main checkout>` |
-| `refused`, `busy`, `not-run`, `usage` | line says why | fix; PM only if owner must act |
-| `stuck`, `STUCK: ...` | lock held for owner | PM gets lines verbatim, `left:` too; do nothing else |
+| `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
+| `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
 | `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
 
 Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.

@@ -141,7 +141,7 @@ from .rules_edit import (BLIND_BRANCH_INSTEAD, DEV_DRIVE, DOS_WILDCARDS, GATE_RE
                          ledger_git_held, ledger_git_moves, ledger_git_path_form, ledger_git_tree_form,
                          ledger_git_unread, ledger_glob, ledger_guarded, ledger_instead, ledger_kind, ledger_rule,
                          ledger_unread, ledger_what, ledger_wide_binds, lock_state, lock_state_dir, machine_config,
-                         machine_config_folder, machine_config_refusal, main_checkout, marked_not_pm, new_worktree,
+                         machine_config_folder, machine_config_refusal, main_checkout, new_worktree,
                          only_new, outer_shell, pm_data_unknown, prefix_end, session_mark, short_parts, stream_free,
                          switch_creates_here, unplaced, unplaced_branch_instead, unprefixed, whole_line,
                          worktree_alternative, write_jail)
@@ -200,7 +200,7 @@ from .rules_gitref import (BRANCH_FLAGS, BRANCH_VALUES, CHECKOUT_FLAGS, CHECKOUT
                            cleanup_session, fetch_dst_ref, fetch_refs, git_branch_delete, git_shared_push,
                            git_shared_ref, git_shared_ref_forms, git_worktree_remove, history_tool_refs, main_names,
                            notes_refs, per_worktree_ref, pull_refs, rebase_refs, ref_delete_hint, ref_name_ok,
-                           remote_refs, replace_refs, scratch_ref, shared_ref_held, stale_mark_word, stray_ref,
+                           remote_refs, replace_refs, scratch_ref, stale_mark_word, stray_ref,
                            symbolic_ref_refs, tag_refs, worktree_add_refs)
 
 

@@ -2,8 +2,8 @@
 a wildcard that can name one), git that rewrites a tree holding the ledger (checkout or switch
 that discards changes, reset --hard/--merge/--keep, a stash that is not a read, a clean that is
 not a dry run), and a writing git call in a place the guard cannot tell (GIT_DIR, --git-dir,
---work-tree, a computed -C). These bind every marked session but the PM's (a subagent, an
-agent's mark, `plain`, an unknown mark): the owner's unmarked session and the PM's pass them
+--work-tree, a computed -C). These bind every session but the owner's (a subagent, an
+agent's mark, `pm`, `plain`, an unknown mark): the owner's unmarked session passes them
 (rules.ledger_wide_binds, the one switch that would widen them to every session)."""
 import os
 import unittest
@@ -21,8 +21,8 @@ COORDINATOR = ({context.ROLE_ENV: 'coordinator'}, False)
 WORKER = ({context.ROLE_ENV: 'worker'}, False)
 PLAIN = ({context.ROLE_ENV: 'plain'}, False)
 ODD = ({context.ROLE_ENV: 'no-such-role'}, False)
-AGENTS = (SUB, COORDINATOR, WORKER, PLAIN, ODD)
-FREE = (OWNER, PM)
+AGENTS = (SUB, COORDINATOR, WORKER, PLAIN, ODD, PM)
+FREE = (OWNER,)
 
 
 class Base(unittest.TestCase):
@@ -70,7 +70,7 @@ class OutsideGit(Base):
     def test_the_binding_default_is_agent_sessions(self):
         ev = lambda environ, sub: action(event('Bash', {'command': 'x'}, self.w.wt, sub=sub))
         for (environ, sub), binds in ((SUB, True), (COORDINATOR, True), (WORKER, True), (PLAIN, True),
-                                      (ODD, True), (OWNER, False), (PM, False)):
+                                      (ODD, True), (PM, True), (OWNER, False)):
             with self.subTest(environ=environ, sub=sub):
                 self.assertIs(bool(rules.ledger_wide_binds(ev(environ, sub), self.w.ctx(environ=environ))), binds)
         self.refused(lambda sub: bash('rm -r rulings', self.pm, sub), 'rm -r rulings')

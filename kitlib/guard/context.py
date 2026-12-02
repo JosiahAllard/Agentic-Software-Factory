@@ -128,7 +128,7 @@ def _gettempdir():
 
 
 def default_session_role(action, environ):
-    """'subagent' when the Action names a subagent (Action.agent); else the launcher's mark (a PM,
+    """'subagent' when the Action names a subagent (Action.agent); else the launcher's mark (a
     coordinator or deep-worker session it started; kitlib.host.sessionmark.mark), from Action.role when
     the host handed it over, else from `environ`; else 'owner': a session nothing marks is the
     owner's own (docs/guard-fallback.md "Session mark")."""

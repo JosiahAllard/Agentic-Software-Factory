@@ -19,7 +19,7 @@ from . import modes
 from . import paths
 from . import shell as sh
 from .rules_base import (ASK, LEDGER_GLOB_CHARS, UNPLACED, agent_session, bare, fwd, is_owner_session, kit_tool,
-                         lock_tool, own_worktree, owner_host, quote, refuse, subagent, tag)
+                         lock_tool, own_worktree, quote, refuse, subagent, tag)
 from .rules_owner import hub_real, hub_secret_edit, hub_session
 from .rules_run import is_root
 from .rules_gitcore import (GIT_LONG_VALUES, _canon_long, _opts, clean_dry_run, git_call_judged, restore_index_only,
@@ -326,23 +326,12 @@ def ledger_wide_binds(event, ctx):
     """Whether the ledger rule's wider refusals hold the session of `event`: a folder above a held
     path or a wildcard that can name one (ledger_rule's `above`), git that rewrites a tree holding
     the ledger (ledger_git_tree_form), and a writing git call in a place the guard cannot tell.
-    The one place their sessions are chosen: a marked session but the PM's (marked_not_pm), so
-    a subagent, a `plain` or other agent's mark and an unknown mark are bound (fail closed); the
-    owner's unmarked session and the PM's pass. Whether to widen them is the owner's open
+    The one place their sessions are chosen: every session but the owner's (is_owner_session), so
+    a subagent, any mark, an unknown mark included, and an unmarked chat on a host that never runs
+    the owner's session are bound (fail closed). Whether to widen them is the owner's open
     question: `return True` here binds every session, as the rest of the ledger rule does (only
     ledger.py writes the ledger); that change is made here alone."""
-    return marked_not_pm(event, ctx)
-
-
-def marked_not_pm(event, ctx):
-    """True for a marked session but the PM's: a subagent, or a main session whose launcher mark
-    (without the kit plugin's prefix, case ignored) is anything but the owner's and `pm`, an
-    unknown mark included, and an unmarked chat on a host that never runs the owner's session
-    (owner_host: Codex). False for the owner's unmarked session and the PM's."""
-    if subagent(event):
-        return True
-    who = agentname.bare_mark(str(ctx.session_role(event) or context.OWNER)).lower()
-    return who != 'pm' and (who != context.OWNER or not owner_host(ctx))
+    return not is_owner_session(event, ctx)
 
 
 def ledger_git_tree_form(sub, args, short, longs, xargs=False):

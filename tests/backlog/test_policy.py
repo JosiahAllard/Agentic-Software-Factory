@@ -125,7 +125,7 @@ class Sort(unittest.TestCase):
 
 class TopOnly(unittest.TestCase):
     """policy.top_only: the rows a plan run without the role check refuses (plan.refuse_top) are
-    the ones only the owner and the PM may take."""
+    the ones only the owner may take."""
 
     def test_the_owner_gates_are_top_only(self):
         gates = ['set-price-owner', 'unblock-owner', 'close-held', 'retire-priced']
@@ -327,7 +327,7 @@ class CliRole(unittest.TestCase):
 
     def test_a_role_may_not_take_a_row_roles_py_does_not_give_it(self):
         self.seed()
-        self.ok('pm', 'set', 'FOO', '--priority', '1', '--priority-by', 'pm')
+        self.ok(None, 'set', 'FOO', '--priority', '1', '--priority-by', 'owner')
         out = self.refused('coordinator', 'set', 'FOO', '--priority', '2', '--priority-by', 'agent')
         self.assertIn('`set-price-owner` (risk medium)', out)
         self.assertIn("this session's role is coordinator", out)
@@ -352,7 +352,7 @@ class CliRole(unittest.TestCase):
                            'which one now, Q-102?', '--until', 'question:Q-102 filed')
         self.assertIn('`unblock-owner`', out)
         self.assertEqual(self.ok(None, 'show', 'FOO'), before)
-        self.ok('pm', 'block', 'FOO', '--on', 'owner', '--reason', 'until T-101 is done',
+        self.ok(None, 'block', 'FOO', '--on', 'owner', '--reason', 'until T-101 is done',
                 '--until', 'todo:T-101 done')
         self.assertIn('until: owner todo:T-101 done', self.ok(None, 'show', 'FOO'))
 

@@ -27,7 +27,7 @@ take (top_only); every other row is this check's, as the session.
                                 why a topic session may not write `rid` (or `add` at all), or None
   may(name, environ, tree)      True when the session tools/backlog.py runs in may take the row
                                 `name`: a row the plan finds (pull-collision, set-widen-collision)
-  top_only(rows)                the rows of `rows` only the owner and the PM may take, which a
+  top_only(rows)                the rows of `rows` only the owner may take, which a
                                 plan run without the role check refuses (kitlib/backlog/plan.py)
 
 `given` is a dict: 'fields' (the set fields given or unset, `body` for --body-file), 'priority'
@@ -78,30 +78,30 @@ def _owner_blocked(rec):
 
 def _price_rows(values, rec):
     """The rows a `set` of priority to each of `values` takes on `rec` (None: not read, so the
-    strictest: set-price-owner): set-price-owner on an owner- or PM-priced record or one blocked
+    strictest: set-price-owner): set-price-owner on an owner-priced record or one blocked
     on the owner, else set-price, a price of 1 included. A retired `-1` sorts as any price, so
     the plan's refusal (pointing at `block --on owner`) is what the caller reads."""
     return set('set-price-owner' if _owner_priced(rec) or _owner_blocked(rec) else 'set-price'
                for _value in values)
 
 
-# The price fields beside `priority`: on an owner- or PM-priced record they are the owner's price.
+# The price fields beside `priority`: on an owner-priced record they are the owner's price.
 PRICE_FIELDS = ('priority_by', 'priority_per')
 # Fields a `set` may only clear (kitlib/backlog/plan_edit.py UNWRITTEN) whose clearing is the owner's
-# and the PM's: `resume` ranks the record in the offer. Clearing `priority_ruling` or
+# alone: `resume` ranks the record in the offer. Clearing `priority_ruling` or
 # `hold_ruling` changes no rank, so it is set-other.
 OWNER_CLEARS = ('resume',)
 
 
 def _price_field_row(key, given, rec):
     """The row a `set` of `key` (a PRICE_FIELDS one) takes: set-price-owner when it changes an
-    owner's or the PM's price (the record PRICED_BY_OWNER, or not read), else set-other: a lead
+    owner's price (the record PRICED_BY_OWNER, or not read), else set-other: a lead
     records an owner-given price (`priority_by: owner`) on any other record."""
     return 'set-price-owner' if rec is None or _owner_priced(rec) else 'set-other'
 
 
 def top_only(rows):
-    """The rows of `rows` (sort's names) only the owner and the PM may take (roles.TOP, with no
+    """The rows of `rows` (sort's names) only the owner may take (roles.TOP, with no
     `when` grant), in order: a plan run without the role check refuses a write that takes one."""
     top = set(roles.TOP)
     return [n for n in rows if roles.ACTIONS[n].allowed and not roles.ACTIONS[n].when
@@ -134,7 +134,7 @@ def lead_until(text):
 def _until_rows(verb, given):
     """`block --on owner --until C` sets the owner's hold to end on its own (the Action Hub's
     unblock-conditions job clears it when C is met), so it is also the `unblock-owner` row, the
-    owner's and the PM's, unless C is an owner event a lead may set (lead_until: the owner's own
+    owner's alone, unless C is an owner event a lead may set (lead_until: the owner's own
     answer, to-do or approval ends it). `given['until']` is the condition text, or True when it
     was given but not read; an `--on` not read counts as `owner`."""
     on = list(given.get('on') or ())

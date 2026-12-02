@@ -102,14 +102,14 @@ class Releasable(unittest.TestCase):
 
 class ReleasableHolds(unittest.TestCase):
 
-    def test_the_line_names_the_pm_for_an_owner_hold(self):
+    def test_the_line_names_the_owner_for_an_owner_hold(self):
         s = snap(owner_held('AAA', 'Q-5 first', until='owner question:Q-5 answered'),
                  priced('BBB'))
         out, note = omod.releasable_holds(s, None, lambda rid: None,
                                           hub=lambda: ({'Q-5': ('answered', None)}, None))
         self.assertIsNone(note)
         self.assertEqual([line for _, line in out], [
-            'RELEASABLE AAA (rank 1): owner cites Q-5 answered -> the PM\'s (unblock-owner): '
+            'RELEASABLE AAA (rank 1): owner cites Q-5 answered -> the owner\'s (unblock-owner): '
             '`unblock AAA --on owner --reason "Q-5 answered"`'])
 
     def test_the_hub_is_not_asked_when_nothing_cites_an_id(self):
@@ -528,7 +528,7 @@ class NextCli(unittest.TestCase):
         self.hub(fake)
         out = self.ok('next')
         self.assertIn('held 1: 1 owner  (1 releasable, below)', out)
-        self.assertIn('RELEASABLE AAA (rank 1): owner cites Q-1635 answered -> the PM\'s '
+        self.assertIn('RELEASABLE AAA (rank 1): owner cites Q-1635 answered -> the owner\'s '
                       '(unblock-owner): `unblock AAA --on owner --reason "Q-1635 answered"`', out)
         self.assertIn('counts: 1 offered | 1 pullable | 0 passed over | 1 releasable | 0 narrow',
                       out)

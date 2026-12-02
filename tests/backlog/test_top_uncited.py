@@ -1,6 +1,6 @@
 """The owner gates kitlib/backlog/roles.py's TOP rows hold (docs/backlog.md "Owner gates"): a
 write tools/backlog.py's role check sorted into `set-price-owner`, `unblock-owner`, `close-held`
-or `retire-priced` is the owner's and the PM's, and the role check decides it; no
+or `retire-priced` is the owner's alone, and the role check decides it; no
 verb takes a cited id. The plan writes such a move only when its caller says the role check ran
 (`role_checked=True`: kitlib/backlog/opener.py for the CLI, kitlib/hubsite/recordwrite.py for
 the owner's routes); every other caller (a landing's close, a library caller) is refused, naming

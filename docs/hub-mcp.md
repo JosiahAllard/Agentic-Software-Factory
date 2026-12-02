@@ -43,9 +43,9 @@ Endpoints are below `/api/v1` (`kitlib.hubsite.api.BASE`).
 hub's api as given (blank sends none). With it they list or wait for that key's pending items only:
 a session reads its own items once at start with `hub_pending` `for: <its launcher key>` and runs no
 background wait, since the hub pushes its answers and done to-dos (docs/hub-push.md "Push
-notifications"); `hub_wait` stays for a caller that wants it. `for: pm` is the PM's items and every answered question (docs/hub-pm.md "Who handles a
-pending item"). A session key's `for` that returns one of that key's items hands it over, as the
-CLI's does; `for: pm` hands nothing over (`api.Api.handed`). The
+notifications"); `hub_wait` stays for a caller that wants it (docs/hub-pm.md "Who handles a pending item"). A
+session key's `for` that returns one of that key's items hands it over, as the CLI's does
+(`api.Api.handed`). The
 hub refuses `for` on a wait without `pending` (`invalid`, field `for`). Without `for` they see
 every pending item, including a coordinator's to-do routed to that coordinator and not yet acked:
 a pending `hub_wait` returns at once on such an item.
@@ -132,12 +132,12 @@ the owner line `until "todo:T-n done"` (from the to-do's `from`) or `until "appr
 `next` until the to-do is done or the request is approved or denied, when the unblock job drops
 the line. Only an agent's to-do takes one (the owner's is refused `invalid`, field `record`), and
 `hub_todo_edit` cannot add, change or drop it. Withdrawing the to-do or the request drops the
-line. A request that expires undecided keeps the record parked, and the PM gets the
-`approval-expired` push: withdraw it to drop the line, or ask again with a new one.
+line. A request that expires undecided keeps the record parked, and the coordinator of its
+repository gets the `approval-expired` push: withdraw it to drop the line, or ask again with a new one.
 
 Every question has a `record` or a `class` (`rule`, `machine`, `cross-repo` or `go`), never
 both: `hub_ask` without either is refused (`invalid`, field `class`), as is a `class` on a bound
-question; binding one with `hub_question_edit` (or `questions bind`) drops its class, and
+question; binding one with `hub_question_edit` drops its class, and
 unbinding it needs a class in the same edit (docs/hub-questions.md "A question's class").
 
 The four edit and withdraw tools change only an open item the caller added: `from` must be the

@@ -333,11 +333,13 @@ class PendingTest(EditsCase):
         self.assertEqual([(d['kind'], d['id']) for d in items], [('skill_edit', eid)])
         self.assertEqual(self.ok('GET', '/pending', AGENT, query={'for': 'pm'})['items'], [])
 
-    def test_with_no_kit_coordinator_it_is_the_pms(self):
+    def test_with_no_kit_coordinator_it_stays_with_the_owner(self):
         self.api.kit_key = lambda: ''
         eid = self.add(submit=True)
-        items = self.ok('GET', '/pending', AGENT, query={'for': 'pm'})['items']
-        self.assertEqual([(d['kind'], d['id']) for d in items], [('skill_edit', eid)])
+        self.assertEqual(self.ok('GET', '/pending', AGENT, query={'for': 'pm'})['items'], [])
+        items = self.ok('GET', '/pending', AGENT)['items']
+        self.assertEqual([(d['kind'], d['id'], d['from']) for d in items],
+                         [('skill_edit', eid, '')])
 
 
 class PushTest(unittest.TestCase):

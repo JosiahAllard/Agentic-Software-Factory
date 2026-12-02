@@ -14,7 +14,6 @@ registry entry of its own and gets no receipt back: `written` means the bytes re
   HubPush(settings)     ClaudeAdapter.push()'s object; settings is kitlib.launcher.settings
     deliver(recipient, text)   push.Sent(state, name, session, ambiguous); state is one of
                         push.WRITTEN, push.NOT_WRITTEN, push.UNCERTAIN, push.NO_SESSION
-    is_pm(recipient)    the recipient is the PM's session (push sends the PM one message)
     resolve(recipient)  Target(folder, record, name, ambiguous), or None
   canonical_pipe(value) the lower-case pipe name the key file's name hashes; ValueError
                         (Windows pipes only, on any platform: the optional bridge imports it)
@@ -455,15 +454,6 @@ class HubPush(object):
 
     def _pm_session_id(self):
         return self._coordinators_value('pm_session_id')
-
-    def _pm_names(self):
-        """coordinators.json's pm_name (pm-relaunch's), then PM_NAMES: who counts as the PM sender.
-        resolve's fallback uses PM_NAMES only, so a stale pm_name is never a delivery target."""
-        name = self._coordinators_value('pm_name')
-        return ((name,) if name else ()) + PM_NAMES
-
-    def is_pm(self, recipient):
-        return recipient == push.PM_KEY or any(_same_name(self._name(recipient), n) for n in self._pm_names())
 
     def _live(self):
         return [(d, r) for d, r in pipes.records(pipes.registry_dirs(self.settings))

@@ -2,8 +2,8 @@
 
 ### Push notifications
 
-When the owner answers a question or marks a to-do done, the server tells the session that asked and
-the PM, so neither has to be waiting (`kitlib/hubsite/push.py` docstring is the source). It is not the
+When the owner answers a question or marks a to-do done, the server tells the session that asked, so
+it does not have to be waiting (`kitlib/hubsite/push.py` docstring is the source). It is not the
 store's git push (the `push` setting).
 
 - Who runs it: `hub.py serve` on the live store asks the host adapter for its delivery (`push(settings)`;
@@ -14,9 +14,9 @@ store's git push (the `push` setting).
   that fails to start leaves the server serving (`push notifications did not start: ...`).
 - What fires: a question answered (or answered again; `answered`: not bound to a record, its filing
   failed, or filed with no `filed_as`), a bound question's answer filed into its record (`filed`, nothing
-  while the filing is under way), an answer already given made a standing rule (`standing`, to the PM:
-  docs/hub-questions.md "A standing rule"), a to-do done (or done again), a done to-do reopened, a to-do the owner added (to the
-  PM only), a story the owner submitted (`submitted`, PM only), a skill edit the owner submitted
+  while the filing is under way), an answer already given made a standing rule (`standing`, to its asker:
+  docs/hub-questions.md "A standing rule"), a to-do done (or done again), a done to-do reopened, a story
+  the owner submitted (`submitted`, to the coordinator of the repository it names), a skill edit the owner submitted
   (`submitted`), an approval the owner approved or denied (`decided`), a file approval the hub applied, committed on its branch (`applied`, in place of `decided` when the approve applied it), an approved one the hub tried and could not apply, once per try (`unapplied`, its `apply.at`; docs/hub-approvals.md "Applying"), and an approval still approved and not
   consumed 4 hours before it expires (`expiring`, `push.EXPIRING_LEAD_S` before `approvals.expires_at`:
   30 days after the decision for a file approval, 24 hours for an op one), the one reminder. A phase
@@ -26,31 +26,30 @@ store's git push (the `push` setting).
   then `expiring`, read at the worker's clock each round, and once there is one its `commit` and its failed `apply.at`), and only a changed fingerprint fires, so
   `pm_ack` alone never does. An approval's phase ending (consumed, expired, a denial's 24 hours past)
   drops what was still owed and sends nothing.
-- Who hears: the item's `from` alone, or the PM when that is the PM's own (`pm`, the owner, empty).
-  Nothing goes to the PM in place of a session that is gone: the item waits for its key (owner,
-  2026-12-02). For an approval, its repository's coordinator (docs/hub-pm.md "Who handles a pending item"): the first live
-  key of `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
-  with none live its first coordinator session, else the name (`push.py` `_coordinator`); for
-  a skill edit, the kit's coordinator (`Api.kit_session_key`). A
-  launcher key is resolved through sessions.json: its recorded `name`, else, when no live session has
-  that name, a live session of the entry's own stem (`<stem>-a<N>[-r<k>]`, `kitlib.launcher.lookup`
-  `of_stem`; the newest if several, logged `ambiguous`), so a successor sessions.json never recorded
-  still hears; `pm` through coordinators.json's `pm_session_id` (a
-  `launch.py pm-relaunch` fork's own id), then the names `Project Manager` and `pm-session`, in that
-  order and in any case ("How it is sent on Claude Code"); its `pm_name`
-  counts as a PM sender, never as a fallback target.
+- Who hears: the item's `from` alone. An item with none, or the owner's own, is pushed to nobody: it
+  stays on the owner's hub until it is handled, and nothing goes to another session in place of one
+  that is gone: the item waits for its key (owner, 2026-12-02). For an approval, its repository's
+  coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
+  `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
+  with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,
+  the coordinator of the configured repository it names, or the kit's for the PM folder's name
+  (`Api.named_keys`, the rule `pending --for` keeps too; the same walk: `push.py` `_coordinator_named`; a story naming none is pushed to nobody); for a skill
+  edit, the kit's coordinator (`Api.kit_session_key`). A launcher key is resolved through
+  sessions.json: its recorded `name`, else, when no live session has that name, a live session of the
+  entry's own stem (`<stem>-a<N>[-r<k>]`, `kitlib.launcher.lookup` `of_stem`; the newest if several,
+  logged `ambiguous`), so a successor sessions.json never recorded still hears. An outbox entry an
+  older hub wrote for the key `pm` is retried under that stored key, as any other, until it gives up
+  ("How it is sent on Claude Code" says how that key resolves).
 - **Filed answers** (`filed`): who hears depends on what the filing did to the record, the question's
   `filed_as` (docs/hub-questions.md "Filing the answer"):
-  - `pulled` (someone is working on the record): its asker alone, until it picks it up; when the PM
-    asked, the PM, sent once, for its information.
+  - `pulled` (someone is working on the record): its asker alone, until it picks it up.
   - `freed` (the record was parked or blocked and is now open) and `held` (the record still waits on
     more): one recipient, by who is live (the delivery's `resolve`; a delivery with no `resolve` counts
     as none live, and a key whose `resolve` raises as not live, logged; `push.py` `_live_session`): the
     asker while it is live, until it picks it up; else the coordinator of the record's repository or of
     the question's repo (each through the coordinator keys an approval's push uses, `Api.coordinator_keys`,
     then as it is) while one is live, sent once; else the asker all the same (it also reads it at
-    its next start). The PM that
-    asked is told once. Until 2026-10-27 `held` went to nobody and `freed` only to the PM, on the
+    its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM, on the
     assumption that a live session would find the answer by itself; live coordinators did not, and owner
     answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH). The PM start's digest still counts the answers
     filed since the last start that are still `filed`, and those the hub marked done (`done_by` `hub`,
@@ -59,27 +58,26 @@ store's git push (the `push` setting).
 
   The phase a question goes through while it is being filed is skipped: a filed answer is judged against
   the question as it was before the answer (a first answer or a re-answer). An answer that is a standing
-  rule also goes to the PM, whatever its `filed_as`, and a standing rule made of an answer already pushed
-  adds the PM to the push still owed for it (`push.py` `_fire_filed`).
+  rule also goes to its asker, whatever its `filed_as`, and a standing rule made of an answer already pushed
+  adds the asker to the push still owed for it (`push.py` `_fire_filed`). A question with no asker (an
+  older hub's, stored with no `from`) is pushed to nobody.
 - What it says: a fixed header, `[hub push] <kind> <id> <status> repo:<repo> from:<from>
   route:<recipient> attempt:<k>`, and one line of what to do; never a title or an answer, since
   the session takes the message as a prompt. The one exception is the owner's note on a done to-do: one
   further line, framed as data, whitespace-collapsed, JSON-quoted and cut at 400 characters. A to-do's line is `A done mark is not proof: verify each
   step on disk, then: hub todo ack <id>`: the owner marks a to-do done even when a step inside it failed.
   A filed answer's line names the record (`<repo>:<id>`) and what to do: pick it up (`pulled`, the
-  asker), read it with no ack needed (`pulled` to the PM that asked), and, for a standing rule, log it in the
-  ledger (`hub questions log <id> --if-version N`), which acknowledges it. A `freed` or `held` line says
+  asker), and, for a standing rule, log it in the rulebook of the record's repository (skill
+  ledger-ops), then `hub questions log <id> --if-version N`, which acknowledges it. A `freed` or `held` line says
   first what the filing did: `frees record <repo>:<id>` (open to take up), or `does not free record
   <repo>:<id>: the record stays as it was (still parked or blocked if it was), so do not take it up as
-  freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a coordinator or the
-  PM that asked, `hub view <id>` with no ack needed (a coordinator's names the asker that is not running).
+  freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a coordinator,
+  `hub view <id>` with no ack needed (it names the asker that is not running).
 - Until when: each recipient is sent each item until it is acknowledged. The asking session acknowledges
-  by picking the item up (`pending --for` or `wait --pending --for` hands it over), or by `todos ack`;
-  the PM by `todos ack` for a to-do and by `questions log` or `questions done` for a question; for a
-  question the hub filed into its record (status `filed`) asked by another session, by the filing itself,
-  since its asker reads it; once the asker of a filed answer has it (its pick-up, or the PM that asked:
-  the first written try), the worker marks the question done (docs/hub-questions.md "Done by the hub"); for a filed answer's note to the PM that asked it and its
-  push to a record's coordinator, by the first written try; for a standing rule, only by logging it (a standing rule is never
+  by picking the item up (`pending --for` or `wait --pending --for` hands it over), or by `todos ack`,
+  `questions log` or `questions done`; once the asker of a filed answer has it (its pick-up, or its
+  once push written), the worker marks the question done (docs/hub-questions.md "Done by the hub"); for
+  a filed answer's push to a record's coordinator, by the first written try; for a standing rule, only by logging it (a standing rule is never
   marked done); for a story, any change of its status (`stories set`), for a skill edit, any change
   of its status (`skill-edit done` or `fail`, the owner's withdraw). An approval's push is sent once to each: the first written try acknowledges it.
   An item withdrawn, reopened or answered again replaces or ends its push. A session that picked up a
@@ -102,25 +100,21 @@ store's git push (the `push` setting).
   checked against the record's creation time, and never logged or stored. The hub publishes no registry
   record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
   read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
-  `ambiguous`. The PM session is found at send time from the registry alone (sessions.json and
+  `ambiguous`. The key `pm` (an older hub's outbox entry) is found at send time from the registry alone (sessions.json and
   `launch.py` play no part, so a PM run in the desktop app counts): the live record whose `sessionId`
   is coordinators.json's `pm_session_id`; else a live record named `Project Manager` in any case (a
   desktop session the owner named `Project manager` is found); else one named `pm-session` (any case;
   `peer.py` `HubPush.resolve`). So with that id stale and both a launcher `pm-session` and a desktop
-  `Project manager` live, the desktop one receives. A PM session of any other name is not found: the
-  push to the PM is `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
+  `Project manager` live, the desktop one receives. A session of any other name is not found: the
+  push is `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
   --for <key>` at each start, which catches what a push missed.
 - The session watch: every `push.WATCHER_POLL_S` (30 s) the worker's thread reads the health block of
   the `session-watch` job, the one session watcher (docs/session-watch.md), through `Api.jobs_seen`.
   The job is `up` while that block has fewer than 3 failures in a row and a success (`ok_at`) at most
   300 s old (`kitlib.pmwatch.session_job_healthy`), `down` while it has a block that is not, and `none`
-  with no block (no such job, or a reader that raises). When a job this worker saw `up` stops being
-  `up`, it pushes the PM once `[hub push] watcher down age:<seconds|none> route:pm attempt:<k>`, `age`
-  the seconds since the job's last success, with a line to read hub health `jobs.session-watch` (its
-  error and note) and that a hub restart starts the job again. The job's next healthy read acknowledges
-  it, a written try ends it, and a try not written is retried on the same schedule. It fires again only
-  after the job was `up` again, and never on a server that has not seen it `up` (it is not kept across
-  a restart), so a first run that hangs pushes nothing (docs/session-watch.md "Limits").
+  with no block (no such job, or a reader that raises). Nothing is pushed for it: the state is the
+  snapshot's and health's `watcher` (Status, below), and the job's own health block shows its error
+  and note.
 - Timed jobs: each job is a module of `kitlib/hubjobs` with `make(sources)`, found there by
   `kitlib.hubjobs.makers` (pkgutil; a module named `_...` is a helper, not a job) and run by
   `kitlib.hubsite.jobs`; adding one needs no edit to a shared file (the `kitlib.hubjobs` docstring
@@ -131,17 +125,20 @@ store's git push (the `push` setting).
   refresh is one (docs/plugin-source.md "Hub refresh"). The server adds one job of its own, `refile`
   (`kitlib.hubsite.refile`, every 30 s, made by `serve.build` before the makers' jobs whenever the hub has a
   backlog view), which files bound answers and parks bound asks again (docs/hub-questions.md
-  "Filing the answer"). At a job's third failure in a row the worker
-  pushes the PM once `[hub push] job <name> failing route:pm attempt:<k>`, and `... recovered` at its
-  next success (`job_event`). `usage-crossover`, `coord-restart` and `fill-watch` list processes with a 15 s timeout
+  "Filing the answer"). At a job's third failure in a row the job raises
+  `failing`, and `recovered` at its next success (`job_event`): pushed to nobody, its health block
+  shows them. `usage-crossover`, `coord-restart` and `fill-watch` list processes with a 15 s timeout
   (`coord_restart.PROC_TIMEOUT_S`; the session start keeps 4 s); a listing that still times out is a `Skip`
   (no failure counted, no push; the next run lists again). `usage-crossover` lists before it writes anything;
-  `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may push a word of its own with `ctx.event(word, detail=None)`;
-  a detail is one more header field, `[hub push] job <name> <word> detail:<detail> route:pm
-  attempt:<k>`, cut to the header alphabet like every field (a sha or a count, never prose). Each job
-  owes at most one push: a newer event replaces one not yet written, its detail with it, except a
-  word in `push.JOB_EACH` (`unblocked`, `approval-expired`, `fill`, `stale-lock`, `behind`, `stale-code`, `promote-red`, `promote-revert`, `promote-machine-red` and the usage crossover's words), owed once per detail, so two
-  records unblocked in one round are two pushes. `unblock-conditions` (`kitlib/hubjobs/unblock_conditions.py`, every 300 s) reads
+  `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
+  a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
+  never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
+  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`), each owed once per
+  detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
+  detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
+  detail's first field names (`approval-expired`: of the expired approval's own repository). Every
+  other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block
+  shows it. `unblock-conditions` (`kitlib/hubjobs/unblock_conditions.py`, every 300 s) reads
   each `launcher.repos` repository's store with no fetch and, on each blocked record, each `until`
   line it may act on (docs/backlog.md "block --until"); a met condition clears that one member in one
   store commit under `Session: hub-condition` (`recordwrite.condition_met`, which re-reads the record
@@ -151,7 +148,7 @@ store's git push (the `push` setting).
   line is met once the approval is approved, denied or consumed (`conditions.DECIDED`). One whose
   approval expired undecided stays, and the job pushes `approval-expired`, detail `<repo>:<ID>:<A-n>`,
   once per line while the hub runs (a hub restart pushes it again: a known limit); the push tells the
-  PM to withdraw the approval, which drops the line, or to request a new one with `--record`. A
+  repository's coordinator to withdraw the approval, which drops the line, or to request a new one with `--record`. A
   to-do, question or approval is read from its hub store document on disk, a record from the named
   repository's store, a plugin folder under `pluginsource` `export_dir`. Free text, a member the
   record is not blocked on, an `owner` member on anything but a to-do, a question or an approval
@@ -161,7 +158,7 @@ store's git push (the `push` setting).
   record counts as closed only when a commit removed it. Nothing met is a skip, and a store that
   cannot be read or a refused write is a failure once the pass has done the rest; a write whose
   commit landed with the index left stale (`IndexStale`) is an unblock, pushed and counted. A stopped coordinator learns of the
-  opened record from `coord-restart`'s backlog wake; nothing else is pushed. That wake reads the offer
+  opened record from `coord-restart`'s backlog wake. That wake reads the offer
   with session liveness as `backlog.py next` does (`coord_restart.session_liveness`, from the run's own
   sessions.json and process listing), so another session's record whose session is not running holds
   back nothing it offers.
@@ -177,49 +174,47 @@ store's git push (the `push` setting).
   "The trigger") looks at each `launcher.repos` repository with staging on, with no fetch, and runs no
   gate itself: when a promotion is due, or a run left an attempt unfinished, it starts one detached
   `tools/promote.py -C <repo>`; a promotion run holding the promote lock is a skip. Each attempt that
-  ended red, refused, diverged, failed or error is pushed once, word `promote-<end>`, detail
-  `<repo>:<sha10>` (not in `JOB_EACH`, so a newer one replaces one still owed), except
-  `promote-red`: in `JOB_EACH`, owed once per detail, its text hands the red to that repository's
-  coordinator to inspect and fix first, then mark the fix (`promote.py --fixed <sha>`), and names
+  ended red, refused, diverged, failed or error raises one word `promote-<end>`, detail
+  `<repo>:<sha10>` (pushed to nobody unless it is in `JOB_EACH`); `promote-red`: in `JOB_EACH`,
+  owed once per detail, its text tells that repository's coordinator to inspect and fix first, then mark the fix (`promote.py --fixed <sha>`), and names
   `promote.py --hunt` after one failed fix or for a suspected flake; it holds for a red that
   already hunted as well. A red whose culprit hunt prepared a local revert branch is pushed as
   `promote-revert` instead, detail `<repo>:<landing sha10>`: in `JOB_EACH`, so each prepared revert
-  is its own item, and its text tells the PM to hand the branch to that coordinator to review and
-  land. A red the machine window ended (the attempt's `machine`) is pushed as `promote-machine-red`
+  is its own item, and its text tells that coordinator to review and land the branch. A red the machine window ended (the attempt's `machine`) is pushed as `promote-machine-red`
   instead, detail `<repo>:<sha10>`: in `JOB_EACH`, its text says to fix the machine or tool, not
   the tree (`--fixed` and `--hunt` refuse it), names `promote.py --status` for the reasons, and
   says a new staging tip clears it. A hand-run `promote.py --hunt` on a red already pushed posts no item, a culprit found
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
-  session checks every 60 s, first at 30 s, and pushes at most once a run: one event as its kind
+  session checks every 60 s, first at 30 s, and raises at most one event a run, pushed to nobody: one event as its kind
   (`idle`, `stopped`, `limit`, `usage`, `reset`, `bgfail`, `locknotice`, `remote`, `error`) with its
   subject (session, run or notice id, check) as the detail, `usage` and `reset` with
-  `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20 pushed, with
-  times), never in a push.
+  `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with
+  times).
   `usage-crossover` (`kitlib/hubjobs/usage_crossover.py`, every 300 s, first at 60 s, before
   `coord-restart`'s first run) moves a session to another account as its account nears the weekly
   limit, the PM included: a fresh PM on the target through `launch.py pm-crossover`, and a
   launched consultant or deep-worker with no sessions.json entry through hand-off files
   (docs/launcher.md "Usage crossover"); `unmanaged`'s detail is `<name>:<reason>`. It is on `notify` until the owner sets
-  the mode in the hub's Settings, or `launcher.usage_crossover` (the hub's wins; docs/hub-records.md "settings/<setting>"). Its words are all in `push.JOB_EACH`: `crossing`, `would-cross`,
+  the mode in the hub's Settings, or `launcher.usage_crossover` (the hub's wins; docs/hub-records.md "settings/<setting>"). Its words, pushed to nobody (its health shows them): `crossing`, `would-cross`,
   `crossed`, `cross-cleared`, `cross-failed`, `stalled`, `no-ready`, `no-checkin`, `no-room`,
   `pm-limit`, `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
   `serve.build` sets to the newest of each session. A `no-room` detail may end in `:signin:aN`
   (accounts left out for a sign-in) and `:login:aN` (a login crossing: that account's login ends
   soon). An account whose login ended or ends within 3 days, or that a `no-checkin` marked, gets one
   urgent hub to-do with its login command (`hub.py todos add --command`, from `usage-crossover`).
-  `plugin-refresh` (`kitlib.hubsite.plugin_job`, docs/plugin-source.md "Hub refresh") pushes
-  `behind`, a word in `push.JOB_EACH`, once for each kit main when the export is not at it and the job
+  `plugin-refresh` (`kitlib.hubsite.plugin_job`, docs/plugin-source.md "Hub refresh") raises
+  `behind`, pushed to nobody, once for each kit main when the export is not at it and the job
   will not refresh it: detail `<main sha12>:<why>`, `why` one of `no-export` (no export yet) and
   `unmigrated` (an account folder not migrated), both fixed by `plugin_refresh.py --migrate --apply`,
-  and `behind` (`plugin.auto_refresh` off), fixed by `plugin_refresh.py --apply`. The push text names
-  the command for each; health's `jobs.plugin-refresh.note` gives it in full.
-  `hub stale-code` is not a timed job: it is the server's own push (`serve.Hub._tell_pm`, job name
-  `hub`, a word in `push.JOB_EACH`) when it will not restart itself onto the hub code now on disk.
+  and `behind` (`plugin.auto_refresh` off), fixed by `plugin_refresh.py --apply`. Health's
+  `jobs.plugin-refresh.note` gives the command for each in full.
+  `hub stale-code` is not a timed job: it is the server's own event (`serve.Hub._tell_pm`, job name
+  `hub`, pushed to nobody) when it will not restart itself onto the hub code now on disk.
   That is the first definite outcome of `kitlib.hubsite.selfrestart`: NOT_HERE, CHECK_FAILED,
   LAUNCH_FAILED or NOT_RESTARTED, or a self-restart look that raised (docs/hub-serving.md "Stale
-  code"). It comes once per process, with no detail, and its text carries the owner's restart step
-  (`kitlib.hubclient.codestale`). A hub with no push worker pushes nothing.
+  code"). It comes once per process, with no detail; the page's stale banner carries the owner's
+  restart step (`kitlib.hubclient.codestale`).
 - Files, in `launcher.state_dir`: `push-outbox.json` (what is still to send, rewritten after each round
   that changed it, as a temp file fsynced before its rename, so a server ended without a clean close
   loses at most that round and a crash never leaves NUL bytes; read again at start: an entry whose
@@ -228,19 +223,17 @@ store's git push (the `push` setting).
   and the worker starts empty, its status's `set_aside` naming where it went; a file that cannot be
   read or moved is left as it is and never written over while that worker runs, which then saves no
   outbox at all, `set_aside` reading `not moved: <why>; outbox not saved`) and `push-undelivered.jsonl` (one line per try not written, per `ambiguous` pick and per
-  give-up, a `watcher down` try as kind `watcher`, id `down`, a job push as kind `job`, id its name;
+  give-up, a job push as kind `job`, id its name;
   never a token or any item text; rotated
   once to `.1` past 1 MiB, `push.LOG_MAX`).
 - Status: `GET /api/v1/snapshot` carries `push`, null when the server runs no worker, else
-  `PushWorker.status()`: `last` (the state of the latest delivery to the PM, null before the first),
-  `state` (`down` until the worker's start has finished, once its thread has ended, or when `last` is not
-  `written`; else `up`), `undelivered` (outbox items some recipient has not yet had a written try of)
+  `PushWorker.status()`: `state` (`down` until the worker's start has finished or once its thread has
+  ended; else `up`), `undelivered` (outbox items some recipient has not yet had a written try of)
   and `set_aside` (null, or what the worker's start did with an outbox it could not use: the path it
   was moved to, or `not moved: <why>; outbox not saved`, `not read: ...` when it could not be read;
   it holds until the server restarts; see Files).
-  Only the PM's result sets `last`: an asking session that has ended (`no-live-session`, routine) counts
-  in `undelivered` but never makes delivery `down`. `last` and `state` change only when a delivery to the
-  PM is tried, so with an empty outbox the line shows the last state indefinitely, and an item given up
+  A session that has ended (`no-live-session`, routine) counts in `undelivered` but never makes
+  delivery `down`. An item given up
   appears only in `push-undelivered.jsonl`. A retry's outcome shows at the next change or wait timeout,
   not at once. The snapshot and `GET /api/v1/health` also carry `watcher`: null with no worker, else
   `PushWorker.watcher_status()`, `{"state": "up"|"down"|"none", "age": <seconds or null>}` at the
@@ -248,22 +241,20 @@ store's git push (the `push` setting).
   out (docs/hub-serving.md "Serving it"). GET health (local) also carries `jobs`: null with no job, else `{<name>: {every_s,
   runs, failures, running, last_at, ok_at, note, error}}`, which `hub.py status` prints as its `jobs:`
   line. `GET /api/v1/health` also carries `push`, the snapshot's value from
-  `Api.push_seen`: null with no worker, else `{"state", "last", "undelivered", "set_aside"}`.
+  `Api.push_seen`: null with no worker, else `{"state", "undelivered", "set_aside"}`.
 - Stopping: `Hub.close` tells the worker to begin no further send before the store closes and joins it
   after, for at least `push.STOP_S` (15 s), longer than a host's delivery can take (Claude:
   `peer.WRITE_TIMEOUT_S` plus the helper's reap and pump joins), so the last outbox write is not cut off.
 - Known limits:
   - An answer made in the moments before the server closes that the worker had not yet seen is not pushed
-    after a restart: the outbox holds only what the worker saw. The PM's `pending --for pm` at its next
-    start still shows it.
+    after a restart: the outbox holds only what the worker saw. Its asker's `pending --for <key>` at its
+    next start still shows it.
   - An approval's 20-hour reminder (`expiring`) is not sent when the server is down across the 20-hour
-    mark after its `decided` push was delivered. The approval stays pending for its coordinator and the
-    PM until it is consumed or expires.
+    mark after its `decided` push was delivered. The approval stays pending for its coordinator until it is consumed or expires.
   - A filed answer's live check is read once, when the filing is seen: an asker that ends after it is
     still tried (and reads it at its next start), and a coordinator started after it is not told.
-  - With no push worker, the `session-watch` job's events are not pushed; its health note still lists
-    them. A `session-watch` job never seen `up` gives no `watcher down` push (docs/session-watch.md
-    "Limits").
+  - A job event that is not a repository event (session watch, usage crossover, plugin refresh, stale
+    code, `failing`) reaches no session: only health and the page show it.
 
 Tests: tests/hubsite/test_push.py, tests/host/test_claude_peer.py, tests/launcher/test_pipes.py,
 tests/hubsite/test_page.py (the note beside a to-do's note box).
@@ -289,7 +280,7 @@ common dir of the PM data worktree only:
    waits for the next pass.
 
 Inside the same slot, before the gc, each pass deletes a `.pack` with no `.idx` that is more than a day old, not kept by a `.keep` and not named by a multi-pack-index, together with its `.rev`, `.mtimes` and `.bitmap`, and a delete refused because the file is in use is a note, retried next pass. An old `.idx`-less pack still there after the pass (one a `.keep` holds, a multi-pack-index names, or whose delete was refused) is a finding:
-each pass names it in its health note. The pass pushes `findings` with their count as the detail
+each pass names it in its health note. The pass raises `findings` (pushed to nobody) with their count as the detail
 only when the count differs from the one last pushed, or when that push is a day old (`REPUSH_S`).
 The last pushed state is kept in `store-upkeep-pushed.json` in the git common dir, so a hub restart
 does not push it again, and an event the pass no longer finds is forgotten, so it pushes again when
@@ -299,7 +290,7 @@ when a step failed or the pass was stopped.
 A `maintenance.lock` more than 12 h old is the sign the fault came back. When no git process that
 could hold it is alive (a git whose command line names `maintenance` or `gc`, or one whose command
 line cannot be read and which is still listed a moment later), each pass names it in its note and
-pushes `[hub push] job store-upkeep stale-lock detail:<hours>h` to the PM, once and then a day later
+raises the job event `stale-lock` (detail `<hours>h`, pushed to nobody), once and then a day later
 while the lock stays (the age changes every hour and is no change; the same state file holds it). It is never removed by the hub: moving it aside is a planned window's work. With such a git
 alive the pass only names it in its note. When the processes cannot be listed, it still pushes.
 

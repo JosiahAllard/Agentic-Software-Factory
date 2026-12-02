@@ -1,5 +1,6 @@
-"""kitlib.hubsite.api: a question comes from a session (`from`, a launcher session key or `pm`),
-and that session reads and waits for its own answers (`for`) while the PM still sees every one.
+"""kitlib.hubsite.api: a question comes from a session (`from`, required: a launcher session
+key), and that session reads and waits for its own answers (`for`); a read with no key lists
+every one.
 """
 import json
 import shutil
@@ -27,7 +28,8 @@ class DirectCase(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.keys = {'kit', 'zeta'}
         self.reads = []
-        self.api = api.Api(self.store, clock=CLOCK, session_keys=self.session_keys)
+        self.api = api.Api(self.store, clock=CLOCK, session_keys=self.session_keys,
+                           schedule_repos=list, coordinators=dict)     # no repository configured
 
     def session_keys(self):
         self.reads.append(1)
@@ -73,22 +75,23 @@ class FromTest(DirectCase):
         qid = self.ask(**{'from': 'kit'})
         self.assertEqual(self.store.get('questions', qid)['from'], 'kit')
 
-    def test_a_question_from_no_session_is_the_pms(self):
-        qid = self.ask()
-        self.assertEqual(self.store.get('questions', qid)['from'], 'pm')
-        qid = self.ask(**{'from': '  '})
-        self.assertEqual(self.store.get('questions', qid)['from'], 'pm')
-        self.assertEqual(self.reads, [], 'the PM\'s own key needs no read of the sessions')
+    def test_a_question_from_no_session_is_refused(self):
+        for body in ({}, {'from': '  '}):
+            with self.subTest(body=body):
+                obj = self.refused('from', 'POST', '/questions', AGENT,
+                                   dict({'title': 't', 'options': OPTIONS, 'class': 'go'}, **body))
+                self.assertIn('from is required', obj['error']['message'])
+        self.assertEqual(self.reads, [], 'no key given needs no read of the sessions')
 
     def test_a_question_from_an_unknown_key_is_refused_and_named_without_a_path(self):
-        for who in ('coordinator', 'Kit', 'you', 'kitx'):
+        for who in ('coordinator', 'Kit', 'you', 'kitx', 'pm'):
             with self.subTest(who=who):
                 obj = self.refused('from', 'POST', '/questions', AGENT,
                                    {'title': 't', 'options': OPTIONS, 'from': who,
                                     'class': 'go'})
                 said = obj['error']['message']
                 self.assertIn('not a session the hub knows', said)
-                self.assertIn('kit, pm, zeta', said)
+                self.assertIn('(known: kit, zeta)', said)
                 self.assertNotIn('sessions.json', said)
                 self.assertNotIn('\\', said)
 
@@ -99,20 +102,20 @@ class FromTest(DirectCase):
         qid = self.ask(**{'from': 'newrepo'})
         self.assertEqual(self.store.get('questions', qid)['from'], 'newrepo')
 
-    def test_unreadable_session_keys_leave_only_the_pm(self):
+    def test_unreadable_session_keys_leave_none(self):
         def broken():
             raise OSError(r'C:\secret\sessions.json is locked')
         self.api = api.Api(self.store, clock=CLOCK, session_keys=broken)
         obj = self.refused('from', 'POST', '/questions', AGENT,
                            {'title': 't', 'options': OPTIONS, 'from': 'kit', 'class': 'go'})
         self.assertNotIn('secret', obj['error']['message'])
-        self.assertIn('known: pm)', obj['error']['message'])
-        qid = self.ask(**{'from': 'pm'})
-        self.assertEqual(self.store.get('questions', qid)['from'], 'pm')
+        self.assertIn('known: none)', obj['error']['message'])
+        self.refused('from', 'POST', '/questions', AGENT,
+                     {'title': 't', 'options': OPTIONS, 'from': 'pm', 'class': 'go'})
 
     def test_the_default_reader_reports_a_launcher_that_cannot_be_read(self):
         # the launcher's settings refuse (a ConfigError, an OSError): the read raises, and the
-        # Api knows only the PM and says why (tests/hubsite/test_launcher_keys.py)
+        # Api knows no key and says why (tests/hubsite/test_launcher_keys.py)
         from kitlib.launcher import settings as lsettings
         saved = lsettings.load
 
@@ -124,7 +127,7 @@ class FromTest(DirectCase):
                 api.launcher_keys()
             self.assertEqual(api.Api(self.store, clock=CLOCK,
                                      session_keys=api.launcher_keys).read_session_keys(),
-                             ({'pm'}, 'OSError'))
+                             (set(), 'OSError'))
         finally:
             lsettings.load = saved
 
@@ -141,9 +144,8 @@ class FromTest(DirectCase):
 
 class ForTest(DirectCase):
     def test_pending_items_carry_the_key_they_are_for(self):
-        mine, theirs, pms = self.ask(**{'from': 'kit'}), self.ask(**{'from': 'zeta'}), \
-            self.ask()
-        for qid in (mine, theirs, pms):
+        mine, theirs = self.ask(**{'from': 'kit'}), self.ask(**{'from': 'zeta'})
+        for qid in (mine, theirs):
             self.answer(qid)
         kit_todo = self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir'],
                                                      'from': 'kit'})['id']
@@ -151,29 +153,28 @@ class ForTest(DirectCase):
         owners = self.ok('POST', '/todos', OWNER, {'title': 'mine'})['id']
         story = self.ok('POST', '/stories', OWNER, {'repo': 'kit', 'title': 't', 'story': 's'})
         got = {p['id']: p['from'] for p in self.pending()}
-        self.assertEqual(got, {mine: 'kit', theirs: 'zeta', pms: 'pm', kit_todo: 'kit',
-                               owners: 'pm', story['id']: 'pm'})
+        # the owner's own to-do and a story naming no configured repository are no session's
+        self.assertEqual(got, {mine: 'kit', theirs: 'zeta', kit_todo: 'kit',
+                               owners: '', story['id']: ''})
         self.assertNotIn('sender', self.pending()[0])
 
     def test_pending_for_a_key_lists_only_its_items_and_without_for_lists_all(self):
         mine, theirs = self.ask(**{'from': 'kit'}), self.ask(**{'from': 'zeta'})
-        pms = self.ask()
-        for qid in (mine, theirs, pms):
+        for qid in (mine, theirs):
             self.answer(qid)
         self.assertEqual(self.ids(self.pending(**{'for': 'kit'})), [mine])
         self.assertEqual(self.ids(self.pending(**{'for': 'zeta'})), [theirs])
-        # the PM's list holds every answered question: it logs each ruling (test_notify_creator)
-        self.assertEqual(sorted(self.ids(self.pending(**{'for': 'pm'}))),
-                         sorted([mine, theirs, pms]))
-        self.assertEqual(sorted(self.ids(self.pending())), sorted([mine, theirs, pms]))
+        self.assertEqual(self.pending(**{'for': 'pm'}), [], 'no key reads another\'s')
+        self.assertEqual(sorted(self.ids(self.pending())), sorted([mine, theirs]))
 
     def test_a_question_whose_session_went_away_stays_its_askers(self):
         qid = self.ask(**{'from': 'zeta'})
         self.answer(qid)
         self.keys.discard('zeta')
         self.assertEqual([(p['id'], p['from']) for p in self.pending()], [(qid, 'zeta')])
-        # the PM's list holds every answered question all the same: it logs each ruling
-        self.assertEqual(self.ids(self.pending(**{'for': 'pm'})), [qid])
+        # it waits for its asker: no other key is given it
+        self.assertEqual(self.ids(self.pending(**{'for': 'zeta'})), [qid])
+        self.assertEqual(self.pending(**{'for': 'kit'}), [])
 
     def test_a_filtered_read_leaves_the_item_pending_for_every_reader_until_logged(self):
         qid = self.ask(**{'from': 'kit'})
@@ -223,7 +224,7 @@ class WaitForTest(DirectCase):
         self.addCleanup(t.join, 30)
         time.sleep(0.2)
         self.answer(theirs)
-        self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir']})
+        self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir'], 'from': 'zeta'})
         time.sleep(0.3)
         self.assertTrue(t.is_alive(), 'another session\'s answer woke the wait for kit')
         self.answer(mine)
@@ -262,7 +263,7 @@ class WaitForTest(DirectCase):
                 ok = cond.wait_for(lambda: any(s >= rev for s in entered), 10)
             self.assertTrue(ok, 'the waiter never waited again from revision %d' % rev)
         self.store.pending, self.store.pick, self.store.wait = pending, pick, wait
-        for key in ('kit', 'pm'):           # the PM's wait too
+        for key in ('kit', 'zeta'):
             with self.subTest(key=key):
                 qid = self.ask(**{'from': key})
                 out = {}
@@ -307,7 +308,7 @@ class WaitForTest(DirectCase):
 
 class WaitExceptTest(DirectCase):
     """`except`: the ids a waiter has already acted on. An answered question stays pending until
-    the PM logs it, so a wait for its own key would otherwise return it again at once, forever."""
+    its asker logs it, so a wait for its own key would otherwise return it again at once, forever."""
     wait = WaitForTest.wait
 
     def test_except_needs_pending(self):
@@ -338,7 +339,7 @@ class WaitExceptTest(DirectCase):
         t.start()
         self.addCleanup(t.join, 30)
         time.sleep(0.2)
-        self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir']})
+        self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir'], 'from': 'zeta'})
         time.sleep(0.3)
         self.assertTrue(t.is_alive(), 'a write with no new item for kit woke the wait')
         self.answer(new)

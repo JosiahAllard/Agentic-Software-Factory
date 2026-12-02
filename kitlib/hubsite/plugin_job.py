@@ -22,8 +22,8 @@ skips (`waiting to retry`). A child that exits 0 with a host copy still pending 
 but it too is tried again only RETRY_S later. The child's output is
 appended to <export root>/refresh.log, under a header line.
 
-The three skips the owner must act on push the PM BEHIND (`job plugin-refresh behind`, detail
-`<main sha12>:<why>`; docs/hub-push.md "Timed jobs"), once for each kit main: no export yet
+The three skips the owner must act on raise the job event BEHIND (`plugin-refresh behind`, detail
+`<main sha12>:<why>`; pushed to nobody: docs/hub-push.md "Timed jobs"), once for each kit main: no export yet
 (why no-export) and a folder not migrated (unmigrated), both fixed by `--migrate --apply`, and
 plugin.auto_refresh off while the export is behind that main (behind), fixed by `--apply`. A
 folder not refreshed or a host copy deferred at that main pushes nothing: the job's own next
@@ -47,7 +47,7 @@ RETRY_S = 1800
 REFRESH_TIMEOUT_S = 1800
 KILL_WAIT_S = 10                    # after a timeout's kill: the pipe's last bytes
 BUSY = 'a refresh is already running'
-BEHIND = 'behind'                   # the PM's push (push.JOB_EACH)
+BEHIND = 'behind'                   # the job event (pushed to nobody: push.JOB_EACH)
 
 
 class RefreshFailed(Exception):
@@ -191,7 +191,7 @@ class PluginJob(object):
         return 'refreshed to %s' % main[:12]
 
     def _behind(self, ctx, main, why):
-        """Push the PM BEHIND for `why` (module docstring), once for each kit main."""
+        """Raise BEHIND for `why` (module docstring), once for each kit main."""
         if self._told != main:
             self._told = main
             ctx.event(BEHIND, '%s:%s' % (main[:12], why))

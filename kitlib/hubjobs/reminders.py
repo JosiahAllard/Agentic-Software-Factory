@@ -6,7 +6,7 @@
 Every EVERY_S the job reads the reminders file (pm_start.reminders_file: [{"due": "YYYY-MM-DD",
 "text": "..."}], the file the PM start checklist reads) and takes the entries due today or
 earlier. Its health note is the due count and the first one's text (the job's "show"). The
-reminders not pushed before are announced to the PM with one `due` job push (detail: how many
+reminders not raised before get one `due` job event, pushed to nobody (detail: how many
 are new). kitlib.hubsite.jobs allows only a token as detail, so the text is not in the push, and
 a newer push of a job replaces one still owed, hence one push per run for all the new ones.
 

@@ -1448,9 +1448,13 @@ class ClosedConsoleCase(CliCase):
 class VerbCase(CliCase):
     """The verbs that ask the server, against one this test started on port 0."""
 
+    KEYS = {'kit'}      # the launcher session keys the hub knows; None: read from the temp home
+
     def setUp(self):
         CliCase.setUp(self)
         self.hub = self.server()
+        if self.KEYS is not None:
+            self.hub.api._session_keys = lambda: set(self.KEYS)
         self.port = str(self.hub.port)
 
     def ok(self, *argv):
@@ -1482,7 +1486,8 @@ class VerbCase(CliCase):
 
     def ask(self, title='which way'):
         return self.ok('questions', 'add', '--title', title, '--repo', 'kit', '--class', 'go',
-                       '--option', 'left::go left', '--option', 'right :: go right')
+                       '--from', 'kit', '--option', 'left::go left',
+                       '--option', 'right :: go right')
 
 
 class ApprovalsCase(VerbCase):
@@ -1561,7 +1566,7 @@ class PendingCase(VerbCase):
                                          'class=%s ' % i['class'] if 'class' in i else '',
                                          i['title'])
             for i in want['items']])
-        self.assertIn('Q-1000 [kit] from=pm class=go which way', self.ok('pending')[0])
+        self.assertIn('Q-1000 [kit] from=kit class=go which way', self.ok('pending')[0])
 
     def filed_pair(self):
         """Q-1000 answered and filed into its record (as the store holds it), Q-1001 only answered."""
@@ -1577,21 +1582,6 @@ class PendingCase(VerbCase):
         self.assertTrue(lines['Q-1000'].endswith(' which way (filed)'), lines)
         self.assertTrue(lines['Q-1001'].endswith(' other way'), lines)
 
-    def test_pending_for_pm_lists_classed_answers_apart_for_its_audit(self):
-        self.ask()
-        self.ok('questions', 'add', '--title', 'which go', '--repo', 'kit', '--class', 'go',
-                '--option', 'a::b')
-        self.hub.store.update('questions', 'Q-1000', {'class': None})   # one asked before classes
-        for qid in ('Q-1000', 'Q-1001'):
-            self.ok('answer', qid, '--choice', '0')
-        self.assertEqual(self.ok('pending', '--for', 'pm'), [
-            'question Q-1000 [kit] from=pm which way',
-            'AUDIT classed answers, no record to file into:',
-            'question Q-1001 [kit] from=pm class=go which go'])
-        self.assertEqual(self.ok('pending'), [
-            'question Q-1000 [kit] from=pm which way',
-            'question Q-1001 [kit] from=pm class=go which go'])
-
     def test_wait_pending_marks_a_filed_question(self):
         self.filed_pair()
         lines = {l.split()[3]: l for l in self.ok('wait', '--pending', '--timeout', '5')}
@@ -1606,10 +1596,10 @@ class WriteCase(VerbCase):
             'questions', 'add', '--title', 'which way', '--repo', 'kit', '--class', 'go',
             '--context-file', context,
             '--option', 'left::go left', '--option', 'right::go right', '--recommended', '0',
-            '--refs', 'B-1', 'B-2', '--urgent', '--from', 'pm'), ['ASKED Q-1000'])
+            '--refs', 'B-1', 'B-2', '--urgent', '--from', 'kit'), ['ASKED Q-1000'])
         doc = self.direct('/questions')['items'][0]
         self.assertEqual((doc['context'], doc['recommended'], doc['refs'], doc['urgent'],
-                          doc['from']), ('the context\nof it\n', 0, ['B-1', 'B-2'], True, 'pm'))
+                          doc['from']), ('the context\nof it\n', 0, ['B-1', 'B-2'], True, 'kit'))
         self.assertEqual(doc['options'], [{'label': 'left', 'description': 'go left'},
                                           {'label': 'right', 'description': 'go right'}])
         self.assertEqual(self.ok('questions'), ['Q-1000 v1 open [kit] which way'])
@@ -1670,7 +1660,8 @@ class WriteCase(VerbCase):
                          'Q-1000 v2 done [kit] which way (done by the hub: filed into kit:EX-1)')
 
     def test_questions_show_marks_the_recommended_option_and_prints_context_and_other(self):
-        self.ok('questions', 'add', '--title', 'which road', '--class', 'go', '--context-file',
+        self.ok('questions', 'add', '--title', 'which road', '--class', 'go', '--from', 'kit',
+                '--context-file',
                 self.file('context.md', 'why it matters'), '--option', 'up::go up',
                 '--option', 'down::go down', '--recommended', '1')
         out = self.ok('questions', 'show', 'Q-1000')
@@ -1790,7 +1781,7 @@ class WriteCase(VerbCase):
     def test_todos_add_steps_reads_a_json_file_and_the_server_renders_it(self):
         steps = [{'open': 'C:\\w\\a.txt', 'line': 3}, {'run': 'python t.py'}]
         good = self.file('steps.json', json.dumps(steps))
-        self.assertEqual(self.ok('todos', 'add', '--title', 't', '--detail', 'Why.',
+        self.assertEqual(self.ok('todos', 'add', '--title', 't', '--from', 'kit', '--detail', 'Why.',
                                  '--command', 'first', '--steps', good), ['ADDED T-001'])
         d = self.direct('/todos')['items'][0]
         self.assertEqual(d['commands'], ['first'] + todosteps.render(steps))
@@ -1798,17 +1789,18 @@ class WriteCase(VerbCase):
                          'Why.\n\nopen C:\\w\\a.txt at line 3 in Notepad++\nrun python t.py')
         self.assertNotIn('steps', d)
         bad = self.file('bad.json', json.dumps([{'open': 'rel.txt'}]))
-        err = self.refused('todos', 'add', '--title', 't', '--steps', bad)
+        err = self.refused('todos', 'add', '--title', 't', '--from', 'kit', '--steps', bad)
         self.assertTrue(err.startswith('REFUSED invalid: steps[0]'), err)
-        err = self.refused('todos', 'add', '--title', 't', '--steps', self.file('x.json', '[1'))
+        err = self.refused('todos', 'add', '--title', 't', '--from', 'kit', '--steps',
+                           self.file('x.json', '[1'))
         self.assertIn('cannot read the steps file', err)
         self.assertEqual(len(self.direct('/todos')['items']), 1)
 
     def test_a_question_is_edited_and_withdrawn_by_its_asker(self):
-        self.ok('questions', 'add', '--title', 'which way', '--from', 'pm', '--urgent', '--class', 'go',
+        self.ok('questions', 'add', '--title', 'which way', '--from', 'kit', '--urgent', '--class', 'go',
                 '--option', 'left::go left')
         context = self.file('context.md', 'new context\n')
-        self.assertEqual(self.ok('questions', 'edit', 'Q-1000', '--from', 'pm', '--if-version',
+        self.assertEqual(self.ok('questions', 'edit', 'Q-1000', '--from', 'kit', '--if-version',
                                  '1', '--title', 'which road', '--context-file', context,
                                  '--option', 'up::go up', '--option', 'down::go down',
                                  '--recommended', '1', '--refs', 'B-3', '--no-urgent'),
@@ -1820,9 +1812,9 @@ class WriteCase(VerbCase):
         err = self.refused('questions', 'edit', 'Q-1000', '--from', 'someone', '--if-version',
                            '2', '--title', 'x')
         self.assertTrue(err.startswith('REFUSED forbidden: '), err)
-        err = self.refused('questions', 'withdraw', 'Q-1000', '--from', 'pm', '--if-version', '1')
+        err = self.refused('questions', 'withdraw', 'Q-1000', '--from', 'kit', '--if-version', '1')
         self.assertTrue(err.startswith('REFUSED conflict: '), err)
-        self.assertEqual(self.ok('questions', 'withdraw', 'Q-1000', '--from', 'pm',
+        self.assertEqual(self.ok('questions', 'withdraw', 'Q-1000', '--from', 'kit',
                                  '--if-version', '2'), ['WITHDRAWN Q-1000'])
         self.assertEqual(self.direct('/questions?status=all')['items'], [])
 
@@ -1843,7 +1835,7 @@ class WriteCase(VerbCase):
         self.assertEqual(self.direct('/todos?status=all')['items'], [])
 
     def test_a_record_the_hub_cannot_check_is_refused_and_nothing_is_asked(self):
-        err = self.refused('questions', 'add', '--title', 't', '--record', 'kit:EX-1')
+        err = self.refused('questions', 'add', '--title', 't', '--from', 'kit', '--record', 'kit:EX-1')
         self.assertTrue(err.startswith('REFUSED unavailable: record kit:EX-1 could not be '
                                        'checked'), err)
         self.assertEqual(self.direct('/questions')['items'], [])
@@ -1935,23 +1927,25 @@ class WriteCase(VerbCase):
             self.assertEqual(f.read(), html)
         self.assertEqual(json.loads(self.ok('pages', 'show', 'plan', '--json')[0])['html'], html)
         # over a published page: its version, or a conflict
-        err = self.refused('pages', 'publish', 'plan', '--title', 'again', '--html-file', page)
+        err = self.refused('pages', 'publish', 'plan', '--title', 'again', '--html-file', page,
+                           '--from', 'coord')
         self.assertTrue(err.startswith('REFUSED conflict: '), err)
         self.assertEqual(self.ok('pages', 'publish', 'plan', '--title', 'again', '--html-file',
-                                 page, '--if-version', '1'), ['PUBLISHED plan'])
+                                 page, '--from', 'coord', '--if-version', '1'), ['PUBLISHED plan'])
         err = self.refused('pages', 'show', 'absent')
         self.assertTrue(err.startswith('REFUSED not_found: '), err)
 
     def test_a_page_the_check_refuses_is_never_sent(self):
         bad = self.file('bad.html', '<p>x</p><script>alert(1)</script>')
-        err = self.refused('pages', 'publish', 'plan', '--title', 't', '--html-file', bad)
+        err = self.refused('pages', 'publish', 'plan', '--title', 't', '--html-file', bad,
+                           '--from', 'coord')
         self.assertTrue(err.startswith('REFUSED: the page check refuses '), err)
         self.assertIn('<script>', err)
         mermaid = self.file('m.html', '<div class="mermaid">graph TD; A-->B</div>')
         self.assertIn('render it to svg first', self.refused(
-            'pages', 'publish', 'plan', '--title', 't', '--html-file', mermaid))
+            'pages', 'publish', 'plan', '--title', 't', '--html-file', mermaid, '--from', 'coord'))
         self.assertIn('cannot read the html file', self.refused(
-            'pages', 'publish', 'plan', '--title', 't', '--html-file',
+            'pages', 'publish', 'plan', '--title', 't', '--from', 'coord', '--html-file',
             os.path.join(self.home, 'absent.html')))
         self.assertEqual(self.direct('/pages')['items'], [])
 
@@ -2066,7 +2060,7 @@ class WaitVerbCase(VerbCase):
         items = self.direct('/pending')['items']
         self.assertEqual([i['id'] for i in items], ['Q-1000'])
         self.assertEqual(self.ok('wait', '--pending', '--timeout', '5'),
-                         ['HUB %d %s Q-1000 from=pm which way' % (self.hub.store.revision,
+                         ['HUB %d %s Q-1000 from=kit which way' % (self.hub.store.revision,
                                                                  items[0]['kind'])])
 
     def test_a_wait_argument_that_is_no_number_is_a_usage_error(self):
@@ -2082,6 +2076,8 @@ class DirectQuestionCase(VerbCase):
     """questions add --from <session key>, pending --for and wait --pending --for, with the
     session keys read from the temp home's launcher sessions.json."""
 
+    KEYS = None
+
     def setUp(self):
         VerbCase.setUp(self)
         state = os.path.join(self.home, 'launcher-state')
@@ -2096,37 +2092,32 @@ class DirectQuestionCase(VerbCase):
                        '--option', 'a::b', '--option', 'c::d')[0].split()[1]
 
     def test_a_question_from_a_launcher_key_comes_back_to_it_alone(self):
-        mine, theirs, pms = self.asks('kit', 'mine'), self.asks('other', 'theirs'), \
-            self.ask('pms')[0].split()[1]
-        for qid in (mine, theirs, pms):
+        mine, theirs = self.asks('kit', 'mine'), self.asks('other', 'theirs')
+        for qid in (mine, theirs):
             self.ok('answer', qid, '--choice', '0')
         got = json.loads('\n'.join(self.ok('pending', '--json', '--for', 'kit')))
         self.assertEqual([(i['id'], i['from']) for i in got['items']], [(mine, 'kit')])
-        # the PM's list holds every answered question, each to be logged, whoever asked it
-        self.assertEqual(sorted(line.split()[1] for line in self.ok('pending', '--for', 'pm')
-                                if not line.startswith('AUDIT ')),      # the classed ones
-                         sorted([mine, theirs, pms]))
+        # no key that is not its asker's lists it; the list with no key holds every one
+        self.assertEqual(self.ok('pending', '--for', 'pm'), [])
         self.assertEqual(sorted(line.split()[1] for line in self.ok('pending')),
-                         sorted([mine, theirs, pms]))
+                         sorted([mine, theirs]))
         self.assertEqual(self.ok('wait', '--pending', '--for', 'other', '--timeout', '5'),
                          ['HUB %d %s %s from=other theirs' % (
                              self.hub.store.revision, got['items'][0]['kind'], theirs)])
 
     def test_pending_and_wait_lines_say_whose_each_item_is(self):
-        mine, pms = self.asks('kit', 'mine'), self.ask('pms')[0].split()[1]
-        for qid in (mine, pms):
+        mine, theirs = self.asks('kit', 'mine'), self.asks('other', 'theirs')
+        for qid in (mine, theirs):
             self.ok('answer', qid, '--choice', '0')
         kind = self.direct('/pending')['items'][0]['kind']
         self.assertEqual(sorted(self.ok('pending')),
                          sorted(['%s %s [kit] from=kit class=go mine' % (kind, mine),
-                                 '%s %s [kit] from=pm class=go pms' % (kind, pms)]))
+                                 '%s %s [kit] from=other class=go theirs' % (kind, theirs)]))
         rev = self.hub.store.revision
         self.assertEqual(self.ok('wait', '--pending', '--for', 'kit', '--timeout', '5'),
                          ['HUB %d %s %s from=kit mine' % (rev, kind, mine)])
-        # the PM logs every answered question, whoever asked it
-        self.assertEqual(sorted(self.ok('wait', '--pending', '--for', 'pm', '--timeout', '5')),
-                         sorted(['HUB %d %s %s from=kit mine' % (rev, kind, mine),
-                                 'HUB %d %s %s from=pm pms' % (rev, kind, pms)]))
+        self.assertEqual(self.ok('wait', '--pending', '--for', 'other', '--timeout', '5'),
+                         ['HUB %d %s %s from=other theirs' % (rev, kind, theirs)])
 
     def test_a_wait_for_a_key_with_nothing_for_it_times_out(self):
         self.ok('answer', self.asks('other', 'theirs'), '--choice', '0')
@@ -2138,7 +2129,7 @@ class DirectQuestionCase(VerbCase):
         err = self.refused('questions', 'add', '--title', 't', '--from', 'coordinator', '--class', 'go',
                            '--option', 'a::b', '--option', 'c::d')
         self.assertTrue(err.startswith('REFUSED invalid: '), err)
-        self.assertIn('known: kit, other, pm', err)
+        self.assertIn('known: kit, other)', err)
         self.assertNotIn('sessions.json', err)
         self.assertEqual(self.direct('/questions')['items'], [])
 
@@ -2183,7 +2174,8 @@ class RecordArgumentCase(CliCase):
             return self.run_cli(*(argv + ('--port', '8791')))
 
     def test_record_is_sent_as_repo_and_id(self):
-        for argv, line in ((('questions', 'add', '--title', 't', '--record', 'pm:KIT-A:B'),
+        for argv, line in ((('questions', 'add', '--title', 't', '--from', 'kit', '--record',
+                             'pm:KIT-A:B'),
                             'ASKED Q-1000'),
                            (('questions', 'edit', 'Q-1000', '--from', 'pm', '--if-version', '1',
                              '--record', ' kit : EX-1 '), 'EDITED Q-1000')):
@@ -2208,7 +2200,7 @@ class RecordArgumentCase(CliCase):
         self.assertEqual((code, err), (0, ''))
         self.assertIn('record', self.sent[-1])
         self.assertIsNone(self.sent[-1]['record'])
-        for argv in (('questions', 'add', '--title', 't'),
+        for argv in (('questions', 'add', '--title', 't', '--from', 'kit'),
                      ('questions', 'edit', 'Q-1000', '--from', 'pm', '--if-version', '1',
                       '--title', 'x')):
             self.assertEqual(self.run_asking(*argv)[0], 0)
@@ -2228,49 +2220,9 @@ class RecordArgumentCase(CliCase):
                 self.assertIn('USAGE: ', err)
         self.assertEqual(self.sent, [])
 
-    def test_questions_bind_needs_a_mode_and_prints_what_the_hub_answers(self):
-        code, out, err = self.run_asking('questions', 'bind')
-        self.assertEqual((code, out), (2, ''))
-        self.assertIn('USAGE: ', err)
-        self.assertEqual(self.run_asking('questions', 'bind', '--dry-run', '--apply')[0], 2)
-        self.assertEqual(self.sent, [])
-        answer = {'ok': True, 'pairs': [{'question': 'Q-1000', 'bound': True,
-                                         'record': {'repo': 'kit', 'id': 'EX-1'}},
-                                        {'question': 'Q-1005', 'bound': True,
-                                         'record': {'repo': 'kit', 'id': 'EX-5'},
-                                         'filing': {'filed': True}},
-                                        {'question': 'Q-1006', 'bound': True,
-                                         'record': {'repo': 'kit', 'id': 'EX-6'},
-                                         'filing': {'filed': False, 'code': 'store',
-                                                    'message': 'busy'}},
-                                        {'question': 'Q-1007', 'bound': True,
-                                         'record': {'repo': 'kit', 'id': 'EX-7'},
-                                         'filing': {'filed': False, 'moved': True}},
-                                        {'question': 'Q-1008', 'bound': True,
-                                         'record': {'repo': 'kit', 'id': 'EX-8'},
-                                         'filing': {'filed': False, 'unanswered': True}}],
-                  'failed': [{'question': 'Q-1001', 'code': 'not_found', 'message': 'gone'}],
-                  'misses': [{'record': {'repo': 'kit', 'id': 'EX-3'}, 'why': 'cites no question'},
-                             {'record': {'repo': 'down', 'id': None},
-                              'why': 'the repository could not be read'}],
-                  'multi': [{'record': {'repo': 'kit', 'id': 'EX-4'},
-                             'questions': ['Q-1002', 'Q-1003']}],
-                  'skipped': [{'question': 'Q-1004', 'why': 'bound to another record'}]}
-        self.ask = lambda port, method, path, token=None, body=None, *m, **kw: (
-            self.sent.append((path, body)) or (200, answer))
+    def test_questions_has_no_bind(self):
         code, out, err = self.run_asking('questions', 'bind', '--apply')
-        self.assertEqual((code, err), (0, ''))
-        self.assertEqual(out.splitlines(), [
-            'BOUND Q-1000 kit:EX-1', 'BOUND Q-1005 kit:EX-5', 'FILED Q-1005',
-            'BOUND Q-1006 kit:EX-6', 'NOT FILED Q-1006: busy (store)',
-            'BOUND Q-1007 kit:EX-7', 'NOT FILED Q-1007: moved (filed by the answer handler)',
-            'BOUND Q-1008 kit:EX-8', 'NOT FILED Q-1008: no longer answered',
-            'NOT BOUND Q-1001: gone (not_found)',
-            'MISS kit:EX-3: cites no question', 'MISS down: the repository could not be read',
-            'MULTI kit:EX-4 cites Q-1002 Q-1003',
-            'SKIP Q-1004: bound to another record'])
-        self.assertTrue(self.sent[-1][0].endswith('/questions/bind'))
-        self.assertEqual(self.sent[-1][1], {'from': 'pm', 'apply': True})
+        self.assertEqual((code, out, self.sent), (2, '', []))
 
     def test_questions_file_says_what_a_running_hub_queued_for_its_refile_job(self):
         for argv, answer, lines in (
@@ -2287,10 +2239,11 @@ class RecordArgumentCase(CliCase):
 
 
 class ArgumentCase(CliCase):
-    VERBS =(('questions',), ('questions', 'add', '--title', 't'),
+    VERBS =(('questions',), ('questions', 'add', '--title', 't', '--from', 'kit'),
              ('questions', 'show', 'Q-001'), ('questions', 'log', 'Q-001', '--if-version', '1'),
              ('answer', 'Q-001', '--choice', '0'),
-             ('todos',), ('todos', 'add', '--title', 't'), ('todos', 'done', 'T-001'),
+             ('todos',), ('todos', 'add', '--title', 't', '--from', 'kit'),
+             ('todos', 'done', 'T-001'),
              ('todos', 'ack', 'T-001'), ('stories',),
              ('stories', 'set', 'S-001', '--status', 'review', '--if-version', '1'),
              ('stories', 'withdraw', 'S-001'), ('inbox',),
@@ -2352,8 +2305,8 @@ class ArgumentCase(CliCase):
 
     def test_a_repo_given_before_add_is_sent_as_one_given_after_it(self):
         self.assertEqual(self.run_cli('setup')[0], 0)
-        for verb, path, rest in (('questions', '/questions', ('--title', 't')),
-                                 ('todos', '/todos', ('--title', 't'))):
+        for verb, path, rest in (('questions', '/questions', ('--title', 't', '--from', 'kit')),
+                                 ('todos', '/todos', ('--title', 't', '--from', 'kit'))):
             for argv in ((verb, '--repo', 'kit', 'add') + rest, (verb, 'add', '--repo', 'kit') + rest,
                          (verb, 'add') + rest + ('--repo', 'kit'),
                          (verb, '--repo', 'other', 'add', '--repo', 'kit') + rest):
@@ -2383,8 +2336,8 @@ class ArgumentCase(CliCase):
         self.assertEqual((code, err), (0, ''), out)
         self.assertEqual(seen, [('POST', '/questions/Q-001/log', {'if_version': 4})])
         for argv, path, body in (
-                (('questions', 'add', '--title', 't', '--class', 'cross-repo'), '/questions',
-                 {'title': 't', 'class': 'cross-repo'}),
+                (('questions', 'add', '--title', 't', '--class', 'cross-repo', '--from', 'kit'),
+                 '/questions', {'title': 't', 'class': 'cross-repo', 'from': 'kit'}),
                 (('questions', 'edit', 'Q-001', '--from', 'pm', '--class', 'rule',
                   '--no-record', '--if-version', '2'), '/questions/Q-001/edit',
                  {'from': 'pm', 'class': 'rule', 'record': None, 'if_version': 2})):
@@ -2393,9 +2346,10 @@ class ArgumentCase(CliCase):
                 self.assertEqual((code, err), (0, ''), out)
                 self.assertEqual(seen, [('POST', path, body)])
         self.assertEqual(self.run_cli('questions', 'add', '--title', 't', '--class', 'other',
-                                      '--port', '8791')[0], 2)
+                                      '--from', 'kit', '--port', '8791')[0], 2)
         for verb, more, body in (('log', (), {}),
-                                 ('done', ('--why', 'w'), {'why': 'w'})):
+                                 ('done', ('--why', 'w', '--from', 'kit'),
+                                  {'why': 'w', 'from': 'kit'})):
             with self.subTest(verb=verb):
                 (code, out, err), seen = self.sent('questions', verb, 'Q-001', *more,
                                                    '--unfiled', 'the record is gone',
@@ -2470,7 +2424,7 @@ class ArgumentCase(CliCase):
                     (('answer', 'Q-001', '--choice', '0'), ('POST', '/questions/Q-001/answer', 'owner')),
                     (('todos', 'done', 'T-001'), ('POST', '/todos/T-001/done', 'owner')),
                     (('todos', 'add', '--title', 't', '--owner'), ('POST', '/todos', 'owner')),
-                    (('todos', 'add', '--title', 't'), ('POST', '/todos', 'agent')),
+                    (('todos', 'add', '--title', 't', '--from', 'kit'), ('POST', '/todos', 'agent')),
                     (('todos', 'ack', 'T-001'), ('POST', '/todos/T-001/ack', 'agent')),
                     (('stories', 'add', '--repo', 'r', '--title', 't', '--story-file', __file__),
                      ('POST', '/stories', 'owner')),
@@ -2482,12 +2436,14 @@ class ArgumentCase(CliCase):
                     (('handoffs', 'add', '--kind', 'stop', '--state', 'C:/s.md', '--from',
                       'pm'), ('POST', '/handoffs', 'agent')),
                     (('handoffs', '--from', 'pm'), ('GET', '/handoffs?from=pm', 'agent')),
-                    (('questions', 'add', '--title', 't'), ('POST', '/questions', 'agent')),
+                    (('questions', 'add', '--title', 't', '--from', 'kit'),
+                     ('POST', '/questions', 'agent')),
                     (('questions', 'log', 'Q-001', '--if-version', '3'),
                      ('POST', '/questions/Q-001/log', 'agent')),
                     (('questions',), ('GET', '/questions', 'agent')),
                     (('inbox',), ('GET', '/snapshot?collections=inbox', 'agent')),
-                    (('pages', 'publish', 'plan', '--title', 't', '--html-file', self.page),
+                    (('pages', 'publish', 'plan', '--title', 't', '--html-file', self.page,
+                      '--from', 'kit'),
                      ('POST', '/pages', 'agent')),
                     (('pages',), ('GET', '/pages', 'agent')),
                     (('pages', 'show', 'plan'), ('GET', '/pages/plan', 'agent')),
@@ -2550,7 +2506,9 @@ class ValidateCase(CliCase):
 
     def test_a_text_recommended_that_names_an_option_is_exit_0_with_its_warning(self):
         hub = self.server()
-        self.assertEqual(self.run_cli('questions', 'add', '--title', 'which way', '--class', 'go', '--option',
+        hub.api._session_keys = lambda: {'kit'}
+        self.assertEqual(self.run_cli('questions', 'add', '--title', 'which way', '--class', 'go',
+                                      '--from', 'kit', '--option',
                                       'left::go left', '--option', 'right::go right',
                                       '--recommended', '0', '--port', str(hub.port))[0], 0)
         hub.close()

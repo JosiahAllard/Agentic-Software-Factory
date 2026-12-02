@@ -29,6 +29,7 @@ import os
 import re
 
 from kitlib import hubvalidate
+from kitlib.hubclient.push import PM_KEY
 
 from . import schema
 from .apibase import (
@@ -168,6 +169,7 @@ def handoffs_add(api, req):
     if _CONTROL.search(path) or _SURROGATE.search(path) or not os.path.isabs(path):
         raise _invalid('state_path is the absolute path of your state note, on one line, not %s'
                        % ascii(path[:200]), 'state_path')
-    b['from'] = _session_from(api, _text(b, 'from').strip(), 'a hand-off record')
+    # the PM's own hand-off is `pm` whether or not sessions.json names it (the usage crossover)
+    b['from'] = _session_from(api, _text(b, 'from').strip(), 'a hand-off record', also=(PM_KEY,))
     b.update(state_path=path, at=api.clock())
     return api.add('handoffs', b, req)

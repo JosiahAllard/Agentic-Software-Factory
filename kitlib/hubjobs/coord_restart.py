@@ -24,7 +24,8 @@ resets first among those under the limit, else its last account (docs/launcher.m
 Every EVERY_S the job lists the processes, reads sessions.json, stop.log and the usage files, and
 runs decide() for each coordinator entry (an agent entry) that kitlib.launcher.lookup.down_entries lists.
 A Start runs `<kit>/tools/launch.py start --session KEY --account N` as a child, the line the PM
-checklist prints, at most one per run. What it pushes to the PM (ctx.event, detail `KEY:aN`):
+checklist prints, at most one per run. The job events it raises (ctx.event, detail `KEY:aN`; pushed
+to nobody, its health shows them):
 `restarted` (or `restarted-unchecked` when the account has no usage file, so its limit was not
 checked, as launch.py's own headroom check does), `over-limit`, `not-signed-in` and `gave-up`,
 each once per time the coordinator is down. The hub keeps one owed push per job and a newer one

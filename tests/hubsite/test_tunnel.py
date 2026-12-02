@@ -1172,8 +1172,10 @@ class TunnelSourceTest(TunnelCase):
         for said in ('tunnel', ' tunnel', 'tunnel ', '\ttunnel'):
             for token in (self.owner, self.agent):
                 with self.subTest(said=said, agent=token is self.agent):
-                    r = post(self.lport, TODOS, {'title': 'at the PC', 'commands': ['dir']},
-                             token, headers=[(httpd.VIA_HEADER, said)])
+                    body = {'title': 'at the PC'}
+                    if token is self.agent:     # an agent's to-do names who it is from
+                        body.update(commands=['dir'], **{'from': 'kit'})
+                    r = post(self.lport, TODOS, body, token, headers=[(httpd.VIA_HEADER, said)])
                     self.assertEqual(self.via(r), 'api')
         # a later change of a document claims it no better
         tid = post(self.lport, TODOS, {'title': 'at the PC'}, self.owner, via='web').json()['id']

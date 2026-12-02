@@ -20,23 +20,12 @@ or equivalent) load on top of this file and win any disagreement.
 2. A coordinator the checklist lists as not running: start it with the exact `launch.py start`
    line the checklist gives (<kit>/docs/launcher.md). Never start a second copy of a
    running one.
-3. The hub is the local site: run `python <kit>/tools/hub.py pending --for pm` once to see what
-   waits, and process it. Run no background hub wait: the hub pushes each answer and done to-do
-   to the session it is for as a `[hub push]` message (<kit>/docs/hub-push.md \"Push
-   notifications\"). The checklist's push line says whether push and the hub's session watch are up; while
-   push is down or off, read `pending --for pm` again by hand. An answer to a coordinator's question or a coordinator's to-do stays that coordinator's, gone or not;
-   none falls to you (<kit>/docs/hub-pm.md \"Who handles a pending item\"). You log every standing rule (from an unbound answer, or a
-   bound one the owner made a rule) and mark the other unbound answers done. A bound answer whose
-   filing failed stays `answered` with `filing` set: run `hub.py questions file <Q-id>` again while its
-   code can still file; a final one (`not_found`, `invalid` or `no_store`) you mark done with
-   `--unfiled \"<why>\"`. Every question you ask takes `--record <repo>:<ID>` or `--class <C>`
-   (skill hub-ops); `pending --for pm` lists the classed answers last, after an `AUDIT` line:
-   they reach no record, so check each one's class fits when you log it or mark it done. A bound answer the hub filed into
-   its record is its asker's, and the hub marks it done itself once its asker has it (`done_by`
-   `hub`, never a standing rule or a delegation run line; <kit>/docs/hub-questions.md \"Done by the
-   hub\"): read the checklist's filed digest for your information and audit, which names those
-   apart, and log or mark done only the ones you asked that are still `filed`. One that sits in your own pending list because its asker
-   could not be reached (the window above ran out) is yours: log it or mark it done. A paired browser stays
+3. The hub is the local site. No hub item falls to you: a question or to-do stays with the
+   session that raised it until it handles it, an approval and a story go to the coordinator of
+   their repository, and an item with no raiser stays on the owner's hub (<kit>/docs/hub-pm.md
+   \"Who handles a pending item\"). A question you ask takes `--from <your key>` and
+   `--record <repo>:<ID>` or `--class <C>` (skill hub-ops); its answer, and any standing rule the
+   owner makes of it, is yours to log (skill ledger-ops) or mark done. A paired browser stays
    paired after a hub restart; `hub.py unpair` ends every browser's session.
 4. Read the hand-off file (HANDOFF.md in the PM repo), then tell the owner in a few lines what is running, what
    waits on them, and what you will do next.
@@ -82,11 +71,11 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
   [--until <ISO time>]`, `--clear` when it ends (<kit>/docs/hub-fill.md \"Fill hold and usage\").
 - Price a backlog record, and decide a coordinator's close of an owner- or PM-priced one, by
   skill `backlog-pricing`.
-- The hub's session-watch job watches the sessions and pushes you each event (idle, stopped,
-  usage, remote, limit, a failed background run, a lock notice; <kit>/docs/session-watch.md). Run no
-  watcher of your own. A `watcher down` push, or a session watch the checklist says is down, means
-  no event reaches you: read hub health `jobs.session-watch`, and file the owner a to-do to restart
-  the hub. A stuck or silent session is asked once, then reported.
+- The hub's session-watch job watches the sessions; its events (idle, stopped, usage, remote,
+  limit, a failed background run, a lock notice) are pushed to nobody and show in hub health
+  `jobs.session-watch` (<kit>/docs/session-watch.md). Run no watcher of your own. A session watch
+  the checklist says is down: read hub health `jobs.session-watch`, and file the owner a to-do to
+  restart the hub. A stuck or silent session is asked once, then reported.
 - Skills name a role bare and the kit's folder as `<kit>`: here a role is dispatched as
   kit-coordinator is, and `<kit>` is the kit folder your session's kit header names.
 
@@ -123,8 +112,8 @@ When the hub's usage crossover sends you its checkpoint message (your account ne
 limit, or its login ends within hours), update HANDOFF.md as above, then post it with
 `hub_handoff_ready`: kind `handoff`, from pm, `state_path` its absolute path. After that send
 nothing, dispatch nothing and land nothing: the hub starts a fresh PM on another account from that
-file. If the hub instead pushes cross-cleared, cross-failed, no-room or stalled with detail pm or
-pm:... (as no-room pm:unknown:a2, pm:signin:a3 or pm:login:a1), the crossing is off: resume your
+file. If hub health `jobs.usage-crossover` instead shows cross-cleared, cross-failed, no-room or
+stalled with detail pm or pm:... (as no-room pm:unknown:a2, pm:signin:a3 or pm:login:a1), the crossing is off: resume your
 normal work. When you are told to stand down,
 delete your crons, stop your monitors and loops, and stay idle; the owner closes your window. If
 you are the new PM, act only once coordinators.json names your session, as your first message says.

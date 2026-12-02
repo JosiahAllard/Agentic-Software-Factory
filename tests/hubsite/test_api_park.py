@@ -14,7 +14,7 @@ from kitlib.ownerfiles import approvals
 from kitlib.hubsite.api import AGENT, OWNER
 from kitlib.hubsite.store import HubError
 from tests.gitfixture import TempRepo
-from tests.hubsite.test_api import CLOCK, NOW, ApiCase, BindViews
+from tests.hubsite.test_api import CLOCK, KNOWN, NOW, ApiCase, BindViews
 
 BIND = {'repo': 'kit', 'id': 'EX-1'}
 
@@ -58,7 +58,7 @@ class ParkTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = ParkViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, views=self.views, clock=CLOCK, session_keys=KNOWN)
 
     def doc(self, qid):
         return self.store.docs('questions')[qid]
@@ -109,27 +109,27 @@ class ParkTest(ApiCase):
         self.assertEqual(self.doc(qid)['park']['code'], 'blocked')
 
     def test_withdrawing_a_bound_question_drops_its_line(self):
-        qid = self.ask(record=BIND, **{'from': 'pm'})['id']
+        qid = self.ask(record=BIND, **{'from': 'kit'})['id']
         self.ok('POST', '/questions/%s/delete' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version']})
+                {'from': 'kit', 'if_version': self.doc(qid)['version']})
         self.assertEqual(self.views.unparks, [('kit', 'EX-1', 'question:%s answered' % qid)])
 
     def test_a_rebind_moves_the_park_and_an_unbind_drops_it(self):
-        qid = self.ask(record=BIND, **{'from': 'pm'})['id']
+        qid = self.ask(record=BIND, **{'from': 'kit'})['id']
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version'],
+                {'from': 'kit', 'if_version': self.doc(qid)['version'],
                  'record': {'repo': 'kit', 'id': 'EX-2'}})
         cond = 'question:%s answered' % qid
         self.assertEqual(self.views.unparks, [('kit', 'EX-1', cond)])
         self.assertEqual(self.views.parks, [('kit', 'EX-1', qid, cond), ('kit', 'EX-2', qid, cond)])
         self.assertEqual(self.doc(qid)['park']['code'], 'blocked')
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version'], 'record': None,
+                {'from': 'kit', 'if_version': self.doc(qid)['version'], 'record': None,
                  'class': 'go'})
         self.assertEqual(self.views.unparks[-1], ('kit', 'EX-2', cond))
         self.assertIsNone(self.doc(qid)['park'])
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,      # a text edit moves nothing
-                {'from': 'pm', 'if_version': self.doc(qid)['version'], 'title': 'u'})
+                {'from': 'kit', 'if_version': self.doc(qid)['version'], 'title': 'u'})
         self.assertEqual((len(self.views.parks), len(self.views.unparks)), (2, 2))
 
     def line(self, qid, rid='EX-1', parked=True):
@@ -138,11 +138,11 @@ class ParkTest(ApiCase):
     def test_a_delete_whose_unpark_failed_is_logged_and_swept_at_the_next_refile(self):
         later = []
         self.api.park_later = lambda doc_id, fn: later.append(fn)
-        qid = self.ask(record=BIND, **{'from': 'pm'})['id']
+        qid = self.ask(record=BIND, **{'from': 'kit'})['id']
         self.assertIsNone(later[0]())                           # parked
         self.views.unpark_fail = HubError('store', 'C:\\work is busy', '')
         self.ok('POST', '/questions/%s/delete' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version']})
+                {'from': 'kit', 'if_version': self.doc(qid)['version']})
         self.assertEqual(later[1](), 'record not unparked: store')     # serve logs it
         self.views.asks = [self.line(qid)]
         got = self.ok('POST', '/questions/file', AGENT, {})
@@ -155,10 +155,10 @@ class ParkTest(ApiCase):
         self.assertEqual(self.views.unparks[-1], ('kit', 'EX-1', 'question:%s answered' % qid))
 
     def test_a_rebind_whose_unpark_failed_is_swept_at_the_next_refile(self):
-        qid = self.ask(record=BIND, **{'from': 'pm'})['id']
+        qid = self.ask(record=BIND, **{'from': 'kit'})['id']
         self.views.unpark_fail = HubError('store', 'C:\\work is busy', '')
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version'],
+                {'from': 'kit', 'if_version': self.doc(qid)['version'],
                  'record': {'repo': 'kit', 'id': 'EX-2'}})
         self.views.unpark_fail = None
         self.views.asks = [self.line(qid), self.line(qid, 'EX-2')]
@@ -174,11 +174,11 @@ class ParkTest(ApiCase):
         def log(*a):
             lines.append(a)
             done.set()
-        qid = self.ask(record=BIND, **{'from': 'pm'})['id']
+        qid = self.ask(record=BIND, **{'from': 'kit'})['id']
         self.api.park_later = functools.partial(serve._park_later, log)
         self.views.unpark_fail = HubError('store', 'C:\\work is busy', '')
         self.ok('POST', '/questions/%s/delete' % qid, AGENT,
-                {'from': 'pm', 'if_version': self.doc(qid)['version']})
+                {'from': 'kit', 'if_version': self.doc(qid)['version']})
         self.assertTrue(done.wait(10))
         self.assertEqual(lines, [('error', '%s: record not unparked: store' % qid)])
 
@@ -224,14 +224,14 @@ class ParkTest(ApiCase):
         self.assertEqual([w for w in quiet['warnings'] if w['code'] == 'refs-pulled-record'], [])
 
     def test_a_server_with_no_park_view_binds_without_parking(self):
-        self.api = api.Api(self.store, views=BindViews(), clock=CLOCK)
+        self.api = api.Api(self.store, views=BindViews(), clock=CLOCK, session_keys=KNOWN)
         out = self.ask(record=BIND)
         self.assertNotIn('park', out)
         self.assertNotIn('park', self.doc(out['id']))
 
 
 class AskParkTest(ApiCase):
-    """An agent's to-do (`todo:T-n done`) and a file approval (`approval:A-n decided`, by pm)
+    """An agent's to-do (`todo:T-n done`) and a file approval (`approval:A-n decided`)
     bound to a record park it; the owner's to-do, a to-do edit and an op approval take no
     record; a withdrawal (or the owner's delete) drops the line, while done and decided are left
     to the unblock-conditions job; an approval expired undecided keeps its line until withdrawn."""
@@ -251,7 +251,9 @@ class AskParkTest(ApiCase):
         self.views = ParkViews()
         self.now = NOW
         url = approvals.repo_id(self.URL)
-        self.api = api.Api(self.store, views=self.views, clock=lambda: self.now,
+        # the approval's repository is the configured `kit`: its coordinator withdraws it
+        self.api = api.Api(self.store, views=self.views, clock=lambda: self.now, session_keys=KNOWN,
+                           repo_name={url: 'kit'}.get, coordinators=dict,
                            approval_key=lambda: self.KEY,
                            checkout=lambda rid: self.repo.root if rid == url else None)
 
@@ -311,10 +313,10 @@ class AskParkTest(ApiCase):
         self.assertEqual(self.views.unparks, [('kit', 'EX-1', 'todo:%s done' % tid),
                                               ('kit', 'EX-1', 'todo:%s done' % other)])
 
-    def test_a_file_approval_parks_its_record_by_pm_until_decided(self):
+    def test_a_file_approval_parks_its_record_until_decided(self):
         aid = self.approval(record=BIND)['id']
         self.assertEqual((self.views.parks, self.views.askers),
-                         ([('kit', 'EX-1', aid, 'approval:%s decided' % aid)], ['pm']))
+                         ([('kit', 'EX-1', aid, 'approval:%s decided' % aid)], ['an agent']))
         d = self.store.get('approvals', aid)
         self.assertEqual((d['record'], d['park']['message']),
                          (BIND, 'the record waits on this approval: blocked on the owner until '
@@ -323,7 +325,7 @@ class AskParkTest(ApiCase):
                 {'decision': 'deny', 'if_version': self.version('approvals', aid)}, strong=True)
         self.assertEqual(self.views.unparks, [], "decided is the unblock-conditions job's to read")
         self.refused('conflict', 'status', 'POST', '/approvals/%s/delete' % aid, AGENT,
-                     {'from': 'pm', 'if_version': self.version('approvals', aid)})
+                     {'from': 'kit', 'if_version': self.version('approvals', aid)})
         self.assertEqual(self.views.unparks, [])
 
     def test_an_expired_approval_keeps_its_line_until_withdrawn(self):
@@ -334,7 +336,7 @@ class AskParkTest(ApiCase):
         got = self.ok('POST', '/questions/file', AGENT, {})
         self.assertEqual((got['unparked'], got['parked'], self.views.unparks), ([], [], []))
         self.ok('POST', '/approvals/%s/delete' % aid, AGENT,
-                {'from': 'pm', 'if_version': self.version('approvals', aid)})
+                {'from': 'kit', 'if_version': self.version('approvals', aid)})
         self.assertEqual(self.views.unparks, [('kit', 'EX-1', 'approval:%s decided' % aid)])
 
     def test_questions_file_parks_a_to_do_and_an_approval_whose_park_failed(self):

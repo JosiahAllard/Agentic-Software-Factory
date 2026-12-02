@@ -3,7 +3,7 @@ approval) parks the record it is bound to, and the sweep drops the lines of asks
 kitlib.hubsite.api re-exports every name here."""
 from kitlib import hubvalidate
 
-from .apibase import AGENT_FROM, AGENT_SAYS, _version, _when
+from .apibase import AGENT_SAYS, _version, _when
 from .store import HubError
 
 # --- the hub as the owner's proxy: a bound ask parks its record -----------------------------------
@@ -14,7 +14,7 @@ from .store import HubError
 # owner's act ends each: an answer (filed into the record), a to-do marked done or an approval
 # decided (either way: denied counts), which the hub's unblock-conditions job reads
 # (hubjobs.unblock_conditions); an approval that expires undecided keeps its line, and that
-# job pushes the PM `approval-expired`.
+# job pushes the coordinator of the approval's repository `approval-expired`.
 ASKS = {
     'questions': ('question', 'question:%s answered', 'answered'),
     'todos': ('to-do', 'todo:%s done', 'done'),
@@ -104,7 +104,7 @@ def park_item(api, doc_id, via='hub'):
         record = d['record']
         try:
             got = api._view('record_park')(record.get('repo'), record.get('id'), doc_id,
-                                           _until(doc_id), d.get('from') or AGENT_FROM)
+                                           _until(doc_id), d.get('from') or 'an agent')
         except HubError as e:
             code = e.code
         except Exception:           # noqa: BLE001 - a view is another module's code

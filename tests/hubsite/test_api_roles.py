@@ -143,7 +143,8 @@ class LockDoor(object):
 
 
 def seed_question(store, status='open'):
-    return store.add('questions', {'status': status, 'title': 't', 'options': OPTIONS}).id
+    return store.add('questions', {'status': status, 'title': 't', 'options': OPTIONS,
+                                   'from': 'kit'}).id
 
 
 def seed_todo(store):
@@ -151,7 +152,7 @@ def seed_todo(store):
 
 
 def seed_agent_todo(store):
-    return store.add('todos', {'status': 'open', 'title': 't', 'from': 'pm',
+    return store.add('todos', {'status': 'open', 'title': 't', 'from': 'kit',
                                'commands': ['dir']}).id
 
 
@@ -241,29 +242,31 @@ ADD_BODY = {'repo': URL, 'title': 't', 'head': None, 'branch': 'kit/x',   # head
 # `{repo}` the name REPO (`path`).
 ROWS = {
     ('GET', '/questions'): (None, None, None),
-    ('POST', '/questions'): (None, {'title': 't', 'options': OPTIONS, 'class': 'go'}, None),
+    ('POST', '/questions'): (None, {'title': 't', 'options': OPTIONS, 'class': 'go',
+                                    'from': 'kit'}, None),
     ('POST', '/questions/{id}/answer'): (seed_question, {'choice': 0}, None),
     ('POST', '/questions/{id}/log'): (lambda s: seed_question(s, 'answered'),
                                       {'if_version': 1}, None),
     ('POST', '/questions/{id}/done'): (lambda s: seed_question(s, 'answered'),
-                                       {'why': 'a one-off go', 'if_version': 1}, None),
+                                       {'why': 'a one-off go', 'from': 'kit', 'if_version': 1},
+                                       None),
     ('POST', '/questions/file'): (lambda s: seed_question(s, 'answered'), {}, None),
-    ('POST', '/questions/bind'): (None, {'from': 'pm'}, None),
     ('GET', '/todos'): (None, None, None),
-    ('POST', '/todos'): (None, {'title': 't', 'commands': ['dir']}, None),
+    ('POST', '/todos'): {OWNER: (None, {'title': 't'}, None),
+                         AGENT: (None, {'title': 't', 'commands': ['dir'], 'from': 'kit'}, None)},
     ('POST', '/todos/{id}/done'): (seed_todo, {'done': True}, None),
     ('POST', '/todos/{id}/ack'): (seed_todo, None, None),
     ('POST', '/questions/{id}/edit'): (seed_question,
-                                       {'from': 'pm', 'title': 'u', 'if_version': 1}, None),
+                                       {'from': 'kit', 'title': 'u', 'if_version': 1}, None),
     # an ANY route whose two roles take different bodies: a row for each
     ('POST', '/questions/{id}/delete'): {OWNER: (seed_question, None, None),
-                                         AGENT: (seed_question, {'from': 'pm', 'if_version': 1},
+                                         AGENT: (seed_question, {'from': 'kit', 'if_version': 1},
                                                  None)},
     ('POST', '/todos/{id}/edit'): {OWNER: (seed_todo, {'title': 'u'}, None),
                                    AGENT: (seed_agent_todo,
-                                           {'from': 'pm', 'title': 'u', 'if_version': 1}, None)},
+                                           {'from': 'kit', 'title': 'u', 'if_version': 1}, None)},
     ('POST', '/todos/{id}/delete'): {OWNER: (seed_todo, None, None),
-                                     AGENT: (seed_agent_todo, {'from': 'pm', 'if_version': 1},
+                                     AGENT: (seed_agent_todo, {'from': 'kit', 'if_version': 1},
                                              None)},
     ('GET', '/stories'): (None, None, None),
     ('POST', '/stories'): (None, {'repo': 'r', 'title': 't', 'story': 's'}, None),
@@ -278,7 +281,8 @@ ROWS = {
     ('POST', '/handoffs'): (None, {'from': 'pm', 'kind': 'stop', 'state_path': r'C:\t\s.md'},
                             None),
     ('GET', '/pages'): (None, None, None),
-    ('POST', '/pages'): (None, {'id': 'plan-1', 'title': 't', 'html': '<p>x</p>'}, None),
+    ('POST', '/pages'): (None, {'id': 'plan-1', 'title': 't', 'html': '<p>x</p>', 'from': 'kit'},
+                         None),
     ('GET', '/pages/{id}'): (seed_page, None, None),
     ('POST', '/pages/{id}/delete'): (seed_page, None, None),
     ('POST', '/pages/{id}/place'): (seed_page_to_place,
@@ -299,9 +303,9 @@ ROWS = {
     ('POST', '/approvals/{id}/consume'): (seed_op_approval,
                                           {'args_sha256': ap.line_sha256(OP_LINE),
                                            'if_version': 1}, None),
-    ('POST', '/approvals/{id}/delete'): (seed_approval, {'from': 'pm', 'if_version': 1}, None),
+    ('POST', '/approvals/{id}/delete'): (seed_approval, {'from': 'kit', 'if_version': 1}, None),
     ('POST', '/approvals/{id}/supersede'): (seed_superseded,
-                                            {'from': 'pm', 'by': REPLACING, 'if_version': 1},
+                                            {'from': 'kit', 'by': REPLACING, 'if_version': 1},
                                             None),
     ('GET', '/approvals/{id}/verify'): (lambda s: seed_approval(s, ap.APPROVE), None,
                                         {'repo': URL, 'head': 'a' * 40, 'files': '{}'}),
@@ -390,7 +394,10 @@ class RolesCase(unittest.TestCase):
         store = Store.open(root, clock=CLOCK)
         self.addCleanup(store.close)
         doc_id = seed(store) if seed else 'X-1'
+        # `kit` is the one session key, and the coordinator of the approvals' repository
         return store, api.Api(store, views=Views(), clock=CLOCK, approval_key=lambda: KEY,
+                              session_keys=lambda: {'kit'}, repo_name=lambda repo: 'kit',
+                              coordinators=dict,
                               checkout=lambda repo: GIT[0].root, lock=LockDoor(),
                               schedule_repos=lambda: [('r', root, 'r')],
                               coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
@@ -429,7 +436,7 @@ class RolesCase(unittest.TestCase):
     def test_the_roles_the_design_names(self):
         want = {('POST', '/questions'): AGENT, ('POST', '/questions/{id}/answer'): OWNER,
                 ('POST', '/questions/{id}/log'): AGENT, ('POST', '/questions/{id}/done'): AGENT,
-                ('POST', '/questions/file'): AGENT, ('POST', '/questions/bind'): AGENT,
+                ('POST', '/questions/file'): AGENT,
                 ('POST', '/todos'): ANY,
                 ('POST', '/todos/{id}/done'): OWNER, ('POST', '/todos/{id}/ack'): AGENT,
                 ('POST', '/questions/{id}/edit'): AGENT, ('POST', '/questions/{id}/delete'): ANY,

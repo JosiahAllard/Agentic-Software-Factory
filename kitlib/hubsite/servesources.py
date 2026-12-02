@@ -57,7 +57,7 @@ class Sources(object):
       access_now   callable() -> the Unix time the tunnel gate checks a token's times against;
                    None: time.time
       push         push notifications (not the store's git push): the host's delivery object,
-                   deliver(recipient, text) and is_pm(recipient) (kitlib.hubsite.push); None:
+                   deliver(recipient, text) and resolve(recipient) (kitlib.hubsite.push); None:
                    no push notifications
       push_dir     the folder push notifications keep their outbox and undelivered log in (the
                    launcher's state folder); push notifications run only when both are set

@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from kitlib.hubsite import push
+from kitlib.hubclient.push import PM_KEY
 from kitlib.launcher import pipes, reboot, relaunch, stop, window
 from kitlib.launcher.settings import LaunchError
 from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
@@ -162,7 +163,7 @@ class Relaunch(Base):
                 return Delivery.deliver(inner, recipient, text)
 
         out = self.run_it(delivery=Watch())
-        self.assertEqual(self.delivery.calls, [(push.PM_KEY, relaunch.STAND_DOWN % (NEW, FORK, NEW))])
+        self.assertEqual(self.delivery.calls, [(PM_KEY, relaunch.STAND_DOWN % (NEW, FORK, NEW))])
         self.assertEqual(seen, [OLD])                     # the hub's PM key still resolves to the old session
         self.assertIn('Told the old PM (pm-session, session %s) to stand down.' % OLD, out)
         self.assertEqual(out[-1], relaunch.OWNER_STEP % NEW)
@@ -386,7 +387,7 @@ class Crossover(Base):
                 return Delivery.deliver(inner, recipient, text)
 
         out = self.run_it(delivery=Watch())
-        self.assertEqual(self.delivery.calls, [(push.PM_KEY, relaunch.CROSS_STAND_DOWN % (NEW, FORK, '1'))])
+        self.assertEqual(self.delivery.calls, [(PM_KEY, relaunch.CROSS_STAND_DOWN % (NEW, FORK, '1'))])
         self.assertEqual(seen, [OLD])
         self.assertIn('Told the old PM (pm-session, session %s) to stand down.' % OLD, out)
         self.assertEqual(self.host.killed, [])

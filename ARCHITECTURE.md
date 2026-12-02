@@ -200,7 +200,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ## Action Hub
 
-A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. It is reachable remotely only through the tunnel listener's access check. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked, and the PM, through the host's push delivery. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
+A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. It is reachable remotely only through the tunnel listener's access check. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked (an approval's or a story's: its repository's coordinator) through the host's push delivery; an item with no asker stays on the owner's hub. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
 
 ## Security
 

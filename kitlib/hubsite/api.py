@@ -91,14 +91,14 @@ backoff): file_answer. A filed question has status `filed` and stays pending,
 with `filed` true, until its asker has it: the push worker then marks it done itself (done_by
 `hub`, kitlib.hubsite.push "Done by the hub"), never in the filing's own write; the asker may
 still log it or mark it done (POST questions/{id}/log or done; its done of one the hub marked
-done is no conflict). So an asker between waits still reads the answer; the PM's list carries it
-only when the PM asked it (Routes), or a standing rule. One the hub marked done
+done is no conflict). So an asker between waits still reads the answer. One the hub marked done
 takes a new answer, which reopens it, and a promote, which files it again (HUB_DONE_CLEARED).
 One that failed stays `answered` with `filing`,
-for the PM. A filed question carries `filed_as`, what the answer did to its record (pulled,
+for its asker. A filed question carries `filed_as`, what the answer did to its record (pulled,
 freed, held: _filed_as, from the `record` view read before and after), which the push reads to
 choose who hears it. `standing` {at, via} marks an answer the owner made a standing rule (the
-answer's `standing` true, or later `standing` alone: _promote): the PM logs it.
+answer's `standing` true, or later `standing` alone: _promote): its asker logs it in the
+rulebook of the record's repository.
 POST questions/{id}/log takes no ruling id (questions_log): a question is marked logged with none. Documents an older hub logged keep their `ruling`; nothing reads it.
 
 Nothing here opens a socket, starts a thread, prints, parses arguments or exits. GET wait (and GET
@@ -106,9 +106,8 @@ lock/wait) blocks in Store.wait for at most WAIT_MAX_S; how many may wait at onc
 rule.
 
 Push status. GET snapshot carries `push`: null when this hub runs no push-notification worker,
-else {"state", "last", "undelivered", "set_aside"} from PushWorker.status (kitlib.hubsite.push
-docstring "Status"): state 'up' or 'down', last the latest delivery to the PM's state (null before
-the first), undelivered the number of items some recipient has not yet had a written try of,
+else {"state", "undelivered", "set_aside"} from PushWorker.status (kitlib.hubsite.push
+docstring "Status"): state 'up' or 'down', undelivered the number of items some recipient has not yet had a written try of,
 set_aside null or what the worker's start did with an outbox it could not use. The worker
 sets Api.push_status when it is made; the snapshot reads it on the request's thread. GET health
 carries the same `push` (Api.push_seen), so a hub with no worker or a dead one shows on health.
@@ -134,22 +133,25 @@ tunnel's health carries none.
 
 Pending for one session. Every pending item carries `from`, the session key it is for
 (Api.pending). GET pending and GET wait (with pending=1) take `for=<key>`: only that key's
-items are listed (`for=pm`: see Routes), and such a wait is woken only by one of them, a reset or its timeout, so a
+items are listed, and such a wait is woken only by one of them, a reset or its timeout, so a
 coordinator is not woken by another session's answer. A filtered read changes nothing: the
 items it leaves out, and the ones it lists, stay pending for every reader until they are
 handled (a question, answered or filed, until it is logged, or marked done when it needs no
 ruling). Without `for` every item is listed, as before.
 GET wait (with pending=1) also takes `except=<id>,<id>`: the ids the caller has already acted
-on are left out, and such a wait is woken only by another item, so an answer that waits for the
-PM's log is not returned again at once. It too only hides: nothing is marked.
+on are left out, and such a wait is woken only by another item, so an answer that waits for its
+log is not returned again at once. It too only hides: nothing is marked.
 
 Routes. A pending item is its `from` key's until it is handled, whether or not that session can
 be reached now: nothing hands it to another (owner, 2026-12-02). It stays on the owner's hub, and
-a session with the same key reads it at `pending --for`. An item whose `from` is none,
-`pm` or the owner's is `pm`'s. `for=pm` lists those, every answered question,
-whoever it is from (the PM logs each ruling), and every decided approval; a filed question only
-when it is `pm`'s or a standing rule. An approval has no `from`: it is for the coordinator of its
-repository, the configured repository whose origin remote is the approval's `repo` (Api's
+a session with the same key reads it at `pending --for`. An item whose `from` is none or the
+owner's (the owner's to-dos, an item an older hub stored with none) is no session's: it is
+listed only with no `for`, and stays on the owner's hub until it is handled. A story has no
+`from`: it is for the coordinator of the repository it names, a configured repository's name or
+launcher label matched without case (Api.repo_named, read from the machine config's
+launcher.repos), or the kit's for the PM folder's name, by coordinator_keys' rule (Api.named_keys,
+which the push keeps too); a name that is none is no session's.
+An approval has no `from`: it is for the coordinator of its repository, the configured repository whose origin remote is the approval's `repo` (Api's
 repo_name): the first of its coordinator keys (coordinator_keys, the name first, then its
 coordinator sessions) that is in sessions.json, else the first of them. A skill edit has no
 `from` either: it is for the kit's coordinator, the key Api's kit_key gives (kit_session_key).
@@ -164,10 +166,12 @@ store's folder to the owner only.
 import contextlib
 import contextvars
 import dataclasses
+import os
 import re
 import time
 
 from kitlib import hubvalidate
+from kitlib.config.user import HomeFenced
 # at load, not on each read: a kit refresh can remove the folder this process imported from
 from kitlib.launcher import settings as lsettings, state as lstate
 
@@ -177,7 +181,7 @@ from .apibase import (  # noqa: F401 - re-exported: callers and tests read these
     BASE, API_VERSION, OWNER, AGENT, ANY, APPROVER, LOCK_WRITE, ROLES, CALLERS, NOT_STRONG,
     NOT_LOCK_WRITER, WRITES_WHY, STATUS, FEED_MAX, LIMIT_DIGITS, LOCK_POLL_S,
     LOCK_DAYS_MAX, TUNNEL_VIA, VIEWS,
-    OWNER_FROM, AGENT_FROM, ApiConfig, DAYS_MAX, AGENT_SAYS, Route, Request, _TRUE, _FALSE,
+    OWNER_FROM, ApiConfig, DAYS_MAX, AGENT_SAYS, Route, Request, _TRUE, _FALSE,
     _NAME, _SURROGATE, _REF_SHAPED, PAGE_HTML_MAX, error_body, _invalid, _natural,
     _version, _fields, _typed, _text, _flag, _pin, _q, _q_flag, _q_int, _when, _via, _reason, _timeout,
     _one_of, _SEGMENT, SEGMENT_SAYS, _record_view, _agent_from, _session_from)
@@ -219,8 +223,7 @@ from .apiread import (  # noqa: F401 - re-exported: callers and tests read these
     record_add, record_edit, record_delete, record_unblock, _listing, pending, _filed,
     wait, _wait_for, SNAPSHOT_SKIP, _snapshot_colls, snapshot, health)
 from .apiask import (  # noqa: F401 - re-exported: callers and tests read these off api
-    questions_list, _class, questions_add, _pulled_refs, _asked, _cited,
-    BINDS_FROM, questions_bind, questions_edit, questions_delete)
+    questions_list, _class, questions_add, _pulled_refs, questions_edit, questions_delete)
 from .apilock import (  # noqa: F401 - re-exported: callers and tests read these off api
     _remote, _lock, _writes, _viewed, lock_view, _wrote, _confirmed, _strs, lock_hold_add,
     lock_hold_edit, lock_hold_end, lock_division, lock_run_end, lock_run_top, lock_game_mode,
@@ -316,6 +319,18 @@ def launcher_coordinators():
     return {k: e.get('repo') for k, e in _launcher_entries() if e.get('agent')}
 
 
+def machine_pm_folder():
+    """The folder name of the PM's own repository (the one holding the machine config's
+    pm_start sessions_file, as kitlib.config.pm.known_repos names it), '' when unknown: the kit's
+    records are bound under it (Api.named_keys)."""
+    from kitlib.config import pm as pmconfig
+    cfg = pmconfig.load_config() or {}
+    path = cfg.get('sessions_file')
+    if not path:
+        return ''
+    return pmconfig._toplevel(os.path.dirname(os.path.abspath(path))) or ''
+
+
 def launcher_agents():
     """[(session key, entry)] of the launcher's sessions.json agent entries, read now: Api's
     default coordinator_entries ("Settings" in apisettings). Raises as launcher_keys does."""
@@ -323,16 +338,10 @@ def launcher_agents():
 
 
 def _for(d, for_key):
-    """Whether pending item d (with `from` and `note`) is listed for for_key: every item with
-    none; for AGENT_FROM, its own, every question not filed (the PM logs each ruling; a filed
-    answer is its asker's), every filed one the owner made a standing rule (`standing`: the PM
-    logs it) and every approval (the owner's decision); for another key, its own."""
+    """Whether pending item d (with `from`) is listed for for_key: every item with none; for a
+    key, its own only."""
     if not for_key:
         return True
-    if for_key == AGENT_FROM:
-        return (d['from'] == AGENT_FROM or d['kind'] == 'approval'
-                or (d['kind'] == 'question'
-                    and (d.get('note') != 'filed' or d.get('standing') is True)))
     return d['from'] == for_key
 
 
@@ -346,14 +355,14 @@ class Api(object):
     read on each decide and verify; `checkout(repo_id)` gives the root of this machine's checkout
     of that repository or None ("Approvals" in apiapprovals); both default to None, which no approval passes.
     `repo_name(repo_id)` gives the name of this machine's configured repository with that remote,
-    or None (default), which routes a decided approval to the PM alone ("Routes").
+    or None (default), which leaves a decided approval no session's ("Routes").
     `lock` is the machine lock's door or None ("Machine lock" in apilock). `schedule_repos()` gives the
     machine config's launcher.repos as [(label, main checkout, name)] (default:
     launcher_checkouts), `tick_seen()` the ISO time the automatic tasks' tick was last seen or
     None (default: tick_last_seen), `tick_state()` the tick's records by schedule key (default:
     tick_run_state); all are read on each use ("Schedules" in apisched). `kit_key()` gives the session key
     of the kit repository's coordinator, '' when none is known (default), so a submitted skill
-    edit is the PM's; `kit_blob(branch, path)` gives the blob id of `path` on `branch` in this
+    edit is no session's; `kit_blob(branch, path)` gives the blob id of `path` on `branch` in this
     machine's kit checkout, or None when git cannot read it; with none given (default) every
     read is None, so the done route is refused; `kit_text(blob)` gives the text of that blob in
     the kit checkout (CRLF read as LF), or None (default: always None) ("Skill edits" in apiskills).
@@ -361,8 +370,10 @@ class Api(object):
     each supersede (default: launcher_coordinators; coordinator_keys).
     `coordinator_entries()` gives [(key, entry)] of sessions.json's agent entries, read on each
     settings call (default: launcher_agents; "Settings" in apisettings).
+    `pm_folder()` gives the PM repository's folder name, under which the kit's records are bound,
+    '' when unknown (default: machine_pm_folder; named_keys).
     The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
-    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries) are the fields of
+    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder) are the fields of
     an ApiConfig, given
     as `config` or as keywords; a keyword overrides the config's field."""
 
@@ -388,6 +399,8 @@ class Api(object):
         self.checkout = config.checkout or (lambda repo: None)
         self.repo_name = config.repo_name or (lambda repo: None)
         self._session_keys = config.session_keys or launcher_keys
+        self.pm_folder = config.pm_folder or machine_pm_folder
+        self._pm_folder_got = None  # pm_folder()'s answer, read once (a failed read is tried again)
         self.push_status = None     # PushWorker.status, set by the worker ("Push status")
         self.now = now or time.monotonic
         self._handed = {}           # (kind, id) -> (session key, `now` of the first hand-over)
@@ -553,17 +566,17 @@ class Api(object):
             raise HubError('unavailable', 'the %s view failed: %s' % (name, _reason(e)), 'views')
 
     def session_keys(self):
-        """The keys a question may come from: the launcher's session keys, read now, and
-        AGENT_FROM (the PM's), which is known even when they cannot be read."""
+        """The keys a question may come from: the launcher's session keys, read now; none when
+        they cannot be read."""
         return self.read_session_keys()[0]
 
     def read_session_keys(self):
         """(session_keys(), why they could not be read or None): the reason is _reason's short
         one (an exception's class name, never its message or a path)."""
         try:
-            return {k for k in self._session_keys() if isinstance(k, str)} | {AGENT_FROM}, None
-        except Exception as e:      # noqa: BLE001 - unreadable: only the PM's key is known
-            return {AGENT_FROM}, _reason(e)
+            return {k for k in self._session_keys() if isinstance(k, str)}, None
+        except Exception as e:      # noqa: BLE001 - unreadable: no key is known
+            return set(), _reason(e)
 
     def kit_session_key(self):
         """The kit coordinator's session key ("Skill edits" in apiskills): kit_key() gives the kit repository's
@@ -579,11 +592,11 @@ class Api(object):
         push tries each for a live session."""
         try:
             name = self.kit_key()
-        except Exception:           # noqa: BLE001 - no kit coordinator known: the PM hears it
+        except Exception:           # noqa: BLE001 - no kit coordinator known: no session's
             name = ''
         if not isinstance(name, str) or not name:
             return []
-        return self._keys_named(name)[1:] + [name]
+        return self.keys_named(name)[1:] + [name]
 
     def repo_key(self, repo):
         """The session key of the coordinator of the repository whose remote is the repo_id
@@ -592,7 +605,7 @@ class Api(object):
         keys: the caller does that."""
         try:
             name = self.repo_name(repo) if isinstance(repo, str) and repo else None
-        except Exception:           # noqa: BLE001 - no name, no coordinator: the PM hears it
+        except Exception:           # noqa: BLE001 - no name, no coordinator
             name = None
         return name if isinstance(name, str) else ''
 
@@ -602,9 +615,9 @@ class Api(object):
         sessions.json (coordinators()) whose `repo` is that repository's configured name, matched
         without case, so a coordinator keyed otherwise (the kit's `kit`) is one. [] when the
         repository has no name; only repo_key's when sessions.json cannot be read."""
-        return self._keys_named(self.repo_key(repo))
+        return self.keys_named(self.repo_key(repo))
 
-    def _keys_named(self, name):
+    def keys_named(self, name):
         """coordinator_keys' rule for a configured repository name: [name, then the coordinator
         sessions whose `repo` is it], [] for no name."""
         if not name:
@@ -620,10 +633,39 @@ class Api(object):
                 out.append(key)
         return out
 
+    def named_keys(self, name, configured=None):
+        """The one rule for whose a story, or a job push, naming the repository `name` is
+        (pending's `from` and kitlib.hubsite.push alike): keys_named of the configured repository
+        it names (repo_named, from `configured` when the caller read it), or of the kit's
+        (kit_key) when it is the PM repository's folder name, under which the kit's records are
+        bound (pm_folder, matched without case). [] when it names none."""
+        want = name.strip().casefold() if isinstance(name, str) else ''
+        if not want:
+            return []
+        folder = self.pm_folder_name()
+        if folder and want == folder.casefold():
+            try:
+                repo = self.kit_key()
+            except Exception:       # noqa: BLE001 - no kit coordinator known
+                repo = ''
+            return self.keys_named(repo if isinstance(repo, str) else '')
+        return self.keys_named(self.repo_named(name, configured))
+
+    def pm_folder_name(self):
+        """pm_folder(), read once; '' when it fails (a fenced home too, tried again next time).
+        The one copy: kitlib.hubsite.push reads it too."""
+        if self._pm_folder_got is None:
+            try:
+                got = self.pm_folder()
+            except (Exception, HomeFenced):     # noqa: BLE001 - unknown: no folder maps
+                return ''
+            self._pm_folder_got = got if isinstance(got, str) else ''
+        return self._pm_folder_got
+
     def pending(self, for_key=''):
         """The pending items, each with the session key it is for as `from`: a question's or a
-        to-do's own `from`, else AGENT_FROM (so the owner's to-dos and stories are the PM's;
-        module docstring "Routes"). With
+        to-do's own `from`, a story's repository's coordinator (named_keys), else '' (the
+        owner's to-dos: no session's; module docstring "Routes"). With
         for_key, only the items for that key (_for). An approval's `from` is its repository's
         coordinator key (the first of coordinator_keys that is a session key). Reading never
         changes an item: what a filtered read leaves out stays pending for every other reader."""
@@ -631,8 +673,8 @@ class Api(object):
 
     def _routed(self):
         """[item]: the pending items with `from`. Hand-overs of items no longer pending are
-        forgotten here. Each approval's repository's coordinator keys are resolved
-        (coordinator_keys) once per call, however many approvals name it, the kit coordinator's
+        forgotten here. Each approval's or story's repository's coordinator keys are resolved
+        (coordinator_keys, keys_named) once per call, however many items name it, the kit coordinator's
         key (kit_session_key) once for every skill edit, and sessions.json is read once for all
         of them (sessions_once)."""
         with sessions_once():
@@ -640,6 +682,7 @@ class Api(object):
 
     def _routed_once(self):
         found, keys, out, repo_keys, kit = self.store.pending(), None, [], {}, None
+        named, configured = {}, None
         # the fields of the pending questions read below, in one hold of the store and with no
         # copy of a whole question
         asked = self.store.pick('questions', [p.id for p in found if p.kind == 'question'],
@@ -656,29 +699,57 @@ class Api(object):
                 if cands and keys is None:
                     keys = self.session_keys()      # read once, and only when it can matter
                 sender = next((k for k in cands if k in keys), '') or (cands or [''])[0]
+            elif d['kind'] == 'story':
+                # no `from`: the coordinator of the configured repository it names
+                repo = d['repo'] if isinstance(d['repo'], str) else ''
+                if repo not in named:
+                    if configured is None:
+                        configured = self._configured()
+                    named[repo] = self.named_keys(repo, configured)
+                cands = named[repo]
+                if cands and keys is None:
+                    keys = self.session_keys()
+                sender = next((k for k in cands if k in keys), '') or (cands or [''])[0]
             elif d['kind'] == 'skill_edit':
                 if kit is None:
                     kit = self.kit_session_key()    # the kit's coordinator commits it
                 sender = kit
-            mine = sender and sender not in (AGENT_FROM, OWNER_FROM)
-            d['from'] = sender if mine else AGENT_FROM
+            d['from'] = sender if sender and sender != OWNER_FROM else ''
             if d['kind'] == 'question':
                 q = asked.get(d['id']) or {}
                 if d.get('note') == 'filed' and isinstance(q.get('standing'), dict):
-                    d['standing'] = True        # the PM logs it too (_for)
+                    d['standing'] = True        # its asker logs it in the rulebook
                 if not isinstance(q.get('record'), dict) and q.get('class') in hubvalidate.QUESTION_CLASSES:
-                    d['class'] = q['class']     # the PM audits a classed answer (hub.py pending)
+                    d['class'] = q['class']     # what kind of answer it is (hub.py pending)
             out.append(d)
         live = {(d['kind'], d['id']) for d in out}
         for gone in [k for k in list(self._handed) if k not in live]:
             self._handed.pop(gone, None)
         return out
 
+    def _configured(self):
+        """[(launcher label, repository name)] of the machine config's launcher.repos
+        (schedule_repos), [] when it cannot be read."""
+        try:
+            return [(r[0], r[2]) for r in self.schedule_repos() or ()]
+        except Exception:           # noqa: BLE001 - unreadable: no repository is configured
+            return []
+
+    def repo_named(self, name, configured=None):
+        """The configured repository's name that `name` gives (its name or launcher label,
+        matched without case), read from the machine config (_configured, or `configured` when
+        the caller read it), '' when none is."""
+        want = name.strip().casefold() if isinstance(name, str) else ''
+        for label, repo in (self._configured() if configured is None else configured):
+            if want and isinstance(repo, str) and want in (repo.casefold(), str(label).casefold()):
+                return repo
+        return ''
+
     def handed(self, req, items):
-        """Note that items went to the session key the request is `for` (an agent's call, a key
-        other than AGENT_FROM): each of that key's own is handed over, the first time only."""
+        """Note that items went to the session key the request is `for` (an agent's call with
+        a key): each of that key's own is handed over, the first time only."""
         key = _q(req, 'for')
-        if req.role != AGENT or key in ('', AGENT_FROM):
+        if req.role != AGENT or not key:
             return
         now = self.now()
         for d in items:
@@ -694,15 +765,14 @@ class Api(object):
 
     def push_seen(self):
         """The push worker's status, or None when this hub runs none (module docstring "Push
-        status"). A status that raises is 'down' with its class name as `last`."""
+        status"). A status that raises is 'down'."""
         fn = self.push_status
         if fn is None:
             return None
         try:
             got = fn()
-        except Exception as e:      # noqa: BLE001 - the snapshot answers whatever the worker does
-            return {'state': 'down', 'last': type(e).__name__, 'undelivered': None,
-                    'set_aside': None}
+        except Exception:           # noqa: BLE001 - the snapshot answers whatever the worker does
+            return {'state': 'down', 'undelivered': None, 'set_aside': None}
         return got if isinstance(got, dict) else None
 
     def watcher_seen(self):
@@ -743,8 +813,8 @@ class Api(object):
 # ------------------------------------------------------------------ handlers
 def questions_answer(api, req):
     """The owner's answer: `choice`, an optional `note`, and `standing` true when the answer is
-    to be a standing rule (a question bound to a record only: the PM logs it, docs/hub-questions.md
-    "A standing rule"); a re-answer with no `standing` drops the mark. `standing` true with no
+    to be a standing rule (a question bound to a record only: its asker logs it,
+    docs/hub-questions.md "A standing rule"); a re-answer with no `standing` drops the mark. `standing` true with no
     `choice` is the promote of an answer already given (_promote). A question the hub marked
     done (_hub_done) takes a new answer too: it is reopened, its done fields cleared."""
     allowed = ('choice', 'note', 'standing', 'if_version')
@@ -765,8 +835,8 @@ def questions_answer(api, req):
         raise _invalid('%s is %s: only an open, an answered or a filed question takes an answer'
                        ' (or one the hub marked done)' % (doc_id, d.get('status')), 'status')
     if standing and not isinstance(d.get('record'), dict):
-        raise _invalid('%s is bound to no record: an answer the PM handles is logged by the PM '
-                       'already, so it takes no standing flag' % doc_id, 'standing')
+        raise _invalid('%s is bound to no record: its asker handles the answer itself, so it '
+                       'takes no standing flag' % doc_id, 'standing')
     choice = b['choice']
     options = d.get('options') if isinstance(d.get('options'), list) else []
     if choice == 'other':
@@ -818,13 +888,13 @@ def questions_answer(api, req):
 # what a question's `filing` says, by the code its filing failed with: fixed phrases, since the
 # store's own text can name a path and the document goes over the tunnel (GET snapshot)
 FILING_SAYS = {
-    'not_found': 'the record is completed or gone: the PM handles this answer',
-    'invalid': 'the backlog store refused this answer: the PM handles it',
+    'not_found': 'the record is completed or gone: its asker handles this answer',
+    'invalid': 'the backlog store refused this answer: its asker handles it',
     'store': 'the backlog store could not be written now: the hub tries again',
     'busy': 'another write on this machine held the backlog store: the hub tries again',
     'unavailable': 'this hub cannot write a backlog store: the hub tries again',
     'no_store': 'this repository names no backlog store the hub may write (.kit.json '
-                '"backlog".store): the PM handles this answer',
+                '"backlog".store): its asker handles this answer',
 }
 
 
@@ -876,8 +946,8 @@ def file_answer(api, doc_id, via='api', full=False):
     """File the stored answer of question doc_id into the record it is bound to, through the
     `record_answer` view, then mark the question (docs/hub-questions.md "A question bound to a
     record"): status `filed` with `filed_at`, or, when the view refused, status `answered` kept
-    with `filing` {at, code, message} (message a fixed phrase of FILING_SAYS), so the PM still
-    sees it pending. Both marks are pinned to the version read first: a question that moved
+    with `filing` {at, code, message} (message a fixed phrase of FILING_SAYS), so its asker
+    still sees it pending. Both marks are pinned to the version read first: a question that moved
     meanwhile (answered again, logged, done) is left as it is, and the answer that moved it is
     filed by its own call. None for a question that is not answered or is bound to no record;
     else {id, filed, version, revision} or {id, filed: false, code, message} (message the
@@ -995,8 +1065,8 @@ def questions_file(api, req):
             'unparked': unparked, 'park_failed': park_failed, 'orphan_hand_lines': hand}
 
 
-# The statuses a question is logged or marked done from: an answer the PM handles, and one filed
-# into its record that its asker has not yet read and closed.
+# The statuses a question is logged or marked done from: an answer its asker handles, and one
+# filed into its record that its asker has not yet read and closed.
 HANDLED_FROM = ('answered', 'filed')
 # A question's done_by when the hub's push worker marked it done once its asker had the filed
 # answer (kitlib.hubsite.push "Done by the hub"), and what a new answer or a promote clears.
@@ -1008,7 +1078,7 @@ def _hub_done(d):
     """True when question d is done because the hub marked it so (HUB_DONE_BY): it still takes
     a new answer and a promote, and its asker's own done is no conflict."""
     return d.get('status') == 'done' and d.get('done_by') == HUB_DONE_BY
-# The filing codes no retry mends by itself (FILING_SAYS: the PM handles the answer); any other
+# The filing codes no retry mends by itself (FILING_SAYS: its asker handles the answer); any other
 # code, or no filing mark yet, may still file on the next filing call (questions_file).
 FINAL_FILING = ('not_found', 'invalid', 'no_store')
 
@@ -1043,8 +1113,8 @@ def _unfiled(d, doc_id, b, verb):
 
 
 def questions_log(api, req):
-    """POST questions/{id}/log: mark an answered or filed question logged (status `logged`), the
-    PM having logged its answer in the ledger. No ledger id is taken or stored (an owner
+    """POST questions/{id}/log: mark an answered or filed question logged (status `logged`), its
+    asker having logged its answer in the rulebook. No ledger id is taken or stored (an owner
     decision): a body with `ruling` is refused as an unknown field. Any other status, `logged`
     included, is refused (`invalid`, field status). An answer bound to a record and not filed is
     refused or needs `unfiled` (_unfiled), which is kept as `unfiled_why`."""
@@ -1062,19 +1132,18 @@ def questions_log(api, req):
 
 
 def questions_done(api, req):
-    """The PM, or the asker of a filed question, marks an answered or filed question handled
-    with no ruling (a one-off go the ledger keeps out; an answer the record already holds):
-    status `done`, terminal, so it is no longer pending and its push ends. `from` is the
-    caller's session key (AGENT_FROM, the PM, when none): refused `forbidden` (field from)
-    unless it is the question's own `from` or the PM's, and before anything else about the
-    question is said or written. Like _creator it is a claim checked against the item, not
+    """The asker marks an answered or filed question handled with no ruling (a one-off go the
+    rulebook keeps out; an answer the record already holds): status `done`, terminal, so it is
+    no longer pending and its push ends. `from`, required, is the caller's session key: refused
+    `forbidden` (field from) unless it is the question's own `from`, and before anything else
+    about the question is said or written. Like _creator it is a claim checked against the item, not
     proof (all agents share one token). One the hub marked done already (_hub_done: once its
     asker had the filed answer, maybe after the version the call pins) is done: ok, nothing
     written, its version kept, `done_by` given. Refused (`invalid`) for a question that is
-    neither answered nor filed, for a blank why and for a standing rule (the PM logs it). An
+    neither answered nor filed, for a blank why and for a standing rule (its asker logs it). An
     answer bound to a record and not filed is refused or needs `unfiled` (_unfiled), kept as
     `unfiled_why`."""
-    b = _fields(req, ('why', 'from', 'if_version', 'unfiled'), required=('why',))
+    b = _fields(req, ('why', 'from', 'if_version', 'unfiled'), required=('why', 'from'))
     _pin(b, required=True)
     _text(b, 'from')
     _text(b, 'unfiled')
@@ -1083,11 +1152,11 @@ def questions_done(api, req):
         raise _invalid('why says why the answer needs no ruling: it cannot be blank', 'why')
     doc_id = req.params['id']
     d = api.doc('questions', doc_id)
-    claimed = (b.get('from') or '').strip() or AGENT_FROM
-    asker = d.get('from') or AGENT_FROM
-    if claimed not in (asker, AGENT_FROM):
-        raise HubError('forbidden', '%s is from %s: only its asker or %s can mark it done '
-                       '(%s was given)' % (doc_id, asker, AGENT_FROM, ascii(claimed)), 'from')
+    claimed = (b.get('from') or '').strip()
+    asker = d.get('from') or ''
+    if not asker or claimed != asker:
+        raise HubError('forbidden', '%s is from %s: only its asker can mark it done (%s was '
+                       'given)' % (doc_id, asker or 'no session', ascii(claimed)), 'from')
     if _hub_done(d):
         # the hub marked it done once its asker had it (kitlib.hubsite.push "Done by the hub"),
         # maybe after the version this call pins: done already, nothing written
@@ -1099,8 +1168,8 @@ def questions_done(api, req):
         raise _invalid('%s is %s: only an answered or filed question is marked done'
                        % (doc_id, d.get('status')), 'status')
     if isinstance(d.get('standing'), dict):
-        # the asker's routine done of a filed answer would end the PM's push unlogged
-        raise _invalid('%s is a standing rule the owner made: the PM logs it in the ledger '
+        # a routine done of a filed answer would end the standing push unlogged
+        raise _invalid('%s is a standing rule the owner made: its asker logs it in the rulebook '
                        '(hub questions log), it is not marked done' % doc_id, 'standing')
     changes = _unfiled(d, doc_id, b, 'mark done')
     changes.update(status='done', done_why=why, done_at=api.clock())
@@ -1111,24 +1180,24 @@ def _promote(api, req, doc_id, b):
     """POST questions/{id}/answer with `standing` true and no `choice`: the owner makes the
     answer already given to a question bound to a record a standing rule (the filed card's
     promote button), the answer kept as it is and not filed again: `standing` {at, via}, so the
-    question is pending for the PM, who logs it into the ledger, as well as for its asker
-    (docs/hub-questions.md "A standing rule"). One the hub marked done (_hub_done) is put back to
-    `filed`, its done fields cleared, so it is pending for the PM. Refused (`invalid`) for a
-    question that is not answered, filed or marked done by the hub, one bound to no record (the
-    PM logs every such answer already) and one already standing."""
+    question is pending for its asker, who logs it into the rulebook (docs/hub-questions.md "A
+    standing rule"). One the hub marked done (_hub_done) is put back to `filed`, its done fields
+    cleared, so it is pending again. Refused (`invalid`) for a question that is not answered,
+    filed or marked done by the hub, one bound to no record (its asker handles every such answer
+    already) and one already standing."""
     d = api.doc('questions', doc_id, b)
     if d.get('status') not in HANDLED_FROM and not _hub_done(d):
         raise _invalid('%s is %s: only an answered or filed question is made a standing rule'
                        ' (or one the hub marked done)' % (doc_id, d.get('status')), 'status')
     if not isinstance(d.get('record'), dict):
-        raise _invalid('%s is bound to no record: the PM logs its answer already' % doc_id,
+        raise _invalid('%s is bound to no record: its asker handles its answer already' % doc_id,
                        'record')
     if isinstance(d.get('standing'), dict):
         raise _invalid('%s is a standing rule already' % doc_id, 'standing')
     standing = {'at': api.clock(), 'via': _via(req)}
     changes = {'standing': standing}
     if _hub_done(d):
-        # filed again, so pending for the PM, who logs it: the hub's done is undone
+        # filed again, so pending for its asker, who logs it: the hub's done is undone
         changes.update(HUB_DONE_CLEARED, status='filed')
     return api.change('questions', doc_id, d, changes, req, {'standing': standing})
 
@@ -1188,7 +1257,6 @@ ROUTES = (
     _r('POST', '/questions', AGENT, questions_add),
     _r('POST', '/questions/{id}/answer', OWNER, questions_answer),
     _r('POST', '/questions/file', AGENT, questions_file),
-    _r('POST', '/questions/bind', AGENT, questions_bind),
     _r('POST', '/questions/{id}/log', AGENT, questions_log),
     _r('POST', '/questions/{id}/done', AGENT, questions_done),
     _r('POST', '/questions/{id}/edit', AGENT, questions_edit),

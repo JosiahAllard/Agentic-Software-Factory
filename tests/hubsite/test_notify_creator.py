@@ -1,6 +1,7 @@
 """kitlib.hubsite.api routes ("Routes" in its docstring): a pending item goes to the session that
 created it (its `from` key) while that session can be reached, and to the PM when it cannot, when
-it was handed over and not handled within the ack window, or after a server restart.
+it was handed over and not handled within the 4 h hand-over window (HAND_OVER_S), when its key left
+sessions.json, or after a server restart.
 """
 import threading
 import time
@@ -107,17 +108,24 @@ class ReachTest(RouteCase):
 
 
 class HandOverTest(RouteCase):
-    def test_a_handed_item_is_the_creators_for_the_ack_window_then_the_pms(self):
-        self.heard()
+    def test_a_handed_item_is_the_creators_past_the_push_window_and_the_pms_after_the_hand_over(self):
         tid = self.todo()
         self.assertEqual(self.ids(self.wait(0, **{'for': 'kit'})['pending']), [tid])
-        # handed over: the creator has it even when its wait has not come back
-        self.t[0] += api.ACK_WINDOW_S - 1
+        # handed over: the creator keeps it at 31 min, with no wait or push since
+        self.t[0] += api.ACK_WINDOW_S + 60
         self.assertEqual(self.routes(), {tid: 'kit'})
         self.assertEqual(self.pending(**{'for': 'pm'}), [])
-        self.t[0] += 2
+        self.t[0] += api.HAND_OVER_S - api.ACK_WINDOW_S - 60
         self.assertEqual(self.routes(), {tid: 'pm'})
         self.assertEqual(self.ids(self.pending(**{'for': 'pm'})), [tid])
+
+    def test_a_handed_item_whose_key_left_the_sessions_is_the_pms_at_once(self):
+        tid = self.todo()
+        self.pending(**{'for': 'kit'})
+        self.assertEqual(self.routes(), {tid: 'kit'})
+        self.keys.discard('kit')                    # stopped: its entry left sessions.json
+        self.assertEqual([(p['id'], p['from'], p['route']) for p in self.pending()],
+                         [(tid, 'pm', 'pm')])
 
     def test_the_answer_that_hands_an_item_over_names_the_creator_as_its_route(self):
         # never heard from before: the item was the PM's until this very call handed it over
@@ -127,23 +135,22 @@ class HandOverTest(RouteCase):
         other = self.todo()
         self.assertEqual([(p['id'], p['route']) for p in self.pending(**{'for': 'kit'})],
                          [(tid, 'kit'), (other, 'kit')])
-        self.t[0] += api.ACK_WINDOW_S + 1
+        self.t[0] += api.ACK_WINDOW_S + 60
+        self.assertEqual(self.routes(), {tid: 'kit', other: 'kit'})
+        self.t[0] += api.HAND_OVER_S
         # a hand-over whose window has run out stays the PM's, whoever reads it again
         self.assertEqual([(p['id'], p['route']) for p in self.pending(**{'for': 'kit'})],
                          [(tid, 'pm'), (other, 'pm')])
 
     def test_the_window_counts_from_the_first_hand_over_only(self):
-        self.heard()
         tid = self.todo()
         self.pending(**{'for': 'kit'})
-        self.t[0] += api.ACK_WINDOW_S - 1
-        self.heard()
+        self.t[0] += api.HAND_OVER_S - 1
         self.pending(**{'for': 'kit'})             # a creator that reads it again each time
-        self.t[0] += 2
+        self.t[0] += api.REACH_GRACE_S + 1
         self.assertEqual(self.routes(), {tid: 'pm'})
 
     def test_an_acked_item_is_pending_for_nobody(self):
-        self.heard()
         tid = self.todo()
         self.pending(**{'for': 'kit'})
         self.ok('POST', '/todos/%s/ack' % tid, AGENT, {})
@@ -152,25 +159,22 @@ class HandOverTest(RouteCase):
         self.assertEqual(self.pending(**{'for': 'kit'}), [])
 
     def test_a_reopened_and_done_again_item_is_handed_over_afresh(self):
-        self.heard()
         tid = self.todo()
         self.pending(**{'for': 'kit'})
         self.ok('POST', '/todos/%s/done' % tid, OWNER, {'done': False})
         self.assertEqual(self.pending(), [])
-        self.t[0] += api.ACK_WINDOW_S + 1
         self.ok('POST', '/todos/%s/done' % tid, OWNER, {})
-        self.heard()
-        self.assertEqual(self.routes(), {tid: 'kit'}, 'the old hand-over was kept')
+        self.t[0] += api.ACK_WINDOW_S + 60
+        # inside the old hand-over's 4 h: a kept hand-over would still give kit
+        self.assertEqual(self.routes(), {tid: 'pm'}, 'the old hand-over was kept')
 
     def test_a_reopen_and_redo_with_no_read_between_drops_the_old_hand_over(self):
-        self.heard()
         tid = self.todo()
         self.pending(**{'for': 'kit'})                 # handed over at t
         self.ok('POST', '/todos/%s/done' % tid, OWNER, {'done': False})
         self.ok('POST', '/todos/%s/done' % tid, OWNER, {})   # no read between the two
-        self.t[0] += api.ACK_WINDOW_S + 1
-        self.heard()
-        self.assertEqual(self.routes(), {tid: 'kit'}, 'the expired hand-over skipped the creator')
+        self.t[0] += api.ACK_WINDOW_S + 60
+        self.assertEqual(self.routes(), {tid: 'pm'}, 'the old hand-over was kept')
 
 
 class QuestionRouteTest(RouteCase):
@@ -186,7 +190,7 @@ class QuestionRouteTest(RouteCase):
 class PmWaitTest(RouteCase):
     def test_a_pm_wait_sleeps_through_a_creators_item_and_wakes_when_it_falls_back(self):
         self.api = api.Api(self.store, clock=self.api.clock, session_keys=self.session_keys)
-        self.api.ack_window_s = 0.6
+        self.api.hand_over_s = 0.6
         self.heard()
         tid = self.todo()
         self.assertEqual(self.ids(self.wait(0, **{'for': 'kit'})['pending']), [tid])

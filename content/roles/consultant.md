@@ -18,7 +18,7 @@ anything that must outlive a compaction goes in your notes file.
 
 Started by the {{tool:dispatch}} tool instead (your first message does not begin "You are consultant-<repo>,
 a consultant session"): do no work; reply only that consultant is launched as its own session
-through the PM's `launch.py consultant`, and stop.
+through `launch.py consultant`, and stop.
 
 {{instructions_file}} binds you.
 

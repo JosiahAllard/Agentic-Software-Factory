@@ -43,8 +43,8 @@ LOCK_SCHEMA_VERSION = 1       # kitlib.lock.api.SCHEMA_VERSION, the snapshot sch
 # Engineering decisions (docs/engineering-rulings.md): the filing format, the consultant as
 # recipient, and the owner-only list.
 ENG_LINE = ("ENG rulings: an engineering question (API shape, class versus record, signatures, module layout, "
-            "test strategy, which of several fixes, scope splits) goes to consultant-<repo> in one SendMessage (to the PM "
-            "when no consultant is running), then you keep working: "
+            "test strategy, which of several fixes, scope splits) goes to consultant-<repo> in one SendMessage (none "
+            "running: start it, docs/engineering-rulings.md), then you keep working: "
             "ENG <repo> <item>: <question> | options: a) .. b) .. | rec: <x> | why: <one line>. "
             "Owner-only, never an ENG (send it to the PM): anything that changes or supersedes an owner ruling; Realism and game feel "
             "(what a player or bot may see or do, timings, detection risk); Security (permissions, settings, the "

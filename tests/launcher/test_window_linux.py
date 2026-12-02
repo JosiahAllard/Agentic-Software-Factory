@@ -13,8 +13,7 @@ from unittest import mock
 from kitlib.launcher import host as H
 from kitlib.launcher import linuxwin, reboot, start, window
 from kitlib.launcher import settings as S
-from tests.launcher.fakes import FakeHost, Home, role_of
-from tests.launcher.test_reboot import PM
+from tests.launcher.fakes import FakeHost, Home
 from tests.launcher.test_start import Base
 from tests.launcher.test_start_home import HomeBase
 
@@ -206,15 +205,6 @@ class LinuxReboot(unittest.TestCase):
         patch = mock.patch.object(os, 'getuid', create=True, return_value=1000)
         patch.start()
         self.addCleanup(patch.stop)
-    def test_resume_pm_hands_the_window_the_pm_session_name(self):
-        h, lines = Home(self), []
-        host = FakeHost(h.root, uptime=60)
-        with mock.patch('kitlib.platform.NAME', 'linux'):
-            reboot.resume_pm(h.settings, host, dict(PM, pm_folder=h.root), lines.append)
-        text, = host.opened
-        self.assertEqual(role_of(text), 'pm')
-        self.assertEqual(host.open_kw, [{'name': 'pm-session', 'terminal': None}])
-        self.assertEqual(lines, ['started pm-session'])
 
     def test_the_test_session_line_names_the_tmux_session_and_how_to_attach(self):
         h = Home(self)

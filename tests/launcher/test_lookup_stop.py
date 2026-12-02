@@ -208,6 +208,14 @@ class Stop(unittest.TestCase):
             self.assertEqual(host.killed, [(10, 1010), (20, 1020), (30, 1030)], value)
             self.assertTrue(out[0].startswith("stopped 'x-a1'"), out)
 
+    def test_stop_refuses_the_pm_named_by_pm_name(self):
+        """An earlier pm-relaunch fork: its command line carries the old id, so stop knows it by pm_name."""
+        self.h.write_state('coordinators.json', {'pm_session_id': 'fork-sid-2', 'pm_name': 'pm-b'})
+        fork = {'Name': 'claude.exe', 'ProcessId': 90, 'ParentProcessId': 1, 'ExecutablePath': r'C:\bin\claude.exe',
+                'CommandLine': "claude --resume 'pm-sid-1' --fork-session --agent pm-kit:pm --autocompact 200000 "
+                               "--remote-control 'pm-b' -n 'pm-b' 'x'"}
+        self.refused('names the PM session', 'pm-b', [fork])
+
 
 if __name__ == '__main__':
     unittest.main()

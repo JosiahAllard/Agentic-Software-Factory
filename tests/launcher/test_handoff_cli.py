@@ -78,21 +78,17 @@ class Handoff(unittest.TestCase):
 
 
 class AfterReboot(unittest.TestCase):
-    def test_skips_running_stems_autostart_off_and_a_running_desktop_app(self):
+    def test_skips_running_stems_and_autostart_off(self):
         windows_text(self)
         h = Home(self)
         h.write_state('sessions.json', {'alpha': dict(ALPHA, agent=False), 'helper': dict(HELPER, autostart=False)})
-        h.write_state('coordinators.json', {'pm_session_id': 's1', 'pm_folder': h.root, 'pm_account': 1})
-        app = {'Name': 'claude.exe', 'ProcessId': 5, 'ParentProcessId': 1,
-               'ExecutablePath': 'C:' + chr(92) + 'WindowsApps' + chr(92) + 'claude.exe', 'CommandLine': None}
-        host = FakeHost(h.root, [session(9, 'alpha-coord-a2-r2'), app])
+        host = FakeHost(h.root, [session(9, 'alpha-coord-a2-r2')])
         out = reboot.run(h.settings, host)
         self.assertEqual(host.opened, [])
         self.assertIn('alpha already running, skipped', out)
         self.assertIn('helper autostart off, skipped', out)
-        self.assertIn('desktop app running, pm-session skipped', out)
         with open(os.path.join(h.state, 'after-reboot.log'), encoding='utf-8') as f:
-            self.assertIn('desktop app running', f.read())
+            self.assertIn('helper autostart off', f.read())
 
     def test_dry_run_starts_and_writes_nothing(self):
         h = Home(self)

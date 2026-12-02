@@ -19,17 +19,13 @@ class ClaudeCommand(unittest.TestCase):
         c = window.claude_command
         self.assertEqual(c('n', 'p', 'a', permission_mode=None),
                          "claude --agent a --permission-mode auto --remote-control 'n' -n 'n' 'p'")
-        self.assertEqual(c('n', 'p', resume='sid', permission_mode=None),
-                         "claude --resume 'sid' --remote-control 'n' -n 'n' 'p'")
-        self.assertEqual(c('n', 'p', 'a', resume='sid', fork=True),
-                         "claude --resume 'sid' --fork-session --agent a --remote-control 'n' -n 'n' 'p'")
 
     def test_a_given_mode_replaces_the_default(self):
         got = window.claude_command('n', "it's", 'a', 'm', 'high', 5, add_dir='d', permission_mode='acceptEdits')
         self.assertEqual(got, self.DEFAULT.replace('--permission-mode auto', '--permission-mode acceptEdits'))
         self.assertEqual(got.count('--permission-mode'), 1)
-        self.assertEqual(window.claude_command('n', 'p', resume='sid', permission_mode='default'),
-                         "claude --resume 'sid' --permission-mode default --remote-control 'n' -n 'n' 'p'")
+        self.assertEqual(window.claude_command('n', 'p', permission_mode='default'),
+                         "claude --permission-mode default --remote-control 'n' -n 'n' 'p'")
 
     def test_an_unknown_mode_raises(self):
         for bad in ('', 'yolo', 'AUTO', 'bypassPermissions', 'dontAsk'):

@@ -40,7 +40,7 @@ login ended, ends within D.LOGIN_LEAD_S, or is marked gets one urgent hub to-do 
 mark (`hub.py todos add --command <its login command>`), in notify mode too; a failed post is logged
 and tried again next run (one that timed out may post twice).
 
-Pushes (ctx.event, push.JOB_EACH: owed once per detail, each with its own text): crossing,
+Job events (ctx.event, pushed to nobody: push.JOB_EACH; its health shows them): crossing,
 would-cross, crossed, cross-cleared, cross-failed, stalled, no-ready, no-checkin, no-room, pm-limit,
 unmanaged. A word goes out once per change, kept in the state file as `told`.
 

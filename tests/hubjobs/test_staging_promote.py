@@ -118,7 +118,7 @@ class Job(unittest.TestCase):
         calls = re.findall(r'`tools/promote\.py ([^`]*)`', text)
         self.assertEqual(calls, ['--status'])
         tool.parse_args(calls[0].split())
-        for said in ('`machine`', 'fix the machine or tool, not the tree', 'new staging tip'):
+        for said in ('`machine`', 'Fix the machine or tool, not the tree', 'new staging tip'):
             self.assertIn(said, text)
         self.assertNotIn('inspect', text)
 
@@ -129,7 +129,7 @@ class Job(unittest.TestCase):
             self.assertNotIn('promote-' + end, push.JOB_EACH)
         text = push.JOB_EACH['promote-revert']
         for said in ('revert/<landing sha10>', 'Reverts-landing', 'nothing was pushed',
-                     'coordinator', 'never land it unreviewed', '--existing'):
+                     'Review it', 'never land it unreviewed', '--existing'):
             self.assertIn(said, text)
 
     def test_an_error_with_nothing_started_fails(self):

@@ -52,8 +52,8 @@ class LauncherKeysCase(unittest.TestCase):
             with self.assertRaises(OSError):
                 api.launcher_keys()
             a = api.Api(self.store, clock=CLOCK, session_keys=api.launcher_keys)
-            self.assertEqual(a.read_session_keys(), ({'pm'}, 'OSError'))
-            self.assertEqual(a.session_keys(), {'pm'})
+            self.assertEqual(a.read_session_keys(), (set(), 'OSError'))
+            self.assertEqual(a.session_keys(), set())
 
     def test_a_question_refused_on_a_failing_read_says_the_read_failed(self):
         def refusing(home=None):
@@ -72,7 +72,7 @@ class LauncherKeysCase(unittest.TestCase):
                 mock.patch.object(lstate, 'read_sessions', lambda s: SESSIONS):
             status, obj = self.ask('gone')
         self.assertEqual(status, 400, obj)
-        self.assertIn('known: kit, pm, zeta)', obj['error']['message'])
+        self.assertIn('known: kit, zeta)', obj['error']['message'])
         self.assertNotIn('could not be read', obj['error']['message'])
 
 

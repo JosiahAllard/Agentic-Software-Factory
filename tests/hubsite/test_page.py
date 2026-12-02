@@ -132,7 +132,8 @@ class ServedTest(httpfix.ListenerCase):
     @unittest.skipUnless(NODE, "node is needed to run the page's logic")
     def test_a_published_page_is_listed_and_its_body_is_read_on_its_own(self):
         lis = self.listener(static_dir=servesources.STATIC_DIR)
-        made = post(lis.port, BASE + "/pages", {"id": "plan-1", "title": "The plan", "html": "<p>body-mark</p>"}, token=self.agent)
+        made = post(lis.port, BASE + "/pages", {"id": "plan-1", "title": "The plan", "html": "<p>body-mark</p>",
+                                                "from": "kit"}, token=self.agent)
         self.assertEqual(made.status, 200, made.body)
         snap = get(lis.port, BASE + "/snapshot", token=self.owner)
         self.assertNotIn("body-mark", snap.body.decode("utf-8"))      # the body is not in the snapshot
@@ -164,7 +165,7 @@ class PlaceTest(httpfix.ListenerCase):
         self.lis = self.listener(static_dir=servesources.STATIC_DIR)
 
     def publish(self, **kw):
-        body = dict({"id": "plan-1", "title": "The plan", "html": "<p>body-mark</p>"}, **kw)
+        body = dict({"id": "plan-1", "title": "The plan", "html": "<p>body-mark</p>", "from": "kit"}, **kw)
         r = post(self.lis.port, BASE + "/pages", body, token=self.agent)
         self.assertEqual(r.status, 200, r.body)
         return r.json()
@@ -243,7 +244,7 @@ class PlaceTest(httpfix.ListenerCase):
         self.publish()
         self.assertEqual(self.place({"kind": "spec", "folder": "x", "if_version": 1}).status, 200)
         r = post(self.lis.port, BASE + "/pages", {"id": "plan-1", "title": "Again",
-                                                  "html": "<p>b</p>", "if_version": 2},
+                                                  "html": "<p>b</p>", "if_version": 2, "from": "kit"},
                  token=self.agent)
         self.assertEqual(r.status, 200, r.body)
         card = self.card()
@@ -442,14 +443,16 @@ class StateTest(unittest.TestCase):
 
     def test_the_push_line_says_up_or_down_and_how_many_are_undelivered(self):
         say = lambda p: js("pushText(items)", p)        # noqa: E731
-        self.assertEqual(say({"state": "up", "last": None, "undelivered": 0}), "Push delivery is up; nothing undelivered.")
-        self.assertEqual(say({"state": "up", "last": "written", "undelivered": 1}), "Push delivery is up; 1 item undelivered.")
+        self.assertEqual(say({"state": "up", "undelivered": 0}), "Push delivery is up; nothing undelivered.")
+        self.assertEqual(say({"state": "up", "undelivered": 1}), "Push delivery is up; 1 item undelivered.")
+        self.assertEqual(say({"state": "down", "undelivered": 3}), "Push delivery is down; 3 items undelivered.")
+        # an older hub's `last` (its last try's outcome) is not shown
         self.assertEqual(say({"state": "down", "last": "no-live-session", "undelivered": 3}),
-                         "Push delivery is down (last try: no-live-session); 3 items undelivered.")
-        self.assertEqual(say({"state": "down", "last": None, "undelivered": None}), "Push delivery is down.")
+                         "Push delivery is down; 3 items undelivered.")
+        self.assertEqual(say({"state": "down", "undelivered": None}), "Push delivery is down.")
         self.assertEqual(say(None), "Push notifications are off on this hub server.")
-        got = js("hubState(items)", snapshot(push={"state": "down", "last": "uncertain", "undelivered": 2}))
-        self.assertEqual(got["push"], {"state": "down", "last": "uncertain", "undelivered": 2})
+        got = js("hubState(items)", snapshot(push={"state": "down", "undelivered": 2}))
+        self.assertEqual(got["push"], {"state": "down", "undelivered": 2})
         self.assertIsNone(js("hubState(items)", snapshot())["push"])
 
     def test_retry_honours_retry_after_and_backs_off(self):
@@ -1255,9 +1258,8 @@ class DomTest(unittest.TestCase):
             await start();
             return { watch: text($("#watchseen")), push: text($("#pushseen")) };
         """
-        down = snapshot(collections=LISTS, push={"state": "down", "last": "not-written", "undelivered": 2})
-        self.assertEqual(dom(body, down), {"watch": "",
-                                           "push": "Push delivery is down (last try: not-written); 2 items undelivered."})
+        down = snapshot(collections=LISTS, push={"state": "down", "undelivered": 2})
+        self.assertEqual(dom(body, down), {"watch": "", "push": "Push delivery is down; 2 items undelivered."})
         self.assertEqual(dom(body, snapshot(collections=LISTS))["push"], "Push notifications are off on this hub server.")
 
     def test_the_watch_line_says_the_session_watch_has_no_success(self):
@@ -1392,14 +1394,15 @@ class DomTest(unittest.TestCase):
             return { asker, save: !!button($("#q-Q-1"), "Save new answer"), cancel: !!button($("#q-Q-1"), "Cancel"),
                      withdraw: !!button($("#q-Q-1"), "Withdraw") };
         """, snapshot(collections={"questions": {"Q-1": filed(**{"from": "kit-1"})}}))
-        got["pm"] = dom("""
+        got["stored"] = dom("""
             await start();
             await click($("#tabs [data-f=filed]"));
             return text($("#q-Q-2"));
         """, snapshot(collections={"questions": {"Q-2": filed(**{"from": "pm"})}}))
         self.assertIn("filed in EX-1 · waiting for kit-1 to read it", got["asker"])
         self.assertNotIn("waiting for the PM", got["asker"])
-        self.assertIn("filed in EX-1 · waiting for the PM to read it", got["pm"])
+        # an older hub's question stored as `pm`'s names that key as it names any other
+        self.assertIn("filed in EX-1 · waiting for pm to read it", got["stored"])
         self.assertEqual((got["save"], got["cancel"], got["withdraw"]), (True, True, False))
 
     def test_a_card_shows_its_class_and_a_bound_answer_waits_to_be_filed(self):
@@ -1423,9 +1426,9 @@ class DomTest(unittest.TestCase):
             "Q-3": answered()}}))
         self.assertIn("waiting to be filed in EX-1", got["bound"])
         self.assertNotIn("waiting for the PM", got["bound"])
-        self.assertIn("waiting for the PM to log it", got["classed"])
+        self.assertIn("waiting for its asker to log it", got["classed"])
         self.assertIn("class: cross-repo", got["chips"])
-        self.assertIn("waiting for the PM to log it", got["old"])
+        self.assertIn("waiting for its asker to log it", got["old"])
         self.assertNotIn("class:", got["old"])
 
     REC = {"repo": "kit", "id": "EX-1"}
@@ -1521,7 +1524,7 @@ class DomTest(unittest.TestCase):
         self.assertEqual((got["seen"]["bound"], got["seen"]["loose"], got["seen"]["checked"]),
                          (True, False, False))
         self.assertIn("Make this a standing rule", got["seen"]["said"])
-        self.assertIn("The PM logs it in the ledger", got["seen"]["said"])
+        self.assertIn("Its asker logs it in the rulebook", got["seen"]["said"])
         self.assertEqual(dict(got["sent"]), {
             "/questions/Q-1/answer": {"choice": 1, "note": "", "standing": True, "if_version": 1},
             "/questions/Q-2/answer": {"choice": 1, "note": "", "if_version": 1}})
@@ -1555,13 +1558,13 @@ class DomTest(unittest.TestCase):
             return { seen, after, ticked: $("#q-Q-2-standing").checked,
                      sent: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]) };
         """, snapshot(collections=lists))
-        self.assertNotIn("a standing rule, for the PM to log", got["seen"]["plain"])
+        self.assertNotIn("a standing rule, for its asker to log", got["seen"]["plain"])
         self.assertIn("Make it a standing rule", got["seen"]["plain"])
-        self.assertIn("filed in EX-1 · waiting for kit-1 to read it · a standing rule, for the PM to log",
+        self.assertIn("filed in EX-1 · waiting for kit-1 to read it · a standing rule, for its asker to log",
                       got["seen"]["rule"])
         self.assertFalse(got["seen"]["ruleButton"])
         self.assertEqual(got["sent"], [["/questions/Q-1/answer", {"standing": True, "if_version": 3}]])
-        self.assertIn("a standing rule, for the PM to log", got["after"]["card"])
+        self.assertIn("a standing rule, for its asker to log", got["after"]["card"])
         self.assertFalse(got["after"]["button"])
         self.assertTrue(got["ticked"], "a re-answer keeps the box as the answer had it")
 

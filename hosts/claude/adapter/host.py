@@ -213,7 +213,7 @@ class ClaudeAdapter(object):
         return os.path.join(root, 'ClaudeCode', 'managed-settings.json') if root else None
 
     def push(self, settings=None):
-        """The hub's push-notification delivery object (kitlib.hubsite.push: deliver, is_pm):
+        """The hub's push-notification delivery object (kitlib.hubsite.push: deliver, resolve):
         hosts.claude.adapter.peer.HubPush over the launcher's settings (`settings`, else
         kitlib.launcher.settings.load()). Raises what loading the settings raises."""
         from hosts.claude.adapter import peer

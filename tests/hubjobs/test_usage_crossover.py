@@ -14,6 +14,7 @@ from kitlib.hubjobs import _crossover_decide as D
 from kitlib.hubjobs import coord_restart as C
 from kitlib.hubjobs import usage_crossover as U
 from kitlib.hubsite import jobs, push
+from kitlib.hubclient.push import PM_KEY
 from kitlib.launcher import settings as lsettings
 from kitlib.launcher import start as lstart
 from kitlib.launcher import unlisted as UL
@@ -567,7 +568,7 @@ class PmPhases(unittest.TestCase):
         self.assertEqual((d.action, d.word), (D.CLEAR, 'cross-cleared'))
 
     def test_the_pm_key_is_the_hubs_pm_key(self):
-        self.assertEqual(U.PM_FROM, push.PM_KEY)
+        self.assertEqual(U.PM_FROM, PM_KEY)
 
     def test_ready_clears_on_a_week_reset_unless_still_stalled(self):
         reset = {'1': on(20), '2': on(20)}
@@ -589,7 +590,7 @@ class PmPhases(unittest.TestCase):
                       accounts={'1': on(20), '2': on(96)}, note_at=NOW - 30, quiet=600)
         self.assertEqual((d.action, d.word), (D.CLEAR, 'cross-cleared'))
 
-    def test_every_way_a_pm_crossing_ends_short_tells_the_pm_to_resume(self):
+    def test_every_way_a_pm_crossing_ends_short_names_the_pm_and_is_no_push(self):
         moved = D.Recorded('pm-sid-9', 'pm-other', 3)
         ends = {
             'asked, the week reset': decide_pm(cross=pm_crossing(D.ASKED), accounts={'1': on(20), '2': on(20)}),
@@ -610,13 +611,8 @@ class PmPhases(unittest.TestCase):
         }
         for why, d in ends.items():
             self.assertEqual(d.detail, 'pm', why)
-            self.assertIn(d.word, push.JOB_EACH, why)
-            text = push.JOB_EACH[d.word]
-            self.assertIn('When detail is pm or starts pm: (you, the PM)', text, why)
-            self.assertIn('resume your normal work', text, why)
+            self.assertNotIn(d.word, push.JOB_EACH, why)    # hub health shows it: no push
         self.assertIn('resume your normal work', U.pm_checkpoint_text('2'))
-        for word in ('crossing', 'crossed', 'no-ready', 'pm-limit'):
-            self.assertNotIn('resume your normal work', push.JOB_EACH[word], word)
 
 
 class Asked(unittest.TestCase):
@@ -1023,10 +1019,12 @@ class Notify(unittest.TestCase):
 
 
 class Words(unittest.TestCase):
-    def test_every_word_is_owed_once_per_detail(self):
+    def test_no_word_is_a_push(self):
+        # each shows in hub health `jobs.usage-crossover`; none names one repository's record,
+        # so the push worker sends none (docs/hub-push.md "Push notifications")
         for word in ('crossing', 'would-cross', 'crossed', 'cross-cleared', 'cross-failed', 'stalled',
                      'no-ready', 'no-checkin', 'no-room', 'pm-limit', 'unmanaged'):
-            self.assertIn(word, push.JOB_EACH)
+            self.assertNotIn(word, push.JOB_EACH)
 
 
 class Ctx(object):

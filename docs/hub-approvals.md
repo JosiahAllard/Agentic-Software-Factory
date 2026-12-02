@@ -21,7 +21,7 @@ verifies) are `kitlib/ownerfiles/approvals.py`, "The document"; the routes are `
 | applied | server | `{by, branch, worktree}`: the hub applied it, in that worktree |
 | apply | server | `{at, error}`: the hub's last try to apply it failed, and why; the approval stays approved |
 | spent, spent_at | server | the commit on main that carries the approval and when the hub learned it: set once, from a landing feed event's `approvals` ("landings/L-NNN"), on a consumed file approval of the event's repo only. Display only, for a later page (no page reads them yet): the status stays, and whether an approval is used up is read from main itself (`approvals.spent`). An approval that reached main some other way than `tools/land.py` has none |
-| superseded | server | `{by, from, at}`: a decided approval nobody consumed, marked superseded by the PM or its repository's coordinator (`from`), by the approval `by` (`A-<n>`) or the commit `by` on main, at `at` (`approvals.supersede_fields`). The stored status and the decision stay; the status reads `superseded`, final: it is not pending, not consumed and not verified. Not covered by the signature |
+| superseded | server | `{by, from, at}`: a decided approval nobody consumed, marked superseded by its repository's coordinator (`from`), by the approval `by` (`A-<n>`) or the commit `by` on main, at `at` (`approvals.supersede_fields`). The stored status and the decision stay; the status reads `superseded`, final: it is not pending, not consumed and not verified. Not covered by the signature |
 | record | agent | `{repo, id}`: the backlog record the change is for; absent or null on an unbound request |
 | park | server | `{at, code, message}`: what binding the request did to its record, as a question's `park` (docs/hub-questions.md "A question bound to a record") |
 
@@ -47,12 +47,14 @@ Routes, below `/api/v1`:
   --from KEY --if-version V`), as `questions withdraw` does: the body gives `from` and `if_version`, both
   required, and the document is deleted. Only an undecided request is withdrawn, pending or expired
   undecided (`conflict`, field `status` otherwise: a decided one is the owner's record); one bound to a
-  record drops its line from the record. The `from` is a claim: an
-  approval stores none, so it is `pm` (`forbidden`, field `from`, for another).
-- POST `/approvals/{id}/supersede` (agent): the PM, or a coordinator session of the approval's
-  repository, marks a decided approval nobody consumed superseded (`hub.py approvals supersede A-n
+  record drops its line from the record. The `from` is a claim: an approval stores none, so it must be
+  one of the coordinator keys of the approval's repository, checked as `supersede` checks one
+  (`forbidden`, field `from`, for another, and for every key when the repository has no configured
+  coordinator: the owner withdraws it then).
+- POST `/approvals/{id}/supersede` (agent): a coordinator session of the approval's
+  repository marks a decided approval nobody consumed superseded (`hub.py approvals supersede A-n
   --by A-m|SHA --from KEY --if-version V`, `SUPERSEDED A-n by A-m`). The body gives `from`, `by` and
-  `if_version`, all required. The `from` is a claim, checked as `questions done` checks one: `pm`, the
+  `if_version`, all required. The `from` is a claim: the
   repository's configured name (`Api.repo_key`), or any sessions.json key whose entry sets `agent`
   and whose `repo` is that name, matched without case (`Api.coordinator_keys`; the kit's coordinator
   is keyed `kit`); `forbidden`, field `from`, for another. `by` is the
@@ -112,7 +114,7 @@ file in the parent's mode (`approvals.delta_error`). So a branch rebuilt on a mo
 and a commit that undoes or adds to the approved change does not.
 
 A decided approval that is not consumed is pending owner input (docs/hub-pm.md "Who handles a pending item"): for the
-coordinator of its repository and for the PM, until it is consumed, superseded or expires, and a denied one for 24
+coordinator of its repository, until it is consumed, superseded or expires, and a denied one for 24
 hours after the decision. The server pushes it to that coordinator at the decision and, if it is still approved and
 not consumed, once more 4 hours before it expires (docs/hub-push.md "Push notifications").
 

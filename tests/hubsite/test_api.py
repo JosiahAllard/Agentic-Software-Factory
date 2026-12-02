@@ -6,6 +6,7 @@ import functools
 import inspect
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -56,15 +57,30 @@ class Views(object):
         return {'git': 'ok', 'backlog': 'ok', 'ok': False, 'revision': -1}
 
 
+# the routes where an agent's write names its raiser, or its asker's done, `from` required
+# (kitlib.hubsite.apibase)
+RAISED = re.compile(r'/(questions|todos|pages|questions/[^/]+/done)\Z')
+KNOWN = lambda: {'kit'}      # noqa: E731 - the session keys an Api built in a test knows
+
+
 class ApiCase(unittest.TestCase):
+    # the `from` call() gives an agent's add that names none; a question's must be a session key
+    # the Api knows, so setUp's Api knows it (a test that builds its own Api names its own keys)
+    FROM = 'kit'
+
     def setUp(self):
         root = tempfile.mkdtemp(prefix='kit-hubapi-')
         self.addCleanup(shutil.rmtree, root, True)
         self.store = Store.open(root, clock=CLOCK)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, clock=CLOCK)
+        # no configured repository and no coordinator: a story's pending reads them
+        self.api = api.Api(self.store, clock=CLOCK, session_keys=lambda: {self.FROM},
+                           schedule_repos=list, coordinators=dict)
 
-    def call(self, method, path, role, body=None, query=None, **kw):
+    def call(self, method, path, role, body=None, query=None, add_from=True, **kw):
+        if (add_from and role == AGENT and method == 'POST' and isinstance(path, str)
+                and RAISED.match(path) and isinstance(body, dict) and 'from' not in body):
+            body = dict(body, **{'from': self.FROM})
         status, obj = self.api.call(method, BASE + path, role, body, query, **kw)
         json.dumps(obj)                         # every answer is JSON-ready
         self.assertIn('revision', obj)
@@ -76,6 +92,7 @@ class ApiCase(unittest.TestCase):
         return obj
 
     def refused(self, code, field, method, path, role, body=None, query=None, more=(), **kw):
+        # add_from=False in kw: the body goes as given, with no `from` added (call)
         # more: the error's own keys past code, field and message (a schedule conflict names its id)
         before = self.store.snapshot()
         status, obj = self.call(method, path, role, body, query, **kw)
@@ -200,7 +217,7 @@ class ErrorTest(ApiCase):
 class QuestionTest(ApiCase):
     def test_add(self):
         obj = self.ok('POST', '/questions', AGENT, {
-            'title': 'Which?', 'repo': 'kit', 'from': 'pm', 'context': 'c', 'options': OPTIONS,
+            'title': 'Which?', 'repo': 'kit', 'from': 'kit', 'context': 'c', 'options': OPTIONS,
             'recommended': 1, 'refs': ['S-001'], 'urgent': True, 'story': 'S-001',
             'class': 'go'})
         self.assertEqual((obj['id'], obj['version'], obj['ok']), ('Q-1000', 1, True))
@@ -427,8 +444,9 @@ class TodoTest(ApiCase):
         for name in ('you', 'You', ' YOU '):
             self.refused('invalid', 'from', 'POST', '/todos', AGENT,
                          {'title': 't', 'commands': ['dir'], 'from': name})
-        obj = self.ok('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir']})
-        self.assertEqual(self.store.get('todos', obj['id'])['from'], 'pm')
+        for blank in ('', '  ', None):
+            self.refused('invalid', 'from', 'POST', '/todos', AGENT,
+                         {'title': 't', 'commands': ['dir'], 'from': blank})
         obj = self.ok('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir'],
                                                 'from': 'coordinator'})
         self.assertEqual(self.store.get('todos', obj['id'])['from'], 'coordinator')
@@ -703,13 +721,13 @@ class ViewsTest(ApiCase):
                 self.assertIn(path[1:], obj['error']['message'])
 
     def test_a_view_the_object_lacks_is_not_available(self):
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         self.assertEqual(self.ok('GET', '/notices', OWNER)['items'], [{'text': 'n'}])
         self.refused('unavailable', 'views', 'GET', '/usage', OWNER)
 
     def test_backlog_and_completed_pass_their_query(self):
         views = Views()
-        self.api = api.Api(self.store, views=views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=views, clock=CLOCK)
         self.assertEqual(self.ok('GET', '/backlog', AGENT)['repos'], [{'repo': 'r', 'items': []}])
         self.ok('GET', '/backlog', AGENT, None, {'repo': 'kit', 'state': 'next', 'fresh': '1'})
         self.ok('GET', '/completed', OWNER)
@@ -727,7 +745,7 @@ class ViewsTest(ApiCase):
 
             def notices(self):
                 raise OSError('gone')
-        self.api = api.Api(self.store, views=Broken(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Broken(), clock=CLOCK)
         for role in (OWNER, AGENT):
             with self.subTest(role=role):
                 obj = self.refused('unavailable', 'views', 'GET', '/backlog', role)
@@ -746,7 +764,7 @@ class ReadTest(ApiCase):
         self.ok('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0})
         self.assertEqual(self.ok('GET', '/pending', AGENT)['items'],
                          [{'kind': 'question', 'id': qid, 'title': 't', 'repo': 'kit',
-                           'at': NOW, 'from': 'pm', 'class': 'go'}])
+                           'at': NOW, 'from': 'kit', 'class': 'go'}])
 
     def test_snapshot(self):
         qid = self.question()
@@ -757,7 +775,8 @@ class ReadTest(ApiCase):
         self.assertEqual([p['id'] for p in obj['pending']], [sid])
         self.assertEqual(obj['unavailable'], dict.fromkeys(api.VIEWS, 'unavailable'))
         self.assertEqual(obj['views'], dict.fromkeys(api.VIEWS))
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK,
+                           schedule_repos=list, coordinators=dict)
         obj = self.ok('GET', '/snapshot', OWNER)
         self.assertEqual(obj['views']['notices'], [{'text': 'n'}])
         self.assertEqual(obj['views']['backlog'], [{'repo': 'r', 'items': []}])
@@ -886,7 +905,7 @@ class PendingReadsTest(ApiCase):
         self.patch(mock.patch.object(api.lstate, 'read_sessions', read_sessions))
         repo_name = serverepos._repo_name(Repos(), api.launcher_keys,
                                      remote_ids=lambda root: ('github.com/x/kit', None))
-        self.api = api.Api(self.store, clock=CLOCK, repo_name=repo_name,
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK, repo_name=repo_name,
                            kit_key=lambda: repo_name('github.com/x/kit'))
         for n in range(2):
             self.store.add('questions', {
@@ -1159,7 +1178,7 @@ class PagesTest(ApiCase):
         self.assertEqual((obj['ok'], obj['version'], obj['revision'], obj['store'], obj['git'],
                           obj['backlog']),
                          (True, 'v1', self.store.revision, self.store.root, None, None))
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         obj = self.ok('GET', '/health', AGENT)
         # the view adds what it knows and cannot overrule what the store says
         self.assertEqual((obj['ok'], obj['revision'], obj['git'], obj['backlog']),
@@ -1275,7 +1294,7 @@ class FixTest(ApiCase):
             def health(self):
                 return {'git': 'ok', 'store': 'the folder, from a view'}
         for views in (None, Views(), Leaky()):
-            self.api = api.Api(self.store, views=views, clock=CLOCK)
+            self.api = api.Api(self.store, session_keys=KNOWN, views=views, clock=CLOCK)
             with self.subTest(views=views):
                 self.assertEqual(self.ok('GET', '/health', OWNER)['store'], self.store.root)
                 obj = self.ok('GET', '/health', AGENT)
@@ -1293,7 +1312,7 @@ class FixTest(ApiCase):
             f.write(b'\0' * 700)            # a crash's zero-fill
         self.store = Store.open(root, clock=CLOCK)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         for role in (OWNER, AGENT):
             with self.subTest(role=role):
                 self.assertEqual(self.ok('GET', '/health', role)['corrupt'],
@@ -1308,14 +1327,14 @@ class FixTest(ApiCase):
             def health(self):
                 raise HubError('store', 'the backlog store in a-folder-on-this-machine is gone')
         for views, why in ((Gone(), 'OSError'), (Refused(), 'store'), (None, 'unavailable')):
-            self.api = api.Api(self.store, views=views, clock=CLOCK)
+            self.api = api.Api(self.store, session_keys=KNOWN, views=views, clock=CLOCK)
             for role in (OWNER, AGENT):
                 with self.subTest(why=why, role=role):
                     obj = self.ok('GET', '/health', role)
                     self.assertEqual(obj['unavailable'], {'health': why})
                     self.assertEqual((obj['ok'], obj['git'], obj['backlog']), (True, None, None))
                     self.assertNotIn('a-folder-on-this-machine', json.dumps(obj))
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         self.assertEqual(self.ok('GET', '/health', AGENT)['unavailable'], {})
 
     # ---- snapshot
@@ -1332,7 +1351,7 @@ class FixTest(ApiCase):
 
             def usage(self):
                 return [{'n': 1}]
-        self.api = api.Api(self.store, views=Broken(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Broken(), clock=CLOCK)
         qid = self.question()
         obj = self.ok('GET', '/snapshot', AGENT)
         self.assertEqual(obj['unavailable'], {'backlog': 'store', 'notices': 'OSError',
@@ -1401,7 +1420,7 @@ class FixTest(ApiCase):
         doc = {'status': 'open', 'title': 't'}
         self.store = seeded(self, {'questions/Q-1².json': doc, 'questions/Q-002.json': doc,
                                    'questions/Q-٣.json': doc, 'questions/Q-001.json': doc})
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         self.assertEqual([d['id'] for d in self.ok('GET', '/questions', OWNER)['items']],
                          ['Q-001', 'Q-1²', 'Q-002', 'Q-٣'])
 
@@ -1438,8 +1457,11 @@ class SecondFixTest(ApiCase):
             with self.subTest(name=name):
                 self.refused('invalid', 'from', 'POST', '/todos', AGENT, self.agent_todo(name))
         self.assertEqual(self.store.docs('todos'), {})
+        for name in ('  ', ''):
+            with self.subTest(name=name):
+                self.refused('invalid', 'from', 'POST', '/todos', AGENT, self.agent_todo(name))
         for name, stored in (('pm', 'pm'), (' worker 3 ', 'worker 3'), ('PM kit-2 ~!', 'PM kit-2 ~!'),
-                             ('your-agent', 'your-agent'), ('  ', 'pm'), ('', 'pm')):
+                             ('your-agent', 'your-agent')):
             with self.subTest(name=name):
                 tid = self.ok('POST', '/todos', AGENT, self.agent_todo(name))['id']
                 self.assertEqual(self.store.get('todos', tid)['from'], stored)
@@ -1451,7 +1473,7 @@ class SecondFixTest(ApiCase):
         self.store = seeded(self, {'todos/T-1.json': dict(doc, **{'from': 'Y o u'}),
                                    'todos/T-2.json': dict(doc, **{'from': 'you\u200b'}),
                                    'todos/T-3.json': dict(doc, **{'from': 'you'})})
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         for tid in ('T-1', 'T-2'):
             with self.subTest(id=tid):
                 self.refused('forbidden', 'from', 'POST', '/todos/%s/edit' % tid, OWNER,
@@ -1471,12 +1493,12 @@ class SecondFixTest(ApiCase):
         made = self.ok('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir']})['id']
         for method, path, role, body in (
                 ('POST', '/questions/%s/edit' % asked, AGENT,
-                 {'from': 'pm', 'if_version': 1, 'title': 'u'}),
-                ('POST', '/questions/%s/delete' % asked, AGENT, {'from': 'pm', 'if_version': 2}),
+                 {'from': 'kit', 'if_version': 1, 'title': 'u'}),
+                ('POST', '/questions/%s/delete' % asked, AGENT, {'from': 'kit', 'if_version': 2}),
                 ('POST', '/questions/%s/delete' % theirs, OWNER, None),
                 ('POST', '/todos/%s/edit' % made, AGENT,
-                 {'from': 'pm', 'if_version': 1, 'title': 'u'}),
-                ('POST', '/todos/%s/delete' % made, AGENT, {'from': 'pm', 'if_version': 2}),
+                 {'from': 'kit', 'if_version': 1, 'title': 'u'}),
+                ('POST', '/todos/%s/delete' % made, AGENT, {'from': 'kit', 'if_version': 2}),
                 ('POST', '/questions', AGENT, {'title': 't', 'options': OPTIONS,
                                                 'class': 'go'}),
                 ('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0}),
@@ -1521,7 +1543,7 @@ class SecondFixTest(ApiCase):
 
             def skills(self):
                 raise OSError('cannot read a-folder-on-this-machine')
-        self.api = api.Api(self.store, views=Broken(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Broken(), clock=CLOCK)
         want = {'backlog': 'store', 'completed': 'unavailable', 'notices': 'OSError',
                 'repos': 'ZeroDivisionError', 'usage': 'KeyError', 'agents': 'invalid', 'skills': 'OSError'}
         self.assertEqual(sorted(want), sorted(api.VIEWS))
@@ -1749,7 +1771,7 @@ class OwnTodoTest(ApiCase):
         self.store = seeded(self, {'todos/T-1.json': {'status': 'done', 'title': 't'},
                                    'todos/T-2.json': {'status': 'done', 'title': 't',
                                                       'from': ['you']}})
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         for tid in ('T-1', 'T-2'):
             self.refused('forbidden', 'from', 'POST', '/todos/%s/edit' % tid, OWNER,
                          {'title': 'x'})
@@ -1779,7 +1801,7 @@ class CreatorTest(ApiCase):
     def test_the_asker_edits_its_open_question(self):
         qid = self.question()
         obj = self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                      {'from': 'pm', 'if_version': 1, 'title': 'new', 'context': 'why',
+                      {'from': 'kit', 'if_version': 1, 'title': 'new', 'context': 'why',
                        'options': [{'label': 'only', 'description': 'd'}], 'recommended': 0,
                        'refs': ['B-1'], 'urgent': True}, via='cli')
         self.assertEqual((obj['id'], obj['version'], obj['status']), (qid, 2, 'open'))
@@ -1787,25 +1809,25 @@ class CreatorTest(ApiCase):
         self.assertEqual((d['title'], d['context'], d['options'], d['recommended'], d['refs'],
                           d['urgent'], d['status'], d['from'], d['via']),
                          ('new', 'why', [{'label': 'only', 'description': 'd'}], 0, ['B-1'],
-                          True, 'open', 'pm', 'cli'))
+                          True, 'open', 'kit', 'cli'))
 
     def test_a_question_edit_takes_only_its_fields_and_a_pin(self):
         qid = self.question()
         path = '/questions/%s/edit' % qid
-        for body, field in (({'from': 'pm', 'if_version': 1}, 'body'),
+        for body, field in (({'from': 'kit', 'if_version': 1}, 'body'),
                             ({'title': 'x', 'if_version': 1}, 'from'),
-                            ({'from': 'pm', 'title': 'x'}, 'if_version'),
-                            ({'from': 'pm', 'if_version': 1, 'title': ' '}, 'title'),
-                            ({'from': 'pm', 'if_version': 1, 'options': 'a'}, 'options'),
-                            ({'from': 'pm', 'if_version': 1, 'urgent': 'yes'}, 'urgent'),
-                            ({'from': 'pm', 'if_version': 1, 'status': 'answered'}, 'status'),
-                            ({'from': 'pm', 'if_version': 1, 'answer': {}}, 'answer'),
-                            ({'from': 'pm', 'if_version': 1, 'repo': 'x'}, 'repo'),
-                            ({'from': 'pm', 'if_version': 1, 'story': 'S-1'}, 'story')):
+                            ({'from': 'kit', 'title': 'x'}, 'if_version'),
+                            ({'from': 'kit', 'if_version': 1, 'title': ' '}, 'title'),
+                            ({'from': 'kit', 'if_version': 1, 'options': 'a'}, 'options'),
+                            ({'from': 'kit', 'if_version': 1, 'urgent': 'yes'}, 'urgent'),
+                            ({'from': 'kit', 'if_version': 1, 'status': 'answered'}, 'status'),
+                            ({'from': 'kit', 'if_version': 1, 'answer': {}}, 'answer'),
+                            ({'from': 'kit', 'if_version': 1, 'repo': 'x'}, 'repo'),
+                            ({'from': 'kit', 'if_version': 1, 'story': 'S-1'}, 'story')):
             with self.subTest(body=body):
                 self.refused('invalid', field, 'POST', path, AGENT, body)
         self.refused('forbidden', 'role', 'POST', path, OWNER,
-                     {'from': 'pm', 'if_version': 1, 'title': 'x'})
+                     {'from': 'kit', 'if_version': 1, 'title': 'x'})
 
     def test_only_the_asker_edits_or_withdraws_a_question(self):
         self.api = api.Api(self.store, clock=CLOCK, session_keys=lambda: ['kit-1', 'kit-2'])
@@ -1822,35 +1844,38 @@ class CreatorTest(ApiCase):
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
                 {'from': ' kit-1 ', 'if_version': 1, 'title': 'x'})
 
-    def test_a_question_with_no_from_is_the_pms(self):
+    def test_a_question_with_no_from_is_no_agents(self):
+        # an older hub's question stored with no asker: no claim edits or withdraws it
         self.store = seeded(self, {'questions/Q-1.json': {'status': 'open', 'title': 't',
                                                           'options': OPTIONS}})
-        self.api = api.Api(self.store, clock=CLOCK)
-        self.refused('forbidden', 'from', 'POST', '/questions/Q-1/edit', AGENT,
-                     {'from': 'kit-1', 'if_version': 0, 'title': 'x'})
-        self.ok('POST', '/questions/Q-1/edit', AGENT, {'from': 'pm', 'if_version': 0,
-                                                       'title': 'x'})
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
+        for name in ('kit', 'pm'):
+            with self.subTest(claimed=name):
+                self.refused('forbidden', 'from', 'POST', '/questions/Q-1/edit', AGENT,
+                             {'from': name, 'if_version': 0, 'title': 'x'})
+                self.refused('forbidden', 'from', 'POST', '/questions/Q-1/delete', AGENT,
+                             {'from': name, 'if_version': 0})
 
     def test_the_asker_withdraws_its_open_question_and_it_is_gone(self):
         qid, keep = self.question(), self.question()
         self.refused('invalid', 'if_version', 'POST', '/questions/%s/delete' % qid, AGENT,
-                     {'from': 'pm'})
+                     {'from': 'kit'})
         self.refused('invalid', 'from', 'POST', '/questions/%s/delete' % qid, AGENT,
                      {'if_version': 1})
         self.refused('invalid', 'title', 'POST', '/questions/%s/delete' % qid, AGENT,
-                     {'from': 'pm', 'if_version': 1, 'title': 'x'})
-        obj = self.ok('POST', '/questions/%s/delete' % qid, AGENT, {'from': 'pm', 'if_version': 1})
+                     {'from': 'kit', 'if_version': 1, 'title': 'x'})
+        obj = self.ok('POST', '/questions/%s/delete' % qid, AGENT, {'from': 'kit', 'if_version': 1})
         self.assertEqual((obj['id'], obj['deleted']), (qid, True))
         self.assertIsNone(self.store.get('questions', qid))
         self.assertEqual([d['id'] for d in self.ok('GET', '/questions', OWNER)['items']], [keep])
         self.assertEqual([p['id'] for p in self.ok('GET', '/pending', AGENT)['items']], [])
         self.refused('not_found', 'id', 'POST', '/questions/%s/delete' % qid, AGENT,
-                     {'from': 'pm', 'if_version': 1})
+                     {'from': 'kit', 'if_version': 1})
 
     def test_the_owner_withdraws_an_open_question_and_never_edits_one(self):
         qid = self.question()
         self.refused('invalid', 'from', 'POST', '/questions/%s/delete' % qid, OWNER,
-                     {'from': 'pm'})
+                     {'from': 'kit'})
         self.refused('conflict', 'if_version', 'POST', '/questions/%s/delete' % qid, OWNER,
                      {'if_version': 3})
         self.ok('POST', '/questions/%s/delete' % qid, OWNER, via='web')
@@ -1866,16 +1891,16 @@ class CreatorTest(ApiCase):
             before = self.store.get('questions', qid)
             with self.subTest(id=qid):
                 self.refused('conflict', 'status', 'POST', '/questions/%s/edit' % qid, AGENT,
-                             {'from': 'pm', 'if_version': version, 'title': 'x'})
+                             {'from': 'kit', 'if_version': version, 'title': 'x'})
                 self.refused('conflict', 'status', 'POST', '/questions/%s/delete' % qid, AGENT,
-                             {'from': 'pm', 'if_version': version})
+                             {'from': 'kit', 'if_version': version})
                 self.refused('conflict', 'status', 'POST', '/questions/%s/delete' % qid, OWNER)
                 self.unchanged('questions', qid, before)
 
     def test_a_stale_version_changes_nothing(self):
         qid = self.question()
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': 1, 'title': 'second'})
+                {'from': 'kit', 'if_version': 1, 'title': 'second'})
         tid = self.agent_todo()
         self.ok('POST', '/todos/%s/edit' % tid, AGENT,
                 {'from': 'worker 3', 'if_version': 1, 'title': 'second'})
@@ -1885,7 +1910,7 @@ class CreatorTest(ApiCase):
                 ('todos', '/todos/%s/edit' % tid, {'title': 'third'}),
                 ('todos', '/todos/%s/delete' % tid, {})):
             doc_id = qid if coll == 'questions' else tid
-            who = 'pm' if coll == 'questions' else 'worker 3'
+            who = 'kit' if coll == 'questions' else 'worker 3'
             before = self.store.get(coll, doc_id)
             with self.subTest(path=path):
                 self.refused('conflict', 'if_version', 'POST', path, AGENT,
@@ -1923,7 +1948,7 @@ class CreatorTest(ApiCase):
 
     def test_only_the_creator_edits_or_withdraws_a_to_do(self):
         tid = self.agent_todo()
-        pm = self.agent_todo('')            # stored as from: pm
+        pm = self.agent_todo('pm')          # a name like any other
         before = self.store.get('todos', tid)
         for name in ('worker 4', 'pm', 'Worker 3', 'you'):
             with self.subTest(claimed=name):
@@ -1961,7 +1986,7 @@ class ThirdFixTest(ApiCase):
             did = self.ok('POST', path, AGENT, body)['id']
             self.assertNotIn('from', self.store.get(coll, did))
 
-    def test_an_agents_from_on_a_question_is_a_session_key_or_the_pm(self):
+    def test_an_agents_from_on_a_question_is_a_session_key(self):
         self.api = api.Api(self.store, clock=CLOCK, session_keys=lambda: {'kit-2'})
         body = {'title': 't', 'options': OPTIONS, 'class': 'go'}
         for bad in ('you', 'Y o u', ' YOU ', 'уou', 'yｏu', 'pm͏', 'a\x00b',
@@ -1971,8 +1996,12 @@ class ThirdFixTest(ApiCase):
                              dict(body, **{'from': bad}))
         did = self.ok('POST', '/questions', AGENT, dict(body, **{'from': ' kit-2 '}))['id']
         self.assertEqual(self.store.get('questions', did)['from'], 'kit-2')
-        did = self.ok('POST', '/questions', AGENT, body)['id']
-        self.assertEqual(self.store.get('questions', did)['from'], 'pm')
+        for none in ('', '  ', 'pm'):
+            with self.subTest(none=none):
+                self.refused('invalid', 'from', 'POST', '/questions', AGENT,
+                             dict(body, **{'from': none}))
+        self.refused('invalid', 'from', 'POST', '/questions', AGENT, {'title': 't', 'class': 'go'},
+                     add_from=False)
 
     def test_an_owner_edit_of_an_acked_to_do_makes_it_pending_again(self):
         tid = self.ok('POST', '/todos', OWNER, {'title': 't'})['id']
@@ -1992,7 +2021,7 @@ class ThirdFixTest(ApiCase):
 class ParkedTest(ApiCase):
     def test_the_parked_state_reaches_the_backlog_view(self):
         views = Views()
-        self.api = api.Api(self.store, views=views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=views, clock=CLOCK)
         self.ok('GET', '/backlog', OWNER, None, {'state': 'parked'})
         self.ok('GET', '/backlog', OWNER, None, {'repo': 'kit', 'state': 'parked', 'fresh': '1'})
         self.assertEqual(views.calls, [('backlog', '', 'parked', False),
@@ -2063,7 +2092,7 @@ class SkillRouteTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = SkillViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def test_a_skill_with_its_body_and_the_snapshot_without_one(self):
         for role in (OWNER, AGENT):
@@ -2088,7 +2117,7 @@ class SkillRouteTest(ApiCase):
         self.assertEqual(self.views.calls, [])
 
     def test_no_skill_view_is_not_available(self):
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         self.refused('unavailable', 'views', 'GET', '/skills/builder', AGENT)
 
 
@@ -2096,7 +2125,7 @@ class RecordRouteTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = RecordViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def test_a_record_and_the_template(self):
         for role in (OWNER, AGENT):
@@ -2142,7 +2171,7 @@ class RecordRouteTest(ApiCase):
 
             def record_template(self, repo):
                 raise ValueError('C:\\secret\\.kit.json')
-        self.api = api.Api(self.store, views=Broken(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Broken(), clock=CLOCK)
         for path, name, cls in (('/records/kit/EX-1', 'record', 'OSError'),
                                 ('/records/kit/new', 'record_template', 'ValueError')):
             for role in (OWNER, AGENT):
@@ -2152,7 +2181,7 @@ class RecordRouteTest(ApiCase):
                                      'the %s view failed: %s' % (name, cls))
 
     def test_no_record_view_is_not_available(self):
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         for path in ('/records/kit/EX-1', '/records/kit/new'):
             with self.subTest(path=path):
                 self.refused('unavailable', 'views', 'GET', path, AGENT)
@@ -2198,7 +2227,7 @@ class QuestionRecordTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = BindViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def doc(self, qid):
         return self.store.docs('questions')[qid]
@@ -2242,7 +2271,7 @@ class QuestionRecordTest(ApiCase):
                 if repo == 'KitOwn':
                     raise HubError('not_found', 'no such record', 'id')
                 return BindViews.record(self, repo, id)
-        self.api = api.Api(self.store, views=Two(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Two(), clock=CLOCK)
         obj = self.refused('not_found', 'record', 'POST', '/questions', AGENT,
                            {'title': 't', 'record': {'repo': 'KitOwn', 'id': 'EX-1'}})
         self.assertIn("the repo key that holds it is kit", obj['error']['message'])
@@ -2260,14 +2289,14 @@ class QuestionRecordTest(ApiCase):
         self.assertEqual(self.store.docs('questions'), {})
         qid = self.question()
         self.refused('invalid', 'record', 'POST', '/questions/%s/edit' % qid, AGENT,
-                     {'from': 'pm', 'if_version': 1, 'record': bind})
+                     {'from': 'kit', 'if_version': 1, 'record': bind})
 
     def test_a_record_is_refused_when_the_server_has_no_record_view(self):
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Views(), clock=CLOCK)
         obj = self.refused('unavailable', 'record', 'POST', '/questions', AGENT,
                            {'title': 't', 'record': {'repo': 'kit', 'id': 'EX-1'}})
         self.assertIn('record kit:EX-1 could not be checked', obj['error']['message'])
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         self.refused('unavailable', 'record', 'POST', '/questions', AGENT,
                      {'title': 't', 'record': {'repo': 'kit', 'id': 'EX-1'}})
 
@@ -2275,7 +2304,7 @@ class QuestionRecordTest(ApiCase):
         class Broken(object):
             def record(self, repo, id):
                 raise OSError('C:\\secret\\folder is gone')
-        self.api = api.Api(self.store, views=Broken(), clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=Broken(), clock=CLOCK)
         obj = self.refused('unavailable', 'record', 'POST', '/questions', AGENT,
                            {'title': 't', 'record': {'repo': 'kit', 'id': 'EX-1'}})
         self.assertIn('OSError', obj['error']['message'])
@@ -2284,20 +2313,20 @@ class QuestionRecordTest(ApiCase):
     def test_an_open_question_is_bound_rebound_and_cleared_by_its_asker(self):
         qid = self.question()
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': 1, 'record': {'repo': 'kit', 'id': 'EX-1'}})
+                {'from': 'kit', 'if_version': 1, 'record': {'repo': 'kit', 'id': 'EX-1'}})
         self.assertEqual(self.doc(qid)['record'], {'repo': 'kit', 'id': 'EX-1'})
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': 2, 'record': {'repo': 'kit', 'id': 'EX-2'}})
+                {'from': 'kit', 'if_version': 2, 'record': {'repo': 'kit', 'id': 'EX-2'}})
         self.assertEqual(self.doc(qid)['record'], {'repo': 'kit', 'id': 'EX-2'})
         for version, cleared in ((3, None), (4, '')):
             with self.subTest(cleared=cleared):
                 self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                        {'from': 'pm', 'if_version': version, 'record': cleared,
+                        {'from': 'kit', 'if_version': version, 'record': cleared,
                          'class': 'go'})      # unbound, it needs a class again
                 self.assertIsNone(self.doc(qid)['record'])
         self.assertEqual(self.views.calls, [('kit', 'EX-1'), ('kit', 'EX-2')])
         self.refused('not_found', 'record', 'POST', '/questions/%s/edit' % qid, AGENT,
-                     {'from': 'pm', 'if_version': 5, 'record': {'repo': 'kit', 'id': 'EX-404'}})
+                     {'from': 'kit', 'if_version': 5, 'record': {'repo': 'kit', 'id': 'EX-404'}})
 
     def test_an_edit_refused_for_its_asker_or_its_status_reads_no_backlog(self):
         qid = self.question()
@@ -2306,13 +2335,13 @@ class QuestionRecordTest(ApiCase):
                      {'from': 'someone', 'if_version': 1, 'record': bind})
         self.ok('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0})
         self.refused('conflict', 'status', 'POST', '/questions/%s/edit' % qid, AGENT,
-                     {'from': 'pm', 'if_version': 2, 'record': bind})
+                     {'from': 'kit', 'if_version': 2, 'record': bind})
         self.assertEqual(self.views.calls, [])
 
     def test_an_unbound_question_from_before_still_edits_and_is_answered(self):
         qid = self.question()
         self.ok('POST', '/questions/%s/edit' % qid, AGENT,
-                {'from': 'pm', 'if_version': 1, 'title': 'which'})
+                {'from': 'kit', 'if_version': 1, 'title': 'which'})
         self.ok('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 1})
         self.assertNotIn('record', self.doc(qid))
         self.assertEqual(self.views.calls, [])
@@ -2331,7 +2360,7 @@ class QuestionClassTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = BindViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def ask(self, **kw):
         return dict({'title': 't', 'repo': 'kit', 'options': OPTIONS}, **kw)
@@ -2340,7 +2369,7 @@ class QuestionClassTest(ApiCase):
         return self.store.docs('questions')[qid]
 
     def edit(self, qid, **kw):
-        return dict({'from': 'pm', 'if_version': self.doc(qid)['version']}, **kw)
+        return dict({'from': 'kit', 'if_version': self.doc(qid)['version']}, **kw)
 
     def test_each_class_is_kept_on_the_question(self):
         self.assertEqual(hubvalidate.QUESTION_CLASSES, ('rule', 'machine', 'cross-repo', 'go'))
@@ -2384,7 +2413,7 @@ class QuestionClassTest(ApiCase):
 
     def test_an_old_question_with_neither_still_takes_an_edit_of_its_text(self):
         doc = self.store.add('questions', {'status': 'open', 'title': 'old', 'repo': 'kit',
-                                           'from': 'pm', 'options': OPTIONS})
+                                           'from': 'kit', 'options': OPTIONS})
         qid = doc['id'] if isinstance(doc, dict) else doc.id
         self.ok('POST', '/questions/%s/edit' % qid, AGENT, self.edit(qid, title='older'))
         self.assertEqual(self.doc(qid)['title'], 'older')
@@ -2398,201 +2427,6 @@ class QuestionClassTest(ApiCase):
         got = {p['id']: p for p in self.ok('GET', '/pending', AGENT)['items']}
         self.assertEqual(got[classed]['class'], 'cross-repo')
         self.assertNotIn('class', got[bound])
-
-
-class SweepViews(BindViews):
-    """The backlog and record views for `questions bind`: repo kit holds a parked record citing
-    Q-1000, an owner-blocked one citing Q-1001 in its owner_ask, a parked one citing Q-1002
-    (answered), one citing Q-1002 and Q-1003, a parked one citing nothing, a parked one citing
-    Q-9999 (no such question), and a blocked one that waits on a tool (not the owner's) yet cites Q-1003 and Q-1004. RECS are
-    the record views of the blocked ones; any other id answers as BindViews does."""
-
-    ITEMS = [{'id': 'EX-1', 's': 'parked', 'q': 'Q-1000 (the owner)'},
-             {'id': 'EX-2', 's': 'blocked'},
-             {'id': 'EX-3', 's': 'parked', 'q': 'Q-1002'},
-             {'id': 'EX-4', 's': 'parked', 'q': 'Q-1002 and Q-1003'},
-             {'id': 'EX-5', 's': 'parked', 'q': 'later'},
-             {'id': 'EX-6', 's': 'parked', 'q': 'Q-9999'},
-             {'id': 'EX-7', 's': 'blocked'},
-             {'id': 'EX-8', 's': 'open'}]
-    OWNER = {'value': 'owner', 'kind': 'owner'}
-    RECS = {'EX-2': {'blockers': [OWNER], 'hold': {'owner_ask': 'Q-1001: which one', 'q': None},
-                     'body': ''},
-            'EX-7': {'blockers': [{'value': 'tool:x', 'kind': 'tool'}],
-                     'hold': {'owner_ask': 'Q-1004: not for the owner', 'q': 'Q-1003'},
-                     'body': 'Blocked on Q-1004'},
-            'EX-12': {'blockers': [{'value': 'owner Q-1003', 'kind': 'owner'}], 'hold': {},
-                      'body': ''},
-            'EX-13': {'blockers': [OWNER], 'hold': {},
-                      'body': 'Blocked on Q-1004 until it is answered\nsee Q-1001'}}
-
-    def backlog(self, repo='', state='', fresh=False):
-        self.fresh = getattr(self, 'fresh', []) + [fresh]
-        return [{'repo': 'kit', 'items': list(self.ITEMS), 'error': None},
-                {'repo': 'down', 'items': [], 'error': 'git timed out'}]
-
-    def record(self, repo, id):
-        if id not in self.RECS:
-            return BindViews.record(self, repo, id)
-        return dict(self.RECS[id], repo='kit', id=id, where='open')
-
-
-class QuestionBindTest(ApiCase):
-    """questions bind: the PM pairs each parked or owner-blocked record with the open question it
-    cites (docs/hub-questions.md "Binding the open questions")."""
-
-    def setUp(self):
-        ApiCase.setUp(self)
-        self.views = SweepViews()
-        self.views.ITEMS = [dict(i, id=i['id']) for i in SweepViews.ITEMS]
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
-        self.q = [self.question() for _ in range(5)]
-        self.assertEqual(self.q, ['Q-1000', 'Q-1001', 'Q-1002', 'Q-1003', 'Q-1004'])
-        self.ok('POST', '/questions/Q-1002/answer', OWNER, {'choice': 0})
-
-    def bind(self, **body):
-        return self.ok('POST', '/questions/bind', AGENT, dict({'from': 'pm'}, **body))
-
-    def test_a_dry_run_lists_pairs_misses_and_records_citing_several_questions(self):
-        before = self.store.snapshot()
-        got = self.bind(apply=False)
-        self.assertEqual(self.store.snapshot(), before)
-        self.assertEqual(got['pairs'], [
-            {'question': 'Q-1000', 'record': {'repo': 'kit', 'id': 'EX-1'}, 'bound': False},
-            {'question': 'Q-1001', 'record': {'repo': 'kit', 'id': 'EX-2'}, 'bound': False}])
-        self.assertEqual(got['multi'], [{'record': {'repo': 'kit', 'id': 'EX-4'},
-                                         'questions': ['Q-1002', 'Q-1003']}])
-        self.assertEqual(sorted((m['record']['repo'], m['record']['id'] or '', m['why'])
-                                for m in got['misses']),
-                         [('down', '', 'the repository could not be read'),
-                          ('kit', 'EX-5', 'cites no question'),
-                          ('kit', 'EX-6', 'Q-9999 is not a hub question')])
-        # Q-1002 is answered, which binds now, but EX-4 cites it too
-        self.assertEqual((got['applied'], got['skipped'], got['failed']),
-                         (False, [{'question': 'Q-1002', 'why': 'cited by more than one record'}],
-                          []))
-        self.assertEqual(self.views.fresh, [False])     # EX-7 cites two, on no owner block: unread
-
-    def test_apply_reads_the_backlog_fresh(self):
-        self.bind(apply=True)
-        self.assertEqual(self.views.fresh, [True])
-
-    def test_apply_binds_open_questions_only(self):
-        got = self.bind(apply=True)
-        self.assertEqual([(p['question'], p['bound']) for p in got['pairs']],
-                         [('Q-1000', True), ('Q-1001', True)])
-        docs = self.store.docs('questions')
-        self.assertEqual(docs['Q-1000']['record'], {'repo': 'kit', 'id': 'EX-1'})
-        self.assertEqual(docs['Q-1001']['record'], {'repo': 'kit', 'id': 'EX-2'})
-        self.assertNotIn('record', docs['Q-1002'])
-        self.assertNotIn('record', docs['Q-1003'])      # only a multi-cite record names it
-        # asked with a class, a question bound to its record drops it; one left unbound keeps it
-        self.assertEqual([docs[q].get('class') for q in ('Q-1000', 'Q-1001', 'Q-1002')],
-                         [None, None, 'go'])
-        again = self.bind(apply=True)       # nothing left to do: both are bound already
-        self.assertEqual((again['pairs'], [(s['question'], s['why']) for s in again['skipped']]),
-                         ([], [('Q-1000', 'already bound to this record'),
-                               ('Q-1001', 'already bound to this record'),
-                               ('Q-1002', 'cited by more than one record')]))
-
-    def test_apply_binds_an_answered_question_and_files_its_answer_at_once(self):
-        self.views.ITEMS = [{'id': 'EX-1', 's': 'parked', 'q': 'Q-1002'}]
-        filed = []
-        self.views.record_answer = lambda *a: filed.append(a[:3]) or {'lines': []}
-        dry = self.bind(apply=False)
-        self.assertEqual(dry['pairs'], [{'question': 'Q-1002', 'bound': False,
-                                         'record': {'repo': 'kit', 'id': 'EX-1'}}])
-        self.assertEqual(filed, [])
-        got = self.bind(apply=True)
-        self.assertEqual([(p['question'], p['bound'], p['filing']) for p in got['pairs']],
-                         [('Q-1002', True, {'filed': True})])
-        d = self.store.docs('questions')['Q-1002']
-        self.assertEqual((d['record'], d['status']), ({'repo': 'kit', 'id': 'EX-1'}, 'filed'))
-        self.assertEqual(filed, [('kit', 'EX-1', 'Q-1002')])
-
-    def test_an_answered_question_whose_filing_fails_is_bound_and_left_for_the_pm(self):
-        self.views.ITEMS = [{'id': 'EX-1', 's': 'parked', 'q': 'Q-1002'}]
-
-        def busy(*a):
-            raise HubError('store', 'C:\\work is busy', '')
-        self.views.record_answer = busy
-        got = self.bind(apply=True)
-        self.assertEqual([(p['question'], p['bound'], p['filing']) for p in got['pairs']],
-                         [('Q-1002', True, {'filed': False, 'code': 'store',
-                                            'message': api.FILING_SAYS['store']})])
-        d = self.store.docs('questions')['Q-1002']
-        self.assertEqual((d['record'], d['status'], d['filing']['code']),
-                         ({'repo': 'kit', 'id': 'EX-1'}, 'answered', 'store'))
-
-    def test_a_filing_that_moved_or_found_no_answer_says_so(self):
-        for got, want in (({'id': 'Q-1002', 'filed': False, 'moved': True},
-                           {'filed': False, 'moved': True}),
-                          (None, {'filed': False, 'unanswered': True})):
-            with self.subTest(got=got):
-                self.setUp()
-                self.views.ITEMS = [{'id': 'EX-1', 's': 'parked', 'q': 'Q-1002'}]
-                with mock.patch.object(api, 'file_answer', lambda *a, **kw: got):
-                    pairs = self.bind(apply=True)['pairs']
-                self.assertEqual([(p['question'], p['filing']) for p in pairs],
-                                 [('Q-1002', want)])
-
-    def test_a_question_marked_done_or_logged_is_still_a_miss(self):
-        self.views.ITEMS = [{'id': 'EX-1', 's': 'parked', 'q': 'Q-1002'}]
-        self.ok('POST', '/questions/Q-1002/done', AGENT, {'why': 'a one-off go', 'if_version': 2})
-        got = self.bind(apply=True)
-        self.assertEqual(([m['why'] for m in got['misses'] if m['record']['repo'] == 'kit'],
-                          got['pairs']), (['Q-1002 is done, not open or answered'], []))
-
-    def test_a_question_a_multi_cite_record_also_cites_is_bound_to_neither(self):
-        self.views.ITEMS.append({'id': 'EX-9', 's': 'parked', 'q': 'Q-1000 and Q-1004'})
-        got = self.bind(apply=True)
-        self.assertEqual([p['question'] for p in got['pairs']], ['Q-1001'])
-        self.assertEqual([(s['question'], s['why']) for s in got['skipped']],
-                         [('Q-1000', 'cited by more than one record'),
-                          ('Q-1002', 'cited by more than one record')])
-        self.assertNotIn('record', self.store.docs('questions')['Q-1000'])
-
-    def test_cites_come_from_blocked_on_and_the_blocked_on_body_line(self):
-        self.views.ITEMS = [{'id': 'EX-12', 's': 'blocked'}, {'id': 'EX-13', 's': 'blocked'}]
-        got = self.bind(apply=False)
-        # EX-13's body also says "see Q-1001": only the `Blocked on` line counts
-        self.assertEqual([(p['question'], p['record']['id']) for p in got['pairs']],
-                         [('Q-1003', 'EX-12'), ('Q-1004', 'EX-13')])
-        self.assertEqual(([m['record']['repo'] for m in got['misses']], got['multi']), (['down'], []))
-
-    def test_a_blocked_record_that_cannot_be_read_is_a_miss(self):
-        self.views.ITEMS = [{'id': 'EX-11', 's': 'blocked'}]
-        got = self.bind(apply=False)
-        self.assertEqual([(m['record']['id'], m['why']) for m in got['misses'] if m['record']['repo'] == 'kit'],
-                         [('EX-11', 'the record could not be read (not_found)')])
-        self.assertEqual(got['pairs'], [])
-
-    def test_a_question_bound_elsewhere_or_cited_twice_is_skipped(self):
-        self.ok('POST', '/questions/Q-1000/edit', AGENT, {'from': 'pm', 'if_version': 1,
-                                                       'record': {'repo': 'kit', 'id': 'EX-2'}})
-        self.views.ITEMS.append({'id': 'EX-8', 's': 'parked', 'q': 'Q-1001'})
-        got = self.bind(apply=True)
-        self.assertEqual(got['pairs'], [])
-        self.assertEqual({(s['question'], s['why']) for s in got['skipped']},
-                         {('Q-1000', 'bound to another record'),
-                          ('Q-1001', 'cited by more than one record'),
-                          ('Q-1002', 'cited by more than one record')})
-        self.assertNotIn('record', self.store.docs('questions')['Q-1001'])
-
-    def test_a_record_that_fails_its_check_is_reported_and_the_rest_are_bound(self):
-        self.views.ITEMS[0]['id'] = 'EX-404'
-        got = self.bind(apply=True)
-        self.assertEqual([(p['question'], p['bound']) for p in got['pairs']], [('Q-1001', True)])
-        self.assertEqual([(f['question'], f['code']) for f in got['failed']],
-                         [('Q-1000', 'not_found')])
-        self.assertNotIn('record', self.store.docs('questions')['Q-1000'])
-
-    def test_only_the_pm_binds(self):
-        for who in ('some-coordinator', ' x '):
-            self.refused('forbidden', 'from', 'POST', '/questions/bind', AGENT,
-                         {'from': who, 'apply': True})
-        self.refused('forbidden', 'role', 'POST', '/questions/bind', OWNER, {'from': 'pm'})
-        self.assertNotIn('record', self.store.docs('questions')['Q-1000'])
 
 
 class WriteViews(object):
@@ -2626,7 +2460,7 @@ class RecordWriteRouteTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = WriteViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def test_each_write_hands_the_view_its_fields(self):
         self.assertEqual(self.ok('POST', '/records/kit', OWNER,
@@ -2730,7 +2564,7 @@ class ApprovalRouteTest(ApiCase):
         def checkout(repo_id):
             self.asked.append(repo_id)
             return self.repo.root if repo_id == approvals.repo_id(self.URL) else None
-        self.api = api.Api(self.store, clock=CLOCK, approval_key=lambda: self.KEY,
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK, approval_key=lambda: self.KEY,
                            checkout=checkout)
 
     def files(self):
@@ -2778,7 +2612,7 @@ class ApprovalRouteTest(ApiCase):
         self.refused('invalid', 'repo', 'POST', '/approvals', AGENT,
                      {'repo': 'https://github.com/Owner/Other', 'title': 't',
                       'head': self.repo.initial, 'files': self.files(), 'branch': 'kit/x'})
-        self.api = api.Api(self.store, clock=CLOCK)         # no checkout given: fails closed
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)         # no checkout given: fails closed
         self.refused('invalid', 'repo', 'POST', '/approvals', AGENT,
                      {'repo': self.URL, 'title': 't', 'head': self.repo.initial,
                       'files': self.files(), 'branch': 'kit/x'})
@@ -2903,7 +2737,7 @@ class OpApprovalRouteTest(ApiCase):
         def checkout(repo_id):
             self.asked.append(repo_id)
             return None
-        self.api = api.Api(self.store, clock=CLOCK, approval_key=lambda: self.KEY,
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK, approval_key=lambda: self.KEY,
                            checkout=checkout)
 
     def add(self, **kw):
@@ -3018,9 +2852,6 @@ class PushStatusTest(ApiCase):
             self.calls.append(recipient)
             return push.Sent(self.states.get(recipient, push.WRITTEN), None, None, False)
 
-        def is_pm(self, recipient):
-            return False
-
     def setUp(self):
         super().setUp()
         self.api = api.Api(self.store, clock=CLOCK, session_keys=lambda: {'kit'})
@@ -3060,25 +2891,23 @@ class PushStatusTest(ApiCase):
 
     def test_a_running_worker_is_up_with_nothing_undelivered(self):
         self.run_worker()
-        self.assertEqual(self.status(), {'state': 'up', 'last': None, 'undelivered': 0,
-                                         'set_aside': None})
+        self.assertEqual(self.status(), {'state': 'up', 'undelivered': 0, 'set_aside': None})
 
     def test_a_worker_whose_start_failed_is_down(self):
         self.assertEqual(self.status()['state'], 'down', 'made, not started')
         with mock.patch.object(self.store, 'snapshot', side_effect=RuntimeError('no')):
             with self.assertRaises(RuntimeError):
                 self.worker.start()
-        self.assertEqual(self.status(), {'state': 'down', 'last': None, 'undelivered': 0,
-                                         'set_aside': None})
+        self.assertEqual(self.status(), {'state': 'down', 'undelivered': 0, 'set_aside': None})
 
-    def test_a_delivery_to_the_pm_not_written_is_down_and_counts_the_item(self):
-        self.fake.states['pm'] = push.NO_SESSION
+    def test_a_delivery_not_written_counts_the_item_until_a_try_is_written(self):
+        self.fake.states['kit'] = push.NOT_WRITTEN
         self.run_worker()
         self.answered()
-        self.until({'state': 'down', 'last': push.NO_SESSION, 'undelivered': 1})
-        self.fake.states['pm'] = push.WRITTEN
+        self.until({'state': 'up', 'undelivered': 1})
+        self.fake.states['kit'] = push.WRITTEN
         self.t[0] += push.SCHEDULE_S[0]
-        self.until({'state': 'up', 'last': push.WRITTEN, 'undelivered': 0})
+        self.until({'state': 'up', 'undelivered': 0})
 
     def test_an_ended_asking_session_does_not_make_delivery_down(self):
         self.fake.states['kit'] = push.NO_SESSION
@@ -3090,21 +2919,7 @@ class PushStatusTest(ApiCase):
             threading.Event().wait(0.05)
         self.assertEqual(self.fake.calls[:1], ['kit'])
         got = self.status()
-        self.assertEqual((got['state'], got['last'], got['undelivered']), ('up', None, 1), got)
-
-    def test_the_last_state_is_the_pms_whatever_order_the_round_tries(self):
-        # poll() on this thread, so the order is fixed: the PM's earlier item makes the PM the
-        # first recipient of the round, the ended session the last one tried
-        self.fake.states['kit'] = push.NO_SESSION
-        self.worker.begin()
-        self.answered()
-        self.worker.poll()
-        self.t[0] += push.SCHEDULE_S[0]
-        self.answered(**{'from': 'kit'})
-        self.worker.poll()
-        self.assertEqual(self.fake.calls, ['pm', 'pm', 'kit'], 'the ended session was tried last')
-        got = self.status()
-        self.assertEqual((got['last'], got['undelivered']), (push.WRITTEN, 1), got)
+        self.assertEqual((got['state'], got['undelivered']), ('up', 1), got)
 
     def test_a_worker_whose_thread_ended_is_down(self):
         self.run_worker()
@@ -3116,15 +2931,14 @@ class PushStatusTest(ApiCase):
         def broken():
             raise RuntimeError('no')
         self.api.push_status = broken
-        self.assertEqual(self.status(), {'state': 'down', 'last': 'RuntimeError', 'undelivered': None,
-                                         'set_aside': None})
+        self.assertEqual(self.status(), {'state': 'down', 'undelivered': None, 'set_aside': None})
 
     # the snapshot and health carry the hub's session-watch job as the push worker read it
     def seen(self, role=OWNER):
         return (self.ok('GET', '/snapshot', OWNER)['watcher'], self.ok('GET', '/health', role)['watcher'])
 
     def test_no_worker_is_null_in_the_snapshot_and_health(self):
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         self.assertEqual(self.seen(), (None, None))
 
     def test_a_worker_says_the_session_watch_jobs_state_and_age(self):
@@ -3153,12 +2967,12 @@ class PushStatusTest(ApiCase):
 
     # GET health carries the same push value as the snapshot
     def test_health_push_is_null_with_no_worker(self):
-        self.api = api.Api(self.store, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK)
         self.assertIsNone(self.ok('GET', '/health', OWNER)['push'])
 
     def test_health_push_is_up_with_a_running_worker(self):
         self.run_worker()
-        want = {'state': 'up', 'last': None, 'undelivered': 0, 'set_aside': None}
+        want = {'state': 'up', 'undelivered': 0, 'set_aside': None}
         self.assertEqual(self.ok('GET', '/health', AGENT)['push'], want)
         self.assertEqual(self.ok('GET', '/health', OWNER)['push'], self.status())
 
@@ -3179,7 +2993,7 @@ class ScheduleTest(ApiCase):
         self.launcher = [('kit', 'C:\\checkouts\\Kit', 'Kit'), ('alpha', 'C:\\checkouts\\Alpha', 'Alpha')]
         self.seen = None
         self.state = {}         # the tick's records by schedule key, as tick.read_state gives them
-        self.api = api.Api(self.store, clock=CLOCK, schedule_repos=lambda: list(self.launcher),
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK, schedule_repos=lambda: list(self.launcher),
                            tick_seen=lambda: self.seen, tick_state=lambda: self.state)
 
     def body(self, **kw):
@@ -3502,7 +3316,8 @@ class SettingsTest(ApiCase):
         self.entries = [('kit', {'repo': 'Kit', 'agent': True}),
                         ('paused', {'repo': 'P', 'agent': True, 'autostart': False}),
                         ('spare', {'repo': 'C', 'agent': True})]
-        self.api = api.Api(self.store, clock=CLOCK, coordinator_entries=lambda: list(self.entries))
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK,
+                           coordinator_entries=lambda: list(self.entries))
 
     def switch(self, key, value, **kw):
         return self.ok('POST', '/settings', OWNER,
@@ -3596,7 +3411,7 @@ class FindingsTest(ApiCase):
         ApiCase.setUp(self)
         self.views = FindingViews([finding(), finding(fingerprint=FP2, repo='other',
                                                       target='OT-1', new=False)])
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def mark(self, status='dismissed', **kw):
         return self.ok('POST', '/finding_marks', OWNER, dict(kw, fingerprint=FP, status=status))
@@ -3706,7 +3521,7 @@ class FindingsTest(ApiCase):
             with self.subTest(path=path):
                 obj = self.refused('unavailable', 'views', method, path, OWNER, body)
                 self.assertNotIn('secret', obj['error']['message'])
-        self.api = api.Api(self.store, views=None, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=None, clock=CLOCK)
         self.refused('unavailable', 'views', 'GET', '/findings', AGENT)
 
     def test_hostile_finding_text_round_trips_as_data(self):
@@ -4034,7 +3849,7 @@ class FilingTest(ApiCase):
         self.views = FileViews()
         self.times = iter('2026-01-02T03:04:%02d+00:00' % s for s in range(5, 60))
         self.now = next(self.times)
-        self.api = api.Api(self.store, views=self.views, clock=lambda: self.now)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=lambda: self.now)
 
     def tick(self):
         self.now = next(self.times)
@@ -4096,7 +3911,7 @@ class FilingTest(ApiCase):
         # no wait of the asker's is blocked when the owner answers: a later one still gets it
         mono = [1000.0]
         self.api = api.Api(self.store, views=self.views, clock=lambda: self.now,
-                           session_keys=lambda: {'kit-1'}, now=lambda: mono[0])
+                           session_keys=lambda: {'kit', 'kit-1'}, now=lambda: mono[0])
         logs, dones = (self.question(**{'from': 'kit-1', 'record': {'repo': 'kit', 'id': rid}})
                        for rid in ('EX-1', 'EX-2'))
         mine = self.bound('EX-1')
@@ -4108,17 +3923,17 @@ class FilingTest(ApiCase):
             got = self.ok('GET', '/wait', AGENT, query={'pending': '1', 'for': key, 'timeout': '0'})
             return [(p['id'], p.get('filed')) for p in got['pending']]
         self.assertEqual(wait('kit-1'), [(logs, True), (dones, True)])
-        # the PM: its own filed question alone, however long the asker's wait
-        self.assertEqual(wait('pm'), [(mine, True)])
+        # the other asker: its own filed question alone, however long the first one's wait
+        self.assertEqual(wait('kit'), [(mine, True)])
         mono[0] += 5 * 3600
-        self.assertEqual(wait('pm'), [(mine, True)])
+        self.assertEqual(wait('kit'), [(mine, True)])
         self.ok('POST', '/questions/%s/log' % logs, AGENT,
                 {'if_version': self.doc(logs)['version']})
         self.ok('POST', '/questions/%s/done' % dones, AGENT,
-                {'why': 'filed in EX-2', 'if_version': self.doc(dones)['version']})
+                {'why': 'filed in EX-2', 'from': 'kit-1', 'if_version': self.doc(dones)['version']})
         self.assertEqual((self.doc(logs)['status'], self.doc(dones)['status']), ('logged', 'done'))
         self.assertEqual(wait('kit-1'), [])
-        self.assertEqual(wait('pm'), [(mine, True)])
+        self.assertEqual(wait('kit'), [(mine, True)])
 
     def test_the_answer_returns_before_a_slow_record_write_and_is_filed_after(self):
         # the server's filing (serve._file_later): the record write's fetch and push run off
@@ -4235,7 +4050,7 @@ class FilingTest(ApiCase):
                                        'message': api.FILING_SAYS['unavailable']})
         self.assertGreater(d['version'], first['version'])
 
-    def test_a_repo_with_no_store_is_left_to_the_pm_and_swept_with_no_write(self):
+    def test_a_repo_with_no_store_is_left_to_its_asker_and_swept_with_no_write(self):
         qid = self.bound()
         self.views.fail = HubError('no_store', 'C:\\pm\\data names no store', 'repo')
         got = self.answer(qid)
@@ -4243,7 +4058,7 @@ class FilingTest(ApiCase):
         self.assertEqual((got['status'], d['status']), ('answered', 'answered'))
         self.assertEqual(d['filing'], {'at': self.now, 'code': 'no_store',
                                        'message': api.FILING_SAYS['no_store']})
-        self.assertIn('the PM handles this answer', d['filing']['message'])
+        self.assertIn('its asker handles this answer', d['filing']['message'])
         self.assertNotIn('tries again', d['filing']['message'])
         self.assertEqual(self.pending(), [qid])
         tried = len(self.views.filed)
@@ -4289,13 +4104,13 @@ class FilingTest(ApiCase):
         self.assertEqual((d['filing'], d['via']), (first['filing'], 'race'))
         self.assertGreater(d['version'], first['version'])
 
-    def test_a_record_closed_meanwhile_falls_back_to_the_pm(self):
+    def test_a_record_closed_meanwhile_falls_back_to_its_asker(self):
         qid = self.bound()
         self.views.fail = HubError('not_found', 'no such record', 'id')
         self.answer(qid)
         d = self.doc(qid)
         self.assertEqual((d['status'], d['filing']['code']), ('answered', 'not_found'))
-        self.assertIn('the PM handles this answer', d['filing']['message'])
+        self.assertIn('its asker handles this answer', d['filing']['message'])
         self.assertEqual(self.pending(), [qid])
         self.ok('POST', '/questions/%s/log' % qid, AGENT,
                 {'if_version': d['version'], 'unfiled': 'the record is closed'})
@@ -4308,7 +4123,7 @@ class FilingTest(ApiCase):
         self.assertEqual(len(self.views.filed), 1, 'a logged question is never filed')
 
     def test_a_server_with_no_record_write_leaves_the_answer_to_the_pm(self):
-        self.api = api.Api(self.store, views=BindViews(), clock=lambda: self.now)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=BindViews(), clock=lambda: self.now)
         qid = self.bound()
         got = self.answer(qid)
         self.assertEqual((got['status'], got['filing']['code']), ('answered', 'unavailable'))
@@ -4494,7 +4309,7 @@ class FiledAsTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         self.views = StateViews()
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def filed_as(self, rid, state, moved=None, choice=0, **kw):
         self.views.states[rid] = state
@@ -4547,6 +4362,7 @@ class StandingRuleTest(ApiCase):
     """The owner's standing-rule box: `standing` true with an answer to a question bound to a
     record, or alone on one answered already (the promote): `standing` {at, via}, so the PM
     logs it (docs/hub-questions.md "A standing rule")."""
+    FROM = 'kit-1'                  # setUp's Api knows only kit-1
 
     def setUp(self):
         ApiCase.setUp(self)
@@ -4572,13 +4388,14 @@ class StandingRuleTest(ApiCase):
         return self.ok('POST', '/questions/%s/answer' % qid, OWNER, body)
 
     def for_pm(self):
+        # `pm` is no asker here: no standing rule falls to it
         return [p['id'] for p in self.ok('GET', '/pending', AGENT, query={'for': 'pm'})['items']]
 
     def for_asker(self):
         return [p['id'] for p in self.ok('GET', '/pending', AGENT,
                                          query={'for': 'kit-1'})['items']]
 
-    def test_the_box_makes_a_filed_answer_a_standing_rule_the_pm_reads(self):
+    def test_the_box_makes_a_filed_answer_a_standing_rule_its_asker_reads(self):
         plain, rule = self.bound(), self.bound('EX-2')
         self.answer(plain, {'choice': 0})
         self.tick()
@@ -4588,9 +4405,9 @@ class StandingRuleTest(ApiCase):
         self.assertEqual(d['standing'], {'at': self.now, 'via': 'api'})
         self.assertNotIn('standing', self.doc(plain))
         self.assertEqual(len(self.views.filed), 2, 'a standing answer is filed like any other')
-        # the asker still reads both; the PM reads the standing one while the asker is reachable
+        # the asker reads both; nobody else reads the standing one
         self.assertEqual(self.for_asker(), [plain, rule])
-        self.assertEqual(self.for_pm(), [rule])
+        self.assertEqual(self.for_pm(), [])
         flags = {p['id']: p.get('standing') for p in self.ok('GET', '/pending', AGENT)['items']}
         self.assertEqual(flags, {plain: None, rule: True})
 
@@ -4627,7 +4444,7 @@ class StandingRuleTest(ApiCase):
                          ('filed', before['answer'], before['filed_at']))
         self.assertEqual((got['version'], d['version']), (before['version'] + 1,) * 2)
         self.assertEqual(len(self.views.filed), 1, 'not filed again')
-        self.assertEqual(self.for_pm(), [qid])
+        self.assertEqual((self.for_pm(), self.for_asker()), ([], [qid]))
 
     def test_an_answer_whose_filing_failed_can_be_promoted(self):
         qid = self.bound()
@@ -4652,7 +4469,7 @@ class StandingRuleTest(ApiCase):
         self.refused('invalid', 'choice', 'POST', path % rule, OWNER, {'standing': False})
         self.refused('invalid', 'choice', 'POST', path % rule, OWNER, {})
 
-    def test_a_standing_rule_is_logged_by_the_pm_never_marked_done(self):
+    def test_a_standing_rule_is_logged_by_its_asker_never_marked_done(self):
         qid = self.bound()
         self.answer(qid, {'choice': 0, 'standing': True})
         v = self.doc(qid)['version']
@@ -4689,7 +4506,7 @@ class AnswerStoreTest(trw.Case):
         self.addCleanup(shutil.rmtree, hub, True)
         self.store = Store.open(hub, clock=CLOCK)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def test_site_views_file_the_answer_then_read_the_repository_again(self):
         out = self.views.record_answer('r', 'FOO', 'Q-1000', NOW, 'Which one?', 'first', '', 'web',
@@ -4700,7 +4517,7 @@ class AnswerStoreTest(trw.Case):
 
     def test_the_owner_answer_route_files_into_the_record_and_marks_it_filed(self):
         status, got = self.api.call('POST', BASE + '/questions', AGENT,
-                                    {'title': 'Which one?', 'options': OPTIONS,
+                                    {'title': 'Which one?', 'options': OPTIONS, 'from': 'kit',
                                      'record': {'repo': 'r', 'id': 'FOO'}})
         self.assertEqual((status, got['id']), (200, 'Q-1000'), got)
         status, got = self.api.call('POST', BASE + '/questions/Q-1000/answer', OWNER,
@@ -4721,7 +4538,7 @@ class AnswerStoreTest(trw.Case):
         root = self.repo.root
         self.backlog.record = lambda repo, rid: hbacklog.read_record('r', root, rid)
         self.api.call('POST', BASE + '/questions', AGENT,
-                      {'title': 'Which one?', 'options': OPTIONS,
+                      {'title': 'Which one?', 'options': OPTIONS, 'from': 'kit',
                        'record': {'repo': 'r', 'id': 'FOO'}})
         status, got = self.api.call('POST', BASE + '/questions/Q-1000/answer', OWNER,
                                     {'choice': 'other', 'note': 'neither'}, via='web')
@@ -4756,12 +4573,12 @@ class AnswerNoStoreTest(trw.Case):
         self.addCleanup(shutil.rmtree, hub, True)
         self.store = Store.open(hub, clock=CLOCK)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, session_keys=KNOWN, views=self.views, clock=CLOCK)
 
     def test_the_owner_answer_is_left_to_the_pm_with_the_no_store_phrase(self):
         before = self.repo.git('for-each-ref', smod.STORE_REF)
         self.api.call('POST', BASE + '/questions', AGENT,
-                      {'title': 'Which one?', 'options': OPTIONS,
+                      {'title': 'Which one?', 'options': OPTIONS, 'from': 'kit',
                        'record': {'repo': 'r', 'id': 'FOO'}})
         status, got = self.api.call('POST', BASE + '/questions/Q-1000/answer', OWNER,
                                     {'choice': 1}, via='web')
@@ -4784,7 +4601,7 @@ class AnswerNoStoreTest(trw.Case):
         self.assertIs(self.read('FOO')['writable'], False)
         self.views._backlog.record = lambda repo, rid: hbacklog.read_record('r', root, rid)
         status, got = self.api.call('POST', BASE + '/questions', AGENT,
-                                    {'title': 'Which one?', 'options': OPTIONS,
+                                    {'title': 'Which one?', 'options': OPTIONS, 'from': 'kit',
                                      'record': {'repo': 'r', 'id': 'FOO'}})
         self.assertEqual((status, got['error']['code'], got['error']['field']),
                          (400, 'invalid', 'record'), got)

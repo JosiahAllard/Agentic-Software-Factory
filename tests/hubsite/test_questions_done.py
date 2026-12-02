@@ -1,4 +1,4 @@
-"""kitlib.hubsite.api questions_done and `hub.py questions done`: the PM marks an answered,
+"""kitlib.hubsite.api questions_done and `hub.py questions done`: its asker marks an answered,
 unbound question handled with no ruling (a one-off go the ledger keeps out). The question is
 then `done`: no longer pending for any reader, its push ends, and it takes no new answer.
 """
@@ -39,7 +39,9 @@ class DoneCase(unittest.TestCase):
         self.assertEqual((status, obj.get('error')), (200, None), obj)
         return obj
 
-    def refused(self, code, field, qid, body, role=AGENT):
+    def refused(self, code, field, qid, body, role=AGENT, asker=True):
+        if role == AGENT and asker:
+            body = dict({'from': 'kit'}, **body)      # the asker's own key unless it names one
         before = self.store.snapshot()
         status, obj = self.call('POST', '/questions/%s/done' % qid, role, body)
         self.assertNotEqual(status, 200, obj)
@@ -48,7 +50,7 @@ class DoneCase(unittest.TestCase):
         return obj
 
     def answered(self, **kw):
-        body = {'title': 'land kit/x?', 'repo': 'kit', 'options': OPTIONS}
+        body = {'title': 'land kit/x?', 'repo': 'kit', 'options': OPTIONS, 'from': 'kit'}
         if 'record' not in kw:
             body['class'] = 'go'            # a question needs a record or a class
         body.update(kw)
@@ -61,7 +63,7 @@ class DoneCase(unittest.TestCase):
 
     def done(self, qid, why='a one-off landing go'):
         return self.ok('POST', '/questions/%s/done' % qid, AGENT,
-                       {'why': why, 'if_version': self.version(qid)})
+                       {'why': why, 'from': 'kit', 'if_version': self.version(qid)})
 
     def pending_ids(self, **query):
         return [p['id'] for p in self.ok('GET', '/pending', AGENT, query=query)['items']]
@@ -84,7 +86,7 @@ class DoneTest(DoneCase):
         self.assertEqual(sorted(self.pending_ids()), sorted([qid, other]))
         self.done(qid)
         self.assertEqual(self.pending_ids(), [other])
-        self.assertEqual(self.pending_ids(**{'for': 'pm'}), [other])
+        self.assertEqual(self.pending_ids(**{'for': 'kit'}), [other])
         self.assertEqual([p.id for p in self.store.pending()], [other])
 
     def test_done_is_a_status_the_listing_takes(self):
@@ -109,19 +111,11 @@ class DoneTest(DoneCase):
                 {'why': 'w', 'from': 'kit', 'if_version': self.version(qid)})
         self.assertEqual(self.store.get('questions', qid)['status'], 'done')
 
-    def test_the_pm_marks_any_question_done_named_or_not(self):
-        first, second = self.answered(**{'from': 'kit'}), self.answered(**{'from': 'kit'})
-        self.ok('POST', '/questions/%s/done' % first, AGENT,
-                {'why': 'w', 'from': 'pm', 'if_version': self.version(first)})
-        self.done(second)
-        for qid in (first, second):
-            self.assertEqual(self.store.get('questions', qid)['status'], 'done')
-
 
 class RefusedTest(DoneCase):
     def test_an_open_question_is_refused(self):
         qid = self.ok('POST', '/questions', AGENT, {'title': 't', 'options': OPTIONS,
-                                                    'class': 'go'})['id']
+                                                    'class': 'go', 'from': 'kit'})['id']
         self.refused('invalid', 'status', qid, {'why': 'w', 'if_version': self.version(qid)})
 
     def test_a_logged_question_is_refused(self):
@@ -147,13 +141,16 @@ class RefusedTest(DoneCase):
         self.refused('invalid', 'if_version', qid, {'why': 'w'})
         self.refused('invalid', 'why', qid, {'if_version': self.version(qid)})
         self.refused('invalid', 'why', qid, {'why': '  ', 'if_version': self.version(qid)})
+        self.refused('invalid', 'from', qid, {'why': 'w', 'if_version': self.version(qid)},
+                     asker=False)
 
     def test_another_session_key_is_refused_and_the_question_is_unchanged(self):
         qid = self.answered(**{'from': 'kit'})
         before = self.store.get('questions', qid)
-        obj = self.refused('forbidden', 'from', qid,
-                           {'why': 'w', 'from': 'other', 'if_version': self.version(qid)})
-        self.assertIn('only its asker or pm', obj['error']['message'])
+        for other in ('other', 'pm'):           # nobody marks another's question done
+            obj = self.refused('forbidden', 'from', qid,
+                               {'why': 'w', 'from': other, 'if_version': self.version(qid)})
+            self.assertIn('only its asker can mark it done', obj['error']['message'])
         self.assertEqual(self.store.get('questions', qid), before)
 
     def test_unfiled_is_refused_on_a_question_bound_to_no_record(self):
@@ -176,12 +173,12 @@ class PushTest(pushfix.PushCase):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], []))
+        self.assertEqual(self.attempts('kit'), [1])
         version = self.store.get('questions', qid)['version']
         self.ok('POST', '/questions/%s/done' % qid, AGENT,
-                {'why': 'a one-off archive go', 'if_version': version})
+                {'why': 'a one-off archive go', 'from': 'kit', 'if_version': version})
         self.later(3 * 3600)
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], []))
+        self.assertEqual(self.attempts('kit'), [1])
         self.assertEqual(self.worker._outbox, {}, 'the done question is still owed a push')
 
 
@@ -190,19 +187,25 @@ class CliTest(cli.VerbCase):
         self.assertEqual(self.ask(), ['ASKED Q-1000'])
         self.assertEqual(self.ok('answer', 'Q-1000', '--choice', '0'), ['ANSWERED Q-1000 left'])
         self.assertIn('REFUSED conflict: ', self.refused(
-            'questions', 'done', 'Q-1000', '--why', 'a landing go', '--if-version', '1'))
+            'questions', 'done', 'Q-1000', '--why', 'a landing go', '--from', 'kit',
+            '--if-version', '1'))
         self.assertEqual(self.ok('questions', 'done', 'Q-1000', '--why', 'a landing go',
-                                 '--if-version', '2'), ['DONE Q-1000'])
+                                 '--from', 'kit', '--if-version', '2'), ['DONE Q-1000'])
         self.assertEqual(self.ok('questions', '--status', 'done'),
                          ['Q-1000 v3 done [kit] which way (done: a landing go)'])
         self.assertEqual(self.direct('/pending')['items'], [])
         self.assertIn('REFUSED invalid: ', self.refused(
-            'questions', 'done', 'Q-1000', '--why', 'again', '--if-version', '3'))
+            'questions', 'done', 'Q-1000', '--why', 'again', '--from', 'kit', '--if-version', '3'))
 
-    def test_the_why_and_the_version_are_required(self):
-        for argv, missing in ((('questions', 'done', 'Q-1000', '--why', 'w'), '--if-version'),
-                              (('questions', 'done', 'Q-1000', '--if-version', '1'), '--why'),
-                              (('questions', 'done', '--why', 'w', '--if-version', '1'), 'id')):
+    def test_the_why_the_asker_and_the_version_are_required(self):
+        for argv, missing in ((('questions', 'done', 'Q-1000', '--why', 'w', '--from', 'kit'),
+                               '--if-version'),
+                              (('questions', 'done', 'Q-1000', '--from', 'kit', '--if-version',
+                                '1'), '--why'),
+                              (('questions', 'done', 'Q-1000', '--why', 'w', '--if-version', '1'),
+                               '--from'),
+                              (('questions', 'done', '--why', 'w', '--from', 'kit',
+                                '--if-version', '1'), 'id')):
             with self.subTest(argv=argv):
                 code, out, err = self.run_cli(*(argv + ('--port', self.port)))
                 self.assertEqual((code, out), (2, ''), err)

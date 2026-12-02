@@ -29,17 +29,18 @@ EXAMPLES = {
     'hub.py questions': 'hub.py questions --status open',
     'hub.py questions show': 'hub.py questions show Q-1000',
     'hub.py questions add': ('hub.py questions add --title "<title>" --context-file <file> '
-                             '--option "<label>::<description>" --record <pm-folder>:<ID>'),
+                             '--option "<label>::<description>" --record <pm-folder>:<ID> '
+                             '--from <key>'),
     'hub.py questions log': 'hub.py questions log Q-1000 --if-version 3',
-    'hub.py questions done': 'hub.py questions done Q-1000 --why "<why>" --if-version 3',
+    'hub.py questions done': ('hub.py questions done Q-1000 --why "<why>" --from <key> '
+                              '--if-version 3'),
     'hub.py questions file': 'hub.py questions file Q-1000',
-    'hub.py questions bind': 'hub.py questions bind --dry-run',
     'hub.py questions edit': ('hub.py questions edit Q-1000 --from <key> --if-version 3 '
                               '--record <pm-folder>:<ID>'),
     'hub.py questions withdraw': 'hub.py questions withdraw Q-1000 --from <key> --if-version 3',
     'hub.py answer': 'hub.py answer Q-1000 --choice 0',
     'hub.py todos': 'hub.py todos --status open',
-    'hub.py todos add': 'hub.py todos add --title "<title>"',
+    'hub.py todos add': 'hub.py todos add --title "<title>" --from <key>',
     'hub.py todos done': 'hub.py todos done T-1000',
     'hub.py todos show': 'hub.py todos show T-1000',
     'hub.py todos ack': 'hub.py todos ack T-1000',
@@ -56,7 +57,8 @@ EXAMPLES = {
     'hub.py inbox add': 'hub.py inbox add --text "<text>"',
     'hub.py inbox read': 'hub.py inbox read M-1',
     'hub.py pages': 'hub.py pages',
-    'hub.py pages publish': 'hub.py pages publish <id> --title "<title>" --html-file <file>',
+    'hub.py pages publish': ('hub.py pages publish <id> --title "<title>" --html-file <file> '
+                             '--from <key>'),
     'hub.py pages show': 'hub.py pages show <id>',
     'hub.py pages place': 'hub.py pages place <id> --kind plan --folder <folder> --if-version 2',
     'hub.py skill-edit': 'hub.py skill-edit --status submitted',

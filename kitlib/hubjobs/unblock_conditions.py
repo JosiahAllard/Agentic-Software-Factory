@@ -13,7 +13,7 @@ record, each `until` line whose member the record is still blocked on. A conditi
 the forms kitlib/backlog/conditions.py reads, and is met, clears that member: one store commit
 under Session: hub-condition with the reason `condition met: <condition>`
 (kitlib.hubsite.recordwrite.condition_met, which re-reads the record and writes nothing when the
-line is gone), then one `unblocked` job push to the PM, detail `<repo>:<ID>`. The commit drops the
+line is gone), then one `unblocked` job push to that repository's coordinator, detail `<repo>:<ID>`. The commit drops the
 `until` line, so the next pass finds nothing to do: a rerun is idempotent. An `owner` member holds
 one line per ask (conditions.SEVERAL, read as AND): a met line of several drops only that line
 and the hold stays, with no push (recordwrite.condition_met's "dropped"); its last line clears it.
@@ -29,7 +29,8 @@ gained it is restarted); a live one gets no push of its own.
 
 An `approval:A-n decided` line is met when the approval is approved, denied or consumed
 (conditions.DECIDED). One whose approval expired undecided stays (the record stays blocked) and
-the job pushes the PM `approval-expired` (EXPIRED_EVENT), detail `<repo>:<ID>:<A-n>`, once per
+the job pushes `approval-expired` (EXPIRED_EVENT) to the coordinator of the approval's repository,
+detail `<repo>:<ID>:<A-n>`, once per
 line per hub run: the memory of what was pushed is not kept, so a hub restart pushes each such
 line once more (a known limit). Withdrawing the approval drops the line (kitlib.hubsite.api).
 
@@ -152,7 +153,7 @@ class Readers(object):
     def approval_expired(self, aid, now=None):
         """True when approval `aid` is still stored `pending` and expired undecided
         (kitlib.ownerfiles.approvals status_at at `now`, default the current time); its hold stays
-        (the PM's ruling) and the job pushes the PM once (EXPIRED_EVENT)."""
+        and the job pushes once (EXPIRED_EVENT)."""
         doc = self._doc('approvals', aid)
         if doc is None or doc.get('status') != 'pending':
             return False
@@ -248,7 +249,7 @@ class UnblockJob(object):
         self.told = set()
 
     def _expired(self, ctx, readers, repo, rid, cond):
-        """Push the PM once (EXPIRED_EVENT, detail `<repo>:<ID>:<A-n>`) for an `approval:` line
+        """Push once (EXPIRED_EVENT, detail `<repo>:<ID>:<A-n>`) for an `approval:` line
         whose approval expired undecided: the line stays and the record stays blocked."""
         c = cond and cond.kind == 'approval'
         check = getattr(readers, 'approval_expired', None)

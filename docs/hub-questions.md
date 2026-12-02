@@ -3,36 +3,35 @@
 ## questions/Q-NNN
 | Field | Written by | Meaning |
 |---|---|---|
-| status | PM, owner, hub | `open`, then `answered` (owner), then `logged` (PM), or `done` (PM: no ruling needed, `questions done`), or `filed` (hub: the answer was filed into the bound record, "Filing the answer"), then `logged` or `done` (its asker), or `done` (hub, with `done_by` `hub`, once its asker had it: "Done by the hub") |
-| repo, from, asked_at | PM, coordinator | where it came from; `from` is `pm` or the asking coordinator's launcher session key, the session its answer goes back to; asked_at is ISO time |
-| title | PM | the question itself |
-| context | PM | everything needed to answer; nothing is assumed from chat |
-| options | PM | `[{label, description}]`, recommendation first |
-| recommended | PM | index into options, normally 0 |
-| urgent | PM | true sorts it to the top with an Urgent marker; only for items that block work or have a deadline |
-| refs, story | PM | ids it refers to; the story a follow-up question belongs to |
+| status | asker, owner, hub | `open`, then `answered` (owner), then `logged` (asker), or `done` (asker: no ruling needed, `questions done`), or `filed` (hub: the answer was filed into the bound record, "Filing the answer"), then `logged` or `done` (its asker), or `done` (hub, with `done_by` `hub`, once its asker had it: "Done by the hub") |
+| repo, from, asked_at | asker | where it came from; `from` is the asker's launcher session key, required, the session its answer goes back to (one an older hub stored with none is nobody's); asked_at is ISO time |
+| title | asker | the question itself |
+| context | asker | everything needed to answer; nothing is assumed from chat |
+| options | asker | `[{label, description}]`, recommendation first |
+| recommended | asker | index into options, normally 0 |
+| urgent | asker | true sorts it to the top with an Urgent marker; only for items that block work or have a deadline |
+| refs, story | asker | ids it refers to; the story a follow-up question belongs to |
 | answer | owner | `{choice: index or "other", label, note, at, via}` |
-| done_why, done_at | PM, asker, hub | why the answer needed no ruling, and when it was marked done (ISO time); the hub's is `filed into <repo>:<id>` |
-| done_by | hub | `hub` when the hub marked it done ("Done by the hub"), for the PM's audit; null otherwise, and cleared by a re-answer or a promote |
-| unfiled_why | PM | why an answer whose filing failed for good was logged or marked done anyway ("Filing the answer") |
-| record | PM, coordinator | `{repo, id}`: the backlog record the question is about; absent or null on an unbound question |
-| class | PM, coordinator | `rule`, `machine`, `cross-repo` or `go`: what kind of question one bound to no record is ("A question's class"); absent or null on a bound question |
+| done_why, done_at | asker, hub | why the answer needed no ruling, and when it was marked done (ISO time); the hub's is `filed into <repo>:<id>` |
+| done_by | hub | `hub` when the hub marked it done ("Done by the hub"), for an audit; null otherwise, and cleared by a re-answer or a promote |
+| unfiled_why | asker | why an answer whose filing failed for good was logged or marked done anyway ("Filing the answer") |
+| record | asker | `{repo, id}`: the backlog record the question is about; absent or null on an unbound question |
+| class | asker | `rule`, `machine`, `cross-repo` or `go`: what kind of question one bound to no record is ("A question's class"); absent or null on a bound question |
 | filing | hub | `{at, code, message}`: why the last filing of the answer failed; null once filed or answered again |
 | filed_at | hub | when the answer was filed into the record (ISO time); null after a re-answer |
 | filed_as | hub | what the filing did to the record: `pulled`, `freed`, `held`, or null when the record's state could not be read; null after a re-answer ("Filing the answer") |
 | park | hub | `{at, code, message}`: what binding the question did to its record ("A question bound to a record"): `blocked`, `already`, `held`, `parked` or `gone`, or the code of a park that failed (`store`, `unavailable` and `internal` are tried again); `message` is a fixed phrase (`PARK_SAYS`); null after an unbind or a rebind; a rebind parks the new record |
-| standing | owner | `{at, via}`: the owner made the answer a standing rule, for the PM to log ("A standing rule"); null after a re-answer without the box |
+| standing | owner | `{at, via}`: the owner made the answer a standing rule, for its asker to log ("A standing rule"); null after a re-answer without the box |
 
 While a question is open its asker may change it (`POST /api/v1/questions/{id}/edit`, agent only:
 `hub.py questions edit`, the MCP tool `hub_question_edit`) or withdraw it (`POST
 /api/v1/questions/{id}/delete`: `questions withdraw`, `hub_question_withdraw`), which removes the
 document. Both take `from` and `if_version`, both required, and are refused `forbidden` unless `from` is
-the question's own (`pm` for a question with none), and `conflict`, field `status`, once it is no longer open
+the question's own (a question with none is no agent's), and `conflict`, field `status`, once it is no longer open
 (`questions_edit`, `questions_delete`). An edit's fields replace the old ones; `options` replaces the
 whole list. The owner withdraws an open question with the card's Withdraw button (the same delete route,
 owner token, version optional) and never edits one. All agents share one token, so `from` is a claim
-checked against the item: the check stops honest mistakes, not a hostile agent, and any agent claiming
-`pm` can change the PM's items. An answer sent without `--if-version` (`hub.py answer`) after the asker
+checked against the item: the check stops honest mistakes, not a hostile agent. An answer sent without `--if-version` (`hub.py answer`) after the asker
 changed the options is taken against the options as they are now; the page always sends the version it
 shows.
 
@@ -44,9 +43,8 @@ delegation run line included), `machine` (this machine), `cross-repo` (work acro
 read. An edit that unbinds a question (`--no-record`, a null `record`) needs `class` too unless it has
 one; an edit that binds one drops its class; `class` on a question that stays bound is refused. A
 question asked before the field existed has neither and still takes an edit of anything else. `GET
-/pending` carries `class` on a classed, unbound question, and `hub.py pending --for pm` lists those
-answers apart, after an `AUDIT` line: they have no record to be filed into, so the PM audits each when it
-logs it or marks it done. The page shows a `class: C` chip on the card.
+/pending` carries `class` on a classed, unbound question (the line's `class=C`): it has no record to be
+filed into, so its asker checks the class fits when it logs it or marks it done. The page shows a `class: C` chip on the card.
 
 ### A question bound to a record
 `record` is given when the question is asked (`questions add --record REPO:ID`, MCP `hub_ask` `record`) or
@@ -97,27 +95,10 @@ approval:A-n decided`, and the body line names the asker, `pm` for an approval. 
 any to-do edit and an `op` approval take no `record` (`invalid`, field `record`). The hub's
 `unblock-conditions` job ends the hold when the to-do is done or the approval is decided, approved or
 denied (docs/hub-push.md "Push notifications"); withdrawing or deleting the item drops its line. An approval that
-expires undecided keeps its line, and the job pushes the PM `approval-expired`; the requester may
-then withdraw it. The refile job makes a failed park again and its full pass sweeps a gone item's
+expires undecided keeps its line, and the job pushes `approval-expired` to the coordinator of its
+repository, which may then withdraw it. The refile job makes a failed park again and its full pass sweeps a gone item's
 line, for all three kinds. Known limits: a hub restart pushes an expired approval's line again, and a reopened to-do
 does not park its record again.
-
-#### Binding the open questions
-`hub.py questions bind --dry-run | --apply` (`POST /api/v1/questions/bind`, agent, body `{from: "pm",
-apply}`; refused `forbidden`, field `from`, for any other `from`, as `questions done`) pairs the
-questions that exist before the binding with their records. It reads every configured repository's
-backlog (`--apply` reads it fresh, a fetch round; `--dry-run` the held snapshot): a parked record's `q:`
-line, and an owner-blocked record's `owner_ask`, `q`, `blocked_on` and `Blocked on` lines, each give the
-Q-nnn they cite (Q-012 is Q-12). A record citing one open hub question is a pair. It answers `{pairs,
-misses, multi, skipped, failed}`: a `miss` is a record whose question is not in the hub or is neither
-open nor answered (a filed, logged or done question is never bound), a parked record citing none, or a
-repository or record that could not be read; `multi` are records citing several questions, left alone;
-`skipped` is a question already bound or cited by two records. `--dry-run` writes nothing; `--apply` sets
-`record` on each pair's open or answered, unbound question, checked as `_bound` checks it (a failure is
-in `failed`), and files an answered one at once (`file_answer`), its pair carrying `filing` `{filed,
-code, message}` (`FILED Q-1` or `NOT FILED Q-1: <why> (<code>)`), `{filed: false, moved: true}` when the
-answer handler filed it first (`NOT FILED Q-1: moved (filed by the answer handler)`), or `{filed: false,
-unanswered: true}` when it was no longer answered (`NOT FILED Q-1: no longer answered`).
 
 #### Filing the answer
 The hub files the owner's answer to a bound question into the record itself, in this order
@@ -141,18 +122,18 @@ The hub files the owner's answer to a bound question into the record itself, in 
    null when a read that decides it cannot tell (no record view, a view that raised, no fields, a
    completed record). The push reads it to choose who hears. A filed question stays pending for its
    asker, with `filed` true, until the asker has it, and the hub then marks it done ("Done by the
-   hub"); until then the asker may log it (`questions log`, once its ruling is in the ledger) or mark it
+   hub"); until then the asker may log it (`questions log`, once its ruling is in the rulebook) or mark it
    done (`questions done`), so an asker busy when the owner answers still finds the answer in the push
-   and on its next `pending --for KEY`. It is the PM's only when the PM asked it
-   (docs/hub-pm.md "Who handles a pending item"). The page shows a filed card as `filed in <record id>
-   · waiting for <asker> to read it` (the PM for its own question) and keeps its Change answer button: a
+   and on its next `pending --for KEY`. It is its asker's alone (docs/hub-pm.md "Who handles a pending
+   item"). The page shows a filed card as `filed in <record id>
+   · waiting for <asker> to read it` (`no asker: it stays here` for one with none) and keeps its Change answer button: a
    re-answer files again. A delegation run line answered on a bound question waits for the asker's log
    step too: a filed question is refused until it is logged (`kitlib.delegations.run` `hub_order`).
 
-When step 2 fails the question stays `answered`, so it stays pending for the PM, and gains `filing` `{at,
+When step 2 fails the question stays `answered`, so it stays pending for its asker, and gains `filing` `{at,
 code, message}`: `not_found` (the record is completed or gone), `invalid` (the store refused the answer)
 and `no_store` (the repository's `.kit.json` names no `"backlog".store`, so the hub may write none) leave
-the answer to the PM, who handles it as an unbound one; `store`, `busy` (another local writer held
+the answer to its asker, who handles it as an unbound one; `store`, `busy` (another local writer held
 the backlog store's write lock past the hub's 5 s wait, docs/backlog.md "The store write lock") and
 `unavailable` say the hub tries again, and the refile job below does so on its own. A final code is
 tried again only by the job's full pass and by a `questions file` call, which file the answer once what
@@ -172,8 +153,8 @@ is not made yet is parked (a question, a to-do, an approval). It also sweeps eve
 `asked as Q-n on the Action Hub`) whose question is gone, or now bound to another record or none, is
 dropped as a withdraw drops it (a drop that fails is logged, `<qid>: record not unparked: <why>`). A
 line a person wrote is never dropped: one whose question is gone is logged (`<repo>:<ID>: owner line
-cites missing Q-n`), for the PM to clear by hand. A crash after step 1 or after step 2 is mended there.
-An unbound question is never filed: the PM logs it as before.
+cites missing Q-n`), for the owner to clear by hand. A crash after step 1 or after step 2 is mended there.
+An unbound question is never filed: its asker logs it or marks it done.
 
 Each later run does only what is due: a filing or park that failed with a code to retry (`store`,
 `busy`, `unavailable`, `internal`), on an ask still asking, and an answered bound question with no
@@ -202,7 +183,7 @@ seconds, up to a minute a try when the remote is slow. The answer route returns 
 with status `answered` and no `filing`. The page's card then says `waiting to be filed in <record id>`
 until its wait and snapshot bring the `filed` mark, and the card says `filed in <record id>`. The page
 shows no `filing`: an answer whose filing failed keeps saying `waiting to be filed in <record id>`, and
-the PM, who has it pending, handles it. A raise on that thread is an `error` line of the
+its asker, who has it pending, handles it. A raise on that thread is an `error` line of the
 hub's log (`filing an answer to <qid> failed: <type>`) and the question stays `answered` for the retries above.
 An `Api` with no `file_later` (the library's callers, the tests) files in the answer's own call: its answer
 then carries `filing` (`{id, filed, version, revision}`, `{id, filed: false, code, message}`, or `{id,
@@ -229,13 +210,12 @@ hub marks the question done itself once its asker has it, and nobody has to (`ki
   that is not a standing rule and whose options and answer carry no delegation run line (`run D-NNN`,
   which waits for its asker's log step, `kitlib.delegations.run` `hub_order`). A standing rule, an
   unbound question (a classed one too), an answer whose filing failed and one filed with no `filed_as`
-  stay as they are, for the PM or their asker.
+  stay as they are, for their asker.
 - When: never in the filing's own write. The push worker writes it once the asker has the answer: its
-  pick-up (`pending --for` or `wait --pending --for` hands it over), or, when the PM asked, the first
-  written try of the PM's push; an asker that picked it up before the push fired has it at once. When
-  the push goes to a stand-in (the record's coordinator, or the PM's `freed` ping), the asker is still
-  owed it, unsent: it is done once the asker reads it, and the stand-in's push and the `freed` ping run
-  their course first. An asker that never reads it leaves it `filed` (no gave-up line for it).
+  pick-up (`pending --for` or `wait --pending --for` hands it over), or the first written try of a push
+  sent to it once; an asker that picked it up before the push fired has it at once. When the push goes
+  to a stand-in (the record's coordinator), the asker is still owed it, unsent: it is done once the
+  asker reads it, and the stand-in's push runs its course first. An asker that never reads it leaves it `filed` (no gave-up line for it).
 - How: status `done`, `done_by` `hub`, `done_why` `filed into <repo>:<id>`, `done_at`, via `hub-push`,
   pinned to the version the question had when its push fired: a new answer, a promote, the asker's own
   log or done, or any other write since wins, the question stays as it is and the server logs `push: Q-n
@@ -243,16 +223,17 @@ hub marks the question done itself once its asker has it, and nobody has to (`ki
 - Afterwards: it is no longer pending. Its card says `filed in <record id> · done by the hub once <asker>
   had it` and keeps Change answer (a re-answer reopens it: `answered`, `done_by`, `done_why` and
   `done_at` cleared, filed again, and pushed to its asker afresh) and Make it a standing rule (a promote
-  files it again: status `filed`, for the PM to log). The PM start's digest counts it apart
+  files it again: status `filed`, for its asker to log). The PM start's digest counts it apart
   (docs/pm-start.md "Filed answers").
 
 #### A standing rule
-An answer to a bound question goes to its asker, so the PM would not log it as a ruling. When the owner
-wants the answer to hold beyond this record, so the same question is not asked again, the owner makes it a
-standing rule, which the PM logs in the ledger (`questions log`, docs/ledger.md).
+An answer to a bound question goes to its asker for that record alone. When the owner wants the answer to
+hold beyond this record, so the same question is not asked again, the owner makes it a standing rule,
+which its asker logs in the rulebook of the record's repository (skill ledger-ops), then marks the
+question logged (`questions log`).
 - On the answer: `POST /api/v1/questions/{id}/answer` with `standing` true beside `choice` sets `standing`
   `{at, via}` (the answer's own). A re-answer without it clears `standing`. It is refused `invalid`, field
-  `standing`, on a question bound to no record: the PM itself logs a standing rule from such an answer with `ledger.py add --rule`, and the hub keeps other one-off answers.
+  `standing`, on a question bound to no record: its asker logs a standing rule from such an answer with `ledger.py add --rule`, and the hub keeps other one-off answers.
 - Afterwards (promote): the same route with `standing` true and no `choice` keeps the answer as it is and
   files nothing again; it sets `standing` `{at, via}` at the time of the promote (`_promote`). It takes an
   optional `if_version`; a `note` is refused `invalid`, field `note`. It is refused `invalid`, field
@@ -260,18 +241,18 @@ standing rule, which the PM logs in the ledger (`questions log`, docs/ledger.md)
   makes it `filed` again) (an answer whose filing failed can be promoted),
   field `record` for a question bound to no record, and field `standing` for one already standing. There
   is no separate route.
-- Who reads it: a filed standing rule stays pending for its asker and is also pending for the PM
-  (`pending --for pm`, with `standing` true), and the push tells the PM to log it until it is logged.
-  `questions done` is refused `invalid`, field `standing`: the asker's routine done would end the PM's push
-  with nothing logged.
+- Who reads it: a filed standing rule stays pending for its asker (with `standing` true), and the push
+  tells the asker to log it until it is logged. `questions done` is refused `invalid`, field `standing`:
+  a routine done would end the push with nothing logged. A standing rule on a question with no asker (an
+  older hub's) is nobody's: it stays on the owner's hub.
 - The page: a bound question's card has a "Make this a standing rule" box beside the options, ticked
   again on a re-answer of a standing one; it sends `standing` true only when ticked. A filed card, or one
   the hub marked done, that is not standing has a "Make it a standing rule" button (the promote, with the version it shows), and a
-  standing card says `a standing rule, for the PM to log`.
+  standing card says `a standing rule, for its asker to log`.
 
 Known limits:
-- Until the PM logs it, a filed standing rule stays in its asker's pending list too: the asker cannot
-  mark it done.
+- Until its asker logs it, a filed standing rule stays in its pending list: the asker cannot mark it
+  done.
 - The page offers the promote only on a filed card or one the hub marked done: an answer whose filing
   failed is promoted through the route, or by answering again with the box ticked.
 

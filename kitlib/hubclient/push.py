@@ -5,13 +5,13 @@ object (deliver(recipient, text) -> Sent) sends it. Both read these.
 
   Sent(state, name, session, ambiguous)   what one delivery did; state is WRITTEN, NOT_WRITTEN,
                                           UNCERTAIN or NO_SESSION
-  PM_KEY                                  the recipient key that stands for the PM
+  PM_KEY                                  the recipient key that stands for the PM's session
   field(value)                            one header field of a push line
 """
 import collections
 import re
 
-PM_KEY = 'pm'                   # the PM's recipient key: a to-do's `from` when an agent gives none
+PM_KEY = 'pm'                   # the PM's recipient key (an older hub's outbox may hold it)
 WRITTEN, NOT_WRITTEN, UNCERTAIN, NO_SESSION = 'written', 'not-written', 'uncertain', 'no-live-session'
 _FIELD = re.compile(r'[^A-Za-z0-9._:-]')
 

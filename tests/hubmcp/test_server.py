@@ -147,7 +147,7 @@ class Pinned(Case):
             for name in PINNED:
                 s.call(name, {"id": "T-1"})
             self.assertEqual(roles, [])
-            s.call("hub_todo_add", {"title": "t", "commands": ["x"]})
+            s.call("hub_todo_add", {"title": "t", "commands": ["x"], "from": "kit"})
             s.call("hub_pending", {})
         self.assertEqual(roles, [auth.AGENT, auth.AGENT])
         self.assertEqual(len(self.ask.calls), 2)
@@ -253,7 +253,8 @@ class Routes(Case):
     def test_the_from_of_a_question_is_described_as_the_hub_takes_it(self):
         said = srv.TOOLS["hub_ask"][1]["properties"]["from"]["description"]
         self.assertIn("launcher session key", said)
-        self.assertIn(api.AGENT_FROM, said)
+        self.assertIn("Required", said)
+        self.assertNotIn("pm", said)
         self.assertNotIn("agent name", said)
         for name in ("hub_pending", "hub_wait"):
             self.assertEqual(srv.TOOLS[name][1]["properties"]["for"]["type"], "string", name)
@@ -264,12 +265,14 @@ class Arguments(Case):
         for name, args, field in (
                 ("hub_ask", {}, "title"),
                 ("hub_ask", {"title": "t", "nope": 1}, "nope"),
-                ("hub_ask", {"title": 5}, "title"),
+                ("hub_ask", {"title": "t"}, "from"),
+                ("hub_ask", {"title": 5, "from": "kit"}, "title"),
                 ("hub_list", {"collection": "inbox"}, "collection"),
                 ("hub_story_set", {"id": "S-1", "status": "submitted", "if_version": 1}, "status"),
                 ("hub_question_log", {"id": " ", "if_version": 1}, "id"),
                 ("hub_question_done", {"id": "Q-1", "if_version": 1}, "why"),
-                ("hub_question_done", {"id": "Q-1", "why": "w"}, "if_version"),
+                ("hub_question_done", {"id": "Q-1", "why": "w"}, "from"),
+                ("hub_question_done", {"id": "Q-1", "why": "w", "from": "kit"}, "if_version"),
                 ("hub_todo_ack", {"id": "T-1", "if_version": True}, "if_version")):
             with self.subTest(name=name, args=args):
                 payload, is_error = self.rpc(self.server(), name, args)
@@ -291,7 +294,7 @@ class TodoSteps(Case):
 
     def test_steps_post_as_given_for_the_hub_to_render(self):
         steps = [{"edit": "C:\\w\\a.txt", "old": "x\ny", "new": "z"}, {"run": "python t.py"}]
-        args = {"title": "t", "detail": "Why.", "commands": ["first"], "steps": steps}
+        args = {"title": "t", "detail": "Why.", "commands": ["first"], "steps": steps, "from": "kit"}
         payload, is_error = self.rpc(self.server(), "hub_todo_add", args)
         self.assertFalse(is_error, payload)
         self.assertEqual(self.ask.calls[-1]["body"], args)
@@ -308,21 +311,21 @@ class TodoSteps(Case):
                             ({"detail": "Open it and apply the change."}, "detail")):
             with self.subTest(args=args):
                 payload, is_error = self.rpc(self.server(), "hub_todo_add",
-                                             dict(args, title="t"))
+                                             dict(args, title="t", **{"from": "kit"}))
                 self.assertTrue(is_error)
                 self.assertEqual(payload["error"]["code"], "invalid")
                 self.assertEqual(payload["error"]["field"], field)
         self.assertEqual(self.ask.calls, [])
 
     def test_a_to_do_without_steps_posts_as_before(self):
-        self.rpc(self.server(), "hub_todo_add", {"title": "t", "commands": ["x"]})
-        self.assertEqual(self.ask.calls[-1]["body"], {"title": "t", "commands": ["x"]})
+        self.rpc(self.server(), "hub_todo_add", {"title": "t", "commands": ["x"], "from": "kit"})
+        self.assertEqual(self.ask.calls[-1]["body"], {"title": "t", "commands": ["x"], "from": "kit"})
 
     def test_os_names_the_target_of_a_per_os_run_and_posts_as_given(self):
         os_ = srv.TOOLS["hub_todo_add"][1]["properties"]["os"]
         self.assertEqual(os_["enum"], list(todosteps.OSES))
         steps = [{"run": {"windows": "Get-Date", "linux": "date"}}]
-        args = {"title": "t", "steps": steps, "os": "linux"}
+        args = {"title": "t", "steps": steps, "os": "linux", "from": "kit"}
         payload, is_error = self.rpc(self.server(), "hub_todo_add", args)
         self.assertFalse(is_error, payload)
         self.assertEqual(self.ask.calls[-1]["body"], args)
@@ -372,7 +375,7 @@ class Pages(Case):
         warn = {"level": "warn", "code": "media-blocked", "message": "the page has a <video>"}
         self.ask.answer = (200, {"ok": True, "id": "p", "warnings": [warn]})
         payload, is_error = self.rpc(self.server(), "hub_page_publish",
-                                     {"id": "p", "title": "t", "html_file": self.page(html)})
+                                     {"id": "p", "title": "t", "from": "kit", "html_file": self.page(html)})
         self.assertFalse(is_error, payload)
         self.assertEqual(self.ask.calls[-1]["body"]["html"], html)
         self.assertEqual(payload["warnings"], [warn])
@@ -386,13 +389,13 @@ class Pages(Case):
                            ("é" * (cap // 2 + 1), "bytes")):
             with self.subTest(said=said):
                 payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-                    "id": "plan", "title": "t", "html_file": self.page(text)})
+                    "id": "plan", "title": "t", "from": "kit", "html_file": self.page(text)})
                 self.assertTrue(is_error)
                 self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                                  ("invalid", "html"))
                 self.assertIn(said, payload["error"]["message"])
         payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-            "id": "plan", "title": "t", "html_file": self.page("x" * cap)})
+            "id": "plan", "title": "t", "from": "kit", "html_file": self.page("x" * cap)})
         self.assertFalse(is_error, payload)                     # the cap itself is let through
         self.assertEqual(len(self.ask.calls), 1)
 
@@ -403,7 +406,7 @@ class Pages(Case):
         for path in (os.path.join(self.dir, "absent.html"), "page.html", bad):
             with self.subTest(path=path):
                 payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-                    "id": "plan", "title": "t", "html_file": path})
+                    "id": "plan", "title": "t", "from": "kit", "html_file": path})
                 self.assertTrue(is_error)
                 self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                                  ("invalid", "html_file"))
@@ -414,7 +417,7 @@ class Pages(Case):
         opened = mock.Mock(side_effect=AssertionError("opened %s" % path))
         with mock.patch.object(srv, "open", opened, create=True):
             payload, is_error = self.rpc(server or self.server(), "hub_page_publish", {
-                "id": "plan", "title": "t", "html_file": path})
+                "id": "plan", "title": "t", "from": "kit", "html_file": path})
         self.assertTrue(is_error)
         self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                          ("invalid", "html_file"), payload)
@@ -472,13 +475,13 @@ class Pages(Case):
     def test_line_endings_are_posted_as_the_file_has_them(self):
         html = "<p>a</p>\r\n<p>b</p>\n"
         payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-            "id": "plan", "title": "t", "html_file": self.page(html)})
+            "id": "plan", "title": "t", "from": "kit", "html_file": self.page(html)})
         self.assertFalse(is_error, payload)
         self.assertEqual(self.ask.calls[-1]["body"]["html"], html)
 
     def test_kind_and_folder_go_with_a_publish(self):
         payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-            "id": "plan", "title": "t", "html_file": self.page("<p>x</p>"), "kind": "plan",
+            "id": "plan", "title": "t", "from": "kit", "html_file": self.page("<p>x</p>"), "kind": "plan",
             "folder": "hub/docs"})
         self.assertFalse(is_error, payload)
         body = self.ask.calls[-1]["body"]
@@ -512,7 +515,7 @@ class Pages(Case):
     def test_the_hubs_refusal_comes_back(self):
         self.ask.answer = (409, api.error_body("conflict", "pages/plan exists", "if_version"))
         payload, is_error = self.rpc(self.server(), "hub_page_publish", {
-            "id": "plan", "title": "t", "html_file": self.page("<p>x</p>")})
+            "id": "plan", "title": "t", "from": "kit", "html_file": self.page("<p>x</p>")})
         self.assertTrue(is_error)
         self.assertEqual((payload["status"], payload["error"]["code"]), (409, "conflict"))
 
@@ -646,7 +649,7 @@ class Creator(Case):
     def test_from_and_if_version_are_required(self):
         for name in sorted(CREATOR):
             for args, field in (({"id": "X-1", "if_version": 1}, "from"),
-                                ({"id": "X-1", "from": "pm"}, "if_version")):
+                                ({"id": "X-1", "from": "kit"}, "if_version")):
                 with self.subTest(name=name, field=field):
                     payload, is_error = self.rpc(self.server(), name, args)
                     self.assertTrue(is_error)
@@ -660,7 +663,7 @@ class Creator(Case):
                            ("hub_todo_edit", "/todos/Q-1/edit"),
                            ("hub_todo_withdraw", "/todos/Q-1/delete")):
             with self.subTest(name=name):
-                args = {"id": "Q-1", "from": "pm", "if_version": 2}
+                args = {"id": "Q-1", "from": "kit", "if_version": 2}
                 if name.endswith("edit"):
                     args["title"] = "t"
                 payload, is_error = self.rpc(self.server(), name, args)
@@ -672,10 +675,10 @@ class Creator(Case):
 
     def test_a_record_is_passed_to_the_hub_as_given_and_null_unbinds(self):
         bind = {"repo": "pm", "id": "KIT-X"}
-        for name, args in (("hub_ask", {"title": "t", "record": bind}),
-                           ("hub_question_edit", {"id": "Q-1", "from": "pm", "if_version": 2,
+        for name, args in (("hub_ask", {"title": "t", "from": "kit", "record": bind}),
+                           ("hub_question_edit", {"id": "Q-1", "from": "kit", "if_version": 2,
                                                   "record": bind}),
-                           ("hub_question_edit", {"id": "Q-1", "from": "pm", "if_version": 2,
+                           ("hub_question_edit", {"id": "Q-1", "from": "kit", "if_version": 2,
                                                   "record": None})):
             with self.subTest(name=name, record=args["record"]):
                 payload, is_error = self.rpc(self.server(), name, args)
@@ -694,7 +697,8 @@ class Creator(Case):
     def test_an_agents_to_do_takes_a_record_as_given_and_its_edit_takes_none(self):
         bind = {"repo": "kit", "id": "EX-1"}
         payload, is_error = self.rpc(self.server(), "hub_todo_add",
-                                     {"title": "t", "commands": ["x"], "record": bind})
+                                     {"title": "t", "commands": ["x"], "from": "kit",
+                                      "record": bind})
         self.assertFalse(is_error, payload)
         self.assertEqual(self.ask.calls[-1]["body"]["record"], bind)
         for name, cond in (("hub_todo_add", "todo:T-n done"),
@@ -708,12 +712,12 @@ class Creator(Case):
         said = srv.TOOLS["hub_ask"][1]["properties"]["class"]
         self.assertEqual(said["enum"], list(hubvalidate.QUESTION_CLASSES))
         self.assertIn("record", said["description"])
-        for name, args in (("hub_ask", {"title": "t", "class": "go"}),
-                           ("hub_question_edit", {"id": "Q-1", "from": "pm", "if_version": 2,
+        for name, args in (("hub_ask", {"title": "t", "from": "kit", "class": "go"}),
+                           ("hub_question_edit", {"id": "Q-1", "from": "kit", "if_version": 2,
                                                   "class": "rule", "record": None}),
                            ("hub_question_log", {"id": "Q-1", "if_version": 2,
                                                  "unfiled": "the record is closed"}),
-                           ("hub_question_done", {"id": "Q-1", "why": "w", "if_version": 2,
+                           ("hub_question_done", {"id": "Q-1", "why": "w", "from": "kit", "if_version": 2,
                                                   "unfiled": "the record is closed"})):
             with self.subTest(name=name):
                 payload, is_error = self.rpc(self.server(), name, args)
@@ -721,16 +725,17 @@ class Creator(Case):
                 self.assertEqual(self.ask.calls[-1]["body"],
                                  {k: v for k, v in args.items() if k != "id"})
         calls = len(self.ask.calls)
-        payload, is_error = self.rpc(self.server(), "hub_ask", {"title": "t", "class": "other"})
+        payload, is_error = self.rpc(self.server(), "hub_ask", {"title": "t", "from": "kit",
+                                                                "class": "other"})
         self.assertTrue(is_error)
         self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                          ("invalid", "class"))
         self.assertEqual(len(self.ask.calls), calls)
 
     def test_a_record_that_is_no_object_never_reaches_the_hub(self):
-        for name, args in (("hub_ask", {"title": "t", "record": "pm:KIT-X"}),
-                           ("hub_ask", {"title": "t", "record": None}),
-                           ("hub_question_edit", {"id": "Q-1", "from": "pm", "if_version": 2,
+        for name, args in (("hub_ask", {"title": "t", "from": "kit", "record": "pm:KIT-X"}),
+                           ("hub_ask", {"title": "t", "from": "kit", "record": None}),
+                           ("hub_question_edit", {"id": "Q-1", "from": "kit", "if_version": 2,
                                                   "record": "pm:KIT-X"})):
             with self.subTest(name=name, record=args["record"]):
                 payload, is_error = self.rpc(self.server(), name, args)
@@ -744,7 +749,7 @@ class Creator(Case):
                             ({"detail": "Open it and apply the change."}, "detail")):
             with self.subTest(args=args):
                 payload, is_error = self.rpc(self.server(), "hub_todo_edit",
-                                             dict(args, id="T-1", **{"from": "pm",
+                                             dict(args, id="T-1", **{"from": "kit",
                                                                      "if_version": 1}))
                 self.assertTrue(is_error)
                 self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
@@ -815,7 +820,8 @@ class Errors(Case):
                     f.write("short")
             self.assertIsNotNone(auth.read_token(self.tokens, auth.OWNER))
             for name, args in (("hub_pending", {}), ("hub_health", {}), ("hub_inbox", {}),
-                               ("hub_wait", {"timeout_s": 0}), ("hub_ask", {"title": "t"})):
+                               ("hub_wait", {"timeout_s": 0}),
+                               ("hub_ask", {"title": "t", "from": "kit"})):
                 with self.subTest(state=state, name=name):
                     with mock.patch("builtins.open", spy):
                         payload, is_error = self.rpc(self.server(), name, args)
@@ -866,7 +872,7 @@ class Live(httpfix.ListenerCase):
                               load_settings=lambda: Settings(self.lis.port, store=store))
 
     def test_an_agent_asks_lists_and_logs_through_the_listener(self):
-        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go",
+        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go", "from": "kit",
                                                       "options": httpfix.OPTIONS})
         self.assertFalse(is_error, payload)
         doc_id = payload["id"]
@@ -883,11 +889,11 @@ class Live(httpfix.ListenerCase):
         self.assertEqual(self.errors(), [])
 
     def test_an_answered_question_is_marked_done_with_a_why_and_no_ruling(self):
-        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go",
+        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go", "from": "kit",
                                                       "options": httpfix.OPTIONS})
         qid = payload["id"]
         payload, is_error = self.mcp.call("hub_question_done",
-                                          {"id": qid, "why": "no ruling", "if_version": 1})
+                                          {"id": qid, "why": "no ruling", "from": "kit", "if_version": 1})
         self.assertTrue(is_error)                       # not answered yet: the hub refuses
         self.assertEqual((payload["status"], payload["error"]["code"]), (400, "invalid"))
         got = httpfix.post(self.lis.port, api.BASE + "/questions/%s/answer" % qid,
@@ -895,12 +901,13 @@ class Live(httpfix.ListenerCase):
         self.assertEqual(got.status, 200, got.body)
         version = self.store.docs("questions")[qid]["version"]
         payload, is_error = self.mcp.call("hub_question_done",
-                                          {"id": qid, "why": "  ", "if_version": version})
+                                          {"id": qid, "why": "  ", "from": "kit", "if_version": version})
         self.assertTrue(is_error)                       # a blank why
         self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                          ("invalid", "why"))
         payload, is_error = self.mcp.call("hub_question_done",
-                                          {"id": qid, "why": " go once ", "if_version": version})
+                                          {"id": qid, "why": " go once ", "from": "kit",
+                                           "if_version": version})
         self.assertFalse(is_error, payload)
         doc = self.store.docs("questions")[qid]
         self.assertEqual((doc["status"], doc["done_why"]), ("done", "go once"))
@@ -909,7 +916,7 @@ class Live(httpfix.ListenerCase):
     def test_a_to_do_with_steps_is_rendered_by_the_hub(self):
         steps = [{"open": "C:\\w\\a.txt", "line": 3}]
         payload, is_error = self.mcp.call("hub_todo_add", {"title": "t", "commands": ["first"],
-                                                           "steps": steps})
+                                                           "steps": steps, "from": "kit"})
         self.assertFalse(is_error, payload)
         doc = self.store.docs("todos")[payload["id"]]
         self.assertEqual(doc["commands"], ["first"] + todosteps.render(steps))
@@ -920,7 +927,7 @@ class Live(httpfix.ListenerCase):
     def test_a_to_do_for_linux_gets_the_linux_form_of_a_per_os_run(self):
         steps = [{"run": {"windows": "Get-Date", "linux": "date"}}]
         payload, is_error = self.mcp.call("hub_todo_add", {"title": "t", "steps": steps,
-                                                           "os": "linux"})
+                                                           "os": "linux", "from": "kit"})
         self.assertFalse(is_error, payload)
         doc = self.store.docs("todos")[payload["id"]]
         self.assertEqual(doc["commands"], todosteps.render(steps, "linux"))
@@ -929,7 +936,7 @@ class Live(httpfix.ListenerCase):
         self.assertEqual(self.errors(), [])
 
     def test_the_creator_edits_and_withdraws_through_the_listener(self):
-        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go",
+        payload, is_error = self.mcp.call("hub_ask", {"title": "which?", "class": "go", "from": "kit",
                                                       "options": httpfix.OPTIONS})
         self.assertFalse(is_error, payload)
         qid = payload["id"]
@@ -937,12 +944,12 @@ class Live(httpfix.ListenerCase):
                                                                 "if_version": 1, "title": "x"})
         self.assertTrue(is_error)
         self.assertEqual((payload["status"], payload["error"]["code"]), (403, "forbidden"))
-        payload, is_error = self.mcp.call("hub_question_edit", {"id": qid, "from": "pm",
+        payload, is_error = self.mcp.call("hub_question_edit", {"id": qid, "from": "kit",
                                                                 "if_version": 1, "title": "x"})
         self.assertFalse(is_error, payload)
         self.assertEqual(self.store.docs("questions")[qid]["title"], "x")
         payload, is_error = self.mcp.call("hub_question_withdraw",
-                                          {"id": qid, "from": "pm", "if_version": 2})
+                                          {"id": qid, "from": "kit", "if_version": 2})
         self.assertFalse(is_error, payload)
         self.assertNotIn(qid, self.store.docs("questions"))
         payload, is_error = self.mcp.call("hub_todo_add", {"title": "t", "commands": ["dir"],
@@ -977,7 +984,8 @@ class Live(httpfix.ListenerCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write(html)
         payload, is_error = self.mcp.call("hub_page_publish",
-                                          {"id": "plan", "title": "The plan", "html_file": path})
+                                          {"id": "plan", "title": "The plan", "from": "kit",
+                                           "html_file": path})
         self.assertFalse(is_error, payload)
         card = self.store.docs("pages")["plan"]
         self.assertEqual((card["title"], card["via"], card["bytes"]),
@@ -986,14 +994,14 @@ class Live(httpfix.ListenerCase):
         self.assertFalse(is_error, payload)
         self.assertEqual(payload["html"], html)
         payload, is_error = self.mcp.call("hub_page_publish",
-                                          {"id": "plan", "title": "again", "html_file": path})
+                                          {"id": "plan", "title": "again", "from": "kit", "html_file": path})
         self.assertTrue(is_error)                       # over a page: its version, or a conflict
         self.assertEqual((payload["status"], payload["error"]["code"]), (409, "conflict"))
         inside = os.path.join(self.root, "store", "x.html")    # the live store's own folder
         with open(inside, "w", encoding="utf-8") as f:
             f.write(html)
         payload, is_error = self.mcp.call("hub_page_publish",
-                                          {"id": "x", "title": "x", "html_file": inside})
+                                          {"id": "x", "title": "x", "from": "kit", "html_file": inside})
         self.assertTrue(is_error)
         self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                          ("invalid", "html_file"))
@@ -1011,15 +1019,14 @@ class LiveKeys(httpfix.ListenerCase):
         self.lis = self.listener()
         self.mcp = srv.Server(port=self.lis.port, tokens=self.tokens)
 
-    def test_a_question_comes_from_a_session_key_or_pm_only(self):
-        for who in ("k-one", api.AGENT_FROM):
+    def test_a_question_comes_from_a_session_key_only(self):
+        payload, is_error = self.mcp.call("hub_ask", {"title": "t", "from": "k-one", "class": "go"})
+        self.assertFalse(is_error, payload)
+        for who in ("pm", "some agent"):
             payload, is_error = self.mcp.call("hub_ask", {"title": "t", "from": who, "class": "go"})
-            self.assertFalse(is_error, payload)
-        payload, is_error = self.mcp.call("hub_ask", {"title": "t", "from": "some agent",
-                                                      "class": "go"})
-        self.assertTrue(is_error)
-        self.assertEqual((payload["status"], payload["error"]["code"], payload["error"]["field"]),
-                         (400, "invalid", "from"))
+            self.assertTrue(is_error, who)
+            self.assertEqual((payload["status"], payload["error"]["code"],
+                              payload["error"]["field"]), (400, "invalid", "from"))
 
     def test_for_reaches_the_hub_on_pending_and_wait(self):
         payload, is_error = self.mcp.call("hub_pending", {"for": "k-one"})

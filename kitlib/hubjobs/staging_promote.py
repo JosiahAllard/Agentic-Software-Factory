@@ -12,16 +12,15 @@ promote_after_hours old, at a tip that has not ended red, refused, diverged or e
 detached `tools/promote.py -C <repo>` (kitlib.lock.detach), which takes the promote lock itself
 before anything else, so two starts never run twice.
 
-An attempt that ended red, refused, diverged, failed or error gets one job push to the PM, word
-`promote-<end>` (EVENTS), detail `<repo>:<sha10>`, and is marked announced in its record; the PM
-raises it with the owner. A newer push of this job replaces one the hub still owes
-(push.PushWorker.job_event: these words are not in JOB_EACH), a known limit, except
-`promote-red`: in JOB_EACH, owed once per detail, its text hands the red to the coordinator to
-inspect and fix first (the attempt's `inspect`, kitlib.staging.culprit after_red), naming
+An attempt that ended red, refused, diverged, failed or error raises one job event, word
+`promote-<end>` (EVENTS), detail `<repo>:<sha10>`, and is marked announced in its record. Only
+the words in JOB_EACH are pushed, each owed once per detail to the coordinator of the repository
+it names (push.PushWorker.job_event); the rest are pushed to nobody. `promote-red`: its text tells
+the coordinator to inspect and fix first (the attempt's `inspect`, kitlib.staging.culprit after_red), naming
 `--fixed` and, after one failed fix or for a suspected flake, `--hunt`; it holds for a red that
 already hunted too. A red attempt whose culprit hunt prepared a revert branch is word
 `promote-revert` instead, detail `<repo>:<culprit's sha10>` (record.Attempt.event): in
-JOB_EACH, and its text tells the PM to hand the branch to the coordinator. A red the machine
+JOB_EACH, and its text tells the coordinator to review the branch. A red the machine
 window ended (its `machine`, kitlib.staging.promote MACHINE_WINDOW_S) is word
 `promote-machine-red` instead, detail `<repo>:<sha10>`: in JOB_EACH, and its text says to fix
 the machine or tool, not the tree (`--fixed` and `--hunt` refuse it), with the reasons in

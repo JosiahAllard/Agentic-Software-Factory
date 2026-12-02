@@ -8,13 +8,14 @@ field named), so a body cannot carry a field another role owns (an agent posting
 cannot post its answer). status, the time stamps and a to-do's `from: you` are set here from the
 route and the role, never taken from the body. A write to an existing document is pinned to the
 version this module read (or the caller's `if_version`), so a check made on one version is never
-applied to another: the loser gets `conflict`. The `from` an agent gives a to-do is a name in
-printable ASCII (0x21 to 0x7E, single spaces inside it, the ends trimmed); anything else is
-`invalid`, and so is any spelling of `you`. A question's `from` is the session its answer goes
-back to: a key of the launcher's sessions.json, read on each add (Api's session_keys), or `pm`,
-which is also what an absent one is; any other is `invalid`, and the refusal names the known
-keys, never the file; when sessions.json or the launcher's settings cannot be read, only `pm` is
-known and the refusal says the read failed, with the exception's class name. A new to-do's `steps` are made into its commands and detail here and are
+applied to another: the loser gets `conflict`. Every agent write that names its raiser (a
+question, a to-do, a page) requires `from`; a blank or absent one is `invalid`, field from. The
+`from` an agent gives a to-do or a page is a name in printable ASCII (0x21 to 0x7E, single
+spaces inside it, the ends trimmed); anything else is `invalid`, and so is any spelling of
+`you`. A question's `from` is the session its answer goes back to: a key of the launcher's
+sessions.json, read on each add (Api's session_keys); any other is `invalid`, and the refusal
+names the known keys, never the file; when sessions.json or the launcher's settings cannot be
+read, none is known and the refusal says the read failed, with the exception's class name. A new to-do's `steps` are made into its commands and detail here and are
 not kept (todo_steps); an agent's to-do is judged by the owner's to-do rules (kitlib.hubsite.
 todosteps.check) for every client. An agent's new to-do may give `record` {repo, id} (checked as
 a question's, _bound): the record waits on the owner until the to-do is done (park_item,
@@ -24,11 +25,10 @@ null `detail`) clears the field exactly as "" does; any other null field is read
 
 Creators. An agent edits (POST questions/{id}/edit, todos/{id}/edit) or withdraws (POST
 questions/{id}/delete, todos/{id}/delete) only an open item it added: the body gives the item's
-own `from` (`pm` matches an item with none) and the `if_version` it read, both required, and an
-owner's to-do (`from: you`) is never an agent's. A wrong `from` is `forbidden`, an item no longer
-open is `conflict`, field status, and neither changes it. POST questions/{id}/done takes an
-optional `from` (default `pm`) and is `forbidden`, field from, unless it is the question's own
-`from` or `pm`. Every agent shares one token, so the `from` is a claim: the check stops a mistake, not an agent that gives another's name. An agent's
+own `from` and the `if_version` it read, both required; an item with no `from` and an owner's
+to-do (`from: you`) are never an agent's. A wrong `from` is `forbidden`, an item no longer open
+is `conflict`, field status, and neither changes it. POST questions/{id}/done requires `from`
+and is `forbidden`, field from, unless it is the question's own `from`. Every agent shares one token, so the `from` is a claim: the check stops a mistake, not an agent that gives another's name. An agent's
 to-do edit is judged by the owner's to-do rules (todo_steps), the changed fields only; it takes
 no `steps`. The owner edits only a to-do of their own (any status) and deletes one of their own
 at any status, or any open question or open to-do; the owner never edits an agent's item. A
@@ -41,7 +41,6 @@ import math
 import re
 
 from kitlib import hubvalidate
-from kitlib.hubclient.push import PM_KEY
 from kitlib.hubclient.token import AGENT, ANY, OWNER
 from kitlib.hubvalidate import BASE, natural as _natural, pagecheck
 from .store import HubError
@@ -73,7 +72,6 @@ LOCK_DAYS_MAX = 366                 # GET lock/stats `days`
 TUNNEL_VIA = 'tunnel'               # the tunnel listener's via (kitlib.hubsite.httpd): a remote view
 VIEWS = ('backlog', 'completed', 'notices', 'repos', 'usage', 'agents', 'skills')
 OWNER_FROM = 'you'                  # a to-do's or a story's `from` when the owner wrote it
-AGENT_FROM = PM_KEY                 # a to-do's `from` when an agent gives none
 DAYS_MAX = 3650
 # what a caller who is not the owner is told in place of the store's own message, by code
 AGENT_SAYS = {'store': 'the hub store is not available: the owner sees why',
@@ -250,12 +248,13 @@ def _put_pinned(api, coll, doc_id, fields, pin):
 
 
 def _agent_from(text):
-    """The `from` of a to-do an agent adds: text trimmed, AGENT_FROM when that leaves nothing.
-    Only printable ASCII with single spaces inside is a name (so no character a reader cannot
-    see or tell from another), and no spelling of OWNER_FROM is an agent's."""
-    name = text.strip()
+    """The `from` of an item an agent adds (a to-do, a page, an inbox note): text trimmed; a
+    blank or absent one is `invalid`, field from. Only printable ASCII with single spaces inside
+    is a name (so no character a reader cannot see or tell from another), and no spelling of
+    OWNER_FROM is an agent's."""
+    name = (text or '').strip()
     if not name:
-        return AGENT_FROM
+        raise _invalid('from is required: your session key or name', 'from')
     if not _NAME.fullmatch(name):
         raise _invalid('from is a name in printable ASCII with single spaces inside, not %s'
                        % ascii(name), 'from')
@@ -265,18 +264,21 @@ def _agent_from(text):
     return name
 
 
-def _session_from(api, who, what):
-    """who, a `from` that names a session: AGENT_FROM or a launcher session key, read now
-    (Api.read_session_keys); else `invalid`, field from, naming the known keys, never the file.
+def _session_from(api, who, what, also=()):
+    """who, a `from` that names a session: a launcher session key, read now
+    (Api.read_session_keys), or one of `also` (a route's own extra keys: a hand-off's `pm`); a
+    blank one, or any other, is `invalid`, field from, naming the known keys, never the file.
     `what` names the document in the refusal (`a question`)."""
-    if who != AGENT_FROM:
-        keys, why = api.read_session_keys()
-        if who not in keys:
-            unread = ('; the launcher\'s session keys could not be read (%s), so only %s is '
-                      'known' % (why, AGENT_FROM)) if why else ''
-            raise _invalid('from %s is not a session the hub knows: %s comes from a '
-                           'launcher session key (known: %s)%s'
-                           % (ascii(who), what, ', '.join(sorted(keys)), unread), 'from')
+    if not who:
+        raise _invalid('from is required: %s comes from your launcher session key' % what, 'from')
+    keys, why = api.read_session_keys()
+    keys = set(keys) | set(also)
+    if who not in keys:
+        unread = ('; the launcher\'s session keys could not be read (%s), so none is known'
+                  % why) if why else ''
+        raise _invalid('from %s is not a session the hub knows: %s comes from a '
+                       'launcher session key (known: %s)%s'
+                       % (ascii(who), what, ', '.join(sorted(keys)) or 'none', unread), 'from')
     return who
 
 

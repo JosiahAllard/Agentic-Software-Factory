@@ -71,7 +71,8 @@ class Examples(unittest.TestCase):
         refused = client.Refused(404, {'error': {'code': 'not_found', 'field': 'record',
                                                   'message': 'record names repo pm'}})
         with mock.patch.dict(HUB.VERBS, {'questions': mock.Mock(side_effect=refused)}):
-            code, err = run(['questions', 'add', '--title', 't', '--record', 'pm:EX-1'])
+            code, err = run(['questions', 'add', '--title', 't', '--record', 'pm:EX-1',
+                             '--from', 'kit'])
         self.assertEqual(code, client.REFUSED, err)
         self.assertIn('REFUSED not_found: record names repo pm', err)
         self.assertTrue(err.rstrip().endswith('example: %s' % usage.EXAMPLES['hub.py questions add']),
@@ -81,7 +82,7 @@ class Examples(unittest.TestCase):
         refused = client.Refused(400, {'error': {'code': 'invalid', 'field': 'title',
                                                   'message': 'bad'}})
         with mock.patch.dict(HUB.VERBS, {'questions': mock.Mock(side_effect=refused)}):
-            code, err = run(['questions', 'add', '--title', 't'])
+            code, err = run(['questions', 'add', '--title', 't', '--from', 'kit'])
         self.assertNotIn('example:', err)
 
 

@@ -55,16 +55,14 @@ _PIN = {"type": "integer", "description": "The version of the document you read:
                                           "refused (conflict) when it has changed since."}
 _REPO = {"type": "string", "description": "A repository's name."}
 _FROM = {"type": "string", "description": "Who is writing: a session or agent name."}
-_ASK_FROM = {"type": "string", "description": "The session the answer goes back to: a launcher "
-                                              "session key, or pm (the default when absent or "
-                                              "blank). The hub refuses any other value "
-                                              "(invalid)."}
+_ASK_FROM = {"type": "string", "description": "Your launcher session key: the answer goes back "
+                                              "to it. Required; the hub refuses a key it does "
+                                              "not know (invalid)."}
 _FOR = {"type": "string", "description": "Only the pending items for this session key: your own "
-                                         "launcher session key, or pm (the PM's items and every "
-                                         "answered question). Absent: every pending item."}
-_CREATOR = {"type": "string", "description": "The from the item was added with (pm when it was "
-                                             "added without one). All agents share one token, "
-                                             "so this is a check against mistakes."}
+                                         "launcher session key. Absent: every pending item."}
+_CREATOR = {"type": "string", "description": "The from the item was added with. All agents "
+                                             "share one token, so this is a check against "
+                                             "mistakes."}
 _REFS = {"type": "array", "items": {"type": "string"},
          "description": "Ids of other hub documents this one names."}
 _URGENT = {"type": "boolean"}
@@ -170,9 +168,9 @@ TOOLS = {
               "repo": _REPO, "from": _ASK_FROM, "refs": _REFS, "urgent": _URGENT,
               "story": {"type": "string", "description": "The story this question is about."},
               "record": _RECORD, "class": _one_of(hubvalidate.QUESTION_CLASSES, _CLASS_SAYS)},
-             ["title"]), "POST", "/questions", AGENT),
+             ["title", "from"]), "POST", "/questions", AGENT),
     "hub_question_log": (
-        "Marks an answered or filed question logged once its answer is in the ledger "
+        "Marks an answered or filed question logged once its answer is in the rulebook "
         "(POST /questions/<id>/log); no ledger id is given. Refused (invalid) for a question "
         "that is neither answered nor filed, a logged one included.",
         _obj({"id": _ID, "unfiled": _UNFILED, "if_version": _PIN}, ["id", "if_version"]),
@@ -181,10 +179,11 @@ TOOLS = {
         "Marks an answered or filed question handled when it became no ruling "
         "(POST /questions/<id>/done); the question is then done. why says why the answer needs "
         "no ruling. Refused (invalid) for a question that is neither answered nor filed and for "
-        "a blank why.",
+        "a blank why; refused (forbidden) unless from is its asker's.",
         _obj({"id": _ID, "why": {"type": "string", "description": "Why the answer needs no "
                                                                    "ruling."},
-              "unfiled": _UNFILED, "if_version": _PIN}, ["id", "why", "if_version"]),
+              "from": _CREATOR, "unfiled": _UNFILED, "if_version": _PIN},
+             ["id", "why", "from", "if_version"]),
         "POST", "/questions/{id}/done", AGENT),
     "hub_todo_add": (
         "Adds a to-do for the owner (POST /todos). An agent's open to-do needs commands or "
@@ -203,15 +202,15 @@ TOOLS = {
               "os": _one_of(todosteps.OSES, "The OS a per-OS run is rendered for (windows "
                                             "when absent)."),
               "repo": _REPO, "refs": _REFS, "urgent": _URGENT, "from": _FROM,
-              "record": _TODO_RECORD}, ["title"]),
+              "record": _TODO_RECORD}, ["title", "from"]),
         "POST", "/todos", AGENT),
     "hub_todo_ack": (
-        "Marks an owner's to-do as read by the PM (POST /todos/<id>/ack).",
+        "Says that you have seen an owner's to-do (POST /todos/<id>/ack).",
         _obj({"id": _ID, "if_version": _PIN}, ["id"]), "POST", "/todos/{id}/ack", AGENT),
     "hub_question_edit": (
         "Changes an open question you asked (POST /questions/<id>/edit): the fields given "
         "replace the old ones (options as a whole list). Refused (forbidden) unless from is the "
-        "question's own (pm when it has none); refused (conflict) once it is answered.",
+        "question's own; refused (conflict) once it is answered.",
         _obj({"id": _ID, "from": _CREATOR, "if_version": _PIN, "title": {"type": "string"},
               "context": {"type": "string"},
               "options": {"type": "array", "items": {"type": "object"},
@@ -230,8 +229,7 @@ TOOLS = {
     "hub_todo_edit": (
         "Changes an open to-do you added (POST /todos/<id>/edit): the fields given replace the "
         "old ones (commands as a whole list) and are judged by hub_todo_add's rules. Refused "
-        "(forbidden) unless from is the to-do's own (pm when it has none); refused (conflict) "
-        "once it is done.",
+        "(forbidden) unless from is the to-do's own; refused (conflict) once it is done.",
         _obj({"id": _ID, "from": _CREATOR, "if_version": _PIN, "title": {"type": "string"},
               "detail": {"type": "string"}, "commands": {"type": "array",
                                                          "items": {"type": "string"}},
@@ -283,7 +281,7 @@ TOOLS = {
               "if_version": {"type": "integer", "description": "The version of the page you "
                                                                "are publishing over (absent for "
                                                                "a new page)."}},
-             ["id", "title", "html_file"]), "POST", "/pages", AGENT),
+             ["id", "title", "html_file", "from"]), "POST", "/pages", AGENT),
     "hub_page_place": (
         "Sets a published page card's kind, folder and repo (POST /pages/<id>/place), at least "
         "one of them; the body is never rewritten. if_version is the card's version (hub_list "

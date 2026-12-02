@@ -556,7 +556,10 @@ class ApiCase(httpfix.ListenerCase):
         git = TempRepo()                # the checkout POST /approvals reads its bases from
         self.addCleanup(git.cleanup)
         temp_home(self)                 # GET settings reads local.json's crossover mode
+        # `kit`: the one session key, and the coordinator of the approvals' repository
         lis = self.listener(api.Api(self.store, views=httpfix.Views(), clock=httpfix.CLOCK,
+                                    session_keys=lambda: {'kit'}, repo_name=lambda r: 'kit',
+                                    coordinators=dict,
                                     approval_key=lambda: roles.KEY, checkout=lambda r: git.root,
                                     lock=roles.LockDoor(),
                                     schedule_repos=lambda: [('r', git.root, 'r')],

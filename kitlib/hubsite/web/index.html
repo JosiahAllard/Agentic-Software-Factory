@@ -392,7 +392,7 @@ ul.hist .sch-line{display:block}
   </form>
 
   <div class="list" id="list">
-    <div class="empty"><strong>Loading questions…</strong>The PM posts each question here with its context, options and recommendation.</div>
+    <div class="empty"><strong>Loading questions…</strong>Agents post each question here with its context, options and recommendation.</div>
   </div>
   </main>
 
@@ -1058,7 +1058,7 @@ ul.hist .sch-line{display:block}
     if (!p || typeof p !== "object") return "Push notifications are off on this hub server.";
     const n = Number.isInteger(p.undelivered) ? p.undelivered : null;
     const owed = n == null ? "" : n === 0 ? "; nothing undelivered." : "; " + n + (n === 1 ? " item" : " items") + " undelivered.";
-    if (p.state === "down") return "Push delivery is down" + (p.last ? " (last try: " + String(p.last) + ")" : "") + (owed || ".");
+    if (p.state === "down") return "Push delivery is down" + (owed || ".");
     return "Push delivery is up" + (owed || ".");
   }
   // A parked item is amber once it has been parked for more than 2 days. A bare day (2026-01-02) counts from its start.
@@ -1161,7 +1161,7 @@ ul.hist .sch-line{display:block}
   // A question bound to a record (its record is an object): only its card offers the standing-rule box and button.
   const qBound = d => !!(d && d.record && typeof d.record === "object" && !Array.isArray(d.record));
   // An answer as the card sends it (POST /questions/<id>/answer, the version added by pin): the choice and the note,
-  // and standing when the owner ticked the box on a bound question. The PM logs a standing rule in the ledger.
+  // and standing when the owner ticked the box on a bound question. Its asker logs a standing rule in the rulebook.
   const answerBody = (d, draft) => ({ choice: draft.choice, note: String(draft.note || "").trim(), ...(qBound(d) && draft.standing === true ? { standing: true } : {}) });
   // A filed answer the hub marked done once its asker had it (done_by "hub"): it still takes a new answer and a promote.
   const hubDone = d => !!d && d.status === "done" && d.done_by === "hub";
@@ -1246,7 +1246,7 @@ ul.hist .sch-line{display:block}
     // The card of an edit whose to-do is gone stays at the top of both tabs: its to-do has no tab any more.
     const lost = lostCards(state.todoEdit);
     if (!rows.length && !lost.length) {
-      const m = state.tfilter === "done" ? ["Nothing ticked off yet", "Items you mark done move here, and the PM follows up on them."] : ["Nothing to do", "Steps only you can do (commands to run, settings to change, files to delete) appear here, each with its exact command."];
+      const m = state.tfilter === "done" ? ["Nothing ticked off yet", "Items you mark done move here, and whoever added them follows up on them."] : ["Nothing to do", "Steps only you can do (commands to run, settings to change, files to delete) appear here, each with its exact command."];
       if (ready && state.idq.trim()) { m[0] = "No match for \"" + state.idq.trim() + "\""; m[1] = "Clear the id box to see every to-do in this tab."; }
       show([], el("div", {class:"empty"}, el("strong", {text: ready ? m[0] : NOT_READY}), ready ? m[1] : NOT_READY_WHY));
       return;
@@ -1586,7 +1586,7 @@ ul.hist .sch-line{display:block}
     if (idx >= 0) parts.push(el("div", {class:"flow", "aria-label":"Progress"}, ...STEPS.map((x, i) => el("span", {class: i === idx ? "on" : i < idx ? "past" : "", text: x[1]}))));
     const who = st.reviewer || (st.repo ? "the " + st.repo + " coordinator" : "the coordinator");
     const line = {
-      submitted: "Waiting for the PM to hand it to " + who + ".",
+      submitted: "Waiting for " + who + " to take it up.",
       review: "With " + who + " for review.",
       questions: "Follow-up questions from " + who + " are waiting in Questions.",
       added: "Filed in the " + (st.repo || "") + " backlog" + (st.backlog_id ? " as " + st.backlog_id : "") + ".",
@@ -1776,10 +1776,10 @@ ul.hist .sch-line{display:block}
 
     if (!rows.length) {
       const msg = {
-        open: ["No open questions", "New questions from the PM appear here, oldest first."],
-        answered: ["Nothing waiting to be logged", "Answers you submit move here until the PM files them."],
+        open: ["No open questions", "New questions from agents appear here, oldest first."],
+        answered: ["Nothing waiting to be logged", "Answers you submit move here until their asker files them."],
         filed: ["No filed answers", "An answer filed into its record shows here until its asker logs it."],
-        logged: ["No logged answers yet", "Once the PM files an answer, or marks it done, it shows here."],
+        logged: ["No logged answers yet", "Once an answer is filed, logged or marked done, it shows here."],
         other: ["Nothing here", "Questions with an unknown or missing status show here."]
       }[state.filter];
       if (ready && state.idq.trim()) { msg[0] = "No match for \"" + state.idq.trim() + "\""; msg[1] = "Clear the id box to see every question in this tab."; }
@@ -2989,11 +2989,11 @@ ul.hist .sch-line{display:block}
         : el("p", {class:"status", role:"status", text: (APPROVAL_SAID[d.status] || String(d.status || "Decided")) + (d.decided_at ? " " + when(d.decided_at) : "") + "."}));
   }
 
-  // A question the owner has answered takes a new answer: one waiting for the PM, and one the hub filed into its record,
+  // A question the owner has answered takes a new answer: one waiting for its asker, and one the hub filed into its record,
   // read by its asker or not (the server files the new answer again, and reopens one the hub marked done).
   const reanswerable = d => d.status === "answered" || d.status === "filed" || hubDone(d);
-  // Who reads a filed answer: the session that asked it, or the PM when the PM asked it (or no session is named).
-  const filedFor = d => typeof d.from === "string" && d.from && d.from !== "pm" && d.from !== "you" ? d.from : "the PM";
+  // Who reads a filed answer: the session that asked it; with none named, nobody (it stays on the owner's hub).
+  const filedFor = d => typeof d.from === "string" && d.from && d.from !== "you" ? d.from : "";
   function card(d){
     const opts = Array.isArray(d.options) ? d.options : [];
     const rec = Number.isInteger(d.recommended) ? d.recommended : 0;
@@ -3036,7 +3036,7 @@ ul.hist .sch-line{display:block}
       const note = el("textarea", {id: name + "-note", placeholder: "Note for the PM (optional; required for Something else)"});
       note.value = draft.note || "";
       note.addEventListener("input", () => { draft.note = note.value; saveDraft(d.id, draft); if (draft.choice === "other") btn.disabled = !note.value.trim(); });
-      // A bound question's box: the answer is also a standing rule, which the PM logs in the ledger.
+      // A bound question's box: the answer is also a standing rule, which its asker logs in the rulebook.
       const keep = qBound(d) ? el("input", {type:"checkbox", id: name + "-standing", checked: draft.standing === true}) : null;
       if (keep) keep.addEventListener("change", () => { draft.standing = keep.checked; saveDraft(d.id, draft); });
       const status = el("span", {class: "status" + (said.has(d.id) ? " err" : ""), role:"status", text: said.get(d.id) || ""});
@@ -3081,7 +3081,7 @@ ul.hist .sch-line{display:block}
       // An open question the owner does not mean to answer is withdrawn: it leaves the hub.
       else acts.append(delButton("/questions/" + seg(d.id) + "/delete", status, d.version, "Withdraw", "withdrawn"));
       parts.push(fs, note);
-      if (keep) parts.push(el("label", {class:"opt", for: name + "-standing"}, keep, el("span", {class:"ol", text:"Make this a standing rule"}), el("span", {class:"od", text:"The PM logs it in the ledger, so the same question is not asked again."})));
+      if (keep) parts.push(el("label", {class:"opt", for: name + "-standing"}, keep, el("span", {class:"ol", text:"Make this a standing rule"}), el("span", {class:"od", text:"Its asker logs it in the rulebook, so the same question is not asked again."})));
       parts.push(acts);
     } else if (sent.has(d.id)) {
       parts.push(el("p", {class:"gone", role:"status", text: reading.has(d.id) ? SENT_READING : SENT_UNREAD}));
@@ -3091,7 +3091,7 @@ ul.hist .sch-line{display:block}
       parts.push(el("div", {class:"ans"},
         el("div", {}, el("b", {text: "Your answer: "}), pick, a.choice === rec ? " (the recommendation)" : ""),
         a.note ? el("div", {text: a.note}) : null,
-        el("div", {class:"status", text: (a.at ? "Submitted " + when(a.at) : "") + (d.status === "logged" ? " · logged" : hubDone(d) ? " · filed in " + (d.record && typeof d.record.id === "string" ? d.record.id : "its record") + " · done by the hub once " + filedFor(d) + " had it" : d.status === "done" ? " · done, no ruling needed" : d.status === "filed" ? " · filed in " + (d.record && typeof d.record.id === "string" ? d.record.id : "its record") + " · waiting for " + filedFor(d) + " to read it" : qBound(d) ? " · waiting to be filed in " + (typeof d.record.id === "string" ? d.record.id : "its record") : " · waiting for the PM to log it") + (qBound(d) && d.standing ? " · a standing rule, for the PM to log" : "")})
+        el("div", {class:"status", text: (a.at ? "Submitted " + when(a.at) : "") + (d.status === "logged" ? " · logged" : hubDone(d) ? " · filed in " + (d.record && typeof d.record.id === "string" ? d.record.id : "its record") + " · done by the hub once " + (filedFor(d) || "its asker") + " had it" : d.status === "done" ? " · done, no ruling needed" : d.status === "filed" ? " · filed in " + (d.record && typeof d.record.id === "string" ? d.record.id : "its record") + (filedFor(d) ? " · waiting for " + filedFor(d) + " to read it" : " · no asker: it stays here") : qBound(d) ? " · waiting to be filed in " + (typeof d.record.id === "string" ? d.record.id : "its record") : " · waiting for its asker to log it") + (qBound(d) && d.standing ? " · a standing rule, for its asker to log" : "")})
       ));
       if (canPromote(d)) {
         // A filed answer made a standing rule afterwards: the answer route with standing and no choice.

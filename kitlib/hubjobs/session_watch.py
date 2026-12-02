@@ -1,13 +1,14 @@
 """kitlib.hubjobs.session_watch: the hub server's session watch job, the machine's one session
 watcher. It runs the session checks (kitlib.pmwatch Watcher, docs/session-watch.md) on the code
-the hub loaded and pushes their events to the PM as job pushes (docs/hub-push.md "Timed jobs").
+the hub loaded and raises their events as job events, pushed to nobody: its health shows them
+(docs/hub-push.md "Timed jobs").
 
   make(sources) -> jobs.Job      the job, or None when the default host has no watcher readers
   SessionWatch(host, ...)        its run(ctx): one Watcher poll, and the push of its events
 
 Checks: BGFAIL, LOCKNOTICE, USAGE and RESET, IDLE and STOPPED, REMOTE, LIMIT, and the Watcher's
 own ERROR (a check that failed three times running). The plugin export and the hub's own stale
-code are other jobs' pushes (`job plugin-refresh behind`, `job hub stale-code`). Config is the
+code are other jobs' events (`plugin-refresh behind`, `hub stale-code`). Config is the
 machine config's "pm_watch" keys: sessions_file (unset: every run is a Skip), alerts_dir,
 state_file.
 

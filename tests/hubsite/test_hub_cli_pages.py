@@ -13,7 +13,7 @@ class PagesPlaceCase(cli.VerbCase):
     def publish(self, *extra):
         page = self.file('plan.html', '<h1>Plan</h1>\n')
         return self.ok('pages', 'publish', 'plan', '--title', 'The plan', '--html-file', page,
-                       *extra)
+                       '--from', 'kit', *extra)
 
     def test_a_publish_carries_kind_and_folder(self):
         self.assertEqual(self.publish('--kind', 'plan', '--folder', 'hub/docs'),
@@ -64,7 +64,7 @@ class PagesRouteCase(cli.CliCase):
         with mock.patch.object(localask, 'ask', ask):
             code, out, err = self.run_cli('pages', 'publish', 'plan', '--title', 't',
                                           '--html-file', page, '--kind', 'plan', '--folder', 'f',
-                                          '--port', '8791')
+                                          '--from', 'kit', '--port', '8791')
             self.assertEqual((code, err), (0, ''))
             method, path, by_agent, body = seen[-1]
             self.assertEqual((method, path, by_agent, body['kind'], body['folder']),

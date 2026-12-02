@@ -214,7 +214,7 @@ class CliTest(cli.VerbCase):
 
 @unittest.skipUnless(page.NODE, "node is needed to run the page's logic")
 class PageTest(unittest.TestCase):
-    """kitlib/hubsite/web/index.html shows a done question as handled, with logged, labelled done."""
+    """kitlib/hubsite/web/hub-cards.js shows a done question as handled, with logged, labelled done."""
 
     def test_a_done_question_is_drawn_as_handled_and_labelled_done(self):
         ans = {"choice": 0, "label": "one", "note": "", "at": page.NOW}

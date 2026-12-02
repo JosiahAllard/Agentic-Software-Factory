@@ -1,4 +1,4 @@
-"""The hub page's Lock notices tab (kitlib/hubsite/web/index.html): the machine lock's lock-window
+"""The hub page's Lock notices tab (kitlib/hubsite/web/hub-info.js): the machine lock's lock-window
 notices, which the server sends in the snapshot as views.notices (kitlib.hubsite.derived.notices),
 drawn under Info. The Docs reader the old artifact had is the Docs section, tested in test_page.py.
 
@@ -10,11 +10,11 @@ import unittest
 from tests.hubsite import pagedom
 # The page and node helpers of the page's own tests: this module starts no child of its own
 # (tests/hubsite/test_package.py counts the ones that do).
-from tests.hubsite.test_page import NODE, js, page
+from tests.hubsite.test_page import NODE, js
 
 
 def dom(body, snap, hash=""):
-    return pagedom.run(NODE, page(), body, snap, hash)
+    return pagedom.run(NODE, body, snap, hash)
 
 
 def snapshot(**kw):

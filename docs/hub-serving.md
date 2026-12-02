@@ -98,7 +98,7 @@
   banner (`#codeerr`), a `hub: WARN` line in the PM session-start checklist (docs/pm-start.md), and, once the
   server will not restart itself onto the new code, the `hub stale-code` job event (pushed to nobody), once
   per process (docs/hub-push.md "Timed jobs"). `hub.py status` prints it as
-  its `code:` line. `web/index.html` is read from disk per request (`httpd.static_file`), so a
+  its `code:` line. `web/` (`index.html`, `hub.css` and the `hub-*.js` scripts) is read from disk per request (`httpd.static_file`), so a
   page-only change needs no restart. Known limits: a restarter that stops the server and then cannot
   start the task, or whose new server never answers, leaves no hub (`self-restart.log` says why; start
   it with `hub.py restart`, or as that log says). The self-check proves the new code builds and answers

@@ -12,7 +12,7 @@ Every creative brief carries this block, filled in by the coordinator:
 > propose X, may not change Y.
 
 A missing FEEL does not stop the work: propose one, mark it a default, and say in your report that
-the block was missing. A coordinator that cannot fill FEEL asks the owner once, through the PM,
+the block was missing. A coordinator that cannot fill FEEL asks the repo's consultant once (none running: decides and notes it),
 using your options as the question.
 
 ## Options first

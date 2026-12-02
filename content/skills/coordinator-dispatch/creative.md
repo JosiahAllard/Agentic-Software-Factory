@@ -19,10 +19,10 @@ Read from skill `coordinator-dispatch`, "The brief".
   > including any inspiration images the owner sent). AVOID: one line. SCOPE OF CHOICE: the agent may
   > propose X, may not change Y.
 
-  Cannot fill FEEL: ask the owner once, through the PM, using the agent's options as the question.
+  Cannot fill FEEL: ask the repo's consultant once, using the agent's options as the question (none running: decide, and note it in status). Only an owner-only question (docs/engineering-rulings.md) goes on the hub.
 - Anything new with a creative choice runs options first, one dispatch per step: Step 0, a cheap
   sheet of 5-10 very different designs (or designs from the owner's inspiration images) -> the
-  owner narrows -> about three takes -> the owner picks, through the PM -> a polish dispatch on
+  consultant narrows (none running: you narrow and note it) -> about three takes -> the consultant picks (none running: you pick and note it) -> a polish dispatch on
   the pick only. A fix to something the owner already approved skips to the fix.
 - Visual output: as the repo profile says; default a self-contained HTML (images inlined base64)
   in the agent's scratch folder, report leading with its absolute path. Never relay a bare
@@ -34,5 +34,5 @@ Read from skill `coordinator-dispatch`, "The brief".
   the sheet; the critic (skill `specialty-art-critique`; tier in the roster file) scores each round,
   a fresh dispatch each time. You re-dispatch the
   builder with the critic's top 3 gaps until the verdict is PASS.
-- Round cap: 4 rounds per area. Then the owner gets the best round, with its scores and open gaps,
-  through the PM. The builder's brief carries the cap and the "Visual loop" section of `specialty-tech-art/creative.md`.
+- Round cap: 4 rounds per area. Then the consultant gets the best round, with its scores and open gaps,
+  to accept (none running: you decide and note it). The builder's brief carries the cap and the "Visual loop" section of `specialty-tech-art/creative.md`.

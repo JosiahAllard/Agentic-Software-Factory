@@ -259,6 +259,31 @@ def _local(epoch):
         return None
 
 
+HOLD_REVIEW_DAYS = 7        # a deliberate hold is due for review once its note is older than this
+
+
+def parse_date(text):
+    """The `datetime.date` of a `yyyy-mm-dd` text, or None when it is no calendar date."""
+    try:
+        return datetime.date.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def aged(date, today):
+    """Why a `deliberate` hold is due for review, or None: `date` (its note's `yyyy-mm-dd`, None
+    when the hold has no note) is missing (`no review date`), is no calendar date (`invalid review
+    date`) or lies more than HOLD_REVIEW_DAYS before `today` (ISO). A suggestion, never a refusal."""
+    if date is None:
+        return 'no review date'
+    then, now = parse_date(date), parse_date(today)
+    if then is None or now is None:
+        return 'invalid review date'
+    if (now - then).days > HOLD_REVIEW_DAYS:
+        return 'held since %s (over %d days)' % (date, HOLD_REVIEW_DAYS)
+    return None
+
+
 def stale(note, hub, held_since, ruling):
     """`[(id, why)]`: the ids `note` (record.deliberate_note, a `deliberate` hold with no `until`)
     cites that have ended since the hold was written, in its order. Flagged only, never released:

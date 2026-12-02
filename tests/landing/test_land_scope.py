@@ -171,6 +171,23 @@ class Refuses(ScopeCase):
         self.assertIn('(FOO): a.py;', line)
         self.assertIn('set FOO --scope "a.py";', line)       # `none` is not kept beside a path
 
+    def rendered_branch(self, scope):
+        """FOO pulled with `scope`; main a kit checkout; the tip of a branch changing role x and
+        both hosts' agent files rendered from it."""
+        self.on_main({'content/roles/x.md': 'x\n', 'tools/render_content.py': '\n'})
+        self.seed(pulled('FOO', scope=scope))
+        _, tip = self.branch('feature', {'content/roles/x.md': 'y\n', 'hosts/claude/shell/agents/x.md': 'y\n',
+                                         'hosts/codex/shell/agents/kit-x.toml': 'y\n'})
+        return tip
+
+    def test_an_agent_file_is_in_scope_with_its_role_file(self):
+        self.clean(self.rendered_branch(['content/roles/x.md']))
+
+    def test_an_agent_file_whose_role_file_is_out_of_scope_is_outside(self):
+        line = self.miss(self.rendered_branch(['content/roles/y.md']))
+        self.assertIn('changes 3 path(s) %s (FOO): content/roles/x.md, hosts/claude/shell/agents/x.md, '
+                      'hosts/codex/shell/agents/kit-x.toml;' % OUTSIDE, line)
+
     def test_more_paths_than_shown_name_the_diff_that_lists_them(self):
         self.seed(pulled('FOO', scope=['a/**']))
         files = {'z/f%02d.py' % i: 'x\n' for i in range(checks.SCOPE_SHOWN + 2)}

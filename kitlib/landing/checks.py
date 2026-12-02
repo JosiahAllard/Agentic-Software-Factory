@@ -18,7 +18,7 @@ from kitlib.backlog import store_folder, store_open, store_read, store_ref
 from kitlib.backlog.errors import Refusal
 import kitlib.config as kconfig
 from kitlib.config.types import ConfigError
-from kitlib.content import oncommit
+from kitlib.content import generated, oncommit
 from kitlib.gate import detect, reuse, runner, strict_defaults
 from kitlib.gate import rerun
 from kitlib.landing import carry, verdicts
@@ -36,8 +36,9 @@ FETCH_TIMEOUT = 300
 SCOPE_REFUSES = False
 # Paths every branch may change whatever records it holds, as scope members: tests, and the doc
 # index the doc-budget check makes every new doc add a line to. A folder store's own folder is
-# allowed too (Lander._scope_stores). The files tools/render_content.py writes are not: kitlib
-# cannot import tools/ to learn them, so a rendering change needs them in a record's scope.
+# allowed too (Lander._scope_stores). A host's agent file tools/render_content.py writes is in scope
+# when its role file is (kitlib.content.generated.one_source); every other rendered file needs a
+# record's scope.
 SCOPE_ALWAYS = ('tests/**', 'docs/INDEX.md')
 SCOPE_SHOWN = 10        # outside paths a scope-check line names; more are counted
 NARROWED_RULES = rmod.Rules('mixed')    # reads every store's `narrowed:` ids (_scope_restore)
@@ -603,7 +604,8 @@ class Checks(object):
         members = found.members(tops)
         outside = []
         for p in rest:
-            if not _covers(members, p):
+            src = generated.one_source(self.root, p)
+            if not _covers(members, p) and not (src and _covers(members, src)):
                 err = _path_error(p)
                 outside.append((p, 'undecidable: %s' % err if err else
                                 'no scope member can name it' if _unnamed(p) else None))

@@ -8,12 +8,12 @@ import re
 from kitlib.host import agentname
 from kitlib import config as kconfig
 from kitlib.config import user as kuser
+from kitlib.content import generated
 from kitlib.git import repo
 
 from . import cdtrack
 from . import commands_git as cg
 from . import context
-from . import generated
 from . import jail
 from . import modes
 from . import paths
@@ -978,7 +978,7 @@ def machine_config_refusal(event, ctx, role, what, folder):
 
 
 def generated_file(ctx, target, role, what):
-    """An edit of a file the kit's renderer writes, in a kit checkout (kitlib.guard.generated):
+    """An edit of a file the kit's renderer writes, in a kit checkout (kitlib.content.generated):
     the next render overwrites it and the drift check fails it, so the source is edited and the
     file rendered. The renderer runs as a process, which no edit rule judges."""
     if not target:

@@ -20,6 +20,7 @@ Low-level design of `kitlib/content`, `kitlib/githooks` and the `content/` folde
 | `kitlib/content/__init__.py` | Load roles and skills, `roster()`, `names_of()`, render through each host's `ContentRenderer`, drift check |
 | `kitlib/content/rosterdoc.py` | docs/ROSTER.md's tables from the roles and each host's model maps |
 | `kitlib/content/oncommit.py` | Is this a kit checkout, which staged paths need a render |
+| `kitlib/content/generated.py` | Which files the renderer writes and what each is rendered from (the guard's generated-file rule, the landing's scope check) |
 | `kitlib/githooks/` | The pre-commit dispatch: the render step, then the opt-in ledger check |
 | `content/roles/`, `content/skills/`, `content/default-profile.md`, `content/README.md` | The sources |
 

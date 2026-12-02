@@ -1,7 +1,7 @@
 """The generated-file rule (docs/guard-jail-roles.md "Generated files"): in a kit checkout, no session edits a
 file tools/render_content.py writes; the refusal names the source to edit and the render command.
-The renderer itself runs as a process and is never refused. kitlib.guard.generated maps a rendered
-path to its source."""
+The renderer itself runs as a process and is never refused. kitlib.content.generated maps a rendered
+path to its source (its own tests: tests/content/test_generated.py)."""
 import importlib
 import json
 import os
@@ -10,7 +10,8 @@ import tempfile
 import unittest
 
 from kitlib import content as kcontent
-from kitlib.guard import context, generated, rules
+from kitlib.content import generated
+from kitlib.guard import context, rules
 from kitlib.hookrun import main as hookrun
 from kitlib.host import registry
 
@@ -30,54 +31,6 @@ def touch(path, text='x'):
 def kit_layout(top):
     touch(os.path.join(top, 'content', 'roles', 'worker.md'))
     touch(os.path.join(top, 'tools', 'render_content.py'))
-
-
-class Source(unittest.TestCase):
-    def setUp(self):
-        self.w = W.World()
-        self.addCleanup(self.w.cleanup)
-        self.top = self.w.wt
-        kit_layout(self.top)
-
-    def test_each_rendered_path_names_its_source(self):
-        manifest = 'kit.json, hosts.json and hosts/%s/adapter/content.py'
-        for rel, want in (
-                ('hosts/claude/shell/agents/worker.md', 'content/roles/worker.md'),
-                ('hosts/codex/shell/agents/kit-worker.toml', 'content/roles/worker.md'),
-                ('hosts/codex/shell/skills/land-branch/SKILL.md', 'content/skills/land-branch/SKILL.md'),
-                ('hosts/claude/shell/skills/land-branch/SKILL.md', 'content/skills/land-branch/SKILL.md'),
-                ('hosts/codex/shell/boot/hook.py', 'boot/hook.py'),
-                ('hosts/codex/shell/hosts.json', 'hosts.json'),
-                ('hosts/codex/shell/plugin.json', manifest % 'codex'),
-                ('hosts/codex/shell/mcp.json', manifest % 'codex'),
-                ('hosts/claude/shell/hooks/hooks.json', manifest % 'claude'),
-                ('hosts/claude/shell/hooks/hooks.linux.json', manifest % 'claude'),
-                ('hosts/codex/shell/hooks/hooks.linux.json', manifest % 'codex'),
-                ('hosts/codex/shell/mcp.linux.json', manifest % 'codex'),
-                ('.claude-plugin/plugin.json', manifest % 'claude'),
-                ('hosts/claude/shell/session-settings.json',
-                 'hosts/claude/adapter/content.py and content/roles/'),
-                ('.claude-plugin/plugin.linux.json', manifest % 'claude'),
-                ('.claude-plugin/marketplace.json', manifest % 'claude'),
-                ('hosts/claude/shell/agents', 'content/roles/'),                  # the folders themselves
-                ('hosts/codex/shell/skills/', 'content/skills/'),
-                ('hosts/codex/shell/boot', 'boot/'),
-                ('hosts\\claude\\shell\\agents\\worker.md', 'content/roles/worker.md'),
-                ('HOSTS/Claude/Shell/Agents/worker.md', 'content/roles/worker.md')):
-            with self.subTest(rel):
-                self.assertEqual(generated.source(self.top, rel), want)
-
-    def test_sources_and_hand_written_host_files_are_not_rendered(self):
-        for rel in ('content/roles/worker.md', 'content/skills/a/SKILL.md', 'kit.json', 'hosts.json',
-                    'hosts/codex/shell/scripts/launch.py', 'hosts/codex/shell/mcp/lock_server.py',
-                    'hosts/claude/adapter/content.py',
-                    'docs/ROSTER.md', 'hosts/claude/shell/../shell/agents/worker.md'):
-            with self.subTest(rel):
-                self.assertIsNone(generated.source(self.top, rel))
-
-    def test_a_checkout_without_the_kit_layout_has_none(self):
-        self.assertIsNone(generated.source(self.w.main, 'hosts/claude/shell/agents/worker.md'))
-        self.assertIsNone(generated.source(None, 'hosts/claude/shell/agents/worker.md'))
 
 
 class EveryRenderedManifest(unittest.TestCase):

@@ -234,12 +234,12 @@ class CheckTest(unittest.TestCase):
         self.assertIn('surrogate', pagecheck.check('<p>\ud800</p>'))
 
 
-INDEX = os.path.join(os.path.dirname(__file__), '..', '..', 'kitlib', 'hubsite', 'web', 'index.html')
+DOCS_JS = os.path.join(os.path.dirname(__file__), '..', '..', 'kitlib', 'hubsite', 'web', 'hub-docs.js')
 
 
 def _csp_media_sources():
     """The url prefixes DOC_CSP allows media from: its media-src, else its default-src."""
-    with open(INDEX, encoding='utf-8') as f:
+    with open(DOCS_JS, encoding='utf-8') as f:
         m = re.search(r'const DOC_CSP = "(.*)";', f.read())
     policy = {}
     for part in m.group(1).replace('\\"', '"').split('content="')[1].rstrip('">').split(';'):

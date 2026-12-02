@@ -1,4 +1,4 @@
-"""The hub page keeps itself up to date: the watch loop of kitlib/hubsite/web/index.html.
+"""The hub page keeps itself up to date: the watch loop of kitlib/hubsite/web/hub-main.js.
 
 The page reads GET /snapshot, then long-polls GET /wait. These tests run the page under node
 (tests/hubsite/pagedom.py) and show what it does when that long-poll is cut, when the tab comes

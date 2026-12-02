@@ -1,6 +1,6 @@
-"""The hub server's web page, kitlib/hubsite/web/index.html.
+"""The hub server's web page, kitlib/hubsite/web: index.html (markup and style) and the hub-*.js scripts it loads in order.
 
-The page is one HTML file. Its pure functions sit between the `pm-pure:begin` and `pm-pure:end`
+The page text is those files joined (pagedom.page_text). Its pure functions sit between the `pm-pure:begin` and `pm-pure:end`
 markers; these tests cut that block out and run it under node: the To PM rows, the freshness,
 the snapshot's shape, the Parked groups, the PM line, the retry delay. The repo-tag mapping
 (canonRepo) is cut out and run the same way. What node cannot show without a browser is checked
@@ -34,13 +34,12 @@ NOW_MS = "Date.parse('%s')" % NOW
 
 
 def page():
-    with open(PAGE, encoding="utf-8") as f:
-        return f.read()
+    return pagedom.page_text()
 
 
 def block():
     m = re.search(r"// pm-pure:begin\r?\n(.*?)// pm-pure:end", page(), re.S)
-    assert m, "pm-pure markers missing from kitlib/hubsite/web/index.html"
+    assert m, "pm-pure markers missing from kitlib/hubsite/web"
     return m.group(1)
 
 
@@ -60,7 +59,7 @@ def js(expr, items):
 def canon(repos, tags):
     """canonRepo, cut out of the page, over a stub `state` holding `repos`, for each tag."""
     m = re.search(r"  function canonRepo\(r\)\{.*?return hit \? named\(hit\) : \"\"; \}", page(), re.S)
-    assert m, "canonRepo missing from kitlib/hubsite/web/index.html"
+    assert m, "canonRepo missing from kitlib/hubsite/web"
     return node_json("const state = {repos: %s};\n%s\nconsole.log(JSON.stringify(%s.map(canonRepo)));"
                      % (json.dumps(repos), m.group(0), json.dumps(tags)))
 
@@ -110,6 +109,23 @@ class ServedTest(httpfix.ListenerCase):
         css = r.body.decode("utf-8")
         self.assertIn("--bg:", css)
         self.assertIsNone(re.search(r"https?:|//[\w-]+\.[a-z]{2,}|@import|url\(|image-set\(|\\", css, re.I))
+        self.assertEqual(self.errors(), [])
+
+    def test_the_page_loads_its_scripts_in_order_and_the_server_gives_each(self):
+        """index.html's script tags are the twelve hub-*.js files, plain classic tags in the order they depend on each
+        other; each is served as JavaScript with the file's bytes."""
+        with open(PAGE, encoding="utf-8") as f:
+            index = f.read()
+        tags = re.findall(r"<script[^>]*>", index)
+        names = ["core", "info", "pure", "work", "record", "list", "findings", "home", "schedule", "cards", "docs", "main"]
+        self.assertEqual(tags, ['<script src="hub-%s.js">' % n for n in names])
+        self.assertEqual(index.count("</script>"), len(names))
+        lis = self.listener(static_dir=servesources.STATIC_DIR)
+        for n in names:
+            r = get(lis.port, "/hub-%s.js" % n)
+            self.assertEqual((r.status, r.header("Content-Type")), (200, ["text/javascript; charset=utf-8"]))
+            with open(os.path.join(WEB, "hub-%s.js" % n), "rb") as f:
+                self.assertEqual(r.body, f.read())
         self.assertEqual(self.errors(), [])
 
     @unittest.skipUnless(NODE, "node is needed to run the page's logic")
@@ -493,7 +509,7 @@ def mark(name):
 
 
 def dom(body, snap, hash=""):
-    return pagedom.run(NODE, page(), body, snap, hash)
+    return pagedom.run(NODE, body, snap, hash)
 
 
 def conflict(what):
@@ -5131,7 +5147,7 @@ class PageTextTest(unittest.TestCase):
             self.assertNotIn(tag, self.p, tag)
 
     def test_markup_fits_a_strict_content_policy(self):
-        """No inline handler and no style attribute, so a policy needs only the one script and the one style."""
+        """No inline handler and no style attribute, so a policy needs only script-src 'self' and the one style."""
         self.assertEqual(re.findall(r"<[^>]*\son[a-z]+\s*=", self.markup), [])
         self.assertEqual(re.findall(r"<[^>]*\sstyle\s*=", self.markup), [])
         self.assertEqual(self.p.count("<style"), 1)

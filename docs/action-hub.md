@@ -2,7 +2,7 @@
 
 One private web page, served on your own PC, where you, the owner, answer the PM's questions, work
 through hand steps and write new stories when it suits you. Nobody waits on it. The page is
-`kitlib/hubsite/web/index.html`; the server is `tools/hub.py serve` (`kitlib.hubsite`), which keeps
+`kitlib/hubsite/web/` (`index.html` and the `hub-*.js` scripts it loads; docs/modules/hub-design.md); the server is `tools/hub.py serve` (`kitlib.hubsite`), which keeps
 the hub's documents in a store folder in git and answers an HTTP API on the loopback address. The
 PM uses the same API through the `tools/hub.py` verbs; agents can also reach it through the hub MCP
 server (docs/hub-mcp.md), which carries the agent's token and none of the owner's verbs.

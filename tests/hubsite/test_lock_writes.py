@@ -265,7 +265,7 @@ class DoorWriteTest(DoorWriteCase):
         self.no_folder(obj)
 
     def test_the_view_and_a_write_answer_carry_the_fields_the_schedule_page_reads(self):
-        # index.html's Schedule reads these keys of GET lock/view and of the view after a write
+        # hub-schedule.js reads these keys of GET lock/view and of the view after a write
         # (tests/hubsite/pagedom.py stubs them); a missing key would blank the page, so pin them here.
         want = {'now', 'cores', 'strip', 'warnings', 'runs', 'queue_items', 'holds', 'agent_holds'}
         status, got = self.api.call('GET', BASE + '/lock/view', OWNER, None, {}, 'api', strong=True)

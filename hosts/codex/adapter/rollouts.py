@@ -1,7 +1,7 @@
-"""CODEX-SPECIFIC: the design review reader (docs/new-host.md `agent_review`; ADAPTER.agent_review(),
-hosts.codex.adapter.host): what a Codex agent's rollout says of it, for the guard's design-first and
-tools/verdict.py add (kitlib.landing.verdicts.design_go judges the answer). The Claude twin is
-hosts.claude.adapter.agent_models.agent_review.
+"""Codex only: the design review reader (docs/new-host.md `agent_review`, its contract and the default
+host's reader; ADAPTER.agent_review(), hosts.codex.adapter.host): what a Codex agent's rollout says of
+it, for the guard's design-first and tools/verdict.py add (kitlib.landing.verdicts.design_go judges
+the answer).
 
 Codex writes each thread's rollout to `<codex home>/sessions/YYYY/MM/DD/rollout-<time>-<thread
 id>.jsonl`, compressed as `.jsonl.zst` (every one of the 218 on the kit machine on 2026-12-02;
@@ -12,8 +12,8 @@ naming the same role (the provenance hosts.codex.adapter.runtime `_parent` check
 app-server). Each turn ends with an `event_msg` record whose payload is `{"type": "task_complete",
 "last_agent_message": <the turn's final reply>}`: the last one is the agent's final report.
 
-The Codex home is CODEX_HOME, else `<home>/.codex`, else the user's: the order Claude's
-CLAUDE_CONFIG_DIR has, so the guard (which passes `home`) and verdict.py (which passes none) read one
+The Codex home is CODEX_HOME, else `<home>/.codex`, else the user's: the default host's
+order for its config folder, so the guard (which passes `home`) and verdict.py (which passes none) read one
 folder. Only `sessions/` is searched: an archived rollout reads as none. JSON is parsed only for
 the first record and the lines holding `"task_complete"` (the hook's deadline). A rollout still
 being written can end in a partial zstd frame: it reads as unreadable, refused, until the thread

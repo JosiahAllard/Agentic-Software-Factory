@@ -49,7 +49,7 @@ ENG_LINE = ("ENG rulings: an engineering question (API shape, class versus recor
             "Owner-only, never an ENG (send it to the PM): anything that changes or supersedes an owner ruling; Realism and game feel "
             "(what a player or bot may see or do, timings, detection risk); Security (permissions, settings, the "
             "classifier, credentials, hooks that guard owner files); Money and accounts (purchases, cloud credit, "
-            "game accounts, bans); Priority 1 (one owner entry per change); Go-live and live-client "
+            "game accounts, bans); Go-live and live-client "
             "runs, and removals of owner files; anything the owner flagged for review (eng_review).")
 # When a coordinator prices a record (content/skills/session-handoff/SKILL.md "Coordinator start" step 8,
 # and the coordinator role, Slots, Follow-ups): the start-up pricing pass leaves follow-up records unpriced.
@@ -59,13 +59,12 @@ PRICING_LINE = ("Pricing pass and backlog audit before your first dispatch, foll
                 "branch, a review or a worker's report; a new one says so in its summary) stays unpriced until "
                 "you or the PM promote it. Check "
                 "every other unpriced open record (an owner story, a record from the PM's brief) for duplicates, "
-                "size and fit, then price it 2-5 (`set <ID> --priority <n> "
-                "--priority-by agent`). Promote a follow-up at any time: price it 2-5; "
-                "price before pull. When `next --all` lists fewer startable records than you have free slots, pick the "
+                "size and fit, then price it 1-5 (`set <ID> --priority <n> "
+                "--priority-by agent`; p1: skill backlog-pricing). Promote a follow-up at any time by pricing it. When `next --all` lists fewer startable records than you have free slots, pick the "
                 "follow-ups worth doing now, check each for duplicates, size and fit, and price only those you "
                 "pull now; never a sweep. `next` never offers an unpriced record; its banner counts it "
                 "under `unprioritised+open`, not under `held` (`held` = blocked). "
-                "A record that needs the owner (priority 1, an owner-held area, a question only the owner "
+                "A record that needs the owner (an owner-held area, a question only the owner "
                 "can answer) goes to the PM as one question; a pre-emption is yours (`pull <ID> --reason \"<why>\"`); "
                 "never ask the owner directly.")
 

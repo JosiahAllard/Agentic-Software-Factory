@@ -1,15 +1,16 @@
 """plan_set takes no ruling id (KIT-BACKLOG-UNCITE-REST-3): an owner gate is a role row
 (kitlib/backlog/roles.py) the caller's role check decides, never a cited id. Past `unset` every
 argument is a keyword, so the old sixth positional ruling slot is a TypeError and nothing is
-written. A priority-1/pm price is written only once the role check ran, and then with no
-`priority_ruling` and no `Ruling:` line in the store commit. The ruling id is made up and built at
+written. Re-pricing an owner-priced record (set-price-owner) is refused until the role check ran;
+a priority-1/pm price, role checked, is written with no `priority_ruling` and no `Ruling:` line in
+the store commit. The ruling id is made up and built at
 run time, so no ruling id is written here."""
 import unittest
 
 from kitlib.backlog import store as smod
 from kitlib.backlog.errors import Refusal, Usage
 
-from tests.backlog.helpers import StoreCase, rec
+from tests.backlog.helpers import StoreCase, priced, rec
 
 RULING = 'R-' + '9001'        # made up; never a real ruling
 PM_ONE = [('priority', ['1']), ('priority_by', ['pm'])]
@@ -35,13 +36,16 @@ class NoRuling(StoreCase):
             self.verb('set', 'FOO', PM_ONE, ruling=RULING)
         self.assertEqual(self.get('FOO').get('priority'), '-')
 
-    def test_without_the_role_check_a_pm_price_of_one_is_refused(self):
-        self.seed(rec('FOO'))
+    def test_without_the_role_check_repricing_an_owner_priced_record_is_refused(self):
+        # set-price-owner (kitlib/backlog/roles.py): a price the owner gave is the owner's and the
+        # PM's to move, so a plan run without the role check refuses it (plan.refuse_top).
+        self.seed(priced('FOO', priority='3', priority_by='owner'))
         with self.assertRaises(Refusal) as cm:
-            self.verb('set', 'FOO', PM_ONE)
+            self.verb('set', 'FOO', [('priority', ['2'])])
         self.assertNotIsInstance(cm.exception, Usage)
         self.assertIn('no role check ran', str(cm.exception))
-        self.assertEqual(self.get('FOO').get('priority'), '-')
+        foo = self.get('FOO')
+        self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('3', 'owner'))
 
     def test_role_checked_a_pm_price_of_one_is_written_with_no_ruling(self):
         self.seed(rec('FOO'))

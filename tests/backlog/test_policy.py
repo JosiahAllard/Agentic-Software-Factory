@@ -59,8 +59,8 @@ class Sort(unittest.TestCase):
         self.assertEqual(policy.sort('set', one, owner), ['set-price-owner'])
         self.assertEqual(policy.sort('set', one, None), ['set-price-owner'])   # not read: the strictest
         top = {'fields': ['priority'], 'priority': ['1']}
-        self.assertEqual(policy.sort('set', top, priced), ['set-price-owner'])
-        # retired `-1` sorts as a low price, so the plan's refusal, naming `block --on owner`, is seen
+        self.assertEqual(policy.sort('set', top, priced), ['set-price'])   # p1 is a lead's
+        # retired `-1` sorts as any price, so the plan's refusal, naming `block --on owner`, is seen
         retired = {'fields': ['priority'], 'priority': ['-1']}
         self.assertEqual(policy.sort('set', retired, priced), ['set-price'])
         unset = {'fields': ['priority'], 'priority': ['-']}
@@ -71,6 +71,8 @@ class Sort(unittest.TestCase):
         by = {'fields': ['priority_by'], 'priority_by': ['agent']}
         self.assertEqual(policy.sort('set', by, owner), ['set-price-owner'])
         self.assertEqual(policy.sort('set', by, priced), ['set-other'])
+        given = {'fields': ['priority_by'], 'priority_by': ['owner']}   # recording the owner's price
+        self.assertEqual(policy.sort('set', given, record()), ['set-other'])
         clear = {'fields': ['blocked_on'], 'blocked_on': ['-']}
         self.assertEqual(policy.sort('set', clear, blocked), ['set-other', 'unblock-owner'])
         self.assertEqual(policy.sort('set', clear, priced), ['set-other'])
@@ -100,10 +102,12 @@ class Sort(unittest.TestCase):
         self.assertEqual(policy.sort('close', {}, None), ['close-held'])
         self.assertEqual(policy.sort('retire', {}, free), ['retire'])
         self.assertEqual(policy.sort('delete', {}, held), ['close-held'])
-        owner = record(priority='3', priority_by='pm')
+        owner = record(priority='3', priority_by='owner')
         self.assertEqual(policy.sort('retire', {}, owner), ['retire-priced'])
         self.assertEqual(policy.sort('delete', {}, owner), ['retire-priced'])
         self.assertEqual(policy.sort('close', {}, owner), ['close'])
+        self.assertEqual(policy.sort('retire', {}, record(priority='3', priority_by='pm')),
+                         ['retire'])
         for verb, row in (('add', 'add'), ('release', 'release'), ('clear-review', 'clear-review'),
                           ('set-status', 'set-status'), ('unpark', 'set-status')):
             self.assertEqual(policy.sort(verb, {}, free), [row], verb)
@@ -198,9 +202,9 @@ class ReadArgv(unittest.TestCase):
         """The tool's parser drops a `--` right before the verb, so the verb's options after it are
         still options: each such command sorts as it does without the `--`."""
         parser = BACKLOG.build_parser()
-        rec = record()                                    # read, so a price sorts by its value
+        rec = record()                                    # read, so a price sorts by the record
         rows = ((('retarget', 'A', 'B', '--apply'), ['retarget']),
-                (('set', 'FOO', '--priority', '1'), ['set-price-owner']),
+                (('set', 'FOO', '--priority', '1'), ['set-price']),
                 (('pull', 'FOO', '--reason', 'R'), ['pull']),
                 (('block', 'FOO', '--on', 'owner'), ['block-owner']))
         for argv, want in rows:
@@ -323,11 +327,11 @@ class CliRole(unittest.TestCase):
 
     def test_a_role_may_not_take_a_row_roles_py_does_not_give_it(self):
         self.seed()
-        out = self.refused('coordinator', 'set', 'FOO', '--priority', '1', '--priority-by', 'owner')
+        self.ok('pm', 'set', 'FOO', '--priority', '1', '--priority-by', 'pm')
+        out = self.refused('coordinator', 'set', 'FOO', '--priority', '2', '--priority-by', 'agent')
         self.assertIn('`set-price-owner` (risk medium)', out)
         self.assertIn("this session's role is coordinator", out)
         self.ok('coordinator', 'set', 'FOO', '--scope', 'tools/y.py')
-        self.ok('pm', 'set', 'FOO', '--priority', '1', '--priority-by', 'pm')
         out = self.refused('plain', 'add', 'BAR', '--summary', 'x', '--scope', 'tools/z.py', *ADD_FLAGS)
         self.assertIn('unlisted (only risk none)', out)
         self.assertIn('FOO', self.ok('plain', 'show', 'FOO'))

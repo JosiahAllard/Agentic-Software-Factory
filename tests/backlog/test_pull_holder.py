@@ -5,7 +5,7 @@ import unittest
 
 from kitlib.backlog.errors import Refusal
 
-from tests.backlog.helpers import TODAY, StoreCase, priced
+from tests.backlog.helpers import TODAY, StoreCase, priced, rec
 
 
 class PullHolder(StoreCase):
@@ -20,7 +20,7 @@ class PullHolder(StoreCase):
             self.verb('pull', 'FOO')
         self.assertIn('scope kitlib/backlog/scope.py collides with kitlib/backlog/** already taken '
                       'by HOLD (in flight on tools/holder)', str(cm.exception))
-        self.assertIn('is a pre-emption, the PM\'s decision', str(cm.exception))
+        self.assertIn('is a pre-emption: a lead runs', str(cm.exception))
         self.assertIn('Its scope collides with a live pull', str(cm.exception))
         self.verb('set', 'HOLD', [('scope', ['kitlib/backlog/offer.py'])])
         self.verb('pull', 'FOO')
@@ -33,10 +33,20 @@ class PullHolder(StoreCase):
             self.verb('pull', 'FOO')
         text = str(cm.exception)
         self.assertIn('is not in `next`\'s offer', text)
-        self.assertIn('is a pre-emption, the PM\'s decision: a coordinator asks the PM and, on its '
-                      'yes, runs `pull FOO --reason "<why>"` (recorded); a worker stops and reports',
-                      text)
+        self.assertIn('is a pre-emption: a lead runs `pull FOO --reason "<why>"` (recorded); a '
+                      'worker stops and reports', text)
         self.assertNotIn('collides', text)
+
+    def test_an_unpriced_record_pulls_as_a_pre_emption(self):
+        # `next` never offers an unpriced record: a plain pull is not-offered, `--reason` takes it.
+        self.seed(rec('FOO', scope='kitlib/backlog/scope.py'))
+        with self.assertRaises(Refusal) as cm:
+            self.verb('pull', 'FOO')
+        self.assertIn('is not in `next`\'s offer', str(cm.exception))
+        self.verb('pull', 'FOO', reason='the owner asked for it today')
+        r = self.get('FOO')
+        self.assertEqual((r.get('state'), r.get('priority')), ('pulled', '-'))
+        self.assertIn('the owner asked for it today', r.get('preempt'))
 
 
 if __name__ == '__main__':

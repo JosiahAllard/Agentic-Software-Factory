@@ -135,18 +135,12 @@ def deliberate_note(rec):
 
 
 def block_citation_error(members, reason=None, owner_ask=None):
-    """None, or why `block --on <members>` may not be written: a `deliberate` or `owner` member
-    names nothing it waits on, so `--reason` or `--owner-ask` must cite an R-nnnn, H-<repo>-nnnn,
-    Q-nnn, T-nnn, A-nnn or item:<ID> (an uncited hold is void; `block` takes no ruling flag, so the
-    reason carries it)."""
-    bare = [m for m in members if m in UNCITED_KINDS]
-    if not bare or cites(reason) or cites(owner_ask):
+    """None, or why `block --on <members>` may not be written: a `deliberate` member names nothing
+    it waits on, so it needs a `--reason` (citing an id is optional). An `owner` member is
+    owner_citation_error's: it needs the bound hub id."""
+    if 'deliberate' not in members or (reason and reason.strip()):
         return None
-    return ('`block --on %s` cites nothing it waits on: name the ruling, question or item and its '
-            'end condition in `--reason` (or `--owner-ask`), e.g. `--reason "R-nnnn: until <end '
-            'condition>"`, an H-<repo>-nnnn, a Q-nnn, a T-nnn, an A-nnn '
-            'or an item:<ID> (an uncited hold is void)'
-            % ' --on '.join(bare))
+    return '`block --on deliberate` needs `--reason "<why, and what ends the hold>"`'
 
 
 # A hub question, to-do or approval id, any length, as conditions.py's forms read one (the hub
@@ -743,11 +737,6 @@ def values(pairs, key):
 def is_owner_held(rec):
     """Awaiting the owner: `blocked_on: owner`."""
     return 'owner' in rec.all('blocked_on')
-
-
-def is_owner_prioritised(rec):
-    """The owner's price: `priority_by: owner`, or `pm` (priced on the owner's ruling)."""
-    return rec.get('priority_by') in ('owner', 'pm')
 
 
 def owner_hold_label(rec):

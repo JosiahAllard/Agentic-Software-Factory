@@ -45,8 +45,8 @@ def _claim_subject(verb, rid, reason, flag):
 
 def refuse_unchecked_end(rec, verb, role_checked):
     """`close`, `retire` and `delete` of an owner-held record (`close-held`), and `retire` or
-    `delete` of one the owner or the PM priced (`retire-priced`), are the owner's and the PM's
-    (kitlib/backlog/roles.py): without `role_checked` (a landing's close, a library caller) the
+    `delete` of one the owner priced (`priority_by: owner`, `retire-priced`), are the owner's
+    and the PM's (kitlib/backlog/roles.py): without `role_checked` (a landing's close, a library caller) the
     write refuses (refuse_top)."""
     if not role_checked:
         refuse_top(rec.id, verb, policy.sort(verb, {}, rec))

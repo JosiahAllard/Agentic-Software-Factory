@@ -7,7 +7,7 @@ Read from skill `coordinator-dispatch`, "The brief".
   (skill `specialty-sound`; the agent cannot hear, so its report ends in a question you put to the
   owner) to worker at least, senior-worker for design; never weak-worker. They work via the
   local generators, against an art direction the owner has decided or, where none exists, by
-  proposing strongly different looks for the owner to pick; none hand-sculpts; rigs and their test
+  proposing strongly different looks for the consultant to pick (none running: you); none hand-sculpts; rigs and their test
   animations are scripted (skill `specialty-rigging`). An asset generation cannot supply -> the
   owner, not another agent.
 - Launched sessions start without Blender or Suno, and their agents too: before a 3D or Blender
@@ -28,7 +28,7 @@ Read from skill `coordinator-dispatch`, "The brief".
   in the agent's scratch folder, report leading with its absolute path. Never relay a bare
   worktree image path; an image nobody opened has not been reviewed.
 - Art team flow (art that ships on screen). The art director (senior-worker + `specialty-tech-art`,
-  direction mode) takes the owner-picked concept to a style sheet and asset sheet; the builders
+  direction mode) takes the consultant-picked concept to a style sheet and asset sheet; the builders
   (senior-worker + `specialty-tech-art` for scenes, shaders and lighting, `specialty-3d-assets` for
   props, `specialty-rigging` for rigs and animation), one per area, build from them and never edit
   the sheet; the critic (skill `specialty-art-critique`; tier in the roster file) scores each round,

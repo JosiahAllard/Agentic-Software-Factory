@@ -25,14 +25,14 @@ something the owner already approved skips to the fix.
    inspiration where the owner sent some, naming what each takes from which. The families on offer
    are toon or cel bands and flat-shaded low-poly, plus higher-detail ones (stylized PBR,
    hand-painted textures over sculpted forms); each stays inside the frame budget, LODs and
-   normal-map bakes carrying the detail. Photoreal is refused. Publish it and stop: the owner
-   narrows it.
+   normal-map bakes carrying the detail. Photoreal is refused. Publish it and stop: the consultant
+   (the coordinator when none runs) narrows it.
 1. **Intent, before building.** In your scratch note: what it must feel like in play, what reads
    at gameplay distance (or in the mix), and what you take from each reference.
 2. **Takes.** From the narrowed set, about three takes that differ in kind, on one page, same
    camera or same playback: each labelled with its intent and the knobs that differ, your pick
    marked with why. Small, background or repeated assets can be one take.
-3. **Polish only the take the owner picked.** Never polish one the owner has not chosen.
+3. **Polish only the take the consultant (the coordinator when none runs) picked.** Never polish one not chosen.
 
 ## Generation: local generators
 

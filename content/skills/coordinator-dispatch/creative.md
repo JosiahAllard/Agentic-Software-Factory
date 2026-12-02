@@ -19,7 +19,7 @@ Read from skill `coordinator-dispatch`, "The brief".
   > including any inspiration images the owner sent). AVOID: one line. SCOPE OF CHOICE: the agent may
   > propose X, may not change Y.
 
-  Cannot fill FEEL: ask the repo's consultant once, using the agent's options as the question (none running: decide, and note it in status). Only an owner-only question (docs/engineering-rulings.md) goes on the hub.
+  Cannot fill FEEL: ask the repo's consultant once, using the agent's options as the question (none running: decide, and note it in status). Only an owner-only question (<kit>/docs/engineering-rulings.md) goes on the hub.
 - Anything new with a creative choice runs options first, one dispatch per step: Step 0, a cheap
   sheet of 5-10 very different designs (or designs from the owner's inspiration images) -> the
   consultant narrows (none running: you narrow and note it) -> about three takes -> the consultant picks (none running: you pick and note it) -> a polish dispatch on

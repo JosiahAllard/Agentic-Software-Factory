@@ -144,8 +144,9 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   found; `(True, agent_type, None)`, found and unreadable; `(True, agent_type, report)`, its final
   report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it every
   source write in a linked worktree is refused except an owner's, coordinator's or pm's, and so is a
-  queued branch adding a source file or class: this holds on Codex today (Claude:
-  `hosts/claude/adapter/agent_models.py` `agent_review`).
+  queued branch adding a source file or class (Claude: `hosts/claude/adapter/agent_models.py`
+  `agent_review`; Codex: `hosts/codex/adapter/rollouts.py` `agent_review`, a thread's rollout, whose
+  type is set only for a spawned kit role, so a hand-started Codex session's review is refused).
 - The renderer's optional `vendored(root)`: `{path: bytes}` of kit files the host's plugin ships a
   copy of, read from the kit checkout `root` and drift-checked with the rest. A plugin root that is
   not the whole kit cannot reach the kit's `boot/` from a plugin cache, so it would ship

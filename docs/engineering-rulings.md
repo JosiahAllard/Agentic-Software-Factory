@@ -1,6 +1,6 @@
 # Engineering rulings
 
-Engineering questions go from coordinators and workers to the repository's consultant (`consultant-<repo>`, content/roles/consultant.md). The consultant decides them unless they fall in an owner-only class, or the owner has asked to review that design; those go to the PM. A repository with no consultant running sends its engineering questions to the PM, who decides them the same way.
+Engineering questions go from coordinators and workers to the repository's consultant (`consultant-<repo>`, content/roles/consultant.md). The consultant decides them unless they fall in an owner-only class, or the owner has asked to review that design; those go to the PM. A coordinator whose repository has no consultant running starts it with `launch.py consultant --repo-path <main checkout>` (never the dispatch tool), then sends the question. Two refusals: a live consultant already running (kitlib/launcher/start.py, one per repo) means send the question to it; full accounts (kitlib/launcher/accounts.py check_headroom) means the coordinator decides the question itself, notes it, and keeps working.
 
 ## What stays owner-only
 - Anything that changes or supersedes one of the owner's own rulings.

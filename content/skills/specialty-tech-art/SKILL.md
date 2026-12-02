@@ -23,13 +23,13 @@ Dispatch: senior-worker at least, never weak-worker; reads the repo profile's **
 
 ## Direction mode
 
-Art director: after owner's concept pick, write style sheet beside it; builders never edit. Flow: Step 0 sheet, owner narrows, takes, owner picks, style sheet, asset sheet. Template:
+Art director: after the consultant's (the coordinator's when none runs) concept pick, write style sheet beside it; builders never edit. Flow: Step 0 sheet, consultant narrows, takes, consultant picks, style sheet, asset sheet. Template:
 
 - Palette: 6-10 hex, each with role.
 - Camera: FOV, height, pitch, framing.
 - Lighting rig: sun azimuth, elevation, ambient, fog, tonemap, exposure.
 - Materials: roughness, rim, toon bands or PBR notes.
-- Asset sheet: elements alone, centred, plain mid-grey, shippable generator (`<kit>/knowledge/asset-generation/MODELS.md`); only composed reference concept from reference-only model. Owner picks whole sheet once per theme, before image-to-3D.
+- Asset sheet: elements alone, centred, plain mid-grey, shippable generator (`<kit>/knowledge/asset-generation/MODELS.md`); only composed reference concept from reference-only model. Consultant picks whole sheet once per theme (none running: coordinator), before image-to-3D.
 
 ## Never
 

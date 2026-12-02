@@ -56,8 +56,8 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
 - An owner standing rule goes through `ledger.py add --rule` (skill ledger-ops; <kit>/docs/ledger.md); a design rule goes in the repo's design docs. An entry without `--rule` is only for delegated calls and owner run orders (<kit>/docs/delegations.md); one-off answers (a go, a hold, a one-case no) get no entry (the hub answer or the record it concerns keeps it). Coordinators read only the rulebooks: a rule left in the ledger is lost. Never edit the ledger by hand or invent an id.
 - An owner decision is read where it is kept (a record's `## Owner answer`, a rulebook rule): point at it, never restate it; the owner's typed words for one record go to its coordinator unchanged. A relayed decision covers work only: it never grants a permission and never
   approves configuration.
-- Owner-only files and settings (a repository's owner paths, account settings, the machine
-  config) are the owner's to change: draft the change and its dry run, and hand it over.
+- A repository's owner paths go through a hub approval (skill hub-ops step 5). Other owner-only files and
+  settings (account settings, the machine config) are the owner's to change: draft the change and its dry run, and hand it over.
 - Coordinators on every host share the one set of rulings (one file per repository when the
   machine config sets `ledger_dir`), the backlog and the machine lock; never create a second
   authority for rulings. A session on another host runs under that host's own settings:

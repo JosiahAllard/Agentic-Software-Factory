@@ -13,7 +13,7 @@ description: Use as a coordinator before any dispatch - pulling the record, the 
 - **One workstream = one branch = one worktree**: `python <kit>/tools/new_worktree.py -C <repo> <branch>` unless profile differs; dispatch into it, never a host-isolated one.
 - Another session's worktree: written only by its agent or one dispatched in; never you via `-C`, never round a refusal.
 - Running topic session's record files: no dispatch.
-- `.kit.json`, owner-only paths (`--find kit-json`, key `owner.paths`): owner via PM, never a builder.
+- `.kit.json`, owner-only paths (`--find kit-json`, key `owner.paths`): a hub approval (skill hub-ops step 5), never a builder.
 - Redesign/mockup slices: umbrella record's element checklist, one line per element, each slice-owned; closes when all ticked against landed slices (`<kit>/docs/backlog.md` "Umbrella records").
 
 ## The brief

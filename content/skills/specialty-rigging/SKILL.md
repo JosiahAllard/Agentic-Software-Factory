@@ -26,7 +26,7 @@ Advice: rigid plates gap at elbows, shoulders, hands; test raised arm, head, nec
 
 Generated character; rules above hold. Caps (faces, textures): `<kit>/knowledge/asset-generation/BEST_PRACTICES.md`; never restate.
 
-1. Owner picks A-pose sheet (front, side, plain ground); TRELLIS.2 meshes it.
+1. Consultant picks A-pose sheet (front, side, plain ground; none running: coordinator); TRELLIS.2 meshes it.
 2. Cleanup script: one continuous mesh, joint loops (rule 3); bake texture, normal map; LODs by scripted Decimate. No hand sculpting.
 3. Rig: scripted Rigify metarig renamed to bone map, automatic weights, rules 5, 6. Fallback: bone list.
 4. Locomotion: mocap, CMU BVH first (Mixamo only owner-downloaded), bundled BVH add-on, retargeted by bone-map constraints, baked. Text-to-motion optional: only owner-approved MODELS.md model.

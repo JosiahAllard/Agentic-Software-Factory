@@ -126,7 +126,9 @@ class Reader(unittest.TestCase):
 
     def test_a_compressed_rollout_with_no_zstd_module_fails_closed(self):
         plant(self.home, None, zst=True, raw=b'(\xb5/\xfd any frame')
-        with mock.patch.dict(sys.modules, {'compression.zstd': None}):
+        # both: `compression` already holds `zstd` as an attribute once this file imported it, and a
+        # from-import takes that attribute without looking at sys.modules['compression.zstd']
+        with mock.patch.dict(sys.modules, {'compression': None, 'compression.zstd': None}):
             self.assertEqual(self.read(), (True, None, None))
 
     @NEEDS_ZSTD

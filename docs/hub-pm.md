@@ -84,7 +84,8 @@ Notes on the table:
   coordinator of its repository, the configured repository whose origin remote is the approval's
   `repo`, keyed by the first of that repository's coordinator keys (its name first, then its
   coordinator sessions in sessions.json) that is in sessions.json, else the first of them. A story is
-  for the coordinator of the configured repository it names (`Api.repo_named`). An item with none
+  for the coordinator of the configured repository it names, or the kit's for the PM folder's name
+  (`Api.named_keys`, the one rule the push keeps too). An item with none
   (the owner's own, or an older hub's stored with no `from`) is for nobody: `--for` never lists it,
   and it stays on the owner's hub. `pending --for KEY` lists only KEY's items; reading it marks
   nothing, so the item stays pending until it is logged, acknowledged, consumed or past its window.

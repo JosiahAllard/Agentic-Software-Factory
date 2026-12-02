@@ -41,8 +41,8 @@ hub until it is handled. An approval has no `from` (its header's is Api.repo_key
 it goes to that repository's coordinator, the first live key of Api.coordinator_keys (its name,
 then its coordinator sessions, as the kit's `kit`); with none live, its first coordinator
 session, else the name (_coordinator). A story has no `from` either: it goes to the coordinator
-of the configured repository it names (Api.repo_named, then Api.keys_named, the same walk:
-_coordinator_named); a story naming none is pushed to nobody. Nothing goes to another session in
+of the configured repository it names, or the kit's for the PM folder's name (Api.named_keys,
+the rule pending's `from` keeps too; the same walk: _coordinator_named); a story naming none is pushed to nobody. Nothing goes to another session in
 place of one that is gone: the item waits for its key.
 
 Filed answers (`filed`, by the question's `filed_as`, kitlib.hubsite.api _filed_as):
@@ -185,7 +185,7 @@ from kitlib import pmwatch
 from kitlib.config.user import HomeFenced
 from kitlib.fs import atomic, quarantine
 from kitlib.hubclient.push import NO_SESSION, NOT_WRITTEN, UNCERTAIN, WRITTEN, Sent, field
-from kitlib.hubsite.api import HUB_DONE_BY, OWNER_FROM, sessions_once
+from kitlib.hubsite.api import HUB_DONE_BY, OWNER_FROM, machine_pm_folder, sessions_once  # noqa: F401
 from kitlib.hubsite import hublog, store
 from kitlib.hubsite.store import HubError
 
@@ -368,17 +368,6 @@ def trigger(kind, doc, old, now=None):
     if status == 'open' and old is not None and old[0] == 'done':
         return 'reopened'
     return None
-
-
-def machine_pm_folder():
-    """The folder name of the PM's own repository (the one holding the machine config's
-    pm_start sessions_file, as kitlib.config.pm.known_repos names it), '' when unknown."""
-    from kitlib.config import pm as pmconfig
-    cfg = pmconfig.load_config() or {}
-    path = cfg.get('sessions_file')
-    if not path:
-        return ''
-    return pmconfig._toplevel(os.path.dirname(os.path.abspath(path))) or ''
 
 
 def schedule(attempt):
@@ -1001,18 +990,13 @@ class PushWorker(object):
         return self._pick(keys)
 
     def _coordinator_named(self, name):
-        """The key a story or a job push naming the configured repository `name` (its name or
-        launcher label: Api.repo_named) goes to, by _coordinator's walk over Api.keys_named;
-        the kit's records, bound under the PM folder's name, go to the kit's coordinator. ''
-        when it names no configured repository."""
+        """The key a story or a job push naming the repository `name` goes to, by _coordinator's
+        walk over Api.named_keys (the rule pending's `from` keeps: the configured repository it
+        names, or the kit's for the PM folder's name). '' when it names none."""
         if not isinstance(name, str) or not name.strip():
             return ''
         with sessions_once():
-            if name.strip().lower() == self._pm_folder().lower():
-                keys = self._kit_keys()
-            else:
-                keys = self._api_list('keys_named', self._api_str('repo_named', name))
-            keys = [k for k in keys if k]
+            keys = [k for k in self._api_list('named_keys', name) if k]
         return self._pick(keys)
 
     def _pick(self, keys):
@@ -1034,63 +1018,38 @@ class PushWorker(object):
             got = ''
         return got if isinstance(got, str) else ''
 
-    def _api_list(self, name, *args):
-        """Api.<name>(*args) as a list of strings, [] as _api_str's ''."""
+    def _api_list(self, name, *args, fallback=None):
+        """Api.<name>(*args) as a list of strings; when the Api has none, it raises (logged) or
+        it gives no list, fallback() (a function, so it runs only then), else []."""
         fn = getattr(self.api, name, None)
         try:
-            got = fn(*args) if fn is not None else []
-        except Exception as e:          # noqa: BLE001 - a host fault: nobody
+            got = fn(*args) if fn is not None else None
+        except Exception as e:          # noqa: BLE001 - a host fault: the fallback
             self.log('push: %s failed: %s' % (name, type(e).__name__))
-            got = []
-        return [k for k in got if isinstance(k, str)] if isinstance(got, list) else []
+            got = None
+        if not isinstance(got, list):
+            return fallback() if fallback is not None else []
+        return [k for k in got if isinstance(k, str)]
 
     def _repo_key(self, repo):
         """The coordinator key of an approval's repository (Api.repo_key), '' when none."""
-        fn = getattr(self.api, 'repo_key', None)
-        try:
-            got = fn(repo) if fn is not None else ''
-        except Exception as e:          # noqa: BLE001 - a host fault: no key
-            self.log('push: repo_key failed: %s' % type(e).__name__)
-            got = ''
-        return got if isinstance(got, str) else ''
+        return self._api_str('repo_key', repo)
 
     def _repo_keys(self, repo):
         """Every session key that may be the coordinator of an approval's repository
         (Api.coordinator_keys: its name and the coordinator sessions of that repository), the
         one _repo_key gives when the Api has no such list."""
-        fn = getattr(self.api, 'coordinator_keys', None)
-        try:
-            got = fn(repo) if fn is not None else None
-        except Exception as e:          # noqa: BLE001 - a host fault: the name alone
-            self.log('push: coordinator_keys failed: %s' % type(e).__name__)
-            got = None
-        if not isinstance(got, list):
-            return [self._repo_key(repo)]
-        return [k for k in got if isinstance(k, str)]
+        return self._api_list('coordinator_keys', repo, fallback=lambda: [self._repo_key(repo)])
 
     def _kit_name(self):
         """The kit repository's configured name (Api.kit_key), '' when none: what a standing
         rule's text names, where _kit_key is the coordinator's session key."""
-        fn = getattr(self.api, 'kit_key', None)
-        try:
-            got = fn() if fn is not None else ''
-        except Exception as e:          # noqa: BLE001 - a host fault: the PM folder's name stands
-            self.log('push: kit_key failed: %s' % type(e).__name__)
-            got = ''
-        return got if isinstance(got, str) else ''
+        return self._api_str('kit_key')
 
     def _kit_keys(self):
         """Every key the kit coordinator may have (Api.kit_session_keys), [_kit_key()] when the
         Api has no such list."""
-        fn = getattr(self.api, 'kit_session_keys', None)
-        try:
-            got = fn() if fn is not None else None
-        except Exception as e:          # noqa: BLE001 - a host fault: the one key
-            self.log('push: kit_session_keys failed: %s' % type(e).__name__)
-            got = None
-        if not isinstance(got, list):
-            return [self._kit_key()]
-        return [k for k in got if isinstance(k, str)]
+        return self._api_list('kit_session_keys', fallback=lambda: [self._kit_key()])
 
     def _pm_folder(self):
         """The PM repository's folder name, '' when unknown. Read once per worker; a failing
@@ -1107,13 +1066,7 @@ class PushWorker(object):
 
     def _kit_key(self):
         """The kit coordinator's key (Api.kit_session_key), '' when none."""
-        fn = getattr(self.api, 'kit_session_key', None)
-        try:
-            got = fn() if fn is not None else ''
-        except Exception as e:          # noqa: BLE001 - a host fault: no key
-            self.log('push: kit_session_key failed: %s' % type(e).__name__)
-            got = ''
-        return got if isinstance(got, str) else ''
+        return self._api_str('kit_session_key')
 
     def _handed(self, kind, doc_id):
         fn = getattr(self.api, 'handed_to', None)

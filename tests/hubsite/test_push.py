@@ -70,7 +70,8 @@ class PushCase(unittest.TestCase):
         # `kit` is a configured repository (a story naming it goes to its coordinator); no
         # coordinator session beyond its name (not the machine's sessions.json: the home fence)
         self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
-                           schedule_repos=lambda: [('kit', '', 'kit')], coordinators=dict)
+                           schedule_repos=lambda: [('kit', '', 'kit')], coordinators=dict,
+                           pm_folder=lambda: '')
         self.push = FakePush()
         self.t = 1000000.0
         self.worker = self.make()
@@ -756,6 +757,24 @@ class StoryTest(PushCase):
         self.worker.poll()
         self.later(3 * 3600)
         self.assertEqual(self.push.calls, [])
+
+    def test_a_story_is_pushed_to_the_key_pending_lists_it_for(self):
+        # one rule (Api.named_keys) for both: the configured repository it names, and the kit's
+        # records under the PM folder's name (any case) to the kit's coordinator
+        self.api.pm_folder, self.api.kit_key = (lambda: 'pmrepo'), (lambda: 'kit')
+        ids = {repo: self.ok('POST', '/stories', OWNER, {'repo': repo, 'title': 't',
+                                                         'story': 's'})['id']
+               for repo in ('kit', 'PmRepo', 'elsewhere')}
+        self.worker.poll()
+        pushed = {line.split()[3] for text in self.push.to('kit') for line in text.splitlines()
+                  if line.startswith('[hub push] story ')}
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
+        listed = {d['id'] for d in self.ok('GET', '/pending', AGENT, query={'for': 'kit'})['items']
+                  if d['kind'] == 'story'}
+        self.assertEqual(pushed, {ids['kit'], ids['PmRepo']})
+        self.assertEqual(listed, pushed)
+        owner = {d['id']: d['from'] for d in self.ok('GET', '/pending', OWNER)['items']}
+        self.assertEqual(owner[ids['elsewhere']], '', 'naming none: the owner keeps it')
 
     def test_the_outbox_keeps_a_story_push_across_a_restart(self):
         self.push.states['kit'] = push.NO_SESSION

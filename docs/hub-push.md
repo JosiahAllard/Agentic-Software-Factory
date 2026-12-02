@@ -32,8 +32,8 @@ store's git push (the `push` setting).
   coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
   `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
   with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,
-  the coordinator of the configured repository it names (`Api.repo_named`, then `Api.keys_named`, the
-  same walk: `push.py` `_coordinator_named`; a story naming none is pushed to nobody); for a skill
+  the coordinator of the configured repository it names, or the kit's for the PM folder's name
+  (`Api.named_keys`, the rule `pending --for` keeps too; the same walk: `push.py` `_coordinator_named`; a story naming none is pushed to nobody); for a skill
   edit, the kit's coordinator (`Api.kit_session_key`). A launcher key is resolved through
   sessions.json: its recorded `name`, else, when no live session has that name, a live session of the
   entry's own stem (`<stem>-a<N>[-r<k>]`, `kitlib.launcher.lookup` `of_stem`; the newest if several,

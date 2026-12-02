@@ -149,7 +149,8 @@ owner's (the owner's to-dos, an item an older hub stored with none) is no sessio
 listed only with no `for`, and stays on the owner's hub until it is handled. A story has no
 `from`: it is for the coordinator of the repository it names, a configured repository's name or
 launcher label matched without case (Api.repo_named, read from the machine config's
-launcher.repos), by coordinator_keys' rule (keys_named); a name that is none is no session's.
+launcher.repos), or the kit's for the PM folder's name, by coordinator_keys' rule (Api.named_keys,
+which the push keeps too); a name that is none is no session's.
 An approval has no `from`: it is for the coordinator of its repository, the configured repository whose origin remote is the approval's `repo` (Api's
 repo_name): the first of its coordinator keys (coordinator_keys, the name first, then its
 coordinator sessions) that is in sessions.json, else the first of them. A skill edit has no
@@ -165,10 +166,12 @@ store's folder to the owner only.
 import contextlib
 import contextvars
 import dataclasses
+import os
 import re
 import time
 
 from kitlib import hubvalidate
+from kitlib.config.user import HomeFenced
 # at load, not on each read: a kit refresh can remove the folder this process imported from
 from kitlib.launcher import settings as lsettings, state as lstate
 
@@ -316,6 +319,18 @@ def launcher_coordinators():
     return {k: e.get('repo') for k, e in _launcher_entries() if e.get('agent')}
 
 
+def machine_pm_folder():
+    """The folder name of the PM's own repository (the one holding the machine config's
+    pm_start sessions_file, as kitlib.config.pm.known_repos names it), '' when unknown: the kit's
+    records are bound under it (Api.named_keys)."""
+    from kitlib.config import pm as pmconfig
+    cfg = pmconfig.load_config() or {}
+    path = cfg.get('sessions_file')
+    if not path:
+        return ''
+    return pmconfig._toplevel(os.path.dirname(os.path.abspath(path))) or ''
+
+
 def launcher_agents():
     """[(session key, entry)] of the launcher's sessions.json agent entries, read now: Api's
     default coordinator_entries ("Settings" in apisettings). Raises as launcher_keys does."""
@@ -355,8 +370,10 @@ class Api(object):
     each supersede (default: launcher_coordinators; coordinator_keys).
     `coordinator_entries()` gives [(key, entry)] of sessions.json's agent entries, read on each
     settings call (default: launcher_agents; "Settings" in apisettings).
+    `pm_folder()` gives the PM repository's folder name, under which the kit's records are bound,
+    '' when unknown (default: machine_pm_folder; named_keys).
     The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
-    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries) are the fields of
+    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder) are the fields of
     an ApiConfig, given
     as `config` or as keywords; a keyword overrides the config's field."""
 
@@ -382,6 +399,8 @@ class Api(object):
         self.checkout = config.checkout or (lambda repo: None)
         self.repo_name = config.repo_name or (lambda repo: None)
         self._session_keys = config.session_keys or launcher_keys
+        self.pm_folder = config.pm_folder or machine_pm_folder
+        self._pm_folder_got = None  # pm_folder()'s answer, read once (a failed read is tried again)
         self.push_status = None     # PushWorker.status, set by the worker ("Push status")
         self.now = now or time.monotonic
         self._handed = {}           # (kind, id) -> (session key, `now` of the first hand-over)
@@ -614,9 +633,37 @@ class Api(object):
                 out.append(key)
         return out
 
+    def named_keys(self, name, configured=None):
+        """The one rule for whose a story, or a job push, naming the repository `name` is
+        (pending's `from` and kitlib.hubsite.push alike): keys_named of the configured repository
+        it names (repo_named, from `configured` when the caller read it), or of the kit's
+        (kit_key) when it is the PM repository's folder name, under which the kit's records are
+        bound (pm_folder, matched without case). [] when it names none."""
+        want = name.strip().casefold() if isinstance(name, str) else ''
+        if not want:
+            return []
+        folder = self._pm_folder()
+        if folder and want == folder.casefold():
+            try:
+                repo = self.kit_key()
+            except Exception:       # noqa: BLE001 - no kit coordinator known
+                repo = ''
+            return self.keys_named(repo if isinstance(repo, str) else '')
+        return self.keys_named(self.repo_named(name, configured))
+
+    def _pm_folder(self):
+        """pm_folder(), read once; '' when it fails (a fenced home too, tried again next time)."""
+        if self._pm_folder_got is None:
+            try:
+                got = self.pm_folder()
+            except (Exception, HomeFenced):     # noqa: BLE001 - unknown: no folder maps
+                return ''
+            self._pm_folder_got = got if isinstance(got, str) else ''
+        return self._pm_folder_got
+
     def pending(self, for_key=''):
         """The pending items, each with the session key it is for as `from`: a question's or a
-        to-do's own `from`, a story's repository's coordinator (repo_named), else '' (the
+        to-do's own `from`, a story's repository's coordinator (named_keys), else '' (the
         owner's to-dos: no session's; module docstring "Routes"). With
         for_key, only the items for that key (_for). An approval's `from` is its repository's
         coordinator key (the first of coordinator_keys that is a session key). Reading never
@@ -657,7 +704,7 @@ class Api(object):
                 if repo not in named:
                     if configured is None:
                         configured = self._configured()
-                    named[repo] = self.keys_named(self.repo_named(repo, configured))
+                    named[repo] = self.named_keys(repo, configured)
                 cands = named[repo]
                 if cands and keys is None:
                     keys = self.session_keys()

@@ -3033,7 +3033,7 @@ ul.hist .sch-line{display:block}
       const otherIn = el("input", {type:"radio", name, value:"other", id: name + "-other", checked: draft.choice === "other"});
       otherIn.addEventListener("change", () => { draft.choice = "other"; saveDraft(d.id, draft); btn.disabled = !draft.note.trim(); });
       fs.append(el("label", {class:"opt", for: name + "-other"}, otherIn, el("span", {class:"ol", text:"Something else"}), el("span", {class:"od", text:"Write your answer in the note below."})));
-      const note = el("textarea", {id: name + "-note", placeholder: "Note for the PM (optional; required for Something else)"});
+      const note = el("textarea", {id: name + "-note", placeholder: "Note for its asker, sent with your answer (optional; required for Something else)"});
       note.value = draft.note || "";
       note.addEventListener("input", () => { draft.note = note.value; saveDraft(d.id, draft); if (draft.choice === "other") btn.disabled = !note.value.trim(); });
       // A bound question's box: the answer is also a standing rule, which its asker logs in the rulebook.

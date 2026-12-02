@@ -318,3 +318,4 @@ class ApiConfig(object):
     kit_text: object = None
     coordinators: object = None
     coordinator_entries: object = None
+    pm_folder: object = None

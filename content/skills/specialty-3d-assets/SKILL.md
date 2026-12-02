@@ -24,7 +24,7 @@ Dispatch: senior-worker at least, never weak-worker; reads the repo profile's **
 
 Prop with picked asset sheet (skill `specialty-tech-art`, "Direction mode"): prefer over primitives (step 4):
 
-1. Owner-picked sheet image.
+1. Consultant-picked sheet image (none running: coordinator).
 2. Image-to-3D, TRELLIS.2 (`comfy_gen.py to3d --engine trellis2`); face, texture caps: `<kit>/knowledge/asset-generation/BEST_PRACTICES.md`.
 3. Cleanup script (step 5): scale, pivot, budget, emissive parts own materials.
 4. Over-budget detail: scripted normal-map bake onto decimated mesh, LODs; validate (step 9).

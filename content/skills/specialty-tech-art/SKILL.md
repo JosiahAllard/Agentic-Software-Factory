@@ -29,7 +29,7 @@ Art director: after the consultant's (the coordinator's when none runs) concept 
 - Camera: FOV, height, pitch, framing.
 - Lighting rig: sun azimuth, elevation, ambient, fog, tonemap, exposure.
 - Materials: roughness, rim, toon bands or PBR notes.
-- Asset sheet: elements alone, centred, plain mid-grey, shippable generator (`<kit>/knowledge/asset-generation/MODELS.md`); only composed reference concept from reference-only model. Consultant picks whole sheet once per theme, before image-to-3D.
+- Asset sheet: elements alone, centred, plain mid-grey, shippable generator (`<kit>/knowledge/asset-generation/MODELS.md`); only composed reference concept from reference-only model. Consultant picks whole sheet once per theme (none running: coordinator), before image-to-3D.
 
 ## Never
 

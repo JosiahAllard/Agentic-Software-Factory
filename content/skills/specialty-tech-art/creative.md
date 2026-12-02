@@ -79,7 +79,7 @@ narrow them:
 
 ## Visual loop
 
-For art that ships on screen (scenes, props, characters), once the owner has picked a look and a
+For art that ships on screen (scenes, props, characters), once the consultant (the coordinator when none runs) has picked a look and a
 style sheet exists (skill `specialty-tech-art`, "Direction mode"):
 
 1. Render from the style sheet's camera under the profile's lock, and build a side-by-side sheet:

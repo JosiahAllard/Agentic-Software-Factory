@@ -97,17 +97,17 @@ class HubSiteTest(unittest.TestCase):
         self.assertIn('hub.py" pending', out[1])
         self.assertIn("push", out[2])
 
-    def test_only_the_pms_items_are_counted_not_one_routed_to_a_reachable_creator(self):
-        class Routed(FakeClient):
+    def test_only_the_pms_items_are_counted_not_another_sessions(self):
+        class Mixed(FakeClient):
             def get(self, path, role=hubclient.ANY, query=None, timeout=None):
                 if path != "/pending":
                     return FakeClient.get(self, path, role, query, timeout)
                 self.calls.append((path, timeout))
                 self.asked = query
-                pm = [{"id": "q1", "route": "pm"}]
+                pm = [{"id": "q1", "from": "pm"}]
                 return {"ok": True, "items": pm if (query or {}).get("for") == "pm"
-                        else pm + [{"id": "t1", "route": "kit"}]}
-        c = Routed()
+                        else pm + [{"id": "t1", "from": "kit"}]}
+        c = Mixed()
         out = site(c)
         self.assertEqual(c.asked, {"for": "pm"})
         self.assertEqual(out[0], "hub: server up on port 4321, 1 pending for the PM")

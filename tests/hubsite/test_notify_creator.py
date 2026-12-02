@@ -46,6 +46,12 @@ class CreatorTest(RouteCase):
         self.assertEqual(self.pending(**{'for': 'pm'}), [])
         self.assertEqual(self.wait(0, **{'for': 'pm'})['pending'], [])
 
+    def test_a_to_do_from_a_free_text_name_stays_under_that_name_not_the_pms(self):
+        tid = self.todo(who='worker')
+        self.assertEqual([(p['id'], p['from']) for p in self.pending()], [(tid, 'worker')])
+        self.assertEqual(self.ids(self.pending(**{'for': 'worker'})), [tid])
+        self.assertEqual(self.pending(**{'for': 'pm'}), [])
+
     def test_an_acked_item_is_pending_for_nobody(self):
         tid = self.todo()
         self.pending(**{'for': 'kit'})

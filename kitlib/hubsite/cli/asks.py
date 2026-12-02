@@ -1,5 +1,5 @@
 """kitlib.hubsite.cli.asks: the verbs of tools/hub.py over the owner's questions, to-dos,
-stories, notes to the PM, inbox and hand-offs, and pending and wait.
+stories, inbox and hand-offs, and pending and wait.
 
   hub.py questions [--status S] [--repo R]          `Q-1 v2 open [repo] title` for each; a
                                                      done one ends ` (done by the hub: WHY)`

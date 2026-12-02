@@ -35,7 +35,7 @@ DOCS = {
         'T-002': {'status': 'done', 'title': 'ran it', 'from': 'you', 'done_at': AT,
                   'pm_ack': True},
     },
-    'to_pm': {'P-001': {'status': 'done', 'kind': 'question', 'text': 'why', 'reply': 'because'}},
+    'to_pm': {'P-001': {'status': 'done', 'kind': 'question', 'text': 'why', 'reply': 'because'}},  # an older hub's
     'stories': {'S-001': {'status': 'added', 'repo': 'pm', 'title': 's', 'story': 'as an owner'}},
     'pages': {'guide': {'title': 'Guide'}},
     'page_html': {'guide': {'html': '<p>read me</p>'}},
@@ -91,6 +91,11 @@ class ValidateCase(Case):
     def test_a_clean_store_has_no_finding_and_says_so(self):
         self.assertEqual(storecheck.validate(self.root), [])
         self.assertEqual(storecheck.validate_lines([]), ['VALIDATE clean: no finding'])
+
+    def test_an_older_hubs_to_pm_folder_is_ignored_not_reported(self):
+        self.assertTrue(os.path.isfile(os.path.join(self.root, 'to_pm', 'P-001.json')))
+        self.assertNotIn('to_pm', storecheck.store_docs(self.root))
+        self.assertEqual(storecheck.validate(self.root), [])
 
     def test_a_document_a_new_write_would_refuse_is_reported(self):
         write(os.path.join(self.root, 'todos', 'T-003.json'),

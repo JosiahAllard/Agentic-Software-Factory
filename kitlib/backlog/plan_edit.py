@@ -97,7 +97,8 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
     `## Found` section. `found_on` and `why_not_folded` go into that `## Found` body section, and
     the branch into the commit subject; the summary stays the title.
 
-    `body` (`--body-file`) opens the body, before the `## Found` and ADD_BODY sections.
+    `body` (`--body-file`) opens the body, before the `## Found` and ADD_BODY sections; a body that
+    holds its own `## Found` section gets the found text merged into it (_with_found), not a second heading.
     `summary_max`: a longer summary is a usage error naming `--body-file` (the CLI passes
     SUMMARY_MAX; None, the Action Hub's add, takes any length)."""
     why = snap.rules.id_error(rid)

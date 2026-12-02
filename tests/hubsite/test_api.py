@@ -4691,9 +4691,12 @@ class FilingTest(ApiCase):
             got = self.ok('GET', '/wait', AGENT, query={'pending': '1', 'for': key, 'timeout': '0'})
             return [(p['id'], p.get('filed')) for p in got['pending']]
         self.assertEqual(wait('kit-1'), [(logs, True), (dones, True)])
-        # the PM: its own filed question; the asker's only once the asker cannot be reached
+        # the PM: its own filed question; the asker's handed ones only once its 4 h hand-over
+        # (HAND_OVER_S) has run out, not after the 30 min push reach
         self.assertEqual(wait('pm'), [(mine, True)])
         mono[0] += api.ACK_WINDOW_S
+        self.assertEqual(wait('pm'), [(mine, True)])
+        mono[0] += api.HAND_OVER_S
         self.assertEqual(wait('pm'), [(logs, True), (dones, True), (mine, True)])
         self.ok('POST', '/questions/%s/log' % logs, AGENT,
                 {'if_version': self.doc(logs)['version']})

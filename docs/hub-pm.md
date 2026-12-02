@@ -110,7 +110,9 @@ server is up, how many items are pending, and the push and session-watch state f
 
 Each pending item goes to the session that created it while that session can be reached, and to the PM
 otherwise, so the PM is the fallback for a creator that is gone (`route`, "Routes" in the
-`kitlib/hubsite/api.py` docstring):
+`kitlib/hubsite/api.py` docstring). An item the creator picked up stays its own for `HAND_OVER_S`
+(4 hours), so a live coordinator keeps it through a long build; one whose key has left sessions.json
+is the PM's at once:
 - An item for `pm` is the PM's.
 - An item for a session key, before it is handed over, is that key's while the key can be reached: a
   push was written to it within `ACK_WINDOW_S` (`Api.pushed`, which the push worker calls for each
@@ -118,7 +120,7 @@ otherwise, so the PM is the fallback for a creator that is gone (`route`, "Route
   --pending --for <key>` is open now, or one started or ended within `REACH_GRACE_S` (the 55-second
   wait limit plus 30 seconds). Otherwise it is the PM's.
 - A `pending` or `wait` `--for <key>` that returns one of the key's items hands it over. The item is
-  then the key's for `ACK_WINDOW_S` (30 minutes) from the first hand-over, and the PM's after that while
+  then the key's for `HAND_OVER_S` (4 hours, the backlog's quiet bar) from the first hand-over, and the PM's after that while
   it is still pending. The creator ends it by acting on it: `todos ack` for a to-do; an answered
   question stays pending until the PM logs it (`questions log`) or, when it needs no ruling (a one-off
   go such as a landing or archive go, which the ledger and the rulebooks keep out), marks it done

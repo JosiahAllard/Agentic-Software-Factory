@@ -201,7 +201,7 @@ BOOK = """# Repo rules
 Repos: repo
 
 ## Landing
-- landing.%s: %s (from H-repo-0001)
+- landing.%s: %s (from """ + hid('repo', 1) + """)
 """
 
 

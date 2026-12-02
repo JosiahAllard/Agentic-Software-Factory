@@ -300,18 +300,18 @@ class Cli(unittest.TestCase):
             local={'bare', 'dead', 'busy', 'idle', 'main'}, on={'dead', 'busy', 'idle'}, main_on='main',
             bad={'bad name'}, liveness=liveness,
             idle=lambda b: (None, 9 * 3600.0) if b == 'idle' else ('active 1.0 h ago', None),
-            info=lambda b, local: ('2026-11-07', 3 if local else 4), why='git said no',
-            quiet=lambda r: 'me' if r.get('pulled_session') else None)
+            info=lambda b, local: ('2026-11-07', 3 if local else 4), why='git said no')
         table = [(rec('A', 'gone'), r'^A  gone  session=x  no branch  -> backlog.py -C <checkout> release A --reason'),
                  (rec('B', 'bare'), r'^B  bare  last 2026-11-07  ahead 3  session=x  NO WORKTREE'
-                                    r'  -> backlog.py -C <checkout> --session me release B --reason .*refused unless quiet'),
-                 (rec('B2', 'bare', None), r'NO WORKTREE  -> ask the PM$'),
+                                    r'  -> backlog.py -C <checkout> release B --reason .*refused unless quiet'),
+                 (rec('B2', 'bare', None), r'session=none  NO WORKTREE  -> backlog.py -C <checkout> release B2 '
+                                           r'--reason .*refused unless quiet'),
                  (rec('C', 'dead', None), r'session=none  NO LIVE AGENT  -> backlog.py -C <checkout> release C --reason'),
-                 (rec('D', 'busy'), r'live: process in tree  -> backlog.py -C <checkout> --session me release D .*quiet'),
-                 (rec('D2', 'busy', None), r'live: process in tree  -> ask the PM'),
+                 (rec('D', 'busy'), r'live: process in tree  -> backlog.py -C <checkout> release D .*quiet'),
+                 (rec('D2', 'busy', None), r'live: process in tree  -> backlog.py -C <checkout> release D2 .*quiet'),
                  (rec('I', 'idle'), r'^I  idle  last 2026-11-07  ahead 3  session=x  IDLE 9.0 h'
-                                    r'  -> backlog.py -C <checkout> --session me release I --reason'),
-                 (rec('I2', 'idle', None), r'IDLE 9.0 h  -> ask the PM$'),
+                                    r'  -> backlog.py -C <checkout> release I --reason "<why>"$'),
+                 (rec('I2', 'idle', None), r'session=none  IDLE 9.0 h  -> backlog.py -C <checkout> release I2 --reason "<why>"$'),
                  (rec('E', 'far'), r'ahead 4  session=x  remote only  -> ask the PM'),
                  (rec('F', 'main'), r'main checkout is on it  -> ask the PM'),
                  (rec('G', 'bad name'), r'no branch name  -> ask the PM'),
@@ -340,9 +340,9 @@ class Cli(unittest.TestCase):
         self.repo.git('worktree', 'add', tree + os.sep + 'wk', 'tools/wk')
         self.repo.git('worktree', 'remove', '--force', tree + os.sep + 'wk')
         # the printed quiet release is a call that parses: a refusal or a release, never USAGE
-        out = self.ok('--session', 'kit-a', 'list', '--orphans')
-        self.assertIn('backlog.py -C <checkout> --session kit-a release FOO --reason', out)
-        rc, said = self.run_tool('--session', 'kit-a', 'release', 'FOO', '--reason', 'the orphan check in a test')
+        out = self.ok('list', '--orphans')
+        self.assertIn('backlog.py -C <checkout> release FOO --reason', out)
+        rc, said = self.run_tool('release', 'FOO', '--reason', 'the orphan check in a test')
         self.assertNotIn('USAGE', said)
         self.repo.git('worktree', 'add', tree + os.sep + 'wk', 'tools/wk')
         self.assertRegex(self.ok('list', '--orphans'), r'FOO  tools/wk  .*  (live: |NO LIVE AGENT)')

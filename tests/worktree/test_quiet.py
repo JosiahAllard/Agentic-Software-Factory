@@ -37,10 +37,13 @@ class QuietHoldProbe(StoreCase):
         return quiet.quiet_hold(self.repo.root, branch, now=now or self.later, machine=machine,
                                 procs=procs, main=main)
 
-    def test_a_fresh_tree_is_active(self):
-        why, quiet_s = self.hold(now=time.time())
+    def test_a_fresh_tree_is_active_naming_the_hours_left_and_the_retry_time(self):
+        newest = self.later - 3600
+        os.utime(self.repo.write('work.txt', 'x\n', root=self.tree), (newest, newest))
+        why, quiet_s = self.hold()
         self.assertIsNone(quiet_s)
-        self.assertIn('under the 4 h quiet bar', why)
+        retry = time.strftime('%Y-%m-%d %H:%M', time.localtime(newest + quiet.QUIET_AFTER_S))
+        self.assertIn('under the 4 h quiet bar: 3.0 h left, retry after %s' % retry, why)
 
     def test_a_tree_idle_past_the_bar_is_quiet(self):
         why, quiet_s = self.hold()

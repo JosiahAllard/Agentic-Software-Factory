@@ -24,9 +24,8 @@ IDLE = 'IDLE'
 # branches with a linked worktree, `main_on` the main checkout's branch (each None when unread, with
 # `why` saying so), `bad` the invalid `pulled_by` values, `liveness(branch) -> (why live, tip)`,
 # `idle(branch) -> (why not quiet, None) or (None, seconds quiet)` (ctx.quiet; none: not quiet),
-# `info(branch, local) -> (last commit date, commits ahead)`, `quiet(rec)` the caller's session key
-# when it may release `rec`'s pull as quiet (plan_claim.quiet_key_why), else None.
-View = collections.namedtuple('View', 'names local on main_on bad liveness idle info why quiet')
+# `info(branch, local) -> (last commit date, commits ahead)`.
+View = collections.namedtuple('View', 'names local on main_on bad liveness idle info why')
 
 
 def state(branch, v):
@@ -50,16 +49,15 @@ def state(branch, v):
     return 'live: %s' % why if quiet_s is None else '%s %.1f h' % (IDLE, quiet_s / 3600.0)
 
 
-def route(st, rid, key):
-    """What stops the pull, as the `backlog.py` call (`--session` is a top-level option): `release`
-    by anyone, a quiet release (`key`, the caller's `--session`, is the pull's or a successor's;
-    every live row gets it, since the probe's text does not tell what `quiet_hold` will refuse),
-    or the PM."""
-    if st in (NO_BRANCH, DEAD):
-        return 'backlog.py -C <checkout> release %s --reason "<why>"' % rid
-    if key and (st == NO_TREE or _working(st)):
-        return ('backlog.py -C <checkout> --session %s release %s --reason "<why>" (refused unless '
-                'quiet: 4 h, no process, lock or queued verdict)' % (key, rid))
+def route(st, rid):
+    """What stops the pull, as the `backlog.py` call: `release` by anyone (a dead pull, or an
+    `IDLE` one the quiet probe found quiet), a release refused unless quiet (`NO WORKTREE` and
+    `live:`, since the probe's text does not tell what `quiet_hold` will refuse), or the PM."""
+    plain = 'backlog.py -C <checkout> release %s --reason "<why>"' % rid
+    if st in (NO_BRANCH, DEAD) or st.startswith(IDLE + ' '):
+        return plain
+    if st == NO_TREE or _working(st):
+        return plain + ' (refused unless quiet: 4 h, no process, lock or queued verdict)'
     return 'ask the PM'
 
 
@@ -81,7 +79,7 @@ def render(recs, v):
             seen = '  last %s  ahead %s' % (date, ahead)
         out.append('%s  %s%s  session=%s  %s  -> %s'
                    % (r.id, branch or '-', seen, session or 'none', st,
-                      route(st, r.id, v.quiet(r))))
+                      route(st, r.id)))
     return out
 
 
@@ -118,9 +116,6 @@ def lines(ctx, snap):
         if not main:
             main.append(plan_claim._main_commit(ctx))
         return ctx.quiet(branch, main[0])
-
-    def quiet(rec):
-        return ctx.session if plan_claim.quiet_key_why(ctx, rec) is None else None
     v = View(names, local, on, trees[0].branch if trees else None, bad, ctx.liveness or no_probe,
-             idle, info, why or twhy, quiet)
+             idle, info, why or twhy)
     return render(recs, v)

@@ -301,7 +301,8 @@ class ListenerCase(unittest.TestCase):
         auth.ensure_tokens(self.tokens)
         self.owner = auth.read_token(self.tokens, auth.OWNER)
         self.agent = auth.read_token(self.tokens, auth.AGENT)
-        self.api = api.Api(self.store, views=Views(), clock=CLOCK,
+        # `kit` is the one launcher session key it knows (an agent's write names it as `from`)
+        self.api = api.Api(self.store, views=Views(), clock=CLOCK, session_keys=lambda: {'kit'},
                            schedule_repos=lambda: [], tick_seen=lambda: None, tick_state=lambda: {})
         self.lines = []                 # (level, text) the listeners logged
 

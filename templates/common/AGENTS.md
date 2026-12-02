@@ -109,7 +109,7 @@ Success: the `RESULT pass` line carrying `LANDED`, `git rev-parse main origin/ma
   With no store named, the default `ref` store is read-only; `"backlog": {"store": "ref"}` opts in to writing it.
 - Priority: `-` = not yet assessed (every new record), `1`-`5` = assessed (5 highest). A record
   that waits on the owner is `blocked_on: owner` (`block ID --on owner --owner-ask "<the question>"`),
-  never pulled until the owner or the PM unblocks it; `priority: -1` is retired. An agent prices (`--priority-by agent`, 2-5, never 1) at start the unpriced open
+  never pulled until the owner or the PM unblocks it; `priority: -1` is retired. An agent prices (`--priority-by agent`; p1: skill backlog-pricing) at start the unpriced open
   records that are not follow-ups, after checking each for duplicates, size and fit; a follow-up stays
   unpriced until promoted, then is priced. The owner overrides later. An agent that
   cannot price a record asks the owner one question only the owner can answer - if the answer is

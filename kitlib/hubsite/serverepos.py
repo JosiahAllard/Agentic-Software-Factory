@@ -104,7 +104,7 @@ class _RemoteIds(object):
     or a remote is set where it is not (a worktree's own config.worktree), a changed remote is
     seen only when the TTL runs out. For up to REMOTE_TTL_S a decided approval can then be routed
     to the coordinator of the repository the remote used to name (the wrong repository), or to
-    the PM alone, and so can the decision's one-time push (kitlib.hubsite.push, which names the
+    nobody, and so can the decision's one-time push (kitlib.hubsite.push, which names the
     coordinator through the same Api.repo_key). The approval's verify (Api checkout, _checkout)
     is not cached: it reads git on each call.
 

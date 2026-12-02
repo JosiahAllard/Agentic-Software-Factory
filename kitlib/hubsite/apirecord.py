@@ -1,7 +1,7 @@
 """kitlib.hubsite.apirecord: the checks a bound ask shares (a to-do, a file approval, a question):
 the record it is bound to (_bound) and an agent's claim on an item it added. kitlib.hubsite.api
 re-exports every name here."""
-from .apibase import AGENT_FROM, OWNER_FROM, _invalid, _reason, _version
+from .apibase import OWNER_FROM, _invalid, _reason, _version
 from .store import HubError
 
 RECORD_SHAPE = 'record is {"repo": <a configured repository>, "id": <one of its record ids>}'
@@ -86,12 +86,12 @@ def _no_record(req, why):
 
 def _creator(b, doc_id, d, what):
     """An agent's edit or withdrawal: refused (`forbidden`, field from) unless the `from` the
-    agent gives is the item's own (AGENT_FROM when the item has none) and the item is not the
-    owner's. All agents share one token, so this is a claim checked against the item: it stops a
+    agent gives is the item's own and the item is not the owner's; an item stored with no `from`
+    is no agent's. All agents share one token, so this is a claim checked against the item: it stops a
     mistake, not an agent that gives another's name."""
-    stored = d.get('from') or AGENT_FROM
+    stored = d.get('from') or ''
     claimed = (b.get('from') or '').strip()
-    if stored == OWNER_FROM or claimed != stored:
+    if not stored or stored == OWNER_FROM or claimed != stored:
         raise HubError('forbidden', '%s is from %s: an agent can %s only an item it added, '
                        'giving that item\'s from (%s was given)'
                        % (doc_id, stored, what, ascii(claimed)), 'from')

@@ -110,10 +110,10 @@ class SnapshotCase(unittest.TestCase):
                                      reuse_s=reuse_s, wait=self.pause)
         self.views = serveviews.SiteViews(self.store, servesources.Sources(tokens=self.root), self.views_b)
         serveviews._follow_rounds(self.views_b, self.views)
-        self.api = api.Api(self.store, self.views)
+        self.api = api.Api(self.store, self.views, session_keys=lambda: {'kit'})
         status, obj = self.api.call('POST', api.BASE + '/questions', api.AGENT,
                                     {'title': 'a question', 'repo': 'kit', 'options': OPTIONS,
-                                     'class': 'go'})
+                                     'class': 'go', 'from': 'kit'})
         self.assertEqual(status, 200, obj)
         self.qid = obj['id']
         return dict(pairs)

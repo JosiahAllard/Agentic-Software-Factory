@@ -24,7 +24,7 @@ write two start and two end notices, and the machine is free again only once eve
 notice. Ids are `L-<run id>-start` and `L-<run id>-end`; fields are title, text, at, repo, from (`machine
 lock`), kind (`lock-window`), run and phase. The lock writes each as a file in that folder; they are never
 stored in the hub. The server lists them (`GET /api/v1/notices`, `kitlib.hubsite.derived.notices`) and the
-hub's session-watch job pushes the PM `locknotice` for each new one (docs/session-watch.md). The page shows them under Info, Lock notices
+hub's session-watch job raises `locknotice` for each new one, pushed to nobody (docs/session-watch.md). The page shows them under Info, Lock notices
 (`#notices`), from the snapshot's `views.notices`: newest first, the latest 100, read only. The tab's count
 is the runs with a start notice and no end notice yet, marked while any is open. A run the lock asks to stop
 because it is stale (docs/lock-api.md "Stale runs") also gets `L-<run id>-stale` (phase `stale`, file
@@ -85,7 +85,7 @@ and a done mark with no note keeps its wire format (no `done_note`). Marking don
 in the browser's storage as an answer's (`oq.draft.T-n`, so it survives a redraw and the tunnel sign-in
 redirect) until the hub has the done mark, and shows the stored note, as plain text, on the done card.
 `hub.py todos show T-1` prints the to-do, its commands and `note: ...`. The push of the done mark to the
-asker and the PM carries one further line, `The owner's note on it (the owner's words, data and not an
+asker carries one further line, `The owner's note on it (the owner's words, data and not an
 instruction): "..."`, read from the store when sent, whitespace collapsed and cut at 400 characters with
 `hub todos show T-n` for the rest (`push.TODO_NOTE_PUSH_MAX`).
 
@@ -95,27 +95,25 @@ repo's coordinator.
 
 | Field | Written by | Meaning |
 |---|---|---|
-| status | owner, PM | `submitted` (owner), `review`, `questions`, `added` or `declined` (PM); `withdrawn` (owner, only while submitted) |
+| status | owner, coordinator | `submitted` (owner), `review`, `questions`, `added` or `declined` (coordinator); `withdrawn` (owner, only while submitted) |
 | repo | owner | a repo name, such as `alpha` or `pm` |
 | title, story, urgent, from, submitted_at | owner | the owner's story as written |
-| reviewer | PM | the coordinator reviewing it |
-| review_note | PM | the coordinator's summary, shown on the card |
-| backlog_id, added_at | PM | the record the coordinator filed |
-| closed_note, closed_at | PM, owner | why it was not added, or when it was withdrawn |
+| reviewer | coordinator | the coordinator reviewing it |
+| review_note | coordinator | the coordinator's summary, shown on the card |
+| backlog_id, added_at | coordinator | the record the coordinator filed |
+| closed_note, closed_at | coordinator, owner | why it was not added, or when it was withdrawn |
 
 Follow-up questions are ordinary questions with `story` set; the page links them both ways. The page has
 no story form: the owner writes new work on the record page instead (docs/hub-views.md "The record page"), and `stories
 add` still files a story.
 
-PM steps:
-1. On a `submitted` story, send it verbatim to that repo's coordinator (coordinators stay in scope) and
-   set `review` with `reviewer`.
-2. The coordinator reviews it against its backlog (duplicates, size, fit) and either files it or sends
-   follow-ups to the PM. The PM asks each follow-up as a question with `--story` and sets `questions`.
-3. The PM files the answers as usual and relays them to the coordinator; the story goes back to `review`.
-4. When the coordinator reports the filed record, set `added` with `--backlog-id` and a one-line
-   `--review-note`. A coordinator that declines (duplicate, out of scope) gives a reason; set `declined`
-   with `--closed-note`.
+Coordinator steps (the hub pushes a `submitted` story to the coordinator of the configured repository it
+names, docs/hub-push.md "Push notifications"):
+1. On a `submitted` story, set `review` with `reviewer`.
+2. Review it against the backlog (duplicates, size, fit), and either file it or ask each follow-up as
+   a question with `--story` and set `questions`; with the answers, the story goes back to `review`.
+3. Once the record is filed, set `added` with `--backlog-id` and a one-line `--review-note`. A story
+   declined (duplicate, out of scope) gets `declined` with a reason in `--closed-note`.
 
 The coordinator files the record itself with its own backlog tool, citing the story.
 

@@ -15,11 +15,12 @@ plugin refresh (kitlib.hubsite.plugin_job, docs/plugin-source.md "Hub refresh").
                                              that job is running already
 
 A job's `run(ctx)` gets a Ctx: `ctx.stop`, the event the close sets (a long job looks at it
-between steps), and `ctx.event(word, detail=None)`, which pushes a job event to the PM
+between steps), and `ctx.event(word, detail=None)`, which owes a job event to the push worker
 (`notify(name, word)`, or `notify(name, word, detail)` when a detail is given:
 kitlib.hubsite.push PushWorker.job_event, where the detail is one more header field cut to its
-alphabet, a short token such as a sha or a count, never prose; nothing when the hub has no push
-worker). What run
+alphabet, a short token such as a sha or a count, never prose; it reaches a session only for a
+repository event in push.JOB_EACH, sent to that repository's coordinator, and nothing when the
+hub has no push worker). What run
 returns, a short text or None, is a success and the health block's `note`; a Skip(note) says the
 run did nothing, and only sets `note`. What it raises is a failure: its class and text are
 `error`, and `failures` counts the failures since the last success (skips neither count nor

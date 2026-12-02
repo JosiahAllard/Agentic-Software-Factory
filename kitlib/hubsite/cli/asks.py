@@ -9,20 +9,20 @@ stories, inbox and hand-offs, and pending and wait.
                                                      and note; any status
   hub.py questions add --title T [--repo R] [--context-file F] [--option "label::description"
         ...] [--recommended N] [--refs ID ...] [--urgent] [--story S-n]
-        (--record REPO:ID | --class rule|machine|cross-repo|go) [--from KEY]
+        (--record REPO:ID | --class rule|machine|cross-repo|go) --from KEY
                                                      `ASKED Q-2`, then a line for each warning;
-                                                     --from: the asker's launcher session key
-                                                     (default pm), refused when the hub does
+                                                     --from: the asker's launcher session key,
+                                                     required, refused when the hub does
                                                      not know it; --record: the open backlog
                                                      record it is about, refused unless the
                                                      hub reads it now in that configured repo;
                                                      else --class: what kind of question it is
   hub.py questions log Q-1 [--unfiled WHY] --if-version V
-                                                     `LOGGED Q-1`: an answered question the
-                                                     PM logged in the ledger (no id is given)
-  hub.py questions done Q-1 --why TEXT [--unfiled WHY] --if-version V
+                                                     `LOGGED Q-1`: an answered question its
+                                                     asker logged in the rulebook (no id)
+  hub.py questions done Q-1 --why TEXT --from KEY [--unfiled WHY] --if-version V
                                                      `DONE Q-1`: an answered question that
-                                                     needs no ruling. A bound answer not filed
+                                                     needs no ruling, KEY its asker's. A bound answer not filed
                                                      is refused until it files; --unfiled says
                                                      why one that never can is handled anyway
   hub.py questions file [Q-1]                       `FILED Q-1`, `NOT FILED Q-1: <why> (<code>)`
@@ -31,13 +31,6 @@ stories, inbox and hand-offs, and pending and wait.
                                                      filed into its record again; a running hub
                                                      queues it for its refile job and says
                                                      `QUEUED Q-1` (`QUEUED all` with no id)
-  hub.py questions bind --dry-run | --apply          (PM) `BIND Q-1 repo:ID` per open question a
-                                                     parked record's q or an owner-blocked
-                                                     record cites, then `MISS`, `MULTI`, `SKIP`
-                                                     lines; --apply binds them (open or
-                                                     answered questions), `BOUND` / `NOT BOUND`
-                                                     for each, and files an answered one at
-                                                     once: `FILED` / `NOT FILED Q-1: <why>`
   hub.py questions edit Q-1 --from KEY --if-version V [--title T] [--context-file F]
         [--option "label::description" ...] [--recommended N] [--refs ID ...]
         [--urgent | --no-urgent] [--record REPO:ID | --no-record] [--class C]
@@ -46,12 +39,12 @@ stories, inbox and hand-offs, and pending and wait.
                                                      --class unless it has one)
   hub.py questions withdraw Q-1 --from KEY --if-version V    `WITHDRAWN Q-1`
                                                      edit and withdraw: an open question whose
-                                                     from is KEY (pm when it has none)
+                                                     from is KEY
   hub.py answer Q-1 --choice N|other [--note TEXT] [--if-version V]     (owner)
                                                      `ANSWERED Q-1 <label>`
   hub.py todos [--status S] [--repo R]              `T-1 open [repo] title` for each
   hub.py todos add --title T [--detail D] [--command C ...] [--steps F] [--repo R]
-        [--refs ID ...] [--urgent] [--from NAME [--record REPO:ID] | --owner]
+        [--refs ID ...] [--urgent] (--from NAME [--record REPO:ID] | --owner)
                                                      `ADDED T-2`; --owner: the owner's own to-do;
                                                      --steps F: a UTF-8 JSON file holding the
                                                      list of steps the hub makes into commands
@@ -65,7 +58,7 @@ stories, inbox and hand-offs, and pending and wait.
         [--repo R] [--refs ID ...] [--urgent | --no-urgent]     `EDITED T-1`
   hub.py todos withdraw T-1 --from NAME --if-version V      `WITHDRAWN T-1`
                                                      edit and withdraw: an open to-do whose
-                                                     from is NAME (pm when it has none)
+                                                     from is NAME
   hub.py stories [--status S] [--repo R]            `S-1 v2 submitted [repo] title` for each
   hub.py stories add --repo R --title T --story-file F [--urgent]       (owner) `SUBMITTED S-2`
   hub.py stories set S-1 --status review|questions|added|declined [--reviewer NAME]
@@ -86,17 +79,14 @@ stories, inbox and hand-offs, and pending and wait.
   hub.py pending [--for KEY]                        `<kind> <id> [repo] from=K title` for
                                                      each item of owner input not yet handled: K
                                                      is the session key it is for;
-                                                     --for KEY: only the items for session KEY
-                                                     (--for pm: the PM's own and
-                                                     every answered question, the classed
-                                                     answers last, after an `AUDIT` line);
+                                                     --for KEY: only the items for session KEY;
                                                      class=C on a classed question
   hub.py wait [--since REV] [--timeout S] [--pending [--for KEY] [--except ID...]]
       waits until the store changes after revision REV (default: the revision at the call), or,
       with --pending, until an item is pending (one that is pending already ends it at once);
       with --for KEY as well, until an item for session KEY is pending; with --except, items
-      with those ids (ones already acted on, still pending until the PM logs them) are left out.
-      The PM waits with --for pm. Prints `HUB <rev> <kind> <id> from=K <title>` for each
+      with those ids (ones already acted on, still pending until they are logged) are left out.
+      Prints `HUB <rev> <kind> <id> from=K <title>` for each
       pending item (K as for pending) and `HUB <rev> <collection>
       <id> <op> <status>` for each change, exit 0. With --timeout S: exit 4 and no line when S
       seconds pass with neither. Without it the wait has no end of its own. A hub that goes
@@ -106,39 +96,7 @@ stories, inbox and hand-offs, and pending and wait.
 """
 from kitlib.hubclient import client
 from kitlib.hubclient import errors as huberrors
-from kitlib.hubsite import api
 from kitlib.hubsite.cli import common
-
-
-def bind_lines(got):
-    """The lines `questions bind` prints for the hub's answer."""
-    def named(r):
-        r = r if isinstance(r, dict) else {}
-        return '%s:%s' % (r.get('repo'), r.get('id')) if r.get('id') else str(r.get('repo'))
-    lines = []
-    for p in got.get('pairs') or []:
-        word = 'BOUND' if p.get('bound') else 'BIND'
-        lines.append('%s %s %s' % (word, p.get('question'), named(p.get('record'))))
-        f = p.get('filing')
-        if not isinstance(f, dict):
-            continue
-        if f.get('filed'):
-            lines.append('FILED %s' % p.get('question'))
-        elif f.get('moved'):
-            lines.append('NOT FILED %s: moved (filed by the answer handler)' % p.get('question'))
-        elif f.get('unanswered'):
-            lines.append('NOT FILED %s: no longer answered' % p.get('question'))
-        else:
-            lines.append('NOT FILED %s: %s (%s)' % (p.get('question'), f.get('message'),
-                                                    f.get('code')))
-    lines += ['NOT BOUND %s: %s (%s)' % (f.get('question'), f.get('message'), f.get('code'))
-              for f in got.get('failed') or []]
-    lines += ['MISS %s: %s' % (named(m.get('record')), m.get('why'))
-              for m in got.get('misses') or []]
-    lines += ['MULTI %s cites %s' % (named(m.get('record')), ' '.join(m.get('questions') or []))
-              for m in got.get('multi') or []]
-    lines += ['SKIP %s: %s' % (s.get('question'), s.get('why')) for s in got.get('skipped') or []]
-    return lines or ['nothing to bind']
 
 
 def questions(a, out, stop=None):
@@ -157,7 +115,7 @@ def questions(a, out, stop=None):
         got = hub.post(common.one('questions', a) + '/log', client.AGENT, body)
         return common.wrote(a, out, got, 'LOGGED %s' % got.get('id'))
     if a.sub == 'done':
-        body = {'why': a.why, 'if_version': a.if_version}
+        body = {'why': a.why, 'from': a.who, 'if_version': a.if_version}
         if a.unfiled is not None:
             body['unfiled'] = a.unfiled     # sent only when asked: an older hub refuses unknown fields
         got = hub.post(common.one('questions', a) + '/done', client.AGENT, body)
@@ -174,9 +132,6 @@ def questions(a, out, stop=None):
         lines += ['NOT FILED %s: %s (%s)' % (f.get('id'), f.get('message'), f.get('code'))
                   for f in got.get('failed') or [] if isinstance(f, dict)]
         return common.show(a, out, got, lines or ['nothing to file'])
-    if a.sub == 'bind':
-        got = hub.post('/questions/bind', client.AGENT, {'from': 'pm', 'apply': bool(a.apply)})
-        return common.show(a, out, got, bind_lines(got))
     if a.sub == 'edit':
         context = common.text_of(a.context_file, 'context') if a.context_file else None
         body = common.body(title=a.title, context=context, options=a.options,
@@ -335,14 +290,7 @@ def handoffs(a, out, stop=None):
 def pending(a, out, stop=None):
     got = common.hub(a).get('/pending', client.ANY, {'for': a.for_key})
     items = got.get('items') or []
-    lines = [pending_line(p) for p in items]
-    classed = [p for p in items if p.get('class')]
-    if a.for_key == api.AGENT_FROM and classed:
-        # the PM's audit: an answer with a class has no record to be filed into
-        lines = ([pending_line(p) for p in items if not p.get('class')]
-                 + ['AUDIT classed answers, no record to file into:']
-                 + [pending_line(p) for p in classed])
-    return common.show(a, out, got, lines)
+    return common.show(a, out, got, [pending_line(p) for p in items])
 
 
 def pending_line(p):

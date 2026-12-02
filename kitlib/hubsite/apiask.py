@@ -1,16 +1,11 @@
-"""kitlib.hubsite.apiask: the question handlers that list, ask, edit, withdraw and bind a question
-to a record. The filing handlers (answer, file, log, done) stay in kitlib.hubsite.api, which
+"""kitlib.hubsite.apiask: the question handlers that list, ask, edit and withdraw a question. The
+filing handlers (answer, file, log, done) stay in kitlib.hubsite.api, which
 re-exports every name here."""
-import collections
-import re
-
 from kitlib import hubvalidate
 
-from .apibase import (AGENT_FROM, AGENT_SAYS, OWNER, _fields, _flag, _invalid, _pin, _reason,
-                      _session_from, _text, _typed, _via)
+from .apibase import (OWNER, _fields, _invalid, _pin, _session_from, _text, _typed, _via)
 from .apipark import _park_now, _unpark_now
 from .apirecord import _bound, _creator, _still_open, _withdrawn
-from .store import HubError
 
 
 def questions_list(api, req):
@@ -45,8 +40,8 @@ def questions_add(api, req):
                       'urgent', 'story', 'record', 'class'), required=('title',))
     for name in ('repo', 'from', 'title', 'context', 'story'):
         _text(b, name)
-    # the session the answer goes back to: a launcher session key, read now, or the PM's
-    b['from'] = _session_from(api, (b.get('from') or '').strip() or AGENT_FROM, 'a question')
+    # the session the answer goes back to: a launcher session key, read now; required
+    b['from'] = _session_from(api, (b.get('from') or '').strip(), 'a question')
     _typed(b, 'options', (list,), 'a list of {label, description}')
     _class(b, 'record' in b)
     if 'record' in b:               # checked last: the one part that reads a backlog
@@ -89,142 +84,6 @@ def _pulled_refs(api, refs):
             out.append(rid)
     return out
 
-
-def _asked(text):
-    """The number of a question id (`Q-12`, `Q-012`), or None."""
-    m = re.match(r'Q-(\d+)\Z', text or '')
-    return int(m.group(1)) if m else None
-
-
-def _cited(api, repo, item):
-    """([question numbers a record's hold cites, in order, once each], why it is not one to read
-    or None) for an open item of the backlog view: a parked record's `q:` line, an owner-blocked
-    record's `owner_ask`, `q`, `blocked_on` members and `Blocked on` body lines (the record
-    view, read now). (None, None) for any other record."""
-    from kitlib.backlog import record as brecord
-    texts = []
-    if item.get('s') == 'parked':
-        texts.append(item.get('q') or '')
-    elif item.get('s') == 'blocked':
-        try:
-            got = api._view('record')(repo, item.get('id'))
-        except Exception as e:      # noqa: BLE001 - a view is another module's code
-            return None, 'the record could not be read (%s)' % _reason(e)
-        got = got if isinstance(got, dict) else {}
-        if not any(b.get('kind') == 'owner' for b in got.get('blockers') or []
-                   if isinstance(b, dict)):
-            return None, None
-        hold = got.get('hold') if isinstance(got.get('hold'), dict) else {}
-        texts += [hold.get('owner_ask') or '', hold.get('q') or '']
-        texts += [b.get('value') or '' for b in got.get('blockers') or [] if isinstance(b, dict)]
-        texts += [l for l in (got.get('body') or '').split('\n') if l.startswith(brecord.BLOCK_NOTE)]
-    else:
-        return None, None
-    nums = []
-    for text in texts:
-        for c in brecord.cites(text):
-            n = _asked(c)
-            if n is not None and n not in nums:
-                nums.append(n)
-    return nums, None
-
-# the statuses questions bind binds a question from: still open, or answered and not yet handled
-BINDS_FROM = ('open', 'answered')
-
-
-def questions_bind(api, req):
-    """POST questions/bind, the PM's alone (`from` pm, as questions_done checks a claim): pair
-    each parked record's `q` and each owner-blocked record's cited question with an open hub
-    question of the same number, and with `apply` true bind them (set `record`). The backlog is
-    read fresh with `apply` (a fetch round) and from the held snapshot without, every configured
-    repository. A pair whose record fails its check is in `failed` only. Nothing but an open or
-    answered, unbound question is written (BINDS_FROM); a filed, logged or done one is a miss. An
-    answered one is filed into its record at once (file_answer), its pair carrying `filing`
-    {filed, code, message}. Answers {ok, applied, pairs: [{question, record, bound}],
-    misses: [{record, why}], multi: [{record, questions}], skipped: [{question, why}],
-    failed: [{question, code, message}]}: `multi` are records citing several questions, left
-    alone; `skipped` a question already bound elsewhere or wanted by two records."""
-    b = _fields(req, ('from', 'apply'), flags=('apply',))
-    _text(b, 'from')
-    claimed = (b.get('from') or '').strip() or AGENT_FROM
-    if claimed != AGENT_FROM:
-        raise HubError('forbidden', 'questions bind is the PM\'s: from is %s (%s was given)'
-                       % (AGENT_FROM, ascii(claimed)), 'from')
-    apply = _flag(b, 'apply', False)
-    docs = api.store.docs('questions')
-    numbered = {}
-    for qid in docs:
-        if _asked(qid) is not None:
-            numbered[_asked(qid)] = qid
-    found = []                      # (record, the one question number it cites)
-    cites = collections.Counter()   # records citing each question number
-    misses, multi = [], []
-    for entry in api.shown('backlog', repo='', state='', fresh=apply):
-        repo = entry.get('repo')
-        if entry.get('error'):
-            misses.append({'record': {'repo': repo, 'id': None},
-                           'why': 'the repository could not be read'})
-            continue
-        for item in entry.get('items') or []:
-            rec = {'repo': repo, 'id': item.get('id')}
-            nums, why = _cited(api, repo, item)
-            cites.update(nums or ())
-            if why:
-                misses.append({'record': rec, 'why': why})
-            elif nums is None:
-                continue
-            elif not nums:
-                if item.get('s') == 'parked':
-                    misses.append({'record': rec, 'why': 'cites no question'})
-            elif len(nums) > 1:
-                multi.append({'record': rec, 'questions': [numbered.get(n, 'Q-%d' % n)
-                                                           for n in nums]})
-            else:
-                found.append((rec, nums[0]))
-    pairs, skipped = [], []
-    for rec, n in found:
-        qid = numbered.get(n)
-        d = docs.get(qid) if qid else None
-        if d is None:
-            misses.append({'record': rec, 'why': 'Q-%d is not a hub question' % n})
-        elif d.get('status') not in BINDS_FROM:
-            misses.append({'record': rec, 'why': '%s is %s, not open or answered'
-                           % (qid, d.get('status'))})
-        elif cites[n] > 1:
-            skipped.append({'question': qid, 'why': 'cited by more than one record'})
-        elif d.get('record') == rec:
-            skipped.append({'question': qid, 'why': 'already bound to this record'})
-        elif d.get('record'):
-            skipped.append({'question': qid, 'why': 'bound to another record'})
-        else:
-            pairs.append({'question': qid, 'record': rec, 'bound': False})
-    failed = []
-    if apply:
-        for p in pairs:
-            d = api.store.docs('questions').get(p['question'])
-            try:
-                if d is None or d.get('status') not in BINDS_FROM or d.get('record'):
-                    raise HubError('conflict', '%s moved meanwhile' % p['question'], 'id')
-                bound = _bound(api, p['record'])
-                api.change('questions', p['question'], d, {'record': bound, 'class': None}, req)
-                p['bound'] = True
-                if d.get('status') == 'answered':
-                    # an answer the PM has not handled yet: filed now, as a bound answer is
-                    from . import api as hubapi    # at call: api imports this module
-                    got = hubapi.file_answer(api, p['question'], _via(req), full=req.full)
-                    if got is None:         # no longer answered when the filing read it
-                        p['filing'] = {'filed': False, 'unanswered': True}
-                    else:
-                        p['filing'] = {k: got[k] for k in ('filed', 'code', 'message', 'moved')
-                                       if k in got}
-            except HubError as e:
-                failed.append({'question': p['question'], 'code': e.code,
-                               'message': e.message if req.full else AGENT_SAYS.get(
-                                   e.code, e.message)})
-        lost = set(f['question'] for f in failed)
-        pairs = [p for p in pairs if p['question'] not in lost]
-    return {'ok': True, 'applied': apply, 'pairs': pairs, 'misses': misses, 'multi': multi,
-            'skipped': skipped, 'failed': failed}
 
 def questions_edit(api, req):
     names = ('title', 'context', 'options', 'recommended', 'refs', 'urgent', 'record', 'class')

@@ -1,5 +1,5 @@
-"""kitlib.hubsite.push: the hub tells the session that asked, and the PM, when the owner answers
-a question or marks a to-do done, and keeps telling them until they pick it up
+"""kitlib.hubsite.push: the hub tells the session that asked when the owner answers a question or
+marks a to-do done, and keeps telling it until it picks it up
 (docs/hub-push.md "Push notifications"). A fake delivery object stands in for the host's.
 """
 import datetime
@@ -14,7 +14,7 @@ from unittest import mock
 
 from kitlib.config.user import HomeFenced
 from kitlib.hubsite import api, auth, push, serve, servesources, store as store_mod
-from kitlib.hubclient import codestale, settings as hub_settings
+from kitlib.hubclient import settings as hub_settings
 from kitlib.hubsite.api import AGENT, BASE, OWNER
 from kitlib.hubsite.store import HubError, Store
 
@@ -42,11 +42,10 @@ class Ticks(object):
 class FakePush(object):
     """deliver() records (recipient, text) and answers the state set for the recipient."""
 
-    def __init__(self, pm_names=()):
+    def __init__(self):
         self.calls = []
         self.states = {}
         self.ambiguous = set()
-        self.pm_names = set(pm_names)
         self.got = threading.Event()
 
     def deliver(self, recipient, text):
@@ -54,9 +53,6 @@ class FakePush(object):
         self.got.set()
         return push.Sent(self.states.get(recipient, push.WRITTEN), 'name-' + recipient, 'sid',
                          recipient in self.ambiguous)
-
-    def is_pm(self, recipient):
-        return recipient in self.pm_names
 
     def to(self, recipient):
         return [text for r, text in self.calls if r == recipient]
@@ -71,14 +67,17 @@ class PushCase(unittest.TestCase):
         self.ticks = Ticks()
         self.store = Store.open(os.path.join(self.root, 'store'), clock=self.ticks)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'})
+        # `kit` is a configured repository (a story naming it goes to its coordinator); no
+        # coordinator session beyond its name (not the machine's sessions.json: the home fence)
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
+                           schedule_repos=lambda: [('kit', '', 'kit')], coordinators=dict,
+                           pm_folder=lambda: '')
         self.push = FakePush()
         self.t = 1000000.0
         self.worker = self.make()
 
     def make(self):
         w = push.PushWorker(self.store, self.api, self.push, self.folder, clock=lambda: self.t)
-        w.pm_folder = lambda: ''    # not the machine's config (the home fence)
         w.begin()
         return w
 
@@ -88,7 +87,8 @@ class PushCase(unittest.TestCase):
         return obj
 
     def ask(self, **kw):
-        body = {'title': PLANTED, 'repo': 'kit', 'options': OPTIONS}
+        # every agent's question names its asker (`from`, required): `kit` unless given
+        body = {'title': PLANTED, 'repo': 'kit', 'options': OPTIONS, 'from': 'kit'}
         if 'record' not in kw:
             body['class'] = 'go'            # a question needs a record or a class
         body.update(kw)
@@ -98,7 +98,7 @@ class PushCase(unittest.TestCase):
         self.ok('POST', '/questions/%s/answer' % qid, OWNER, {'choice': choice, 'note': NOTE})
 
     def todo(self, **kw):
-        body = {'title': PLANTED, 'detail': NOTE, 'repo': 'kit', 'commands': ['dir']}
+        body = {'title': PLANTED, 'detail': NOTE, 'repo': 'kit', 'commands': ['dir'], 'from': 'kit'}
         body.update(kw)
         return self.ok('POST', '/todos', AGENT, body)['id']
 
@@ -168,15 +168,15 @@ class FiresTest(PushCase):
         self.assertLess(len(lines[0]), push.TODO_NOTE_PUSH_MAX + 200)
         self.assertIn('hub todos show %s' % tid, lines[0])
 
-    def test_the_pms_own_items_and_a_session_that_is_the_pm_push_to_the_pm_once(self):
-        self.push.pm_names.add('zeta')
-        q1, q2 = self.ask(), self.ask(**{'from': 'zeta'})
-        self.answer(q1)
-        self.answer(q2)
+    def test_an_item_with_no_asker_is_pushed_to_nobody(self):
+        # an older hub's question with no `from`, and the owner's own to-do: they stay on the hub
+        qid = self.ask()
+        self.store.update('questions', qid, {'from': None})
+        self.answer(qid)
+        self.ok('POST', '/todos', OWNER, {'title': PLANTED})
         self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'])
-        self.assertIn(q1, self.push.calls[0][1])
-        self.assertIn(q2, self.push.calls[0][1])
+        self.later(3 * 3600)
+        self.assertEqual(self.push.calls, [])
 
     def test_a_change_that_leaves_the_fingerprint_alone_pushes_nothing_new(self):
         # red proof: PushWorker._changed firing on every event, not only on `fp != old`, sends
@@ -238,16 +238,6 @@ class FiresTest(PushCase):
         self.later(3 * 3600)
         self.assertEqual(len(self.push.calls), 2, 'a written reopen was sent again')
 
-    def test_a_todo_the_owner_adds_goes_to_the_pm_only_until_acked(self):
-        tid = self.ok('POST', '/todos', OWNER, {'title': PLANTED})['id']
-        self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'])
-        self.assertIn('The owner added it: hub view %s, then hub todo ack %s' % (tid, tid),
-                      self.push.calls[0][1])
-        self.ack(tid)
-        self.later(3 * 3600)
-        self.assertEqual(len(self.push.calls), 1)
-
 
 class RetryTest(PushCase):
     def test_written_and_not_acked_is_sent_again_on_the_schedule(self):
@@ -281,7 +271,7 @@ class RetryTest(PushCase):
         self.answer(qid)
         self.worker.poll()
         self.assertEqual([(l['recipient'], l['reason']) for l in self.undelivered()],
-                         [('pm', push.UNCERTAIN)])
+                         [('kit', push.UNCERTAIN)])
 
 
 class AckTest(PushCase):
@@ -296,16 +286,16 @@ class AckTest(PushCase):
     def test_a_quiet_round_reads_no_owed_item_whole_and_an_ack_or_a_log_still_ends_it(self):
         # red proof: _acks reading each owed item whole (store.get) and fingerprinting it again
         # every round, so a round's cost grows with the outbox (KIT-HUB-PUSH-OUTBOX-GROWTH)
-        kits, qids = self.ask(**{'from': 'kit'}), [self.ask() for _ in range(3)]
+        kits, qids = self.ask(**{'from': 'kit'}), [self.ask(**{'from': 'zeta'}) for _ in range(3)]
         for qid in [kits] + qids:
             self.answer(qid)
-        tid = self.todo()
+        tid = self.todo(**{'from': 'zeta'})
         self.done(tid)
         self.worker.poll()
         self.pick_up('kit')
         self.later(1)                   # the pick-up, which writes nothing, still ends kit's
         self.assertEqual({k: sorted(e['recipients']) for k, e in self.worker._outbox.items()},
-                         dict([('question:%s' % q, ['pm']) for q in qids] + [('todo:' + tid, ['pm'])]))
+                         dict([('question:%s' % q, ['zeta']) for q in qids] + [('todo:' + tid, ['zeta'])]))
         whole, picked = [], []
         real_get, real_pick = self.store.get, self.store.pick
 
@@ -322,19 +312,19 @@ class AckTest(PushCase):
         self.assertEqual([w for w in whole if w[1]], [], 'a quiet round read an owed item whole')
         self.assertEqual(sorted(picked), [('questions', sorted(qids), ('status', 'pm_ack')),
                                           ('todos', [tid], ('status', 'pm_ack'))])
-        self.ack(tid)                   # a pm_ack and a log still acknowledge the PM
+        self.ack(tid)                   # a pm_ack and a log still acknowledge the asker
         self.store.update('questions', qids[0], {'status': 'logged'})
         self.later(10)
         self.assertEqual(sorted(self.worker._outbox), sorted('question:%s' % q for q in qids[1:]))
-        self.assertEqual(self.attempts('pm'), [1, 1, 1, 1], 'nothing was sent again')
+        self.assertEqual(self.attempts('zeta'), [1, 1, 1, 1], 'nothing was sent again')
 
-    def test_pm_ack_stops_the_pm(self):
+    def test_an_ack_stops_the_asker(self):
         tid = self.todo()
         self.done(tid)
         self.worker.poll()
         self.ack(tid)
         self.later(3 * 3600)
-        self.assertEqual(self.attempts('pm'), [1])
+        self.assertEqual(self.attempts('kit'), [1])
 
     def test_a_logged_question_stops_its_asker(self):
         qid = self.ask(**{'from': 'kit'})
@@ -368,17 +358,6 @@ class AckTest(PushCase):
         self.pick_up('kit')
         self.later(3 * 3600)
         self.assertEqual(self.attempts('kit'), [1], 'picked up: the pushes end')
-
-    def test_the_pms_own_filed_question_goes_on_pushing_the_pm_until_done(self):
-        qid = self.ask()
-        self.answer(qid)
-        self.store.update('questions', qid, {'status': 'filed'})
-        self.worker.poll()
-        self.later(push.SCHEDULE_S[0])
-        self.assertEqual(self.attempts('pm'), [1, 2])
-        self.store.update('questions', qid, {'status': 'done'})
-        self.later(3 * 3600)
-        self.assertEqual(self.attempts('pm'), [1, 2])
 
     def test_a_newer_answer_supersedes_the_push_in_flight(self):
         qid = self.ask(**{'from': 'kit'})
@@ -421,9 +400,9 @@ class CombineTest(PushCase):
             # round as a second message
             self.assertEqual(len(self.push.calls), 1, 'the items past MAX_ITEMS went out at once')
             self.later(push.SCHEDULE_S[0])
-        self.assertTrue(self.push.calls[0][1].endswith('+1 more: hub pending --for pm'))
+        self.assertTrue(self.push.calls[0][1].endswith('+1 more: hub pending --for kit'))
         self.assertEqual(len(self.push.calls), 2, 'one message per recipient per slot')
-        self.assertEqual(self.attempts('pm'), [1, 1, 2, 2])
+        self.assertEqual(self.attempts('kit'), [1, 1, 2, 2])
 
 
 class UndeliveredTest(PushCase):
@@ -453,7 +432,7 @@ class UndeliveredTest(PushCase):
         self.assertEqual([l['reason'] for l in self.undelivered()], [push.AMBIGUOUS])
 
     def test_after_a_day_it_gives_up_with_one_line(self):
-        self.push.states['pm'] = push.NO_SESSION
+        self.push.states['kit'] = push.NO_SESSION
         qid = self.ask()
         self.answer(qid)
         self.worker.poll()
@@ -467,7 +446,7 @@ class UndeliveredTest(PushCase):
         self.assertEqual(len(self.push.calls), sent, 'sent after giving up')
 
     def test_the_log_rotates_past_its_size(self):
-        self.push.states['pm'] = push.NO_SESSION
+        self.push.states['kit'] = push.NO_SESSION
         path = os.path.join(self.folder, push.UNDELIVERED)
         with open(path, 'w', encoding='utf-8') as f:
             f.write('x' * 64)
@@ -684,7 +663,7 @@ class ResetTest(unittest.TestCase):
         call('POST', '/questions/%s/answer' % qid, OWNER, {'choice': 0})
         w.poll()
         self.assertEqual(len(fake.calls), 1)
-        tid = call('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir']})['id']
+        tid = call('POST', '/todos', AGENT, {'title': 't', 'commands': ['dir'], 'from': 'kit'})['id']
         for i in range(20):
             st.update('todos', tid, {'title': 't%d' % i})
         self.assertTrue(st.changes_since(w._rev).reset)
@@ -694,7 +673,7 @@ class ResetTest(unittest.TestCase):
         for i in range(20):
             st.update('todos', tid, {'title': 'u%d' % i})
         w.poll()
-        self.assertEqual([r for r, _ in fake.calls[1:]], ['pm'], 'a done hidden by a reset')
+        self.assertEqual([r for r, _ in fake.calls[1:]], ['kit'], 'a done hidden by a reset')
         self.assertIn('todo %s done' % tid, fake.calls[1][1])
 
 
@@ -756,30 +735,54 @@ class StoryTest(PushCase):
     def story(self):
         return self.ok('POST', '/stories', OWNER, {'repo': 'kit', 'title': 't', 'story': 's'})['id']
 
-    def test_a_submitted_story_pushes_to_the_pm_once_until_its_status_changes(self):
+    def test_a_submitted_story_pushes_to_its_repos_coordinator_once_until_its_status_changes(self):
         sid = self.story()
         self.worker.poll()
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'])
-        self.assertIn('[hub push] story %s submitted repo:kit from:- route:pm attempt:1' % sid,
-                      self.push.to('pm')[0])
-        self.assertIn('hub stories set %s' % sid, self.push.to('pm')[0])
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
+        self.assertIn('[hub push] story %s submitted repo:kit from:- route:kit attempt:1' % sid,
+                      self.push.to('kit')[0])
+        self.assertIn('hub stories set %s' % sid, self.push.to('kit')[0])
         self.worker.poll()
         self.assertEqual(len(self.push.calls), 1, 'pushed again with nothing new')
         self.later(push.SCHEDULE_S[0])
-        self.assertEqual(self.attempts('pm'), [1, 2], 'not picked up: tried again on the schedule')
+        self.assertEqual(self.attempts('kit'), [1, 2], 'not picked up: tried again on the schedule')
         self.ok('POST', '/stories/%s' % sid, AGENT, {'status': 'review', 'if_version': 1})
         self.later(push.SCHEDULE_S[1])
-        self.assertEqual(self.attempts('pm'), [1, 2], 'its status changed: acknowledged')
+        self.assertEqual(self.attempts('kit'), [1, 2], 'its status changed: acknowledged')
         self.assertEqual(self.worker.status()['undelivered'], 0)
 
+    def test_a_story_naming_no_configured_repository_is_pushed_to_nobody(self):
+        self.ok('POST', '/stories', OWNER, {'repo': 'elsewhere', 'title': 't', 'story': 's'})
+        self.worker.poll()
+        self.later(3 * 3600)
+        self.assertEqual(self.push.calls, [])
+
+    def test_a_story_is_pushed_to_the_key_pending_lists_it_for(self):
+        # one rule (Api.named_keys) for both: the configured repository it names, and the kit's
+        # records under the PM folder's name (any case) to the kit's coordinator
+        self.api.pm_folder, self.api.kit_key = (lambda: 'pmrepo'), (lambda: 'kit')
+        ids = {repo: self.ok('POST', '/stories', OWNER, {'repo': repo, 'title': 't',
+                                                         'story': 's'})['id']
+               for repo in ('kit', 'PmRepo', 'elsewhere')}
+        self.worker.poll()
+        pushed = {line.split()[3] for text in self.push.to('kit') for line in text.splitlines()
+                  if line.startswith('[hub push] story ')}
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
+        listed = {d['id'] for d in self.ok('GET', '/pending', AGENT, query={'for': 'kit'})['items']
+                  if d['kind'] == 'story'}
+        self.assertEqual(pushed, {ids['kit'], ids['PmRepo']})
+        self.assertEqual(listed, pushed)
+        owner = {d['id']: d['from'] for d in self.ok('GET', '/pending', OWNER)['items']}
+        self.assertEqual(owner[ids['elsewhere']], '', 'naming none: the owner keeps it')
+
     def test_the_outbox_keeps_a_story_push_across_a_restart(self):
-        self.push.states['pm'] = push.NO_SESSION
+        self.push.states['kit'] = push.NO_SESSION
         self.story()
         self.worker.poll()
-        self.push.states['pm'] = push.WRITTEN
+        self.push.states['kit'] = push.WRITTEN
         self.worker = self.make()
         self.later(push.SCHEDULE_S[0])
-        self.assertEqual(self.attempts('pm'), [1, 2])
+        self.assertEqual(self.attempts('kit'), [1, 2])
 
 
 class WatcherTest(PushCase):
@@ -805,9 +808,6 @@ class WatcherTest(PushCase):
             'failures': failures, 'runs': 1, 'ok_at': None if ok_age is None else self.t - ok_age}
         self.worker.watch()
 
-    def downs(self):
-        return [t for t in self.push.to('pm') if t.startswith('[hub push] watcher down')]
-
     def test_a_job_never_seen_healthy_pushes_nothing(self):
         self.watch(block=False)
         self.watch(None, after=60)
@@ -816,44 +816,33 @@ class WatcherTest(PushCase):
         self.assertEqual(self.worker.watcher_status(),
                          {'state': 'down', 'age': push.pmwatch.SESSION_JOB_STALE_S + 1})
 
-    def test_a_job_gone_stale_pushes_watcher_down_once_and_again_only_after_healthy(self):
+    def test_a_job_gone_stale_is_down_and_pushed_to_nobody(self):
+        # red proof: a watcher-down push to any session (it shows in hub health instead)
         stale = push.pmwatch.SESSION_JOB_STALE_S + 5
         self.watch(10)
         self.assertEqual(self.worker.watcher_status(), {'state': 'up', 'age': 10})
-        self.assertEqual(self.push.calls, [])
         self.watch(stale, after=60)
-        self.assertEqual(len(self.downs()), 1)
-        self.assertEqual(self.downs()[0].splitlines()[0],
-                         '[hub push] watcher down age:%d route:pm attempt:1' % stale)
-        self.assertIn('hub health jobs.session-watch', self.downs()[0])
-        self.assertIn('a hub restart starts it again', self.downs()[0])
-        self.assertNotIn('pm_watch', self.downs()[0])
-        self.assertEqual([r for r, _ in self.push.calls], ['pm'], 'the PM alone')
+        self.assertEqual(self.worker.watcher_status(), {'state': 'down', 'age': stale})
         for _ in range(3):
             self.watch(stale, after=push.SCHEDULE_S[-1])
-        self.assertEqual(len(self.downs()), 1, 'written once: not sent again while still down')
-        self.watch(5, after=60)
-        self.watch(push.pmwatch.SESSION_JOB_STALE_S + 1, after=60)
-        self.assertEqual(len(self.downs()), 2, 'healthy again, then stale: a second push')
+        self.assertEqual(self.push.calls, [])
+        self.assertEqual(self.undelivered(), [])
 
     def test_a_job_failing_in_a_row_is_down_though_its_last_success_is_fresh(self):
         self.watch(10)
         self.watch(5, failures=push.pmwatch.SESSION_JOB_FAILS, after=60)
         self.assertEqual(self.worker.watcher_status(), {'state': 'down', 'age': 5})
-        self.assertEqual(len(self.downs()), 1)
 
     def test_a_job_that_only_skips_is_down(self):
         self.watch(10)
         self.watch(None, after=60)                  # no ok_at: a skip is no success
         self.assertEqual(self.worker.watcher_status(), {'state': 'down', 'age': None})
-        self.assertEqual(self.downs()[0].splitlines()[0],
-                         '[hub push] watcher down age:none route:pm attempt:1')
 
-    def test_a_job_that_goes_missing_is_none_and_down_pushed(self):
+    def test_a_job_that_goes_missing_is_none(self):
         self.watch(10)
         self.watch(block=False, after=60)
         self.assertEqual(self.worker.watcher_status(), {'state': 'none', 'age': None})
-        self.assertEqual(len(self.downs()), 1)
+        self.assertEqual(self.push.calls, [])
 
     def test_the_default_job_reader_is_the_api_s_health_jobs(self):
         self.worker.jobs = None
@@ -863,7 +852,7 @@ class WatcherTest(PushCase):
         self.t += 60
         self.api.jobs_status = lambda: {}
         self.worker.watch()
-        self.assertEqual(len(self.downs()), 1)
+        self.assertEqual(self.worker.watcher_status(), {'state': 'none', 'age': None})
 
     def test_a_job_reader_that_raises_is_none(self):
         self.watch(10)
@@ -874,23 +863,6 @@ class WatcherTest(PushCase):
         self.t += 60
         self.worker.watch()
         self.assertEqual(self.worker.watcher_status(), {'state': 'none', 'age': None})
-        self.assertEqual(len(self.downs()), 1)
-
-    def test_a_push_not_written_is_tried_on_the_schedule_until_healthy(self):
-        stale = push.pmwatch.SESSION_JOB_STALE_S + 1
-        self.push.states['pm'] = push.NO_SESSION
-        self.watch(10)
-        self.watch(stale, after=60)
-        self.watch(stale, after=1)
-        self.assertEqual(len(self.downs()), 1, 'not due again at once')
-        self.assertEqual(self.worker.status()['last'], push.NO_SESSION)
-        self.watch(stale, after=push.SCHEDULE_S[0])
-        self.assertEqual(len(self.downs()), 2)
-        self.assertEqual([(u['kind'], u['id'], u['reason']) for u in self.undelivered()],
-                         [('watcher', 'down', push.NO_SESSION)] * 2)
-        self.watch(5, after=push.SCHEDULE_S[1])
-        self.watch(5, after=push.SCHEDULE_S[2])
-        self.assertEqual(len(self.downs()), 2, 'healthy again: acknowledged')
 
     def test_poll_never_reads_the_job_status(self):
         self.worker.jobs = lambda: self.fail('poll read the job status')
@@ -930,9 +902,10 @@ class ThreadTest(unittest.TestCase):
         self.addCleanup(hub.close)
         self.assertIsInstance(hub.push, push.PushWorker)
         self.assertTrue(any('push notifications on' in n for n in hub.notes))
+        hub.api._session_keys = lambda: {'kit'}     # not the machine's sessions.json
         hub.start()
         status, obj = hub.api.call('POST', BASE + '/questions', AGENT,
-                                   {'title': 't', 'options': OPTIONS, 'class': 'go'})
+                                   {'title': 't', 'options': OPTIONS, 'class': 'go', 'from': 'kit'})
         self.assertEqual(status, 200, obj)
         status, obj = hub.api.call('POST', BASE + '/questions/%s/answer' % obj['id'], OWNER,
                                    {'choice': 0})
@@ -1113,17 +1086,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.pick_up('kit')
         self.later(400)
         self.assertEqual(self.attempts('kit'), [1, 2])
-        self.assertEqual(self.push.to(push.PM_KEY), [])
-
-    def test_a_pulled_answer_the_pm_asked_tells_the_pm_once(self):
-        self.bind('pulled')
-        qid = self.ask_bound(asker='pm')
-        self.answer(qid)
-        self.worker.poll()
-        self.later(130)
-        self.assertEqual(self.attempts(push.PM_KEY), [1])
-        self.assertIn('its worker reads it', self.push.to(push.PM_KEY)[0])
-        self.assertIn('no ack needed', self.push.to(push.PM_KEY)[0])
+        self.assertEqual(self.push.to('pm'), [])
 
     def test_a_held_answer_goes_to_its_live_asker_saying_the_record_stays_as_it_was(self):
         # red proof: before this change a held filing pushed to nobody
@@ -1144,7 +1107,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.pick_up('zeta')
         self.later(400)
         self.assertEqual(self.attempts('zeta'), [1, 2])
-        self.assertEqual(self.push.to(push.PM_KEY), [])
+        self.assertEqual(self.push.to('pm'), [])
 
     def test_a_held_answer_whose_asker_is_gone_goes_to_the_records_coordinator_once(self):
         self.bind('blocked', live={'kit'})
@@ -1175,15 +1138,6 @@ class FiledRecipientsTest(FiledPushCase):
                     self.assertIn(qid, [p['id'] for p in self.ok('GET', '/pending', AGENT,
                                                                   query={'for': 'kit'})['items']])
 
-    def test_a_held_answer_the_pm_asked_tells_the_pm_once(self):
-        self.bind('blocked', live=())
-        qid = self.ask_bound(asker='pm')
-        self.answer(qid)
-        self.worker.poll()
-        self.later(130)
-        self.assertEqual(self.attempts(push.PM_KEY), [1])
-        self.assertIn('does not free record kit:EX-1', self.push.to(push.PM_KEY)[0])
-
     def test_a_freed_answer_goes_to_its_live_asker(self):
         # red proof: before this change a freed filing with a live session pushed to nobody
         for live in ({'zeta'}, {'zeta', 'kit'}):    # the asker is preferred to the coordinator
@@ -1202,7 +1156,7 @@ class FiledRecipientsTest(FiledPushCase):
                 self.pick_up('zeta')
                 self.later(400)
                 self.assertEqual(self.attempts('zeta'), [1, 2])
-                self.assertEqual(self.push.to(push.PM_KEY), [])
+                self.assertEqual(self.push.to('pm'), [])
 
     def test_a_freed_answer_whose_asker_is_gone_goes_to_the_records_coordinator_once(self):
         self.bind('blocked', 'open', live={'kit'})
@@ -1215,7 +1169,7 @@ class FiledRecipientsTest(FiledPushCase):
         text = self.push.to('kit')[0]
         self.assertIn('frees record kit:EX-1', text)
         self.assertIn('asked by zeta', text)
-        self.assertEqual(self.push.to(push.PM_KEY), [])
+        self.assertEqual(self.push.to('pm'), [])
 
     def test_the_records_coordinator_is_found_through_the_repo_key_map(self):
         self.bind('blocked', 'open', live={'kitcoord'})
@@ -1229,7 +1183,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.bind('blocked', 'open', live=live)
         self.views.also = {'pmrepo': 'KIT-X', 'other': 'KIT-X'}
         self.api.kit_key = lambda: 'kitcoord'
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
 
     def test_an_answer_bound_to_the_pm_folder_goes_to_the_kit_coordinator(self):
         self.bind_pm_folder({'kitcoord'})
@@ -1238,7 +1192,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kitcoord'])
         self.assertNotIn('start one', self.push.to('kitcoord')[0])
-        self.assertEqual(self.push.to(push.PM_KEY), [])
+        self.assertEqual(self.push.to('pm'), [])
 
     def test_the_kit_coordinator_is_its_session_key_not_the_repo_name(self):
         # kit_key gives the repo's NAME; the coordinator's sessions.json key is `kit`, and a
@@ -1248,7 +1202,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.api.kit_key = lambda: 'Kit-Repo'
         self.api._session_keys = lambda: {'kit', 'agents', 'zeta'}
         self.api.coordinators = lambda: {'kit': 'kit-repo'}
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
         qid = self.ask(**{'from': 'zeta', 'repo': 'elsewhere',
                        'record': {'repo': 'pmrepo', 'id': 'KIT-X'}})
         self.answer(qid)
@@ -1260,7 +1214,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.views.also = {'pmrepo': 'KIT-X'}
         self.api.kit_key = lambda: 'Kit-Repo'
         self.api.coordinators = lambda: {'dead': 'kit-repo', 'kit': 'kit-repo'}
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
         qid = self.ask(**{'from': 'zeta', 'repo': 'elsewhere',
                           'record': {'repo': 'pmrepo', 'id': 'KIT-X'}})
         self.answer(qid)
@@ -1297,7 +1251,7 @@ class FiledRecipientsTest(FiledPushCase):
 
     def test_the_pm_folder_match_ignores_case(self):
         self.bind_pm_folder({'kitcoord'})
-        self.worker.pm_folder = lambda: 'PmRepo'
+        self.api.pm_folder = lambda: 'PmRepo'
         self.answer(self.ask_pm_folder())
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kitcoord'])
@@ -1313,15 +1267,15 @@ class FiledRecipientsTest(FiledPushCase):
 
         def fenced():
             raise HomeFenced('fenced')
-        self.worker.pm_folder = fenced
+        self.api.pm_folder = fenced
         self.answer(self.ask_pm_folder())
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
-    def test_the_pm_folder_is_read_once_per_worker(self):
+    def test_the_pm_folder_is_read_once_per_api(self):
         self.bind_pm_folder({'kitcoord'})
         reads = []
-        self.worker.pm_folder = lambda: reads.append(1) or 'pmrepo'
+        self.api.pm_folder = lambda: reads.append(1) or 'pmrepo'
         self.answer(self.ask_pm_folder())
         self.answer(self.ask_pm_folder())
         self.worker.poll()
@@ -1331,12 +1285,12 @@ class FiledRecipientsTest(FiledPushCase):
         with mock.patch('kitlib.config.pm.load_config',
                         return_value={'sessions_file': os.path.join(self.root, 's.json')}),                 mock.patch('kitlib.config.pm._toplevel',
                            side_effect=lambda d: 'pmrepo' if d == self.root else None):
-            self.assertEqual(push.machine_pm_folder(), 'pmrepo')
+            self.assertEqual(api.machine_pm_folder(), 'pmrepo')
 
     def test_machine_pm_folder_is_empty_without_a_sessions_file(self):
         for cfg in ({}, None):
             with mock.patch('kitlib.config.pm.load_config', return_value=cfg):
-                self.assertEqual(push.machine_pm_folder(), '')
+                self.assertEqual(api.machine_pm_folder(), '')
 
     def test_nothing_fires_while_an_answer_is_being_filed(self):
         self.bind('pulled')
@@ -1377,24 +1331,24 @@ class FiledRecipientsTest(FiledPushCase):
 
 class StandingPushTest(FiledPushCase):
 
-    def test_a_standing_answer_goes_to_the_pm_until_it_is_logged(self):
+    def test_a_standing_answer_goes_to_its_asker_until_it_is_logged(self):
         self.bind('blocked')
         qid = self.ask_bound()
         self.ok('POST', '/questions/%s/answer' % qid, OWNER,
                 {'choice': 0, 'note': NOTE, 'standing': True})
         self.worker.poll()
-        self.assertEqual(sorted(r for r, _t in self.push.calls), sorted(['kit', push.PM_KEY]),
-                         'held: its asker hears it, and the PM logs the standing rule')
-        self.assertIn('a standing rule', self.push.to(push.PM_KEY)[0])
-        self.assertIn('hub questions log %s' % qid, self.push.to(push.PM_KEY)[0])
-        self.pick_up('pm')
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'],
+                         'its asker alone, who logs the standing rule')
+        self.assertIn('a standing rule', self.push.to('kit')[0])
+        self.assertIn('hub questions log %s' % qid, self.push.to('kit')[0])
+        self.pick_up('kit')
         self.later(130)
-        self.assertEqual(self.attempts(push.PM_KEY), [1, 2], 'picking it up is not logging it')
+        self.assertEqual(self.attempts('kit'), [1, 2], 'picking it up is not logging it')
         self.log(qid)
         self.later(400)
-        self.assertEqual(self.attempts(push.PM_KEY), [1, 2])
+        self.assertEqual(self.attempts('kit'), [1, 2])
 
-    def test_a_promote_adds_the_pm_to_the_push_its_asker_is_owed(self):
+    def test_a_promote_makes_the_push_its_asker_is_owed_one_it_logs(self):
         self.bind('pulled')
         qid = self.ask_bound()
         self.answer(qid)
@@ -1403,14 +1357,16 @@ class StandingPushTest(FiledPushCase):
         self.promote(qid)
         self.later(130)
         self.assertEqual(self.attempts('kit'), [1, 2], 'the asker is still owed the answer')
-        self.assertEqual(self.attempts(push.PM_KEY), [1])
-        self.assertIn('a standing rule', self.push.to(push.PM_KEY)[0])
+        self.assertIn('a standing rule', self.push.to('kit')[-1])
         self.pick_up('kit')
         self.later(400)
-        self.assertEqual(self.attempts('kit'), [1, 2])
-        self.assertEqual(self.attempts(push.PM_KEY), [1, 2], 'the PM until it logs it')
+        self.assertEqual(self.attempts('kit'), [1, 2, 3], 'the asker until it logs it')
+        self.log(qid)
+        self.later(3600)
+        self.assertEqual(self.attempts('kit'), [1, 2, 3])
+        self.assertEqual(self.push.to('pm'), [])
 
-    def test_a_promote_of_an_answer_no_longer_owed_goes_to_the_pm_alone(self):
+    def test_a_promote_of_an_answer_no_longer_owed_goes_to_its_asker_again(self):
         self.bind('blocked')
         qid = self.ask_bound()
         self.answer(qid)
@@ -1421,8 +1377,8 @@ class StandingPushTest(FiledPushCase):
         self.assertEqual(self.attempts('kit'), [1], 'picked up: nothing more owed')
         self.promote(qid)
         self.worker.poll()
-        self.assertEqual([r for r, _t in self.push.calls], ['kit', push.PM_KEY])
-        self.assertIn('standing rule', self.push.to(push.PM_KEY)[0])
+        self.assertEqual([r for r, _t in self.push.calls], ['kit', 'kit'])
+        self.assertIn('standing rule', self.push.to('kit')[1])
 
 
 class AutoDoneTest(FiledPushCase):
@@ -1463,7 +1419,7 @@ class AutoDoneTest(FiledPushCase):
         self.assertEqual(self.pending_for('kit'), [])
         self.later(3600)
         self.assertEqual(self.attempts('kit'), [1, 2], 'the done fires no push')
-        self.assertEqual(self.push.to(push.PM_KEY), [])
+        self.assertEqual(self.push.to('pm'), [])
 
     def test_an_answer_picked_up_before_the_push_fired_is_marked_done_at_once(self):
         self.bind('pulled')
@@ -1474,18 +1430,6 @@ class AutoDoneTest(FiledPushCase):
         self.assertEqual(self.push.calls, [])
         self.assert_hub_done(qid)
 
-    def test_one_the_pm_asked_is_done_at_its_written_try_and_not_before(self):
-        self.bind('pulled')
-        self.push.states[push.PM_KEY] = push.NOT_WRITTEN
-        qid = self.ask_bound(asker='pm')
-        self.answer(qid)
-        self.worker.poll()
-        self.assert_not_done(qid)
-        self.push.states[push.PM_KEY] = push.WRITTEN
-        self.later(130)
-        self.assertEqual(self.attempts(push.PM_KEY), [1, 2])
-        self.assert_hub_done(qid)
-
     def test_a_freed_record_with_nobody_live_is_sent_its_asker_until_it_reads_it(self):
         self.bind('parked', 'open', live=())
         qid = self.ask_bound()
@@ -1494,7 +1438,7 @@ class AutoDoneTest(FiledPushCase):
         self.later(130)
         self.later(400)
         self.assertEqual(self.attempts('kit'), [1, 2, 3])
-        self.assertEqual(self.push.to(push.PM_KEY), [])
+        self.assertEqual(self.push.to('pm'), [])
         self.assert_not_done(qid)
         self.assertEqual(self.pending_for('kit'), [qid], 'pending for its asker (the wake)')
         self.later(3600)
@@ -1535,15 +1479,13 @@ class AutoDoneTest(FiledPushCase):
         self.assert_hub_done(qid)
 
     def test_a_standing_a_failed_an_unbound_and_a_run_line_answer_are_never_marked_done(self):
-        for case in ('standing', 'failed', 'class', 'unbound pm', 'run line'):
+        for case in ('standing', 'failed', 'class', 'run line'):
             with self.subTest(case=case):
                 self.bind('pulled')
                 if case == 'failed':
                     self.views.fail = HubError('store', 'disk full', 'views')
                 if case == 'class':
                     qid = self.ask(**{'from': 'kit'})
-                elif case == 'unbound pm':
-                    qid = self.ask()
                 elif case == 'run line':
                     qid = self.ask(**{'from': 'kit', 'record': {'repo': 'kit', 'id': 'EX-1'},
                                       'options': [{'label': 'run D-001 cap=2',
@@ -1557,7 +1499,6 @@ class AutoDoneTest(FiledPushCase):
                 self.ok('POST', '/questions/%s/answer' % qid, OWNER, body)
                 self.worker.poll()
                 self.pick_up('kit')
-                self.pick_up('pm')
                 self.later(130)
                 self.later(400)
                 d = self.q(qid)
@@ -1586,7 +1527,7 @@ class AutoDoneTest(FiledPushCase):
         self.assert_hub_done(qid)
         self.assertEqual(self.q(qid)['answer']['choice'], 1)
 
-    def test_a_promote_of_one_the_hub_marked_done_files_it_again_for_the_pm(self):
+    def test_a_promote_of_one_the_hub_marked_done_files_it_again_for_its_asker(self):
         self.bind('pulled')
         qid = self.ask_bound()
         self.answer(qid)
@@ -1599,11 +1540,10 @@ class AutoDoneTest(FiledPushCase):
         self.assertEqual((d['status'], d.get('done_by'), d.get('done_why')), ('filed', None, None))
         self.assertIsInstance(d['standing'], dict)
         self.worker.poll()
-        self.assertIn('standing rule', self.push.to(push.PM_KEY)[0])
-        self.pick_up('pm')
+        self.assertIn('standing rule', self.push.to('kit')[-1])
         self.pick_up('kit')
         self.later(400)
-        self.assert_not_done(qid)       # a standing rule is the PM's to log
+        self.assert_not_done(qid)       # a standing rule is its asker's to log
         self.log(qid)
         self.assertEqual(self.q(qid)['status'], 'logged')
 
@@ -1696,7 +1636,7 @@ class AutoDoneTest(FiledPushCase):
 
     def test_a_standing_rule_made_of_an_owed_answer_drops_the_hub_done_and_the_silent_asker(self):
         # mutation proof: the merge keeping `done`, `version` or `has_it`, or the silent asker,
-        # leaves them on the entry (push-outbox.json) of a standing rule, which the PM logs
+        # leaves them on the entry (push-outbox.json) of a standing rule, which its asker logs
         self.bind('blocked', live={'kit'})
         qid = self.ask_bound(asker='zeta')
         self.answer(qid)
@@ -1710,67 +1650,40 @@ class AutoDoneTest(FiledPushCase):
         after = self.entry(qid)
         self.assertTrue(after['standing'])
         self.assertEqual([k for k in ('done', 'version', 'has_it') if k in after], [], after)
-        self.assertEqual(sorted(after['recipients']), [push.PM_KEY], after['recipients'])
-        self.assertFalse(after['recipients'][push.PM_KEY]['once'])
-        self.assertIn('standing rule', self.push.to(push.PM_KEY)[-1])
+        self.assertEqual(sorted(after['recipients']), ['zeta'], after['recipients'])
+        self.assertFalse(after['recipients']['zeta']['once'])
+        self.assertFalse(after['recipients']['zeta'].get('silent'))
+        self.assertIn('standing rule', self.push.to('zeta')[-1])
         self.pick_up('zeta')
         self.later(400)
-        self.assert_not_done(qid)       # a standing rule is the PM's to log
+        self.assert_not_done(qid)       # a standing rule is its asker's to log
 
 
-class HubAndPluginPushTest(PushCase):
-    """The hub's own pushes that replaced pm_watch's HUB and PLUGIN lines: `job hub stale-code`
-    (kitlib.hubsite.serve) and `job plugin-refresh behind` (kitlib.hubsite.plugin_job)."""
+class JobPushTest(PushCase):
+    """A timed job's repository events (push module docstring "Jobs"): owed once per detail and
+    sent to the coordinator of the repository the detail names; any other event, and one naming
+    no configured repository, is pushed to nobody."""
+    REPO = 'example.org/team/kit'
 
-    def jobs_sent(self):
-        return [t for t in self.push.to(push.PM_KEY) if t.startswith('[hub push] job ')]
+    def jobs_sent(self, key='kit'):
+        return [t for t in self.push.to(key) if t.startswith('[hub push] job ')]
 
-    def test_stale_code_tells_the_pm_the_owner_restart_step(self):
-        self.worker.job_event('hub', 'stale-code')
-        self.worker.send_jobs()
-        sent = self.jobs_sent()
-        self.assertEqual([t.splitlines()[0] for t in sent],
-                         ['[hub push] job hub stale-code route:pm attempt:1'])
-        self.assertIn(codestale.restart_step(), sent[0])
-
-    def test_behind_gives_the_refresh_command_for_each_why(self):
-        self.worker.job_event('plugin-refresh', 'behind', '0123456789ab:unmigrated')
-        self.worker.job_event('plugin-refresh', 'behind', '0123456789ab:unmigrated')
-        self.worker.send_jobs()
-        sent = self.jobs_sent()
-        self.assertEqual([t.splitlines()[0] for t in sent],
-                         ['[hub push] job plugin-refresh behind detail:0123456789ab:unmigrated '
-                          'route:pm attempt:1'])
-        self.assertIn('plugin_refresh.py" --migrate --apply', sent[0])
-        self.assertIn('plugin_refresh.py" --apply', sent[0])
-
-
-class UnblockedPushTest(PushCase):
-    """The unblock-conditions job's `unblocked` event (kitlib.hubjobs.unblock_conditions): owed
-    once per record, so two in one round both reach the PM, each saying what it is."""
-
-    def jobs_sent(self):
-        return [t for t in self.push.to(push.PM_KEY) if t.startswith('[hub push] job ')]
-
-    def test_two_unblocks_are_two_pushes_and_a_failing_one_beside_them(self):
-        self.push.states[push.PM_KEY] = push.NO_SESSION
+    def test_two_unblocks_are_two_pushes_to_the_repos_coordinator(self):
+        self.push.states['kit'] = push.NO_SESSION
         self.worker.job_event('unblock-conditions', 'unblocked', 'kit:FOO')
         self.worker.job_event('unblock-conditions', 'unblocked', 'kit:BAR')
-        self.worker.job_event('unblock-conditions', 'failing')
-        self.push.states[push.PM_KEY] = push.WRITTEN
+        self.push.states['kit'] = push.WRITTEN
         self.worker.send_jobs()
         heads = sorted(t.splitlines()[0] for t in self.jobs_sent())
         self.assertEqual(heads, [
-            '[hub push] job unblock-conditions failing route:pm attempt:1',
-            '[hub push] job unblock-conditions unblocked detail:kit:BAR route:pm attempt:1',
-            '[hub push] job unblock-conditions unblocked detail:kit:FOO route:pm attempt:1'])
-        said = [t for t in self.jobs_sent() if ' unblocked ' in t.splitlines()[0]]
-        for text in said:
+            '[hub push] job unblock-conditions unblocked detail:kit:BAR route:kit attempt:1',
+            '[hub push] job unblock-conditions unblocked detail:kit:FOO route:kit attempt:1'])
+        for text in self.jobs_sent():
             self.assertIn('is unblocked', text)
             self.assertNotIn('jobs.unblock-conditions', text)
         self.t += push.SCHEDULE_S[-1]
         self.worker.send_jobs()
-        self.assertEqual(len(self.jobs_sent()), 3, 'all written: nothing owed')
+        self.assertEqual(len(self.jobs_sent()), 2, 'all written: nothing owed')
 
     def test_the_same_record_again_is_one_push(self):
         self.worker.job_event('unblock-conditions', 'unblocked', 'kit:FOO')
@@ -1778,54 +1691,52 @@ class UnblockedPushTest(PushCase):
         self.worker.send_jobs()
         self.assertEqual(len(self.jobs_sent()), 1)
 
-    def test_an_expired_approval_is_one_push_per_line_saying_how_to_drop_it(self):
+    def test_an_event_naming_no_configured_repository_is_pushed_to_nobody(self):
+        self.worker.job_event('unblock-conditions', 'unblocked', 'elsewhere:FOO')
+        self.worker.job_event('staging-promote', 'promote-red', 'elsewhere:0123456789')
+        self.worker.send_jobs()
+        self.t += push.SCHEDULE_S[-1]
+        self.worker.send_jobs()
+        self.assertEqual(self.push.calls, [])
+
+    def test_any_other_event_is_pushed_to_nobody(self):
+        # red proof: the PM's old route for the hub's own events (stale code, a plugin behind,
+        # a failing job, a usage crossing): each shows in hub health instead
+        for name, event, detail in (('hub', 'stale-code', None),
+                                    ('plugin-refresh', 'behind', '0123456789ab:unmigrated'),
+                                    ('unblock-conditions', 'failing', None),
+                                    ('usage-crossover', 'crossing', 'kit:a2'),
+                                    ('usage-crossover', 'no-room', 'kit')):
+            self.worker.job_event(name, event, detail)
+        self.worker.send_jobs()
+        self.assertEqual(self.push.calls, [])
+        self.assertEqual(self.worker._jobs, {})
+
+    def approval(self, doc_id, repo):
+        self.store.put('approvals', doc_id, {
+            'title': 'T', 'op': 'x', 'line': 'x', 'args_sha256': 'a' * 64, 'status': 'pending',
+            'kind': 'op', 'repo': repo, 'created_at': '1970-01-12T13:00:00+00:00'})
+
+    def test_an_expired_approval_goes_to_its_own_repos_coordinator(self):
+        self.api.repo_name = lambda repo: 'kit' if repo == self.REPO else None
+        self.approval('A-001', self.REPO)
+        self.approval('A-002', self.REPO)
+        self.approval('A-003', 'example.org/team/none')      # no configured repository
         self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:FOO:A-001')
         self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:FOO:A-001')
         self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:BAR:A-002')
+        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:BAZ:A-003')
+        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:QUX:A-099')
         self.worker.send_jobs()
         self.assertEqual(sorted(t.splitlines()[0] for t in self.jobs_sent()), [
-            '[hub push] job unblock-conditions approval-expired detail:kit:BAR:A-002 route:pm '
+            '[hub push] job unblock-conditions approval-expired detail:kit:BAR:A-002 route:kit '
             'attempt:1',
-            '[hub push] job unblock-conditions approval-expired detail:kit:FOO:A-001 route:pm '
+            '[hub push] job unblock-conditions approval-expired detail:kit:FOO:A-001 route:kit '
             'attempt:1'])
+        self.assertEqual({r for r, _t in self.push.calls}, {'kit'}, 'the coordinator alone')
         for text in self.jobs_sent():
             self.assertIn('expired undecided', text)
             self.assertIn('hub.py approvals withdraw', text)
-
-    def test_two_sessions_crossing_in_one_round_are_two_pushes_each_saying_what_it_is(self):
-        self.push.states[push.PM_KEY] = push.NO_SESSION
-        self.worker.job_event('usage-crossover', 'crossing', 'kit:a2')
-        self.worker.job_event('usage-crossover', 'no-room', 'griff')
-        self.worker.job_event('usage-crossover', 'crossing', 'griff:a3')
-        self.push.states[push.PM_KEY] = push.WRITTEN
-        self.worker.send_jobs()
-        self.assertEqual(sorted(t.splitlines()[0] for t in self.jobs_sent()), [
-            '[hub push] job usage-crossover crossing detail:griff:a3 route:pm attempt:1',
-            '[hub push] job usage-crossover crossing detail:kit:a2 route:pm attempt:1',
-            '[hub push] job usage-crossover no-room detail:griff route:pm attempt:1'])
-        for text in self.jobs_sent():
-            self.assertIn('hub health jobs.usage-crossover', text)
-
-    def test_a_no_room_naming_unknown_accounts_still_tells_the_pm_to_resume(self):
-        self.worker.job_event('usage-crossover', 'no-room', 'pm:unknown:a2')
-        self.worker.send_jobs()
-        sent = self.jobs_sent()
-        self.assertEqual([t.splitlines()[0] for t in sent],
-                         ['[hub push] job usage-crossover no-room detail:pm:unknown:a2 route:pm attempt:1'])
-        self.assertIn('<session>:unknown:a1.a2', sent[0])
-        self.assertIn('When detail is pm or starts pm: (you, the PM)', sent[0])
-        self.assertIn('resume your normal work', sent[0])
-
-    def test_a_no_room_names_its_sign_in_and_login_tails_and_a_no_checkin_its_stop(self):
-        self.worker.job_event('usage-crossover', 'no-room', 'kit:signin:a2:login:a1')
-        self.worker.job_event('usage-crossover', 'no-checkin', 'griff')
-        self.worker.send_jobs()
-        room, checkin = sorted(self.jobs_sent(), key=lambda t: 'no-checkin' in t.splitlines()[0])
-        for part in (':signin:a3', ':login:a1', 'urgent to-do'):
-            self.assertIn(part, room)
-        for part in ('stuck at a sign-in prompt', 'stops it and moves sessions.json back', 'left running'):
-            self.assertIn(part, checkin)
-        self.assertNotIn('stops watching', checkin)
 
 
 if __name__ == '__main__':

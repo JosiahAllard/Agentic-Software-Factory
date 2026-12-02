@@ -182,7 +182,7 @@ from .store import HubError, Store, StoreBusy
 
 CLOSE_TIMEOUT_S = 10            # each step of the clean close
 STALE_CODE = codestale.text()   # the console line; GET health's `code` and the page say it too
-STALE_JOB, STALE_EVENT = 'hub', 'stale-code'    # the PM's push of it (push.JOB_EACH)
+STALE_JOB, STALE_EVENT = 'hub', 'stale-code'    # its job event (pushed to nobody: push.JOB_EACH)
 CODE_LOOK_S = 30                # at most one look at the hub code's files in this many seconds
 POLL_S = 0.5                    # run()'s wait between two looks at `stop` (and at Ctrl+C)
 TUNNEL_OFF_NOTE = 'the tunnel listener is off: %s'
@@ -461,7 +461,7 @@ def build(settings, sources, log=None):
         if sources.push is not None and sources.push_dir:
             pusher = _push.PushWorker(store, api, sources.push, sources.push_dir,
                                      log=functools.partial(_push_line, log))
-            notes.append('push notifications on: the asking session and the PM hear of an answer '
+            notes.append('push notifications on: the asking session hears of an answer '
                          'or a done to-do')
         sources.pending = api.pending
         sources.handoffs = lambda: _api.newest_handoffs(store.docs('handoffs'))
@@ -581,7 +581,7 @@ class Hub(object):
         self._clean = None
         self._seen = ('', '')               # the sync failure watch() last logged
         self._stale = False                 # watch() said the code is newer than this process
-        self._told_pm = False               # the PM was owed the stale-code push (_tell_pm)
+        self._told_pm = False               # the stale-code job event was raised (_tell_pm)
         try:
             self._code = code_stamp(self._folders)
         except Exception:                   # noqa: BLE001 - no stamp, no stale look
@@ -643,7 +643,7 @@ class Hub(object):
     def _watch_code(self):
         """At most every CODE_LOOK_S: the code stamp to the self-restart (selfrestart.Watcher,
         made at the first look that finds the code changed), then STALE_CODE, once, when it
-        says the stale warning shows, and the PM's push (_tell_pm) at its first definite outcome
+        says the stale warning shows, and the stale-code job event (_tell_pm) at its first definite outcome
         (selfrestart module docstring) or a look that raised."""
         if self._code is None:
             return
@@ -673,8 +673,8 @@ class Hub(object):
             self._tell_pm()
 
     def _tell_pm(self):
-        """Owe the PM the stale-code job push (docs/hub-push.md "Timed jobs"), once per process;
-        a hub with no push worker owes nothing."""
+        """Raise the stale-code job event (docs/hub-push.md "Timed jobs": pushed to nobody), once
+        per process; a hub with no push worker raises nothing."""
         if self._told_pm:
             return
         self._told_pm = True

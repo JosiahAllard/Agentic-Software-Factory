@@ -684,16 +684,16 @@ def pm_data_unknown(ctx, target, cwd, role, what):
 
 
 def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=None, run=None, redirect=False,
-                shell=None, item=False, stand_in=False, gone=False):
+                shell=None, item=False, stand_in=False, gone=False, code=False):
     """Deny an edit of `target` in a main checkout (or a place git cannot tell) by a role that may not edit one, and an
     agent session's write outside its roots (write_jail). `rewrite(path)` gives the same edit aimed at `path` (the
     alternative); `run` the command to rerun from the worktree when it writes into the directory it runs in; `redirect`,
     a shell redirect's target: output, so the alternative with no worktree of the session's own is the temp folder;
     `shell`, the dialect of the line `run` is on (the cd line of worktree_alternative); `item`, a target the guard
     cannot place that is a provider item on a line of more than plain calls (ps_provider_word); `stand_in`, a target
-    that stands for what the guard cannot read (the folder python runs in, the pipeline's paths), which counts as the
-    owner's delegation list only when it is that file (delegfile.edit); `gone`, a shell delete (rm, unlink, Remove-Item),
-    the one call a linked worktree's index.lock is aimed from that worktree for (main_checkout)."""
+    standing for what the guard cannot read (python's folder, the pipeline's paths), the delegation list only as that
+    file (delegfile.edit); with `code`, unread interpreter code, which design_first passes; `gone`, a delete (rm,
+    unlink, Remove-Item), the one call aimed at a linked worktree's index.lock from that worktree (main_checkout)."""
     return ledger_rule(event, ctx, target, role, what, stand_in, unread=False) or pm_data_unknown(ctx, target, cwd, role, what) or \
         lock_state(event, ctx, target, role, what) or hub_secret_edit(event, ctx, target, role, what) or \
         delegations_edit(event, ctx, target, role, what, stand_in) or \
@@ -701,7 +701,7 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         gate_result(event, ctx, target, role, what) or design_record(event, ctx, target, role, what) or \
         generated_file(ctx, target, role, what) or backlog_edit(event, ctx, target, role, what) or \
         main_checkout(event, ctx, target, cwd, role, what, unknown_why, rewrite, run, redirect, shell, item, gone) or \
-        write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what) or \
+        write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what, code) or \
         ledger_unread(ctx, role, what)          # last: any refusal above wins over the unread ask
 
 
@@ -711,14 +711,14 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
                         'fresh review: write the design file again and report it.')
 
 
-def design_first(event, ctx, target, role, what):
+def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
     `design-first`): the old approval (design_review.read_old) naming the branch passes; so does the pass record
     (design_review.read_pass) when it holds the pointer's reviewer, the branch and the design file's hash now and the
     writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
     (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
-    if place.kind != repo.LINKED:
+    if code or place.kind != repo.LINKED:
         return None
     real, top = jail.real(target), jail.real(place.top)
     rel = fwd(real[len(top):]).strip('/').lower() if jail.inside(real, top) else None   # outside its top: source

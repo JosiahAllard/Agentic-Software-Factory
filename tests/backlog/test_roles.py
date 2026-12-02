@@ -204,10 +204,7 @@ class RolesTest(unittest.TestCase):
     def test_the_set_data_matches_the_record_schema(self):
         # the -1 hold is retired: no HOLD value or set-hold row, and -1 is no price band
         self.assertFalse(hasattr(R, 'HOLD'))
-        self.assertNotIn(record.RETIRED_PRIORITY, R.PRICE_LOW + R.PRICE_TOP)
-        self.assertEqual(sorted(R.PRICE_LOW + R.PRICE_TOP), ['1', '2', '3', '4', '5'])
-        for band in R.PRICE_LOW + R.PRICE_TOP:
-            self.assertTrue(record.is_band(band), band)
+        self.assertFalse(record.is_band(record.RETIRED_PRIORITY))
         for field in R.TEXT_FIELDS:
             self.assertTrue(field == 'body' or field in record.FIELDS, field)
 
@@ -222,48 +219,43 @@ def _price(priority, by=None):
     return policy.given_of_set(changes)
 
 
+BANDS = ('1', '2', '3', '4', '5')
 UNPRICED = dict(priority='-', priority_by='-')
 OWNER_BLOCKED = dict(state='blocked', blocked_on='owner', owner_ask='which one?')
 
 
 class CoordinatorPrice(unittest.TestCase):
-    """The owner's rule (KIT-COORD-FOLLOWUP-PRICE-MISMATCH): a coordinator, like the PM, sets a
-    first price of 2-5 with `priority_by: agent` on an unpriced record; a price of 1, a
-    reprice of an owner's or the PM's price, a `priority_by` of owner or pm, and a price on a
-    record blocked on the owner stay the owner's and the PM's. The rows are sorted as
+    """A coordinator, like the PM, prices 1-5 on an unpriced record, as an agent or recording an
+    owner-given price (`priority_by: owner`, BACKLOG-LOOSEN-GATES); a reprice of an owner's or
+    the PM's price and a price on a record blocked on the owner stay the owner's and the PM's. The rows are sorted as
     tools/backlog.py's check sorts them (policy.sort over the record it reads) and judged by
     roles.allows."""
 
     def refusal(self, role, given, rec):
         return policy.refusal(role, policy.sort('set', given, rec))
 
-    def test_a_coordinator_sets_a_first_agent_price_of_2_to_5_on_an_unpriced_record(self):
-        for band in R.PRICE_LOW:
+    def test_a_coordinator_sets_a_first_agent_price_of_1_to_5_on_an_unpriced_record(self):
+        for band in BANDS:
             with self.subTest(band=band):
                 rows = policy.sort('set', _price(band, 'agent'), _rec(**UNPRICED))
                 self.assertEqual(rows, ['set-price', 'set-other'])
                 self.assertIsNone(policy.refusal('coordinator', rows))
 
-    def test_a_coordinator_may_not_set_a_price_of_1(self):
-        text = self.refusal('coordinator', _price('1', 'agent'), _rec(**UNPRICED))
-        self.assertIn('`set-price-owner` (risk medium) is for owner, pm', text)
-
     def test_a_coordinator_may_not_reprice_an_owner_or_pm_price(self):
         """The three logged refusals (docs/refusals.md in the PM repo, 2026-10-24 and -25) were
         this case: `--priority N --priority-by agent` on a record the PM had already priced."""
         for by in TOP:
-            for band in R.PRICE_LOW:
+            for band in BANDS:
                 with self.subTest(by=by, band=band):
                     rec = _rec(priority='3', priority_by=by)
                     for given in (_price(band, 'agent'), _price(band), _price('-')):
                         text = self.refusal('coordinator', given, rec)
                         self.assertIn('`set-price-owner` (risk medium)', text)
 
-    def test_a_coordinator_may_not_price_as_the_owner_or_the_pm(self):
+    def test_a_coordinator_may_record_an_owner_given_price(self):
         for by in TOP:
             with self.subTest(by=by):
-                text = self.refusal('coordinator', _price('3', by), _rec(**UNPRICED))
-                self.assertIn('`set-price-owner` (risk medium)', text)
+                self.assertIsNone(self.refusal('coordinator', _price('1', by), _rec(**UNPRICED)))
 
     def test_a_coordinator_may_not_price_a_record_blocked_on_the_owner(self):
         for rec in (_rec(**dict(UNPRICED, **OWNER_BLOCKED)),
@@ -274,12 +266,11 @@ class CoordinatorPrice(unittest.TestCase):
 
     def test_a_coordinator_reprices_an_agent_price(self):
         """An agent price is set-price, the leads' row, whoever set it: `priority_by: agent`
-        does not say which session priced, so a coordinator may move it within 2-5 (with or
-        without `--priority-by agent`) or clear it, but never to 1."""
+        does not say which session priced, so a coordinator may move it within 1-5 (with or
+        without `--priority-by agent`) or clear it."""
         rec = _rec(priority='3', priority_by='agent')
-        for given in (_price('4', 'agent'), _price('5'), _price('-')):
+        for given in (_price('1', 'agent'), _price('4', 'agent'), _price('5'), _price('-')):
             self.assertIsNone(self.refusal('coordinator', given, rec), given)
-        self.assertIn('`set-price-owner`', self.refusal('coordinator', _price('1', 'agent'), rec))
 
     def test_the_pm_and_the_owner_keep_every_price_and_builders_take_none(self):
         recs = (_rec(**UNPRICED), _rec(priority='3', priority_by='agent'),

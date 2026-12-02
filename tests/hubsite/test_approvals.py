@@ -1,5 +1,5 @@
-"""POST /approvals/{id}/supersede and `hub.py approvals supersede`: the PM, or the coordinator of the
-approval's repository, marks a decided approval nobody consumed superseded, by another approval or
+"""POST /approvals/{id}/supersede and `hub.py approvals supersede`: the coordinator of the
+approval's repository marks a decided approval nobody consumed superseded, by another approval or
 by a commit on main, so it leaves pending and cannot be used (docs/hub-approvals.md
 "approvals/A-NNN"). Beside tests/hubsite/test_approvals_withdraw.py."""
 import datetime
@@ -72,7 +72,7 @@ class SupersedeRouteTest(test_api.ApiCase):
     def seed(self, status='approved', at=None):
         return self.store.add('approvals', doc(at or NOW, status)).id
 
-    def supersede(self, doc_id, by, who='pm', version=1):
+    def supersede(self, doc_id, by, who=COORD, version=1):
         body = {'by': by, 'if_version': version}
         if who is not None:
             body['from'] = who
@@ -87,7 +87,7 @@ class SupersedeRouteTest(test_api.ApiCase):
         before = dict(self.store.get('approvals', first))
         self.ok('POST', *self.supersede(first, second))
         d = self.store.get('approvals', first)
-        self.assertEqual(d['superseded'], {'by': second, 'from': 'pm', 'at': test_api.NOW})
+        self.assertEqual(d['superseded'], {'by': second, 'from': COORD, 'at': test_api.NOW})
         for name in ('status', 'decision', 'decided_at', 'sig'):
             self.assertEqual(d[name], before[name], name)
         self.assertEqual(approvals.status_at(d, NOW), approvals.SUPERSEDED)
@@ -123,9 +123,9 @@ class SupersedeRouteTest(test_api.ApiCase):
             self.refused('invalid', 'by', 'POST', *self.supersede(doc_id, by))
         self.assertIn(doc_id, self.pending_ids())
 
-    def test_only_the_pm_or_the_repos_coordinator_may_call_it(self):
+    def test_only_the_repos_coordinator_may_call_it(self):
         doc_id = self.seed()
-        for who in ('someone', 'other-repo', 'you'):
+        for who in ('someone', 'other-repo', 'you', 'pm'):
             self.refused('forbidden', 'from', 'POST', *self.supersede(doc_id, self.main, who=who))
         self.refused('invalid', 'from', 'POST', *self.supersede(doc_id, self.main, who=None))
         self.assertIn(doc_id, self.pending_ids())
@@ -134,7 +134,9 @@ class SupersedeRouteTest(test_api.ApiCase):
         other = self.store.add('approvals', dict(doc(NOW), repo='github.com/o/none')).id
         for who in ('', '  '):
             self.refused('invalid', 'from', 'POST', *self.supersede(other, doc_id, who=who))
-        self.assertIn(other, self.pending_ids())
+        # and every key is refused there, the PM's included: the owner settles it
+        for who in (COORD, 'pm'):
+            self.refused('forbidden', 'from', 'POST', *self.supersede(other, doc_id, who=who))
         self.assertIn(other, self.pending_ids())
 
 
@@ -159,18 +161,18 @@ class SupersedeCoordinatorKeyTest(SupersedeRouteTest):
                                          if v.get('agent')}
 
     def test_a_coordinator_session_of_the_repo_keyed_otherwise_may_supersede(self):
-        for who in ('kit', 'agents', COORD, 'pm'):
+        for who in ('kit', 'agents', COORD):
             doc_id = self.seed()
             self.ok('POST', *self.supersede(doc_id, self.main, who=who))
             self.assertEqual(self.store.get('approvals', doc_id)['superseded']['from'], who)
 
     def test_another_repos_coordinator_or_a_plain_session_is_refused(self):
         doc_id = self.seed()
-        for who in ('other-repo', COORD + '-x', 'plain', 'brief', 'KIT'):
+        for who in ('other-repo', COORD + '-x', 'plain', 'brief', 'KIT', 'pm'):
             self.refused('forbidden', 'from', 'POST', *self.supersede(doc_id, self.main, who=who))
         self.assertIn(doc_id, self.pending_ids())
 
-    def test_unreadable_sessions_leave_only_the_pm_and_the_repo_name(self):
+    def test_unreadable_sessions_leave_only_the_repo_name(self):
         def broken():
             raise OSError('no sessions.json')
         self.api.coordinators = broken
@@ -186,18 +188,20 @@ class SupersedeVerbTest(test_hub_cli.VerbCase):
         now = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)
         self.assertEqual(self.hub.store.add('approvals', doc(now)).id, 'A-001')
         self.assertEqual(self.hub.store.add('approvals', doc(now)).id, 'A-002')
+        self.hub.api.repo_name = {REPO: COORD}.get       # URL's repository is configured
+        self.hub.api.coordinators = dict
 
     def test_supersede_prints_superseded_and_show_gives_the_note(self):
         err = self.refused('approvals', 'supersede', 'A-001', '--by', 'A-002', '--from', 'x',
                            '--if-version', '1')
         self.assertTrue(err.startswith('REFUSED forbidden: '), err)
-        self.assertEqual(self.ok('approvals', 'supersede', 'A-001', '--by', 'A-002', '--from', 'pm',
+        self.assertEqual(self.ok('approvals', 'supersede', 'A-001', '--by', 'A-002', '--from', COORD,
                                  '--if-version', '1'), ['SUPERSEDED A-001 by A-002'])
         shown = self.ok('approvals', 'show', 'A-001')
         self.assertTrue(shown[0].startswith('A-001 superseded [github.com/o/r] '), shown)
         note = [line for line in shown if line.startswith('superseded by ')]
         self.assertEqual(len(note), 1, shown)
-        self.assertTrue(note[0].startswith('superseded by A-002 from pm at '), note)
+        self.assertTrue(note[0].startswith('superseded by A-002 from r at '), note)
         self.assertEqual([line.split()[0] for line in self.ok('approvals', '--status', 'superseded')],
                          ['A-001'])
 

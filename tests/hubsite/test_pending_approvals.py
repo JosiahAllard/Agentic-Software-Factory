@@ -1,6 +1,5 @@
-"""An approval the owner decided and that is not consumed is pending: for the PM and for the
-coordinator of its repository (by its `repo`), and the push tells both, once at the decision and
-once more 4 h before it expires while it is still approved (30 days after the decision for a
+"""An approval the owner decided and that is not consumed is pending for the coordinator of its
+repository (by its `repo`), and the push tells it, once at the decision and once more 4 h before it expires while it is still approved (30 days after the decision for a
 file approval, 24 h for an op one; docs/hub-pm.md "Who handles a pending item" and docs/hub-push.md "Push
 notifications")."""
 import datetime
@@ -94,27 +93,27 @@ class Clocked(unittest.TestCase):
         self.api.coordinators = lambda: {'coord': 'alpha'}
 
     def pending(self, key):
-        status, obj = self.api.call('GET', BASE + '/pending', AGENT, None, {'for': key})
+        status, obj = self.api.call('GET', BASE + '/pending', AGENT, None,
+                                    {'for': key} if key else None)
         self.assertEqual(status, 200, obj)
         return [(d['kind'], d['id'], d['from']) for d in obj['items']]
 
 
 class ApiPendingCase(Clocked):
-    """Api.pending routes a decided approval to its repository's coordinator, and lists it for
-    the PM too."""
+    """Api.pending routes a decided approval to its repository's coordinator alone."""
 
-    def test_for_the_coordinator_and_the_pm(self):
+    def test_for_the_coordinator_alone(self):
         self.assertEqual(self.pending('kit'), [])
         self.decide()
         self.assertEqual(self.pending('kit'), [('approval', 'A-001', 'kit')])
-        self.assertEqual(self.pending('pm'), [('approval', 'A-001', 'kit')])
+        self.assertEqual(self.pending('pm'), [])
         self.assertEqual(self.pending('zeta'), [])
 
     def test_a_coordinator_keyed_otherwise_is_listed(self):
         self.otherwise()
         self.decide()
         self.assertEqual(self.pending('coord'), [('approval', 'A-001', 'coord')])
-        self.assertEqual(self.pending('pm'), [('approval', 'A-001', 'coord')])
+        self.assertEqual(self.pending('pm'), [])
         self.assertEqual(self.pending('alpha'), [])
 
     def test_the_name_comes_before_a_coordinator_session_when_both_are_live(self):
@@ -124,16 +123,17 @@ class ApiPendingCase(Clocked):
         self.assertEqual(self.pending('alpha'), [('approval', 'A-001', 'alpha')])
         self.assertEqual(self.pending('coord'), [])
 
-    def test_no_configured_repository_is_the_pms(self):
+    def test_no_configured_repository_stays_with_the_owner(self):
         self.names = {}
         self.decide('denied')
-        self.assertEqual(self.pending('pm'), [('approval', 'A-001', 'pm')])
-        self.assertEqual(self.pending('kit'), [])
+        self.assertEqual(self.pending(''), [('approval', 'A-001', '')])
+        for key in ('pm', 'kit'):
+            self.assertEqual(self.pending(key), [], key)
 
     def test_consumed_is_not_pending(self):
         self.decide()
         self.store.update('approvals', 'A-001', {'status': 'consumed', 'consumed_at': iso(T0 + 5)})
-        self.assertEqual(self.pending('pm'), [])
+        self.assertEqual(self.pending(''), [])
 
     def test_each_repository_is_named_once_per_read(self):
         asked = []
@@ -146,7 +146,7 @@ class ApiPendingCase(Clocked):
         for n in (2, 3):
             self.store.put('approvals', 'A-00%d' % n, decided())
         self.store.put('approvals', 'A-004', dict(decided(), repo='example.org/team/other'))
-        self.assertEqual(len(self.pending('pm')), 4)
+        self.assertEqual(len(self.pending('')), 4)
         self.assertEqual(sorted(asked), sorted([REPO, 'example.org/team/other']))
 
 
@@ -157,9 +157,6 @@ class FakePush(object):
     def deliver(self, recipient, text):
         self.calls.append((recipient, text))
         return push.Sent(push.WRITTEN, 'name-' + recipient, 'sid', False)
-
-    def is_pm(self, recipient):
-        return False
 
 
 class PushCase(Clocked):
@@ -211,6 +208,7 @@ class PushCase(Clocked):
 
     def test_an_op_approval_is_reminded_20_hours_after_its_decision(self):
         doc = approvals.new_op_doc('D-001', 'kit', 'run D-001', 'Run it', at(T0 - 60))
+        self.names[doc['repo']] = 'kit'     # its repository is configured: its coordinator is told
         self.t = T0
         self.store.put('approvals', 'A-002', dict(doc, status='approved', decision='approve',
                                                   decided_at=iso(T0)))
@@ -291,10 +289,10 @@ class PushCase(Clocked):
         self.assertEqual(self.pending('coord'), [('approval', 'A-001', 'coord')])
         self.assertEqual(self.sent(), [])
 
-    def test_no_repository_name_tells_the_pm(self):
+    def test_no_repository_name_is_pushed_to_nobody(self):
         self.names = {}
         self.decide()
-        self.assertEqual(self.sent(), [('pm', 'Decided by the owner')])
+        self.assertEqual(self.sent(), [])
 
 
 class RepoNameCase(unittest.TestCase):

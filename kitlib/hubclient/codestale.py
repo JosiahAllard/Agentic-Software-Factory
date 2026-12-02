@@ -2,8 +2,8 @@
 landed (docs/hub-serving.md "Stale code"). The server knows its own start stamp
 (kitlib/hubsite/serve.py Hub._watch_code), so it alone decides `stale`; GET health and GET
 snapshot carry `code` = state(stale), and the PM checklist and the page's banner read that object
-through notice(); a server that will not restart itself pushes the PM `job hub stale-code`
-(kitlib.hubsite.serve, with text() in kitlib.hubsite.push JOB_EACH). Nothing here restarts anything. A server run by
+through notice(); a server that will not restart itself raises the job event `hub stale-code`
+(kitlib.hubsite.serve; pushed to nobody). Nothing here restarts anything. A server run by
 its scheduled task restarts itself (kitlib/hubsite/selfrestart.py) and shows `stale` only when
 it does not: no task, a failed self-check or a restart that did not happen; the restart is then
 the owner's."""

@@ -117,7 +117,7 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   The conformance suite checks each against `render`.
 - `command_host()`, `launcher()` and `plugin_installer()`: `None` until the host has them.
 - `push(settings)` (optional): the Action Hub's push-notification delivery, an object with
-  `deliver(recipient, text)` and `is_pm(recipient)` (`kitlib/hubsite/push.py` docstring), over the
+  `deliver(recipient, text)` and, optionally, `resolve(recipient)` (`kitlib/hubsite/push.py` docstring), over the
   launcher's settings. `deliver` must end within `push.STOP_S`, the hub's close join. `tools/hub.py serve` asks for it with `getattr`; without it the hub serves
   with no push notifications (docs/hub-push.md "Push notifications"; Claude:
   `hosts/claude/adapter/peer.py` `HubPush`).

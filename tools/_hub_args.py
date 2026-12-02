@@ -73,12 +73,11 @@ def _pins(p, required=False):
                    required=required, help='refuse unless the document has this version')
 
 
-def _creator(p, metavar):
+def _creator(p, metavar, what='the from the item was added with'):
     """The id, --from and --if-version of a creator's edit or withdraw: the hub checks --from
-    against the item's own (kitlib.hubsite.api _creator)."""
+    against the item's own (kitlib.hubsite.api _creator), or as `what` says."""
     p.add_argument('id')
-    p.add_argument('--from', dest='who', required=True, metavar=metavar,
-                   help='the from the item was added with (pm when it was added without one)')
+    p.add_argument('--from', dest='who', required=True, metavar=metavar, help=what)
     _pins(p, required=True)
 
 
@@ -129,26 +128,22 @@ def _client_verbs(sub):
     x.add_argument('--record', type=_record, metavar='REPO:ID',
                    help='the backlog record the question is about (checked by the hub)')
     _question_class(x, 'with no --record: what kind of question it is')
-    x.add_argument('--from', dest='who', metavar='KEY',
-                   help='your launcher session key: the answer comes back to it (default: pm)')
-    x = _leaf(q, 'log', 'mark an answered question logged, its answer being in the ledger')
+    x.add_argument('--from', dest='who', required=True, metavar='KEY',
+                   help='your launcher session key: the answer comes back to it')
+    x = _leaf(q, 'log', 'mark an answered question logged, its answer being in the rulebook')
     x.add_argument('id')
     _unfiled(x)
     _pins(x, required=True)
     x = _leaf(q, 'done', 'mark an answered question handled with no ruling (a one-off go)')
     x.add_argument('id')
     x.add_argument('--why', required=True, help='why the answer needs no ruling')
+    x.add_argument('--from', dest='who', required=True, metavar='KEY',
+                   help='your launcher session key: the one the question was asked from')
     _unfiled(x)
     _pins(x, required=True)
     x = _leaf(q, 'file', 'file each answer to a question bound to a record that is not filed '
               'yet into its record (the hub does at once and at start)')
     x.add_argument('id', nargs='?', help='only this question')
-    x = _leaf(q, 'bind', 'bind open or answered questions to the records that cite them, '
-              'filing an answered one at once (the PM)')
-    mode = x.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--dry-run', dest='dry_run', action='store_true',
-                      help='list what would be bound, and what cannot be')
-    mode.add_argument('--apply', action='store_true', help='bind them')
     x = _leaf(q, 'edit','change an open question you asked')
     _creator(x, 'KEY')
     x.add_argument('--title')
@@ -189,8 +184,8 @@ def _client_verbs(sub):
     _repo(x)
     x.add_argument('--refs', nargs='+', metavar='ID')
     x.add_argument('--urgent', action='store_true')
-    who = x.add_mutually_exclusive_group()
-    who.add_argument('--from', dest='who', metavar='NAME')
+    who = x.add_mutually_exclusive_group(required=True)
+    who.add_argument('--from', dest='who', metavar='NAME', help='your session key or name')
     who.add_argument('--owner', action='store_true', help="the owner's own to-do")
     x.add_argument('--record', type=_record, metavar='REPO:ID',
                    help='the backlog record that waits on this to-do: the hub parks it until '
@@ -202,7 +197,7 @@ def _client_verbs(sub):
                                   'the asker (at most 2000 characters; not with --undo)')
     _pins(x)
     _leaf(t, 'show', 'one to-do with its detail, commands and the owner\'s note').add_argument('id')
-    _leaf(t, 'ack', 'say that the PM has seen a to-do').add_argument('id')
+    _leaf(t, 'ack', 'say that you have seen a to-do').add_argument('id')
     x = _leaf(t, 'edit', 'change an open to-do you added')
     _creator(x, 'NAME')
     x.add_argument('--title')
@@ -269,7 +264,8 @@ def _client_verbs(sub):
     x.add_argument('--refs', nargs='+', metavar='ID')
     x.add_argument('--kind', help='what kind of document it is (plan, spec, ...)')
     x.add_argument('--folder', help='the folder the Docs tab files it under')
-    x.add_argument('--from', dest='who', metavar='NAME')
+    x.add_argument('--from', dest='who', required=True, metavar='NAME',
+                   help='your session key or name')
     _pins(x)
     x = _leaf(g, 'show', "a page's HTML")
     x.add_argument('id')
@@ -327,16 +323,17 @@ def _client_verbs(sub):
     y = _leaf(x, 'apply', 'the owner has the hub apply an approved change again')
     y.add_argument('id')
     _pins(y)
-    _creator(_leaf(x, 'withdraw', 'take back a request still undecided'), 'KEY')
+    _creator(_leaf(x, 'withdraw', 'take back a request still undecided'), 'KEY',
+             "your key: a coordinator session of the approval's repository")
     y = _leaf(x, 'supersede', 'mark a decided approval nobody consumed superseded')
     y.add_argument('id')
     y.add_argument('--by', required=True, metavar='A-n|SHA',
                    help='the approval that replaces it, or a commit on main (40 hex)')
     y.add_argument('--from', dest='who', required=True, metavar='KEY',
-                   help="pm, or a coordinator session of the approval's repo")
+                   help="your key: a coordinator session of the approval's repository")
     _pins(y, required=True)
 
-    x = _asks(sub.add_parser('pending', help='the owner input the PM has not handled'))
+    x = _asks(sub.add_parser('pending', help='the owner input not yet handled'))
     x.add_argument('--for', dest='for_key', metavar='KEY',
                    help="only the items for this session key (default: every item)")
     w = _asks(sub.add_parser('wait', help='wait for a change of the store or a pending item'))

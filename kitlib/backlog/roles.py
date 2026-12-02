@@ -67,15 +67,11 @@ VIA_LAND = 'via-land'      # the close is the landing tool's, not a backlog.py c
 FACTS = (OWN_PULL, VIA_LAND)
 OWN_GRANTS = tuple((role, OWN_PULL) for role in BUILDERS)
 
-# Sorting a `set`: TEXT_FIELDS set-text, other fields but priority set-other. Priority: PRICE_TOP
-# set-price-owner; PRICE_LOW, or any other value (the retired -1, which the plan refuses),
-# set-price on an unpriced or agent-priced record; on a PRICED_BY_OWNER record, or one blocked on
-# the owner, set-price-owner. `priority_by` set to a PRICED_BY_OWNER value, or changed on a
-# PRICED_BY_OWNER record, set-price-owner. `blocked_on` changed on a record blocked on the owner,
-# unblock-owner. A record blocked on the owner (owner-held) makes pull-held and close-held.
+# Sorting a `set`: TEXT_FIELDS set-text, other fields but priority set-other. Priority, or
+# `priority_by`, changed on a PRICED_BY_OWNER record, or a priority on one blocked on the owner,
+# set-price-owner; else a priority is set-price (1-5 alike). `blocked_on` changed on a record
+# blocked on the owner, unblock-owner. A record blocked on the owner makes pull-held and close-held.
 TEXT_FIELDS = ('summary', 'scope', 'effort', 'body')
-PRICE_LOW = ('2', '3', '4', '5')
-PRICE_TOP = ('1',)
 PRICED_BY_OWNER = ('owner', 'pm')
 
 Row = collections.namedtuple('Row', 'verbs risk allowed when over')
@@ -104,8 +100,7 @@ ACTIONS = collections.OrderedDict([
     ('close', Row(('close',), MEDIUM, LEADS, tuple((r, VIA_LAND) for r in LANDERS), ())),
     # A held record: closing, retiring or deleting it is TOP's (the owner added delete).
     ('close-held', Row(('close', 'retire', 'delete'), HIGH, TOP, (), ('close', 'retire', 'delete'))),
-    # A record the owner or the PM priced (PRICED_BY_OWNER), not held: retiring or deleting it is
-    # TOP's.
+    # A record the owner priced (`priority_by: owner`), not held: retiring or deleting it is TOP's.
     ('retire-priced', Row(('retire', 'delete'), MEDIUM, TOP, (), ('retire', 'delete'))),
     ('retire', Row(('retire',), MEDIUM, LEADS, (), ())),
     ('delete', Row(('delete',), MEDIUM, LEADS, (), ())),

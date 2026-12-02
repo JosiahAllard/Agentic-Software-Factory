@@ -466,16 +466,16 @@ class PushOnChange(UpkeepCase):
 class StaleLock(UpkeepCase):
     """The recurrence check: a planted objects/maintenance.lock older than LOCK_AGE_S."""
 
-    def test_a_stale_lock_with_no_git_alive_is_pushed_to_the_pm_and_left_in_place(self):
+    def test_a_stale_lock_with_no_git_alive_is_a_job_event_and_left_in_place(self):
         lock = self.place('objects/maintenance.lock', 13 * 3600)
         self.loose = 10
         out = self.run_job()
         self.assertEqual(self.events, [('stale-lock', '13h')])
         self.assertIn('finding: stale %s, 13 h old, no git maintenance or gc alive' % lock, out)
         self.assertTrue(os.path.exists(lock))
-        # the push names the job event; push.JOB_EACH gives the PM its text, once per detail
+        # it names no repository, so its event is pushed to nobody: the job's health shows it
         from kitlib.hubsite import push
-        self.assertIn('maintenance.lock', push.JOB_EACH['stale-lock'])
+        self.assertNotIn('stale-lock', push.JOB_EACH)
 
     def test_it_is_pushed_once_while_it_stays_and_again_after_a_day_with_the_current_age(self):
         self.place('objects/maintenance.lock', 13 * 3600)

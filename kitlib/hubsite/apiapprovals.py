@@ -19,14 +19,15 @@ so none can spend an approval the hub has not applied. POST approvals/{id}/consu
 an op approval used (below). Decide and consume take the `if_version` the caller read and are
 pinned to it, and an ApprovalError is answered as a HubError of its code and field. POST
 approvals/{id}/delete (AGENT) withdraws a request still undecided (pending, or
-expired undecided: a decided one is `conflict`, field status): the body gives `from` (the
-requester's claim, `pm` as approvals store none) and `if_version`, as a question's withdrawal
-does. A file request may give `record` {repo, id} (checked as a question's, _bound): the record
+expired undecided: a decided one is `conflict`, field status): the body gives `from` (a
+coordinator session of the approval's repo, Api.coordinator_keys: a claim, as approvals store
+no requester) and `if_version`; an approval whose repo has no configured coordinator is
+`forbidden`, field from. A file request may give `record` {repo, id} (checked as a question's, _bound): the record
 waits on the owner until the approval is decided (park_item, `until: owner approval:A-n
 decided`), and the withdrawal drops that line (unpark_item); an op request takes none. POST
 approvals/{id}/supersede (AGENT) marks a decided approval nobody consumed superseded
-(approvals.supersede_fields): the body gives `from` (`pm`, or a coordinator session of the
-approval's repo, Api.coordinator_keys: a claim, as for questions done), `by` (the approval that replaces it,
+(approvals.supersede_fields): the body gives `from` (a coordinator session of the approval's
+repo, Api.coordinator_keys: a claim, as for a withdrawal), `by` (the approval that replaces it,
 which must exist, or a commit this machine's checkout of the repo has on main as last fetched,
 approvals.on_main) and `if_version`; it leaves pending and is never consumed. GET approvals/{id}/verify
 (AGENT, query repo, head, files as JSON {path: blob} and an optional commit) answers
@@ -43,9 +44,9 @@ shows Approve and Deny as usable; the decide route checks the role itself all th
 import json
 
 from . import schema
-from .apibase import AGENT_FROM, _fields, _invalid, _pin, _q, _text, _version, _via, _when
+from .apibase import _fields, _invalid, _pin, _q, _text, _version, _via, _when
 from .apipark import _park_now, _unpark_now
-from .apirecord import _bound, _creator, _no_record, _withdrawn
+from .apirecord import _bound, _no_record, _withdrawn
 from .store import HubError
 
 
@@ -56,6 +57,19 @@ def _approval(make, *args):
         return make(*args)
     except ap.ApprovalError as e:
         raise HubError(e.code, e.message, e.field)
+
+
+def _coordinator_claim(api, b, doc_id, d, what):
+    """The `from` b gives, checked against the coordinator sessions of d's repository
+    (Api.coordinator_keys): refused `forbidden`, field from, when it is none of them, or when
+    the repository has none. A claim, as _creator's: all agents share one token."""
+    claimed = b['from'].strip()
+    allowed = api.coordinator_keys(d.get('repo'))
+    if claimed not in allowed:
+        held = ' or '.join(allowed) if allowed else 'no one: its repository has no coordinator'
+        raise HubError('forbidden', '%s is for %s: only they can %s it (%s was given)'
+                       % (doc_id, held, what, ascii(claimed)), 'from')
+    return claimed
 
 
 def approvals_add(api, req):
@@ -188,9 +202,9 @@ def approvals_consume(api, req):
 
 
 def approvals_delete(api, req):
-    """The requester takes back an undecided request, pending or expired undecided
-    (approvals.withdraw_check): the `from` is a claim checked as for a question's withdrawal (an
-    approval has none stored, so it is `pm`). The line the request parked on its record is
+    """A coordinator of the approval's repository takes back an undecided request, pending or
+    expired undecided (approvals.withdraw_check): the `from` is a claim (_coordinator_claim), as
+    an approval stores no requester. The line the request parked on its record is
     dropped (unpark_item); the record's other lines stay."""
     from kitlib.ownerfiles import approvals as ap
     b = _fields(req, ('from', 'if_version'), required=('from',))
@@ -198,17 +212,17 @@ def approvals_delete(api, req):
     _text(b, 'from')
     doc_id = req.params['id']
     d = api.doc(ap.COLLECTION, doc_id, b)
-    _creator(b, doc_id, d, 'withdraw')
+    _coordinator_claim(api, b, doc_id, d, 'withdraw')
     _approval(ap.withdraw_check, d, _when(api.clock(), ''))
     out = _withdrawn(api, ap.COLLECTION, doc_id, d)
     return _unpark_now(api, doc_id, d.get('record'), out)
 
 
 def approvals_supersede(api, req):
-    """The PM, or a coordinator session of the approval's repository (coordinator_keys), marks
-    a decided approval nobody consumed superseded by another approval or a commit on main
-    (approvals.supersede_fields, on_main). The `from` is a claim checked as questions_done checks
-    one, before anything else about the approval is said; the decision and the stored status
+    """A coordinator session of the approval's repository (coordinator_keys) marks a decided
+    approval nobody consumed superseded by another approval or a commit on main
+    (approvals.supersede_fields, on_main). The `from` is a claim (_coordinator_claim), checked
+    before anything else about the approval is said; the decision and the stored status
     stay."""
     from kitlib.ownerfiles import approvals as ap
     b = _fields(req, ('from', 'by', 'if_version'), required=('from', 'by'))
@@ -216,11 +230,7 @@ def approvals_supersede(api, req):
     _text(b, 'from')
     doc_id = req.params['id']
     d = api.doc(ap.COLLECTION, doc_id)
-    claimed = b['from'].strip()
-    allowed = [AGENT_FROM] + [k for k in api.coordinator_keys(d.get('repo')) if k != AGENT_FROM]
-    if claimed not in allowed:
-        raise HubError('forbidden', '%s is for %s: only they can mark it superseded (%s was '
-                       'given)' % (doc_id, ' or '.join(allowed), ascii(claimed)), 'from')
+    claimed = _coordinator_claim(api, b, doc_id, d, 'mark superseded')
     d = api.doc(ap.COLLECTION, doc_id, b)
     by = b['by']
     changes = _approval(ap.supersede_fields, doc_id, d, by, claimed, _when(api.clock(), ''))

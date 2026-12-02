@@ -21,6 +21,7 @@ from hosts.claude.adapter import peer
 from hosts.claude.adapter.host import ClaudeAdapter
 from kitlib.hubjobs import fill_watch
 from kitlib.hubsite import push
+from kitlib.hubclient.push import PM_KEY
 from kitlib.launcher import pipes
 from kitlib.launcher import settings as S
 # kitlib.proc.process binds its backend at its first import, and HubPush's default ctime imports
@@ -191,39 +192,32 @@ class Resolve(unittest.TestCase):
         self.m.session(21, 'Project Manager', sid='pm-sid-old')
         self.m.session(22, 'renamed', sid='pm-sid')
         hub = self.m.hub()
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 21, 'no coordinators.json: the name')
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 21, 'no coordinators.json: the name')
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid'})
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 22)
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 22)
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': '<the PM session id>'})
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 21, 'the placeholder is unset')
-        self.assertTrue(hub.is_pm(push.PM_KEY))
-        self.assertTrue(hub.is_pm('pm-session'))
-        self.assertFalse(hub.is_pm('kit'))
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 21, 'the placeholder is unset')
 
-    def test_coordinators_json_pm_name_is_a_pm_sender_but_never_a_fallback_target(self):
+    def test_coordinators_json_pm_name_is_never_a_fallback_target(self):
         self.m.session(23, 'pm-session', sid='pm-sid-old')         # stood down by pm-relaunch, still running
         self.m.session(24, 'pm-b', sid='pm-sid-fork')
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid-fork', 'pm_name': 'pm-b'})
         hub = self.m.hub()
-        self.assertTrue(hub.is_pm('pm-b'))
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 24, 'a healthy fork: by its session id')
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 24, 'a healthy fork: by its session id')
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid-gone', 'pm_name': 'pm-b'})
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 23, 'a stale pm_name is no target')
-        self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid-gone', 'pm_name': '<name>'})
-        self.assertFalse(hub.is_pm('<name>'))
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 23, 'a stale pm_name is no target')
 
     def test_a_desktop_pm_named_in_another_case_gets_written(self):
         # a desktop-app PM the owner named by hand, with coordinators.json's session id stale
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'gone-sid'})
         self.m.session(31, 'Project manager', sid='desk-sid')
         hub = self.m.hub()
-        self.assertEqual(hub.deliver(push.PM_KEY, 'hi'), push.Sent(push.WRITTEN, 'Project Manager', 'desk-sid', False))
-        self.assertTrue(hub.is_pm('Project manager'))
+        self.assertEqual(hub.deliver(PM_KEY, 'hi'), push.Sent(push.WRITTEN, 'Project Manager', 'desk-sid', False))
         self.m.session(32, 'pm-session', sid='rc-sid')
-        self.assertEqual(hub.resolve(push.PM_KEY).record['pid'], 31, 'Project Manager is tried before pm-session')
+        self.assertEqual(hub.resolve(PM_KEY).record['pid'], 31, 'Project Manager is tried before pm-session')
         del self.m.procs[31], self.m.procs[32]
         self.m.session(33, 'Project Manager x', sid='other-sid')
-        self.assertIsNone(hub.resolve(push.PM_KEY), 'the same name, not a name holding it')
+        self.assertIsNone(hub.resolve(PM_KEY), 'the same name, not a name holding it')
 
     def demo_entry(self):
         self.m.put(self.m.state, 'sessions.json', {'demo': {
@@ -277,7 +271,7 @@ class Deliver(unittest.TestCase):
         self.m.put(self.m.state, 'sessions.json', {'kit': {'name': 'demo-coordinator-a1'}})
         self.assertEqual(self.m.hub().deliver('kit', 'hello'),
                          push.Sent(push.NO_SESSION, 'demo-coordinator-a1', None, False))
-        self.assertEqual(self.m.hub().deliver(push.PM_KEY, 'hello'), push.Sent(push.NO_SESSION, None, None, False))
+        self.assertEqual(self.m.hub().deliver(PM_KEY, 'hello'), push.Sent(push.NO_SESSION, None, None, False))
         self.assertEqual(self.m.writes, [])
 
     def test_a_live_session_gets_the_packet_with_its_token_at_its_pipe(self):
@@ -323,7 +317,7 @@ class Deliver(unittest.TestCase):
         texts = dict(push.JOB_EACH, nudge=fill_watch.nudge_text('kit', 2, ['T-1'], 'queued 3>=3'))
         hub = self.m.hub()
         for word, text in sorted(texts.items()):
-            self.assertEqual(hub.deliver(push.PM_KEY, text), push.Sent(push.WRITTEN, 'renamed', 'pm-sid', False),
+            self.assertEqual(hub.deliver(PM_KEY, text), push.Sent(push.WRITTEN, 'renamed', 'pm-sid', False),
                              word)
             _auth, msg = frames(self.m.writes[-1][3])
             sent = body(msg)
@@ -514,7 +508,7 @@ class LinuxDeliver(unittest.TestCase):
         self.linux_session(51, 'Project Manager', sid='pm-sid-old')
         self.linux_session(52, 'renamed', sid='pm-sid', after_boot=3700)
         self.m.put(self.m.state, 'coordinators.json', {'pm_session_id': 'pm-sid'})
-        self.assertEqual(self.m.hub().resolve(push.PM_KEY).record['pid'], 52)
+        self.assertEqual(self.m.hub().resolve(PM_KEY).record['pid'], 52)
 
     def test_a_process_of_another_second_or_boot_is_not_live(self):
         self.linux_session(43, 'x-a1', ctime=kit_ctime(3601))

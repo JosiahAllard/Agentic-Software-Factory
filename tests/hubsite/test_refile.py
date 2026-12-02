@@ -13,7 +13,7 @@ from kitlib.hubsite.api import AGENT, BASE, OWNER
 from kitlib.hubsite.store import HubError, Store
 from tests.backlog.helpers import rec
 from tests.hubsite import test_record_write as trw
-from tests.hubsite.test_api import CLOCK, OPTIONS, ApiCase, FileViews
+from tests.hubsite.test_api import CLOCK, KNOWN, OPTIONS, ApiCase, FileViews
 
 START = datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
 WAIT_S = 10
@@ -59,7 +59,7 @@ class Case(ApiCase):
         self.wall = START
         self.mono = [0.0]
         self.v = self.views()
-        self.api = api.Api(self.store, views=self.v, clock=self.clock)
+        self.api = api.Api(self.store, views=self.v, clock=self.clock, session_keys=KNOWN)
         self.said = []
         self.job = refile.Refile(self.api, log=self.said.append, now=lambda: self.mono[0])
         self.ctx = jobs.Ctx(threading.Event(), lambda *a: None)
@@ -345,7 +345,7 @@ class RealStoreTest(trw.Case):
         self.addCleanup(shutil.rmtree, hub, True)
         self.store = Store.open(hub, clock=CLOCK)
         self.addCleanup(self.store.close)
-        self.api = api.Api(self.store, views=self.views, clock=CLOCK)
+        self.api = api.Api(self.store, views=self.views, clock=CLOCK, session_keys=KNOWN)
 
     def test_a_lost_race_on_every_attempt_is_filed_by_the_timer_after_its_backoff(self):
         real, interfere, n = recordwrite.opener.open_store, [True], [0]
@@ -360,7 +360,7 @@ class RealStoreTest(trw.Case):
             ctx.store.before_publish = hook
             return ctx
         status, got = self.api.call('POST', BASE + '/questions', AGENT,
-                                    {'title': 'Which one?', 'options': OPTIONS,
+                                    {'title': 'Which one?', 'options': OPTIONS, 'from': 'kit',
                                      'record': {'repo': 'r', 'id': 'FOO'}})
         self.assertEqual(status, 200, got)
         qid = got['id']

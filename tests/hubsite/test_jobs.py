@@ -210,63 +210,47 @@ class RunnerTest(unittest.TestCase):
 
 
 class JobPushTest(PushCase):
-    def jobs_sent(self):
-        return [t for t in self.push.to('pm') if t.startswith('[hub push] job ')]
+    """A repository event's push as the job module sends it (push module docstring "Jobs"): to
+    the coordinator of the repository its detail names; who gets which event is test_push's."""
 
-    def test_a_job_event_is_pushed_to_the_pm_once_written(self):
-        self.worker.job_event('plugin-refresh', 'failing')
+    def jobs_sent(self):
+        return [t for t in self.push.to('kit') if t.startswith('[hub push] job ')]
+
+    def test_a_job_event_is_pushed_to_the_coordinator_once_written(self):
+        self.worker.job_event('unblock-conditions', 'unblocked', 'kit:FOO')
         self.worker.send_jobs()
         sent = self.jobs_sent()
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0].splitlines()[0],
-                         '[hub push] job plugin-refresh failing route:pm attempt:1')
-        self.assertIn('jobs.plugin-refresh', sent[0])
+                         '[hub push] job unblock-conditions unblocked detail:kit:FOO route:kit '
+                         'attempt:1')
         self.t += push.SCHEDULE_S[-1]
         self.worker.send_jobs()
         self.assertEqual(len(self.jobs_sent()), 1, 'written: not sent again')
 
-    def test_a_job_push_not_written_is_tried_on_the_schedule_and_a_newer_event_replaces_it(self):
-        self.push.states['pm'] = push.NO_SESSION
-        self.worker.job_event('j', 'failing')
+    def test_a_job_push_not_written_is_tried_on_the_schedule(self):
+        self.push.states['kit'] = push.NO_SESSION
+        self.worker.job_event('j', 'unblocked', 'kit:FOO')
         self.worker.send_jobs()
         self.worker.send_jobs()
         self.assertEqual(len(self.jobs_sent()), 1, 'not again before its slot')
         self.t += push.SCHEDULE_S[0]
         self.worker.send_jobs()
         self.assertEqual(len(self.jobs_sent()), 2)
-        self.push.states['pm'] = push.WRITTEN
-        self.worker.job_event('j', 'recovered')
+        self.assertTrue(self.jobs_sent()[-1].splitlines()[0].endswith('route:kit attempt:2'))
+        self.push.states['kit'] = push.WRITTEN
+        self.t += push.SCHEDULE_S[1]
         self.worker.send_jobs()
-        self.assertEqual(self.jobs_sent()[-1].splitlines()[0],
-                         '[hub push] job j recovered route:pm attempt:1')
         self.t += push.SCHEDULE_S[-1]
         self.worker.send_jobs()
-        self.assertEqual(len(self.jobs_sent()), 3)
+        self.assertEqual(len(self.jobs_sent()), 3, 'written: nothing owed')
 
-    def test_a_detail_is_a_header_field_cut_to_its_alphabet_and_a_newer_event_replaces_it(self):
-        self.push.states['pm'] = push.NO_SESSION
-        self.worker.job_event('j', 'refreshed', 'abc123 to\ndef')
+    def test_a_job_name_and_detail_are_cut_to_the_header_alphabet(self):
+        self.worker.job_event('bad name\nline', 'unblocked', 'kit:abc to\ndef')
         self.worker.send_jobs()
         self.assertEqual(self.jobs_sent()[0].splitlines()[0],
-                         '[hub push] job j refreshed detail:abc123_to_def route:pm attempt:1')
-        self.push.states['pm'] = push.WRITTEN
-        self.worker.job_event('j', 'recovered')
-        self.worker.job_event('k', 'found', 7)
-        self.t += push.SCHEDULE_S[0]
-        self.worker.send_jobs()
-        heads = sorted(t.splitlines()[0] for t in self.jobs_sent()[1:])
-        self.assertEqual(heads, ['[hub push] job j recovered route:pm attempt:1',
-                                 '[hub push] job k found detail:7 route:pm attempt:1'],
-                         'one owed push per job: the newer event, with no detail, replaced it')
-        self.t += push.SCHEDULE_S[-1]
-        self.worker.send_jobs()
-        self.assertEqual(len(self.jobs_sent()), 3, 'both written: nothing owed')
-
-    def test_a_job_name_is_cut_to_the_header_alphabet(self):
-        self.worker.job_event('bad name\nline', 'fail ing')
-        self.worker.send_jobs()
-        self.assertEqual(self.jobs_sent()[0].splitlines()[0],
-                         '[hub push] job bad_name_line fail_ing route:pm attempt:1')
+                         '[hub push] job bad_name_line unblocked detail:kit:abc_to_def route:kit '
+                         'attempt:1')
 
 
 class WiredTest(ServeCase):

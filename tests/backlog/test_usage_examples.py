@@ -50,8 +50,8 @@ class Errors(StoreCase):
         self.assertEqual(rc, 2, out)
         self.assertTrue(out.rstrip().endswith('example: %s' % CLI.EXAMPLES['add']), out)
 
-    def test_block_on_owner_without_a_reason_ends_with_the_example(self):
-        rc, out = self.run_tool('block', 'FOO', '--on', 'owner')
+    def test_block_on_deliberate_without_a_reason_ends_with_the_example(self):
+        rc, out = self.run_tool('block', 'FOO', '--on', 'deliberate')
         self.assertEqual(rc, 2, out)
         self.assertIn('USAGE:', out)
         self.assertTrue(out.rstrip().endswith('example: %s' % CLI.EXAMPLES['block']), out)

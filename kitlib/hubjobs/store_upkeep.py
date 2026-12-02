@@ -49,9 +49,8 @@ The recurrence check: an objects/maintenance.lock older than LOCK_AGE_S while no
 could hold it is alive (lock_holders: a git whose command line names maintenance or gc, or whose
 command line cannot be read and which is still listed a moment later) is a stale lock. git then skips its maintenance silently for good,
 so every pass that sees one names it in the note and pushes the job event STALE_EVENT, detail
-its age in hours (`13h`), to the PM (see Pushes): ctx.event, which the hub's push worker sends as
-`[hub push] job store-upkeep stale-lock detail:13h` (kitlib.hubsite.push PushWorker.job_event,
-text in push.JOB_EACH). A lock with such a git alive is named in the note and not pushed; a
+its age in hours (`13h`) (see Pushes): ctx.event, a job event the hub's push worker pushes to
+nobody (kitlib.hubsite.push JOB_EACH); its health shows it. A lock with such a git alive is named in the note and not pushed; a
 process listing that fails is pushed, the note saying the holders could not be listed.
 
 Pushes: made at the end of the pass, after the git steps, so the run and its note are recorded
@@ -350,7 +349,7 @@ class StoreUpkeep(object):
         if not common:
             raise UpkeepFailed('the git common dir of %s: %s' % (self.root, why))
         now = self.clock()
-        pushes = {}                 # event -> (detail, key), handed to the PM at the pass's end
+        pushes = {}                 # event -> (detail, key), handed to ctx.event at the pass's end
         notes, errors, stale = [], [], []
         self._stale_lock(pushes, common, now, stale, notes)
         try:                        # a step that raises still lets the pushes go out
@@ -397,7 +396,7 @@ class StoreUpkeep(object):
         pushes[STALE_EVENT] = ('%dh' % int(age // 3600), 'present')    # its age is no change
 
     def _push(self, ctx, common, now, pushes):
-        """Hand the PM each of `pushes` ({event: (detail, key)}) only when its key differs from the
+        """Hand ctx.event each of `pushes` ({event: (detail, key)}) only when its key differs from the
         last one pushed or that push is REPUSH_S old (the key is the count for findings, and
         'present' for the stale lock, whose detail, its age, changes every hour); the last pushes are kept in STATE_FILE of
         the common dir (so a hub restart does not repeat them), written after ctx.event returns.

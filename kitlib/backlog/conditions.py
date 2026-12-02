@@ -226,7 +226,8 @@ def releasable(rec, status, closed):
                 never met). A member with no `until` line, or one that cites no id, is not judged.
 
     Only `until` states a hold's end. `owner_ask` and a block's reason carry the citation the hold
-    rests on (record.block_citation_error), which is often the answered question that set it (a
+    rests on (record.owner_citation_error for an owner hold; a deliberate hold's reason may cite
+    one), which is often the answered question that set it (a
     "Defer" answer), so an id there is the hold's ground, never its end. A question asked in
     `owner_ask` and still open needs no reading here: its answer, filed on the record, clears the
     `owner` hold itself (plan_hold.plan_answer).

@@ -1,6 +1,7 @@
 """The backlog roles in the guard (docs/guard-jail-roles.md "Backlog roles"; docs/backlog.md "Roles"): a
-subagent's backlog.py run is judged by kitlib.backlog.roles for the role its hook payload names
-(backlog-role), and code that imports kitlib.backlog, a write of the backlog's refs and an edit of
+subagent's backlog.py run that could take a row only the owner or the PM may take (roles.TOP,
+policy.top_only), sorted without the record, is refused whatever its session and agent type; every
+other row is the tool's own check, as the session (backlog-role); and code that imports kitlib.backlog, a write of the backlog's refs and an edit of
 a folder store's record files are raw writes no agent session makes (backlog-raw-write). A main
 session's backlog.py run is the tool's own check (tests/backlog/test_policy.py)."""
 import json
@@ -8,16 +9,14 @@ import os
 import shutil
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 from kitlib.config import pmdata
 from kitlib.host import agentname
 from kitlib.backlog import policy, roles
-from kitlib.git import cmd as gitcmd, refs, repo
+from kitlib.git import cmd as gitcmd, repo
 from kitlib.guard import backlogrole, context
 
-from tests.backlog.helpers import TODAY, priced
 from tests.gitfixture import TempRepo, fixture_env
 from tests.home import temp_home
 from tests.realgit import real_git
@@ -31,18 +30,6 @@ PM = {context.ROLE_ENV: 'pm'}
 OID = 'a' * 40
 
 
-class Rec(dict):
-    """A record as kitlib.backlog.store's Snapshot gives it: get() and all()."""
-
-    def all(self, key):
-        v = self.get(key)
-        return [] if v is None else v if isinstance(v, list) else [v]
-
-
-def pulled_by(branch):
-    return Rec(id='X-1', state='pulled', pulled_by=branch)
-
-
 class Base(unittest.TestCase):
     kit = None
 
@@ -51,16 +38,6 @@ class Base(unittest.TestCase):
         self.addCleanup(self.w.cleanup)
         self.tool = W.fwd(os.path.join(self.w.kit_dir, 'tools', 'backlog.py'))
         self.wt = W.fwd(self.w.wt)
-        self.rec = None
-        p = mock.patch.object(backlogrole, 'read_record', self.read)
-        p.start()
-        self.addCleanup(p.stop)
-        self.reads = []
-
-    def read(self, root, rid):
-        self.reads.append((W.fwd(root), rid))
-        return self.rec
-
     def cmd(self, text, agent_type='worker', tool='Bash', sub=True, env=None, cwd=None):
         ev = event(tool, {'command': text, 'description': 'test'}, cwd or self.w.wt, sub, agent_type)
         return decide(ev, self.w.ctx(environ=env if env is not None else {}))
@@ -88,20 +65,47 @@ class Verbs(Base):
             with self.subTest(args):
                 self.allowed(self.cmd(self.bl(args)))
 
-    def test_a_builder_may_not_price_close_or_retarget(self):
-        for args in ('set X-1 --priority 3', 'set X-1 --priority 1', 'set X-1 --priority -1',
-                     'set X-1 --unset priority', 'set X-1 --session kit', 'close X-1', 'retire X-1 --why w',
-                     'delete X-1 --why w', 'clear-review X-1', 'set-status X-1 parked --q Q-1',
-                     'retarget A B --apply', 'block X-1 --owner-ask why',
-                     'migrate --to main'):
+    TOP_RUNS = ('set X-1 --priority 3', 'set X-1 --priority 1', 'set X-1 --priority -1', 'set X-1 --unset priority',
+                'close X-1', 'retire X-1 --why w', 'delete X-1 --why w', 'retarget A B --apply', 'migrate --to main',
+                'unblock X-1')
+    SESSION_RUNS = ('set X-1 --session kit', 'clear-review X-1', 'set-status X-1 parked --q Q-1',
+                    'block X-1 --owner-ask why', 'set X-1 --summary s --scope a', 'release X-1',
+                    'block X-1 --on Y-1 --reason r', 'unblock X-1 --on Y-1')
+
+    def test_a_subagent_takes_no_top_row(self):
+        # roles.TOP's rows, sorted without the record (the strictest): a price, a held close, retire or delete, an
+        # unblock that may clear the owner, a retarget
+        for args in self.TOP_RUNS:
             with self.subTest(args):
                 d = self.refused(self.cmd(self.bl(args)))
-                self.assertIn('kitlib/backlog/roles.py', d.reason)
+                self.assertIn('kitlib/backlog/roles.py TOP', d.reason)
 
-    def test_the_refusal_names_the_row_and_the_role(self):
+    def test_every_other_row_is_the_session_s(self):
+        # owner ruling 2026-12-02: no own pull is read; a parked record, delegated bookkeeping and a lead row
+        # are the tool's own check, as the session
+        for args in self.SESSION_RUNS:
+            with self.subTest(args):
+                self.allowed(self.cmd(self.bl(args)))
+
+    def test_a_top_row_is_refused_whatever_the_session(self):
+        for env in ({}, COORDINATOR, PM, {context.ROLE_ENV: 'owner'}, {context.ROLE_ENV: ''}):
+            for agent_type in ('worker', 'pm', 'owner', 'general-purpose'):
+                with self.subTest(env=env, agent_type=agent_type):
+                    d = self.refused(self.cmd(self.bl('set X-1 --priority 1'), agent_type, env=env))
+                    self.assertIn('set X-1 --priority 1', d.reason)
+                    self.assertIn('-C "%s" set X-1 %s' % (self.wt, backlogrole.REST), d.instead)
+
+    def test_the_refusal_names_the_row_and_the_session_form(self):
         d = self.refused(self.cmd(self.bl('close X-1')))
-        self.assertIn('`close`', d.reason)
-        self.assertIn('worker', d.reason)
+        self.assertIn('`close-held`', d.reason)
+        self.assertIn('Report it to your session', d.reason)
+        self.assertEqual(d.instead, 'python %s -C "%s" close X-1 %s' % (backlogrole.rules.kit_tool(
+            self.w.ctx(environ={}), backlogrole.TOOL), self.wt, backlogrole.REST))
+
+    def test_a_usage_run_is_the_tools(self):
+        for args in ('', '--no-fetch', '-C "%s"' % self.wt, 'nosuchverb X-1'):
+            with self.subTest(args):
+                self.allowed(self.cmd('python "%s" %s' % (self.tool, args)))
 
     def test_a_dry_run_is_a_read(self):
         for args in ('retarget A B',):
@@ -121,17 +125,21 @@ class Verbs(Base):
                     with self.subTest(args, agent_type=agent_type):
                         self.allowed(self.cmd('python "%s" %s' % (self.tool, args), agent_type))
 
-    def test_a_reviewer_and_a_built_in_agent_only_read(self):
-        for agent_type in ('reviewer', 'test-runner', 'general-purpose', 'Explore'):
+    def test_a_read_only_agent_takes_its_sessions_non_top_rows(self):
+        # was test_a_reviewer_and_a_built_in_agent_only_read: its refusal half is test_a_subagent_takes_no_top_row
+        for agent_type in ('reviewer', 'test-runner', 'analyst', 'general-purpose', 'Explore'):
             with self.subTest(agent_type):
-                self.allowed(self.cmd(self.bl('show X-1'), agent_type))
-                self.refused(self.cmd(self.bl('add --summary s'), agent_type))
-                self.refused(self.cmd(self.bl('pull X-1'), agent_type))
+                for args in ('show X-1', 'add --summary s', 'pull X-1'):
+                    self.allowed(self.cmd(self.bl(args), agent_type))
+                self.refused(self.cmd(self.bl('close X-1'), agent_type))
 
-    def test_a_session_only_role_named_by_a_subagent_is_unlisted(self):
+    def test_a_session_only_agent_type_takes_no_top_row(self):
+        # was test_a_session_only_role_named_by_a_subagent_is_unlisted
         for agent_type in ('coordinator', 'pm', 'owner', 'deep-worker', 'consultant'):
             with self.subTest(agent_type):
-                self.refused(self.cmd(self.bl('add --summary s'), agent_type))
+                self.allowed(self.cmd(self.bl('add --summary s'), agent_type))
+                self.refused(self.cmd(self.bl('set X-1 --priority 1'), agent_type))
+                self.refused(self.cmd(self.bl('close X-1'), agent_type))
 
     def test_a_lander_does_not_close_with_the_tool(self):
         self.allowed(self.cmd(self.bl('add --summary s'), 'lander'))
@@ -151,6 +159,24 @@ class Verbs(Base):
                      'set X-1 --prio 2'):
             with self.subTest(args):
                 self.refused(self.cmd('python "%s" %s' % (self.tool, args)))
+
+    def test_an_option_the_guard_does_not_know_is_named_and_its_help_passes(self):
+        # argparse may take a prefix for a longer option (`--prio` for `--priority`): name it, never an empty list
+        kit = backlogrole.rules.kit_tool(self.w.ctx(environ={}), backlogrole.TOOL)
+        d = self.refused(self.cmd(self.bl('set X-1 --prio 2')))
+        self.assertIn('does not know the option `--prio`', d.reason)
+        self.assertEqual(d.instead, 'python %s set --help' % kit)
+        self.allowed(self.cmd(d.instead))
+
+    def test_an_unread_word_that_could_be_a_price_says_write_them_out(self):
+        for args in ('set X-1 $(cat f)', 'set X-1 --add-scope $p'):
+            with self.subTest(args):
+                d = self.refused(self.cmd(self.bl(args)))
+                self.assertIn('write them out', d.reason)
+                self.assertEqual(d.instead, backlogrole.literal_form(self.w.ctx(environ={})))
+        for args in ('set X-1 --add-scope "$p"', 'show $i', '-C "$PWD" show X-1'):
+            with self.subTest(args):
+                self.allowed(self.cmd('python "%s" %s' % (self.tool, args)))
 
 
 class Spellings(Base):
@@ -193,14 +219,12 @@ class Spellings(Base):
                      "'%s','-C %s show X-1'" % (self.tool, self.wt)):
             with self.subTest(args):
                 self.allowed(self.cmd('Start-Process python -ArgumentList %s' % args, tool='PowerShell'))
-        self.rec = pulled_by('kit/wt')
         self.allowed(self.cmd("Start-Process python -ArgumentList '%s -C %s set X-1 --summary \"x --priority 1\"'"
                               % (self.tool, self.wt), tool='PowerShell'))
         self.refused(self.cmd("Start-Process python -ArgumentList '%s -C %s set X-1 --summary x --priority 1'"
                               % (self.tool, self.wt), tool='PowerShell'))
 
     def test_a_powershell_word_holding_a_double_quote_is_unread(self):
-        self.rec = pulled_by('kit/wt')
         self.allowed(self.cmd("python \"%s\" -C \"%s\" set X-1 --scope 'a b'" % (self.tool, self.wt),
                               tool='PowerShell'))
         self.refused(self.cmd("python \"%s\" -C \"%s\" set X-1 --scope 'a \"--priority\" b'"
@@ -231,425 +255,6 @@ class Spellings(Base):
         for text in ('git log -- tools/backlog.py', 'grep close tools/backlog.py', 'cat docs/backlog.md'):
             with self.subTest(text):
                 self.allowed(self.cmd(text))
-
-
-class OwnPull(Base):
-    def test_a_builder_edits_text_releases_and_blocks_its_own_pull(self):
-        self.rec = pulled_by('kit/wt')
-        for args in ('set X-1 --scope "more"', 'set X-1 --summary s --effort e', 'set X-1 --body-file b.md',
-                     'release X-1 --reason r', 'block X-1 --on Y-2 --reason r', 'unblock X-1 --on Y-2',
-                     '--as kit/wt set X-1 --scope s'):
-            with self.subTest(args):
-                self.allowed(self.cmd(self.bl(args)))
-        self.assertIn((self.wt, 'X-1'), self.reads)
-
-    def test_not_its_own_pull(self):
-        for rec in (pulled_by('kit/other'), Rec(id='X-1', state='open'), None,
-                    Rec(id='X-1', state='done', pulled_by='kit/wt')):
-            with self.subTest(rec=rec):
-                self.rec = rec
-                self.refused(self.cmd(self.bl('set X-1 --scope s')))
-                self.refused(self.cmd(self.bl('release X-1')))
-
-    def test_another_branch_s_pull_names_the_coordinator(self):
-        self.rec = pulled_by('kit/other')
-        self.assertIn(backlogrole.ASK, self.refused(self.cmd(self.bl('set X-1 --scope s'))).reason)
-
-    def test_as_another_branch_is_not_its_own(self):
-        self.rec = pulled_by('kit/other')
-        self.refused(self.cmd(self.bl('--as kit/other set X-1 --scope s')))
-        self.rec = pulled_by('kit/wt')
-        self.refused(self.cmd(self.bl('--as kit/other set X-1 --scope s')))
-
-    def test_its_own_pull_is_read_where_the_tool_runs(self):
-        self.rec = pulled_by('main')
-        self.refused(self.cmd(self.bl('set X-1 --scope s')))        # -C the worktree: kit/wt
-        self.allowed(self.cmd('python "%s" -C "%s" set X-1 --scope s' % (self.tool, W.fwd(self.w.main))))
-        self.allowed(self.cmd('python "%s" set X-1 --scope s' % self.tool, cwd=self.w.main))
-
-    def test_a_cd_the_guard_cannot_read_is_no_folder(self):
-        """The hook's directory is the worktree holding the pull, but the line moves where the
-        text cannot tell (commands.run_dir: None): the store is unknown, so the run is refused
-        (backlogrole._root fails closed), never judged at the hook's directory."""
-        self.rec = pulled_by('kit/wt')
-        for prefix in ('cd "$X" && ', 'cd $X; '):
-            for args in ('set X-1 --scope s', '-C . set X-1 --scope s'):
-                with self.subTest(prefix=prefix, args=args):
-                    d = self.refused(self.cmd('%spython "%s" %s' % (prefix, self.tool, args)))
-                    self.assertIn('-C <worktree> show X-1', d.reason)
-        self.assertEqual(self.reads, [])
-
-    def test_a_start_process_reads_the_store_where_its_working_directory_says(self):
-        """Start-Process -WorkingDirectory moves where the tool runs (commands.run_dir): with no
-        -C, or a relative one, the store is read there, not at the command's directory."""
-        self.rec = pulled_by('kit/wt')                               # main's branch is main: not its own
-
-        def sp(c, workdir, cwd):
-            return self.cmd("Start-Process python -ArgumentList '%s %sset X-1 --scope s' -WorkingDirectory \"%s\""
-                            % (self.tool, c, workdir), tool='PowerShell', cwd=cwd)
-        for c in ('', '-C . '):
-            with self.subTest(c=c):
-                self.refused(sp(c, self.w.main, self.w.wt))
-                self.allowed(sp(c, self.w.wt, self.w.main))
-        self.refused(self.cmd("Start-Process python -ArgumentList '%s set X-1 --scope s' -WorkingDirectory $X"
-                              % self.tool, tool='PowerShell'))
-
-    def test_own_pull_never_widens_to_a_lead_row(self):
-        self.rec = pulled_by('kit/wt')
-        for args in ('set X-1 --scope s --priority 3', 'block X-1 --owner-ask q', 'close X-1',
-                     'set X-1 --scope $S'):
-            with self.subTest(args):
-                self.refused(self.cmd(self.bl(args)))
-
-    def test_a_reviewer_is_not_granted_its_own_pull(self):
-        self.rec = pulled_by('kit/wt')
-        self.refused(self.cmd(self.bl('set X-1 --scope s'), 'reviewer'))
-
-    def test_the_record_is_read_only_when_it_decides(self):
-        self.cmd(self.bl('show X-1'))
-        self.cmd(self.bl('close X-1'))
-        self.cmd(self.bl('set X-1 --scope s'), 'reviewer')
-        self.assertEqual(self.reads, [])
-
-    def test_a_record_that_does_not_read_is_not_its_own(self):
-        def boom(root, rid):
-            raise OSError('no store')
-        with mock.patch.object(backlogrole, 'read_record', boom):
-            self.refused(self.cmd(self.bl('set X-1 --scope s')))
-
-
-class AsFromItsWorktree(Base):
-    """`-C <store> --as <branch>` from that branch's linked worktree (backlogrole._worktree_on):
-    the form the tool's own refusal names (plan_claim.holder_form). A builder blocking its own pull of a
-    store in another checkout was refused as not its own (role=subagent). The store here is the
-    main checkout, whose branch is main; read_record is patched, so any folder serves."""
-
-    def setUp(self):
-        super(AsFromItsWorktree, self).setUp()
-        self.store = W.fwd(self.w.main)
-        self.rec = pulled_by('kit/wt')
-
-    def run_as(self, branch, args='block X-1 --on Y-2 --reason r', cwd=None, prefix='', agent_type='worker'):
-        return self.cmd('%spython "%s" -C "%s" --as %s %s' % (prefix, self.tool, self.store, branch, args),
-                        agent_type, cwd=cwd)
-
-    def branches(self, table):
-        """FakeGit's current_branch, with `table` (folder -> branch) answered first."""
-        orig = self.w.git.current_branch
-
-        def current_branch(cwd):
-            for where, branch in table.items():
-                if os.path.normcase(os.path.abspath(cwd)).startswith(os.path.normcase(where)):
-                    return branch, None
-            return orig(cwd)
-        p = mock.patch.object(self.w.git, 'current_branch', current_branch)
-        p.start()
-        self.addCleanup(p.stop)
-
-    def test_its_worktree_on_the_as_branch_is_its_own(self):
-        for args in ('block X-1 --on Y-2 --reason r', 'release X-1 --reason r', 'set X-1 --scope s',
-                     'unblock X-1 --on Y-2'):
-            with self.subTest(args):
-                self.allowed(self.run_as('kit/wt', args))
-        self.assertIn((self.store, 'X-1'), self.reads)              # read from the store, not the worktree
-        self.allowed(self.run_as('kit/wt', agent_type=agentname.PREFIX + 'senior-worker'))
-
-    def test_any_spelling_of_its_worktree(self):
-        sub = os.path.join(self.w.wt, 'kitlib')
-        os.makedirs(sub)
-        for cwd in (sub, self.w.wt.upper(), W.fwd(self.w.wt), self.w.wt + os.sep):
-            with self.subTest(cwd=cwd):
-                self.allowed(self.run_as('kit/wt', cwd=cwd))
-        for prefix in ('cd "%s" && ' % W.fwd(self.w.wt), 'cd "%s"; ' % self.w.wt.replace('/', '\\'),
-                       'cd "%s" && ' % W.fwd(sub)):
-            with self.subTest(prefix=prefix):
-                self.allowed(self.run_as('kit/wt', cwd=self.w.main, prefix=prefix))
-
-    def test_a_start_process_runs_where_its_working_directory_says(self):
-        def sp(workdir, cwd):
-            return self.cmd("Start-Process python -ArgumentList '%s -C %s --as kit/wt release X-1 --reason r' "
-                            "-WorkingDirectory %s" % (self.tool, self.store, workdir), tool='PowerShell', cwd=cwd)
-        self.allowed(sp('"%s"' % self.w.wt, self.w.main))
-        self.refused(sp('"%s"' % self.w.main, self.w.wt))
-        self.refused(sp('$X', self.w.wt))                           # a computed folder is none
-
-    def test_the_main_checkout_is_never_its_worktree(self):
-        self.refused(self.run_as('kit/wt', cwd=self.w.main))
-        self.refused(self.run_as('kit/wt', cwd=self.w.main, prefix='cd "%s" && ' % W.fwd(self.w.main)))
-        self.refused(self.run_as('kit/wt', prefix='cd "%s" && ' % W.fwd(self.w.main)))
-        # refused by its kind, not its branch: main checked out on the --as branch, the store elsewhere
-        self.store = W.fwd(self.w.plain)
-        self.branches({self.w.main: 'kit/wt', self.w.plain: 'main'})
-        self.refused(self.run_as('kit/wt', cwd=self.w.main))
-
-    def test_the_pm_data_worktree_is_never_its_worktree(self):
-        self.store = W.fwd(self.w.plain)
-        self.branches({self.w.data: 'kit/wt', self.w.plain: 'main'})
-        self.allowed(self.run_as('kit/wt', cwd=self.w.data))        # a plain linked worktree on kit/wt
-        self.w.user_config({'pm_data': {'path': self.w.data}})
-        self.refused(self.run_as('kit/wt', cwd=self.w.data))        # answered as MAIN
-
-    def test_no_checkout_or_an_unknown_one_is_not_its_worktree(self):
-        for cwd in (self.w.plain, self.w.unknown):
-            with self.subTest(cwd=cwd):
-                self.refused(self.run_as('kit/wt', cwd=cwd))
-
-    def test_a_directory_the_text_cannot_tell_is_not_its_worktree(self):
-        # the hook's directory is the worktree, but the line moves where the text cannot tell
-        for prefix in ('cd "$X" && ', 'cd $X; ', 'cd .. && cd "$X"; '):
-            with self.subTest(prefix=prefix):
-                self.refused(self.run_as('kit/wt', prefix=prefix))
-
-    def test_a_worktree_on_another_branch_is_not_its_own(self):
-        self.rec = pulled_by('kit/other')
-        self.refused(self.run_as('kit/other'))                      # in kit/wt's worktree
-        self.rec = pulled_by('kit/wt')
-        self.refused(self.run_as('kit/other'))
-        self.refused(self.run_as('Kit/WT'))                         # a branch is as written
-
-    def test_a_branch_that_does_not_hold_the_pull_is_not_its_own(self):
-        for rec in (pulled_by('kit/other'), Rec(id='X-1', state='open'), None,
-                    Rec(id='X-1', state='done', pulled_by='kit/wt')):
-            with self.subTest(rec=rec):
-                self.rec = rec
-                self.refused(self.run_as('kit/wt'))
-
-    def test_it_never_widens_to_a_lead_row(self):
-        for args in ('block X-1 --owner-ask q', 'close X-1', 'set X-1 --scope s --priority 3'):
-            with self.subTest(args):
-                self.refused(self.run_as('kit/wt', args))
-        self.refused(self.run_as('kit/wt', agent_type='reviewer'))
-
-    def test_the_refusal_names_the_accepted_form(self):
-        self.rec = pulled_by('kit/other')
-        d = self.refused(self.run_as('kit/wt', cwd=self.w.main))
-        self.assertIn('run it as one call, `python %s -C <your worktree> block X-1 ...`, with -C your '
-                      'branch\'s linked worktree, no --as and no cd'
-                      % backlogrole.rules.kit_tool(self.w.ctx(), backlogrole.TOOL), d.reason)
-        self.assertNotIn('--as <your branch>', d.reason)
-        self.assertNotIn('cd "', d.reason)
-        d = self.refused(self.cmd(self.bl('set X-1 --scope s')))
-        self.assertIn('-C <your worktree> set X-1 ...', d.reason)
-        self.assertIn('the main checkout, the PM data worktree, or a branch that does not hold the pull, '
-                      'does not count', d.reason)
-
-    def test_the_form_is_named_only_when_its_own_pull_would_allow_it(self):
-        for args in ('close X-1', 'block X-1 --owner-ask q', 'set X-1 --scope $S'):
-            with self.subTest(args):
-                d = self.refused(self.run_as('kit/wt', args, agent_type='worker'))
-                self.assertNotIn('<your worktree>', d.reason)
-        d = self.refused(self.run_as('kit/wt', cwd=self.w.main, agent_type='reviewer'))
-        self.assertNotIn('<your worktree>', d.reason)
-
-
-class HeldStore(Base):
-    """The stores of OwnPullInstead and OwnPullDecision: `held` maps a folder to the record the
-    store it opens holds. The branch's worktree opens the live store (read_record's own opener,
-    RealStore below); w.main stands for a checkout holding nothing, w.plain for the PM data
-    worktree (read_record is patched, so any folder serves)."""
-
-    def setUp(self):
-        super(HeldStore, self).setUp()
-        self.store = W.fwd(self.w.plain)
-        self.main = W.fwd(self.w.main)
-        self.held = {}                          # folder -> the record the store it opens holds
-
-    def read(self, root, rid):
-        self.reads.append((W.fwd(root), rid))
-        return self.held.get(W.fwd(root))
-
-    def again(self, d, tool='Bash', cwd=None, agent_type='worker'):
-        """The decision on the refusal's Instead, run as the refused command was."""
-        return self.cmd(d.instead, agent_type, tool=tool, cwd=cwd)
-
-    def form(self, words):
-        return 'python %s -C "%s" %s' % (backlogrole.rules.kit_tool(self.w.ctx(), backlogrole.TOOL),
-                                         self.wt, words)
-
-    def from_main(self, words, branch='kit/wt'):
-        """The run at the main checkout's store, as `branch`."""
-        return 'python "%s" -C "%s" --as %s %s' % (self.tool, self.main, branch, words)
-
-
-class OwnPullInstead(HeldStore):
-    """A builder's run on its own pull of the PM data store. `-C <its worktree>` alone is the form:
-    one bare call, from any directory, reading the store the worktree opens. The Instead of a run
-    aimed elsewhere is that form written out; a chained `cd` is no form (it chains a write with
-    another command, AGENTS.md)."""
-
-    def test_the_bare_worktree_run_is_its_own_from_any_directory(self):
-        self.held[self.wt] = pulled_by('kit/wt')
-        for args in ('set X-1 --scope s', 'release X-1 --reason r', 'block X-1 --on Y-2 --reason r'):
-            for tool, text in (('Bash', self.bl(args)), ('PowerShell', '& ' + self.bl(args))):
-                for cwd in (None, self.w.main):
-                    with self.subTest(args, tool=tool, cwd=cwd):
-                        self.allowed(self.cmd(text, tool=tool, cwd=cwd))
-        self.assertIn((self.wt, 'X-1'), self.reads)
-
-    def test_the_form_names_the_worktree_and_passes(self):
-        self.held[self.wt] = pulled_by('kit/wt')
-        for args, words in (('set X-1 --scope s', 'set X-1 --scope s'),
-                            ('release X-1 --reason r', 'release X-1 --reason r'),
-                            ('block X-1 --on Y-2 --reason "a b"', "block X-1 --on Y-2 --reason 'a b'"),
-                            ('--no-fetch --session S set X-1 --scope s', '--no-fetch --session S set X-1 --scope s')):
-            for tool in ('Bash', 'PowerShell'):
-                with self.subTest(args, tool=tool):
-                    text = self.from_main(args) if tool == 'Bash' else '& ' + self.from_main(args)
-                    d = self.refused(self.cmd(text, tool=tool))
-                    self.assertEqual(d.instead, self.form(words))
-                    self.assertIn('The record is pulled by kit/wt', d.reason)
-                    self.assertIn(self.wt, d.reason)
-                    self.assertNotIn('--as', d.instead)
-                    self.assertNotIn('cd ', d.instead)
-                    self.allowed(self.again(d, tool))
-                    self.allowed(self.again(d, tool, cwd=self.w.main))
-
-    def test_someone_elses_pull_is_refused_with_the_read(self):
-        read = 'python %s -C "%s" show X-1' % (backlogrole.rules.kit_tool(self.w.ctx(), backlogrole.TOOL), self.wt)
-        for rec in (pulled_by('kit/other'), Rec(id='X-1', state='open'), None,
-                    Rec(id='X-1', state='done', pulled_by='kit/wt')):
-            with self.subTest(rec=rec):
-                self.held[self.wt] = rec
-                d = self.refused(self.cmd(self.bl('set X-1 --scope s')))
-                self.assertEqual(d.instead, read)
-                self.assertNotIn('The record is pulled by', d.reason)
-                self.allowed(self.again(d))
-
-    def test_it_never_names_a_branch_the_run_does_not_act_as(self):
-        self.held[self.wt] = pulled_by('kit/other')
-        d = self.refused(self.cmd(self.bl('--as kit/other set X-1 --scope s')))
-        self.assertNotIn('kit/other', d.instead)
-        self.assertTrue(d.instead.endswith('show X-1'), d.instead)
-        self.held[self.wt] = pulled_by('kit/wt')
-        d = self.refused(self.cmd(self.bl('--as kit/other set X-1 --scope s')))
-        self.assertTrue(d.instead.endswith('show X-1'), d.instead)
-        self.assertNotIn('--as kit/wt', d.instead)
-
-    def test_no_worktree_in_view_is_named_in_the_sentence(self):
-        # run from the main checkout as kit/wt: the guard sees no worktree of that branch
-        self.held[self.wt] = pulled_by('kit/wt')
-        d = self.refused(self.cmd(self.from_main('set X-1 --scope s'), cwd=self.w.main))
-        self.assertIn('-C <your worktree> set X-1 ...', d.reason)
-        self.assertTrue(d.instead.endswith('show X-1'), d.instead)
-
-    def test_a_lead_row_or_a_reviewer_gets_no_form(self):
-        self.held[self.wt] = pulled_by('kit/wt')
-        for args, agent_type in (('close X-1', 'worker'), ('set X-1 --scope s --priority 3', 'worker'),
-                                 ('set X-1 --scope s', 'reviewer')):
-            with self.subTest(args, agent_type=agent_type):
-                d = self.refused(self.cmd(self.bl(args), agent_type))
-                self.assertNotIn('The record is pulled by', d.reason)
-                self.assertNotIn('<your worktree>', d.reason)
-
-
-class OwnPullDecision(HeldStore):
-    """Who passes: the own pull run with -C its worktree, and -C <store> --as <branch> from that
-    branch's worktree (unchanged). Someone else's pull, `--as` another branch, a reviewer, a lead
-    row, and a run from the main checkout or the PM data worktree stay refused as backlog-role.
-    Bash and PowerShell each."""
-
-    def test_refused(self):
-        mine, other = pulled_by('kit/wt'), pulled_by('kit/other')
-        rows = (('someone else\'s pull', other, 'set X-1 --scope s', 'worker'),
-                ('an open record', Rec(id='X-1', state='open'), 'release X-1', 'worker'),
-                ('--as another branch', mine, '--as kit/other set X-1 --scope s', 'worker'),
-                ('a reviewer', mine, 'set X-1 --scope s', 'reviewer'),
-                ('a lead row', mine, 'close X-1', 'worker'),
-                ('a price', mine, 'set X-1 --scope s --priority 3', 'worker'))
-        for name, rec, args, agent_type in rows:
-            for tool in ('Bash', 'PowerShell'):
-                with self.subTest(name, tool=tool):
-                    self.held = {self.wt: rec}
-                    text = self.bl(args) if tool == 'Bash' else '& ' + self.bl(args)
-                    self.refused(self.cmd(text, agent_type, tool=tool))
-
-    def test_the_main_checkout_and_the_pm_data_worktree_are_refused(self):
-        mine = pulled_by('kit/wt')
-        self.w.user_config({'pm_data': {'path': self.w.plain}})
-        for folder in (self.main, self.store):
-            for cwd in (None, self.w.main):
-                with self.subTest(folder=folder, cwd=cwd):
-                    self.held = {self.main: mine, self.store: mine, self.wt: mine}
-                    self.refused(self.cmd('python "%s" -C "%s" set X-1 --scope s' % (self.tool, folder), cwd=cwd))
-
-    def test_passes(self):
-        self.held = {self.wt: pulled_by('kit/wt'), self.store: pulled_by('kit/wt')}
-        for tool in ('Bash', 'PowerShell'):
-            for cwd in (None, self.w.main):
-                with self.subTest('the worktree', tool=tool, cwd=cwd):
-                    self.allowed(self.cmd(self.form('set X-1 --scope s'), tool=tool, cwd=cwd))
-            with self.subTest('--as from its worktree', tool=tool):
-                self.allowed(self.cmd('python "%s" -C "%s" --as kit/wt set X-1 --scope s' % (self.tool, self.store),
-                                      tool=tool))
-
-
-class RealStore(unittest.TestCase):
-    """The guard's decision over a real store (read_record unpatched): a linked worktree on the
-    pulling branch reads the PM data worktree's live store through the tool's own opener, so
-    `-C <worktree>` is its own pull. Another branch's worktree, the main checkout and the PM data
-    worktree are not. ctx is the two things the decision reads, over the same checkouts."""
-
-    def setUp(self):
-        patch = mock.patch.dict(os.environ, fixture_env(), clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-        temp_home(self)
-        self.repo = TempRepo(bare_remote=True)
-        self.addCleanup(self.repo.cleanup)
-        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', self.repo.head())
-        self.pm = self.repo.worktree('pm', branch='pmdata')
-        self.repo.write('.kit.json', json.dumps({'backlog': {'store': 'kit/backlog'}}) + '\n', root=self.pm)
-        self.repo.write('kit/backlog/FOO.md',
-                        priced('FOO', state='pulled', pulled_at=TODAY, pulled_by='kit/wk', scope='tools/x/**')['FOO'],
-                        root=self.pm)
-        self.repo.commit('the live store', '.kit.json', 'kit/backlog/FOO.md', cwd=self.pm)
-        self.wt = self.repo.worktree('wk', branch='kit/wk')
-        self.other = self.repo.worktree('oth', branch='kit/oth')
-        p = mock.patch.object(backlogrole.rules, 'kit_tool', lambda ctx, name: 'tool.py')
-        p.start()
-        self.addCleanup(p.stop)
-
-    def place(self, where):
-        if os.path.normcase(os.path.normpath(where)) == os.path.normcase(os.path.normpath(self.pm)):
-            return SimpleNamespace(kind=repo.MAIN, top=self.pm)         # as ctx.place answers it
-        got = repo.classify(where)
-        return SimpleNamespace(kind=got.kind, top=repo.toplevel(where)[0])
-
-    def decide(self, folder, here=None, rid='FOO'):
-        """The refusal sentence of `-C folder set <rid> --scope tools/x/a.py` by a worker, or ''."""
-        ctx = SimpleNamespace(git=SimpleNamespace(current_branch=refs.current_branch), place=self.place)
-        words = ['-C', folder, 'set', rid, '--scope', 'tools/x/a.py']
-        pairs = [(w, True) for w in words]
-        cmd = SimpleNamespace(shell=backlogrole.rules.sh.BASH)
-        text, _form, _instead = backlogrole.own_pull_refusal(ctx, cmd, policy.read_argv(pairs),
-                                                             roles.role_of('worker', True), here, pairs)
-        return text
-
-    def test_its_worktree_reads_the_live_store(self):
-        rec = backlogrole.read_record(self.wt, 'FOO')
-        self.assertIsNotNone(rec, 'the guard read the dead default ref, not the live store')
-        self.assertEqual(rec.get('pulled_by'), 'kit/wk')
-
-    def test_its_worktree_passes_from_any_directory(self):
-        self.assertFalse(self.decide(self.wt))
-        self.assertFalse(self.decide(self.wt, here=self.repo.root))
-
-    def test_another_branchs_worktree_is_refused(self):
-        self.assertTrue(self.decide(self.other))
-
-    def test_naming_another_branchs_worktree_acts_as_that_branch(self):
-        """The residual docs/guard-fallback.md "Known limits" states: only the -C folder's branch is compared,
-        so from kit/wk's worktree, -C kit/oth's worktree passes on kit/oth's pull."""
-        self.repo.write('kit/backlog/BAR.md',
-                        priced('BAR', state='pulled', pulled_at=TODAY, pulled_by='kit/oth', scope='tools/y/**')['BAR'],
-                        root=self.pm)
-        self.repo.commit('another pull', 'kit/backlog/BAR.md', cwd=self.pm)
-        self.assertFalse(self.decide(self.other, here=self.wt, rid='BAR'))
-        self.assertTrue(self.decide(self.wt, rid='BAR'))
-
-    def test_the_main_checkout_and_the_pm_data_worktree_are_refused(self):
-        self.assertTrue(self.decide(self.repo.root))
-        self.assertTrue(self.decide(self.pm))
 
 
 class LandedBase(unittest.TestCase):
@@ -872,37 +477,27 @@ class QuotedWords(Base):
                 self.allowed(self.cmd('python "%s" -C "$PWD" %s' % (self.tool, args),
                                       agentname.PREFIX + 'worker'))
 
-    def test_a_double_quoted_value_on_its_own_pull(self):
+    def test_a_double_quoted_value_reads_as_one_word(self):
         # a strong-worker's `-C . set <its pull> --scope "$M/..."` was refused: the own pull went unread
-        self.rec = pulled_by('kit/wt')
         for where in ('.', '"%s"' % self.wt):
             with self.subTest(where):
                 self.allowed(self.cmd('cd "%s"; M=a; T=b; python "%s" -C %s set X-1 --scope "$M/x" '
                                       '--scope "$T/y"' % (self.wt, self.tool, where),
                                       agentname.PREFIX + 'strong-worker'))
-        self.assertIn((self.wt, 'X-1'), self.reads)
-
-    def test_its_own_pull_by_dot_or_the_absolute_folder(self):
-        self.rec = pulled_by('kit/wt')
-        for text in ('python "%s" -C . set X-1 --scope s' % self.tool,
-                     'python "%s" -C "%s" set X-1 --scope s' % (self.tool, self.wt),
-                     'python "%s" -C %s set X-1 --scope s' % (self.tool, self.wt)):
-            with self.subTest(text):
-                self.allowed(self.cmd(text, agentname.PREFIX + 'strong-worker', cwd=self.w.wt))
 
     def test_a_word_that_can_split_or_decides_stays_unread(self):
-        self.rec = pulled_by('kit/wt')
         for args in ('-C . set X-1 --scope $M/x', '-C . set X-1 --scope "$@"',
                      '-C . set X-1 --scope "${a[@]}"', '-C . set X-1 --scope "a"$M',
-                     '-C . set X-1 --priority "$P"', '-C . set X-1 --unset "$F"',
-                     '-C . block X-1 --on "$B" --reason r', '-C "$PWD" set X-1 --scope s',
-                     '-C . --as "$B" set X-1 --scope s', '-C . set "$ID" --scope s', '-C . "$VERB" X-1',
-                     '-C "$PWD" close X-1'):
+                     '-C . set X-1 --priority "$P"', '-C . set X-1 --unset "$F"', '-C . "$VERB" X-1',
+                     '-C "$PWD" close X-1', '-C . set "$ID" --scope s'):
             with self.subTest(args):
                 self.refused(self.cmd('python "%s" %s' % (self.tool, args), 'strong-worker', cwd=self.w.wt))
+        for args in ('-C . block X-1 --on "$B" --reason r', '-C "$PWD" set X-1 --scope s',
+                     '-C . --as "$B" set X-1 --scope s'):
+            with self.subTest(args):
+                self.allowed(self.cmd('python "%s" %s' % (self.tool, args), 'strong-worker', cwd=self.w.wt))
 
     def test_the_refusal_names_the_words_it_could_not_read(self):
-        self.rec = pulled_by('kit/wt')
         d = self.refused(self.cmd('python "%s" -C . set X-1 --scope $M/x' % self.tool, 'strong-worker',
                                   cwd=self.w.wt))
         self.assertIn('`$M/x`', d.reason)
@@ -920,49 +515,33 @@ class QuotedWords(Base):
                 self.assertNotIn('write them out', d.reason)
 
     def test_a_price_or_unset_is_refused_whatever_its_value(self):
-        # no value of --priority or --unset gives a row a builder takes, so the unread word decided
-        # nothing; an unread --on could name a member a builder may block on, so it did
-        self.rec = pulled_by('kit/wt')
-        for args, named in (('set X-1 --scope s --priority "$P"', False),
-                            ('set X-1 --scope s --unset "$F"', False),
-                            ('set X-1 --scope s --priority $P', False),
-                            ('set X-1 --priority 2 $args', False),
-                            ('block X-1 --on "$B" --reason r', True)):
+        # a price or an --unset is a TOP row whatever its value, so the unread word decided nothing
+        for args in ('set X-1 --scope s --priority "$P"', 'set X-1 --scope s --priority $P',
+                     'set X-1 --priority 2 $args'):
             with self.subTest(args):
                 d = self.refused(self.cmd('python "%s" -C . %s' % (self.tool, args), 'strong-worker',
                                           cwd=self.w.wt))
-                (self.assertIn if named else self.assertNotIn)('write them out', d.reason)
-
-    def test_an_unread_word_its_own_pull_could_allow_says_write_them_out_not_the_coordinator(self):
-        # builders' `set <their pull> --scope $B/x` (or $args, -C "$PWD") were told to ask the
-        # coordinator; written out, the run is their own
-        self.rec = pulled_by('kit/wt')
-        for args, form in (('-C . set X-1 --scope $M/x', False), ('-C . set X-1 $args', False),
-                           ('-C . set X-1 "${a[@]}"', False), ('-C "$PWD" set X-1 --scope s', True),
-                           ('-C . set "$ID" --scope s', False)):
-            with self.subTest(args):
-                d = self.refused(self.cmd('python "%s" %s' % (self.tool, args), 'worker', cwd=self.w.wt))
-                self.assertIn('write them out', d.reason)
-                (self.assertIn if form else self.assertNotIn)('-C <your worktree> set X-1 ...', d.reason)
-                self.assertNotIn(backlogrole.ASK, d.reason)
-        for args in ('-C . set X-1 --priority 2 $args', '-C $W set X-1 --scope s', '-C "$PWD" close X-1'):
-            with self.subTest(args):
-                d = self.refused(self.cmd('python "%s" %s' % (self.tool, args), 'worker', cwd=self.w.wt))
-                self.assertIn(backlogrole.ASK, d.reason)
+                self.assertNotIn('write them out', d.reason)
+                self.assertIn('Report it to your session', d.reason)
+        # an unread --unset field may or may not be the price: the word decided it
+        d = self.refused(self.cmd('python "%s" -C . set X-1 --scope s --unset "$F"' % self.tool, 'strong-worker',
+                                  cwd=self.w.wt))
+        self.assertIn('write them out', d.reason)
 
 
 class DryRuns(Base):
     """A dry run is a read only when every word reads: an unread word could be the --apply."""
 
     def test_an_unread_word_on_a_dry_run_is_not_a_read(self):
-        for args in ('retarget A B $X', 'retarget A B "$X"', 'catch-up $X p', 'catch-up "$X" p'):
+        for args in ('retarget A B $X', 'retarget A B "$X"'):
             with self.subTest(args):
                 d = self.refused(self.cmd('python "%s" -C . %s' % (self.tool, args), agentname.PREFIX + 'worker',
                                           cwd=self.w.wt))
                 self.assertIn('write them out', d.reason)
 
     def test_a_written_dry_run_still_reads(self):
-        for args in ('retarget A B', 'catch-up p'):
+        # catch-up --apply is a lead row, not TOP, so an unread word there is the tool's own check
+        for args in ('retarget A B', 'catch-up p', 'catch-up $X p', 'catch-up "$X" p'):
             with self.subTest(args):
                 self.allowed(self.cmd('python "%s" -C . %s' % (self.tool, args), agentname.PREFIX + 'worker',
                                       cwd=self.w.wt))
@@ -1499,7 +1078,7 @@ class Unread(Base):
     a part of an unreadable line that names tools/backlog.py is read again and judged, a part that
     still does not read is refused; a computed script word ending in /backlog.py is the tool; a
     script file it runs is read one level deep. A main session and a mention are never refused."""
-    BLOCK = 'block X-1 --on item:Y'
+    TOP_RUN = 'unblock X-1'                     # unblock-owner, with no record read: a TOP row
 
     def script(self, name, body):
         path = os.path.join(self.w.wt, name)
@@ -1508,42 +1087,42 @@ class Unread(Base):
         return W.fwd(path)
 
     def test_a_nested_shell_whose_text_is_computed(self):
-        text = 'bash -c "cd $W && python tools/backlog.py %s"' % self.BLOCK
+        text = 'bash -c "cd $W && python tools/backlog.py %s"' % self.TOP_RUN
         self.refused(self.cmd(text))
         self.allowed(self.cmd('bash -c "cd $W && python tools/backlog.py show X-1"'))
         self.allowed(self.cmd(text, sub=False, env=COORDINATOR))
 
     def test_a_part_that_does_not_read_is_refused(self):
-        for text in ('bash -c "$PRE python tools/backlog.py %s"' % self.BLOCK,
+        for text in ('bash -c "$PRE python tools/backlog.py %s"' % self.TOP_RUN,
                      'bash -c "$C"; $PY tools/backlog.py show X-1',
                      'eval "$X tools/backlog.py show X-1"'):
             with self.subTest(text):
                 d = self.refused(self.cmd(text))
-                self.assertIn('cannot judge the run for your role', d.reason)
+                self.assertIn('may be a row only the owner or the PM may take', d.reason)
         self.allowed(self.cmd('bash -c "$PRE python tools/backlog.py show X-1"', sub=False, env=COORDINATOR))
 
     def test_a_mention_on_an_unreadable_line_runs(self):
         commit = 'python "%s/tools/commit.py" -C "%s"' % (W.fwd(self.w.kit_dir), self.wt)
         for text in ('%s -m "fix tools/backlog.py block; tests" a.py && bash -c "$C"' % commit,
-                     'cat > notes.md <<EOF\npython tools/backlog.py %s\nEOF\nbash -c "$C"' % self.BLOCK,
+                     'cat > notes.md <<EOF\npython tools/backlog.py %s\nEOF\nbash -c "$C"' % self.TOP_RUN,
                      'grep -n close tools/backlog.py; bash -c "$C"'):
             with self.subTest(text):
                 self.allowed(self.cmd(text))
 
     def test_a_computed_script_word_ending_in_backlog_py(self):
-        for text, tool in (('python "$K/tools/backlog.py" %s' % self.BLOCK, 'Bash'),
-                           ('python $env:K\\tools\\backlog.py %s' % self.BLOCK, 'PowerShell')):
+        for text, tool in (('python "$K/tools/backlog.py" %s' % self.TOP_RUN, 'Bash'),
+                           ('python $env:K\\tools\\backlog.py %s' % self.TOP_RUN, 'PowerShell')):
             with self.subTest(text):
                 self.refused(self.cmd(text, tool=tool))
-                self.allowed(self.cmd(text.replace(self.BLOCK, 'show X-1'), tool=tool))
+                self.allowed(self.cmd(text.replace(self.TOP_RUN, 'show X-1'), tool=tool))
                 self.allowed(self.cmd(text, tool=tool, sub=False, env=COORDINATOR))
-        self.allowed(self.cmd('python "$K/tools/other.py" %s' % self.BLOCK))
+        self.allowed(self.cmd('python "$K/tools/other.py" %s' % self.TOP_RUN))
 
     def test_a_shell_script_it_runs(self):
-        bad = self.script('x.sh', 'cd "%s"\npython tools/backlog.py %s\n' % (self.wt, self.BLOCK))
+        bad = self.script('x.sh', 'cd "%s"\npython tools/backlog.py %s\n' % (self.wt, self.TOP_RUN))
         good = self.script('y.sh', 'python tools/backlog.py show X-1\n')
         hidden = self.script('z.sh', 'bash -c "$C python tools/backlog.py show X-1"\n')
-        ps1 = self.script('x.ps1', 'python tools/backlog.py %s\n' % self.BLOCK)
+        ps1 = self.script('x.ps1', 'python tools/backlog.py %s\n' % self.TOP_RUN)
         for text, tool in (('bash "%s"' % bad, 'Bash'), ('sh x.sh', 'Bash'), ('source x.sh', 'Bash'),
                            ('bash "%s"' % hidden, 'Bash'),
                            ('powershell -NoProfile -File "%s"' % ps1, 'PowerShell'), ('& .\\x.ps1', 'PowerShell')):
@@ -1803,13 +1382,13 @@ class RecordCheck(unittest.TestCase):
         self.allowed(self.cmd('python "%s"' % W.fwd(os.path.join(checkout, 'batch.py')), sub=False, env=COORDINATOR))
 
     def test_a_command_piped_into_a_runner(self):
-        bad = self.script('x.sh', 'python tools/backlog.py %s\n' % self.BLOCK)
+        bad = self.script('x.sh', 'python tools/backlog.py %s\n' % self.TOP_RUN)
         good = self.script('y.sh', 'python tools/backlog.py show X-1\n')
-        self.script('x.ps1', 'python tools/backlog.py %s\n' % self.BLOCK)
+        self.script('x.ps1', 'python tools/backlog.py %s\n' % self.TOP_RUN)
         self.script('y.ps1', 'python tools/backlog.py show X-1\n')
         heredoc = "cat <<'EOF' | bash\npython tools/backlog.py %s\nEOF"
-        for text, tool in ((heredoc % self.BLOCK, 'Bash'),
-                           ("cat <<< 'python tools/backlog.py %s' | tee log | sh" % self.BLOCK, 'Bash'),
+        for text, tool in ((heredoc % self.TOP_RUN, 'Bash'),
+                           ("cat <<< 'python tools/backlog.py %s' | tee log | sh" % self.TOP_RUN, 'Bash'),
                            ('cat x.sh | bash', 'Bash'), ('cat "%s" | bash' % bad, 'Bash'), ('bash < x.sh', 'Bash'),
                            ('Get-Content x.ps1 | powershell -', 'PowerShell'),
                            ('curl -s https://example.com/tools/backlog.py | bash', 'Bash')):
@@ -1833,14 +1412,14 @@ class RecordCheck(unittest.TestCase):
                 self.allowed(self.cmd(text, sub=False, env=COORDINATOR))
         self.allowed(self.cmd('bash missing.sh'))
         self.allowed(self.cmd('bash < /dev/null'))
-        self.script('x.sh', 'python tools/backlog.py %s\n' % self.BLOCK)
+        self.script('x.sh', 'python tools/backlog.py %s\n' % self.TOP_RUN)
         self.refused(self.cmd('cat x.sh | source /dev/stdin'))
-        self.refused(self.cmd('bash /dev/stdin <<< "python tools/backlog.py %s"' % self.BLOCK))
+        self.refused(self.cmd('bash /dev/stdin <<< "python tools/backlog.py %s"' % self.TOP_RUN))
         self.allowed(self.cmd('bash /dev/stdin <<< "python tools/backlog.py show X-1"'))
         self.allowed(self.cmd('source /dev/stdin <<EOF\ngit status\nEOF'))
 
     def test_an_unread_run_names_the_tools_literal_form(self):
-        d = self.refused(self.cmd('bash -c "$PRE python tools/backlog.py %s"' % self.BLOCK))
+        d = self.refused(self.cmd('bash -c "$PRE python tools/backlog.py %s"' % self.TOP_RUN))
         self.assertTrue(d.instead.endswith('backlog.py" -C <worktree> <verb> <arguments>'), d.instead)
         self.assertTrue(d.instead.startswith('python "'), d.instead)
         self.assertIn('directly as a command of its own:', d.reason)

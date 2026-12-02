@@ -8,9 +8,12 @@ A line holds FIELDS and nothing else: the UTC time, the host, the rule, the role
 reason carries ('main' or 'subagent'), the subagent's role name and identity, the session's name
 (the launcher's PM_KIT_SESSION_NAME), the tool and the Action's kind, the repository the call ran
 in (its main checkout's folder name, repo_of), a guard-error's `error` token, whether it gave an Instead.
-Never the reason, the command, the path, the working directory or the Instead text: those carry
-what a call touched, and a count needs none of it. MISSING stands for an absent value; a deny
-with no rule is UNKNOWN_RULE.
+Never the reason, the path or the working directory: those carry what a call touched, and a count
+needs none of it. Nor the command or the Instead text, but for a rule in TEXT_RULES (backlog-role,
+whose refusals the owner reads to check the rule): its line adds `command` and `instead`, each with
+the user's profile folder and name masked (_masked) and the value of every environment assignment
+dropped (_env_dropped), the command capped at COMMAND_CAP characters. MISSING stands for an absent
+value; a deny with no rule is UNKNOWN_RULE.
 
 Appends hold the OS lock (kitlib.fs.treelock) on LOCK_FILE beside the log, so lines from
 concurrent hooks never interleave. Nothing on the way starts a process: the machine config and
@@ -37,6 +40,7 @@ import collections
 import datetime
 import json
 import os
+import re
 import time
 
 from kitlib.host import sessionmark
@@ -52,6 +56,18 @@ WAIT = 1.0
 PAUSE = 0.05
 BOUND = WAIT + 0.5 + PAUSE      # the lock wait's worst case, in seconds (module docstring)
 GIT_DIR = '.git'
+TEXT_RULES = ('backlog-role',)  # rules whose line adds `command` and `instead` (module docstring)
+COMMAND_CAP = 400
+# an environment assignment's value: bash `NAME=value` (not an option's `--name=value`), PowerShell
+# `$env:NAME = value`, and `Set-Item env:NAME value`
+_VALUE = r'("[^"]*"|\'[^\']*\'|[^\s;&|]*)'
+ENV_ASSIGN_RES = (
+    re.compile(r'(?<![\w$:-])([A-Za-z_][A-Za-z0-9_]*=)' + _VALUE),
+    re.compile(r'(\$env:[A-Za-z_][A-Za-z0-9_]*\s*=\s*)' + _VALUE, re.I),
+    re.compile(r'(Set-Item\s+(?:-Path\s+)?env:[A-Za-z_][A-Za-z0-9_]*\s+(?:-Value\s+)?)' + _VALUE, re.I),
+)
+DROPPED = '...'
+_SEP = r'[\\/]+'
 
 
 class Busy(Exception):
@@ -97,6 +113,30 @@ def repo_of(action, environ=None):
     return name
 
 
+def _env_dropped(text):
+    """`text` with the value of every environment assignment (ENV_ASSIGN_RES) written as DROPPED."""
+    for pat in ENV_ASSIGN_RES:
+        text = pat.sub(lambda m: m.group(1) + DROPPED, text)
+    return text
+
+
+def _masked(text, environ):
+    """`text` with the user's profile folder (USERPROFILE) written as `~`, and a path part named as the
+    account (USERNAME) as `<user>`, matched as paths.norm folds a Windows path: case ignored, either
+    slash, a run of slashes as one."""
+    parts = [x for x in re.split(_SEP, environ.get('USERPROFILE') or '') if x]
+    if parts:
+        text = re.sub(_SEP.join(re.escape(x) for x in parts) + r'(?![^\\/\s"\';])', '~', text, flags=re.I)
+    user = (environ.get('USERNAME') or '').strip()
+    if user:
+        text = re.sub(r'(?<=[\\/])' + re.escape(user) + r'(?=[\\/\s"\';]|$)', '<user>', text, flags=re.I)
+    return text
+
+
+def _logged_text(text, environ):
+    return _text(_masked(_env_dropped(text), environ)) if text else MISSING
+
+
 def entry(decision, action, host, role, environ=None, now=None, error=None):
     env = os.environ if environ is None else environ
     now = now or datetime.datetime.now(datetime.timezone.utc)
@@ -116,6 +156,10 @@ def entry(decision, action, host, role, environ=None, now=None, error=None):
     )
     fields = collections.OrderedDict(zip(FIELDS, values))
     fields['instead_given'] = bool(getattr(decision, 'instead', None))
+    if fields['rule'] in TEXT_RULES:
+        command = getattr(action, 'command', None) if action is not None else None
+        fields['command'] = _logged_text(command, env)[:COMMAND_CAP]
+        fields['instead'] = _logged_text(getattr(decision, 'instead', None), env)
     return fields
 
 

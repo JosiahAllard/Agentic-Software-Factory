@@ -388,10 +388,12 @@ class BoundGuard(unittest.TestCase):
     def test_a_bound_root_meets_the_backlog_tools_own_check(self):
         """A root binding is a marked session, judged as an agent of its mark (hookrun.UNIDENTIFIED):
         the backlog's role check is the tool's own, run under the bound mark, so a coordinator root
-        may claim its item. A child bound to a session-only role is unlisted, as on Claude."""
+        may claim its item. A child meets backlog-role as a subagent on Claude does: only the rows
+        only the owner or the PM may take are refused, whatever its role (owner ruling 2026-12-02)."""
         pull = '--session s --as kit/x pull X-1'
         self.assertIsNone(self.backlog('coordinator', pull))
-        self.assertIn('rule=backlog-role', self.backlog('coordinator', pull, child=True) or '')
+        self.assertIsNone(self.backlog('coordinator', pull, child=True))
+        self.assertIn('rule=backlog-role', self.backlog('coordinator', 'close X-1', child=True) or '')
         self.assertIn('rule=backlog-role', self.backlog('worker', 'close X-1', child=True) or '')
 
     def test_bound_guard_role_policy_checks_run_with_the_policy_off(self):

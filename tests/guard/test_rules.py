@@ -231,7 +231,7 @@ ROWS = [
     # ---------------------------------------------------------------- backlog roles (tests/guard/test_backlog_role.py)
     ('subagent builder closes a record', lambda w: bash('python "%s/tools/backlog.py" -C "%s" close X-1'
                                                         % (W.fwd(w.kit_dir), W.fwd(w.wt)), w.wt, sub=True),
-     'deny', 'backlog-role', 'python "{kit}/tools/backlog.py" -C "{wt}" show X-1'),
+     'deny', 'backlog-role', 'python "{kit}/tools/backlog.py" -C "{wt}" close X-1 <the run\'s other words>'),
     ('subagent builder adds a record', lambda w: bash('python "%s/tools/backlog.py" add --summary s'
                                                       % W.fwd(w.kit_dir), w.wt, sub=True), None, None, None),
     ('subagent code importing the backlog library', lambda w: bash('python -c "from kitlib.backlog import store; store.save()"',

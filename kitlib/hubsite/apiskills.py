@@ -7,7 +7,7 @@ skill's source, content/skills/<name>/SKILL.md, and an agent commits it; the hub
 repository. GET skills/{name}/source (ANY) gives {name, text, blob}: the whole SKILL.md of a
 listed skill as this hub serves it (the skill_source view; CRLF read as LF) and the git blob id
 of that text. Only the owner writes an edit, as only the owner writes a story (POST stories,
-stories/{id}/withdraw, to_pm and finding_marks are OWNER routes too): POST skill_edits {skill,
+stories/{id}/withdraw and finding_marks are OWNER routes too): POST skill_edits {skill,
 text, submit?}, POST skill_edits/{id}/edit {text?, submit?, if_version} and POST
 skill_edits/{id}/withdraw {if_version?} are OWNER, so an agent's key is refused `forbidden`, field
 role, before the body is read, and nothing is written. An edit is draft, or submitted with

@@ -10,16 +10,10 @@ the lint shows (`not_found` otherwise), and the mark keeps the finding's repo, c
 text as they were. Writing over a mark takes its `if_version`, as for a schedule. POST
 finding_marks/{id}/delete (OWNER, if_version optional) takes a mark back; GET finding_marks (ANY)
 lists them, less any whose repo's last lint run no longer lists its finding (hidden, still stored;
-the snapshot's finding_marks likewise). POST to_pm with kind `act` passes a finding on to the PM: `finding` (its
-fingerprint, required, and refused for any other kind) prefills repo, refs (the fingerprint and
-the finding's target first) and, when none is given, text; the page marks the finding itself.
-POST to_pm/{id}/edit refuses to make an act note another kind or another note an act note.
-A finding's target and fix can name a path on this machine (a worktree's folder, a kit tool):
+the snapshot's finding_marks likewise). A finding's target and fix can name a path on this machine (a worktree's folder, a kit tool):
 only the local owner (Request.full: the owner, its error answers in its own words, not through
-the tunnel) sees them whole. Any other caller's findings, marks and act-note text have each
-absolute path cut to `.../<its last part>`, and no act note's refs carry one; GET to_pm and GET
-snapshot cut an act note's text and refs and a mark's target the same way (_unpath_act, _seen),
-and GET pending, GET wait and GET snapshot an act note's pending title (_unpath_pending).
+the tunnel) sees them whole. Any other caller's findings and marks have each absolute path cut to
+`.../<its last part>`; GET snapshot cuts a mark's target the same way (_seen).
 GET findings also answers `runs`: [{repo, started, ledger, skipped}], each repo's last run from
 the optional lint_runs view: ledger its three ledger counts (LEDGER_COUNTS) or null, skipped the
 skip marker's {reason, at} only where its `at` is later than the run's `started` and both parse,
@@ -169,26 +163,3 @@ def finding_marks_delete(api, req):
     d = api.doc('finding_marks', doc_id, b)
     r = api.store.delete('finding_marks', doc_id, if_version=_version(d))
     return {'ok': True, 'id': doc_id, 'deleted': True, 'revision': r.revision}
-
-
-def _act_note(api, b, req):
-    """An `act` note's fields prefilled from its finding as the caller sees it (_seen): repo,
-    refs (the fingerprint and the finding's target first, each once; a target's absolute path is
-    never a ref) and a text naming the check, target, text and fix."""
-    fp = b.get('finding')
-    if fp is None:
-        raise _invalid('an act note names the finding it acts on (finding)', 'finding')
-    f = _seen(_finding(api, _fp_field(b, 'finding'), 'finding'), req)
-    target = f.get('target')
-    refs = []
-    for r in [fp, _unpathed(target) if isinstance(target, str) else None] + list(
-            b.get('refs') or ()):
-        if isinstance(r, str) and r and r not in refs:
-            refs.append(r)
-    b['refs'] = refs
-    if isinstance(f.get('repo'), str):
-        b.setdefault('repo', f['repo'])
-    if not (b.get('text') or '').strip():
-        b['text'] = 'Act on maintenance finding %s %s: %s (fix: %s)' % tuple(
-            f.get(k) if isinstance(f.get(k), str) else '-' for k in ('check', 'target', 'text',
-                                                                      'fix'))

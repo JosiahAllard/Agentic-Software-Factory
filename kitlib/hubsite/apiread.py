@@ -7,11 +7,10 @@ from kitlib import hubvalidate
 
 from . import apilog, schema
 from .apibase import (
-    AGENT_FROM, API_VERSION, DAYS_MAX, OWNER, ROUTE_SLACK_S, SEGMENT_SAYS, VIEWS,
+    API_VERSION, DAYS_MAX, OWNER, SEGMENT_SAYS, VIEWS,
     _SEGMENT, _fields, _invalid, _q, _q_flag, _q_int, _reason, _record_view,
     _text, _timeout, _typed)
-from .apifindings import _seen, _unpathed, _unresolved_marks
-from .apiposts import _unpath_act
+from .apifindings import _seen, _unresolved_marks
 from .apiskills import _skill_source
 from .store import PENDING_COLLECTIONS, HubError
 
@@ -107,24 +106,16 @@ def _listing(name):
 
 def pending(api, req):
     items = api.pending(_q(req, 'for'))
-    api.seen(req, 'pulled')
     api.handed(req, items)
-    return {'items': _unpath_pending(api, items, req)}
+    return {'items': _filed(items)}
 
 
-def _unpath_pending(api, items, req):
-    """Pending items (fresh dicts from api.pending) with an act note's title, its text's first
-    line, cut as _unpathed but for the local owner (Request.full), as GET to_pm cuts its text.
-    The note's kind is the one read with the item (its `note`, dropped here for every caller),
-    never read again: a note deleted since is still known for what it was. A question filed
-    into its record says so: `filed` true."""
+def _filed(items):
+    """Pending items (fresh dicts from api.pending) less their `note`: a question filed into
+    its record says so, `filed` true."""
     for d in items:
-        note = d.pop('note', '')
-        if d.get('kind') == 'question' and note == 'filed':
+        if d.pop('note', '') == 'filed' and d.get('kind') == 'question':
             d['filed'] = True
-        if (not req.full and d.get('kind') == 'to_pm' and note == 'act'
-                and isinstance(d.get('title'), str)):
-            d['title'] = _unpathed(d['title'])
     return items
 
 
@@ -148,25 +139,13 @@ def wait(api, req):
     # which Store.wait answers at once and with nothing (a client would loop on it)
     found = mine()
     items = found if want else []
-    if want:
-        api.seen(req, 'pulled')
     if items:
-        api.seen(req, 'waited')
-        api.listen(req)
         ch = api.store.changes_since(since)
     else:
-        key = object()
-        api.seen(req, 'waited', opened=key)
-        api.listen(req, opened=key)
-        try:
-            if filtered:
-                ch = _wait_for(api, since, min(timeout, hubvalidate.WAIT_MAX_S), mine,
-                               for_key == AGENT_FROM)
-            else:
-                ch = api.store.wait(since, min(timeout, hubvalidate.WAIT_MAX_S))
-        finally:
-            api.seen(req, 'waited', closed=key)
-            api.listen(req, closed=key)
+        if filtered:
+            ch = _wait_for(api, since, min(timeout, hubvalidate.WAIT_MAX_S), mine)
+        else:
+            ch = api.store.wait(since, min(timeout, hubvalidate.WAIT_MAX_S))
         found = mine()
         items = found if want else []
     api.handed(req, items)
@@ -176,25 +155,20 @@ def wait(api, req):
             'timed_out': quiet,
             'changes': [{'collection': e.collection, 'id': e.id, 'op': e.op, 'status': e.status}
                         for e in ch.events],
-            'pending': _unpath_pending(api, items, req)}
+            'pending': _filed(items)}
 
 
-def _wait_for(api, since, timeout, mine, routes=False):
+def _wait_for(api, since, timeout, mine):
     """Store.wait until mine() (the pending items this wait is for: its `for` key, less its
     `except` ids) is not empty, the store resets, or timeout seconds pass; a write that leaves
-    it empty waits on. With routes (a wait for the PM) it also looks again when an item's route
-    next turns to the PM, which no write announces. mine() and the route are read again only
-    after a wake no write made (the timeout, that route turn, the store's close, which mine()
-    raises on) or a write to a collection pending reads (store.PENDING_COLLECTIONS): any other
-    write leaves them as they were. The changes since `since`, all of them."""
+    it empty waits on. mine() is read again only after a wake no write made (the timeout, the
+    store's close, which mine() raises on) or a write to a collection pending reads
+    (store.PENDING_COLLECTIONS): any other write leaves it as it was. The changes since
+    `since`, all of them."""
     end = time.monotonic() + timeout
-    at, look, turn = since, True, None
+    at = since
     while True:
-        now = time.monotonic()
-        if routes and look:
-            flip = api.route_change_in()
-            turn = None if flip is None else now + flip + ROUTE_SLACK_S
-        ch = api.store.wait(at, max(0.0, (end if turn is None else min(end, turn)) - now))
+        ch = api.store.wait(at, max(0.0, end - time.monotonic()))
         if ch.reset:
             return ch
         look = not ch.events or any(e.collection in PENDING_COLLECTIONS for e in ch.events)
@@ -227,7 +201,7 @@ def snapshot(api, req):
     colls = _snapshot_colls(req)
     if _q(req, 'bare') and _q_flag(req, 'bare'):
         # the snapshot less its documents: what can move with no store write (the views, the
-        # pending routes, the status). The page reads it after a wait that timed out, which no
+        # pending items, the status). The page reads it after a wait that timed out, which no
         # write ended, keeping the documents it holds for that revision (module docstring)
         if colls is not None:
             raise _invalid('bare leaves every collection out: give collections or bare, not both',
@@ -238,9 +212,7 @@ def snapshot(api, req):
         # apilog)
         revision, docs = api.store.snapshot(colls, skip=SNAPSHOT_SKIP,
                                             newest={'landings': apilog.FEED_MAX})
-    if not req.full:                # the paths as GET to_pm and GET finding_marks cut them
-        for d in (docs.get('to_pm') or {}).values():
-            _unpath_act(d)
+    if not req.full:                # the paths as GET finding_marks cuts them
         marks = docs.get('finding_marks') or {}
         for doc_id, m in list(marks.items()):
             if isinstance(m, dict):
@@ -257,8 +229,8 @@ def snapshot(api, req):
             views[name] = None
             missing[name] = _reason(e)
     return {'revision': revision, 'collections': docs,
-            'pending': _unpath_pending(api, api.pending(), req),
-            'views': views, 'unavailable': missing, 'pm_seen': api.pm_seen(),
+            'pending': _filed(api.pending()),
+            'views': views, 'unavailable': missing,
             'push': api.push_seen(), 'watcher': api.watcher_seen(), 'code': api.code_seen(),
             'strong': req.strong is True}
 

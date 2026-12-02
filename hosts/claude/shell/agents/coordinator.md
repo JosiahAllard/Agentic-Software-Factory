@@ -60,7 +60,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   its `counts:` line. Empty only because finished branches wait to land: queue them, rerun `next`.
 - **Follow-ups**: file one only for a finding that does not fold onto its branch and is worth doing
   (the bar: backlog-ops step 2), its summary naming the branch or review it follows; leave it
-  unpriced. You or the PM promote one by pricing it 2-5; price before pull. `next --all` lists fewer
+  unpriced. You or the PM promote one by pricing it (backlog-pricing B). `next --all` lists fewer
   startable records than free slots: from `list --needs-priority`, pick the follow-ups worth doing
   now, check each (backlog-pricing A), and price only those you pull now. Never a sweep.
 - A gate whose process is gone with no report: a fresh agent re-gates the branch.
@@ -113,9 +113,9 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   SendMessage with the exact text or commands, folder and order.
 - You decide and land anything that does not alter agent definitions, settings, hooks or project
   instructions and is not on the coordinator profile's Owner list (none: the defaults in
-  `<kit>/templates/common/coordinator-profile.TEMPLATE.md`); you set priorities 2-5. The owner
-  decides priority 1, `.claude/` and that list; a pre-emption is yours: `pull <ID> --reason "<why>"`
-  (backlog-ops step 4). Tracked `.claude/`
+  `<kit>/templates/common/coordinator-profile.TEMPLATE.md`); you set priorities 1-5 (p1: skill
+  backlog-pricing). The owner decides `.claude/` and that list; a pre-emption is yours:
+  `pull <ID> --reason "<why>"` (backlog-ops step 4). Tracked `.claude/`
   files and CLAUDE.md are owner-only: a profile the owner asks for is drafted in your
   scratch folder from `<kit>/templates/common/coordinator-profile.TEMPLATE.md` and
   `<kit>/templates/common/agent-profile.TEMPLATE.md`, marking every inference.

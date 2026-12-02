@@ -65,7 +65,7 @@ class RenderTest(unittest.TestCase):
                      "Check every other unpriced open record (an owner story, a record from the PM's brief) "
                      "for duplicates, size and fit",
                      "--priority-by agent",
-                     "Promote a follow-up at any time: price it 2-5", "price before pull",
+                     "then price it 1-5", "Promote a follow-up at any time by pricing it",
                      "When `next --all` lists fewer startable records than you have free slots",
                      "price only those you pull now; never a sweep",
                      "`next` never offers an unpriced record",
@@ -361,7 +361,7 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(lines[4], "- could not check cap: cap not configured")   # the first live check
         self.assertIn("ENG <repo> <item>: <question> | options: a) .. b) .. | rec: <x> | why: <one line>", lines[2])
         self.assertIn("consultant-<repo>", lines[2])
-        for owner_only in ("owner ruling", "Realism", "Security", "Money and accounts", "Priority", "Go-live"):
+        for owner_only in ("owner ruling", "Realism", "Security", "Money and accounts", "Go-live"):
             self.assertIn(owner_only, lines[2])
 
     def test_eng_filing_line_is_off_unless_the_config_switches_it_on(self):

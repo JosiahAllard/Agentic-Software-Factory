@@ -243,7 +243,7 @@ def ledger_lines(machine, repo):
     book = pmstart.rulebook_lines(machine, repo)     # machine None: the config cannot be read
     if not machine or not machine.get("ledger_dir"):
         return book
-    files = kuser.files_of(machine)
+    files = pmstart.ledger_repo_files(machine)
     repo = str(repo or "")
     key = ledger_name(repo)
     if key in files:

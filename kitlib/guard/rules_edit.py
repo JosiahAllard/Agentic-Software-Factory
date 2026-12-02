@@ -79,17 +79,15 @@ def file_key(path):
     return unprefixed(jail.real(os.path.abspath(stream_free(os.path.abspath(unprefixed(path))))))
 
 
-def ledger_guarded(ctx):
-    """[(kind, real path)] of what the ledger rule holds: 'log' for ledger_path and 'rulebook' for
-    the rulebooks' folder (kitlib.ledger.files.of_config over the machine config,
-    Ctx.ledger_files). Paths are file_key()ed."""
-    out = []
+def ledger_guarded(ctx, git=False):
+    """[(kind, file_key()ed path)] the ledger rule holds: 'log' for ledger_path, 'rulebook' for each
+    folder kitlib.ledger.files.held_rules names over Ctx.ledger_files (`git`: ledger_git's)."""
     ledger = ctx.user().get('ledger_path')
-    if ledger:
-        out.append(('log', file_key(ledger)))
-    files = ctx.ledger_files()
-    if files is not None and files.rules:
-        out.append(('rulebook', file_key(files.rules)))
+    out = [('log', file_key(ledger))] if ledger else []
+    found = ctx.ledger_files()
+    if found is not None and found.rules:
+        from kitlib.ledger.files import held_rules      # as Ctx.ledger_files imports it
+        out.extend(('rulebook', file_key(f)) for f in held_rules(found, git))
     return out
 
 
@@ -222,7 +220,7 @@ def ledger_git(event, ctx, cmd, inv, cwd, role):
     if gc is None:
         return None
     sub, args = gc.sub, gc.rest
-    held = ledger_guarded(ctx)
+    held = ledger_guarded(ctx, git=True)
     if not held and not ctx.user().get('ledger_unread'):
         return None
     xargs = gc.inv is not None and gc.inv.via == 'xargs'

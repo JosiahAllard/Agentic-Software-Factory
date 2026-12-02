@@ -1,5 +1,6 @@
 """The rulebooks: the standing rules, one file per repository and one shared (docs/ledger.md
-"Rulebooks"), in `<folder of the log>/rules/` (kitlib.ledger.files `Files.rules`).
+"Rulebooks"), in `<folder of the log>/rules/` (kitlib.ledger.files `Files.rules`, one folder or
+several).
 
 ```
 # Alpha rules
@@ -53,18 +54,28 @@ def file_name(name):
     return name + '.md'
 
 
+def folders(folder):
+    """`folder` as a tuple of folders: one folder, or the tuple `Files.rules` holds."""
+    return (folder,) if isinstance(folder, str) else tuple(folder or ())
+
+
 def paths(folder):
-    """`{name: path}` of the rulebooks present in `folder` (every `<name>.md` with a lower-case
-    name), sorted by name with the shared one last."""
-    try:
-        found = os.listdir(folder)
-    except OSError:
-        return {}
-    names = sorted(f[:-3] for f in found
-                   if f.endswith('.md') and NAME_RE.match(f[:-3]) and f[:-3] == f[:-3].lower()
-                   and os.path.isfile(os.path.join(folder, f)))
+    """`{name: path}` of the rulebooks present in `folder`, one folder or a tuple of them (every
+    `<name>.md` with a lower-case name; a later folder's book replaces an earlier one's of the
+    same name: an in-repo book its ledger_dir copy), sorted by name with the shared one last."""
+    out = {}
+    for one in folders(folder):
+        try:
+            found = os.listdir(one)
+        except OSError:
+            continue
+        for f in found:
+            if f.endswith('.md') and NAME_RE.match(f[:-3]) and f[:-3] == f[:-3].lower() \
+                    and os.path.isfile(os.path.join(one, f)):
+                out[f[:-3]] = os.path.join(one, f)
+    names = sorted(out)
     names.sort(key=lambda n: n == SHARED)
-    return {n: os.path.join(folder, file_name(n)) for n in names}
+    return {n: out[n] for n in names}
 
 
 def normal(folder_name):

@@ -3,8 +3,11 @@
 With `ledger_dir` set, the ledger is one file per repo, `<ledger_dir>/<repo>.md` for each name of
 `ledger_repos`, its ids H-<repo>-nnnn; the one-file `ledger_path`, when set too, is the frozen
 R-nnnn ledger: read by show, grep, list and check, never written. Without `ledger_dir`,
-`ledger_path` is the one ledger, written as before.
+`ledger_path` is the one ledger, written as before. A repo whose checkout holds
+`rulings/rules/<repo>.md` keeps its log and rulebook there (docs/ledger.md "Files"): written only
+with -C a linked worktree of that repo, never with --commit or --push; the branch lands as any other.
 
+  ledger.py [-C CHECKOUT] ...   the checkout acted in (default: the current folder)
   ledger.py add --repo REPO --prov PROV --q Q --a A --decides D --source S [--supersedes ID]
                 [--when 'YYYY-MM-DD HH:MMZ'] [--commit | --push] [--title T] [--branch-ok]
                 [--model NAME] [--host NAME]
@@ -39,9 +42,8 @@ R-nnnn ledger: read by show, grep, list and check, never written. Without `ledge
       its byte cap are notes, not failures).
   ledger.py list --prov PROV --since YYYY-MM-DD [--repo REPO]
       one line per ruling of that provenance dated on or after the day: `<id> | date | Decides`.
-      `--prov delegated` feeds the PM's daily digest of delegated engineering rulings.
   ledger.py rules (--repo FOLDER | --all) [--sources] [--topic WORD]
-      the rulebooks in the `rules` folder beside the log (docs/ledger.md "Rulebooks"): --repo the
+      the rulebooks in the `rules` folders beside the logs (docs/ledger.md "Rulebooks"): --repo the
       shared one then FOLDER's own; --all every one. Rules print under their topic headings;
       --sources adds each rule's log ids; --topic keeps the rules whose heading, key or text holds
       WORD.
@@ -81,6 +83,9 @@ class Parser(argparse.ArgumentParser):
 
 def parser():
     p = Parser(prog='ledger.py', description='The rulings ledger.')
+    p.add_argument('-C', dest='checkout', metavar='CHECKOUT',
+                   help="the checkout acted in (default: the current folder); a repo's own rulings files "
+                        'are written only in a linked worktree of it')
     sub = p.add_subparsers(dest='cmd', required=True, parser_class=Parser)
     ls = sub.add_parser('list', help='one line per ruling of a provenance since a day')
     ls.add_argument('--prov', required=True, choices=ledger.PROVS)
@@ -214,6 +219,8 @@ def write_entry(a, found, repos, q, ans, decides, supersedes='-', rule=None):
     """Add one entry (with `rule`, its rulebook change too) and, with --commit, commit it: the log
     file and that rulebook in one commit."""
     path, others = entry_file(a, found)
+    book = write.rule_target(found.rules, a.repo, rule.book)[1] if rule is not None else None
+    files.writable(found, a.checkout, [path] + ([book] if book else []), a.commit or a.push)
     plan = None
     provider = host_of(a) if (a.commit or a.push) else None
     # One write lock over prepare, add and commit (docs/ledger.md "Write lock"): no other writer's
@@ -311,6 +318,7 @@ def do_retire(a, found, repos):
     if path is None:
         raise Refused('unknown id %s: %r is not one of ledger_repos (%s)'
                       % (a.id, fmt.repo_of(a.id), ', '.join(found.repos)))
+    files.writable(found, a.checkout, [path])
     others, whys = files.others(found, path)
     if whys:
         raise Refused('cannot confirm no other file cites %s: %s' % (a.id, '; '.join(whys)))
@@ -326,7 +334,7 @@ def do_rules(a, found):
     for e in errs:
         sys.stderr.write('ledger.py: %s\n' % e)
     if not books:
-        return fail('no rulebooks in %s' % found.rules)
+        return fail('no rulebooks in %s' % ', '.join(found.rules))
     if a.all:
         views = [(b, set()) for b in books.values()]
     else:
@@ -404,7 +412,7 @@ def main(argv=None):
     except ConfigError as e:
         return fail(str(e))
     try:
-        found = files.of_config(cfg)
+        found = files.of_config(cfg, a.checkout or os.getcwd())
         if found is None:
             return fail('no ledger_path or ledger_dir in %s' % user.display())
         return run(a, p, found, cfg['ledger_repos'])

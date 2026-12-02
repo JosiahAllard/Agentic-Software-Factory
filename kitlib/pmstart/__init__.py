@@ -883,6 +883,13 @@ def _user_config():
         return None
 
 
+def ledger_repo_files(machine):
+    """`{repo: log file}` of the machine config `machine` (kitlib.ledger.files.of_config: a repo's
+    own `rulings/<repo>.md` when its checkout has its rulebook, else `<ledger_dir>/<repo>.md`)."""
+    found = ledger_files.of_config(machine)
+    return found.repos if found is not None else {}
+
+
 def rulebook_lines(machine, repo=None):
     """[the rulebook line] from the machine config `machine` (None: it cannot be read, which the
     line says apart from "nothing configured"): the rules folder, each rulebook
@@ -898,11 +905,11 @@ def rulebook_lines(machine, repo=None):
         return ["rulebooks (standing rules): none - no ledger_dir or ledger_path is set"]
     books, _ = rulebook.load(found.rules)
     if not books:
-        return ["rulebooks (standing rules): none in %s" % found.rules]
+        return ["rulebooks (standing rules): none in %s" % ", ".join(found.rules)]
     counts = ", ".join("%s %d" % ("shared" if n == rulebook.SHARED else n, len(b.rules))
                        for n, b in books.items())
     return ["rulebooks (standing rules, read before deciding) in %s: %s rules; read with: %s"
-            % (found.rules, counts, cmd)]
+            % (", ".join(found.rules), counts, cmd)]
 
 
 def _once(fn):

@@ -153,7 +153,7 @@ One package writes each kind of data; others read it through that package.
 | Result record, gate reuse cache, gate budget | `gate` | the dev drive, outside every checkout |
 | The verdict queue's entries | `landing` | the git common dir |
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |
-| The rulings ledger, rulebooks, pending steps | `ledger`, `pending` | where the machine config says; never `.kit.json`, never env |
+| The rulings ledger, rulebooks, pending steps | `ledger`, `pending` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |

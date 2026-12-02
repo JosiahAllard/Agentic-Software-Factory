@@ -269,9 +269,9 @@ def text(session, source, groups, backlog, queued, queued_why, judgments, skippe
     body = (judgments or '').rstrip('\n')
     sections = [['## Judgments (judgments-%s.md)' % session, body or '(none written yet)']]
     report = groups.get(TO_REPORT, [])
-    sections.append(['## Landings to report to the PM (%d)' % len(report)]
+    sections.append(['## Landings needing action (%d)' % len(report)]
                     + [_landing_line(i) for i in report]
-                    + (['Once told: coord_state.py reported <branch>.'] if report else []))
+                    + (['Once handled: coord_state.py reported <branch>.'] if report else []))
     flight = groups.get(IN_FLIGHT, [])
     sections.append(['## Landings in flight (%d)' % len(flight)] + [_landing_line(i) for i in flight])
     if queued is None:

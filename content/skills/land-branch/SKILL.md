@@ -31,11 +31,11 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 
 | Verdict | Means | Do |
 |---|---|---|
-| `pass`, `LANDED ...` | landed, on hub feed | records, notices; feed `WARNING`: unreported |
+| `pass`, `LANDED ...` | landed, on hub feed | records, notices; feed `WARNING`: stays in `coord_state.py show` until handled |
 | `fail`, `CONFLICT ...: the author merges main` | no change | author merges main (skill branch-sync), re-review, gate, resubmit |
 | `fail`, `NOT LANDED: ...` | red gate/refused push; main untouched | send back with failing lines; main stray: `python <kit>/tools/stray_restore.py -C <main checkout>` |
-| `refused`, `busy`, `not-run`, `usage` | line says why | fix; PM only if owner must act |
-| `stuck`, `STUCK: ...` | lock held for owner | PM gets lines verbatim, `left:` too; do nothing else |
+| `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
+| `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
 | `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
 
 Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
@@ -43,7 +43,7 @@ Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>
 ## 4. After a landing
 
 - Records: last commit `Closes: <ID>` (slice: `Part-of: <ID>`); `land.py` closes/releases. First: owner decisions (quoted, dated) to decisions log; constraints beside code. Still open on main: coordinator closes (skill backlog-ops); lander reports.
-- Notices: `<merge>` from `LANDED <branch> on <main> at <merge>`, `<base>` from JSON `"base"`. Tell workstream `<W>` only if `git diff --name-only --no-renames <merge>...<W>` and `git diff --name-only --no-renames <base> <merge>` share a file; name the merge (skill branch-sync). PM: coordinator role's rule.
+- Notices: `<merge>` from `LANDED <branch> on <main> at <merge>`, `<base>` from JSON `"base"`. Tell workstream `<W>` only if `git diff --name-only --no-renames <merge>...<W>` and `git diff --name-only --no-renames <base> <merge>` share a file; name the merge (skill branch-sync).
 - Cleanup: `land.py` removes branch, worktree, remote branch. `kept` lines, push verified: repo command (`--find cleanup`), else `python <kit>/tools/worktree_remove.py -C <main checkout> <worktree>`. "Filename too long"/"Permission denied": leave, report. Absolute paths only.
 - Test pinning files outside its module: map in gate selector (`--find gate`), else next landing reds.
 - Red promotion (hub `promote-red`) or daily run: fix first; fix landed: `<kit>/tools/promote.py -C <main checkout> --fixed <sha>`; one failed fix: `--hunt` (daily: `daily_full.py --bisect`); `<kit>/docs/modules/staging-design.md` "Culprit and revert". Hub `promote-machine-red`: fix the machine or tool, not the tree (no `--fixed`, no `--hunt`).

@@ -1,8 +1,12 @@
 """Who may take each backlog action (owner-authored; in OWNER_PATHS, so agents cannot widen the rows).
 
-The readers are kitlib.backlog.policy, which tools/backlog.py runs before every write (and the
-guard's backlog-role rule runs for a main session), and kitlib.agentview, which shows each role's
-rights. For each command: role = role_of(session mark or bare agent_type, subagent); sort the command
+The readers are kitlib.backlog.policy, which tools/backlog.py runs before every write, as the
+session mark; the guard's backlog-role rule (kitlib/guard/backlogrole.py), which judges subagents
+only: it refuses a subagent's command that could take a row only TOP may take (policy.top_only,
+sorted without reading the record), so a TOP right never reaches a subagent where the guard judges
+the run, and every other row is the tool's, as the session; and kitlib.agentview, which shows each
+role's rights (role_of(name, subagent=True) names a dispatched role there; nothing judges by it). For
+each command: role = role_of(session mark, False); sort the command
 (a backlog.py verb, a python import of kitlib.backlog, or a raw write found by its target) into
 ACTIONS rows, keep the narrowest (a row's `over` names the broader rows it replaces), and refuse
 unless allows() holds for every row left; audit AUDITED risks and require --why for NEEDS_WHY ones.

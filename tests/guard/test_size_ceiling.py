@@ -26,7 +26,7 @@ SLACK_PERCENT = 5
 TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
-    'backlogrole.py': 1230,
+    'backlogrole.py': 1100,   # the own-pull and --as worktree reads went (backlog-role judges TOP rows only)
     'cdfail.py': 87,
     'cdtrack.py': 282,
     'commands.py': 766,
@@ -44,7 +44,7 @@ CEILINGS = {
     'paths.py': 154,
     'place.py': 404,
     'prepush.py': 582,
-    'refusal_log.py': 169,
+    'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 626,
     'rules.py': 740,
     'rules_base.py': 491,

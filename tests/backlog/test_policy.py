@@ -186,6 +186,8 @@ class ReadArgv(unittest.TestCase):
         a = policy.read_argv(words('set', 'FOO', '--unset', 'priority', '--body-file', 'b.md'))
         self.assertEqual((a.given['fields'], a.given['priority']), (['priority', 'body'], ['-']))
         self.assertTrue(policy.read_argv(words('pull', 'FOO', '--ruling', 'x')).given['unknown'])
+        self.assertEqual(policy.read_argv(words('pull', 'FOO', '--ruling', 'x')).odd, ('--ruling',))
+        self.assertEqual(policy.read_argv(words('--sess', 'kit', 'show', 'FOO')).odd, ('--sess',))
         self.assertTrue(policy.read_argv(words('retarget', 'A', 'B', '--apply')).given['apply'])
         a = policy.read_argv(words('uncite', '--apply'))
         self.assertEqual((a.verb, a.rid, a.given['apply']), ('uncite', None, True))

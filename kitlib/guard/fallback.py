@@ -333,8 +333,8 @@ def named_runs(event, ctx, parsed, cwd, role, level=0):
     gate.py allow (GATE_ALLOW_NAME), where the rules have not read it (_read_at): the part of the
     line holding the name (from the last ; | & or newline before it to the next) is read again and
     judged by that rule (backlogrole.runs, gaterole.shell); a part that reads no more cleanly, or
-    whose program is computed, is refused under that rule, as the guard cannot judge the run for the
-    role. A name in what a command pipes into a runner (_pipe_runner) is that runner's code: its
+    whose program is computed, is refused under that rule (the backlog's may be a TOP-only row or a
+    raw store write). A name in what a command pipes into a runner (_pipe_runner) is its code: its
     heredoc, here-string or the files cat or Get-Content reads (_piped_text, files at `level` 0
     only) are judged as a script file is (backlogrole.judge_text), and text it cannot see is
     refused. A main session, and a host's unidentified subagent for the backlog, are not judged
@@ -343,8 +343,8 @@ def named_runs(event, ctx, parsed, cwd, role, level=0):
     checks = []
     if backlogrole._judged_subagent(event):
         checks.append((backlogrole.ROLE_RULE, BACKLOG_NAME, backlogrole.runs,
-                       'names tools/backlog.py where the guard cannot read the run (%s), so it cannot judge the run '
-                       'for your role (kitlib/backlog/roles.py). ' + backlogrole.LITERAL_WHY,
+                       'names tools/backlog.py where the guard cannot read the run (%s), so it may be a row only the owner '
+                       'or the PM may take (roles.py TOP) or a raw store write. ' + backlogrole.LITERAL_WHY,
                        backlogrole.literal_form(ctx)))
     if rules.subagent(event) and not gaterole.may_allow(event, ctx):
         checks.append((gaterole.RULE, GATE_ALLOW_NAME, gaterole.shell,

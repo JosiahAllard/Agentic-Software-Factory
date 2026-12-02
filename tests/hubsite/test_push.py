@@ -78,7 +78,6 @@ class PushCase(unittest.TestCase):
 
     def make(self):
         w = push.PushWorker(self.store, self.api, self.push, self.folder, clock=lambda: self.t)
-        w.pm_folder = lambda: ''    # not the machine's config (the home fence)
         w.begin()
         return w
 
@@ -1184,7 +1183,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.bind('blocked', 'open', live=live)
         self.views.also = {'pmrepo': 'KIT-X', 'other': 'KIT-X'}
         self.api.kit_key = lambda: 'kitcoord'
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
 
     def test_an_answer_bound_to_the_pm_folder_goes_to_the_kit_coordinator(self):
         self.bind_pm_folder({'kitcoord'})
@@ -1203,7 +1202,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.api.kit_key = lambda: 'Kit-Repo'
         self.api._session_keys = lambda: {'kit', 'agents', 'zeta'}
         self.api.coordinators = lambda: {'kit': 'kit-repo'}
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
         qid = self.ask(**{'from': 'zeta', 'repo': 'elsewhere',
                        'record': {'repo': 'pmrepo', 'id': 'KIT-X'}})
         self.answer(qid)
@@ -1215,7 +1214,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.views.also = {'pmrepo': 'KIT-X'}
         self.api.kit_key = lambda: 'Kit-Repo'
         self.api.coordinators = lambda: {'dead': 'kit-repo', 'kit': 'kit-repo'}
-        self.worker.pm_folder = lambda: 'pmrepo'
+        self.api.pm_folder = lambda: 'pmrepo'
         qid = self.ask(**{'from': 'zeta', 'repo': 'elsewhere',
                           'record': {'repo': 'pmrepo', 'id': 'KIT-X'}})
         self.answer(qid)
@@ -1252,7 +1251,7 @@ class FiledRecipientsTest(FiledPushCase):
 
     def test_the_pm_folder_match_ignores_case(self):
         self.bind_pm_folder({'kitcoord'})
-        self.worker.pm_folder = lambda: 'PmRepo'
+        self.api.pm_folder = lambda: 'PmRepo'
         self.answer(self.ask_pm_folder())
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kitcoord'])
@@ -1268,15 +1267,15 @@ class FiledRecipientsTest(FiledPushCase):
 
         def fenced():
             raise HomeFenced('fenced')
-        self.worker.pm_folder = fenced
+        self.api.pm_folder = fenced
         self.answer(self.ask_pm_folder())
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
-    def test_the_pm_folder_is_read_once_per_worker(self):
+    def test_the_pm_folder_is_read_once_per_api(self):
         self.bind_pm_folder({'kitcoord'})
         reads = []
-        self.worker.pm_folder = lambda: reads.append(1) or 'pmrepo'
+        self.api.pm_folder = lambda: reads.append(1) or 'pmrepo'
         self.answer(self.ask_pm_folder())
         self.answer(self.ask_pm_folder())
         self.worker.poll()
@@ -1286,12 +1285,12 @@ class FiledRecipientsTest(FiledPushCase):
         with mock.patch('kitlib.config.pm.load_config',
                         return_value={'sessions_file': os.path.join(self.root, 's.json')}),                 mock.patch('kitlib.config.pm._toplevel',
                            side_effect=lambda d: 'pmrepo' if d == self.root else None):
-            self.assertEqual(push.machine_pm_folder(), 'pmrepo')
+            self.assertEqual(api.machine_pm_folder(), 'pmrepo')
 
     def test_machine_pm_folder_is_empty_without_a_sessions_file(self):
         for cfg in ({}, None):
             with mock.patch('kitlib.config.pm.load_config', return_value=cfg):
-                self.assertEqual(push.machine_pm_folder(), '')
+                self.assertEqual(api.machine_pm_folder(), '')
 
     def test_nothing_fires_while_an_answer_is_being_filed(self):
         self.bind('pulled')

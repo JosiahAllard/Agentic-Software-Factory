@@ -642,7 +642,7 @@ class Api(object):
         want = name.strip().casefold() if isinstance(name, str) else ''
         if not want:
             return []
-        folder = self._pm_folder()
+        folder = self.pm_folder_name()
         if folder and want == folder.casefold():
             try:
                 repo = self.kit_key()
@@ -651,8 +651,9 @@ class Api(object):
             return self.keys_named(repo if isinstance(repo, str) else '')
         return self.keys_named(self.repo_named(name, configured))
 
-    def _pm_folder(self):
-        """pm_folder(), read once; '' when it fails (a fenced home too, tried again next time)."""
+    def pm_folder_name(self):
+        """pm_folder(), read once; '' when it fails (a fenced home too, tried again next time).
+        The one copy: kitlib.hubsite.push reads it too."""
         if self._pm_folder_got is None:
             try:
                 got = self.pm_folder()

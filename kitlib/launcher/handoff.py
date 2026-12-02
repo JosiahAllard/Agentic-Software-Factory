@@ -1,12 +1,11 @@
 """Account hand-off and recycle (docs/launcher.md "Hand-off").
 
-Run after a session has replied "ready to hand off: <state file>" (or "ready to restart: <state
-file>" for a context restart on the same account, the --recycle hand-off; "ready to stop: <state
-file>" gets no successor, so no hand-off):
+Run after a session has posted its hub ready record: kind handoff (or restart for a context
+restart on the same account, the --recycle hand-off; stop gets no successor, so no hand-off):
 it starts the successor through start.start and records the
 move in sessions.json (and coordinators.json for a repo's main coordinator). The old session keeps
-running idle; once the successor has checked in, the PM stops it (recycle prints the line), or the
-hub does, on a move of its usage crossover (kitlib.hubjobs.usage_crossover, which waits for the
+running idle; stop the old session once its successor has checked in (recycle prints the line); the
+hub does it on a move of its usage crossover (kitlib.hubjobs.usage_crossover, which waits for the
 `checkin` hand-off record the successor's first message asks for).
 
   --session KEY --account N|auto     a successor <stem>-a<N> on another account
@@ -32,7 +31,7 @@ from kitlib.launcher.settings import LaunchError
 
 _GEN = re.compile(r'-r(\d+)(\s|$)')
 STEM = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
-CHECKIN = (" Once you have checked in, record it on the hub: the MCP tool hub_handoff_ready (kind checkin, "
+CHECKIN = (" Once you have read your note, record your check-in on the hub: the MCP tool hub_handoff_ready (kind checkin, "
            "state_path %s as an absolute path, from %s), or tools/hub.py handoffs add --kind checkin --state "
            "<path> --from <key>. The hub waits for that record before it stops the old session.")
 
@@ -55,12 +54,11 @@ def successor_prompt(entry, old, new, state=None, key=None):
     state = state or entry.get('state')
     checkin = CHECKIN % (state, key) if key else ''
     if entry.get('agent'):
-        return ("Start up now: run your start-up routine, read %s (the hand-off note from %s), check in with %s, "
-                "then act on the note. Before re-dispatching work on any worktree, confirm "
-                "the old session's agents there have stopped (no process with that worktree as cwd, no file changes "
-                "for 5 minutes); if one is still running, wait and tell the PM.%s" % (state, old, S.PM_REF, checkin))
-    return ('You are %s. Read your brief %s and %s, then check in with %s.%s'
-            % (new, entry.get('brief'), state, S.PM_REF, checkin))
+        return ("Start up now: run your start-up routine, read %s (the hand-off note from %s), then act on the "
+                "note. Before re-dispatching work on any worktree, confirm the old session's agents there have "
+                "stopped (no process with that worktree as cwd, no file changes for 5 minutes); if one is still "
+                "running, wait.%s" % (state, old, checkin))
+    return ('You are %s. Read your brief %s and %s, then begin.%s' % (new, entry.get('brief'), state, checkin))
 
 
 def record_move(settings, sessions, coordinators, key, entry, target, new, stem=None):
@@ -165,6 +163,6 @@ def handoff(settings, host, session=None, account=None, all_=False, recycle=Fals
         out.append('Handed off: %s -> account %s. The old windows stay open idle until stopped.'
                    % (', '.join(done), target))
     if stops:
-        out.append('After each successor has checked in, the PM stops the old session (--dry-run first):')
+        out.append('Stop the old session once its successor has checked in (--dry-run first):')
         out += ['  ' + s for s in stops]
     return out

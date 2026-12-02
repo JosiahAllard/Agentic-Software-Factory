@@ -1581,6 +1581,17 @@ class ReadyJob(JobBase):
     def ready(self):
         return self.records().get('kit', {}).get('ready')
 
+    def mark(self):
+        """The ready record, which must be there."""
+        ready = self.ready()
+        self.assertIsNotNone(ready, 'no ready record')
+        return ready
+
+    def argv(self, i):
+        """The i-th child's launch.py arguments, which must have run."""
+        self.assertGreater(len(self.calls), i, 'child %d never ran' % i)
+        return self.calls[i][2:]
+
     def go(self, runs=1):
         for i in range(runs):
             if i:
@@ -1603,11 +1614,11 @@ class ReadyJob(JobBase):
         seen = []
 
         def child(argv, cwd):
-            seen.append(self.ready()['c'])
+            seen.append(self.mark()['c'])
             return self.child(argv, cwd)
         self.job.child = child
         self.recycled()
-        self.assertEqual(self.calls[0][2:], ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
+        self.assertEqual(self.argv(0), ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
         self.assertEqual(seen, [5], 'taken before the child')
         self.assertNotIn('starts', self.records()['kit'], 'a recycle is no crash start')
         self.go()
@@ -1615,29 +1626,29 @@ class ReadyJob(JobBase):
         self.newest['kit'] = ready_rec('checkin', 6, self.now)
         self.now += 300
         self.go()
-        self.assertEqual(self.calls[1][2:], ['stop', '--name', self.OLD, '--successor', self.NEW, '--pid', '10'])
+        self.assertEqual(self.argv(1), ['stop', '--name', self.OLD, '--successor', self.NEW, '--pid', '10'])
         self.live = [self.NEW]
         self.now += 300
         self.go(2)
         self.assertEqual(len(self.calls), 2, 'a record is taken once')
-        self.assertNotIn('kind', self.ready())
+        self.assertNotIn('kind', self.mark())
         self.assertEqual(self.box.events, [])
 
     def test_a_stop_record_stops_it_with_no_successor_and_a_new_record_wakes_it(self):
         self.asked('stop')
         self.go()
-        self.assertEqual(self.calls[0][2:], ['stop', '--name', self.OLD, '--pid', '10'])
+        self.assertEqual(self.argv(0), ['stop', '--name', self.OLD, '--pid', '10'])
         self.stop(after=0)                  # launch.py stop's line: no successor
         self.live = []
         self.now += 300
         self.go(3)
         self.assertEqual(len(self.calls), 1, 'held as a deliberate stop')
-        self.assertNotIn('kind', self.ready())
+        self.assertNotIn('kind', self.mark())
         self.offer = {'EX-B'}
         self.now += 300
         self.go()
-        self.assertEqual(self.calls[1][2:7], ['start', '--session', 'kit', '--account', '1'])
-        self.assertIn('--prompt', self.calls[1])
+        self.assertEqual(self.argv(1)[:5], ['start', '--session', 'kit', '--account', '1'])
+        self.assertIn('--prompt', self.argv(1))
 
     def test_an_open_crossing_holds_the_record(self):
         self.write('usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW - 600}}})
@@ -1650,7 +1661,7 @@ class ReadyJob(JobBase):
         self.asked(at_ago=7200)
         self.go(2)
         self.assertEqual((self.calls, self.box.events), ([], []))
-        self.assertEqual(self.ready()['c'], 5)
+        self.assertEqual(self.mark()['c'], 5)
 
     def test_a_record_waits_for_a_quiet_transcript(self):
         self.asked(at_ago=40)               # written 30 s ago, 10 s after its record
@@ -1664,12 +1675,12 @@ class ReadyJob(JobBase):
         self.asked(at_ago=1200, wrote_after=600)
         self.go(2)
         self.assertEqual(self.calls, [])
-        self.assertEqual(self.ready()['c'], 5)
+        self.assertEqual(self.mark()['c'], 5)
         self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
         self.asked('stop', 6, at_ago=1200, wrote_after=600)
         self.go(2)
         self.assertEqual((self.calls, len(self.box.events)), ([], 1), 'a stale stop is only a note')
-        self.assertEqual(self.ready()['c'], 6)
+        self.assertEqual(self.mark()['c'], 6)
 
     def test_a_stop_record_of_a_key_the_owner_switched_on_leaves_it_running(self):
         self.docs = {'coordinator-kit': {'setting': 'coordinator', 'key': 'kit', 'value': 'on', 'version': 1}}
@@ -1699,7 +1710,7 @@ class ReadyJob(JobBase):
         self.recycled()
         self.newest['kit'] = ready_rec('restart', 7, self.now - 60)
         self.go()
-        self.assertEqual(self.calls[1][2:5], ['stop', '--name', self.OLD])
+        self.assertEqual(self.argv(1)[:3], ['stop', '--name', self.OLD])
 
     def test_a_reused_pid_is_never_stopped(self):
         self.recycled()
@@ -1707,7 +1718,7 @@ class ReadyJob(JobBase):
         self.newest['kit'] = ready_rec('checkin', 6, self.now - 60)
         self.go()
         self.assertEqual(len(self.calls), 1)
-        self.assertNotIn('kind', self.ready())
+        self.assertNotIn('kind', self.mark())
 
     def test_a_successor_up_with_sessions_json_not_moved_is_moved(self):
         self.recycled(moved=False)
@@ -1736,13 +1747,13 @@ class ReadyJob(JobBase):
         self.asked()
         with self.assertRaises(C.StartFailed):
             self.go()
-        self.assertEqual(self.ready()['kind'], 'restart')
+        self.assertEqual(self.mark()['kind'], 'restart')
         self.code = 0
         self.now += 300
         self.go(3)
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
-        self.assertNotIn('kind', self.ready())
+        self.assertNotIn('kind', self.mark())
 
     def test_the_seventh_recycle_in_a_day_is_not_acted_on(self):
         self.write(C.STATE_FILE, {'kit': {'ready': {'c': 4, 'recycles': [NOW - 3600 * i for i in range(1, 7)]}}})
@@ -1750,7 +1761,7 @@ class ReadyJob(JobBase):
         self.go(2)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
-        self.assertEqual(self.ready()['c'], 5)
+        self.assertEqual(self.mark()['c'], 5)
 
 
 if __name__ == '__main__':

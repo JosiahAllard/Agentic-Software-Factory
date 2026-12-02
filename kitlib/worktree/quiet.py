@@ -88,8 +88,11 @@ def quiet_hold(root, branch, now=None, machine=None, procs=None, main=None):
     now = time.time() if now is None else now
     quiet = now - newest[0]
     if quiet < QUIET_AFTER_S:
-        return ('active %.1f h ago (newest: %s), under the %d h quiet bar'
-                % (max(quiet, 0) / 3600.0, newest[1], QUIET_AFTER_S // 3600)), None
+        return ('active %.1f h ago (newest: %s), under the %d h quiet bar: %.1f h left, retry '
+                'after %s' % (max(quiet, 0) / 3600.0, newest[1], QUIET_AFTER_S // 3600,
+                              (QUIET_AFTER_S - max(quiet, 0)) / 3600.0,
+                              time.strftime('%Y-%m-%d %H:%M',
+                                            time.localtime(newest[0] + QUIET_AFTER_S)))), None
     return None, quiet
 
 

@@ -295,30 +295,6 @@ def pull_session(ctx):
     return [key] if key and rmod.SESSION_RE.match(key) else []
 
 
-def quiet_key_why(ctx, rec):
-    """Why the caller's session may not release `rec`'s pull as quiet, or None when it may: the
-    caller's `--session` is the pull's `pulled_session`, or the two keys have one stem in the
-    launcher's sessions.json (omod.launcher_stems: a successor session). A sessions.json that
-    cannot be read allows the exact key only."""
-    pulled, mine = rec.get('pulled_session'), ctx.session
-    if not pulled:
-        return 'the pull records no `pulled_session`'
-    if not mine:
-        return 'no `--session` names the caller (the pull is %s\'s)' % pulled
-    if mine == pulled:
-        return None
-    try:
-        stems = omod.launcher_stems()
-    except Exception as exc:            # noqa: BLE001 - unread is "not the same stem", never a raise
-        return ('session %s is not %s, and sessions.json cannot be read to match their stems (%s)'
-                % (mine, pulled, ' '.join(str(exc).split()) or type(exc).__name__))
-    a, b = (stems or {}).get(mine), (stems or {}).get(pulled)
-    if isinstance(a, str) and a and a == b:
-        return None
-    return ('session %s is neither %s nor a successor of it (sessions.json stems: %s, %s)'
-            % (mine, pulled, a or 'none', b or 'none'))
-
-
 def _main_commit(ctx):
     """The code main's commit for the quiet probe's verdict check, None when git cannot read it
     (then every queued verdict holds the pull)."""
@@ -509,10 +485,10 @@ def plan_release(snap, ctx, rid, reason, kept=True):
     exists a body line `Stopped on branch B at <tip>, branch kept.` and then `Released (date): T`
     say where the work was left; the branch is never touched. `kept` False (at_landing's release
     of a part landed: the landing's cleanup deletes the branch) writes neither line and reads no
-    branch. A live pull of another branch is released too when it is quiet: the caller's
-    `--session` is its `pulled_session` or a successor's (quiet_key_why) and `ctx.quiet` (None:
+    branch. A live pull of another branch is released too, by any caller, when `ctx.quiet` (None:
     no probe, so the plain refusal) finds it quiet; `(holder quiet <h> h, released by <key>)`
-    then follows the reason in the `Released` line and the subject."""
+    then follows the reason in the `Released` line and the subject (`, released by <key>` only
+    when a `--session` names the caller)."""
     refuse_machine_paths('--reason', reason)
     bad = reason_error(reason, '--reason')
     if bad:
@@ -532,18 +508,13 @@ def plan_release(snap, ctx, rid, reason, kept=True):
     notes = []
 
     def quiet():
-        why = quiet_key_why(ctx, rec)
-        if why is None:
-            why, quiet_s = ctx.quiet(holder, _main_commit(ctx))
+        why, quiet_s = ctx.quiet(holder, _main_commit(ctx))
         if why is not None:
             return None, why
-        notes.append('holder quiet %d h, released by %s' % (quiet_s // 3600, ctx.session))
+        notes.append('holder quiet %d h%s' % (quiet_s // 3600, ', released by %s' % ctx.session
+                                              if ctx.session else ''))
         return notes[-1], None
-    # A pull from before `pulled_session` (or from a caller with no --session) names no key a
-    # quiet release could be checked against, and a context with no quiet probe cannot tell:
-    # either refusal stays the plain one.
-    stopped, found = stop_pull(ctx, rid, holder, live, kept,
-                               quiet=quiet if rec.get('pulled_session') and ctx.quiet else None)
+    stopped, found = stop_pull(ctx, rid, holder, live, kept, quiet=quiet if ctx.quiet else None)
     changes = [('state', ['open'])] + [(k, []) for k in rmod.PULL_CLEARS + rmod.PREEMPT_KEYS]
     pairs = rmod.apply_changes(rec.pairs(), changes)
     text = ' '.join(reason.split()) + ''.join(' (%s)' % n for n in notes)

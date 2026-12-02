@@ -1,11 +1,8 @@
-"""A quiet release (kitlib.backlog.plan_claim plan_release, quiet_key_why; docs/backlog.md "Stopping
-a pull"): `pull` records the caller's `--session` as `pulled_session`, every end of the pull clears
-it, and `release` of a live pull of another branch is allowed when the caller is that key or a
-successor with its stem, and the context's `quiet` probe finds the holder's tree quiet (faked here;
-the probe itself, kitlib.worktree.quiet quiet_hold, is tests/worktree/test_quiet.py)."""
-from unittest import mock
-
-from kitlib.backlog import offer as omod
+"""A quiet release (kitlib.backlog.plan_claim plan_release; docs/backlog.md "Stopping a pull"):
+`pull` records the caller's `--session` as `pulled_session` (an audit name), every end of the pull
+clears it, and any caller may `release` a live pull of another branch when the context's `quiet`
+probe finds the holder's tree quiet (faked here; the probe itself, kitlib.worktree.quiet
+quiet_hold, is tests/worktree/test_quiet.py)."""
 from kitlib.backlog import plan_edit
 from kitlib.backlog import record as rmod
 from kitlib.backlog.errors import Refusal
@@ -16,7 +13,6 @@ WHY = 'its holder session ended days ago'
 PULLED = dict(state='pulled', pulled_at=TODAY, preempt='2', preempt_by='R-9001',
               preempt_at=TODAY, displaced='BAR')
 LIVE = ('active 2.0 h ago (newest: x), under the 24 h dead bar', None)
-STEMS = {'kit-a': 'kit-coordinator', 'kit-b': 'kit-coordinator', 'other-x': 'other-coordinator'}
 QUIET_S = 5 * 3600
 
 
@@ -30,9 +26,6 @@ class QuietCase(StoreCase):
         self.ctx.liveness = lambda b: LIVE
         self.asked = []
         self.ctx.quiet = lambda b, main: (self.asked.append(b), (None, QUIET_S))[1]
-        stems = mock.patch.object(omod, 'launcher_stems', return_value=dict(STEMS))
-        stems.start()
-        self.addCleanup(stems.stop)
 
     def seed_pull(self, session='kit-a', by=OTHER):
         over = dict(PULLED)
@@ -55,7 +48,7 @@ class QuietCase(StoreCase):
 
 class QuietRelease(QuietCase):
 
-    def test_the_pull_key_releases_a_quiet_live_pull_keeping_the_branch(self):
+    def test_a_quiet_live_pull_is_released_keeping_the_branch(self):
         self.seed_pull()
         tip = self.tip(OTHER)
         change = self.verb('release', 'FOO', WHY)
@@ -70,56 +63,24 @@ class QuietRelease(QuietCase):
         self.assertIn('  was pulled_by: %s (%s)' % (OTHER, note), change.lines)
         self.assertEqual(self.tip(OTHER), tip)
 
-    def test_a_same_stem_successor_releases_it(self):
-        self.seed_pull()
-        self.store.session = 'kit-b'
+    def test_any_session_releases_a_quiet_pull_with_no_pulled_session(self):
+        self.seed_pull(session=None)
+        self.store.session = 'other-x'
         change = self.verb('release', 'FOO', WHY)
+        self.assertEqual(self.asked, [OTHER])
+        self.assertIn('(holder quiet 5 h, released by other-x)', change.subject)
         self.assert_cleared('FOO')
-        self.assertIn('released by kit-b', change.subject)
+        self.seed_pull(session=None)
+        self.store.session = None
+        change = self.verb('release', 'FOO', WHY)
+        self.assertTrue(change.subject.endswith('%s (holder quiet 5 h)' % WHY), change.subject)
+        self.assert_cleared('FOO')
 
     def test_with_no_liveness_probe_the_quiet_rule_still_decides(self):
         self.seed_pull()
         self.ctx.liveness = None
         self.verb('release', 'FOO', WHY)
         self.assert_cleared('FOO')
-
-    def test_another_stem_is_refused_and_the_tree_is_not_probed(self):
-        self.seed_pull()
-        self.store.session = 'other-x'
-        with self.assertRaises(Refusal) as cm:
-            self.verb('release', 'FOO', WHY)
-        self.assertIn('neither kit-a nor a successor of it', str(cm.exception))
-        self.assertEqual(self.asked, [])
-        self.assert_held()
-
-    def test_an_unread_sessions_json_allows_the_exact_key_only(self):
-        self.seed_pull()
-        self.store.session = 'kit-b'
-        with mock.patch.object(omod, 'launcher_stems', side_effect=OSError('gone')):
-            with self.assertRaises(Refusal) as cm:
-                self.verb('release', 'FOO', WHY)
-            self.assertIn('sessions.json cannot be read', str(cm.exception))
-            self.assert_held()
-            self.store.session = 'kit-a'
-            self.verb('release', 'FOO', WHY)
-        self.assert_cleared('FOO')
-
-    def test_a_pull_with_no_pulled_session_keeps_the_old_refusal(self):
-        self.seed_pull(session=None)
-        with self.assertRaises(Refusal) as cm:
-            self.verb('release', 'FOO', WHY)
-        self.assertIn('is live', str(cm.exception))
-        self.assertNotIn('quiet', str(cm.exception))
-        self.assertEqual(self.asked, [])
-        self.assert_held()
-
-    def test_no_session_is_refused(self):
-        self.seed_pull()
-        self.store.session = None
-        with self.assertRaises(Refusal) as cm:
-            self.verb('release', 'FOO', WHY)
-        self.assertIn('no `--session` names the caller', str(cm.exception))
-        self.assert_held()
 
     def test_a_tree_that_is_not_quiet_refuses_naming_why(self):
         for why in ('process pid 7 python.exe has its current directory in x',

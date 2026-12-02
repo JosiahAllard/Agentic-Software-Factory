@@ -273,11 +273,11 @@ class FilesTest(Base):
 
     def test_the_rules_folder_is_beside_the_log(self):
         f = files.of_config({'ledger_path': self.log, 'ledger_dir': None})
-        self.assertEqual(f.rules, os.path.join(self.dir, 'rules'))
+        self.assertEqual(f.rules, (os.path.join(self.dir, 'rules'),))
 
     def test_split_rules_are_in_the_ledger_dir(self):
         f = files.of_config({'ledger_path': self.log, 'ledger_dir': self.dir, 'ledger_repos': ['pm']})
-        self.assertEqual(f.rules, os.path.join(self.dir, 'rules'))
+        self.assertEqual(f.rules, (os.path.join(self.dir, 'rules'),))
 
     def test_the_books_are_the_lower_case_md_files_with_the_shared_one_last(self):
         for name in ('kit', 'all', 'beta'):

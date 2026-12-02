@@ -201,16 +201,15 @@ def add(path, repo, prov, q, a, decides, source, supersedes='-', when=None, repo
             _books_or_refuse(rule.folder, book, [new] + list(others))
         write_atomic(path, new)
         if book is not None:        # the second write, still under the one lock
-            write_atomic(os.path.join(rule.folder, rulebook.file_name(book.name)),
-                         rulebook.render(book))
+            write_atomic(book_path, rulebook.render(book))
     if len(decides) > E.DECIDES_NUDGE:
         warnings.insert(0, "%s's Decides is %d characters; keep it to one line under %d"
                         % (rid, len(decides), E.DECIDES_NUDGE))
     return Added(rid, warnings)
 
 
-# A rulebook change paired with a log entry (docs/ledger.md "Rulebooks"). folder: the rules folder
-# (kitlib.ledger.files `Files.rules`). op: 'set' (key, topic, text, checked: the hash `conflicts`
+# A rulebook change paired with a log entry (docs/ledger.md "Rulebooks"). folder: the rules folder,
+# or the tuple of them (kitlib.ledger.files `Files.rules`). op: 'set' (key, topic, text, checked: the hash `conflicts`
 # printed), 'dropped' (key) or 'header' (repos, title; the book is made when absent).
 # book: a rulebook name (`all` or an existing one) that replaces rulebook.target's choice for the log repo.
 RuleChange = collections.namedtuple('RuleChange', 'folder op key topic text checked repos title book',
@@ -234,9 +233,12 @@ def _book_name(books, repo, book):
 
 
 def rule_target(folder, repo, book=None):
-    """`(book name, path)` of the rulebook a rule change for log repo `repo` writes (`book`: named)."""
+    """`(book name, path)` of the rulebook a rule change for log repo `repo` writes (`book`: named):
+    where that book is, among `folder`'s folders (one, or `Files.rules`' tuple); a book not made
+    yet goes in the first."""
     name = _book_name(load_books(folder), repo, book)
-    return name, os.path.join(folder, rulebook.file_name(name))
+    where = rulebook.paths(folder).get(name)
+    return name, where or os.path.join(rulebook.folders(folder)[0], rulebook.file_name(name))
 
 
 def _rule_change(rule, repo, rid, decides, warnings):

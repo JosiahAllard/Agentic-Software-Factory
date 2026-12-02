@@ -303,7 +303,8 @@ class Consultant(Base):
         self.assertIn('You are consultant-myrepo, a consultant session', out)
         self.assertIn('digest docs/conventions-digest.md, then your notes file %s ' % notes, out)
         self.assertIn("reply ''ready'', and stay idle until asked", out)
-        self.assertIn("as ''engineering call for delegated logging''", out)
+        self.assertIn("rulebook (ledger.py rules --repo), citing the rule''s key", out)
+        self.assertNotIn('delegated logging', out)
         self.assertIn('Never edit code, commit, land or dispatch builds', out)
 
     def test_notes_path_relative_or_absolute(self):
@@ -346,10 +347,9 @@ class Consultant(Base):
         self.signed_out('3')
         self.refused('Account 3 is not signed in', account='3')
 
-    def test_the_consultant_logs_calls_to_the_pm_by_both_live_names(self):
+    def test_the_consultant_relays_no_call_for_logging(self):
         out = self.cons()
-        self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app, or "
-                      "''pm-session'' when the launcher resumed it", out)
+        self.assertNotIn('ListAgents shows its session as', out)
 
     def test_one_consultant_per_repo_unless_replace(self):
         self.live()

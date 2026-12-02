@@ -197,5 +197,83 @@ class CommitTest(unittest.TestCase):
         self.assertNotIn('NOT CHECKED', r.stdout)
 
 
+BOOK = """# Repo rules
+Repos: repo
+
+## Landing
+- landing.%s: %s (from H-repo-0001)
+"""
+
+
+class InRepoTest(unittest.TestCase):
+    """A repo whose checkout holds rulings/rules/repo.md: its book is read there, and a write to it
+    is refused unless -C is a linked worktree of it, and with --commit or --push."""
+
+    def setUp(self):
+        self.repo = TempRepo()                       # its checkout folder is `repo`
+        self.addCleanup(self.repo.cleanup)
+        self.repo.write('rulings/rules/repo.md', BOOK % ('own', 'The repo copy.'))
+        self.repo.commit('own rulebook', 'rulings/rules/repo.md')
+        self.dir = os.path.join(self.repo.base, 'ledger')
+        os.makedirs(os.path.join(self.dir, 'rules'))
+        with open(os.path.join(self.dir, 'rules', 'repo.md'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(BOOK % ('old', 'The ledger_dir copy.'))
+        self.home = os.path.join(self.repo.base, 'home')
+        os.makedirs(self.home)
+        machine_config(self.home, {'ledger_dir': self.dir, 'ledger_repos': ['repo', 'pm'],
+                                   'launcher': {'repos': {'repo': self.repo.root}}}, case=self)
+        self.env = dict(fixture_env(), USERPROFILE=self.home, HOME=self.home, CLAUDE_AGENT_MODEL='')
+        self.wt = os.path.join(self.repo.base, 'wt')
+        self.repo.git('worktree', 'add', '-q', self.wt, '-b', 'kit/wt')
+
+    def run_tool(self, *args):
+        return subprocess.run([sys.executable, TOOL] + list(args), capture_output=True, text=True,
+                              env=self.env, timeout=120, cwd=self.repo.root)
+
+    def snapshot(self):
+        out = {}
+        for top in (self.dir, os.path.join(self.repo.root, 'rulings'), os.path.join(self.wt, 'rulings')):
+            for folder, _, names in os.walk(top):
+                for n in names:
+                    with open(os.path.join(folder, n), encoding='utf-8') as f:
+                        out[os.path.join(folder, n)] = f.read()
+        return out
+
+    def refused(self, *args):
+        before = self.snapshot()
+        r = self.run_tool(*args)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('REFUSED:', r.stderr)
+        self.assertIn("own rulings file", r.stderr)
+        self.assertEqual(self.snapshot(), before)
+        return r
+
+    def test_rules_reads_the_book_in_the_repo(self):
+        out = self.run_tool('rules', '--repo', 'repo')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('landing.own: The repo copy.', out.stdout)
+        self.assertNotIn('landing.old', out.stdout)
+
+    def test_a_write_from_the_main_checkout_is_refused(self):
+        self.refused(*add_args('repo'))
+        self.refused('retire', hid('repo', 1), '--class', 'spent', '--why', 'Done.')
+        self.refused('rule-drop', 'landing.own', '--repo', 'repo', '--prov', 'selected', '--why', 'Gone.',
+                     '--source', 'chat')
+        self.refused('rule-set', '--repo', 'repo', '--repos', 'repo', '--prov', 'selected', '--why', 'Name.',
+                     '--source', 'chat')
+
+    def test_push_is_refused_even_in_a_worktree(self):
+        self.refused('-C', self.wt, *add_args('repo', 'Use this.', 'selected', 'chat', '--push',
+                                              '--model', 'Test Model 1'))
+
+    def test_a_worktree_writes_its_own_copy(self):
+        r = self.run_tool('-C', self.wt, *add_args('repo'))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(), hid('repo', 1))
+        self.assertTrue(os.path.isfile(os.path.join(self.wt, 'rulings', 'repo.md')))
+        self.assertFalse(os.path.exists(os.path.join(self.repo.root, 'rulings', 'repo.md')))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'repo.md')))
+
+
 if __name__ == '__main__':
     unittest.main()

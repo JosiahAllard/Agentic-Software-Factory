@@ -7,7 +7,7 @@ itself (the front end reads no section file); otherwise nothing runs.
 
 Opted in, the check judges only a commit that changes a ledger file or a rulebook (`targets`, from
 the machine config through kitlib.ledger.files: the `ledger_path` file, or with `ledger_dir` every
-repo's file and the frozen `ledger_path`, and the rulebooks in the `rules` folder beside them): any
+repo's file and the frozen `ledger_path`, and the rulebooks in the `rules` folders beside them): any
 other commit passes after one `git diff --cached`. Such a commit is refused
 when any of them has unstaged changes, whichever was staged (`tools/ledger.py check` reads the
 working files of all, so all must be what the commit holds); otherwise it runs
@@ -63,37 +63,41 @@ def command(root):
     return [sys.executable, LEDGER_TOOL, 'check', '--base', 'HEAD']
 
 
-def targets(home=None):
+def targets(home=None, here=None):
     """The ledger files and the rulebooks, from the machine config: the `ledger_path` file for the
     one-file ledger; with `ledger_dir`, every repo's file, then the frozen `ledger_path` when set;
-    then the rulebook files (kitlib.ledger.rulebook `paths`) present when it is called. Raises
-    ConfigError when the config cannot be read or sets neither `ledger_path` nor `ledger_dir`."""
-    found = files.of_config(config.user_config(home))
+    then the rulebook files (kitlib.ledger.rulebook `paths`) present when it is called. `here`: the
+    committing checkout, whose own `rulings/` files they are when it is a repo's worktree
+    (files.of_config). Raises ConfigError when the config cannot be read or sets neither
+    `ledger_path` nor `ledger_dir`."""
+    found = files.of_config(config.user_config(home), here)
     if found is None:
         raise ConfigError('no ledger_path or ledger_dir in %s' % config.user.display(home))
     return (tuple(found.repos.values()) + ((found.frozen,) if found.frozen else ())
             + tuple(rulebook.paths(found.rules).values()))
 
 
-def rules_folder(home=None):
-    """The rulebook folder from the machine config (None when it sets no ledger)."""
-    found = files.of_config(config.user_config(home))
+def rules_folder(home=None, here=None):
+    """The rulebook folders from the machine config (None when it sets no ledger)."""
+    found = files.of_config(config.user_config(home), here)
     return found.rules if found is not None else None
 
 
 def staged_rulebooks(root, staged, folder):
-    """The entries of `staged` that are a rulebook file name in `folder`, present or not: a staged
-    deletion leaves no file for `rulebook.paths` to list, yet the check must still run for it."""
+    """The entries of `staged` that are a rulebook file name in `folder` (one, or a tuple of them),
+    present or not: a staged deletion leaves no file for `rulebook.paths` to list, yet the check
+    must still run for it."""
+    folder = rulebook.folders(folder)
     if not folder:
         return []
-    want, want_real = _key(folder), _real(folder)
+    want, want_real = {_key(f) for f in folder}, {_real(f) for f in folder}
     out = []
     for rel in staged:
         name = rel[:-3].rsplit('/', 1)[-1]
         if not (rel.endswith('.md') and rulebook.NAME_RE.match(name) and name == name.lower()):
             continue
         where = os.path.dirname(os.path.join(root, rel))
-        if _key(where) == want or _real(where) == want_real:
+        if _key(where) in want or _real(where) in want_real:
             out.append(rel)
     return out
 
@@ -159,7 +163,7 @@ def check(commit, home=None):
     if not on:
         return 0, None
     try:
-        paths = targets(home)
+        paths = targets(home, root)
     except ConfigError as e:
         return 1, 'pre-commit: ledger check cannot run: %s%s' % (e, REFUSED)
     staged = commit.staged()
@@ -167,7 +171,7 @@ def check(commit, home=None):
     # A staged rulebook deletion is a target too: the file is gone, so `paths` does not list it.
     # The check then runs as for any rulebook change (tools/ledger.py check --base HEAD judges the
     # rulebooks left against HEAD and the ledger's entries for the drop).
-    gone = [r for r in staged_rulebooks(root, staged, rules_folder(home)) if r not in hit]
+    gone = [r for r in staged_rulebooks(root, staged, rules_folder(home, root)) if r not in hit]
     hit += gone
     if not hit:
         return 0, None

@@ -2,10 +2,13 @@
 
 With `ledger_dir` set the ledger is split: one file `<ledger_dir>/<repo>.md` per `ledger_repos`
 name, ids `H-<repo>-nnnn`; the one-file `ledger_path`, when set too, is the frozen ledger of the
-`R-nnnn` ids, read and never written.
+`R-nnnn` ids, read and never written. A repo whose checkout (`launcher.repos`) holds
+`rulings/rules/<repo>.md` keeps its log and rulebook there instead (IN_REPO), and its copies in
+`ledger_dir` are ignored.
 Without `ledger_dir`, `ledger_path` is the one ledger, written as before.
 
-Pure over the config dict (kitlib.config.user.user_config's), except `others`, which reads files.
+Over the config dict (kitlib.config.user.user_config's), reading only whether each in-repo
+rulebook exists (and with `here`, where that checkout is); `others` reads files.
 """
 import collections
 import os
@@ -14,24 +17,95 @@ from kitlib.config.user import files_of
 from kitlib.git import repo as gitrepo
 
 from . import read, rulebook, safepath
-from .errors import Usage
+from .errors import Refused, Usage
 from .fmt import repo_of
 
+IN_REPO = 'rulings'     # a repo's own ledger folder in its checkout: <repo>.md and rules/<repo>.md
+
 # split: True with ledger_dir. repos: {repo: path} in ledger_repos order ({} unsplit). frozen: the
-# ledger_path file or None. rules: the rulebooks' folder (kitlib.ledger.rulebook), `rules` beside
-# the log files.
-Files = collections.namedtuple('Files', 'split repos frozen rules', defaults=(None,))
+# ledger_path file or None. rules: the rulebooks' folders (kitlib.ledger.rulebook), `rules` beside
+# the log files: the ledger_dir one (or the one beside ledger_path) first, then each in-repo repo's.
+# homes: {repo: checkout} of every ledger_repos name launcher.repos maps, in-repo or not.
+Files = collections.namedtuple('Files', 'split repos frozen rules homes', defaults=(None, None))
 
 
-def of_config(cfg):
-    """The Files of a machine config, or None when it sets neither ledger_dir nor ledger_path."""
+def of_config(cfg, here=None):
+    """The Files of a machine config, or None when it sets neither ledger_dir nor ledger_path.
+    `here`: the checkout the caller acts in; when it is a linked worktree of a mapped repo's
+    checkout, that repo's files are the worktree's."""
     folder, frozen = cfg.get('ledger_dir'), cfg.get('ledger_path')
     if folder:
-        return Files(True, files_of(cfg), frozen, os.path.join(folder, rulebook.FOLDER))
+        repos, homes = files_of(cfg), checkouts(cfg, here)
+        rules = [os.path.join(folder, rulebook.FOLDER)]
+        for name, home in homes.items():
+            own = os.path.join(home, IN_REPO)
+            if os.path.isfile(os.path.join(own, rulebook.FOLDER, rulebook.file_name(name))):
+                repos[name] = os.path.join(own, name + '.md')
+                rules.append(os.path.join(own, rulebook.FOLDER))
+        return Files(True, repos, frozen, tuple(rules), homes)
     if frozen:
         beside = os.path.dirname(os.path.abspath(frozen))
-        return Files(False, {}, frozen, os.path.join(beside, rulebook.FOLDER))
+        return Files(False, {}, frozen, (os.path.join(beside, rulebook.FOLDER),), {})
     return None
+
+
+def checkouts(cfg, here=None):
+    """`{repo: checkout}` for each `ledger_repos` name a `launcher.repos` folder maps to (its
+    folder name by rulebook.normal), with `here`'s worktree for the checkout it is a linked
+    worktree of. Without ledger_dir: {}."""
+    names = files_of(cfg)
+    launcher = cfg.get('launcher') if isinstance(cfg.get('launcher'), dict) else {}
+    out = {}
+    for path in (launcher.get('repos') or {}).values():
+        name = rulebook.normal(os.path.basename(os.path.normpath(str(path))))
+        if name in names and name not in out:
+            out[name] = str(path)
+    if here and out:
+        place = gitrepo.classify(here)
+        main = gitrepo.main_checkout_toplevel(here, place) if place.kind == gitrepo.LINKED else None
+        for name, path in out.items():
+            if main and gitrepo.same_path(main, path):
+                out[name] = place.top
+    return out
+
+
+def home_of(found, path):
+    """The checkout of `found.homes` whose IN_REPO folder holds `path` (not in ledger_dir), or None."""
+    if found.rules and gitrepo.inside(path, os.path.dirname(found.rules[0])):
+        return None
+    for home in (found.homes or {}).values():
+        if gitrepo.inside(path, os.path.join(home, IN_REPO)):
+            return home
+    return None
+
+
+def writable(found, here, paths, committing=False):
+    """Refused unless each of `paths` a write changes (a log, a rulebook) that is a repo's own
+    (home_of) is in `here`, a linked worktree of that repo, with no commit of ledger.py's own:
+    the branch is committed and lands as any other. A ledger_dir file is not judged here."""
+    place = None
+    for path in paths:
+        home = home_of(found, path)
+        if home is None:
+            continue
+        if committing:
+            raise Refused("%s is a repo's own rulings file: --commit and --push are for ledger_dir files; "
+                          'write it in a linked worktree with -C, then commit that branch and land it' % path)
+        place = place or gitrepo.classify(here or os.getcwd())
+        if place.kind != gitrepo.LINKED or not gitrepo.same_path(place.top, home):
+            raise Refused("%s is a repo's own rulings file, written only in a linked worktree of that "
+                          'repo: run ledger.py -C <worktree>, then commit that branch and land it' % path)
+
+
+def held_rules(found, git=False):
+    """The rulebook folders the guard holds (kitlib.guard.rules_edit.ledger_guarded): the first of
+    `found.rules`, and against edits and shell writes (not `git`) `<checkout>/rulings/rules` of
+    every mapped checkout, made or not: a main checkout's own rulebooks are written only on a
+    worktree branch that lands, and git that brings them in (a pull, a merge) passes."""
+    out = list(found.rules[:1])
+    for home in () if git else (found.homes or {}).values():
+        out.append(os.path.join(home, IN_REPO, rulebook.FOLDER))
+    return out
 
 
 def path_of(files, rid):

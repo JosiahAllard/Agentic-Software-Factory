@@ -3,7 +3,7 @@
 The Action Hub's `fill-watch` timed job (`kitlib/hubjobs/fill_watch.py`; docs/hub-push.md "Push
 notifications", the Timed jobs item). It tells a live coordinator when it has a free slot and
 `next` has startable work. Coordinators under-fill their slots, and their hourly fill-check cron
-is the only other backstop. The owner's design has five stages:
+is the only other backstop. The owner's design has four stages:
 
 | Stage | What | State |
 | --- | --- | --- |
@@ -11,7 +11,6 @@ is the only other backstop. The owner's design has five stages:
 | 2 | What was told survives a hub restart (`fill-watch.json`) | built |
 | 3 | Auto-pull: the hub pulls into a free slot the coordinator leaves empty | built |
 | 4 | Stand-down: limits that stop the auto-pull, named in the nudge | built |
-| 5 | The PM fill event: the PM hears when a slot stays empty | built |
 
 ## The watch
 
@@ -57,12 +56,12 @@ the hub's delivery object to its sessions.json key:
     [hub push] fill: 2 free, 3 startable: EX-A, EX-B, EX-C route:<key>
     auto-pull stood down: queued 3>=3
     A hub fill watch saw a free slot and startable records: run `backlog.py next`, pull and dispatch
-    to fill your slots (coordinator role, Slots), unless the PM holds new work or you are
+    to fill your slots (coordinator role, Slots), unless a fill hold stops new work or you are
     checkpointing or standing down. No reply is needed.
 
 The second line is there only while a stand-down holds ("Stand-down"). The `unless` clause defers
-to holds the hub cannot see (a PM hold given only in a message, a checkpoint the hub was not told
-of). A hold set with `launch.py fill-hold` sends no nudge at all ("PM hold and usage").
+to holds the hub cannot see (a hold given only in a message, a checkpoint the hub was not told
+of). A hold set with `launch.py fill-hold` sends no nudge at all ("Fill hold and usage").
 
 At most 5 ids are shown, then `+N more`. It carries record ids, counts and the kit's own
 stand-down codes, never free text. Nothing goes to the PM.
@@ -86,7 +85,7 @@ key:
     20 minutes run from the nudge that names the slot. A nudge for new ids alone keeps it.
 - `in_flight`: the in-flight count last read.
 - `pulled`, once set: the `since` of the episode the hub auto-pulled for ("Auto-pull").
-- `pm`, once set: the `since` of the episode the PM was told of ("The PM fill event").
+- `pm`: an older hub's mark of the episode it told the PM of, read and left alone.
 
 A key is dropped when its coordinator is forgotten (above). Its entry stays as it was while its
 store cannot be read, while the usage crossover claims it, and when a hub stop ends the run before
@@ -143,19 +142,19 @@ none). A record whose `at`, or a session whose start, cannot be read stays pendi
 hub cannot read (or a hub that gives the job no read) stand it down as `handoff unread`.
 
 The stand-downs above never stop the nudge: the coordinator still hears of its free slot, with
-the reason. The two in "PM hold and usage" are the exception: they stop the nudge and the waits notices too.
+the reason. The two in "Fill hold and usage" are the exception: they stop the nudge and the waits notices too.
 
-### PM hold and usage
+### Fill hold and usage
 
 Read in this order (make's `quiet`), once per repository per run, for every live coordinator the
 usage crossover is not moving, before its waits notices, its slots and the repository's
 stand-down. Each beats a repository stand-down and sends nothing: no nudge, no waits notice, no
-pull, no PM event (a stand-down's or the waits' 24-hour one). The job's note names it; the
+pull. The job's note names it; the
 coordinator's told state is dropped, so when it ends the episode starts afresh: a nudge, then the
 auto-pull 20 minutes later. Its waits pairs are kept, so a pair already pushed is not pushed
 again.
 
-- A PM hold: `hold machine` or `hold repo`. The PM sets it with
+- A fill hold: `hold machine` or `hold repo`. The PM sets it with
   `python <kit>/tools/launch.py fill-hold --repo NAME --reason TEXT [--until ISO]` (`--machine` in
   place of `--repo` for every repository; NAME is a `launcher.repos` name and covers every
   coordinator of that repository), ends it with `fill-hold --repo NAME --clear` (or
@@ -210,17 +209,6 @@ episode again.
 
 A pull that raises is a note in the job's health; the episode's one try is spent.
 
-## The PM fill event
-
-One hub job push to the PM (`JOB_EACH['fill']`), once per episode per coordinator key, with detail
-`<key>:<free slots>:<why>`. It goes 20 minutes into an episode when:
-
-- a stand-down holds: `<why>` is the stand-down's code (`off`, `queued`, `idle`, `unread` or
-  `handoff`);
-- or the auto-pull leaves slots free: `<why>` is `unfilled` and the count is the slots left.
-
-`pm` in `fill-watch.json` marks it sent for the episode.
-
 ## Known limits
 
 - Inference: the cap is `backlog.cap`. A coordinator that runs fewer or more agents than that
@@ -232,8 +220,8 @@ One hub job push to the PM (`JOB_EACH['fill']`), once per episode per coordinato
     slot is busy.
   - reviewers, test runners and other agents with no pulled record of their own are not seen.
     While they run, the watch can count a slot free that the coordinator is using.
-- A PM hold given only in a message is invisible to the hub: the auto-pull pulls past it. Only a
-  hold set with `launch.py fill-hold` stands the watch down ("PM hold and usage").
+- A hold given only in a message is invisible to the hub: the auto-pull pulls past it. Only a
+  hold set with `launch.py fill-hold` stands the watch down ("Fill hold and usage").
 - The auto-pull runs only the checks named in "Auto-pull": the store's own refusals and the
   hub's `held`. It writes no coordinator log note.
 - The auto-pull's branch area is the sessions.json key in lower case, not a configured prefix

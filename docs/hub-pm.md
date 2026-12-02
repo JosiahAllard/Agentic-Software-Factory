@@ -19,8 +19,8 @@ done`; a bound question's filed answer the hub marks done itself once its asker 
 hub"), so each `pending` read lists it again and a plain wait would print it again at once: a caller
 that does wait passes `--except` and every id it has acted on (`wait --pending --for <its key> --except
 Q-7 T-3`). Every verb takes `--port N` and `--json` (the server's answer as one JSON line). The server
-alone decides what a role may do: the owner's verbs (answer, todos done, stories add and withdraw, to-pm
-add and send, inbox read) are refused to the agent. The creator of an open question or to-do changes it
+alone decides what a role may do: the owner's verbs (answer, todos done, stories add and withdraw, inbox
+read) are refused to the agent. The creator of an open question or to-do changes it
 with `edit` and removes it with `withdraw`, naming the `from` it was added with and the version it read;
 the owner never edits an agent's item and only removes one (docs/hub-questions.md "questions/Q-NNN" and docs/hub-records.md "todos/T-NNN").
 
@@ -49,10 +49,6 @@ Verbs (the docstrings of `kitlib/hubsite/cli/` are the source), with the line ea
 | `stories add --repo R --title T --story-file F [--urgent]` (owner) | `SUBMITTED S-2` |
 | `stories set S-1 --status review\|questions\|added\|declined [--reviewer NAME] [--review-note TEXT] [--backlog-id ID] [--closed-note TEXT] --if-version V` | `SET S-1 <status>` |
 | `stories withdraw S-1` (owner) | `WITHDRAWN S-1` |
-| `to-pm [--status S] [--repo R]` | `P-1 queued [repo] text` |
-| `to-pm add --text T [--kind K] [--repo R] [--urgent]` (owner) | `QUEUED P-2` |
-| `to-pm send` (owner) | `SENT P-1 P-2` or `SENT nothing` |
-| `to-pm reply P-1 TEXT [--if-version V]` | `REPLIED P-1` |
 | `inbox` | `M-1 unread [repo] title` |
 | `inbox add --text T [--title T] [--repo R] [--ref ID] [--asked TEXT] [--refs ID ...] [--from NAME]` | `POSTED M-2` |
 | `inbox read M-1 [--undo] [--if-version V]` (owner) | `READ M-1` or `UNREAD M-1` |
@@ -63,8 +59,8 @@ Verbs (the docstrings of `kitlib/hubsite/cli/` are the source), with the line ea
 | `approvals show A-1` | status, repo, head, title, reason, then `<path> <base_blob> -> <blob>` per file |
 | `approvals add --title T --file PATH CONTENT_FILE [--file ...] [--checkout DIR] [--repo R] [--head SHA] [--reason TEXT]` | `REQUESTED A-001` (docs/hub-approvals.md "approvals/A-NNN") |
 | `approvals withdraw A-1 --from KEY --if-version V` | `WITHDRAWN A-1` |
-| `pending [--for KEY]` | `<kind> <id> [repo] to=<route> from=<key> [class=C] title`; with `--for pm` the classed answers come last, after an `AUDIT classed answers, no record to file into:` line (docs/hub-questions.md "A question's class") |
-| `wait [--since REV] [--timeout S] [--pending [--for KEY] [--except ID ...]]` | `HUB <rev> <kind> <id> to=<route> from=<key> <title>` (pending) or `HUB <rev> <collection> <id> <op> <status>`; `HUB <rev> reset: the store is behind --since; read it again` after a reset |
+| `pending [--for KEY]` | `<kind> <id> [repo] from=<key> [class=C] title`; with `--for pm` the classed answers come last, after an `AUDIT classed answers, no record to file into:` line (docs/hub-questions.md "A question's class") |
+| `wait [--since REV] [--timeout S] [--pending [--for KEY] [--except ID ...]]` | `HUB <rev> <kind> <id> from=<key> <title>` (pending) or `HUB <rev> <collection> <id> <op> <status>`; `HUB <rev> reset: the store is behind --since; read it again` after a reset |
 | `validate [--store PATH]` | `VALIDATE <LEVEL> <document> <field>: <message> [<code>]` |
 | `serve`, `status`, `setup`, `open`, `unpair`, `stop`, `restart` | see docs/hub-serving.md "Serving it" |
 
@@ -74,23 +70,21 @@ Notes on the table:
   `questions done` and every `edit` and `withdraw` require `--if-version`. `--if-version V` is the
   version of the document the caller read and decided on (the `v2` of the `questions` and `stories`
   lines); a document that has moved on is refused (`REFUSED conflict`).
-- `questions log` and `to-pm reply` take no ruling id: the hub stores none, and the API refuses a body
+- `questions log` takes no ruling id: the hub stores none, and the API refuses a body
   with `ruling` (`invalid`, field `ruling`). `questions log` is refused (`invalid`, field `status`) for
   a question that is neither answered nor filed.
 - `hub.py pending` lists the owner input not yet handled: questions answered and not logged or done,
-  stories submitted, To PM items sent, to-dos done or added by the owner without `pm_ack`, and
+  stories submitted, to-dos done or added by the owner without `pm_ack`, and
   approvals the owner decided that are not consumed (`kitlib.hubsite.store.pending_items`; an approved
   one until it is consumed or expires, 30 days after the decision (24 hours for an op approval), a
   denied one for 24 hours after it).
-  Each item carries `from`, the session key it is for, and `route`, the key that is to handle it now
-  (the line's `from=` and `to=`). A question or to-do is for the launcher session key it was posted
-  `--from` while that key is still in sessions.json; everything else (a to-do's free-text `from`, the
-  owner's own items, stories, To PM items, and a question whose session has gone) is for `pm`
+  Each item carries `from`, the session key it is for (the line's `from=`): the `from` a question or
+  to-do was posted with; everything else (none, `pm`, the owner's own items, stories) is for `pm`
   (`kitlib.hubsite.api.Api.pending`). An approval has no `from`: it is for the coordinator of its
   repository, the configured repository whose origin remote is the approval's `repo`, keyed by the
   first of that repository's coordinator keys (its name first, then its coordinator sessions in
-  sessions.json) that is in sessions.json, and for `pm` otherwise. `pending --for KEY`
-  lists only KEY's items, and `pending --for pm` the items routed to `pm`, every answered question and
+  sessions.json) that is in sessions.json, else the first of them. `pending --for KEY`
+  lists only KEY's items, and `pending --for pm` the PM's own items, every answered question and
   every decided approval; reading it marks nothing, so the item stays pending for every reader until it
   is logged, acknowledged, consumed or past its window.
 - `hub.py wait --pending` waits until an item is pending (one already pending ends it at once) and
@@ -99,8 +93,7 @@ Notes on the table:
   marks nothing. `wait [--since REV]` waits for any change; `--for` or `--except` without `--pending` is
   a usage error. `--timeout S` exits 4 with no line when nothing came. No session keeps a wait running:
   the PM and each coordinator read `pending --for <key>` once at start and the hub pushes the rest
-  (docs/hub-push.md "Push notifications"); the verb stays for a caller that wants it. The page still shows a PM wait as
-  listening, so with push alone it shows no PM listening. A plain `wait --pending` would end at once,
+  (docs/hub-push.md "Push notifications"); the verb stays for a caller that wants it. A plain `wait --pending` would end at once,
   again and again, on an item a creator holds and has not acknowledged.
 
 At each start, resume and compact the PM session-start checklist (docs/pm-start.md) says whether the
@@ -108,40 +101,30 @@ server is up, how many items are pending, and the push and session-watch state f
 
 ### Who handles a pending item
 
-Each pending item goes to the session that created it while that session can be reached, and to the PM
-otherwise, so the PM is the fallback for a creator that is gone (`route`, "Routes" in the
-`kitlib/hubsite/api.py` docstring). An item the creator picked up stays its own for `HAND_OVER_S`
-(4 hours), so a live coordinator keeps it through a long build; one whose key has left sessions.json
-is the PM's at once:
-- An item for `pm` is the PM's.
-- An item for a session key, before it is handed over, is that key's while the key can be reached: a
-  push was written to it within `ACK_WINDOW_S` (`Api.pushed`, which the push worker calls for each
-  written try to a key other than `pm`), the usual case since no session keeps a wait open; or a `wait
-  --pending --for <key>` is open now, or one started or ended within `REACH_GRACE_S` (the 55-second
-  wait limit plus 30 seconds). Otherwise it is the PM's.
-- A `pending` or `wait` `--for <key>` that returns one of the key's items hands it over. The item is
-  then the key's for `HAND_OVER_S` (4 hours, the backlog's quiet bar) from the first hand-over, and the PM's after that while
-  it is still pending. The creator ends it by acting on it: `todos ack` for a to-do; an answered
-  question stays pending until the PM logs it (`questions log`) or, when it needs no ruling (a one-off
-  go such as a landing or archive go, which the ledger and the rulebooks keep out), marks it done
-  (`questions done <id> --why <text> --if-version V`; status `done`, with `done_why` and `done_at`).
-  Only the asker (the question's `from`) or the PM (`pm`) marks it done: the body's optional `from`
-  (default `pm`) must be one of the two, else `forbidden` (field `from`) and the question is unchanged;
-  like the edit check it is a claim, since agents share one token. A done question is no longer pending
-  and its push ends (`questions_done`). A question bound to a record whose answer the hub filed (status
-  `filed`, docs/hub-questions.md "Filing the answer") stays pending, with `filed` true on the item, until its asker has it: the
-  hub then marks it done itself (docs/hub-questions.md "Done by the hub"). Until then its asker may log it or mark it done:
-  both take a filed question as they take an answered one. `questions done` of a question the hub
-  already marked done writes nothing and answers ok, with its version and `done_by` `hub`; the `from`
-  check comes first, so another key is still `forbidden`.
+Each pending item is its `from` key's until it is handled, whether or not that session can be reached
+now: nothing hands it to another session, and nothing falls to the PM (owner, 2026-12-02; "Routes" in
+the `kitlib/hubsite/api.py` docstring). It stays on the owner's hub, and a session with the same key
+reads it at `pending --for <key>`:
+- An item whose `from` is none, `pm` or the owner's is `pm`'s; any other `from`, a to-do's
+  free-text name included, is listed under that name.
+- The creator ends an item by acting on it: `todos ack` for a to-do; an answered question stays
+  pending until the PM logs it (`questions log`) or, when it needs no ruling (a one-off go such as a
+  landing or archive go, which the ledger and the rulebooks keep out), marks it done (`questions done
+  <id> --why <text> --if-version V`; status `done`, with `done_why` and `done_at`). Only the asker (the
+  question's `from`) or the PM (`pm`) marks it done: the body's optional `from` (default `pm`) must be
+  one of the two, else `forbidden` (field `from`) and the question is unchanged; like the edit check it
+  is a claim, since agents share one token. A done question is no longer pending and its push ends
+  (`questions_done`). A question bound to a record whose answer the hub filed (status `filed`,
+  docs/hub-questions.md "Filing the answer") stays pending, with `filed` true on the item, until its
+  asker has it: the hub then marks it done itself (docs/hub-questions.md "Done by the hub"). Until then
+  its asker may log it or mark it done: both take a filed question as they take an answered one.
+  `questions done` of a question the hub already marked done writes nothing and answers ok, with its
+  version and `done_by` `hub`; the `from` check comes first, so another key is still `forbidden`.
 - `--for pm` lists the PM's items and every answered question, whoever asked it, because the PM logs
-  each ruling, and every decided approval. A filed question is on it only while it is the PM's: the PM
-  asked it, or its asker cannot be reached, so an answer filed while its asker is gone still reaches
-  someone. A PM wait is also woken when an item turns to the PM with no write.
+  each ruling, and every decided approval. A filed question is on it only when it is the PM's or a
+  standing rule.
 - A decided approval is for its repository's coordinator and listed for the PM too. It stops being
   pending with no write: once consumed, at its expiry, or 24 hours after a denial.
-- A submitted skill edit is for the kit's coordinator (docs/hub-skill-pages.md "skill_edits/E-NNN") on the same terms as any
-  other key, else the PM's; it stops being pending when it is committed, failed, superseded or withdrawn.
-- This state lives in the server's memory only: after a restart every item is the PM's until its
-  creator waits again. To-dos whose `from` is a free-text name are the PM's.
+- A submitted skill edit is for the kit's coordinator (docs/hub-skill-pages.md "skill_edits/E-NNN"); it
+  stops being pending when it is committed, failed, superseded or withdrawn.
 

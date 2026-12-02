@@ -31,7 +31,7 @@ Endpoints are below `/api/v1` (`kitlib.hubsite.api.BASE`).
 |---|---|---|
 | `hub_pending` | `for` | `GET /pending` |
 | `hub_wait` | `since`, `timeout_s` (default 30, at most 55: `hubvalidate.WAIT_MAX_S`), `pending`, `for` | `GET /wait` through `Client.wait` |
-| `hub_list` | `collection` (questions, todos, stories, to_pm or pages: the page cards, no body), `status`, `repo` | `GET /<collection>` |
+| `hub_list` | `collection` (questions, todos, stories or pages: the page cards, no body), `status`, `repo` | `GET /<collection>` |
 | `hub_inbox` | none | `GET /snapshot?collections=inbox`, its inbox as `{ok, items}` (the api has no inbox list route) |
 | `hub_backlog` | `repo`, `state`, `fresh` | `GET /backlog` |
 | `hub_completed` | `repo`, `days` | `GET /completed` |
@@ -66,7 +66,6 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 | `hub_todo_edit` | `id`, `from`, `if_version`; `title`, `detail`, `commands`, `repo`, `refs`, `urgent` | `POST /todos/<id>/edit` |
 | `hub_todo_withdraw` | `id`, `from`, `if_version` | `POST /todos/<id>/delete` |
 | `hub_story_set` | `id`, `status` (`hubvalidate.AGENT_STORY_STATUSES`), `if_version`; `reviewer`, `review_note`, `backlog_id`, `closed_note` | `POST /stories/<id>` |
-| `hub_to_pm_reply` | `id`; `reply`, `if_version` | `POST /to_pm/<id>/reply` |
 | `hub_inbox_post` | `text`; `title`, `ref`, `asked`, `repo`, `from`, `refs` | `POST /inbox` |
 | `hub_page_publish` | `id`, `title`, `html_file`; `summary`, `repo`, `from`, `refs`, `kind`, `folder`, `if_version` | `POST /pages` |
 | `hub_page_place` | `id`, `if_version`; `kind`, `folder`, `repo` (at least one) | `POST /pages/<id>/place` |
@@ -116,7 +115,7 @@ the default when it is absent or blank. The hub refuses any other value, a free-
 included (`invalid`, field `from`, status 400: `kitlib/hubsite/api.py` `questions_add`). The `from` of `hub_todo_add`
 and `hub_inbox_post` is a name in printable ASCII (`api._agent_from`).
 
-`hub_question_log` and `hub_to_pm_reply` take no ruling id (the hub stores none); `ruling` or
+`hub_question_log` takes no ruling id (the hub stores none); `ruling` or
 `replace` is an unknown argument. `hub_question_log` is refused (`invalid`, field `status`) for a
 question that is neither answered nor filed, a logged one included.
 
@@ -186,7 +185,6 @@ The hub server loads this code when it starts, and the MCP server when its clien
 | `hub_answer` | `POST /questions/<id>/answer` |
 | `hub_todo_done` | `POST /todos/<id>/done` |
 | `hub_story_submit` | `POST /stories` |
-| `hub_to_pm_send` | `POST /to_pm/send` |
 
 - None ships yet. `tools/list` leaves them out, and `tools/call` refuses them without reading the owner's token: `forbidden` in a session a launcher marked, `not_available` (`server.GUARD_WAIT`: the guard already denies them and the tools are not shipped yet) otherwise.
 - The guard already denies them, by these names, to every session but the owner's own: its `hub-mcp` rule (`kitlib/guard/rules_owner.py` `hub_mcp`) reads `kitlib/guard/hub.py` `OWNER_MCP_TOOLS`, which is this `OWNER_ONLY` imported (docs/guard-owner.md "Hub secrets").

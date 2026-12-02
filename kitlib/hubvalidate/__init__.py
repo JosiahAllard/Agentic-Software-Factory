@@ -40,13 +40,12 @@ Finding = collections.namedtuple('Finding', 'level rel field code message')
 
 ERROR, WARN, NOTE = 'error', 'warn', 'note'
 
-# status values per collection (docs/action-hub.md: questions, stories, todos, to_pm, finding_marks,
+# status values per collection (docs/action-hub.md: questions, stories, todos, finding_marks,
 # skill_edits; approvals: kitlib.ownerfiles.approvals)
 STATUSES = {
     'questions': ('open', 'answered', 'logged', 'done', 'filed'),
     'stories': ('submitted', 'review', 'questions', 'added', 'declined', 'withdrawn'),
     'todos': ('open', 'done'),
-    'to_pm': ('queued', 'sent', 'done'),
     'approvals': ('pending', 'approved', 'denied', 'consumed', 'expired'),
     'finding_marks': ('dismissed', 'passed_on', 'done'),
     'skill_edits': ('draft', 'submitted', 'committed', 'superseded', 'failed', 'withdrawn'),
@@ -65,18 +64,18 @@ MAX_FILES = 64                      # files in one approval
 MAX_CONTENT_BYTES = 256 * 1024      # one approved file's content, UTF-8
 # the hub MCP tool names pinned for the owner's hub writes (kitlib.hubmcp re-exports them): none ships
 # yet, and the guard reads them from here to deny them to agents
-OWNER_ONLY = ('hub_answer', 'hub_todo_done', 'hub_story_submit', 'hub_to_pm_send')
-# the collection a Q-/M-/T-/P-/S-/A-/E-/L-/C- id names (the store's id prefixes), and the fields
+OWNER_ONLY = ('hub_answer', 'hub_todo_done', 'hub_story_submit')
+# the collection a Q-/M-/T-/S-/A-/E-/L-/C- id names (the store's id prefixes), and the fields
 # that carry such ids (an A-, E-, L- or C- id is never a ref; E is a skill edit, L a landing feed
 # event, C a session's hand-off record, docs/action-hub.md)
-REF_COLLECTIONS = {'Q': 'questions', 'M': 'inbox', 'T': 'todos', 'P': 'to_pm', 'S': 'stories',
+REF_COLLECTIONS = {'Q': 'questions', 'M': 'inbox', 'T': 'todos', 'S': 'stories',
                    'A': 'approvals', 'E': 'skill_edits', 'L': 'landings', 'C': 'handoffs'}
 REF_FIELDS = {'questions': ('refs',), 'inbox': ('ref', 'refs'), 'parked': ('q',),
-              'todos': ('refs',), 'to_pm': ('refs',)}
-REPO_COLLECTIONS = ('questions', 'inbox', 'todos', 'to_pm', 'stories', 'parked', 'landings')
+              'todos': ('refs',)}
+REPO_COLLECTIONS = ('questions', 'inbox', 'todos', 'stories', 'parked', 'landings')
 ANY_REPO = ('all', 'pm', '')        # a repo tag that needs no repos/ entry
 _ID_SPLIT = re.compile(r'([0-9]+)')
-_REF = re.compile(r'(?<![A-Za-z0-9])([QMTPS])-\d+(?![A-Za-z0-9])', re.I)
+_REF = re.compile(r'(?<![A-Za-z0-9])([QMTS])-\d+(?![A-Za-z0-9])', re.I)
 # a kit plugin export folder (kitlib.pluginsource: <export_dir>/<sha12>, the default export_dir
 # %LOCALAPPDATA%\pm-kit\plugin): a plugin refresh replaces it, so a to-do command naming it goes
 # stale (plugin-path)

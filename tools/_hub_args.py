@@ -232,18 +232,6 @@ def _client_verbs(sub):
     _pins(x, required=True)
     _leaf(s, 'withdraw', 'withdraw a story (the owner)').add_argument('id')
 
-    m = _listed(sub, 'to-pm', 'list the messages to the PM; add, send, reply', S['to_pm'])
-    x = _leaf(m, 'add', 'queue a message to the PM (the owner)')
-    x.add_argument('--text', required=True)
-    x.add_argument('--kind')
-    _repo(x)
-    x.add_argument('--urgent', action='store_true')
-    _leaf(m, 'send', 'send every queued message (the owner)')
-    x = _leaf(m, 'reply', 'answer a message the owner sent')
-    x.add_argument('id')
-    x.add_argument('reply', metavar='TEXT')
-    _pins(x)
-
     i = _listed(sub, 'inbox', 'list the inbox; add, read', repo=False)
     x = _leaf(i, 'add', 'post a message for the owner')
     x.add_argument('--text', required=True)

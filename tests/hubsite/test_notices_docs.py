@@ -18,8 +18,7 @@ def dom(body, snap, hash=""):
 
 
 def snapshot(**kw):
-    d = {"revision": 3, "pending": [], "collections": {}, "views": {}, "unavailable": {},
-         "pm_seen": {"waited": None, "pulled": None, "waiting": 0}}
+    d = {"revision": 3, "pending": [], "collections": {}, "views": {}, "unavailable": {}}
     d.update(kw)
     return d
 

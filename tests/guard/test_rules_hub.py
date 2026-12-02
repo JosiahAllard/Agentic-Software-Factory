@@ -624,8 +624,6 @@ class OwnerVerbs(Hub):
         'todos -- done T-1',
         'stories add --repo r --title t --story-file s.md',
         'stories withdraw S-1',
-        'to-pm add --text hi',
-        'to-pm send',
         'inbox read M-1',
         'open',
         'open --print',
@@ -650,8 +648,6 @@ class OwnerVerbs(Hub):
         'todos ack T-1',
         'stories',
         'stories set S-1 --status review --if-version 1',
-        'to-pm',
-        'to-pm reply P-1 "done" R-2 --if-version 3',
         'inbox',
         'inbox add --text "landed" --title t',
         'pending',
@@ -682,7 +678,7 @@ class OwnerVerbs(Hub):
     def test_hub_run_as_a_module(self):
         # `python -m tools.hub` from the kit folder, or `-m hub` from tools/, runs the same parser
         for line in ('python -m tools.hub answer Q-1 --choice 1', 'cd tools && python -m hub todos done T-1',
-                     'python -mtools.hub open', 'python -B -m tools.hub to-pm send',
+                     'python -mtools.hub open', 'python -B -m tools.hub stories withdraw S-1',
                      # -m at the end of a cluster of python's flags, or after options with values
                      'python -Bm tools.hub answer Q-1 --choice 1', 'python -Im tools.hub answer Q-1 --choice 1',
                      'python -um tools.hub answer Q-1', 'python -Em tools.hub answer Q-1',
@@ -717,7 +713,7 @@ class OwnerVerbs(Hub):
     def test_hub_run_through_runpy(self):
         # `python -m runpy <module>` runs that module as -m does: runpy's argument is the script
         for line in ('python -m runpy tools.hub answer Q-1', 'python -m runpy hub todos done T-1',
-                     'python -B -m runpy tools.hub to-pm send'):
+                     'python -B -m runpy tools.hub stories withdraw S-1'):
             with self.subTest(line):
                 self.denied(lambda sub, line=line: bash(line, self.w.wt, sub), 'hub-owner-verb')
         self.denied(lambda sub: ps('python -m runpy tools.hub pair', self.w.wt, sub), 'hub-owner-verb')
@@ -819,7 +815,7 @@ class OwnerVerbs(Hub):
         rows = (
             ('py -3', lambda sub: ps('py -3 tools\\hub.py answer Q-1 --choice 1', self.w.wt, sub)),
             ('relative', lambda sub: bash('python tools/hub.py todos done T-1', self.w.wt, sub)),
-            ('python -X', lambda sub: bash('python -X utf8 tools/hub.py to-pm send', self.w.wt, sub)),
+            ('python -X', lambda sub: bash('python -X utf8 tools/hub.py stories withdraw S-1', self.w.wt, sub)),
             ('Start-Process', lambda sub: ps('Start-Process python -ArgumentList "tools/hub.py answer Q-1 --choice 1"',
                                              self.w.wt, sub)),
             ('nested bash', lambda sub: bash('bash -c "python tools/hub.py inbox read M-1"', self.w.wt, sub)),
@@ -889,7 +885,7 @@ class OwnerVerbs(Hub):
                 with self.subTest(line=args + tail):
                     self.allowed(lambda sub, s=shell, a=args, t=tail: s('python "%s" %s%s' % (self.hub, a, t),
                                                                         self.w.wt, sub))
-            for args in ('answer Q-1 --choice 1', 'to-pm send', 'approvals approve A-1'):
+            for args in ('answer Q-1 --choice 1', 'stories withdraw S-1', 'approvals approve A-1'):
                 with self.subTest(line=args + tail):
                     self.denied(lambda sub, s=shell, a=args, t=tail: s('python "%s" %s%s' % (self.hub, a, t),
                                                                        self.w.wt, sub), 'hub-owner-verb')
@@ -1054,7 +1050,7 @@ class HubMcp(Hub):
 
     def test_owner_tools_are_denied(self):
         for tool in ('mcp__plugin_pm-kit_hub__hub_answer', 'mcp__hub__hub_todo_done',
-                     'mcp__plugin_pm-kit_hub__hub_story_submit', 'mcp__hub__hub_to_pm_send',
+                     'mcp__plugin_pm-kit_hub__hub_story_submit', 'mcp__hub__hub_story_submit',
                      'mcp__plugin_pm-kit_hub__hub_approval_decide', 'mcp__hub__hub_approve',
                      'mcp__other__hub_answer'):
             with self.subTest(tool):

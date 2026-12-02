@@ -114,7 +114,7 @@ class CheckTest(unittest.TestCase):
 
     def test_statuses(self):
         f = V.validate({'questions': {'Q-1': question(status='closed'), 'Q-2': question(status=None)},
-                        'stories': {'S': {'status': 'added'}}, 'to_pm': {'P-001': {'status': 'sent'}}})
+                        'stories': {'S': {'status': 'added'}}})
         self.assertEqual(codes(f), [('questions/Q-1', 'status-unknown'),
                                     ('questions/Q-2', 'status-missing')])
         self.assertEqual(f[0].level, V.ERROR)

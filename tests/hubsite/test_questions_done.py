@@ -172,16 +172,16 @@ class RefusedTest(DoneCase):
 
 
 class PushTest(pushfix.PushCase):
-    def test_a_done_question_stops_both_pushes_and_fires_none(self):
+    def test_a_done_question_stops_its_push_and_fires_none(self):
         qid = self.ask(**{'from': 'kit'})
         self.answer(qid)
         self.worker.poll()
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], [1]))
+        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], []))
         version = self.store.get('questions', qid)['version']
         self.ok('POST', '/questions/%s/done' % qid, AGENT,
                 {'why': 'a one-off archive go', 'if_version': version})
         self.later(3 * 3600)
-        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], [1]))
+        self.assertEqual((self.attempts('kit'), self.attempts('pm')), ([1], []))
         self.assertEqual(self.worker._outbox, {}, 'the done question is still owed a push')
 
 

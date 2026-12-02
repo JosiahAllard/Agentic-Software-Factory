@@ -128,13 +128,15 @@ class FromTest(DirectCase):
         finally:
             lsettings.load = saved
 
-    def test_a_to_dos_free_text_from_is_kept_and_routed_to_the_pm(self):
+    def test_a_to_dos_free_text_from_is_kept_and_stays_its_own(self):
         tid = self.ok('POST', '/todos', AGENT, {'title': 'x', 'commands': ['dir'],
                                                 'from': 'the kit coordinator'})['id']
         self.assertEqual(self.store.get('todos', tid)['from'], 'the kit coordinator')
         self.ok('POST', '/todos/%s/done' % tid, OWNER, {})
-        self.assertEqual([(p['id'], p['from']) for p in self.pending()], [(tid, 'pm')])
+        self.assertEqual([(p['id'], p['from']) for p in self.pending()],
+                         [(tid, 'the kit coordinator')])
         self.assertEqual(self.pending(**{'for': 'kit'}), [])
+        self.assertEqual(self.pending(**{'for': 'pm'}), [])
 
 
 class ForTest(DirectCase):
@@ -165,11 +167,12 @@ class ForTest(DirectCase):
                          sorted([mine, theirs, pms]))
         self.assertEqual(sorted(self.ids(self.pending())), sorted([mine, theirs, pms]))
 
-    def test_a_question_whose_session_went_away_is_the_pms(self):
+    def test_a_question_whose_session_went_away_stays_its_askers(self):
         qid = self.ask(**{'from': 'zeta'})
         self.answer(qid)
         self.keys.discard('zeta')
-        self.assertEqual([(p['id'], p['from']) for p in self.pending()], [(qid, 'pm')])
+        self.assertEqual([(p['id'], p['from']) for p in self.pending()], [(qid, 'zeta')])
+        # the PM's list holds every answered question all the same: it logs each ruling
         self.assertEqual(self.ids(self.pending(**{'for': 'pm'})), [qid])
 
     def test_a_filtered_read_leaves_the_item_pending_for_every_reader_until_logged(self):
@@ -259,7 +262,7 @@ class WaitForTest(DirectCase):
                 ok = cond.wait_for(lambda: any(s >= rev for s in entered), 10)
             self.assertTrue(ok, 'the waiter never waited again from revision %d' % rev)
         self.store.pending, self.store.pick, self.store.wait = pending, pick, wait
-        for key in ('kit', 'pm'):           # the PM's wait reads the routes too
+        for key in ('kit', 'pm'):           # the PM's wait too
             with self.subTest(key=key):
                 qid = self.ask(**{'from': key})
                 out = {}
@@ -351,42 +354,6 @@ class WaitExceptTest(DirectCase):
         got = self.wait(0.2, **{'except': '%s,%s' % (a, b)})
         self.assertEqual((got['pending'], got['timed_out']), ([], True))
         self.assertEqual(self.ids(self.wait(5, **{'except': a})['pending']), [b])
-
-
-class PmSeenForTest(DirectCase):
-    """pm_seen ("A PM is listening.") counts only the PM's own waits and reads: none with
-    `for`, or `for=pm`. Another session's wait for its own key is not the PM listening."""
-
-    def seen_during_wait(self, **query):
-        real, during = self.store.wait, []
-
-        def blocked(since, timeout):
-            during.append(self.api.pm_seen())
-            return real(since, 0)
-        self.store.wait = blocked
-        try:
-            q = {'pending': '1', 'timeout': '0.2'}      # a for wait loops until its timeout
-            q.update(query)
-            self.ok('GET', '/wait', AGENT, query=q)
-        finally:
-            self.store.wait = real
-        return during[0]
-
-    def test_a_wait_for_another_session_is_not_the_pm_listening(self):
-        self.assertEqual(self.seen_during_wait(**{'for': 'kit'}),
-                         {'waited': None, 'pulled': None, 'waiting': 0})
-        self.assertEqual(self.api.pm_seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-
-    def test_a_read_for_another_session_is_not_the_pm_pulling(self):
-        self.pending(**{'for': 'zeta'})
-        self.assertEqual(self.api.pm_seen(), {'waited': None, 'pulled': None, 'waiting': 0})
-
-    def test_a_wait_for_pm_or_with_no_for_is_the_pm_listening(self):
-        for query in ({'for': 'pm'}, {}):
-            with self.subTest(query=query):
-                self.assertEqual(self.seen_during_wait(**query)['waiting'], 1)
-                self.assertEqual(self.api.pm_seen()['waiting'], 0)
-                self.assertEqual(self.api.pm_seen()['waited'], NOW)
 
 
 if __name__ == '__main__':

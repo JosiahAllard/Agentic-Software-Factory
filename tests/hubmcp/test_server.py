@@ -28,12 +28,12 @@ from tests.realgit import real_git
 from tests.platforms import windows_only
 
 ENTRY = os.path.join(REPO, "mcp", "hub_server.py")
-PINNED = ("hub_answer", "hub_todo_done", "hub_story_submit", "hub_to_pm_send")
+PINNED = ("hub_answer", "hub_todo_done", "hub_story_submit")
 READS = {"hub_pending", "hub_wait", "hub_list", "hub_inbox", "hub_backlog", "hub_completed",
          "hub_view", "hub_health", "hub_page"}
 CREATOR = {"hub_question_edit", "hub_question_withdraw", "hub_todo_edit", "hub_todo_withdraw"}
 WRITES = {"hub_ask", "hub_question_log", "hub_question_done", "hub_todo_add", "hub_todo_ack", "hub_story_set",
-          "hub_to_pm_reply", "hub_inbox_post", "hub_page_publish", "hub_page_place",
+          "hub_inbox_post", "hub_page_publish", "hub_page_place",
           "hub_approval_request", "hub_handoff_ready"} | CREATOR
 
 
@@ -106,7 +106,7 @@ class Pinned(Case):
         additive = {"hub_ask", "hub_todo_add", "hub_inbox_post", "hub_approval_request",
                     "hub_handoff_ready"}
         changes = {"hub_question_log", "hub_question_done", "hub_todo_ack", "hub_story_set",
-                   "hub_to_pm_reply", "hub_page_publish", "hub_page_place"} | CREATOR
+                   "hub_page_publish", "hub_page_place"} | CREATOR
         # publish replaces a page; place changes a card
         self.assertEqual(additive | changes, WRITES)
         for t in self.server().tool_list():
@@ -193,17 +193,15 @@ class Routes(Case):
         self.assertEqual(call["via"], localask.VIA_MCP)
         self.assertEqual(call["port"], 8790)
 
-    def test_the_log_and_reply_tools_take_no_ruling_id(self):
+    def test_the_log_tool_takes_no_ruling_id(self):
         for name, args in (("hub_question_log", {"id": "Q-1", "if_version": 3, "ruling": "R-9"}),
-                           ("hub_question_log", {"id": "Q-1", "if_version": 3, "replace": True}),
-                           ("hub_to_pm_reply", {"id": "P-1", "reply": "r", "ruling": "R-9"})):
+                           ("hub_question_log", {"id": "Q-1", "if_version": 3, "replace": True})):
             with self.subTest(name=name, args=sorted(args)):
                 payload, is_error = self.rpc(self.server(), name, args)
                 self.assertTrue(is_error, payload)
                 self.assertIn("unknown argument", json.dumps(payload))
         self.assertEqual(self.ask.calls, [], "a refused call asks the hub nothing")
         self.assertEqual(srv.TOOLS["hub_question_log"][1]["required"], ["id", "if_version"])
-        self.assertNotIn("ruling", srv.TOOLS["hub_to_pm_reply"][1]["properties"])
 
     def test_a_read_puts_its_arguments_in_the_query(self):
         self.rpc(self.server(), "hub_list", {"collection": "todos", "status": "all", "repo": "r"})

@@ -1197,7 +1197,7 @@ class WakeJob(JobBase):
 
 
 def item(kind, doc_id, at, sender='kit', **more):
-    return dict({'kind': kind, 'id': doc_id, 'from': sender, 'at': iso(at), 'route': sender}, **more)
+    return dict({'kind': kind, 'id': doc_id, 'from': sender, 'at': iso(at)}, **more)
 
 
 class OwnerParts(unittest.TestCase):

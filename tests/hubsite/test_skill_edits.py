@@ -381,7 +381,7 @@ class PushTest(unittest.TestCase):
         items = self.api.pending('kit')
         self.assertEqual([(d['kind'], d['from']) for d in items], [('skill_edit', 'kit')])
         self.worker.poll()
-        self.assertEqual(sorted(r for r, _ in self.push.calls), ['kit', 'pm'])
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
 
     def test_a_submitted_edit_pushes_to_the_kit_coordinator_and_done_acknowledges_it(self):
         eid = self.ok('POST', '/skill_edits', OWNER, {'skill': 'builder', 'text': NEW})['id']
@@ -389,7 +389,7 @@ class PushTest(unittest.TestCase):
         self.assertEqual(self.push.calls, [], 'a draft is pushed')
         self.ok('POST', '/skill_edits/%s/edit' % eid, OWNER, {'submit': True, 'if_version': 1})
         self.worker.poll()
-        self.assertEqual(sorted(r for r, _ in self.push.calls), ['kit', 'pm'])
+        self.assertEqual([r for r, _ in self.push.calls], ['kit'])
         text = self.push.to('kit')[0]
         self.assertIn('[hub push] skill_edit %s submitted' % eid, text)
         self.assertIn('hub skill-edit show %s --out FILE' % eid, text)

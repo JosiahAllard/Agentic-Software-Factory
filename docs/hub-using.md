@@ -15,17 +15,15 @@ ends them all too. A browser that is not paired is told on the page to run `pyth
 open` in the kit folder. The server's health is `GET /api/v1/health`.
 
 The sidebar lists the sections in groups: Home on its own; Your work (Questions, To-dos, Approvals);
-Projects (Backlog, Schedule, Docs, Landings); More (Message the PM, Usage, Agents, Skills, Settings); Upkeep (Lint findings,
+Projects (Backlog, Schedule, Docs, Landings); More (Usage, Agents, Skills, Settings); Upkeep (Lint findings,
 Automatic tasks). A count sits at the right edge of an entry and is highlighted for what waits on
 you: any pending approval, urgent question or to-do. Lint findings shows a dash until the page has
 read `GET /api/v1/findings` once (at the start and after each wait wake). On a phone the sidebar
 becomes a bar of five tabs: Home, Questions, Approvals, Schedule and More (`#more`, a page of the
 other sections with their counts). Between 761 and 1100 pixels the detail pane stacks under the list.
 
-Home is titled "Today <date>" and lists what waits on the owner in four groups: Decisions (open
-questions), Approvals (pending), Hand steps (open to-dos) and Replies from the PM (`to_pm` notes with
-status `done` and a `reply`, whose `done_at` is within `HOME_REPLY_DAYS` (7) days, newest first; the
-snapshot has no read marker). Each row opens its card in the detail pane. The machine strip sits
+Home is titled "Today <date>" and lists what waits on the owner in three groups: Decisions (open
+questions), Approvals (pending) and Hand steps (open to-dos). Each row opens its card in the detail pane. The machine strip sits
 under the title.
 
 - **Questions.** Two tabs. Questions: what the PM and the coordinators ask you, each with context,
@@ -33,10 +31,6 @@ under the title.
   Submitted (answered, not yet logged by the PM), Logged, Filed (only when a filed question exists;
   a filed answer sits there until its asker logs it), and Other (only when a question has another
   status). Answers: the PM's replies to what you asked in a note, in Unread and Read tabs.
-- **Message the PM** (`#topm`). Write the PM a question or an FYI. Add keeps it queued; Send all
-  sends every queued item at once. Tabs: Queued (editable, deletable), Sent (waiting on the PM) and
-  Done (the PM's reply; the last 30 days, with Show older). A row shows its first line with Urgent,
-  its type and its repository as chips, and opens the whole message in the detail pane.
 - **Approvals.** What an agent asked to run or change. Waiting (pending, each with Approve and Deny,
   which need a strong session) and Decided (approved, denied, used or expired, newest first, no
   buttons). The count is the pending ones.
@@ -59,8 +53,7 @@ under the title.
   is Earlier) under a heading with the count and size. The id/title box filters tree and cards, and the
   repo menu still narrows both. The selected node and the open repos are kept in the browser's
   localStorage. The existing pages were given a kind and a repo (`pages place`), so none is Unsorted. A row opens
-  its detail: the summary, refs and buttons. Ask the PM about it adds a line about the document to the
-  Message the PM form and sends nothing. Read full screen reads the body from the server into a reader;
+  its detail: the summary, refs and buttons. Read full screen reads the body from the server into a reader;
   Close or Esc (focus outside the document) shuts it. A ref on any card that names a listed document
   opens it the same way. Delete (pressed twice) removes a document; agents publish them, the page
   writes none.
@@ -105,14 +98,11 @@ under the title.
   the strong owner; a hub started under an agent session changes nothing. An agent is refused the lock
   routes.
 
-The sidebar's foot (when the hub was read, then the PM line and the push line) says whether a PM is
-listening: "A PM is listening." while a PM holds a `wait` open, else "Push delivery reaches the PM."
-while the snapshot's `push` state is `up` and its `last` is `written`, else when one last asked;
-another session's wait `--for` its own key does not count (`Api.seen`). With a push worker running,
-the line ends with the hub's session watch from the snapshot's `watcher` field (docs/session-watch.md):
-"The hub's session watch is running.", "The hub's session watch has had no success for <age>." (or
-"... has had no recent success." with no age) or "No session watch runs on this hub." (`pmSeenText`). On a phone the header also shows a "PM listening" or "No PM
-listening" pill. A second line gives the push status from the snapshot's `push` field: "Push delivery
+The sidebar's foot (when the hub was read, then the watch line and the push line) gives, with a
+push worker running, the hub's session watch from the snapshot's `watcher` field
+(docs/session-watch.md): "The hub's session watch is running.", "The hub's session watch has had no
+success for <age>." (or "... has had no recent success." with no age) or "No session watch runs on
+this hub." (`watcherText`). A second line gives the push status from the snapshot's `push` field: "Push delivery
 is up" or "is down" (with the state of the latest try to the PM), how many items are undelivered, or
 "Push notifications are off on this hub server." when no worker runs. The page reads everything at once
 (`GET /api/v1/snapshot`), then waits for the next change (`GET /api/v1/wait`, about 55 seconds on the
@@ -134,7 +124,7 @@ views, pending or status; the hub client reads its inbox so (`collections=inbox`
 snapshot (`page_html` and `handoffs` are never in it) is `invalid`, field `collections`. An older hub
 ignores the query and answers whole.
 
-Links ending `#home`, `#questions`, `#inbox`, `#approvals`, `#more`, `#todo`, `#topm`, `#backlog` (or
+Links ending `#home`, `#questions`, `#inbox`, `#approvals`, `#more`, `#todo`, `#backlog` (or
 `#stories`), `#parked`, `#docs`, `#schedule`, `#autotasks`, `#findings` or `#info` open that section;
 `#agents` opens Agents, `#skills` Skills, `#settings` Settings, `#landings` Landings; `#usage` and `#notices` open that Info tab. The Questions, Answers, To do and Docs lists
 filter by repository; Questions, To do and Docs also by id or title. Automatic tasks lists the
@@ -168,11 +158,7 @@ fingerprint is shown as handled again, a known limit). Above the rows, each repo
   again first and refuses when its version moved. No ruling id is asked for or sent, and a refusal
   shows in the store's words. A done action leaves the finding listed until the next lint run; an
   "Open <id>" button opens the record page;
-- Pass on: an act note to the PM with the note field's text (prefilled as the server would write it;
-  unchanged, the server writes it), queued in To PM, then the mark `passed_on`. A mark that fails after
-  the note was taken is retried by Pass on without a second note;
 - Dismiss: the mark `dismissed`.
 
-A target or fix shows as the server gives it. In To PM an act note shows as Act and its edit offers
-no kind.
+A target or fix shows as the server gives it.
 

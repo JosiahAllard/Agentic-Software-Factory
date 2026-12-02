@@ -183,8 +183,8 @@ def ports(hub):
 # unique prefix). Verbs with no sub-verb that are the owner's, and the owner sub-verbs.
 # unpair ends every paired browser's session; stop and restart are the hub server's
 OWNER_VERBS = ('answer', 'open', 'pair', 'unpair', 'stop', 'restart')
-OWNER_SUBS = {'todos': ('done',), 'stories': ('add', 'withdraw'), 'to-pm': ('add', 'send'),
-              'inbox': ('read',), 'approvals': ('approve', 'deny', 'apply')}
+OWNER_SUBS = {'todos': ('done',), 'stories': ('add', 'withdraw'), 'inbox': ('read',),
+              'approvals': ('approve', 'deny', 'apply')}
 # options a listed verb takes before its sub-verb, and those that take a value
 VERB_OPTS = ('--port', '--json', '--status', '--repo', '--help')
 VERB_VALUE_OPTS = ('--port', '--status', '--repo')

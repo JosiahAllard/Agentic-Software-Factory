@@ -9,7 +9,7 @@ Imports nothing from cli.
 
 # every verb, in the order the usage error names them
 VERB_NAMES = ('serve', 'status', 'setup', 'open', 'unpair', 'stop', 'restart',
-              'questions', 'answer', 'todos', 'stories', 'to-pm', 'inbox', 'pages', 'approvals',
+              'questions', 'answer', 'todos', 'stories', 'inbox', 'pages', 'approvals',
               'handoffs', 'skill-edit', 'pending', 'wait', 'validate')
 
 
@@ -49,10 +49,6 @@ EXAMPLES = {
     'hub.py stories add': 'hub.py stories add --repo <repo> --title "<title>" --story-file <file>',
     'hub.py stories set': 'hub.py stories set S-1 --status review --if-version 3',
     'hub.py stories withdraw': 'hub.py stories withdraw S-1',
-    'hub.py to-pm': 'hub.py to-pm',
-    'hub.py to-pm add': 'hub.py to-pm add --text "<text>"',
-    'hub.py to-pm send': 'hub.py to-pm send',
-    'hub.py to-pm reply': 'hub.py to-pm reply P-1 "<reply>"',
     'hub.py handoffs': 'hub.py handoffs --from kit',
     'hub.py handoffs add': 'hub.py handoffs add --kind restart --state "<state file path>" '
                            '--from kit',

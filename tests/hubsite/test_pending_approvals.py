@@ -190,14 +190,12 @@ class PushCase(Clocked):
     def test_decision_then_one_reminder(self):
         self.assertEqual(self.sent(), [])
         self.decide()
-        both = [('kit', 'Decided by the owner'), ('pm', 'Decided by the owner')]
-        self.assertEqual(self.sent(), both)
+        self.assertEqual(self.sent(), [('kit', 'Decided by the owner')])
         self.assertEqual(self.sent(T0 + H), [])
         self.assertEqual(self.sent(T0 + 20 * H), [])
         self.assertEqual(self.sent(T0 + LIFE - 4 * H - 1), [])
         soon = 'Approved and not consumed; it expires within 4 h'
-        late = [('kit', soon), ('pm', soon)]
-        self.assertEqual(self.sent(T0 + LIFE - 4 * H), late)
+        self.assertEqual(self.sent(T0 + LIFE - 4 * H), [('kit', soon)])
         self.assertEqual(self.sent(T0 + LIFE - 4 * H + 1), [])
         self.assertEqual(self.sent(T0 + LIFE), [])
         self.assertEqual(self.sent(T0 + LIFE + D), [])
@@ -234,13 +232,13 @@ class PushCase(Clocked):
         self.restart()
         self.assertEqual(self.push.calls, [])
         self.assertEqual(self.sent(), [])
-        self.assertEqual(len(self.sent(T0 + LIFE - 4 * H)), 2)      # its one reminder, in time
+        self.assertEqual(len(self.sent(T0 + LIFE - 4 * H)), 1)      # its one reminder, in time
 
     def test_a_reminder_owed_under_the_old_life_does_not_fire_a_decision_again(self):
         # An 'expiring' reminder owed when the hub restarts on the 30-day life (its push not
         # yet written): its phase goes back to 'decided', which fires nothing.
         self.decide()
-        self.assertEqual(len(self.sent()), 2)
+        self.assertEqual(len(self.sent()), 1)
         self.push.deliver = lambda recipient, text: push.Sent(push.NOT_WRITTEN, '', '', False)
         with mock.patch.object(approvals, 'APPROVAL_LIFE_S', D):
             self.t = T0 + 20 * H
@@ -256,7 +254,7 @@ class PushCase(Clocked):
         self.assertEqual(self.sent(), [])
         with open(os.path.join(self.folder, push.OUTBOX), encoding='utf-8') as f:
             self.assertNotIn('approval:A-001', json.load(f))
-        self.assertEqual(len(self.sent(T0 + LIFE - 4 * H)), 2)
+        self.assertEqual(len(self.sent(T0 + LIFE - 4 * H)), 1)
 
     def test_header_names_the_approval(self):
         self.decide()
@@ -269,7 +267,7 @@ class PushCase(Clocked):
 
     def test_none_after_consume(self):
         self.decide()
-        self.assertEqual(len(self.sent()), 2)
+        self.assertEqual(len(self.sent()), 1)
         self.t = T0 + 5
         self.store.update('approvals', 'A-001', {'status': 'consumed', 'consumed_at': iso(T0 + 5)})
         self.assertEqual(self.sent(), [])
@@ -278,20 +276,20 @@ class PushCase(Clocked):
 
     def test_denied_has_no_reminder(self):
         self.decide('denied')
-        self.assertEqual(len(self.sent()), 2)
+        self.assertEqual(len(self.sent()), 1)
         self.assertEqual(self.sent(T0 + 20 * H), [])
         self.assertEqual(self.sent(T0 + 25 * H), [])
 
-    def test_held_by_the_coordinator_goes_to_the_pm_alone(self):
+    def test_held_by_the_coordinator_is_not_pushed(self):
         self.decide()
         self.assertEqual(self.pending('kit'), [('approval', 'A-001', 'kit')])
-        self.assertEqual(self.sent(), [('pm', 'Decided by the owner')])
+        self.assertEqual(self.sent(), [])
 
     def test_a_coordinator_keyed_otherwise_is_not_pushed_after_pending_read(self):
         self.otherwise()
         self.decide()
         self.assertEqual(self.pending('coord'), [('approval', 'A-001', 'coord')])
-        self.assertEqual(self.sent(), [('pm', 'Decided by the owner')])
+        self.assertEqual(self.sent(), [])
 
     def test_no_repository_name_tells_the_pm(self):
         self.names = {}

@@ -278,8 +278,6 @@ class IdTest(StoreCase):
         self.assertEqual(s.add('questions', question()).id, 'Q-1001')
         self.assertEqual(s.add('stories', {'status': 'submitted', 'repo': 'pm', 'title': 't',
                                            'story': 's'}).id, 'S-001')
-        self.assertEqual(s.add('to_pm', {'status': 'queued', 'kind': 'fyi', 'text': 'x'}).id,
-                         'P-001')
 
     def test_an_approval_is_an_a_id_with_a_known_status(self):
         s = self.open()
@@ -697,8 +695,6 @@ class PendingTest(StoreCase):
             'stories': {'S-1': {'status': 'submitted', 'title': 's', 'repo': 'pm',
                                 'submitted_at': '1'},
                         'S-2': {'status': 'review', 'title': 's'}},
-            'to_pm': {'P-1': {'status': 'sent', 'text': 'first\nsecond', 'sent_at': '3'},
-                      'P-2': {'status': 'queued', 'text': 'x'}},
             'todos': {'T-1': {'status': 'done', 'title': 'd', 'done_at': '4'},
                       'T-2': {'status': 'open', 'title': 'mine', 'from': 'you', 'added_at': '5'},
                       'T-3': {'status': 'done', 'title': 'acked', 'pm_ack': True},
@@ -708,7 +704,6 @@ class PendingTest(StoreCase):
         self.assertEqual(store.pending_items(docs), [
             store.Pending('story', 'S-1', 's', 'pm', '1'),
             store.Pending('question', 'Q-1', 't', 'pm', '2'),
-            store.Pending('to_pm', 'P-1', 'first', '', '3'),
             store.Pending('todo', 'T-1', 'd', '', '4'),
             store.Pending('todo', 'T-2', 'mine', '', '5', 'you')])
 
@@ -750,7 +745,7 @@ class SnapshotTest(StoreCase):
         s = self.open()
         s.put('pages', 'p1', {'title': 'card'})
         s.put('page_html', 'p1', {'html': '<p>' + 'x' * 1000 + '</p>'})
-        s.add('to_pm', {'status': 'queued', 'text': 'note', 'kind': 'fyi'})
+        s.add('inbox', {'text': 'note'})
         self.qid = s.add('questions', question(standing={'rule': 'r'}, **{'class': 'go'})).id
         return s
 
@@ -784,12 +779,12 @@ class SnapshotTest(StoreCase):
 
     def test_named_collections_alone_are_copied(self):
         s = self.filled()
-        (_, docs), seen = self.copied(s, ('to_pm', 'nonesuch'))
-        self.assertEqual(list(docs), ['to_pm'])
-        self.assertEqual(seen, [s._docs['to_pm']])
-        docs['to_pm']['P-001']['text'] = 'changed'
-        self.assertEqual(s.get('to_pm', 'P-001')['text'], 'note', 'a copy, not the store')
-        for read, args in (('docs', ('to_pm',)), ('get', ('to_pm', 'P-001'))):
+        (_, docs), seen = self.copied(s, ('inbox', 'nonesuch'))
+        self.assertEqual(list(docs), ['inbox'])
+        self.assertEqual(seen, [s._docs['inbox']])
+        docs['inbox']['M-001']['text'] = 'changed'
+        self.assertEqual(s.get('inbox', 'M-001')['text'], 'note', 'a copy, not the store')
+        for read, args in (('docs', ('inbox',)), ('get', ('inbox', 'M-001'))):
             got, seen = self.copied(s, *args, read=read)    # with the mutex free, as snapshot
             self.assertEqual((got, len(seen)), (seen[0], 1), read)
 
@@ -798,10 +793,10 @@ class SnapshotTest(StoreCase):
         for n in range(1, 12):              # L-1 .. L-11: L-10 and L-11 sort last by number
             s.put('landings', 'L-%d' % n, {'repo': 'pm', 'branch': 'b', 'tip': 'a' * 40,
                                            'main': 'b' * 40})
-        (_, docs), seen = self.copied(s, ('landings', 'to_pm'), newest={'landings': 3})
+        (_, docs), seen = self.copied(s, ('landings', 'inbox'), newest={'landings': 3})
         self.assertEqual(sorted(docs['landings'], key=store.hubvalidate.natural),
                          ['L-9', 'L-10', 'L-11'])
-        self.assertEqual(docs['to_pm'], {})
+        self.assertEqual(docs['inbox'], {})
         self.assertEqual(seen[0], {k: s._docs['landings'][k] for k in ('L-9', 'L-10', 'L-11')})
 
     def test_pick_copies_the_named_fields_of_the_named_documents(self):

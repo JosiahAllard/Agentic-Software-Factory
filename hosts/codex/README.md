@@ -18,6 +18,7 @@ rendered agent file says so in its header comment.
 | Lock MCP | `shell/mcp/lock_server.py` | the lock's read tools, server `machine-lock`; the lock server has no write tools on any host (docs/lock-mcp.md "No write tools"), and `adapter/lock.py` lists and answers nothing else |
 | Hub MCP | `shell/mcp/hub_server.py` | the hub's tools (docs/hub-mcp.md), server `hub`; a marked session is refused them by `adapter/policy.py` |
 | Sessions | `adapter/sessions.py` | read-only app-server reads (`ADAPTER.sessions()`) |
+| Design review reader | `adapter/rollouts.py` | `ADAPTER.agent_review()`, which the guard's `design-first` and `verdict.py add` judge the `kit-design-review` pointer with: the thread's rollout under `<CODEX_HOME>/sessions/` (`.jsonl` or `.jsonl.zst`), its kit role from a spawned child's `agent_role` (checked against its spawn record), its final report the last turn's `last_agent_message`. A hand-started session records no role, so its review is refused; so is a rollout that cannot be read (no `compression.zstd`, a partial frame while the thread runs) |
 | Runtime broker | `adapter/runtime.py`, `dispatch.py`, `controller.py`, `launcher.py`, `workflow.py` | runs kit tools in a bound native thread's sandbox, every call held as an agent of the bound role with the role policy on; launch, controller and landing execution refuse |
 | Native checks | `shell/scripts/runtime_probe.py`, `command_canary.py`, `permissions_canary.py`, `workflow_canary.py` | run by hand against an installed `codex.exe`; none runs in the gate |
 

@@ -81,8 +81,8 @@ class PullFromTheMainBranch(StoreCase):
         self.assertNotIn('--session', text)
 
     def test_the_records_own_refusal_comes_first(self):
-        # An unpriced record says why it cannot be pulled at all before where it is pulled from.
-        self.seed(rec('FOO'))
+        # A blocked record says why it cannot be pulled at all before where it is pulled from.
+        self.seed(rec('FOO', state='blocked', blocked_on='deliberate'))
         ctx = pmod.Context(self.store, self.repo.root, main_branch='main', today=TODAY)
         with self.assertRaises(Refusal) as cm:
             self.pull(ctx, 'FOO')

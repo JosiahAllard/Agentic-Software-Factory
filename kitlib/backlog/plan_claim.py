@@ -20,8 +20,8 @@ from .store import Change
 # --- pull / release -------------------------------------------------------------------------------
 
 def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batch=False):
-    """Take an open, priced record and record the branch. One in `next`'s offer pulls plainly;
-    one outside it needs `--reason` and records `preempt` and the `displaced` offer, computed
+    """Take an open record and record the branch. One in `next`'s offer pulls plainly; one
+    outside it (an unpriced one among them: `next` never offers it) needs `--reason` and records `preempt` and the `displaced` offer, computed
     here. In the offer means in `next`'s offer as the caller's branch prints it (its own pulls
     left out, so a record overlapping only them is offered) or as `next` prints it without a
     branch (current_offer).
@@ -74,10 +74,6 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         raise Refusal('`%s` is `priority: -1`, a retired owner hold, never pulled or priced away: '
                       'the owner or the PM moves it to an owner hold, %s'
                       % (rid, rmod.OWNER_HOLD_FORM % {'hub': kitroot.command('hub'), 'id': rid}))
-    if not rmod.is_band(rec.get('priority')):
-        raise Refusal('`%s` is `priority: %s`, and `pull` takes a priced record (`1`-`5`). Price it '
-                      'first: `set %s --priority N --priority-by agent`'
-                      % (rid, rec.get('priority'), rid))
     if blocker is not None:
         other = snap.get(blocker)
         if other is None or 'item:%s' % rid not in other.all('blocked_on'):
@@ -113,9 +109,9 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     if folds and (not may_collide or reason is None):
         raise Refusal(narrow._fold_message(rid, folds, override) + unnarrowed)
     if not offered and reason is None:
-        raise Refusal('`%s` is not in `next`\'s offer - %s. An out-of-order pull is a pre-emption, '
-                      'the PM\'s decision: a coordinator asks the PM and, on its yes, runs '
-                      '`pull %s --reason "<why>"` (recorded); a worker stops and reports%s'
+        raise Refusal('`%s` is not in `next`\'s offer - %s. An out-of-order pull is a pre-emption: '
+                      'a lead runs `pull %s --reason "<why>"` (recorded); a worker stops and '
+                      'reports%s'
                       % (rid, omod.not_offered_why(rec, passed, ctx.session), rid,
                          '. Its %s with a live pull, so it is %s'
                          % ('scope collides' if hits else 'resource collides', override)

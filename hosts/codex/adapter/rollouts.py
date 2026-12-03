@@ -56,7 +56,9 @@ def rollouts(thread_id, environ=None, home=None, *, strict=False):
     if not strict:
         return sorted(p for name in names for p in glob.glob(os.path.join(root, '*', '*', '*', name)))
     # glob suppresses directory I/O errors. A strict lookup must distinguish these from absence.
-    def walk(folder, depth, parents):
+    def walk(folder, folder_stat, depth, parents):
+        # A sibling rollout can change directory times without replacing the directory.
+        parents += ((folder_stat.st_dev, folder_stat.st_ino),)
         with os.scandir(folder) as entries:
             for entry in entries:
                 if depth:
@@ -64,7 +66,7 @@ def rollouts(thread_id, environ=None, home=None, *, strict=False):
                         continue
                     child = os.lstat(entry.path)
                     if stat.S_ISDIR(child.st_mode) and not _reparse(child):
-                        yield from walk(entry.path, depth - 1, parents + (_identity(child),))
+                        yield from walk(entry.path, child, depth - 1, parents)
                 elif any(fnmatch.fnmatchcase(entry.name, name) for name in names):
                     child = os.lstat(entry.path)
                     if not _physical_file(child):
@@ -79,7 +81,7 @@ def rollouts(thread_id, environ=None, home=None, *, strict=False):
         return []
     if not stat.S_ISDIR(top.st_mode) or _reparse(top):
         raise _Ineligible('sessions root is not a physical directory')
-    return sorted(walk(root, 3, (_identity(top),)))
+    return sorted(walk(root, top, 3, ()))
 
 
 def _scan(f):

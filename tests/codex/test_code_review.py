@@ -216,6 +216,18 @@ class CodeReview(unittest.TestCase):
         with mock.patch.object(rollouts, 'rollouts', side_effect=replace_after_discovery):
             self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
 
+    def test_unrelated_rollout_created_during_read_preserves_the_review(self):
+        plant(self.home, records())
+        scan = rollouts._code_scan
+
+        def read_with_sibling(stream, rid):
+            plant(self.home, records(child=NEXT, report='Verdict: SEND BACK'), child=NEXT)
+            return scan(stream, rid)
+
+        with mock.patch.object(rollouts, '_code_scan', side_effect=read_with_sibling):
+            review = ADAPTER.agent_code_review()(CHILD, self.env)
+        self.assertEqual((review.status, review.report), ('verified', 'Verdict: LAND'))
+
     def test_newest_owned_final_survives_commentary_and_identical_context(self):
         rows = records()
         comment = deepcopy(rows[3])

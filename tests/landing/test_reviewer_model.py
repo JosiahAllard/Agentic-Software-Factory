@@ -180,6 +180,10 @@ class ReviewerModel(GateRepoCase):
             for bad in ('alias', second):
                 with self.subTest(bad):
                     self.assertIn(bad, check(native.CHILD + ',' + bad))
+            counter = mock.Mock(wraps=CODEX.agent_code_review())
+            with mock.patch.object(CODEX, 'agent_code_review', return_value=counter):
+                self.assertIn('alias', check('alias,' + native.CHILD + ',' + native.CHILD))
+            self.assertEqual(counter.call_args_list, [mock.call('alias'), mock.call(native.CHILD)])
             check(',/;')
             check(native.CHILD, **{'--reviewer': 'other:analyst'})
             check(native.CHILD, **{'--reviewer-model': 'light'})

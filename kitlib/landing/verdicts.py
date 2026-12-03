@@ -199,8 +199,8 @@ def strict_evidence(entry, reader):
         raise ReviewerSaid('no reviewer IDs; nothing was queued\n' + instead)
     seen, said = {}, {}
     claimed = {part.strip() for part in re.split(r'[/,;]', entry['reviewer'])}
-    for rid in ids:
-        review = reader(rid)
+    snapshots = {rid: reader(rid) for rid in ids}
+    for rid, review in snapshots.items():
         if review.status != 'verified':
             if review.unavailable:
                 raise ve.VerdictError('reviewer %s: %s; retry when readable; nothing was queued'

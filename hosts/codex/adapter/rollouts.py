@@ -188,7 +188,7 @@ class CodeReview:
             return False, None, None
         if self.status != 'verified':
             return True, UNREAD, None
-        return True, report_verdict(self.report), self.report
+        return True, report_verdict(self.report, normalize_spacing=True), self.report
 
 
 class _Ineligible(ValueError):

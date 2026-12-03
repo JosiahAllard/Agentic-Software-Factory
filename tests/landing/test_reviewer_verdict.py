@@ -551,6 +551,22 @@ class SkillIds(unittest.TestCase):
 
 
 class ReadVerdict(unittest.TestCase):
+    def test_strict_projection_and_legacy_decisions_for_spaced_verdicts(self):
+        home = temp_home(self, prefix='kit-verdict-spacing-')
+        conditional = 'LAND WITH FOLLOW-UP'
+        for text, strict, legacy in (
+                ('Verdict: LAND  WITH FOLLOW-UP', conditional, 'LAND'),
+                ('**Verdict:** land\twith\tfolLow up', conditional, 'LAND'),
+                ('Verdict: land with  followup', conditional, conditional),
+                ('Verdict: send\tback', 'SEND BACK', 'SEND BACK'),
+                ('Verdict: LAND\nVerdict: LAND  WITH FOLLOW-UP or SEND BACK', None, None),
+                ('Verdict: LAND  WITH FOLLOW-UP\nVerdict: pending', None, None)):
+            with self.subTest(text=text):
+                native.plant(home, native.records(report=text))
+                self.assertEqual(CODEX.agent_verdict()(native.CHILD, {'CODEX_HOME': home}),
+                                 (True, strict, text))
+                self.assertEqual(AM.report_verdict(text), legacy)
+
     def test_the_last_anchored_line_of_the_final_report(self):
         cases = [
             ('Verdict: LAND', 'LAND'),

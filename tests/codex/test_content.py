@@ -135,7 +135,7 @@ class Agents(unittest.TestCase):
                     with self.assertRaises(hc.ContentError):
                         cc.substitute_body(dataclasses.replace(role, body=body), c.role_names())
 
-    def test_analyst_selection_paragraph_at_eof(self):
+    def test_analyst_selection_paragraph_boundaries(self):
         c = kcontent.load(ROOT)
         analyst = c.role('analyst')
         original, = (p for p in analyst.body.split(analyst.newline * 2) if p.startswith('You are pinned to'))
@@ -143,15 +143,22 @@ class Agents(unittest.TestCase):
                         if p.startswith('Your role default is'))
         for nl in ('\n', '\r\n'):
             paragraph = original.replace(analyst.newline, nl)
-            prefix = 'Keep these instructions.' + nl * 2
-            for ending in ('', nl, nl * 2, nl * 3):
+            keep = 'Keep these instructions.'
+            cases = [(keep + nl * 2, ending) for ending in ('', nl, nl * 2, nl * 3)]
+            cases.extend([('', ''), (keep + nl * 3, nl), (keep + nl * 4, nl * 2),
+                          (keep + nl + ' \t' + nl, nl * 3), (' \t' + nl, nl + ' \t'),
+                          ('', nl + '\t' + nl + keep)])
+            for prefix, ending in cases:
                 role = dataclasses.replace(analyst, newline=nl, body=prefix + paragraph + ending)
-                with self.subTest(newline=repr(nl), ending=repr(ending), copies=1):
+                with self.subTest(prefix=prefix, ending=ending, copies=1):
                     self.assertEqual(cc.substitute_body(role, c.role_names()), prefix + replacement + ending)
-                with self.subTest(newline=repr(nl), ending=repr(ending), copies=2):
+                with self.subTest(prefix=prefix, ending=ending, copies=2):
                     duplicate = dataclasses.replace(role, body=paragraph + nl * 2 + role.body)
                     with self.assertRaises(hc.ContentError):
                         cc.substitute_body(duplicate, c.role_names())
+            for body in (keep + nl + paragraph, paragraph + nl + keep):
+                with self.subTest(body=body), self.assertRaises(hc.ContentError):
+                    cc.substitute_body(dataclasses.replace(analyst, newline=nl, body=body), c.role_names())
 
     def test_the_test_runner_works_in_its_given_worktree_and_never_creates_one(self):
         c = kcontent.load(ROOT)

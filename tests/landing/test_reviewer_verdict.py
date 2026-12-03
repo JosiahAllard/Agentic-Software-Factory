@@ -193,6 +193,27 @@ class ReviewerVerdict(GateRepoCase):
         args = {'--reviewer-id': native.CHILD, '--reviewer-model': native.MODEL, '--risk': 'Low'}
         return self.add(**dict(args, **over))
 
+    def open_follow_up(self):
+        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', self.main)
+        pm = self.repo.worktree('pm', branch='pmdata')
+        self.repo.write('.kit.json', json.dumps({'backlog': {'store': 'kit/backlog'}}), root=pm)
+        self.repo.write('kit/backlog/EX-9.md', priced('EX-9', state='open')['EX-9'], root=pm)
+        self.repo.commit('open follow-up', '.kit.json', 'kit/backlog/EX-9.md', cwd=pm)
+
+    def test_strict_conditional_spacing_preserves_the_required_follow_up(self):
+        self.open_follow_up()
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        with mock.patch.dict(os.environ, env):
+            native.plant(self.home, native.records(report=report('LAND  WITH FOLLOW-UP', tip=self.tip)))
+            got = self.strict_add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
+            self.assertEqual(got[0], 0, got)
+            queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+            before = queued.read_bytes()
+            got = self.strict_add(**{'--verdict': 'LAND'})
+            self.assertEqual(got[0], 2, got)
+            self.assertIn('said LAND WITH FOLLOW-UP', got[1])
+            self.assertEqual(queued.read_bytes(), before)
+
     def test_strict_final_report_checks_preserve_queue_bytes(self):
         good = report('LAND', tip=self.tip)
         env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
@@ -233,11 +254,7 @@ class ReviewerVerdict(GateRepoCase):
             native.plant(self.home, native.records(child=child, report=report(decision, tip=self.tip)), child)
         env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
         path = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
-        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', self.main)
-        pm = self.repo.worktree('pm', branch='pmdata')
-        self.repo.write('.kit.json', json.dumps({'backlog': {'store': 'kit/backlog'}}), root=pm)
-        self.repo.write('kit/backlog/EX-9.md', priced('EX-9', state='open')['EX-9'], root=pm)
-        self.repo.commit('open follow-up', '.kit.json', 'kit/backlog/EX-9.md', cwd=pm)
+        self.open_follow_up()
         with mock.patch.dict(os.environ, env):
             put(native.CHILD, conditional)
             got = self.strict_add()

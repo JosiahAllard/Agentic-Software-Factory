@@ -75,6 +75,25 @@ class Agents(unittest.TestCase):
         plain = self.render(ROLE, BETA)
         self.assertEqual(self.render(ROLE.replace(b'tier: deep\n', b'tier: deep\ncompact: 170000\n'), BETA), plain)
 
+    def test_coordinator_delegates_ready_work_from_both_queues(self):
+        c = kcontent.load(ROOT)
+        files = cc.renderer().render(c)
+        coordinator = tomllib.loads(files['hosts/codex/shell/agents/kit-coordinator.toml'].decode('utf-8'))
+        instructions = coordinator['developer_instructions']
+        preludes = [part for part in instructions.split('\n\n') if part.startswith('Codex coordinator: ')]
+        self.assertEqual(len(preludes), 1, 'the Codex coordinator must have one native delegation prelude')
+        prelude, = preludes
+        self.assertIn('delegate ready independent assigned work concurrently to your own', prelude)
+        self.assertIn('only when exposed and permitted', prelude)
+        self.assertIn('At startup/resume, after each completion, and whenever capacity becomes free', prelude)
+        self.assertIn('both your named/session-filtered offer and the applicable general next offer', prelude)
+        self.assertIn('deduplicate record IDs', prelude)
+        self.assertIn('actual reported runtime capacity', prelude)
+        self.assertIn('If either is unavailable or refused, state the precise capability/idle reason', prelude)
+        self.assertIn('grant no claim, checkout or role authority', prelude)
+        self.assertEqual(instructions.count('use your exposed and permitted native own-worker inventory to list'), 2)
+        self.assertNotIn('the session list (not available to a Codex agent: ask the PM)', instructions)
+
     def test_every_kit_role_reads_back_with_its_body(self):
         c = kcontent.load(ROOT)
         files = cc.renderer().render(c)

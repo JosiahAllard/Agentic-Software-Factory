@@ -121,12 +121,23 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   launcher's settings. `deliver` must end within `push.STOP_S`, the hub's close join. `tools/hub.py serve` asks for it with `getattr`; without it the hub serves
   with no push notifications (docs/hub-push.md "Push notifications"; Claude:
   `hosts/claude/adapter/peer.py` `HubPush`).
+- `agent_code_review()` (optional) supplies a strict reader for `verdict.py add`. Each
+  distinct ID yields one immutable snapshot per attempt. A verified snapshot carries the
+  native and normalized analyst role, exact model IDs, latest completed turn, effort and
+  final report. Invalid IDs, missing files and unverifiable evidence stop the queue attempt.
+  The reason distinguishes unavailable I/O from an ineligible review. Model and verdict
+  projections come from that same snapshot. A new attempt reads fresh evidence.
+  Codex supports the observed paginated fork-none rollout from CLI 0.173.0-alpha.4.1.
+  Its sole child header must identify a spawned kit analyst. All turns require read-only
+  managed permissions, restricted network and never approval. The latest final answer
+  belongs to the child's thread and turn and matches its completion. A projected history,
+  unsupported shape, incomplete turn or changing file cannot verify a code review.
 - `agent_models()` (optional): the subagent model reader `tools/verdict.py add` checks
   `--reviewer-model` with, a function from a reviewer id to the sorted models that subagent's
   transcripts show: `[]` for a subagent id with no transcript found (`add` queues with a NOTE),
   `None` for an id that is not a subagent's (a session name, not looked up). `verdict.py` asks
-  for it with `getattr`; without it no reviewer model is checked (Codex; docs/gate-landing-policy.md "Strict
-  paths"; Claude: `hosts/claude/adapter/agent_models.py` `models`).
+  for it with `getattr` on a host without a strict reader. The Codex projection returns
+  `[]` for missing or unverifiable evidence. See docs/gate-landing-policy.md "Strict paths".
 - `agent_verdict()` (optional): the reviewer verdict reader `tools/verdict.py add` refuses a
   `LAND` over a reviewer's `SEND BACK` with, a function from a reviewer id to `(found, verdict,
   report)`: `found` whether a transcript of that subagent was found (`add` queues with a NOTE when
@@ -135,8 +146,8 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   (refused: fail closed), `report` that final report's text (`None` when none was read), whose
   `Checks:` and `Done-when:` lines `add` checks too; `None` for an id that is not a
   subagent's. Asked for with `getattr` the
-  same way; without it no reviewer verdict is checked (Codex; docs/gate-landing-policy.md "Strict paths";
-  Claude: `hosts/claude/adapter/agent_models.py` `verdict`).
+  same way on a host without a strict reader. The Codex projection returns the missing
+  or unreadable tuple for those states. Both hosts use `kitlib.landing.verdicts.report_verdict`.
 - `agent_review()`, **required for design-first**: the design review reader the guard's `design-first`
   rule and `tools/verdict.py add` judge the review the `kit-design-review` pointer names with
   (docs/guard-rules.md `design-first`), a maker returning a function from an agent id (with

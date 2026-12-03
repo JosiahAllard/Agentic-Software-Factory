@@ -179,7 +179,7 @@ def seen_models(entry, reader):
     id, the models its transcript shows. `reader` is a host's transcript reader (on Claude
     hosts.claude.adapter.agent_models.models): id -> sorted models, [] for an agent id with no
     transcript, None for an id that is not an agent id (a session name), which is left out. {}
-    when there is no reader (a host with none, Codex). `entry` is well formed (check)."""
+    when there is no reader. `entry` is well formed (check)."""
     if reader is None:
         return {}
     out = {}
@@ -188,6 +188,39 @@ def seen_models(entry, reader):
         if got is not None:
             out[rid] = list(got)
     return out
+
+
+def strict_evidence(entry, reader):
+    """Read one snapshot per distinct ID before queueing. Keep found reports with no decision."""
+    ids = dict.fromkeys(_reviewer_ids(entry['reviewer_id']))
+    instead = ('Instead: dispatch a fresh independent analyst in a supported read-only session '
+               'and queue its completed code review')
+    if not ids:
+        raise ReviewerSaid('no reviewer IDs; nothing was queued\n' + instead)
+    seen, said = {}, {}
+    claimed = {part.strip() for part in re.split(r'[/,;]', entry['reviewer'])}
+    for rid in ids:
+        review = reader(rid)
+        if review.status != 'verified':
+            if review.unavailable:
+                raise ve.VerdictError('reviewer %s: %s; retry when readable; nothing was queued'
+                                      % (rid, review.reason))
+            raise ReviewerSaid('reviewer %s: %s; nothing was queued\n%s' % (rid, review.reason, instead))
+        if review.role != 'analyst' or any(name != review.native_role and agentname.bare(name) != review.role
+                                          for name in claimed):
+            raise ReviewerSaid('reviewer %s is a verified %s; the claimed reviewer type does not match; '
+                               'nothing was queued\n%s' % (rid, review.role, instead))
+        seen[rid], said[rid] = review.model_result(), review.verdict_result()
+    actual = sorted({model for models in seen.values() for model in models})
+    if len(actual) != 1 or not all(seen.values()):
+        raise ModelMismatch('reviewer IDs %s must share one distinct actual model, observed %s; '
+                            'nothing was queued\n%s' % (', '.join(ids), ', '.join(actual) or 'none', instead))
+    for rid, (_, decision, _) in said.items():
+        if decision in ve.VERDICTS and decision != entry['verdict']:
+            raise ReviewerSaid('--verdict %s, but the reviewer %s said %s; nothing was queued\n'
+                               'Instead: queue the exact reviewed decision with its required follow-ups, '
+                               'or obtain a fresh review' % (entry['verdict'], rid, decision))
+    return seen, said
 
 
 def model_mismatch_why(entry, seen):
@@ -257,8 +290,7 @@ def seen_reports(ids, reader):
 
 
 def seen_verdicts(entry, reader):
-    """seen_reports() for `entry`'s reviewer_id. {} when there is no reader (a host with none,
-    Codex). `entry` is well formed (check)."""
+    """seen_reports() for `entry`'s reviewer_id. {} when there is no reader. `entry` is well formed."""
     if reader is None:
         return {}
     return seen_reports(entry['reviewer_id'], reader)
@@ -328,6 +360,37 @@ def report_head(word):
     allowed (`**Verdict:** LAND`, a list dash, backticks), case aside: the one rule for the
     `Verdict:`, `Checks:`, `Done-when:`, `Branch:` and `Design:` lines of a reviewer's final report."""
     return re.compile(r'^[\s>*_#`-]*' + re.escape(word) + r'[*_`]*\s*:', re.IGNORECASE)
+
+
+# A report's verdict line starts `Verdict:` at the line start, markdown decoration allowed
+# (`**Verdict:** LAND`, a list dash, backticks: `Verdict: SEND BACK` in code quotes). VERDICT_HEAD_RE
+# finds such a line (kitlib.landing.verdicts.report_head, the rule every report line shares);
+# VERDICT_RE reads its verdict, LAND WITH FOLLOW-UP tried before LAND.
+VERDICT_HEAD_RE = report_head('verdict')
+VERDICT_RE = re.compile(VERDICT_HEAD_RE.pattern + r'[*_`\s]*'
+                        r'(land\s+with\s+follow[- ]?up|land|send\s+back)(?![\w-])', re.IGNORECASE)
+# A verdict word in the text after the verdict read: `Verdict: LAND or SEND BACK` names two.
+OTHER_VERDICT_RE = re.compile(r'(?<![\w-])(land|send\s+back)(?![\w-])', re.IGNORECASE)
+
+
+def report_verdict(text):
+    """The verdict of the last `Verdict:` line of `text` (VERDICT_HEAD_RE), spelled LAND, LAND
+    WITH FOLLOW-UP or SEND BACK whatever its case; None when there is no such line, or the last
+    one names no verdict (VERDICT_RE) or more than one (a verdict word after the one read,
+    OTHER_VERDICT_RE: `Verdict: LAND or SEND BACK`). An earlier line never stands in for the last
+    one: a last line that cannot be read gives None. Pure."""
+    found = None
+    for line in (text or '').splitlines():
+        if not VERDICT_HEAD_RE.match(line):
+            continue
+        m = VERDICT_RE.match(line)
+        if not m or OTHER_VERDICT_RE.search(line, m.end()):
+            found = None
+            continue
+        said = m.group(1).upper()
+        found = ('LAND WITH FOLLOW-UP' if said.startswith('LAND WITH')
+                 else 'SEND BACK' if said.startswith('SEND') else 'LAND')
+    return found
 
 
 CHECKS_HEAD = report_head('checks')

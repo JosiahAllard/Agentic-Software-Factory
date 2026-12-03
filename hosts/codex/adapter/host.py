@@ -35,6 +35,8 @@ hands it to kitlib.hookrun.main.dispatch.
   agent_review()       the design review reader (hosts.codex.adapter.rollouts.agent_review) the
                        guard's design-first and tools/verdict.py add judge the kit-design-review
                        pointer with: a spawned kit-analyst thread's rollout
+  agent_code_review()  the strict code-review snapshot reader. agent_models() and agent_verdict()
+                       project its model list and verdict for conventional callers.
 """
 import json
 
@@ -125,6 +127,18 @@ class CodexAdapter(object):
     def agent_review(self):
         from hosts.codex.adapter import rollouts
         return rollouts.agent_review
+
+    def agent_code_review(self):
+        from hosts.codex.adapter import rollouts
+        return rollouts.agent_code_review
+
+    def agent_models(self):
+        from hosts.codex.adapter import rollouts
+        return rollouts.agent_models
+
+    def agent_verdict(self):
+        from hosts.codex.adapter import rollouts
+        return rollouts.agent_verdict
 
     def plugin_copy(self, home=None, environ=None):
         from hosts.codex.adapter import plugin_copy

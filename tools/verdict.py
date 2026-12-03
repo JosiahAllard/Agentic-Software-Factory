@@ -13,7 +13,8 @@
       transcript read for the models it ran on: one that is not --reviewer-model (`claude-haiku-5-5` for `opus`) prints
       `REFUSED: ...` and an `Instead:` line (exit 2, nothing written; verdicts.model_mismatch_why); an
       id with no transcript prints `NOTE: --reviewer-model <m> is not checked: ...` before QUEUED.
-      A session name and a host with no reader (Codex) are not looked up.
+      Hosts with agent_code_review require a verified snapshot for every distinct ID. Their
+      reviewers must share one exact model and agree on the exact requested decision.
       The same ids have the final `Verdict:` line of their final report read (the ADAPTER's
       optional agent_verdict(); Claude: hosts.claude.adapter.agent_models.verdict): a reviewer
       that said SEND BACK prints `REFUSED: ...` and an `Instead:` line naming a fresh review of
@@ -88,13 +89,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import _host                                                        # noqa: E402
-from kitlib import config as kconfig                              # noqa: E402
-from kitlib.coordstate.render import main_as_fetched                # noqa: E402,F401
-from kitlib.landing import verdicts                                 # noqa: E402
-from kitlib.records import verdict_entry
-from kitlib.git import refs, repo                                  # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
+
+STARTUP_ERROR = None
+try:
+    import _host
+    from kitlib import config as kconfig
+    from kitlib.coordstate.render import main_as_fetched
+    from kitlib.landing import verdicts
+    from kitlib.records import verdict_entry
+    from kitlib.git import refs, repo
+except registry.RegistryError as exc:
+    if not os.environ.get(registry.ENV, '').strip():
+        raise
+    STARTUP_ERROR = str(exc)
 
 DONE, NOT_DONE, USAGE, TIP_MISMATCH = 0, 1, 2, 3
 
@@ -159,28 +167,36 @@ def line(e):
                     + (['last=%s' % last[0]] if last else []))
 
 
-def _adapter_reader(name, environ):
-    """The selected host's ADAPTER.<name>() reader, or None when that host has no such method
-    (Codex has agent_review only) or hosts.json cannot be read."""
+def _adapter(environ=None):
+    env = os.environ if environ is None else environ
     try:
-        make = getattr(_host.adapter_module(environ=environ).ADAPTER, name, None)
-    except (ImportError, AttributeError, registry.RegistryError):
+        return _host.adapter_module(environ=env).ADAPTER
+    except (ImportError, AttributeError, registry.RegistryError) as exc:
+        if env.get(registry.ENV, '').strip():
+            raise verdict_entry.VerdictError('cannot load the selected review host: %s' % exc) from exc
         return None
-    return make() if make is not None else None
+
+
+def _reader(adapter, name):
+    try:
+        make = getattr(adapter, name, None)
+        return make() if make is not None else None
+    except (ImportError, registry.RegistryError) as exc:
+        raise verdict_entry.VerdictError('cannot load the selected review reader: %s' % exc) from exc
 
 
 def transcript_reader(environ=None):
     """The selected host's subagent model reader, from its ADAPTER's optional `agent_models()`
     (docs/new-host.md; id -> sorted models, [] for an agent id with no transcript, None for an id
-    that is not one), or None when that host has none (Codex) or hosts.json cannot be read."""
-    return _adapter_reader('agent_models', environ)
+    that is not one), or None when that host has none."""
+    return _reader(_adapter(environ), 'agent_models')
 
 
 def verdict_reader(environ=None):
     """The selected host's reviewer verdict reader, from its ADAPTER's optional `agent_verdict()`
     (docs/new-host.md; id -> `(found, verdict, report)`, None for an id that is not an agent id),
-    or None when that host has none (Codex) or hosts.json cannot be read."""
-    return _adapter_reader('agent_verdict', environ)
+    or None when that host has none."""
+    return _reader(_adapter(environ), 'agent_verdict')
 
 
 def follow_up_states(root, ids, branch, tip, main):
@@ -246,22 +262,34 @@ def carry(a, common_dir):
     return DONE
 
 
-def run(a, common_dir):
+_UNRESOLVED = object()
+
+
+def run(a, common_dir, adapter=_UNRESOLVED):
     if a.cmd == 'carry':
         return carry(a, common_dir)
     if a.cmd == 'add':
+        if adapter is _UNRESOLVED:
+            adapter = _adapter()
         entry = {'branch': a.branch, 'tip': a.tip, 'verdict': a.verdict, 'risk': a.risk,
                  'reviewer': a.reviewer, 'reviewer_model': a.reviewer_model,
                  'reviewer_id': a.reviewer_id, 'author': a.author, 'range': a.range,
                  'session': a.session, 'records': a.record}
         main = main_as_fetched(a.root)[0] if a.follow_up else None
         well = not verdict_entry.check(entry, stored=False)
-        seen = verdicts.seen_models(entry, transcript_reader()) if well else {}
-        reader = verdict_reader()
-        said = verdicts.seen_verdicts(entry, reader) if well else {}
+        if well and (why := verdicts.self_review_why(entry)):
+            raise verdicts.SelfReview(why)
+        seen, said = {}, {}
+        if well:
+            strict = _reader(adapter, 'agent_code_review')
+            if strict is not None:
+                seen, said = verdicts.strict_evidence(entry, strict)
+            else:
+                seen = verdicts.seen_models(entry, _reader(adapter, 'agent_models'))
+                said = verdicts.seen_verdicts(entry, _reader(adapter, 'agent_verdict'))
         follow_ups = follow_up_states(a.root, a.follow_up, a.branch, a.tip, main) if well else None
         new = new_sources(a.root, a.range) if well else None
-        approval = verdicts.design_approval(a.root, a.branch, _adapter_reader('agent_review', None)) \
+        approval = verdicts.design_approval(a.root, a.branch, _reader(adapter, 'agent_review')) \
             if new else None
         _, stored = verdicts.add(common_dir, entry, seen=seen, said=said, follow_ups=follow_ups,
                                  new=new, approval=approval)
@@ -307,17 +335,20 @@ DESIGN_REMOVED = ('verdict.py design is removed; nothing was recorded\n'
 
 
 def main(argv=None):
+    if STARTUP_ERROR is not None:
+        return fail('NOT DONE', 'the selected host registry cannot be read: %s' % STARTUP_ERROR, NOT_DONE)
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] == ['design']:          # any arguments: argparse would refuse an option it lacks first
         return fail('REFUSED', DESIGN_REMOVED, USAGE)
     p = parser()
     a = p.parse_args(argv)
     root = os.path.abspath(a.root)
-    common_dir, why = repo.common_dir(root)
-    if not common_dir:
-        return fail('NOT DONE', 'no git repository at %s: %s' % (root, why), NOT_DONE)
     try:
-        return run(a, common_dir)
+        adapter = _adapter() if a.cmd == 'add' else None
+        common_dir, why = repo.common_dir(root)
+        if not common_dir:
+            return fail('NOT DONE', 'no git repository at %s: %s' % (root, why), NOT_DONE)
+        return run(a, common_dir, adapter)
     except (verdicts.SelfReview, verdicts.ModelMismatch, verdicts.ReviewerSaid,
             verdicts.LightReview) as e:
         return fail('REFUSED', str(e), USAGE)

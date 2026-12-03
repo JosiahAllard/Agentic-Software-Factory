@@ -19,10 +19,15 @@ the first record and the lines holding `"task_complete"` (the hook's deadline). 
 being written can end in a partial zstd frame: it reads as unreadable, refused, until the thread
 closes it. Nothing here prints or writes.
 """
+from contextlib import contextmanager
+from dataclasses import dataclass
+import fnmatch
 import glob
+import io
 import json
 import os
 import re
+import stat
 
 THREAD_ID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
 PLAIN, ZST = '.jsonl', '.jsonl.zst'
@@ -42,11 +47,25 @@ def codex_home(environ=None, home=None):
     return plugin_copy.codex_home(None if env.get('CODEX_HOME') else home, env)
 
 
-def rollouts(thread_id, environ=None, home=None):
+def rollouts(thread_id, environ=None, home=None, *, strict=False):
     """Every rollout file named for `thread_id` (a thread id) under the Codex home's sessions/."""
     root = os.path.join(codex_home(environ, home), 'sessions')
-    return sorted(p for ext in (PLAIN, ZST)
-                  for p in glob.glob(os.path.join(root, '*', '*', '*', 'rollout-*-%s%s' % (thread_id, ext))))
+    names = ['rollout-*-%s%s' % (thread_id, ext) for ext in (PLAIN, ZST)]
+    if not strict:
+        return sorted(p for name in names for p in glob.glob(os.path.join(root, '*', '*', '*', name)))
+    # glob suppresses directory I/O errors. A strict lookup must distinguish these from absence.
+    def walk(folder, depth):
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if depth and not entry.name.startswith('.') and entry.is_dir():
+                    yield from walk(entry.path, depth - 1)
+                elif not depth and any(fnmatch.fnmatchcase(entry.name, name) for name in names):
+                    yield entry.path
+    try:
+        os.stat(root)
+    except FileNotFoundError:
+        return []
+    return sorted(walk(root, 3))
 
 
 def _scan(f):
@@ -70,24 +89,28 @@ def _scan(f):
     return meta, report
 
 
+@contextmanager
+def _open_text(raw, path):
+    if path.endswith(ZST):
+        from compression import zstd
+        try:
+            with zstd.open(raw, 'rt', encoding='utf-8') as f:
+                yield f
+        except zstd.ZstdError as exc:
+            raise ValueError('invalid compressed rollout') from exc
+    else:
+        with io.TextIOWrapper(raw, encoding='utf-8') as f:
+            yield f
+
+
 def _read(path):
     """_scan of the rollout `path`, or None when it cannot be read: a plain one's OSError or parse
     error; a compressed one's too, or no compression.zstd (Python before 3.14), a ZstdError or an
     EOFError (a partial frame)."""
-    if not path.endswith(ZST):
-        try:
-            with open(path, encoding='utf-8') as f:
-                return _scan(f)
-        except BAD:
-            return None
     try:
-        from compression import zstd
-        try:
-            with zstd.open(path, 'rt', encoding='utf-8') as f:
-                return _scan(f)
-        except (zstd.ZstdError, EOFError) + BAD:
-            return None
-    except ImportError:
+        with open(path, 'rb') as raw, _open_text(raw, path) as f:
+            return _scan(f)
+    except (ImportError, EOFError) + BAD:
         return None
 
 
@@ -124,3 +147,221 @@ def agent_review(agent_id, environ=None, home=None):
     if got is None or got[0].get('id') != rid:
         return (True, None, None)
     return (True, _agent_type(got[0]), got[1])
+
+
+@dataclass(frozen=True)
+class CodeReview:
+    status: str
+    reason: str = ''
+    unavailable: bool = False
+    role: str = ''
+    native_role: str = ''
+    models: tuple = ()
+    turn: str = ''
+    effort: str = ''
+    report: str = ''
+
+    def model_result(self):
+        return None if self.status == 'invalid' else list(self.models)
+
+    def verdict_result(self):
+        from kitlib.landing.verdicts import UNREAD, report_verdict
+        if self.status == 'invalid':
+            return None
+        if self.status == 'missing':
+            return False, None, None
+        if self.status != 'verified':
+            return True, UNREAD, None
+        return True, report_verdict(self.report), self.report
+
+
+class _Ineligible(ValueError):
+    """Only fixed, body-free explanations are passed to this exception."""
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _Ineligible('ambiguous JSON object')
+        result[key] = value
+    return result
+
+
+def _invalid_number(_):
+    raise _Ineligible('non-JSON numeric constant')
+
+
+# The observed paginated fork-none header. A projection, fork-lineage field or future
+# shape needs its own evidence, even when its value is null.
+_HEADER = frozenset('account_scoped creator_user_id creator_account_id session_id id parent_thread_id '
+                    'timestamp cwd runtime_workspace_roots originator cli_version source thread_source '
+                    'agent_nickname agent_role agent_path model_provider base_instructions history_mode '
+                    'multi_agent_version context_window git'.split())
+_PASSIVE = {'response_item', 'token_usage_record', 'world_state', 'inter_agent_communication_metadata'}
+_READ_ROOT = {'path': {'type': 'special', 'value': {'kind': 'root'}}, 'access': 'read'}
+_READ_PROFILE = {'type': 'managed', 'file_system': {'type': 'restricted', 'entries': [_READ_ROOT]},
+                 'network': 'restricted'}
+
+
+def _analyst(meta, rid):
+    if (set(meta) - _HEADER or meta.get('history_mode') != 'paginated'
+            or meta.get('cli_version') != '0.173.0-alpha.4.1'):
+        raise _Ineligible('unsupported rollout header or history')
+    if meta.get('id') != rid or _agent_type(meta) != 'analyst':
+        raise _Ineligible('session identity or native analyst role does not match')
+    spawn = meta['source']['subagent']['thread_spawn']
+    parent = meta.get('parent_thread_id')
+    if (not isinstance(parent, str) or not THREAD_ID_RE.fullmatch(parent) or parent == rid
+            or parent != spawn.get('parent_thread_id')):
+        raise _Ineligible('unverified spawn parent')
+
+
+def _context(payload):
+    if (payload.get('approval_policy') != 'never' or payload.get('sandbox_policy') != {'type': 'read-only'}
+            or payload.get('permission_profile') != _READ_PROFILE):
+        raise _Ineligible('unsupported analyst permissions')
+    model, effort = payload.get('model'), payload.get('effort')
+    if not all(isinstance(s, str) and s.strip() and s == s.strip() for s in (model, effort)):
+        raise _Ineligible('missing actual model or effort')
+    return model, effort
+
+
+def _final(payload, rid, turn):
+    item = payload.get('item')
+    if not isinstance(item, dict) or not isinstance(item.get('type'), str):
+        raise _Ineligible('invalid completed item')
+    if item['type'] != 'AgentMessage' or item.get('phase') == 'commentary':
+        return None
+    if (item.get('phase') != 'final_answer' or payload.get('thread_id') != rid or not turn
+            or payload.get('turn_id') != turn):
+        raise _Ineligible('final answer has no matching owner and turn')
+    blocks = item.get('content')
+    if (not isinstance(blocks, list) or len(blocks) != 1 or not isinstance(blocks[0], dict)
+            or blocks[0].get('type') != 'Text' or not isinstance(blocks[0].get('text'), str)
+            or not blocks[0]['text'].strip()):
+        raise _Ineligible('unsupported final answer content')
+    return blocks[0]['text']
+
+
+def _code_scan(stream, rid):
+    turns, models = set(), set()
+    turn = context = applied = final = latest = None
+    for ordinal, line in enumerate(stream):
+        if not line.endswith('\n'):
+            raise _Ineligible('incomplete rollout line')
+        row = json.loads(line, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
+        if (not isinstance(row, dict) or set(row) - {'ordinal', 'type', 'timestamp', 'payload'}
+                or not isinstance(row.get('payload'), dict)
+                or type(row.get('ordinal')) is not int or row['ordinal'] != ordinal):
+            raise _Ineligible('missing or discontinuous native envelope')
+        kind, payload = row.get('type'), row['payload']
+        if not ordinal:
+            if kind != 'session_meta':
+                raise _Ineligible('missing initial session header')
+            _analyst(payload, rid)
+            native_role = payload['agent_role']
+            continue
+        if kind in _PASSIVE:
+            continue
+        if kind == 'turn_context':
+            if not turn or payload.get('turn_id') != turn or payload.get('thread_id', rid) != rid:
+                raise _Ineligible('context outside its own turn')
+            fields = _context(payload)
+            if (context and context != fields) or (applied and applied != fields):
+                raise _Ineligible('conflicting turn contexts')
+            context = fields
+            continue
+        if kind != 'event_msg':
+            raise _Ineligible('unsupported native envelope or additional header')
+        event = payload.get('type')
+        tid = payload.get('turn_id')
+        if event in ('task_started', 'task_complete') and payload.get('thread_id', rid) != rid:
+            raise _Ineligible('lifecycle belongs to another thread')
+        if event == 'task_started':
+            if turn or not isinstance(tid, str) or not THREAD_ID_RE.fullmatch(tid) or tid in turns:
+                raise _Ineligible('overlapping or ambiguous task start')
+            turns.add(tid)
+            turn, context, applied, final = tid, None, None, None
+        elif event == 'thread_settings_applied':
+            settings = payload.get('thread_settings')
+            if (not turn or payload.get('thread_id') != rid or ('turn_id' in payload and tid != turn)
+                    or not isinstance(settings, dict) or settings.get('permission_profile') != _READ_PROFILE
+                    or settings.get('approval_policy') != 'never'):
+                raise _Ineligible('contradictory applied thread settings')
+            fields = (settings.get('model'), settings.get('reasoning_effort'))
+            if 'collaboration_mode' in settings:
+                mode = settings['collaboration_mode']
+                nested = mode.get('settings') if isinstance(mode, dict) else None
+                if not isinstance(nested, dict) or (nested.get('model'), nested.get('reasoning_effort')) != fields:
+                    raise _Ineligible('conflicting collaboration settings')
+            if (context and context != fields) or (applied and applied != fields):
+                raise _Ineligible('conflicting applied model or effort')
+            applied = fields
+        elif event == 'item_completed':
+            text = _final(payload, rid, turn)
+            if text is not None:
+                if not context:
+                    raise _Ineligible('final answer precedes verified turn context')
+                if final is not None:
+                    raise _Ineligible('duplicate final answer')
+                final = text
+        elif event == 'task_complete':
+            if not turn or tid != turn or not context or not final or payload.get('last_agent_message') != final:
+                raise _Ineligible('completion does not match its context and owned final answer')
+            models.add(context[0])
+            latest = (turn, context[1], final)
+            turn = None
+        elif event != 'token_count':
+            raise _Ineligible('unsupported native event or interrupted turn')
+    if turn or not latest:
+        raise _Ineligible('rollout has an incomplete turn or no completed review')
+    return CodeReview('verified', role='analyst', native_role=native_role, models=tuple(sorted(models)),
+                      turn=latest[0], effort=latest[1], report=latest[2])
+
+
+def _identity(st):
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
+def agent_code_review(agent_id, environ=None, home=None):
+    """Read a single immutable snapshot for this reviewer. Errors carry no transcript text."""
+    rid = agent_id.strip() if isinstance(agent_id, str) else ''
+    if not THREAD_ID_RE.fullmatch(rid):
+        return CodeReview('invalid', 'invalid native thread ID')
+    try:
+        found = rollouts(rid, environ, home, strict=True)
+        if not found:
+            return CodeReview('missing', 'no unarchived rollout')
+        if len(found) != 1:
+            raise _Ineligible('multiple unarchived rollouts')
+        path = found[0]
+        before = os.stat(path)
+        if not stat.S_ISREG(before.st_mode):
+            raise _Ineligible('rollout is not a regular file')
+        with open(path, 'rb') as raw, _open_text(raw, path) as stream:
+            opened = os.fstat(raw.fileno())
+            # On Windows stat and fstat may report different ctimes for the same unchanged
+            # file. Compare device/inode across APIs, and each complete stamp to its own API.
+            if not os.path.samestat(before, opened):
+                raise _Ineligible('rollout replaced before reading')
+            result = _code_scan(stream, rid)
+            if (_identity(os.fstat(raw.fileno())) != _identity(opened)
+                    or _identity(os.stat(path)) != _identity(before)
+                    or rollouts(rid, environ, home, strict=True) != found):
+                raise _Ineligible('rollout changed while reading')
+        return result
+    except _Ineligible as exc:
+        return CodeReview('unverifiable', str(exc))
+    except (OSError, ImportError):
+        return CodeReview('unverifiable', 'rollout I/O or decompression support unavailable', unavailable=True)
+    except (EOFError, ValueError, RecursionError, TypeError):
+        return CodeReview('unverifiable', 'malformed or incomplete rollout')
+
+
+def agent_models(agent_id, environ=None, home=None):
+    return agent_code_review(agent_id, environ, home).model_result()
+
+
+def agent_verdict(agent_id, environ=None, home=None):
+    return agent_code_review(agent_id, environ, home).verdict_result()

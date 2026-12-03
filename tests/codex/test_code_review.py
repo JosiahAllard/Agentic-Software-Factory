@@ -1,9 +1,12 @@
 """Code-review evidence from an isolated native analyst rollout."""
+from copy import deepcopy
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
+from hosts.codex.adapter import rollouts
 from hosts.codex.adapter.host import ADAPTER
 
 
@@ -11,6 +14,7 @@ CHILD = '00000000-0000-4000-8000-000000000001'
 PARENT = '00000000-0000-4000-8000-000000000002'
 TURN = '00000000-0000-4000-8000-000000000003'
 MODEL = 'gpt-6.2-astra'
+NEXT = '00000000-0000-4000-8000-000000000004'
 
 
 def records(child=CHILD, turn=TURN, model=MODEL, report='Verdict: LAND'):
@@ -48,3 +52,142 @@ class CodeReview(unittest.TestCase):
             factory = getattr(ADAPTER, 'agent_models', None)
             observed = factory()(CHILD, environ={'CODEX_HOME': home}) if factory else None
             self.assertEqual(observed, ['gpt-6.2-astra'])
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = temp.name
+        self.env = {'CODEX_HOME': self.home}
+
+    def read(self, rows):
+        for n, row in enumerate(rows):
+            row['ordinal'] = n
+        plant(self.home, rows)
+        return ADAPTER.agent_code_review()(CHILD, environ=self.env)
+
+    def test_projection_contract_for_invalid_missing_and_found_unverifiable(self):
+        for rid, models, verdict in [('alias', None, None), (CHILD, [], (False, None, None))]:
+            self.assertEqual(ADAPTER.agent_models()(rid, self.env), models)
+            self.assertEqual(ADAPTER.agent_verdict()(rid, self.env), verdict)
+        rows = records()
+        rows[0]['payload']['id'] = PARENT
+        bad = self.read(rows)
+        self.assertEqual((bad.status, bad.model_result(), bad.verdict_result()),
+                         ('unverifiable', [], (True, 'unread', None)))
+
+    def test_witness_requires_native_identity_history_context_owner_and_turn(self):
+        rows = records()
+        cases = [
+            (0, 'id', PARENT), (0, 'thread_source', 'root'), (0, 'agent_role', 'kit-worker'),
+            (0, 'source.subagent.thread_spawn.agent_role', 'reviewer'),
+            (0, 'source.subagent.thread_spawn.parent_thread_id', CHILD),
+            (0, 'parent_thread_id', CHILD), (0, 'parent_thread_id', 'alias'),
+            (0, 'history_mode', 'other'), (0, 'cli_version', 'future'),
+            (0, 'forked_from_id', PARENT), (0, 'projection_ordinal', None),
+            (2, 'turn_id', NEXT), (2, 'model', ''), (2, 'effort', ''),
+            (2, 'approval_policy', 'on-request'), (2, 'sandbox_policy.type', 'workspace-write'),
+            (2, 'permission_profile.network', 'enabled'),
+            (2, 'permission_profile.file_system.entries', [{'access': 'write'}]),
+            (3, 'thread_id', PARENT), (3, 'turn_id', NEXT), (3, 'item.phase', 'commentary'),
+            (3, 'item.content', []), (3, 'item.content', [{'type': 'Text', 'text': 'other'}]),
+            (4, 'turn_id', NEXT), (4, 'last_agent_message', 'other'),
+        ]
+        for index, key, value in cases:
+            with self.subTest(index=index, key=key, value=value):
+                changed = deepcopy(rows)
+                target = changed[index]['payload']
+                keys = key.split('.')
+                for part in keys[:-1]:
+                    target = target[part]
+                target[keys[-1]] = value
+                self.assertEqual(self.read(changed).status, 'unverifiable')
+
+    def test_lifecycle_evidence_is_unique_complete_and_top_level(self):
+        rows = records()
+        later = records(turn=NEXT)[1:]
+        changed_context = deepcopy(rows[2])
+        changed_context['payload']['model'] = 'different-model'
+        writable = deepcopy(rows)
+        writable[2]['payload']['sandbox_policy'] = {'type': 'workspace-write'}
+        cases = {
+            'missing context': rows[:2] + rows[3:],
+            'final precedes context': rows[:2] + [rows[3], rows[2], rows[4]],
+            'overlap': rows[:2] + later + rows[2:],
+            'reopened same ID': rows + rows[1:],
+            'additional header': rows[:1] + rows,
+            'duplicate final': rows[:4] + rows[3:],
+            'duplicate completion': rows + rows[4:],
+            'conflicting context': rows[:3] + [changed_context] + rows[3:],
+            'nested final': rows[:3] + [dict(rows[3], type='response_item')] + rows[4:],
+            'nested completion': rows[:4] + [dict(rows[4], type='response_item')],
+            'earlier writable turn': writable + later,
+            'later unfinished turn': rows + later[:-1],
+            'later abort': rows + later[:1] + [dict(rows[4], payload={'type': 'turn_aborted', 'turn_id': NEXT})],
+            'reroute': rows[:3] + [dict(rows[3], payload={'type': 'model_reroute', 'turn_id': TURN})] + rows[3:],
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
+
+    def test_newest_owned_final_survives_commentary_and_identical_context(self):
+        rows = records()
+        comment = deepcopy(rows[3])
+        comment['payload']['item']['phase'] = 'commentary'
+        latest = records(turn=NEXT, model='another-model', report='Verdict: SEND BACK')
+        got = self.read(rows[:3] + [deepcopy(rows[2]), comment] + rows[3:] + latest[1:])
+        self.assertEqual((got.turn, got.effort, got.models, got.verdict_result()),
+                         (NEXT, 'high', ('another-model', MODEL), (True, 'SEND BACK', 'Verdict: SEND BACK')))
+
+    def test_scan_requires_unique_stable_rollout_and_clean_eof(self):
+        path = plant(self.home, records())
+        valid = path.read_bytes()
+        for suffix in (b'{', b'not-json\n', b'\xff\n', b'{"type":"world_state","type":"response_item"}\n'):
+            with self.subTest(suffix=suffix):
+                path.write_bytes(valid + suffix)
+                self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
+        path.write_bytes(valid)
+        duplicate = path.with_name(path.name.replace('example', 'duplicate'))
+        duplicate.write_bytes(valid)
+        self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
+        duplicate.unlink()
+        scan = rollouts._code_scan
+
+        def append_after_read(stream, rid):
+            review = scan(stream, rid)
+            with path.open('ab') as writer:
+                writer.write(b'{}\n')
+            return review
+
+        with mock.patch.object(rollouts, '_code_scan', side_effect=append_after_read):
+            self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
+
+    def test_applied_settings_must_confirm_the_owned_context(self):
+        rows = records()
+        settings = {'model': MODEL, 'reasoning_effort': 'high', 'approval_policy': 'never',
+                    'permission_profile': rows[2]['payload']['permission_profile'],
+                    'collaboration_mode': {'settings': {'model': MODEL, 'reasoning_effort': 'high'}}}
+        event = dict(rows[3], payload={'type': 'thread_settings_applied', 'thread_id': CHILD,
+                                       'thread_settings': settings})
+        for pos in (2, 3):
+            self.assertEqual(self.read(rows[:pos] + [event] + rows[pos:]).status, 'verified')
+        for key, wrong in [('model', 'other'), ('reasoning_effort', 'low'),
+                           ('approval_policy', 'on-request'), ('permission_profile', {}),
+                           ('collaboration_mode', {'settings': {'model': 'other', 'reasoning_effort': 'high'}})]:
+            with self.subTest(key=key):
+                changed = deepcopy(event)
+                changed['payload']['thread_settings'][key] = wrong
+                self.assertEqual(self.read(rows[:3] + [changed] + rows[3:]).status, 'unverifiable')
+
+    def test_compressed_snapshot_and_truncated_frame(self):
+        try:
+            from compression import zstd
+        except ImportError:
+            self.skipTest('compression.zstd is Python 3.14+')
+        path = plant(self.home, records())
+        data = zstd.compress(path.read_bytes())
+        path.unlink()
+        compressed = path.with_suffix('.jsonl.zst')
+        compressed.write_bytes(data)
+        self.assertEqual(ADAPTER.agent_models()(CHILD, self.env), [MODEL])
+        compressed.write_bytes(data[:-1])
+        self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')

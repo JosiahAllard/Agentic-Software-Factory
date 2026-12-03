@@ -4,11 +4,16 @@ the scratch repository of tests/gate/fixtures.py GateRepoCase and transcripts pl
 temp home: no real config folder is read."""
 import json
 import os
+from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from hosts.claude.adapter import agent_models as AM
+from hosts.codex.adapter.host import ADAPTER as CODEX
 from kitlib.landing import verdicts as V
+from kitlib.records import verdict_entry as VE
+from tests.codex import test_code_review as native
 from tests.gate.fixtures import GateRepoCase
 from tests.landing import test_verdict_cli as VC
 from tests.home import temp_home
@@ -147,10 +152,77 @@ class ReviewerModel(GateRepoCase):
 
     def test_a_host_with_no_reader_checks_nothing(self):
         self.plant(RID, 'claude-haiku-5-5')
-        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
+        with mock.patch.object(self.tool._host, 'adapter_module', return_value=SimpleNamespace(ADAPTER=object())):
             self.assertIsNone(self.tool.transcript_reader())
             self.assert_queued(self.add())
         self.assertIs(self.tool.transcript_reader(), AM.models)
+
+    def test_strict_ids_models_and_claims_cannot_replace_a_queued_entry(self):
+        second = '00000000-0000-4000-8000-000000000005'
+        self.plant(RID, 'claude-opus-5-5')
+        self.assert_queued(self.add())
+        path = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+        before = path.read_bytes()
+        report = records('fixture', tip=self.tip)[-1]['message']['content'][0]['text']
+        first_model, second_model = 'example-strong-a', 'example-strong-b'
+        def put(rid, model):
+            return native.plant(self.home, native.records(child=rid, model=model, report=report), rid)
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        with mock.patch.dict(os.environ, env), mock.patch.object(V, 'tier_models',
+                return_value=({'strong'}, {'light'}, None)):
+            put(native.CHILD, first_model)
+            ids = native.CHILD + ',' + second
+            def check(rids, **over):
+                got = self.add(**{'--reviewer-id': rids, '--reviewer-model': 'strong', **over})
+                self.assertEqual(got[0], 2, got)
+                self.assertEqual(path.read_bytes(), before)
+                return got[1]
+            for bad in ('alias', second):
+                with self.subTest(bad):
+                    self.assertIn(bad, check(native.CHILD + ',' + bad))
+            check(',/;')
+            check(native.CHILD, **{'--reviewer': 'other:analyst'})
+            check(native.CHILD, **{'--reviewer-model': 'light'})
+            put(second, second_model)
+            self.assertIn(second_model, check(ids))
+            more = native.records(model=first_model, report=report)
+            more.extend(native.records(turn=native.NEXT, model=second_model, report=report)[1:])
+            for i, row in enumerate(more):
+                row['ordinal'] = i
+            native.plant(self.home, more)
+            self.assertIn(second_model, check(native.CHILD))
+            put(native.CHILD, first_model)
+            put(second, first_model)
+            got = self.add(**{'--reviewer-id': ids, '--reviewer-model': 'strong'})
+            self.assertEqual(got[0], 0, got)
+
+    def test_duplicate_id_and_resume_use_one_snapshot_per_attempt(self):
+        info = records('fixture', tip=self.tip)[-1]['message']['content'][0]['text']
+        rows = native.records(report=info)
+        native.plant(self.home, rows)
+        read = CODEX.agent_code_review()
+        def read_then_resume(rid):
+            result = read(rid)
+            resumed = rows + native.records(turn=native.NEXT, report='Verdict: SEND BACK')[1:]
+            for i, row in enumerate(resumed):
+                row['ordinal'] = i
+            native.plant(self.home, resumed)
+            return result
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        args = {'--reviewer-id': native.CHILD + ',' + native.CHILD,
+                '--reviewer-model': native.MODEL, '--risk': 'Low'}
+        counter = mock.Mock(side_effect=read_then_resume)
+        with mock.patch.dict(os.environ, env), mock.patch.object(CODEX, 'agent_code_review', return_value=counter):
+            got = self.add(**args)
+            self.assertEqual(got[0], 0, got)
+            counter.assert_called_once_with(native.CHILD)
+            path = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+            before = path.read_bytes()
+            got = self.add(**args)
+            self.assertEqual(got[0], 2, got)
+            self.assertIn('SEND BACK', got[1])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(counter.call_count, 2)
 
 
 class AgentModels(unittest.TestCase):

@@ -6,15 +6,23 @@ temp home: no real config folder is read. add judges the design review the branc
 names from the same planted transcripts (verdicts.design_approval); verdict.py design is removed."""
 import json
 import os
+from pathlib import Path
 import re
+import subprocess
+import sys
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from hosts.claude.adapter import agent_models as AM
+from hosts.codex.adapter.host import ADAPTER as CODEX
 from kitlib.backlog import record as RECORD
+from kitlib.config import pmdata
 from kitlib.host import registry
 from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
+from tests.backlog.helpers import priced
+from tests.codex import test_code_review as native
 from tests.gate.fixtures import GateRepoCase
 from tests.landing import test_verdict_cli as VC
 from tests.home import temp_home
@@ -175,11 +183,121 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_a_host_with_no_reader_skips_the_check(self):
         plant(self.home, RID, handback_turn(report('SEND BACK')))
-        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
+        with mock.patch.object(self.tool._host, 'adapter_module', return_value=SimpleNamespace(ADAPTER=object())):
             self.assertIsNone(self.tool.verdict_reader())
             code, out, err = self.add()
             self.assertEqual((code, out.strip()), (0, 'QUEUED kit/a %s' % self.tip), err)
         self.assertIs(self.tool.verdict_reader(), AM.verdict)
+
+    def strict_add(self, **over):
+        args = {'--reviewer-id': native.CHILD, '--reviewer-model': native.MODEL, '--risk': 'Low'}
+        return self.add(**dict(args, **over))
+
+    def test_strict_final_report_checks_preserve_queue_bytes(self):
+        good = report('LAND', tip=self.tip)
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        with mock.patch.dict(os.environ, env):
+            native.plant(self.home, native.records(report=good))
+            got = self.strict_add()
+            self.assertEqual(got[0], 0, got)
+            queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+            before = queued.read_bytes()
+            for body in ('Design: APPROVE', 'Research complete.', good + '\nVerdict: undecided',
+                         good + '\nVerdict: LAND or SEND BACK'):
+                with self.subTest(body=body):
+                    native.plant(self.home, native.records(report=body))
+                    self.assertIsNone(V.report_verdict(body))
+                    _, said = V.strict_evidence({'reviewer_id': native.CHILD, 'reviewer': 'kit-analyst',
+                                                 'verdict': 'LAND'}, CODEX.agent_code_review())
+                    self.assertEqual(said[native.CHILD], (True, None, body))
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn('gave no final Verdict:', got[1])
+                    self.assertEqual(queued.read_bytes(), before)
+            for body, reason in [(report('SEND BACK', tip=self.tip), 'said SEND BACK'),
+                                 (report('LAND', tip=self.main), 'does not name the tip'),
+                                 (good.replace(CHECKS, ''), 'no Checks:'),
+                                 (good.replace(CHECKS, 'Checks: tests PASS'), 'lacks'),
+                                 (report('LAND', 'Done-when: UNMET', self.tip), 'UNMET')]:
+                with self.subTest(reason=reason):
+                    native.plant(self.home, native.records(report=body))
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn(reason, got[1])
+                    self.assertEqual(queued.read_bytes(), before)
+
+    def test_strict_decisions_must_agree_exactly_in_both_directions(self):
+        second = '00000000-0000-4000-8000-000000000005'
+        conditional = 'LAND WITH FOLLOW-UP'
+        def put(child, decision):
+            native.plant(self.home, native.records(child=child, report=report(decision, tip=self.tip)), child)
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        path = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', self.main)
+        pm = self.repo.worktree('pm', branch='pmdata')
+        self.repo.write('.kit.json', json.dumps({'backlog': {'store': 'kit/backlog'}}), root=pm)
+        self.repo.write('kit/backlog/EX-9.md', priced('EX-9', state='open')['EX-9'], root=pm)
+        self.repo.commit('open follow-up', '.kit.json', 'kit/backlog/EX-9.md', cwd=pm)
+        with mock.patch.dict(os.environ, env):
+            put(native.CHILD, conditional)
+            got = self.strict_add()
+            self.assertEqual(got[0], 2, got)
+            self.assertIn('reviewer %s said %s' % (native.CHILD, conditional), got[1])
+            self.assertFalse(path.exists())
+            got = self.strict_add(**{'--verdict': conditional, '--follow-up': 'EX-9'})
+            self.assertEqual(got[0], 0, got)
+            before = path.read_bytes()
+            put(second, 'LAND')
+            ids = native.CHILD + ',' + second
+            for named, decision, follow, reason in [
+                    (ids, 'LAND', None, 'said LAND WITH FOLLOW-UP'),
+                    (ids, conditional, 'EX-9', 'reviewer %s said LAND' % second),
+                    (second, conditional, 'EX-9', 'reviewer %s said LAND' % second),
+                    (native.CHILD, conditional, 'EX-99', 'no open record'),
+                    (native.CHILD, conditional, None, 'follow-up')]:
+                with self.subTest(named=named, decision=decision, follow=follow):
+                    got = self.strict_add(**{'--reviewer-id': named, '--verdict': decision, '--follow-up': follow})
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn(reason, got[1])
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_explicit_host_load_failure_cannot_use_absent_reader_policy(self):
+        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
+            for target, name, fault in [(self.tool._host, 'adapter_module', ImportError('missing adapter')),
+                                        (CODEX, 'agent_code_review', ImportError('missing reader')),
+                                        (CODEX, 'agent_code_review', registry.RegistryError('missing registry'))]:
+                with self.subTest(name=name, fault=fault), mock.patch.object(target, name, side_effect=fault):
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 1, got)
+                    self.assertIn('NOT DONE:', got[1])
+                    self.assertIn(str(fault), got[1])
+                    self.assertFalse(Path(VE.entry_path(self.repo.common_dir(), 'kit/a')).exists())
+
+    def test_registry_failure_before_eager_import_returns_not_done(self):
+        self.assertEqual(self.add()[0], 0)
+        queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+        before = queued.read_bytes()
+        root = Path(__file__).resolve().parents[2]
+        child = """\
+import runpy, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+from kitlib.host import registry
+registry.PATH = sys.argv.pop(1)
+assert not {'verdict', 'tools.verdict', 'kitlib.landing.verdicts', 'kitlib.host.agentname'} & sys.modules.keys()
+entry = str(Path(sys.path[0], 'tools', 'verdict.py'))
+sys.argv[0] = entry
+runpy.run_path(entry, run_name='__main__')
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(root),
+                                 str(Path(self.home, 'missing-registry.json')), *self.add_args(),
+                                 '-C', self.repo.root], cwd=self.home, timeout=30, capture_output=True,
+                                text=True, env=dict(os.environ, PM_KIT_HOST='codex'))
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn('NOT DONE:', result.stdout)
+        self.assertIn('missing-registry.json', result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(queued.read_bytes(), before)
 
     def test_a_transcript_that_cannot_be_read_is_refused(self):
         """Fail closed: a transcript found but unreadable may be the newest, so it is not skipped.

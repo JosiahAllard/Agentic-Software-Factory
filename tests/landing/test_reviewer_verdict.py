@@ -204,15 +204,16 @@ class ReviewerVerdict(GateRepoCase):
         self.open_follow_up()
         env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
         with mock.patch.dict(os.environ, env):
-            native.plant(self.home, native.records(report=report('LAND  WITH FOLLOW-UP', tip=self.tip)))
-            got = self.strict_add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
-            self.assertEqual(got[0], 0, got)
-            queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
-            before = queued.read_bytes()
-            got = self.strict_add(**{'--verdict': 'LAND'})
-            self.assertEqual(got[0], 2, got)
-            self.assertIn('said LAND WITH FOLLOW-UP', got[1])
-            self.assertEqual(queued.read_bytes(), before)
+            for decision in ('LAND WITH FOLLOW\t  UP', 'LAND  WITH FOLLOW-UP'):
+                native.plant(self.home, native.records(report=report(decision, tip=self.tip)))
+                got = self.strict_add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
+                self.assertEqual(got[0], 0, got)
+                queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+                before = queued.read_bytes()
+                got = self.strict_add(**{'--verdict': 'LAND'})
+                self.assertEqual(got[0], 2, got)
+                self.assertIn('said LAND WITH FOLLOW-UP', got[1])
+                self.assertEqual(queued.read_bytes(), before)
 
     def test_strict_final_report_checks_preserve_queue_bytes(self):
         good = report('LAND', tip=self.tip)

@@ -133,7 +133,9 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   Each native envelope must carry a valid UTC timestamp and its expected ordinal.
   Its sole child header must identify a spawned kit analyst. All turns require read-only
   managed permissions, restricted network and never approval. The latest final answer
-  belongs to the child's thread and turn and matches its completion. A projected history,
+  belongs to the child's thread and turn and matches its completion. On the final
+  `Verdict:` line an affirmative decision stands alone, with optional Markdown decoration
+  and spaces or tabs between words. A projected history,
   unsupported shape, incomplete turn or changing file cannot verify a code review.
 - `agent_models()` (optional): the subagent model reader `tools/verdict.py add` checks
   `--reviewer-model` with, a function from a reviewer id to the sorted models that subagent's

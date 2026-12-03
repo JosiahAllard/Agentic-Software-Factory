@@ -373,24 +373,32 @@ VERDICT_RE = re.compile(VERDICT_HEAD_RE.pattern + r'[*_`\s]*'
 OTHER_VERDICT_RE = re.compile(r'(?<![\w-])(land|send\s+back)(?![\w-])', re.IGNORECASE)
 
 
-def report_verdict(text, *, normalize_spacing=False):
+def report_verdict(text, *, strict=False):
     """The verdict of the last `Verdict:` line of `text` (VERDICT_HEAD_RE), spelled LAND, LAND
     WITH FOLLOW-UP or SEND BACK whatever its case; None when there is no such line, or the last
     one names no verdict (VERDICT_RE) or more than one (a verdict word after the one read,
     OTHER_VERDICT_RE: `Verdict: LAND or SEND BACK`). An earlier line never stands in for the last
-    one: a last line that cannot be read gives None. Strict snapshots normalize whitespace
-    in the matched decision before classification. The default preserves legacy readings."""
+    one: a last line that cannot be read gives None. Strict snapshots require a complete
+    decision after normalizing horizontal spacing. The default preserves legacy readings."""
     found = None
     for line in (text or '').splitlines():
         if not VERDICT_HEAD_RE.match(line):
             continue
+        if strict:
+            line = re.sub(r'[ \t]+', ' ', line)
         m = VERDICT_RE.match(line)
         if not m or OTHER_VERDICT_RE.search(line, m.end()):
             found = None
             continue
         said = m.group(1).upper()
-        if normalize_spacing:
-            said = ' '.join(said.split())
+        if strict:
+            if said in ('LAND WITH FOLLOWUP', 'LAND WITH FOLLOW UP'):
+                said = 'LAND WITH FOLLOW-UP'
+            tail = line[m.end():]
+            if said == 'SEND BACK':
+                tail = tail.partition(' - ')[0]
+            found = said if said in (*ve.VERDICTS, 'SEND BACK') and not tail.strip(' *_`') else None
+            continue
         found = ('LAND WITH FOLLOW-UP' if said.startswith('LAND WITH')
                  else 'SEND BACK' if said.startswith('SEND') else 'LAND')
     return found

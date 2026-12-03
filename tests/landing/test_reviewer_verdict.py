@@ -559,7 +559,15 @@ class ReadVerdict(unittest.TestCase):
                 ('Verdict: LAND  WITH FOLLOW-UP', conditional, 'LAND'),
                 ('**Verdict:** land\twith\tfolLow up', conditional, 'LAND'),
                 ('Verdict: land with  followup', conditional, conditional),
+                ('Verdict: `land with follow  up`', conditional, 'LAND'),
+                ('Verdict: LAND W\u0130TH FOLLOW-UP', None, 'LAND'),
+                ('Verdict: LAND WITH', None, 'LAND'),
+                ('Verdict: LAND WITH unknown condition', None, 'LAND'),
+                ('Verdict: LAND if a test passes', None, 'LAND'),
                 ('Verdict: send\tback', 'SEND BACK', 'SEND BACK'),
+                ('**Verdict:** `send back` - two defects', 'SEND BACK', 'SEND BACK'),
+                ('Verdict: SEND BAC\u212a', None, 'SEND BACK'),
+                ('Verdict: SEND', None, None),
                 ('Verdict: LAND\nVerdict: LAND  WITH FOLLOW-UP or SEND BACK', None, None),
                 ('Verdict: LAND  WITH FOLLOW-UP\nVerdict: pending', None, None)):
             with self.subTest(text=text):

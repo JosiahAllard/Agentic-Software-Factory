@@ -227,10 +227,25 @@ def toml_block(value, nl):
 
 
 def substitute_body(role, names):
-    """Render the role body, adapting analyst selection for the analyst and its callers."""
+    """Render the role body with Codex's coordinator and analyst guidance."""
     src = '%s/kit-%s.toml' % (AGENTS_REL, role.name)
     nl = role.newline
     body = role.body[len(nl):] if role.body.startswith(nl) else role.body
+    tools = TOOLS
+    if role.name == 'coordinator':
+        tools = TOOLS.copy()
+        tools['list-agents'] = 'use your exposed and permitted native own-worker inventory to list'
+        prelude = (
+            'Codex coordinator: delegate ready independent assigned work concurrently to your own genuinely loaded '
+            'kit worker roles before waiting, using native collaboration only when exposed and permitted. At '
+            'startup/resume, after each completion, and whenever capacity becomes free, inspect both your '
+            'named/session-filtered offer and the applicable general next offer; deduplicate record IDs. Use the '
+            'permitted native own-worker inventory and actual reported runtime capacity. If either is unavailable '
+            'or refused, state the precise capability/idle reason rather than inventing counts or treating '
+            'backlog/CPU limits as worker capacity. A queue selector and this guidance grant no claim, checkout '
+            'or role authority. Follow the canonical Slots section and coordinator-dispatch skill for the remaining '
+            'work-selection and lifecycle rules; a peer coordinator is not an ordinary worker.')
+        body = prelude + nl * 2 + body
     if 'analyst' in dict(registry.host(HOST).role_models):
         if role.name == 'analyst':
             original = nl.join((
@@ -253,7 +268,7 @@ def substitute_body(role, names):
                     "explicit model override. Existing supported explicit model overrides retain precedence. "
                     "Keep the shared job, risk and effort rules." % agent_name('analyst'))
             body = note + nl * 2 + body
-    return substitute(body, role_tokens(role), agent_name, names, src, models=prose_models(), tools=TOOLS)
+    return substitute(body, role_tokens(role), agent_name, names, src, models=prose_models(), tools=tools)
 
 
 class CodexContent:

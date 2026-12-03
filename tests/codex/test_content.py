@@ -18,6 +18,7 @@ from kitlib.host import content as hc
 from kitlib.host import registry
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+COORDINATOR_INVENTORY = 'use your exposed and permitted native own-worker inventory to list'
 ROLE = (b'---\nname: alpha\ndescription: "Builds: things. Ask {{agent:beta}} first."\ntier: deep\n'
         b'sandbox: read-only\ncapabilities: [read]\nmode: read\n---\n'
         b'Read {{profile_path}} and {{instructions_file}} in {{worktrees_dir}}; "quote" \\ back.\n'
@@ -77,6 +78,7 @@ class Agents(unittest.TestCase):
 
     def test_coordinator_delegates_ready_work_from_both_queues(self):
         c = kcontent.load(ROOT)
+        tools = cc.TOOLS.copy()
         files = cc.renderer().render(c)
         coordinator = tomllib.loads(files['hosts/codex/shell/agents/kit-coordinator.toml'].decode('utf-8'))
         instructions = coordinator['developer_instructions']
@@ -91,8 +93,9 @@ class Agents(unittest.TestCase):
         self.assertIn('actual reported runtime capacity', prelude)
         self.assertIn('If either is unavailable or refused, state the precise capability/idle reason', prelude)
         self.assertIn('grant no claim, checkout or role authority', prelude)
-        self.assertEqual(instructions.count('use your exposed and permitted native own-worker inventory to list'), 2)
-        self.assertNotIn('the session list (not available to a Codex agent: ask the PM)', instructions)
+        self.assertEqual(instructions.count(COORDINATOR_INVENTORY), 2)
+        self.assertNotIn(tools['list-agents'], instructions)
+        self.assertEqual(cc.TOOLS, tools)
 
     def test_every_kit_role_reads_back_with_its_body(self):
         c = kcontent.load(ROOT)
@@ -120,10 +123,18 @@ class Agents(unittest.TestCase):
                 self.assertEqual((got.get('model'), got['model_reasoning_effort']), expected[role.name])
                 text = got['developer_instructions']
                 self.assertNotIn('{{', text)
+                tools = cc.TOOLS
+                if role.name == 'coordinator':
+                    tools = {**tools, 'list-agents': COORDINATOR_INVENTORY}
                 plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(),
-                                      role.name, models=cc.prose_models(), tools=cc.TOOLS)
+                                      role.name, models=cc.prose_models(), tools=tools)
                 plain = plain.removeprefix(role.newline).replace('\r\n', '\n')
-                if role.name in callers:
+                if role.name == 'coordinator':
+                    analyst_note, prelude, body = text.split('\n\n', 2)
+                    self.assertEqual(analyst_note, note)
+                    self.assertTrue(prelude.startswith('Codex coordinator: '))
+                    self.assertEqual(body, plain)
+                elif role.name in callers:
                     self.assertEqual(text, note + '\n\n' + plain)
                 elif role.name == 'analyst':
                     self.assertIn('Your role default is gpt-6.2-astra.', text)
@@ -137,9 +148,19 @@ class Agents(unittest.TestCase):
         with account_defaults():
             for role in c.roles:
                 with self.subTest(role=role.name):
+                    tools = cc.TOOLS
+                    if role.name == 'coordinator':
+                        tools = {**tools, 'list-agents': COORDINATOR_INVENTORY}
+                        role = dataclasses.replace(role, body=role.body.replace(role.newline, '\r\n'),
+                                                   newline='\r\n')
                     plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(),
-                                          role.name, models=cc.prose_models(), tools=cc.TOOLS)
-                    self.assertEqual(cc.substitute_body(role, c.role_names()), plain.removeprefix(role.newline))
+                                          role.name, models=cc.prose_models(), tools=tools)
+                    text = cc.substitute_body(role, c.role_names())
+                    if role.name == 'coordinator':
+                        prelude, text = text.split(role.newline * 2, 1)
+                        self.assertTrue(prelude.startswith('Codex coordinator: '))
+                        self.assertNotIn('\n', prelude)
+                    self.assertEqual(text, plain.removeprefix(role.newline))
 
     def test_analyst_override_preserves_newlines_and_requires_one_recognized_paragraph(self):
         c = kcontent.load(ROOT)

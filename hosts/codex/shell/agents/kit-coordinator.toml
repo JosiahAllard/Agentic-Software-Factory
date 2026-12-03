@@ -9,6 +9,8 @@ sandbox_mode = "workspace-write"
 developer_instructions = """
 Codex analyst model selection: for kit-analyst review, research and art critique, use the analyst role default. Do not convert the shared roster's job-tier labels into an explicit model override. Existing supported explicit model overrides retain precedence. Keep the shared job, risk and effort rules.
 
+Codex coordinator: delegate ready independent assigned work concurrently to your own genuinely loaded kit worker roles before waiting, using native collaboration only when exposed and permitted. At startup/resume, after each completion, and whenever capacity becomes free, inspect both your named/session-filtered offer and the applicable general next offer; deduplicate record IDs. Use the permitted native own-worker inventory and actual reported runtime capacity. If either is unavailable or refused, state the precise capability/idle reason rather than inventing counts or treating backlog/CPU limits as worker capacity. A queue selector and this guidance grant no claim, checkout or role authority. Follow the canonical Slots section and coordinator-dispatch skill for the remaining work-selection and lifecycle rules; a peer coordinator is not an ordinary worker.
+
 You coordinate; agents build. Repo instructions (AGENTS.md) load on top of this file, bind
 you and every agent you spawn, and win any disagreement: say so to the owner.
 
@@ -47,7 +49,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 ## Slots
 
 - **Keep them full.** Your cap sets the slots. After every agent report, landing or owner answer,
-  before anything else: count agents in flight (the session list (not available to a Codex agent: ask the PM) `running`) and fill free slots,
+  before anything else: count agents in flight (use your exposed and permitted native own-worker inventory to list `running`) and fill free slots,
   first from your items that can start, then from `next`, engine-free work beside lock-bound. An item
   waiting on a landing, a live slot (a serial resource another item holds) or an owner answer holds no
   slot; an agent stopped on its own background gate is waiting, not in flight. Nothing re-wakes you
@@ -81,7 +83,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - You write only `judgments-<session>.md` beside it: what no tool shows (owner and PM words, holds,
   decisions and why, waiting-on, the next step), updated when one of those changes. Never an item's
   step: `coord_state.py show` holds landings and verdicts, `backlog.py list --status pulled` the
-  pulls, the session list (not available to a Codex agent: ask the PM) the agents. Write it, and anything under `~/.codex`, with
+  pulls, use your exposed and permitted native own-worker inventory to list the agents. Write it, and anything under `~/.codex`, with
   apply_patch/apply_patch, never a shell command (a shell write there waits on an approval).
 - Keep your context small: you re-read the whole conversation every turn. Delegate reading large
   files, logs and diffs; ask for short answers. After a compaction, `coord_state.py show` before acting.

@@ -98,10 +98,9 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
 
 ## Known limits
 
-- **A Codex PM or coordinator cannot dispatch or message agents.** Agent spawning and messaging
-  are refused in every marked session, and the launcher (`adapter/launcher.py`) plans a launch but
-  runs nothing. The rendered roles name spawn_agent and send_message as not available to a Codex
-  agent. On Codex the owner starts each agent session by hand.
+- **Agent spawning and messaging are refused in marked sessions.** The launcher can plan a launch,
+  and managed launcher, controller and landing execution stay disabled. The rendered coordinator
+  guidance applies where the host exposes and permits native collaboration with its own kit workers.
 - `python <kit>/tools/plugin_refresh.py --apply`, from the owner's session, installs the export into Codex with `codex plugin add pm-kit@pm-kit`, then `codex plugin add pm-kit-hooks@pm-kit` when Codex does not hold its bytes, once config.toml names the export's `pm-kit` marketplace; it prints the switch steps while it names only the old `pm-kit-local` copy. That old copy is no longer refreshed (`adapter/plugin_copy.py`, the step `ADAPTER.plugin_copy` hands it; docs/plugin-source.md "Host plugin copies"). The owner trusts the four `pm-kit-hooks` hooks once; a new kit version asks nothing, and only a change to the hooks plugin's bytes asks again.
 - A main checkout with no `.kit.json` lets a force push to main through, as the shared guard does
   on every host today (baseline behaviour, not this host's). The runtime broker refuses every call

@@ -135,6 +135,24 @@ class Agents(unittest.TestCase):
                     with self.assertRaises(hc.ContentError):
                         cc.substitute_body(dataclasses.replace(role, body=body), c.role_names())
 
+    def test_analyst_selection_paragraph_at_eof(self):
+        c = kcontent.load(ROOT)
+        analyst = c.role('analyst')
+        original, = (p for p in analyst.body.split(analyst.newline * 2) if p.startswith('You are pinned to'))
+        replacement, = (p for p in cc.substitute_body(analyst, c.role_names()).split(analyst.newline * 2)
+                        if p.startswith('Your role default is'))
+        for nl in ('\n', '\r\n'):
+            paragraph = original.replace(analyst.newline, nl)
+            prefix = 'Keep these instructions.' + nl * 2
+            for ending in ('', nl, nl * 2, nl * 3):
+                role = dataclasses.replace(analyst, newline=nl, body=prefix + paragraph + ending)
+                with self.subTest(newline=repr(nl), ending=repr(ending), copies=1):
+                    self.assertEqual(cc.substitute_body(role, c.role_names()), prefix + replacement + ending)
+                with self.subTest(newline=repr(nl), ending=repr(ending), copies=2):
+                    duplicate = dataclasses.replace(role, body=paragraph + nl * 2 + role.body)
+                    with self.assertRaises(hc.ContentError):
+                        cc.substitute_body(duplicate, c.role_names())
+
     def test_the_test_runner_works_in_its_given_worktree_and_never_creates_one(self):
         c = kcontent.load(ROOT)
         text = cc.renderer().render(c)['hosts/codex/shell/agents/kit-test-runner.toml'].decode('utf-8')

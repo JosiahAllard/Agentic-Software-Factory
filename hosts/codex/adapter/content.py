@@ -237,7 +237,10 @@ def substitute_body(role, names):
                 'You are pinned to {{model:light}}; the caller raises you to {{model:strong}} by the reviewer-model or',
                 'art-critic rule, or to {{model:standard}} by the research rule, in its dispatch roster. Do not ask for',
                 'a different model.'))
-            paragraphs = body.split(nl * 2)
+            # The file's final line endings delimit the last paragraph and must survive rendering.
+            text = body.rstrip('\r\n')
+            ending = body[len(text):]
+            paragraphs = text.split(nl * 2)
             if paragraphs.count(original) != 1:
                 raise ContentError('%s: expected one analyst model-selection paragraph' % src)
             paragraphs[paragraphs.index(original)] = (
@@ -245,7 +248,7 @@ def substitute_body(role, names):
                 'or art-critique job through the dispatch roster. Job selection alone does not override '
                 'that default; an existing supported explicit model selection can. Follow the brief and '
                 'do not request a different model.')
-            body = (nl * 2).join(paragraphs)
+            body = (nl * 2).join(paragraphs) + ending
         if role.all_tools or 'dispatch' in role.capabilities:
             note = ("Codex analyst model selection: for %s review, research and art critique, use the "
                     "analyst role default. Do not convert the shared roster's job-tier labels into an "

@@ -1,6 +1,7 @@
 """Code-review evidence from an isolated native analyst rollout."""
 from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -128,6 +129,92 @@ class CodeReview(unittest.TestCase):
         for name, changed in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
+
+    def test_native_envelopes_require_valid_utc_times(self):
+        for index in range(len(records())):
+            for when in (None, '', 0, '2026-01-01', '2026-02-30T00:00:00Z'):
+                with self.subTest(index=index, when=when):
+                    rows = records()
+                    if when is None:
+                        del rows[index]['timestamp']
+                    else:
+                        rows[index]['timestamp'] = when
+                    self.assertEqual(self.read(rows).status, 'unverifiable')
+        rows = records()
+        for row in rows:
+            row['timestamp'] = '2026-01-01T00:00:00.123Z'
+        self.assertEqual(self.read(rows).status, 'verified')
+
+    def test_later_start_without_known_time_or_context_invalidates_the_snapshot(self):
+        for when in (None, 'unknown'):
+            with self.subTest(when=when):
+                start = records(turn=NEXT)[1]
+                if when is None:
+                    del start['timestamp']
+                else:
+                    start['timestamp'] = when
+                self.assertEqual(self.read(records() + [start]).status, 'unverifiable')
+
+    def test_linked_rollouts_cannot_supply_an_active_review(self):
+        with tempfile.TemporaryDirectory() as external:
+            home = Path(self.home)
+            path = plant(home, records())
+            reader = ADAPTER.agent_code_review()
+            self.assertEqual(reader(CHILD, self.env).status, 'verified')
+            for target_dir in (home / 'archived_sessions', Path(external)):
+                target_dir.mkdir(exist_ok=True)
+                target = path.rename(target_dir / path.name)
+                with self.subTest(target=target_dir.name, link='file'):
+                    path.hardlink_to(target)
+                    self.assertEqual(reader(CHILD, self.env).status, 'unverifiable')
+                    path.unlink()
+                with self.subTest(target=target_dir.name, link='directory'):
+                    day = path.parent
+                    day.rmdir()
+                    if os.name == 'nt':
+                        import _winapi
+                        _winapi.CreateJunction(str(target_dir), str(day))
+                    else:
+                        day.symlink_to(target_dir, target_is_directory=True)
+                    self.assertNotEqual(reader(CHILD, self.env).status, 'verified')
+                    if os.name == 'nt':
+                        day.rmdir()
+                    else:
+                        day.unlink()
+                    day.mkdir()
+                target.rename(path)
+
+    def test_symbolic_file_link_is_unverifiable(self):
+        with tempfile.TemporaryDirectory() as external:
+            path = plant(self.home, records())
+            for folder in (Path(self.home, 'archived_sessions'), Path(external)):
+                folder.mkdir(exist_ok=True)
+                target = path.rename(folder / path.name)
+                try:
+                    path.symlink_to(target)
+                except OSError as exc:
+                    if getattr(exc, 'winerror', None) == 1314:
+                        self.skipTest('creating a file symlink requires Windows symlink privilege')
+                    raise
+                self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
+                path.unlink()
+                target.rename(path)
+
+    def test_replaced_date_directory_with_the_same_rollout_is_unverifiable(self):
+        path = plant(self.home, records())
+        discover = rollouts.rollouts
+
+        def replace_after_discovery(*args, **kwargs):
+            found = discover(*args, **kwargs)
+            if not moved.exists():
+                path.parent.rename(moved)
+                path.parent.mkdir()
+                (moved / path.name).rename(path)
+            return found
+
+        moved = path.parent.with_name('retired')
+        with mock.patch.object(rollouts, 'rollouts', side_effect=replace_after_discovery):
+            self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
 
     def test_newest_owned_final_survives_commentary_and_identical_context(self):
         rows = records()

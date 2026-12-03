@@ -21,6 +21,7 @@ closes it. Nothing here prints or writes.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 import fnmatch
 import glob
 import io
@@ -48,24 +49,37 @@ def codex_home(environ=None, home=None):
 
 
 def rollouts(thread_id, environ=None, home=None, *, strict=False):
-    """Every rollout file named for `thread_id` (a thread id) under the Codex home's sessions/."""
-    root = os.path.join(codex_home(environ, home), 'sessions')
+    """Matching active paths. Strict discovery includes the physical directory and file stamps."""
+    base = codex_home(environ, home)
+    root = os.path.join(os.path.realpath(base) if strict else base, 'sessions')
     names = ['rollout-*-%s%s' % (thread_id, ext) for ext in (PLAIN, ZST)]
     if not strict:
         return sorted(p for name in names for p in glob.glob(os.path.join(root, '*', '*', '*', name)))
     # glob suppresses directory I/O errors. A strict lookup must distinguish these from absence.
-    def walk(folder, depth):
+    def walk(folder, depth, parents):
         with os.scandir(folder) as entries:
             for entry in entries:
-                if depth and not entry.name.startswith('.') and entry.is_dir():
-                    yield from walk(entry.path, depth - 1)
-                elif not depth and any(fnmatch.fnmatchcase(entry.name, name) for name in names):
-                    yield entry.path
+                if depth:
+                    if not re.fullmatch(r'[0-9]{4}' if depth == 3 else r'[0-9]{2}', entry.name):
+                        continue
+                    child = os.lstat(entry.path)
+                    if stat.S_ISDIR(child.st_mode) and not _reparse(child):
+                        yield from walk(entry.path, depth - 1, parents + (_identity(child),))
+                elif any(fnmatch.fnmatchcase(entry.name, name) for name in names):
+                    child = os.lstat(entry.path)
+                    if not _physical_file(child):
+                        raise _Ineligible('rollout is not a physical session file')
+                    real = os.path.realpath(entry.path, strict=True)
+                    if os.path.normcase(real) != os.path.normcase(entry.path):
+                        raise _Ineligible('rollout is not a physical session file')
+                    yield entry.path, parents, _identity(child)
     try:
-        os.stat(root)
+        top = os.lstat(root)
     except FileNotFoundError:
         return []
-    return sorted(walk(root, 3))
+    if not stat.S_ISDIR(top.st_mode) or _reparse(top):
+        raise _Ineligible('sessions root is not a physical directory')
+    return sorted(walk(root, 3, (_identity(top),)))
 
 
 def _scan(f):
@@ -202,6 +216,7 @@ _PASSIVE = {'response_item', 'token_usage_record', 'world_state', 'inter_agent_c
 _READ_ROOT = {'path': {'type': 'special', 'value': {'kind': 'root'}}, 'access': 'read'}
 _READ_PROFILE = {'type': 'managed', 'file_system': {'type': 'restricted', 'entries': [_READ_ROOT]},
                  'network': 'restricted'}
+_UTC_TIME = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z')
 
 
 def _analyst(meta, rid):
@@ -255,6 +270,10 @@ def _code_scan(stream, rid):
                 or not isinstance(row.get('payload'), dict)
                 or type(row.get('ordinal')) is not int or row['ordinal'] != ordinal):
             raise _Ineligible('missing or discontinuous native envelope')
+        when = row.get('timestamp')
+        if not isinstance(when, str) or not _UTC_TIME.fullmatch(when):
+            raise _Ineligible('invalid native envelope timestamp')
+        datetime.fromisoformat(when[:-1])  # Reject impossible calendar dates and clock times.
         kind, payload = row.get('type'), row['payload']
         if not ordinal:
             if kind != 'session_meta':
@@ -324,6 +343,18 @@ def _identity(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
+def _reparse(st):
+    return getattr(st, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _physical_file(st):
+    return stat.S_ISREG(st.st_mode) and not _reparse(st) and st.st_nlink == 1
+
+
+def _open_rollout(path, flags):
+    return os.open(path, flags | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+
+
 def agent_code_review(agent_id, environ=None, home=None):
     """Read a single immutable snapshot for this reviewer. Errors carry no transcript text."""
     rid = agent_id.strip() if isinstance(agent_id, str) else ''
@@ -335,19 +366,18 @@ def agent_code_review(agent_id, environ=None, home=None):
             return CodeReview('missing', 'no unarchived rollout')
         if len(found) != 1:
             raise _Ineligible('multiple unarchived rollouts')
-        path = found[0]
-        before = os.stat(path)
-        if not stat.S_ISREG(before.st_mode):
-            raise _Ineligible('rollout is not a regular file')
-        with open(path, 'rb') as raw, _open_text(raw, path) as stream:
+        path, _, stamp = found[0]
+        before = os.lstat(path)
+        if not _physical_file(before) or _identity(before) != stamp:
+            raise _Ineligible('rollout replaced before opening')
+        with open(path, 'rb', opener=_open_rollout) as raw, _open_text(raw, path) as stream:
             opened = os.fstat(raw.fileno())
             # On Windows stat and fstat may report different ctimes for the same unchanged
             # file. Compare device/inode across APIs, and each complete stamp to its own API.
-            if not os.path.samestat(before, opened):
+            if not _physical_file(opened) or not os.path.samestat(before, opened):
                 raise _Ineligible('rollout replaced before reading')
             result = _code_scan(stream, rid)
             if (_identity(os.fstat(raw.fileno())) != _identity(opened)
-                    or _identity(os.stat(path)) != _identity(before)
                     or rollouts(rid, environ, home, strict=True) != found):
                 raise _Ineligible('rollout changed while reading')
         return result

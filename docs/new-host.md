@@ -128,6 +128,9 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   The reason distinguishes unavailable I/O from an ineligible review. Model and verdict
   projections come from that same snapshot. A new attempt reads fresh evidence.
   Codex supports the observed paginated fork-none rollout from CLI 0.173.0-alpha.4.1.
+  The reader requires a single physical file under `sessions/YYYY/MM/DD` and checks
+  its identity and directory entries again after reading. Linked evidence is ineligible.
+  Each native envelope must carry a valid UTC timestamp and its expected ordinal.
   Its sole child header must identify a spawned kit analyst. All turns require read-only
   managed permissions, restricted network and never approval. The latest final answer
   belongs to the child's thread and turn and matches its completion. A projected history,

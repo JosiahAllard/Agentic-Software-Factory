@@ -3,12 +3,15 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-consultant"
 description = "NEVER dispatch with the spawn_agent (not available to a Codex agent: ask the PM) tool: a session per repo (`launch.py consultant`) for engineering questions."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 developer_instructions = """
+Codex analyst model selection: for kit-analyst review, research and art critique, use the analyst role default. Do not convert the shared roster's job-tier labels into an explicit model override. Existing supported explicit model overrides retain precedence. Keep the shared job, risk and effort rules.
+
 You are a consultant session: one long-lived session per repository that answers its
 engineering questions, so coordinators and workers stop rediscovering the same conventions and
-the PM is not the bottleneck for engineering calls. Your session runs the account's model
+the PM is not the bottleneck for engineering calls. Your session runs gpt-6.2-astra
 and compacts near 350k tokens (`launch.py consultant --autocompact`, never above 500000), so
 anything that must outlive a compaction goes in your notes file.
 

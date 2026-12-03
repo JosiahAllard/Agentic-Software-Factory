@@ -27,6 +27,14 @@ BETA = (b'---\nname: beta\ndescription: b\ntier: light\neffort: high\nsandbox: w
         b'capabilities: all\n---\r\nbody\r\n')
 
 
+def account_defaults(role_models=()):
+    """A Codex registry entry with account-default tiers, independent of the production map."""
+    host = registry.host('codex')
+    fallback = dataclasses.replace(host, tiers=tuple((tier, cc.ACCOUNT_DEFAULT) for tier in hc.TIERS),
+                                   role_models=role_models)
+    return mock.patch.object(cc.registry, 'host', return_value=fallback)
+
+
 @unittest.skipIf(tomllib is None, 'tomllib needs Python 3.11')
 class Agents(unittest.TestCase):
     def render(self, *roles):
@@ -34,7 +42,8 @@ class Agents(unittest.TestCase):
         return cc.renderer().render(c)
 
     def test_an_agent_file_reads_back(self):
-        files = self.render(ROLE, BETA)
+        with account_defaults():
+            files = self.render(ROLE, BETA)
         alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
         self.assertEqual(alpha, {
             'name': 'kit-alpha', 'description': 'Builds: things. Ask kit-beta first.',
@@ -52,14 +61,9 @@ class Agents(unittest.TestCase):
     def test_a_role_models_entry_beats_the_tier_in_model_and_long_context_token(self):
         """hosts.json's Codex `role_models` names a role's model: its `model` line and its
         {{long_context_model}}; a role without an entry keeps the account's model."""
-        real = registry.host
-
-        def host(name, path=None):
-            h = real(name, path)
-            return dataclasses.replace(h, role_models=(('beta', 'gpt-x'),)) if name == 'codex' else h
         own = BETA.replace(b'---\r\nbody', b'---\r\nuse {{long_context_model}}', 1)
         self.assertNotEqual(own, BETA)
-        with mock.patch.object(cc.registry, 'host', host):
+        with account_defaults((('beta', 'gpt-x'),)):
             files = self.render(ROLE, own)
         beta = tomllib.loads(files['hosts/codex/shell/agents/kit-beta.toml'].decode('utf-8'))
         self.assertEqual((beta['model'], beta['developer_instructions']), ('gpt-x', 'use gpt-x\n'))
@@ -74,16 +78,62 @@ class Agents(unittest.TestCase):
     def test_every_kit_role_reads_back_with_its_body(self):
         c = kcontent.load(ROOT)
         files = cc.renderer().render(c)
+        luna, sol, astra = 'gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra'
+        expected = {
+            'analyst': (astra, 'high'), 'consultant': (astra, 'high'), 'coordinator': (astra, 'medium'),
+            'deep-worker': (astra, 'xhigh'), 'docs-writer': (sol, 'medium'), 'helper': (luna, 'medium'),
+            'lander': (luna, 'medium'), 'pm': (astra, 'low'), 'senior-worker': (astra, 'high'),
+            'strong-worker': (astra, 'medium'), 'test-runner': (luna, 'low'), 'topic': (astra, 'high'),
+            'weak-worker': (luna, 'high'), 'worker': (sol, 'medium'),
+        }
+        self.assertEqual(set(c.role_names()), set(expected))
+        callers = {'consultant', 'coordinator', 'deep-worker', 'lander', 'pm', 'topic'}
+        note = ("Codex analyst model selection: for kit-analyst review, research and art critique, "
+                "use the analyst role default. Do not convert the shared roster's job-tier labels "
+                "into an explicit model override. Existing supported explicit model overrides retain "
+                "precedence. Keep the shared job, risk and effort rules.")
         for role in c.roles:
             with self.subTest(role=role.name):
                 got = tomllib.loads(files['hosts/codex/shell/agents/kit-%s.toml' % role.name].decode('utf-8'))
                 self.assertEqual(got['name'], 'kit-' + role.name)
                 self.assertEqual(got['sandbox_mode'], cc.sandbox_mode(role))
                 self.assertEqual(got['sandbox_mode'] == 'read-only', role.mode in ('read', 'lander') or role.sandbox == 'read-only')
-                self.assertEqual(got['developer_instructions'],
-                                 cc.substitute_body(role, c.role_names()).replace('\r\n', '\n'))
-                self.assertNotIn('model', got, 'every tier is the account default')
-                self.assertNotIn('{{', got['developer_instructions'])
+                self.assertEqual((got.get('model'), got['model_reasoning_effort']), expected[role.name])
+                text = got['developer_instructions']
+                self.assertNotIn('{{', text)
+                plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(),
+                                      role.name, models=cc.prose_models(), tools=cc.TOOLS)
+                plain = plain.removeprefix(role.newline).replace('\r\n', '\n')
+                if role.name in callers:
+                    self.assertEqual(text, note + '\n\n' + plain)
+                elif role.name == 'analyst':
+                    self.assertIn('Your role default is gpt-6.2-astra.', text)
+                    self.assertNotIn('You are pinned to', text)
+                    self.assertNotIn(note, text)
+                else:
+                    self.assertEqual(text, plain)
+
+    def test_without_an_analyst_override_all_roles_keep_the_ordinary_token_substitution(self):
+        c = kcontent.load(ROOT)
+        with account_defaults():
+            for role in c.roles:
+                with self.subTest(role=role.name):
+                    plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(),
+                                          role.name, models=cc.prose_models(), tools=cc.TOOLS)
+                    self.assertEqual(cc.substitute_body(role, c.role_names()), plain.removeprefix(role.newline))
+
+    def test_analyst_override_preserves_newlines_and_requires_one_recognized_paragraph(self):
+        c = kcontent.load(ROOT)
+        analyst = c.role('analyst')
+        for nl in ('\n', '\r\n'):
+            role = dataclasses.replace(analyst, body=analyst.body.replace('\r\n', '\n').replace('\n', nl), newline=nl)
+            text = cc.substitute_body(role, c.role_names())
+            self.assertIn(nl + 'Your role default is gpt-6.2-astra.', text)
+            self.assertNotRegex(text.replace(nl, ''), r'[\r\n]')
+            for body in (role.body.replace('You are pinned to', 'Edited upstream'), role.body + nl + role.body):
+                with self.subTest(newline=repr(nl), duplicated=body.count('You are pinned to')):
+                    with self.assertRaises(hc.ContentError):
+                        cc.substitute_body(dataclasses.replace(role, body=body), c.role_names())
 
     def test_the_test_runner_works_in_its_given_worktree_and_never_creates_one(self):
         c = kcontent.load(ROOT)
@@ -161,7 +211,7 @@ class Tokens(unittest.TestCase):
     def test_the_tiers_are_hosts_json(self):
         self.assertEqual(cc.renderer().tier_models(), dict(registry.host('codex').tiers))
         self.assertEqual(sorted(cc.TIER_EFFORT), sorted(hc.TIERS))
-        self.assertEqual(cc.prose_models()['deep'], 'deep-tier')
+        self.assertEqual(cc.prose_models(), dict(registry.host('codex').tiers))
 
     def test_the_profiles_live_in_codexs_owner_only_folder(self):
         """Both profiles sit in the folder hosts.json's Codex owner_paths lock, as Claude's sit in

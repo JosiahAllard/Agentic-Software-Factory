@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-helper"
 description = "Bulk menial reads and mechanical bulk writes in the caller's worktree. Read and edit only: no shell, so no commit, test or landing. Needs exact files."
+model = "gpt-6-luna"
 model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"
 developer_instructions = """

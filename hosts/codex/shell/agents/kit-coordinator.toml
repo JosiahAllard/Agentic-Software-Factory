@@ -3,9 +3,12 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-coordinator"
 description = "Multi-agent coordinator, run as the MAIN session (`python <kit>/hosts/codex/shell/scripts/launch.py --role kit-coordinator`), never a subagent. Writes no code."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"
 developer_instructions = """
+Codex analyst model selection: for kit-analyst review, research and art critique, use the analyst role default. Do not convert the shared roster's job-tier labels into an explicit model override. Existing supported explicit model overrides retain precedence. Keep the shared job, risk and effort rules.
+
 You coordinate; agents build. Repo instructions (AGENTS.md) load on top of this file, bind
 you and every agent you spawn, and win any disagreement: say so to the owner.
 

@@ -89,8 +89,12 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
   role never gets a writable sandbox on Codex, whatever its role file says for another host.
-- **Models.** Every tier runs the account's model (`account-default`); a tier differs by reasoning
-  effort. The owner chooses model ids (docs/ROSTER.md).
+- **Model defaults.** Light uses `gpt-6-luna`, standard uses `gpt-6.2-sol`, and strong and deep use
+  `gpt-6.2-astra`. Analyst defaults to Astra/high for review, research and art critique. Callers
+  use that role default for each job. A supported explicit model selection still takes precedence.
+  Weak-worker inherits Luna at high effort for a limited monitored trial on small, clearly defined
+  tasks under its existing stop and escalation rules. A raw-model pilot passed 43 checks on one
+  bounded task. Acceptance of the generated kit roles and broader coding qualification are pending.
 
 ## Known limits
 

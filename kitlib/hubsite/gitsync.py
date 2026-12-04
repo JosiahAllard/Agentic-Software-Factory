@@ -172,6 +172,7 @@ from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.fs import quarantine
 from kitlib.git import cmd, refs, repo
+from kitlib.hubclient.scrub import scrub
 
 from . import store as _store
 
@@ -202,20 +203,6 @@ _IDENTITY_KEYS = r'^(user|author|committer)\.(name|email)$'
 # the folder is on disk; branch: the data branch; remote: the remote's name, or None when there
 # is none to push to.
 Plan = collections.namedtuple('Plan', 'root rel branch remote')
-
-# the user and password part of a URL: everything between `://` and the last `@` of its host
-# part. A quote does not end it (a password may hold `'`); a space, `"`, `<` and `>` do. So in
-# `'https://h','x@y'` (a URL with no user part, then other text with an `@` and no space or
-# `/` before it) what stands between is lost: too much is taken out, never a password left
-# in. No rule here tells that text from a password that holds `','`.
-_USERINFO = re.compile(r'(?<=://)[^/?#\s"<>]*@')
-
-
-def scrub(text):
-    """`text` without the `user:password@` part of any URL in it. git's own words may quote a
-    remote URL, and a remote URL may carry a token: nothing shown or logged here keeps one."""
-    return _USERINFO.sub('', str(text))
-
 
 def _failure(sync):
     """(the step the last pass of the git sync `sync` failed at, git's reason with scrub()

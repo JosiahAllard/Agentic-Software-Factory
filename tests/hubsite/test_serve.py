@@ -19,7 +19,7 @@ import unittest
 from unittest import mock
 
 from kitlib.config.types import ConfigError
-from kitlib.hubclient import client
+from kitlib.hubclient import client, scrub
 from kitlib.hubsite import access, auth, backlog, gitsync, httpd, selfrestart, serve
 from kitlib.hubsite import servehealth, servesources, serveviews
 from kitlib.hubsite import tunnel
@@ -1124,7 +1124,7 @@ class ReasonCase(ServeCase):
                 ('someone@example.test wrote it', 'someone@example.test wrote it'),
                 (SECRET, SECRET),
                 ('', '')):
-            self.assertEqual(gitsync.scrub(text), want, text)
+            self.assertEqual(scrub.scrub(text), want, text)
 
     def test_scrub_takes_out_a_password_that_holds_a_quote(self):
         host = 'https://git.example.test/x'
@@ -1142,15 +1142,15 @@ class ReasonCase(ServeCase):
                 # the scp form of a remote has no password to take out
                 ('git@git.example.test:team/data.git', 'git@git.example.test:team/data.git'),
                 ("'git@git.example.test:team/data.git'", "'git@git.example.test:team/data.git'")):
-            self.assertEqual(gitsync.scrub(text), want, text)
+            self.assertEqual(scrub.scrub(text), want, text)
 
     def test_scrub_takes_too_much_rather_than_leave_a_password_that_holds_quotes_and_a_comma(self):
         # a password may hold `','`, so that text does not end the user part of a URL ...
-        self.assertEqual(gitsync.scrub("https://someone:s3','cret@git.example.test/x"),
+        self.assertEqual(scrub.scrub("https://someone:s3','cret@git.example.test/x"),
                          'https://git.example.test/x')
         # ... and two quoted words with no space between lose what stands before the `@`: the
-        # known price (gitsync._USERINFO), text that held no password
-        self.assertEqual(gitsync.scrub("'https://h','x@y'"), "'https://y'")
+        # known price (scrub._USERINFO), text that held no password
+        self.assertEqual(scrub.scrub("'https://h','x@y'"), "'https://y'")
 
     def test_health_gives_no_reason_when_the_failing_step_changed_between_its_two_reads(self):
         hub = self.failing()
@@ -1180,7 +1180,7 @@ class ReasonCase(ServeCase):
         r = get(hub.port, HEALTH, self.owner)
         self.assertEqual(r.status, 200, r.body)
         git = r.json()['git']
-        self.assertEqual((git['failed'], git['detail']), ('push', gitsync.scrub(WHY)))
+        self.assertEqual((git['failed'], git['detail']), ('push', scrub.scrub(WHY)))
         self.assertIn('git.example.test/team/data.git', git['detail'])
         self.clean(r.body.decode('utf-8'))
         # the agent learns that it failed and at which step, never why
@@ -1198,7 +1198,7 @@ class ReasonCase(ServeCase):
                 self.assertNotIn(word, r.body.decode('utf-8'))
         # the view itself holds no reason: only the listener's route adds it, by role
         self.assertNotIn('detail', hub.views.health()['git'])
-        self.assertEqual(hub.views.git_failure(), ('push', gitsync.scrub(WHY)))
+        self.assertEqual(hub.views.git_failure(), ('push', scrub.scrub(WHY)))
 
     def test_the_owners_session_gets_the_reason_and_a_failure_with_none_has_no_detail(self):
         hub = self.failing()
@@ -1206,7 +1206,7 @@ class ReasonCase(ServeCase):
         r = get(hub.port, post(hub.port, httpd.PAIR_ROUTE, {}, self.owner).json()['path'])
         cookie = r.header('Set-Cookie')[0].split(';')[0]
         git = get(hub.port, HEALTH, headers=[('Cookie', cookie)]).json()['git']
-        self.assertEqual(git['detail'], gitsync.scrub(WHY))
+        self.assertEqual(git['detail'], scrub.scrub(WHY))
         self.sync.state = {'failed': 'fetch', 'detail': ''}
         git = get(hub.port, HEALTH, self.owner).json()['git']
         self.assertEqual(git['failed'], 'fetch')
@@ -1217,7 +1217,7 @@ class ReasonCase(ServeCase):
         hub.watch()
         hub.watch()
         self.assertEqual(self.lines, [('error', 'the git sync failed at push: '
-                                       + gitsync.scrub(WHY))])
+                                       + scrub.scrub(WHY))])
         self.sync.state = {'failed': 'fetch', 'detail': ''}
         hub.watch()
         hub.watch()
@@ -1542,7 +1542,7 @@ class ReasonCase(ServeCase):
                 runner.join(TIMEOUT)
         # a last pass that failed is logged and is no unclean close: the next start tries again
         self.assertEqual(out, [True])
-        why = gitsync.scrub(WHY)
+        why = scrub.scrub(WHY)
         self.assertEqual(self.errors(), [
             'the git sync failed at push: ' + why,
             'the last git sync pass failed at push: %s; the next start tries again' % why])
@@ -1555,14 +1555,14 @@ class ReasonCase(ServeCase):
         hub.start()
         start = 'git: running, branch data, pending: a push, the last pass failed at push'
         status, obj = localask.ask(hub.port, 'GET', HEALTH, self.owner)
-        self.assertEqual(servehealth.status_lines(obj, NOW)[2], '%s: %s' % (start, gitsync.scrub(WHY)))
+        self.assertEqual(servehealth.status_lines(obj, NOW)[2], '%s: %s' % (start, scrub.scrub(WHY)))
         status, obj = localask.ask(hub.port, 'GET', HEALTH, self.agent)
         self.assertEqual(servehealth.status_lines(obj, NOW)[1], start)
         # the client scrubs what it prints too, whatever answered it
         lines = servehealth.status_lines({'revision': 1, 'backlog': None, 'git': {
             'running': True, 'failed': 'fetch', 'detail': WHY}}, NOW)
         self.assertEqual(lines[1], 'git: running, nothing pending, the last pass failed at '
-                                   'fetch: ' + gitsync.scrub(WHY))
+                                   'fetch: ' + scrub.scrub(WHY))
 
     def test_a_refused_syncs_note_holds_no_credentials(self):
         def make(store_dir, every, remote=None, branch=None, push=True):
@@ -2633,7 +2633,7 @@ class TunnelCase(ServeCase):
         # the owner at the local listener is given the reason as before, without credentials
         r = get(local.port, HEALTH, self.owner)
         git = r.json()['git']
-        self.assertEqual((git['failed'], git['detail']), ('push', gitsync.scrub(WHY)))
+        self.assertEqual((git['failed'], git['detail']), ('push', scrub.scrub(WHY)))
         self.assertEqual(r.json()['store'], os.path.abspath(self.store_dir))
         for word in CREDENTIALS:
             self.assertNotIn(word, r.body.decode('utf-8'))

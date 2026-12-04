@@ -26,9 +26,8 @@ if TOOLS not in sys.path:       # loaded by path (a test, the server's self-chec
     sys.path.insert(1, TOOLS)
 
 import _hub_args                                                   # noqa: E402
-from kitlib import hubjobs                                         # noqa: E402
 from kitlib.config.types import ConfigError                        # noqa: E402
-from kitlib.hubclient import client                                # noqa: E402
+from kitlib.hubclient import client, scrub                         # noqa: E402
 from kitlib.hubclient import errors as huberrors                   # noqa: E402
 from kitlib.hubsite.cli import approvals, asks, common, pages, server, setup, usage  # noqa: E402
 
@@ -82,7 +81,13 @@ def _adapter_module():
     return _host.adapter_module()
 
 
-VERBS = {'serve': functools.partial(server.serve, machine_sources=hubjobs.machine_sources,
+def _machine_sources(sync=True):
+    """The machine's Sources (kitlib.hubjobs), for `serve` alone: the server stack loads here."""
+    from kitlib import hubjobs
+    return hubjobs.machine_sources(sync=sync)
+
+
+VERBS = {'serve': functools.partial(server.serve, machine_sources=_machine_sources,
                                     adapter_module=_adapter_module),
          'status': server.status, 'setup': setup.setup, 'open': server.open_page,
          'unpair': server.unpair, 'stop': server.stop, 'restart': server.restart,
@@ -95,7 +100,7 @@ VERBS = {'serve': functools.partial(server.serve, machine_sources=hubjobs.machin
 
 def main(argv=None, stop=None):
     """`stop`: a threading.Event that ends `serve` when set (default: Ctrl+C only). The
-    `machine config:` and `REFUSED` lines go through gitsync.scrub, as the server's log lines
+    `machine config:` and `REFUSED` lines go through hubclient.scrub, as the server's log lines
     do: a reason may quote a remote URL."""
     p = _hub_args.parser()
     a = p.parse_args(argv)
@@ -112,21 +117,21 @@ def main(argv=None, stop=None):
     try:
         return VERBS[a.verb](a, OUT, stop)
     except ConfigError as e:
-        OUT.line(common.scrub('machine config: %s' % e), err=True)
+        OUT.line(scrub.scrub('machine config: %s' % e), err=True)
         return client.USAGE
     except huberrors.NotRunning as e:
         OUT.line('%s; start it with: %s' % (e, common.START), err=True)
         return client.exit_code(e)
     except client.Refused as e:         # the server's own refusal: its code, then its words
         if getattr(a, 'json', False):
-            OUT.line(common.scrub(json.dumps(e.body, sort_keys=True)))
-        OUT.line(common.scrub('REFUSED %s: %s' % (e.code, ' '.join(e.message.split()))), err=True)
+            OUT.line(scrub.scrub(json.dumps(e.body, sort_keys=True)))
+        OUT.line(scrub.scrub('REFUSED %s: %s' % (e.code, ' '.join(e.message.split()))), err=True)
         example = usage.example_line('hub.py %s %s' % (a.verb, getattr(a, 'sub', None) or ''))
         if e.field == 'record' and example:     # a --record the hub would not take: its form
             OUT.line(example.rstrip('\n'), err=True)
         return client.exit_code(e)
     except common.REFUSED_ERRORS as e:
-        OUT.line(common.scrub('REFUSED: %s' % e), err=True)
+        OUT.line(scrub.scrub('REFUSED: %s' % e), err=True)
         return client.REFUSED
     except KeyboardInterrupt:           # not in a server's close: server.serve answers that one
         OUT.line(INTERRUPTED, err=True)

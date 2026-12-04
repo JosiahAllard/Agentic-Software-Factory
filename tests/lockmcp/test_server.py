@@ -240,6 +240,10 @@ class ReadOnly(unittest.TestCase):
         self.assertFalse(set(srv.TOOLS) & set(lockmcp.OWNER_ONLY))
         self.assertFalse([n for n in dir(srv.Server) if n[3:] in RETIRED])   # no _t_ handler
 
+    def test_an_empty_batch_is_an_invalid_request(self):
+        r = srv.Server().handle([])
+        self.assertEqual((r["id"], r["error"]["code"]), (None, -32600))
+
     def test_a_retired_call_never_reaches_the_api(self):
         writes = ("hold_create", "hold_edit", "hold_end", "set_game_mode", "set_games",
                   "set_division", "end_run")

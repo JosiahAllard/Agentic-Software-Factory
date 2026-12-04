@@ -11,7 +11,7 @@ Low-level design of the base layer: `platform`, `proc`, `fs`, `schedtask`, the w
 - **`proc.list_processes()`** is the one process listing.
 - **`fs`** gives whole-file atomic write, a replace that waits out a reader, a forced rmtree, a tree lock (one OS lock on a file, one process at a time) and a write lock (one writer of a file across processes and threads, nesting in one thread). The caller names the lock file; `fs` asks git nothing.
 - **`schedtask`** is the one way to register, read and remove a kit scheduled task: a Task Scheduler task on Windows, run windowless through `pythonw` and the no-window carrier; a systemd user unit, else cron, on Linux. The feature that needs a task names it and gives its command.
-- **The wires** carry no policy: `mcpwire` is JSON-RPC 2.0 over stdio, one message per line; `hostrpc` is bounded JSON-lines RPC.
+- **The wires** carry no policy: `mcpwire` is JSON-RPC 2.0 over stdio, one message per line, and the one MCP tool shell every kit MCP server uses: `check_args` (a tool's arguments against its input schema), `ToolError`, and `dispatch(server, msg, info)`, which answers `initialize`, `ping`, `tools/list` and `tools/call` (an empty batch is an invalid request, as JSON-RPC says), with `info` holding the server's name, version, protocols and instructions; `hostrpc` is bounded JSON-lines RPC.
 - **Root files**: `kitroot` names this kit's tools in a printed or run command; `clock` is the time fence; `ident` bounds ids carried between processes. `kitlib/__init__.py` installs the console guard and nothing else.
 
 ## Packages and files

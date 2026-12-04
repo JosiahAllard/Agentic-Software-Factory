@@ -207,7 +207,10 @@ class Check(unittest.TestCase):
         return str(c.exception)
 
     def passes(self, **fields):
-        todosteps.check(fields)
+        try:
+            todosteps.check(fields)
+        except Refused as e:
+            self.fail('refused: %s' % e)
 
     def test_plain_notepad_is_refused_and_notepad_plus_plus_is_not(self):
         for cmd in ('notepad C:\\x.txt', 'notepad.exe x',

@@ -2426,6 +2426,12 @@
   },
   {
    "from": "loadnode",
+   "to": "fs",
+   "kind": "build",
+   "why": "work uses base"
+  },
+  {
+   "from": "loadnode",
    "to": "gate",
    "kind": "build",
    "why": "same layer (work): loadnode's row names gate"

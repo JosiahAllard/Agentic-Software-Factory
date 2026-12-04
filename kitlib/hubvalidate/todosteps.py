@@ -81,11 +81,12 @@ _PROSE_RES = (
 # a negation earlier in the same clause excuses a match ("must not impersonate an owner or PM to
 # make the change"). A clause ends at punctuation, a dash or a link word (but, and, so, if ...);
 # "not hesitate/fail/forget to" is no negation. Known limit: another double negation ("do not
-# refuse to make the changes") or an unpunctuated "not sure what to do make the changes" is excused.
+# refuse to make the changes"), "why not make the changes", "do not worry just make the changes"
+# or an unpunctuated "not sure what to do make the changes" is excused.
 _NEGATED_RE = re.compile(
     r"(?i)(?:(?<!\bif\s)\bnot|\bnever|(?<=\w)n['’]t)\b"
     r"(?!\s+(?:ever\s+)?(?:hesitate|fail|forget)\b)"
-    r"(?:(?!\s-\s|\b(?:but|then|instead|however|and|so|also|otherwise|rather|now|next|if|"
+    r"(?:(?!\s-+\s|\b(?:but|then|instead|however|and|so|also|otherwise|rather|now|next|if|"
     r"whether|unless)\b)[^.;,:!?()/>\n–—…])*\Z")
 _SEGMENT_RE = re.compile(r'&&|\|\||[;|\n]')
 _GIT = r'(?i)(?<![\w-])git(?:\.exe)?\b.*?\s'

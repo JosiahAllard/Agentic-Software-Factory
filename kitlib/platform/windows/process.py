@@ -457,10 +457,14 @@ _PS = ("Get-CimInstance Win32_Process | Select-Object Name,CommandLine,Executabl
 def process_rows(timeout, run):
     """All processes as dicts with Name, CommandLine, ExecutablePath, ProcessId, ParentProcessId,
     Created (ISO 8601), from PowerShell Get-CimInstance run by `run` (subprocess.run's signature).
-    subprocess.TimeoutExpired after `timeout` seconds; RuntimeError when PowerShell exits non-zero."""
+    subprocess.TimeoutExpired after `timeout` seconds; RuntimeError when PowerShell exits non-zero;
+    json.JSONDecodeError when its stdout is malformed JSON."""
     r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS],
             capture_output=True, text=True, timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError("powershell exit %d: %s" % (r.returncode, r.stderr.strip()[:200]))
-    data = json.loads(r.stdout or "[]")
+    try:
+        data = json.loads(r.stdout or "[]")
+    except json.JSONDecodeError as e:
+        raise json.JSONDecodeError("Windows process JSON", e.doc, e.pos) from None
     return [data] if isinstance(data, dict) else data

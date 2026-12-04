@@ -7,11 +7,11 @@ machine lock (kind local-ai, resource comfy-port:<port>, its `release` on releas
 `up` session already holds the run; comfy_check books nothing. The script's path is given to
 Server by the entry script, so kitlib names no optional/ path and never imports it.
 
-A child runs with stdin closed and its output in temporary files. Past its ceiling (timeout_s +
-lock_wait_s + margin_s) the whole tree is ended (kitlib.proc.process.kill_tree): comfy_gen, the
-machine_lock.py run wrapper, the re-run generation and a ComfyUI that run started. The lock drops
-the dead wrapper's booking; the run's on-release never runs (the wrapper died), so VRAM is freed
-only when ComfyUI was in that tree.
+A child (kitlib.proc.spawn: no window, never detached) runs with stdin closed and its output in
+temporary files. Past its ceiling (timeout_s + lock_wait_s + margin_s) the whole tree is ended
+(kitlib.proc.process.kill_tree): comfy_gen, the machine_lock.py run wrapper, the re-run generation
+and a ComfyUI that run started. The lock drops the dead wrapper's booking; the run's on-release
+never runs (the wrapper died), so VRAM is freed only when ComfyUI was in that tree.
 
 A failure comes back as a tool result with isError true and {ok: false, error: {code, message,
 field}}, never as a crashed server.
@@ -27,7 +27,7 @@ import traceback
 
 from kitlib import mcpwire
 from kitlib.mcpwire import ToolError
-from kitlib.proc import process
+from kitlib.proc import process, spawn
 
 from . import SERVER_NAME, TOOL_NAMES
 
@@ -212,8 +212,8 @@ class Server:
     def _run(self, name, args, ceiling):
         env = os.environ if self.env is None else self.env
         with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-            p = subprocess.Popen([self.python, self.comfy_gen] + args, stdin=subprocess.DEVNULL,
-                                 stdout=out, stderr=err, env=env)
+            p = spawn.popen([self.python, self.comfy_gen] + args, stdin=subprocess.DEVNULL,
+                            stdout=out, stderr=err, env=env)
             ctime = process.proc_ctime(p.pid)
             try:
                 code = p.wait(ceiling)

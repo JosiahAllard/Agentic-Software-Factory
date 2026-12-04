@@ -46,10 +46,9 @@ the owner's is `main`, held to the mode `main` is given.
                   name the shell or code builds at run time: the rule catches mistakes, not an
                   adversary. A lock MCP tool (lock_mcp_tool) whose verb (MCP_VERBS) is outside the
                   mode's verbs, or that the lock server does not have, is refused too
-    role-blender  a Blender bridge tool that runs Python or writes a file (BLENDER_WRITES:
-                  blender_exec, blender_render) or a ComfyUI tool that generates (COMFY_WRITES;
-                  blender_mcp_tool) called by a read, test or lander role, under the server's name
-                  or any other (docs/blender-mcp.md, docs/comfy-mcp.md)
+    role-blender  a Blender or ComfyUI tool that runs Python or writes files (BLENDER_WRITES,
+                  COMFY_WRITES; blender_mcp_tool) called by a read, test or lander role, under
+                  any server name (docs/blender-mcp.md, docs/comfy-mcp.md)
   context(action, ctx)  the Ctx the shared rules then use: for a read, test or lander role, a view
                   whose .kit.json guard.data_roots also hold, read-only, every host's owner paths
                   (hosts.json profile owner_paths) in the session's checkout, and for a read or test
@@ -116,13 +115,10 @@ MCP_VERBS = {'lock_snapshot': ('status',), 'lock_wait_change': ('status',), 'loc
              'lock_hold_edit': ('hold', 'edit'), 'lock_hold_end': ('hold', 'end'),
              'lock_set_game_mode': ('game', 'on'), 'lock_set_games': ('game', 'set'),
              'lock_set_division': ('division', 'set'), 'lock_end_run': ('stop',)}
-# The Blender bridge's tools (kitlib.blendermcp.TOOL_NAMES) that run any Python in a Blender or write
-# a file anywhere: refused to a role that edits nothing (rule role-blender).
+# The MCP tools that run any Python or write files (kitlib.blendermcp.TOOL_NAMES, kitlib.comfymcp.WRITE_TOOLS,
+# named so the guard imports neither): refused to a role that edits nothing (rule role-blender).
 BLENDER_WRITES = ('blender_exec', 'blender_render')
-# The ComfyUI server's tools that generate (kitlib.comfymcp.WRITE_TOOLS): each writes files and books
-# the GPU; held by the same rule. Named here, not imported, so the guard loads no MCP server package.
-COMFY_WRITES = ('comfy_image', 'comfy_edit', 'comfy_rembg', 'comfy_upscale', 'comfy_to3d', 'comfy_music',
-                'comfy_template')
+COMFY_WRITES = tuple('comfy_' + n for n in ('image', 'edit', 'rembg', 'upscale', 'to3d', 'music', 'template'))
 REAL_NOT_FORCE = ('--for',)   # a lock CLI option of its own (hold edit, window_args), not --force cut short
 STDIN_OPS = ('<', '<<', '<<<')
 # What an interpreter's own options say (shell_gap): it runs a script or command and ends, it reads
@@ -156,7 +152,7 @@ def enabled(cfg):
 
 def mode(action, ctx):
     """(role, mode) of the Action, mode None when the policy is off for it: an action no rule
-    here judges (only edits, shell calls, the lock's MCP tools, BLENDER_WRITES and COMFY_WRITES are), the owner's own session
+    here judges (only edits, shell calls, the lock's MCP tools and blender_mcp_tool's are), the owner's own session
     (rules.is_owner_session), a session outside any checkout's .kit.json, a .kit.json
     that does not turn the policy on, or a role with no mode in the roles table or its role file."""
     if action is None or action.kind not in ('edit', 'shell', 'mcp'):
@@ -192,15 +188,10 @@ def check(action, ctx):
     if action.kind == 'mcp':
         blender = blender_mcp_tool(action, ctx)
         if blender is not None:
-            if m not in NO_EDIT:
-                return None
-            if blender in COMFY_WRITES:
-                return _deny('role-blender', tag, 'The ComfyUI tool %s writes files as the session\'s user, '
-                             'and the %s role (mode %s) edits nothing: report what to generate to your '
-                             'caller. To see whether ComfyUI is up:' % (blender, role, m), 'comfy_check')
-            return _deny('role-blender', tag, 'The Blender tool %s runs Python or writes a file as the session\'s '
-                         'user, and the %s role (mode %s) edits nothing: report what to render or run to '
-                         'your caller. To look at the scene:' % (blender, role, m), 'blender_inspect')
+            return _deny('role-blender', tag, 'The tool %s runs Python or writes files as the session\'s user, and the '
+                         '%s role (mode %s) edits nothing: report what to render, run or generate to your caller. To '
+                         'look first:' % (blender, role, m), 'comfy_check' if blender in COMFY_WRITES
+                         else 'blender_inspect') if m in NO_EDIT else None
         name = lock_mcp_tool(action, ctx)
         said = MCP_VERBS.get(name)
         if said is not None and verb_allowed(list(said), LOCK_VERBS[m]):

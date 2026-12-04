@@ -74,8 +74,8 @@ the reviewer id of the queued verdict), then
 the `gate.py wait-result` command it prints. It merges onto the main it finds at its turn, so no
 `--expect-main` is needed.
 No `cd` prefix, `Tee-Object`, pipe or chaining: the bare form is what the allow rule matches.
-Success: the `RESULT pass` line carrying `LANDED`, `git rev-parse main origin/main` match
-**and** the branch tip is an ancestor of `origin/main` (`git merge-base --is-ancestor <tip> origin/main`).
+Success: the `RESULT pass` line carrying `LANDED`; if it says neither pushed and verified nor already on the remote,
+`git rev-parse main origin/main` must match **and** `git merge-base --is-ancestor <tip> origin/main`.
 
 ## Owner decisions
 

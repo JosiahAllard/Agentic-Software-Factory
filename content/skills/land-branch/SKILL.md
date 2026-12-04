@@ -27,7 +27,7 @@ Main checkout; one bare background call; flags before `--submit`:
 
 ## 3. Read the RESULT
 
-Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
+Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` with `(pushed and verified on ...)` or `(already on ...)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 | Verdict | Means | Do |
 |---|---|---|
@@ -37,8 +37,6 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 | `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
 | `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
 | `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
-
-Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 ## 4. After a landing
 
@@ -51,7 +49,7 @@ Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>
 
 ## Lander
 
-Optional: sections 2-3 + verify for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
+Optional: sections 2-3 for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
 - Inputs (missing: say so, stop): branch; reviewed full sha; verdict (LAND; LAND WITH FOLLOW-UP + where recorded; GO); extra gate + resources.
 - Main checkout, main branch, `git status` clean; never inside the worktree being removed.
 - Docs touched both sides: merged lines = main's + branch net (`git diff --numstat <merge-base> <branch> -- <path>`) ±1, else stop, report.

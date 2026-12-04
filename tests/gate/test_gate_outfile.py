@@ -110,6 +110,20 @@ class Claim(unittest.TestCase):
         self.assertTrue(warning.startswith('WARNING: the gate could not claim its output file'),
                         warning)
 
+    def test_a_lock_backend_that_cannot_load_leaves_no_descriptor_open(self):
+        f, opened, real_open = self.handle(), [], os.open
+
+        def spy(*a, **kw):
+            opened.append(real_open(*a, **kw))
+            return opened[-1]
+        with mock.patch.object(outfile().os, 'open', side_effect=spy), \
+                mock.patch('kitlib.platform.lock_fd', side_effect=ImportError('no msvcrt')):
+            with self.assertRaises(ImportError):
+                outfile().claim(f)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
     def test_a_stream_os_fstat_cannot_read_claims_nothing(self):
         f = self.handle()
         with mock.patch.object(outfile().os, 'fstat', side_effect=OSError(errno.EBADF, 'bad')):

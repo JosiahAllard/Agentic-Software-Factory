@@ -85,4 +85,7 @@ def claim(stream):
     except OSError as e:
         os.close(fd)
         return None, None, _warning(e)
+    except BaseException:        # anything else (a backend that cannot load) leaks nothing
+        os.close(fd)
+        raise
     return Claim(fd), None, None

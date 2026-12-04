@@ -124,6 +124,10 @@ class TreeLock(object):
             self.fd = None
             os.close(fd)
             raise TreeLockError('cannot lock %s: %s' % (self.path, e))
+        except BaseException:            # anything else (a backend that cannot load) leaks nothing
+            self.fd = None
+            os.close(fd)
+            raise
         try:
             os.lseek(fd, 0, os.SEEK_SET)
             self.took_over = _parse(os.read(fd, 1 << 16).decode('utf-8', 'replace'))

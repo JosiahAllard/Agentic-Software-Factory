@@ -31,13 +31,32 @@ Hardware
 Affinity
   affinity_of(pid, ctime)           the process's affinity mask, or None
   set_affinity(pid, ctime, mask)    pin the process to `mask`
+
+Files
+  lock_fd(fd, at)                   an exclusive lock through the descriptor fd, never waiting:
+                                    BlockingIOError when another holds it, OSError for any other
+                                    failure. On Windows it covers the one byte at offset `at` (each
+                                    caller keeps its own, so kits of two versions still exclude each
+                                    other); on Linux it is a flock on the whole file and `at` is
+                                    unused. It never moves the file position.
+                                    Lifetime: the lock lasts while the descriptor's open file does.
+                                    On Linux that is the open file description, which a duplicated
+                                    or inherited copy shares; on Windows the handle in this process.
+                                    Closing it, or the holder's death, drops it. A lock that must
+                                    end with its process is taken on a descriptor opened
+                                    non-inheritable (O_NOINHERIT, O_CLOEXEC).
+  unlock_fd(fd, at)                 drop it
+  fd_path(fd)                       the path of the file fd is open on, or None
 """
 
 PROCESS = ('alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
            'kill_tree', 'process_rows')
 HARDWARE = ('threads', 'all_mask', 'l3_domains', 'memory_mb')
 AFFINITY = ('affinity_of', 'set_affinity')
+FILES = ('lock_fd', 'unlock_fd', 'fd_path')
 
-# Each area's names and the number of the slice that built it on Linux.
-AREAS = {'process': (PROCESS, 4), 'hardware': (HARDWARE, 6), 'affinity': (AFFINITY, 5)}
-NAMES = PROCESS + HARDWARE + AFFINITY
+# Each area's names and the number of the slice that built it on Linux (files: 7, the next free
+# number; Linux built it with Windows, so no stub names it).
+AREAS = {'process': (PROCESS, 4), 'hardware': (HARDWARE, 6), 'affinity': (AFFINITY, 5),
+         'files': (FILES, 7)}
+NAMES = PROCESS + HARDWARE + AFFINITY + FILES

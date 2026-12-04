@@ -16,6 +16,7 @@ import time
 import unittest
 from unittest import mock
 
+from kitlib.fs.treelock import TreeLock
 from kitlib.loadnode import box, frames
 from kitlib.lock.store import LockError
 from tests import gitfixture
@@ -234,6 +235,16 @@ class Start(Base):
         self.assertFalse(os.path.exists(self.box.job_dir(JOB)))
         self.assertEqual(self.started, [])
         self.assertTrue(self.box.start(box.check_spec(spec(max_jobs=2)))['ok'])
+
+    def test_a_held_jobs_lock_refuses_the_start_busy_and_starts_nothing(self):
+        self.mirror()
+        held = TreeLock(os.path.join(self.base, 'jobs.lock'), 'another start').acquire()
+        self.addCleanup(held.release)
+        with mock.patch.object(box, 'JOBS_LOCK_WAIT_S', 0):
+            got = self.box.start(box.check_spec(spec()))
+        self.assertEqual((got['ok'], got.get('busy')), (False, True), got)
+        self.assertFalse(os.path.exists(self.box.job_dir(JOB)))
+        self.assertEqual(self.started, [])
 
     def test_a_start_refused_before_its_folder_drops_the_pushed_ref(self):
         # sweep() walks job folders only: a ref left by a refused start would stay forever

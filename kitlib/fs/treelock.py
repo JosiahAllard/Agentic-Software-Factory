@@ -6,14 +6,13 @@ during the scheduled one, or a double trigger) can never move the tree under a r
 mid-gate. The hub store (kitlib.hubsite.store) and every per-file write lock (kitlib.fs.writelock)
 use it too.
 
-The lock is an operating-system byte-range lock (msvcrt.locking, LockFile) on one byte far past
-the end of the lock file; for a tree that file is `<git common dir>/kit-tree-<name>-<hash>.lock`
-(lock_name). The common dir exists before
+The lock is the platform's file lock (kitlib.platform.lock_fd: on Windows a byte-range lock on one
+byte far past the end of the lock file, on Linux a flock on the whole file), taken through a
+descriptor opened non-inheritable; for a tree that file is
+`<git common dir>/kit-tree-<name>-<hash>.lock` (lock_name). The common dir exists before
 the tree is first added, every checkout of the repository sees it, `git worktree prune` never
-removes it, and it is never tracked. On Linux the lock is a flock on the whole file
-(kitlib.platform.linux.locks), never fcntl.lockf, whose locks belong to the process: a flock, like
-a Windows handle's lock, excludes another descriptor in the same process, and Linux locks are
-advisory, so readers are never blocked there either. The OS lock is the exclusion: the system drops it when the
+removes it, and it is never tracked. Either lock excludes another descriptor in the same process,
+and neither blocks a reader of the record. The OS lock is the exclusion: the system drops it when the
 holder exits, however it exits, so a dead holder never blocks a run, and a pid that was reused
 cannot fake one. The file's text is only the holder's record (pid, the process's creation time,
 since), for the busy message. A release empties it; a holder that died leaves its record, and the
@@ -21,7 +20,6 @@ next taker reports that stale record as taken over. The file itself is never rem
 and a re-create would give two files, each with a holder.
 """
 import datetime
-import errno
 import hashlib
 import json
 import os
@@ -29,18 +27,11 @@ import time
 
 import kitlib.platform
 
-if kitlib.platform.NAME == 'windows':
-    import msvcrt
-else:                        # a flock on Linux (_linux), a refusal elsewhere
-    msvcrt = None
-
-NBLCK = msvcrt.LK_NBLCK if msvcrt else None     # _lock_byte's mode; on Linux always LOCK_NB
-LOCK_AT = 1 << 30            # the locked byte: past any record, so readers are never blocked
+# The locked byte on Windows: past any record, so readers are never blocked. Kept as it was when
+# msvcrt.locking took it, so a kit of another version still excludes this one.
+LOCK_AT = 1 << 30
 READ_TRIES = 10              # a busy reader re-reads an empty record (a take writing it) this often
 READ_SLEEP = 0.05
-# The errnos of a lock another handle holds (msvcrt LK_NBLCK sets EACCES; EDEADLOCK is LK_LOCK's
-# give-up). Any other error is a failure to lock, never busy.
-BUSY_ERRNOS = (errno.EACCES, getattr(errno, 'EDEADLOCK', errno.EDEADLK))
 
 
 class TreeLockError(Exception):
@@ -68,14 +59,6 @@ def describe(record):
     """`held by pid N since T` for a holder's record."""
     record = record or {}
     return 'held by pid %s since %s' % (record.get('pid', '?'), record.get('since', '?'))
-
-
-def _linux():
-    """kitlib.platform.linux.locks on Linux (imported only then), else None."""
-    if kitlib.platform.NAME != 'linux':
-        return None
-    from kitlib.platform.linux import locks
-    return locks
 
 
 def _own_start():
@@ -117,18 +100,11 @@ class TreeLock(object):
         self.fd = None
         self.took_over = {}
 
-    def _lock_byte(self, mode):
-        if msvcrt is None:
-            _linux().lock_fd(self.fd)
-            return
-        os.lseek(self.fd, LOCK_AT, os.SEEK_SET)
-        msvcrt.locking(self.fd, mode, 1)
+    def _lock_byte(self):
+        """The one take of the OS lock: BlockingIOError when another holds it."""
+        kitlib.platform.lock_fd(self.fd, LOCK_AT)
 
     def acquire(self):
-        linux = None if msvcrt else _linux()
-        if msvcrt is None and linux is None:
-            raise TreeLockError('the tree lock needs Windows (msvcrt) or Linux (flock), not this '
-                                'platform (%s)' % kitlib.platform.NAME)
         if self.fd is not None:
             raise TreeLockError('%s is already held by this lock object' % self.path)
         flags = (os.O_RDWR | os.O_CREAT | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOINHERIT', 0)
@@ -139,12 +115,14 @@ class TreeLock(object):
             raise TreeLockError('cannot open %s: %s' % (self.path, e))
         self.fd = fd
         try:
-            self._lock_byte(NBLCK)
-        except OSError as e:
+            self._lock_byte()
+        except BlockingIOError:
             self.fd = None
             os.close(fd)
-            if e.errno in (linux.BUSY_ERRNOS if linux else BUSY_ERRNOS):
-                raise TreeBusy(self.path, self._holder())
+            raise TreeBusy(self.path, self._holder())
+        except OSError as e:             # PlatformUnsupported too: no lock on this platform
+            self.fd = None
+            os.close(fd)
             raise TreeLockError('cannot lock %s: %s' % (self.path, e))
         try:
             os.lseek(fd, 0, os.SEEK_SET)
@@ -185,11 +163,7 @@ class TreeLock(object):
             except OSError:
                 pass             # the record stays; the lock is still dropped below
             try:
-                if msvcrt is None:
-                    _linux().unlock_fd(fd)
-                else:
-                    os.lseek(fd, LOCK_AT, os.SEEK_SET)
-                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                kitlib.platform.unlock_fd(fd, LOCK_AT)
             except OSError:
                 pass             # closing the handle drops it too
         finally:

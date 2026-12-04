@@ -1,8 +1,8 @@
 # The kit's tools as MCP servers
 
 This is the design for serving the kit's own tools (backlog, ledger, worktrees, verdicts, landing, the
-gate and the read tools) as MCP servers, so an agent calls a typed tool instead of a shell line. Record
-KIT-MCP-PORT-DESIGN. Nothing here is built yet; the follow-up records at the end build it. A fact that
+gate and the read tools) as MCP servers, so an agent calls a typed tool instead of a shell line.
+Nothing here is built yet; the follow-up records at the end build it. A fact that
 was not observed on a host is marked INFERRED and listed under "Not verified".
 
 ## Why
@@ -71,7 +71,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 | `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (the pointer only, checked with `verdicts.design_go` first) | `mcp-kit-coord`: lead |
 | `kit-land` | landing | verdict_add, verdict_carry (lead row), land_submit, land_result, gate_run, gate_result | `mcp-kit-land`: lead, lander |
 | `machine-lock` | read | unchanged: read-only (Q3, decided) | all |
-| `hub`, `blender`, `comfy` | as today | unchanged; `comfy`, not yet on main, is kitlib/comfymcp (KIT-MCP-COMFY), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
+| `hub`, `blender`, `comfy` | as today | unchanged; `comfy`, not yet on main, is kitlib/comfymcp (the comfy work, F6), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
 
 - Landing has its own server, apart from the lead's worktree tools: the lander needs it and must not
   get worktree tools, and it is the highest-risk path.
@@ -102,13 +102,13 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   it). An unmarked chat under Codex is unowned, so unlisted, so read server only.
 - **The Codex controller work.** On main, `RoleBindings` (hosts/codex/adapter/runtime.py) binds a
   role from native app-server metadata, and `SessionRegistry` (hosts/codex/adapter/session_registry.py)
-  admits sessions. The record KIT-CODEX-CONTROLLER-AUTHORITY, in flight, keys calls by thread, turn
+  admits sessions. The Codex controller-authority work, in flight, keys calls by thread, turn
   and generation, and its design says marks grant no authority. An MCP `tools/call` carries no thread
   id, so the registry cannot authenticate an MCP call. So the tool table stays transport-neutral
   (`kitlib/kitmcp`): the Codex runtime broker can later expose the same tools as dynamic tools (in
-  place of `pmkit_run`'s argv form), with the registry binding as the caller. Decided (Q2, Q-2582,
+  place of `pmkit_run`'s argv form), with the registry binding as the caller. Decided (Q2,
   Split): on Codex, `kit-records` goes by mark (backlog.py already trusts the mark there), and
-  `kit-coord` and `kit-land` only through the registry once that record ships.
+  `kit-coord` and `kit-land` only through the registry once that work ships.
 - **Rejected.** A role in the tool arguments (identity invariant). Per-role hub tokens (a credentials
   matter, and the hub is not the kit's authority). Stamping the role through the hook's
   `updatedInput` (Claude only, and a field the model can also send). A per-call `_meta` (not observed
@@ -145,7 +145,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 ## Shared wiring and results
 
 - **The wire.** `kitlib/mcpwire` is on main already (`serve`, `ok`, `err`), and hubmcp, lockmcp and
-  blendermcp use it, each still holding its own `ToolError`, `_args` and `handle`. KIT-MCP-COMFY adds
+  blendermcp use it, each still holding its own `ToolError`, `_args` and `handle`. The comfy work (F6) adds
   `ToolError`, `check_args(schema, args)` and `dispatch(server, msg, info)` (initialize, ping,
   tools/list and tools/call), hoisted from blendermcp, and moves the servers' shells onto them. The
   kit servers are built on that shell and nothing else. The session-ceiling filter is policy, so it lives in `kitlib/kitmcp`, not in
@@ -263,29 +263,30 @@ each port, the skills name the tool first. One row per tools/*.py:
 
 ## Owner decisions
 
-The owner answered Q1, Q2, Q5 and Q6 on the hub, bound to KIT-MCP-PORT-DESIGN, and Q3, bound to
-KIT-MCP-LOCK-WRITES. Every asked question is decided. Q4 and Q7 were not asked.
+The owner answered Q1, Q2, Q3, Q5 and Q6 on the hub, bound to this design's record and, for Q3, to
+the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not asked.
 
-- **Q1 Codex sandbox reach: decided, typed tools only (Q-2581).** Only the kit's write servers may
+- **Q1 Codex sandbox reach: decided, typed tools only.** Only the kit's write servers may
   write outside a Codex session's sandbox, one typed tool per operation. Each tool re-checks the
   role, the checkout and the CLI's rules, and records `via: mcp`. Shell commands stay sandboxed. It
   takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox,
   which is still INFERRED. The options not taken were widening Codex's writable roots to `.git`, and
   writing only through the controller broker.
-- **Q2 Codex identity for write tools: decided, split (Q-2582).** `kit-records` trusts the launch
+- **Q2 Codex identity for write tools: decided, split.** `kit-records` trusts the launch
   mark, which gives it no more authority than backlog.py has there. `kit-coord` and `kit-land` act
-  on Codex only through the controller registry, once KIT-CODEX-CONTROLLER-AUTHORITY ships. The
+  on Codex only through the controller registry, once the Codex controller-authority work ships. The
   options not taken were the mark for every tier, and the registry only.
-- **Q3 Lock writes: decided, keep read-only and retire the record (Q-2583).** The lock server stays
-  read-only, and the gate and landing tools book the lock inside. KIT-MCP-LOCK-WRITES is retired.
+- **Q3 Lock writes: decided, keep read-only and retire the record.** The lock server stays
+  read-only, and the gate and landing tools book the lock inside. The lock-writes follow-up (F5) is
+  retired.
   The owner's ruling that the lock MCP ships read-only stands.
 - **Q4** is decided by precedent and was not asked: the grants are capabilities in role files, which
   are not owner paths.
-- **Q5 Claude permissions and settings: decided, start all and allow by stage (Q-2584).** Every kit
+- **Q5 Claude permissions and settings: decided, start all and allow by stage.** Every kit
   server starts in every session. The read server gets an allow rule for every role. Each write
   server's tools get their allow rules in the follow-up that builds them, as allow_rules does for
   landing. No kit server is cut in session settings.
-- **Q6 The auto-mode classifier: decided, do nothing (Q-2585).** The kit adds no classifier guidance,
+- **Q6 The auto-mode classifier: decided, do nothing.** The kit adds no classifier guidance,
   and the classifier judges each kit tool call itself. A refusal, if one comes, goes to the owner
   with the exact call.
 - **Q7 The 2026-12-02 ruling over MCP**: no question unless tightening is proposed. The ruling (a
@@ -300,42 +301,40 @@ The coordinator narrows and unblocks each. Every port's Done-when includes: the 
 write and audit live in one kitlib function that the CLI and the tool both call, and the CLI keeps
 only parsing and printing.
 
-- **F0 KIT-MCP-CODEX-CANARY** (proposed new; first; Q1's decision takes effect only once it confirms
+- **F0 The Codex canary** (first; Q1's decision takes effect only once it confirms
   the servers run outside the sandbox): a canary on Codex that
   observes whether an MCP server process is sandboxed; which environment reaches it (`PM_KIT_ROLE`,
   `PM_KIT_SESSION_NAME`, with and without `env_vars`); whether there is one server process per session;
   the tool timeout; and whether `policy.unowned` finds the Codex ancestor from the server process (if
   not, an unmarked chat is judged the owner). Observation only; it changes no host config. Codex area,
   sequenced with the Codex records in flight.
-- **F1 KIT-MCP-READ-TOOLS** (after KIT-MCP-COMFY lands): kitlib/kitmcp on mcpwire's shell (it does not
+- **F1 The read tools** (after the comfy work, F6, lands): kitlib/kitmcp on mcpwire's shell (it does not
   touch kitlib/mcpwire); the `kit` server and its entry; the four capabilities and their render; the
   `kit-mcp-grant` guard skeleton; the read tools; skill pointers (not hub-ops while Codex works it);
   the ARCHITECTURE.md Apps row for kitmcp, its docs/module-map.json entry, and a new
   docs/modules/kitmcp-design.md with its row in ARCHITECTURE.md's design-docs table; the read
   server's allow rule for every role (Q5). The Codex manifest names only `kit`; `kit-records` joins
-  it in F7, and `kit-coord` and `kit-land` join only after KIT-CODEX-CONTROLLER-AUTHORITY, through
-  the registry (Q2).
-- **F2 KIT-MCP-RECORD-WRITES** (after F1): `kit-records`; the backlog shared operation; owner-level rows
+  it in F7, and `kit-coord` and `kit-land` join only after the Codex controller-authority work,
+  through the registry (Q2).
+- **F2 The record writes** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,
   and `kit-mcp-grant`); the owner and `all` ceilings; the ledger_add lead row; the `via` audit field
   and `audit_check`; parity tests against every backlog.py REFUSED case; allow rules for its tools
   (Q5). On Codex, by mark (Q2), after F7.
-- **F3 KIT-MCP-COORDINATOR-TOOLS** (after F1): `kit-coord`; checkouts as above; the pointer publish
+- **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
-  Claude first; on Codex only through the controller registry (Q2), after
-  KIT-CODEX-CONTROLLER-AUTHORITY.
-- **F4 KIT-MCP-LANDING** (after F1 and F2): `kit-land`; verdict lead rows with the session from the
+  Claude first; on Codex only through the controller registry (Q2), after the Codex
+  controller-authority work.
+- **F4 The landing tools** (after F1 and F2): `kit-land`; verdict lead rows with the session from the
   environment; submit and poll (10 s) for land and gate; lander check parity; every RESULT verdict;
   allow rules for its tools (Q5). On Codex as F3 (Q2).
-- **F5 KIT-MCP-LOCK-WRITES**: retired (Q3). The lock server stays read-only.
-- **F6 KIT-MCP-COMFY**: in flight and not blocked here; this design takes it as given (the shared
+- **F5 Lock writes**: retired (Q3). The lock server stays read-only.
+- **F6 The comfy work**: in flight and not blocked here; this design takes it as given (the shared
   shell's new parts, the servers moved onto it, kitlib/comfymcp, the `mcp-comfy` capability).
-- **F7 KIT-MCP-CODEX-WIRING** (proposed new; Codex area, after F0, KIT-MCP-RECORD-WRITES and the
-  Codex records in flight): forward `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` in Codex mcp.json
-  `env_vars`; add `kit-records` to the Codex manifest (`kit-coord` and `kit-land` join only after
-  KIT-CODEX-CONTROLLER-AUTHORITY, through the registry, per Q2); `policy.screen` uses the capability
-  check.
-- **F8 KIT-MCP-BUILDER-GIT** (proposed; after F0 confirms Q1's condition and after F7
-  KIT-MCP-CODEX-WIRING): commit and sync_base as
-  typed tools for Codex builders.
-  Which server holds them is settled when the record is filed.
+- **F7 The Codex wiring** (Codex area, after F0, F2 and the Codex records in flight): forward
+  `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` in Codex mcp.json `env_vars`; add `kit-records` to the
+  Codex manifest (`kit-coord` and `kit-land` join only after the Codex controller-authority work,
+  through the registry, per Q2); `policy.screen` uses the capability check.
+- **F8 Builder git tools** (after F0 confirms Q1's condition and after F7, the Codex wiring): commit
+  and sync_base as typed tools for Codex builders.
+  Which server holds them is settled when the record is pulled.

@@ -312,8 +312,9 @@ only parsing and printing.
   `kit-mcp-grant` guard skeleton; the read tools; skill pointers (not hub-ops while Codex works it);
   the ARCHITECTURE.md Apps row for kitmcp, its docs/module-map.json entry, and a new
   docs/modules/kitmcp-design.md with its row in ARCHITECTURE.md's design-docs table; the read
-  server's allow rule for every role (Q5). The Codex manifest names only `kit`; the three write
-  servers join it in F7, after F0.
+  server's allow rule for every role (Q5). The Codex manifest names only `kit`; `kit-records` joins
+  it in F7, and `kit-coord` and `kit-land` join only after KIT-CODEX-CONTROLLER-AUTHORITY, through
+  the registry (Q2).
 - **F2 KIT-MCP-RECORD-WRITES** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,
   and `kit-mcp-grant`); the owner and `all` ceilings; the ledger_add lead row; the `via` audit field
@@ -329,9 +330,11 @@ only parsing and printing.
 - **F5 KIT-MCP-LOCK-WRITES**: retired (Q3). The lock server stays read-only.
 - **F6 KIT-MCP-COMFY**: in flight and not blocked here; this design takes it as given (the shared
   shell's new parts, the servers moved onto it, kitlib/comfymcp, the `mcp-comfy` capability).
-- **F7 KIT-MCP-CODEX-WIRING** (proposed new; Codex area, after F0 and the Codex records in flight):
-  forward `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` in Codex mcp.json `env_vars`; add the three write
-  servers to the Codex manifest; `policy.screen` uses the capability check.
+- **F7 KIT-MCP-CODEX-WIRING** (proposed new; Codex area, after F0, KIT-MCP-RECORD-WRITES and the
+  Codex records in flight): forward `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` in Codex mcp.json
+  `env_vars`; add `kit-records` to the Codex manifest (`kit-coord` and `kit-land` join only after
+  KIT-CODEX-CONTROLLER-AUTHORITY, through the registry, per Q2); `policy.screen` uses the capability
+  check.
 - **F8 KIT-MCP-BUILDER-GIT** (proposed; after F0 confirms Q1's condition): commit and sync_base as
   typed tools for Codex builders.
   Which server holds them is settled when the record is filed.

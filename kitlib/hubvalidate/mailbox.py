@@ -47,8 +47,16 @@ def _aware(field, v):
     return v
 
 
-def _time_text(dt):
-    return dt.astimezone(datetime.timezone.utc).strftime(_TIME_FORMAT)
+def _time_text(field, dt):
+    """dt as a UTC TIME string; MailboxError when its UTC year is outside 1000-9999 (strftime would
+    issue an unpadded year, or the conversion overflows)."""
+    try:
+        utc = _aware(field, dt).astimezone(datetime.timezone.utc)
+    except OverflowError:
+        utc = None
+    if utc is None or not 1000 <= utc.year <= 9999:
+        raise MailboxError('%s is a time in the years 1000-9999 (UTC), not %r' % (field, dt), field)
+    return utc.strftime(_TIME_FORMAT)
 
 
 def _parse_time(field, s):
@@ -127,7 +135,7 @@ def order_key(created_at, msg_id):
     one. The strings are fixed-width UTC, so they sort chronologically."""
     if not isinstance(msg_id, str) or not msg_id:
         raise MailboxError('id is a non-empty string, not %r' % (msg_id,), 'id')
-    return (_time_text(_aware('created_at', created_at)), msg_id)
+    return (_time_text('created_at', created_at), msg_id)
 
 
 def encode_cursor(query, revision, observed_at, valid_until, last):
@@ -139,14 +147,18 @@ def encode_cursor(query, revision, observed_at, valid_until, last):
     if not isinstance(query, dict):
         raise MailboxError('query is a dict', 'query')
     doc = {'v': _CURSOR_VERSION, 'q': query, 'rev': _int('revision', revision),
-           'at': _time_text(_aware('observed_at', observed_at)),
-           'until': None if valid_until is None else _time_text(_aware('valid_until', valid_until)),
+           'at': _time_text('observed_at', observed_at),
+           'until': None if valid_until is None else _time_text('valid_until', valid_until),
            'last': _last('last', last)}
     try:
-        raw = json.dumps(doc, separators=(',', ':'), sort_keys=True).encode('utf-8')
+        raw = json.dumps(doc, separators=(',', ':'), sort_keys=True, allow_nan=False)
     except (TypeError, ValueError):
         raise MailboxError('query holds a value that is not JSON', 'query')
-    return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+    token = base64.urlsafe_b64encode(raw.encode('utf-8')).decode('ascii').rstrip('=')
+    if len(token) > MAX_CURSOR:
+        raise MailboxError('the cursor would be %d characters, more than %d: the query is too '
+                           'long' % (len(token), MAX_CURSOR), 'query')
+    return token
 
 
 def _decode(token):

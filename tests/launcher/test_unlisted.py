@@ -79,6 +79,19 @@ class RoundTrip(Base):
                          (unlisted.CONSULTANT, 'consultant-alpha', '2', 'alpha', self.repo))
         self.assertEqual(s.notes, start.consultant_notes_path(self.host, 'alpha'))
 
+    def test_a_consultant_started_before_the_rulebook_prompt_still_reads(self):
+        new = ("questions by SendMessage to whoever asked, and an owner-policy question a standing rule covers "
+               "from the repo's rulebook (ledger.py rules --repo), citing the rule's key; record every call and "
+               "durable fact in your notes file, which alone keeps them.")
+        old = ("questions by SendMessage to whoever asked; record every call and durable fact in your notes "
+               "file, and SendMessage each call to the PM as ''engineering call for delegated logging'' with "
+               "the question, answer and reason.")
+        text = self.consultant().replace(new.replace("'", "''"), old)
+        self.assertIn(old, text)
+        found, never = self.classify(rows(text, 715, 'consultant-alpha'))
+        self.assertEqual(never, {})
+        self.assertEqual(found['consultant-alpha'][0].slug, 'alpha')
+
     def test_a_successor_keys_on_its_name_without_the_account(self):
         state = os.path.join(self.temp, 'state.md')
         checkin = os.path.join(self.temp, 'checkin')

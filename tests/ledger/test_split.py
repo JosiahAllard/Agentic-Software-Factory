@@ -321,6 +321,19 @@ class InRepoTest(unittest.TestCase):
         main = files.of_config(self.cfg, here=self.repo.root)
         self.assertEqual(main.homes, {'repo': self.repo.root})
 
+    def test_a_worktree_branched_before_the_book_landed_refuses_the_log_and_the_book(self):
+        wt = os.path.join(self.repo.base, 'wt')
+        self.repo.git('worktree', 'add', '-q', wt, '-b', 'kit/wt')
+        self.put(self.own(self.repo.root, 'rules', 'repo.md'), BOOK % ('main', 'The main copy.'))
+        log, book = os.path.join(self.dir, 'repo.md'), os.path.join(self.dir, 'rules', 'repo.md')
+        old = files.of_config(self.cfg, here=wt)
+        self.assertEqual(old.repos['repo'], log)
+        for path in (log, book):
+            with self.assertRaisesRegex(Refused, 'branched before'):
+                files.writable(old, wt, [path])
+        self.assertIsNone(files.of_config(self.cfg, here=self.repo.root).stale)
+        files.writable(files.Files(True, {'repo': log}, None, (), {}), wt, [log])
+
 
 class PrecommitTargetsTest(unittest.TestCase):
 

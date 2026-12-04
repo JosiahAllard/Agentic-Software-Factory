@@ -115,10 +115,12 @@ DEEP_SUCCESSOR_PROMPT = (
     "merge, land or push. When the work is done, or you are blocked on something only the requester can settle, "
     "SendMessage your report to '%(requester)s' (ListAgents finds it; if it is gone, send it to %(pm)s), then "
     "stay idle: the requester or the PM closes this window.")
-CONSULTANT_PROMPT = (
+# the span of CONSULTANT_PROMPT every version shares (launcher.unlisted reads a consultant by it)
+CONSULTANT_HEAD = (
     "You are %(name)s, a consultant session for the repository at %(repo_path)s. Read its conventions digest "
-    "docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if it is missing), "
-    "reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. Answer engineering "
+    "docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if it is missing)")
+CONSULTANT_PROMPT = CONSULTANT_HEAD + (
+    ", reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. Answer engineering "
     "questions by SendMessage to whoever asked, and an owner-policy question a standing rule covers from the "
     "repo's rulebook (ledger.py rules --repo), citing the rule's key; record every call and durable fact in your "
     "notes file, which alone keeps them. Never edit code, commit, land or dispatch builds. After a compaction, "

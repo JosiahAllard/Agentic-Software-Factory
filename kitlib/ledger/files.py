@@ -26,7 +26,9 @@ IN_REPO = 'rulings'     # a repo's own ledger folder in its checkout: <repo>.md 
 # ledger_path file or None. rules: the rulebooks' folders (kitlib.ledger.rulebook), `rules` beside
 # the log files: the ledger_dir one (or the one beside ledger_path) first, then each in-repo repo's.
 # homes: {repo: checkout} of every ledger_repos name launcher.repos maps, in-repo or not.
-Files = collections.namedtuple('Files', 'split repos frozen rules homes', defaults=(None, None))
+# stale: {repo: [its ledger_dir log, its ledger_dir rulebook]} of a repo whose main checkout holds the
+# in-repo book but the `here` worktree, branched before it landed, does not: writes there are refused.
+Files = collections.namedtuple('Files', 'split repos frozen rules homes stale', defaults=(None, None, None))
 
 
 def of_config(cfg, here=None):
@@ -37,12 +39,16 @@ def of_config(cfg, here=None):
     if folder:
         repos, homes = files_of(cfg), checkouts(cfg, here)
         rules = [os.path.join(folder, rulebook.FOLDER)]
+        main = checkouts(cfg) if here else homes
+        stale = {}
         for name, home in homes.items():
             own = os.path.join(home, IN_REPO)
             if os.path.isfile(os.path.join(own, rulebook.FOLDER, rulebook.file_name(name))):
                 repos[name] = os.path.join(own, name + '.md')
                 rules.append(os.path.join(own, rulebook.FOLDER))
-        return Files(True, repos, frozen, tuple(rules), homes)
+            elif os.path.isfile(os.path.join(main[name], IN_REPO, rulebook.FOLDER, rulebook.file_name(name))):
+                stale[name] = [repos[name], os.path.join(rules[0], rulebook.file_name(name))]
+        return Files(True, repos, frozen, tuple(rules), homes, stale or None)
     if frozen:
         beside = os.path.dirname(os.path.abspath(frozen))
         return Files(False, {}, frozen, (os.path.join(beside, rulebook.FOLDER),), {})
@@ -82,9 +88,15 @@ def home_of(found, path):
 def writable(found, here, paths, committing=False):
     """Refused unless each of `paths` a write changes (a log, a rulebook) that is a repo's own
     (home_of) is in `here`, a linked worktree of that repo, with no commit of ledger.py's own:
-    the branch is committed and lands as any other. A ledger_dir file is not judged here."""
+    the branch is committed and lands as any other. Refused too: a repo's ledger_dir log or rulebook
+    when `here` is a worktree branched before the repo moved them in (`found.stale`). Any other
+    ledger_dir file is not judged here."""
     place = None
     for path in paths:
+        for repo, old in (found.stale or {}).items():
+            if any(gitrepo.same_path(path, p) for p in old):
+                raise Refused('%s moved its rulebook into rulings/ and this worktree branched before that: '
+                              'merge main into the branch, then write' % repo)
         home = home_of(found, path)
         if home is None:
             continue

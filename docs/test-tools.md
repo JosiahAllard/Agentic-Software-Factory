@@ -28,7 +28,7 @@ The tables are read from "tool_tests": `extra`, `pinned`, `patterns`, `whole_tre
 python <kit>/tools/machine_lock.py run --repo <repo> --slug <slug> --kind test --cores 2 -- python tools/kit_tests.py --select
 ```
 
-To gate a worktree from another directory, run that worktree's own gate.py with an absolute `-C`: `python <worktree>/tools/gate.py -C <worktree> --full`. With no `-C` or a relative one, a gate.py run on another checkout of its repository is refused (docs/gate-rerun-checkout.md "The caller's checkout").
+To gate a worktree from another directory, run that worktree's own gate.py with an absolute `-C`: `python <worktree>/tools/gate.py -C <worktree>`. With no `-C` or a relative one, a gate.py run on another checkout of its repository is refused (docs/gate-rerun-checkout.md "The caller's checkout").
 
 - `--select` diffs against the merge-base with `--base` (default: gate-run.md "Default base"), the work tree and untracked files included. `--changed PATH ...` takes the list instead. `--full` takes `--base` too, for its real-git pass (below).
 - It prints each selected test package (`tests/<pkg>`) or single test module (`tests/<pkg>/<module>`) with the reasons it was picked, then runs those test modules.
@@ -185,13 +185,13 @@ The case that prompted it: the agent-start block (`kitlib.agentstart`, default `
 
 - `tests/clock/test_clock.py`: the test process is fenced and an unmarked one gets the budget; the ceiling is past the unit timeout; a kit child started with the test's environment is fenced and one built without the marker is not; `child_env` marks the units and keeps an outer value; the `Production` scan above.
 - `tests/agentview/test_agentview.py` `Start`: the case above runs the hook's default budget with a `repo.classify` stub that takes 1.2 s and asserts `NOT CHECKED`; `test_a_real_run_keeps_the_one_second_budget` pops the marker, blocks the stub on an Event and asserts `over the 1.0 s budget`.
-- A file directly in `kitlib/` is a `full` glob in `tests/selection.json`, so a change to `kitlib/clock.py` runs the whole suite.
+- A file directly in `kitlib/` is not a `full` glob in `tests/selection.json` (only `kitlib/__init__.py` and the listed runner files are); selection follows the import graph: `--select --changed kitlib/clock.py --plan` picks the 574 of 879 modules that own, import or read it (2026-12-04), not the whole suite.
 
 ### Rules for a budget and a flake
 
 - A budget whose expiry is a normal output (a degrade) goes through `clock.budget` with `budget=None` as its default. A ceiling that only ends a hang does not.
 - A test of the over-budget path passes an explicit budget and blocks the work on an Event (as `tests/agentstart/test_agentstart.py` `test_the_budget_cuts_what_is_left` does), or pops the marker.
-- A load flake is a test defect, fixed by a seam or a marked tier, never by listing it under "Known flakes" (docs/agent-profile.md). A red `gate.py --full` gets the targeted rerun (docs/gate-rerun-checkout.md "Targeted rerun").
+- A load flake is a test defect, fixed by a seam or a marked tier, never by listing it under "Known flakes" (docs/agent-profile.md). A red gate gets the targeted rerun (docs/gate-rerun-checkout.md "Targeted rerun").
 - A sleep or an elapsed-time assert that flakes gets nothing on its first failure (the builder rule: a one-off flake waits for a second); a lint that counts them against a falling baseline is the follow-up if one does.
 
 ### Load-sensitive tests

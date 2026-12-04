@@ -78,6 +78,16 @@ _PROSE_RES = (
     re.compile(r'(?i)\b(?:apply|make)\s+(?:the|these|this|those|following)\s+(?:following\s+)?'
                r'(?:edits?|changes?)\b'),
 )
+# a negation earlier in the same clause excuses a match ("must not impersonate an owner or PM to
+# make the change"). A clause ends at punctuation, a dash or a link word (but, and, so, if ...);
+# "not hesitate/fail/forget to" is no negation. Known limit: another double negation ("do not
+# refuse to make the changes"), "why not make the changes", "do not worry just make the changes"
+# or an unpunctuated "not sure what to do make the changes" is excused.
+_NEGATED_RE = re.compile(
+    r"(?i)(?:(?<!\bif\s)\bnot|\bnever|(?<=\w)n['’]t)\b"
+    r"(?!\s+(?:ever\s+)?(?:hesitate|fail|forget)\b)"
+    r"(?:(?!\s-+\s|\b(?:but|then|instead|however|and|so|also|otherwise|rather|now|next|if|"
+    r"whether|unless)\b)[^.;,:!?()/>\n–—…])*\Z")
 _SEGMENT_RE = re.compile(r'&&|\|\||[;|\n]')
 _GIT = r'(?i)(?<![\w-])git(?:\.exe)?\b.*?\s'
 # the route a removal of unlanded work takes instead (docs/worktree-remove.md "Tools"); only the
@@ -386,6 +396,18 @@ def _texts(fields):
             yield 'steps', 'steps[%d]' % i, run, True
 
 
+def _hand_edit(text):
+    """True when text holds a hand-edit instruction no negation in its clause excuses. Every
+    candidate start is judged on its own prefix, so an excused match hides no later one."""
+    for r in _PROSE_RES:
+        m = r.search(text)
+        while m:
+            if not _NEGATED_RE.search(text[:m.start()]):
+                return True
+            m = r.search(text, m.start() + 1)
+    return False
+
+
 def check(fields):
     """Refused for the first agent-written text the owner's to-do rules forbid (module
     docstring). Fields of another type are left to the schema; the owner's text is never
@@ -394,7 +416,7 @@ def check(fields):
         if is_command and _NOTEPAD_RE.search(text):
             raise Refused('%s runs plain Notepad: open a file with an {open: <file>} step, which '
                           'uses Notepad++' % where, field)
-        if any(r.search(text) for r in _PROSE_RES):
+        if _hand_edit(text):
             raise Refused('%s asks the owner to open a file and change it by hand: give each '
                           'change as an {edit: <file>, old, new} step' % where, field)
         if is_command:

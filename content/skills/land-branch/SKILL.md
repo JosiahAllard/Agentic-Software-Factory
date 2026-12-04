@@ -38,7 +38,7 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 | `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
 | `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
 
-Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
+`pass ... (pushed and verified on origin)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 ## 4. After a landing
 

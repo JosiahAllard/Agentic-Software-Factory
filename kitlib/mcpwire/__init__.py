@@ -56,11 +56,12 @@ def check_args(schema, args):
 
 def dispatch(server, msg, info):
     """One JSON-RPC message, or a batch list, -> the response (None for notifications only).
-    An empty batch is an invalid request (-32600), as the JSON-RPC spec says."""
+    An empty batch is an invalid request (-32600), as the JSON-RPC spec says. Each message of a
+    batch goes through server.handle, so a subclass's handle override runs inside a batch too."""
     if isinstance(msg, list):
         if not msg:
             return err(None, -32600, "invalid request: an empty batch")
-        out = [r for r in (dispatch(server, m, info) for m in msg) if r is not None]
+        out = [r for r in (server.handle(m) for m in msg) if r is not None]
         return out or None
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(
             msg.get("method"), str):

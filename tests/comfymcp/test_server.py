@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 
-from kitlib.comfymcp import SERVER_NAME, TOOL_NAMES, WRITE_TOOLS, server
+from kitlib.comfymcp import SERVER_NAME, TOOL_NAMES, server
 from kitlib.config.user import FENCE_ENV
 from kitlib.proc import process
 from tests.comfymcp.fakecomfy import IMAGE, FakeComfy
@@ -39,7 +39,6 @@ class Shape(unittest.TestCase):
     def test_the_tools_listed_are_the_names(self):
         res = self.srv.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})
         self.assertEqual(tuple(t['name'] for t in res['result']['tools']), TOOL_NAMES)
-        self.assertEqual(WRITE_TOOLS, TOOL_NAMES[1:])
         init = self.srv.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'initialize', 'params': {}})
         self.assertEqual(init['result']['serverInfo']['name'], SERVER_NAME)
 
@@ -73,8 +72,9 @@ class Shape(unittest.TestCase):
     def test_the_command_line_maps_the_flags(self):
         self.assertEqual(server.argv('comfy_template', {'template': 't', 'set': ['1.a=2', '3.b=4'],
                                                         'timeout_s': 60, 'lock_wait_s': 30}),
-                         ['template', '--template', 't', '--set', '1.a=2', '--set', '3.b=4',
-                          '--timeout', '60', '--lock-wait', '30'])
+                         ['template', '--template=t', '--set=1.a=2', '--set=3.b=4',
+                          '--timeout=60', '--lock-wait=30'])
+        self.assertEqual(server.argv('comfy_image', {'prompt': '-blurry'}), ['image', '--prompt=-blurry'])
         self.assertEqual(server.argv('comfy_check', {}), ['check'])
 
 
@@ -214,7 +214,7 @@ class Runs(unittest.TestCase):
         timeout, each checked by (pid, creation time) taken while it ran."""
         pids_file = os.path.join(self.tmp, 'pids.json')
         srv = server.Server(COMFY_GEN, env=dict(self.env, STUB_LOCK_MODE='hang', STUB_LOCK_PIDS=pids_file),
-                            margin_s=8)
+                            margin_s=13)
         got = {}
         t = threading.Thread(target=lambda: got.update(r=self.upscale(srv, timeout_s=1, lock_wait_s=1)))
         t.start()

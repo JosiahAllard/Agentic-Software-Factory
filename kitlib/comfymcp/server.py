@@ -120,12 +120,14 @@ INFO = {'name': SERVER_NAME, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
 
 
 def argv(name, a):
-    """comfy_gen's command line (after the script) for tool `name` with checked arguments `a`."""
+    """comfy_gen's command line (after the script) for tool `name` with checked arguments `a`.
+    Each value is joined to its flag (--prompt=-blurry), so one starting with '-' is never read
+    as an option."""
     out = [TOOLS[name][2]]
     for k, v in a.items():
         flag = FLAGS.get(k, '--' + k)
         for one in (v if isinstance(v, list) else [v]):
-            out += [flag, str(one)]
+            out.append('%s=%s' % (flag, one))
     return out
 
 

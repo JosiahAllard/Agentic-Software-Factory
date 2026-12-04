@@ -185,7 +185,7 @@ The case that prompted it: the agent-start block (`kitlib.agentstart`, default `
 
 - `tests/clock/test_clock.py`: the test process is fenced and an unmarked one gets the budget; the ceiling is past the unit timeout; a kit child started with the test's environment is fenced and one built without the marker is not; `child_env` marks the units and keeps an outer value; the `Production` scan above.
 - `tests/agentview/test_agentview.py` `Start`: the case above runs the hook's default budget with a `repo.classify` stub that takes 1.2 s and asserts `NOT CHECKED`; `test_a_real_run_keeps_the_one_second_budget` pops the marker, blocks the stub on an Event and asserts `over the 1.0 s budget`.
-- A file directly in `kitlib/` is a `full` glob in `tests/selection.json`, so a change to `kitlib/clock.py` runs the whole suite.
+- A file directly in `kitlib/` is not a `full` glob in `tests/selection.json` (only `kitlib/__init__.py` and the listed runner files are); selection follows the import graph: `--select --changed kitlib/clock.py --plan` picks the 574 of 879 modules that own, import or read it (2026-12-04), not the whole suite.
 
 ### Rules for a budget and a flake
 

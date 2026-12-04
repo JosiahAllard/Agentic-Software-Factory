@@ -83,6 +83,7 @@ class Tools(unittest.TestCase):
 
     def test_an_empty_batch_is_an_invalid_request(self):
         r = server.Server(StubBridge()).handle([])
+        self.assertIsNotNone(r, 'an empty batch is answered, not dropped')
         self.assertEqual((r['id'], r['error']['code']), (None, -32600))
 
     def test_arguments_are_checked_before_the_bridge_sees_them(self):

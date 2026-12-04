@@ -242,6 +242,7 @@ class ReadOnly(unittest.TestCase):
 
     def test_an_empty_batch_is_an_invalid_request(self):
         r = srv.Server().handle([])
+        self.assertIsNotNone(r, "an empty batch is answered, not dropped")
         self.assertEqual((r["id"], r["error"]["code"]), (None, -32600))
 
     def test_a_retired_call_never_reaches_the_api(self):

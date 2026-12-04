@@ -23,9 +23,9 @@ The groups are not names written here: they are read from this kit's role files
 one file. A role's group is its `mode:`'s (controller: lead, write: builder, read and test:
 read-only, lander: lander) unless its file names `group:` (docs-writer: docs, though its mode is write); a file
 that says `run: session` is SESSION_ONLY. An old name (kitlib.content.ALIASES) is in its new
-name's group for one release. Only OWNER, which no file defines, and PM, the one lead TOP adds to
-the owner, are named here; both are SESSION_ONLY whatever a role file says, so a TOP right never
-reaches a subagent. The role files are not owner paths: a change to a file's `mode:`, `group:` or
+name's group for one release. Only OWNER, which no file defines, is named here; it is SESSION_ONLY
+whatever a role file says, so a TOP right never reaches a subagent.
+The role files are not owner paths: a change to a file's `mode:`, `group:` or
 `run:` moves that role between groups once it lands in the installed kit. A role file that cannot
 be read is in no group (its role is unlisted), and with none readable only the owner is listed.
 """
@@ -44,14 +44,14 @@ def _names(keep):
     return tuple(n for r in _ROSTER if keep(r) for n in _content.names_of(r.name))
 
 
-OWNER, PM = 'owner', 'pm'
+OWNER = 'owner'
 LEADS = (OWNER,) + _names(lambda r: r.group == 'lead')
 BUILDERS = _names(lambda r: r.group == 'builder')
 DOCS = _names(lambda r: r.group == 'docs')
 READ_ONLY = _names(lambda r: r.group == 'read-only')
 LANDERS = _names(lambda r: r.group == 'lander')
 ROLES = LEADS + BUILDERS + LANDERS + DOCS + READ_ONLY
-TOP = (OWNER, PM)
+TOP = (OWNER,)
 SESSION_ONLY = TOP + tuple(n for n in _names(lambda r: r.run == 'session' and r.group is not None)
                            if n not in TOP)
 
@@ -72,7 +72,7 @@ OWN_GRANTS = tuple((role, OWN_PULL) for role in BUILDERS)
 # set-price-owner; else a priority is set-price (1-5 alike). `blocked_on` changed on a record
 # blocked on the owner, unblock-owner. A record blocked on the owner makes pull-held and close-held.
 TEXT_FIELDS = ('summary', 'scope', 'effort', 'body')
-PRICED_BY_OWNER = ('owner', 'pm')
+PRICED_BY_OWNER = (OWNER,)
 
 Row = collections.namedtuple('Row', 'verbs risk allowed when over')
 
@@ -107,7 +107,7 @@ ACTIONS = collections.OrderedDict([
     ('clear-review', Row(('clear-review',), MEDIUM, LEADS, (), ())),
     ('retarget', Row(('retarget', 'migrate', 'uncite'), HIGH, TOP, (), ())),
     # `catch-up --apply PATH...` commits the PM data worktree's uncommitted record paths; the plain
-    # `catch-up` lists them (a read). Coordinators, the PM and the owner use it.
+    # `catch-up` lists them (a read). Coordinators and the owner use it.
     ('catch-up', Row(('catch-up',), MEDIUM, LEADS, (), ())),
     # A raw write: a direct edit of a record file or a ref write (refs/backlog, git update-ref),
     # judged at the write; a commit of what the backlog tool wrote (land.py's deletions) is not.

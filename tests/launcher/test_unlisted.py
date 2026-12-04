@@ -80,17 +80,25 @@ class RoundTrip(Base):
         self.assertEqual(s.notes, start.consultant_notes_path(self.host, 'alpha'))
 
     def test_a_consultant_started_before_the_rulebook_prompt_still_reads(self):
-        new = ("questions by SendMessage to whoever asked, and an owner-policy question a standing rule covers "
-               "from the repo's rulebook (ledger.py rules --repo), citing the rule's key; record every call and "
-               "durable fact in your notes file, which alone keeps them.")
-        old = ("questions by SendMessage to whoever asked; record every call and durable fact in your notes "
-               "file, and SendMessage each call to the PM as ''engineering call for delegated logging'' with "
-               "the question, answer and reason.")
-        text = self.consultant().replace(new.replace("'", "''"), old)
-        self.assertIn(old, text)
+        # CONSULTANT_PROMPT as it stood at 1a7446704^, the PM named in it
+        old = ("You are %(name)s, a consultant session for the repository at %(repo_path)s. Read its conventions "
+               "digest docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if "
+               "it is missing), reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. "
+               "Answer engineering questions by SendMessage to whoever asked; record every call and durable fact "
+               "in your notes file, and SendMessage each call to %(pm)s as 'engineering call for delegated "
+               "logging' with the question, answer and reason. Never edit code, commit, land or dispatch builds. "
+               "After a compaction, reread the digest and the notes file.")
+        fields = dict(name='consultant-alpha', repo_path=self.repo,
+                      notes=start.consultant_notes_path(self.host, 'alpha'))
+        current = (start.CONSULTANT_PROMPT % fields).replace("'", "''")
+        text = self.consultant()
+        self.assertIn(current, text)
+        text = text.replace(current, (old % dict(fields, pm=start.PM_REF)).replace("'", "''"))
         found, never = self.classify(rows(text, 715, 'consultant-alpha'))
         self.assertEqual(never, {})
-        self.assertEqual(found['consultant-alpha'][0].slug, 'alpha')
+        s, = found['consultant-alpha']
+        self.assertEqual((s.name, s.repo_path, s.notes, s.slug),
+                         ('consultant-alpha', self.repo, fields['notes'], 'alpha'))
 
     def test_a_successor_keys_on_its_name_without_the_account(self):
         state = os.path.join(self.temp, 'state.md')

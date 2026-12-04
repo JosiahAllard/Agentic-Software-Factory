@@ -332,7 +332,18 @@ class InRepoTest(unittest.TestCase):
             with self.assertRaisesRegex(Refused, 'branched before'):
                 files.writable(old, wt, [path])
         self.assertIsNone(files.of_config(self.cfg, here=self.repo.root).stale)
-        files.writable(files.Files(True, {'repo': log}, None, (), {}), wt, [log])
+        self.put(self.own(wt, 'rules', 'repo.md'), BOOK % ('wt', 'The worktree copy.'))      # migrated
+        migrated = files.of_config(self.cfg, here=wt)
+        self.assertIsNone(migrated.stale)
+        files.writable(migrated, wt, [self.own(wt, 'repo.md')])
+
+    def test_writable_judges_a_repos_own_file_with_no_stale_field(self):
+        wt = os.path.join(self.repo.base, 'wt')
+        self.repo.git('worktree', 'add', '-q', wt, '-b', 'kit/wt')
+        found = files.Files(True, {'repo': self.own(wt, 'repo.md')}, None, (), {'repo': wt})    # stale is None
+        files.writable(found, wt, [self.own(wt, 'repo.md')])
+        with self.assertRaisesRegex(Refused, 'linked worktree'):
+            files.writable(found, self.repo.root, [self.own(wt, 'repo.md')])
 
 
 class PrecommitTargetsTest(unittest.TestCase):

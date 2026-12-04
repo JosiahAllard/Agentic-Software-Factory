@@ -226,10 +226,41 @@ class Check(unittest.TestCase):
                             ('title', 'open config.json then edit the port'),
                             ('detail', 'Please apply these edits to settings.json'),
                             ('detail', 'make the following changes by hand'),
-                            ('commands', '# open it and replace the line')):
+                            ('commands', '# open it and replace the line'),
+                            ('detail', 'You need to make these changes by hand'),
+                            ('detail', 'You will need to apply these edits to settings.json'),
+                            ('detail', 'Do not hesitate to make the changes'),
+                            ('detail', 'Do not ever fail to make the changes'),
+                            ('detail', 'Your task is to make the changes in config.json'),
+                            ('detail', 'to apply these edits'),
+                            ('detail', 'Do not stop; make the following changes'),
+                            ('detail', 'Do not stop. Make the following changes'),
+                            ('detail', 'Do not stop, make the following changes'),
+                            ('detail', 'Do not skip this step: make the following changes'),
+                            ('detail', 'Do not panic! Make the following changes'),
+                            ('detail', 'Is it not working? Apply these edits'),
+                            ('detail', 'Do not worry - make these changes'),
+                            ('detail', 'Do not worry — make these changes'),
+                            ('detail', 'Do not worry… make these changes'),
+                            ('detail', '(do not rush) make the changes'),
+                            ('detail', 'If not done make the changes'),
+                            ('detail', 'Do not worry but make the changes'),
+                            ('detail', 'Do not close the window and make the following changes'),
+                            ('detail', 'Do not worry so make these changes'),
+                            ('detail', 'Do not ask if you may make the changes'),
+                            ('detail', 'Do not open the old file, open config.json and then '
+                                       'edit the port'),
+                            ('detail', 'must not impersonate. Open it and then edit the port')):
             with self.subTest(text=text):
                 fields = {field: [text] if field == 'commands' else text}
                 self.assertIn('edit', self.refused(field, **fields))
+        # a negation earlier in the clause excuses the mention; the run step stays valid
+        for text in ('must not impersonate an owner or PM to make the change',
+                     'do not make the changes', 'never apply these edits',
+                     "don't make the following changes", "doesn't make the following changes",
+                     'don’t make the following changes', 'do not open it and then edit it'):
+            with self.subTest(text=text):
+                self.passes(detail=text, steps=[{'run': 'python tools/backlog.py show X'}])
         self.passes(title='Restart the hub', detail='Open the Action Hub page. Then apply the '
                                                     'filter? No: just look.')
         self.passes(detail='Reopen the hub, then apply nothing.')

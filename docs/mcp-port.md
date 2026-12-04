@@ -206,7 +206,8 @@ each port, the skills name the tool first. Every tools/*.py is named once:
 
 ## Open owner questions
 
-Each goes to the owner on the hub with its options; none is decided here.
+Q1, Q2, Q3, Q5 and Q6 go to the owner on the hub with their options, bound to KIT-MCP-PORT-DESIGN;
+none is decided here. Q4 and Q7 are not asked.
 
 - **Q1 Codex sandbox reach.** It is INFERRED that a Codex MCP server runs outside the session's
   sandbox; F0 settles that first. If it does: may kit servers write outside a Codex session's sandbox
@@ -227,9 +228,11 @@ Each goes to the owner on the hub with its options; none is decided here.
   Recommended: a.
 - **Q6 The auto-mode classifier.** a) no kit guidance, it judges each call; b) the owner adds guidance
   naming the kit tools. Recommended: a, until a refusal is observed.
-- **Q7 The 2026-12-02 ruling over MCP.** Keep it (a subagent is judged as its session, except for
-  owner-level rows), or judge by the subagent's own role, which the hook knows exactly? Recommended:
-  keep (parity; tightening is one change to both paths).
+- **Q7 The 2026-12-02 ruling over MCP**: no question unless tightening is proposed. The ruling (a
+  subagent is judged as its session, except for owner-level rows) applies over MCP unchanged, because
+  the tool calls the same shared function the CLI does. Judging a subagent by its own role, which the
+  hook knows exactly, would change the ruling. That would be the owner's call, and it would be one
+  change to both paths.
 
 ## Follow-up records
 

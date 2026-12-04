@@ -335,6 +335,7 @@ only parsing and printing.
   `env_vars`; add `kit-records` to the Codex manifest (`kit-coord` and `kit-land` join only after
   KIT-CODEX-CONTROLLER-AUTHORITY, through the registry, per Q2); `policy.screen` uses the capability
   check.
-- **F8 KIT-MCP-BUILDER-GIT** (proposed; after F0 confirms Q1's condition): commit and sync_base as
+- **F8 KIT-MCP-BUILDER-GIT** (proposed; after F0 confirms Q1's condition and after F7
+  KIT-MCP-CODEX-WIRING): commit and sync_base as
   typed tools for Codex builders.
   Which server holds them is settled when the record is filed.

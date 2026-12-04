@@ -336,14 +336,10 @@ class InRepoTest(unittest.TestCase):
         migrated = files.of_config(self.cfg, here=wt)
         self.assertIsNone(migrated.stale)
         files.writable(migrated, wt, [self.own(wt, 'repo.md')])
-
-    def test_writable_judges_a_repos_own_file_with_no_stale_field(self):
-        wt = os.path.join(self.repo.base, 'wt')
-        self.repo.git('worktree', 'add', '-q', wt, '-b', 'kit/wt')
-        found = files.Files(True, {'repo': self.own(wt, 'repo.md')}, None, (), {'repo': wt})    # stale is None
-        files.writable(found, wt, [self.own(wt, 'repo.md')])
+        bare = files.Files(True, {'repo': self.own(wt, 'repo.md')}, None, (), {'repo': wt})    # stale is None
+        files.writable(bare, wt, [self.own(wt, 'repo.md')])
         with self.assertRaisesRegex(Refused, 'linked worktree'):
-            files.writable(found, self.repo.root, [self.own(wt, 'repo.md')])
+            files.writable(bare, self.repo.root, [self.own(wt, 'repo.md')])
 
 
 class PrecommitTargetsTest(unittest.TestCase):

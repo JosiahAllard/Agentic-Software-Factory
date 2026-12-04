@@ -20,7 +20,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 | Path | Holds |
 |---|---|
 | `hubvalidate/` | Field tables and checks, `pagecheck`, `todosteps`, the API's constants |
-| `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
+| `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `scrub` (a URL's user and password taken out of a text), `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
 | `hubsite/store.py`, `schema.py`, `storecheck.py`, `gitsync.py` | The store and its sync |
 | `hubsite/api*.py` | The verbs as functions over the store, one file per family (ask, to-dos, approvals, pages, posts, log, lock, schedules, settings, skills, read) |
 | `hubsite/httpd.py`, `auth.py`, `access.py`, `tunnel.py` | The listeners and who a request is |
@@ -40,7 +40,7 @@ The hub store, in the PM-data worktree: one writer (the server) under the store'
 
 ## Errors
 
-`hubclient.errors`: `NotRunning`, `ServeError`, `Refused`. A caller that cannot reach the hub says so and carries on; no kit tool blocks on the hub except the ones whose job is to wait. `HubError` inside the server becomes the API's error body.
+`hubclient.errors`: `NotRunning`, `ServeError`, `Refused`, `TokenFileError`. A caller that cannot reach the hub says so and carries on; no kit tool blocks on the hub except the ones whose job is to wait. `HubError` inside the server becomes the API's error body.
 
 ## Adding to it
 

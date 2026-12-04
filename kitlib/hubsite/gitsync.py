@@ -82,7 +82,7 @@ What a failure leaves, step by step:
     a caller says a store is meant to stay local.
 
 Every pass ends in the status object (GitSync.status), which the server's /health reads.
-_failure(sync) reads it as (step, reason); scrub(text) takes the `user:password@` part out of
+_failure(sync) reads it as (step, reason); kitlib.hubclient.scrub takes the `user:password@` part out of
 any URL in git's words before they are shown or logged.
 
 The commit is a plain data commit: the machine's own git identity (no --author, no -c), the fixed

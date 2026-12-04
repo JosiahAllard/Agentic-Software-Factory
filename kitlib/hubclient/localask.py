@@ -17,6 +17,7 @@ LOOPBACK = '127.0.0.1'          # the one address the hub's local listener binds
 JSON = 'application/json'
 VIA_HEADER = 'X-Hub-Via'        # where a caller names its transport (kitlib/hubsite/httpd.py)
 ASK_TIMEOUT_S = 10
+STOP_TIMEOUT_S = 300            # the default wait of hub.py stop and restart (kitlib.hubsite.control)
 MAX_ANSWER = 16 << 20           # bytes of one answer ask() reads
 VIA_CLI = 'cli'
 VIA_MCP = 'mcp'                 # the hub MCP server's writes (kitlib.hubmcp, docs/hub-mcp.md)

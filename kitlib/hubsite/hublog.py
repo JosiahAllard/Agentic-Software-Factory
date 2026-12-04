@@ -12,7 +12,7 @@ the server's 'error' and 'note' lines, which the console shows too, and the loca
 'slow' lines (kitlib.hubsite.httpd, kitlib.hubsite.serve): one a request that took httpd.SLOW_S
 seconds or longer. The token folder is guarded, so only the owner reads it. No request line and no
 header ever reaches it (httpd's 'access' lines are not filed). Each line goes through
-gitsync.scrub, so none holds the user or password of a URL; a line's newlines are kept as
+kitlib.hubclient.scrub, so none holds the user or password of a URL; a line's newlines are kept as
 `\\n` so one entry is one line. A file that cannot be written loses the line, never the
 request or the server.
 """
@@ -20,7 +20,7 @@ import datetime
 import os
 import threading
 
-from . import gitsync
+from kitlib.hubclient import scrub
 
 LOG_NAME = 'hub.log'
 LOG_MAX = 1 << 20           # bytes: hub.log moves to hub.log.1 past this
@@ -58,7 +58,7 @@ class HubLog(object):
     def write(self, level, text):
         """One line; True when it was written, False when the file could not be."""
         stamp = self.clock().astimezone(datetime.timezone.utc).isoformat(timespec='seconds')
-        said = gitsync.scrub(str(text)).replace('\r', '').replace('\n', '\\n')
+        said = scrub.scrub(str(text)).replace('\r', '').replace('\n', '\\n')
         try:
             with self._lock:
                 append(self.path, '%s %s %s' % (stamp, str(level).upper(), said), self.cap)

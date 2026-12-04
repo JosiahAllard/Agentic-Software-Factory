@@ -27,7 +27,7 @@ Main checkout; one bare background call; flags before `--submit`:
 
 ## 3. Read the RESULT
 
-Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` with `(pushed and verified on ...)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
+Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` with `(pushed and verified on ...)` or `(already on ...)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 | Verdict | Means | Do |
 |---|---|---|
@@ -49,7 +49,7 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` wit
 
 ## Lander
 
-Optional: sections 2-3 + verify for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
+Optional: sections 2-3 for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
 - Inputs (missing: say so, stop): branch; reviewed full sha; verdict (LAND; LAND WITH FOLLOW-UP + where recorded; GO); extra gate + resources.
 - Main checkout, main branch, `git status` clean; never inside the worktree being removed.
 - Docs touched both sides: merged lines = main's + branch net (`git diff --numstat <merge-base> <branch> -- <path>`) ±1, else stop, report.

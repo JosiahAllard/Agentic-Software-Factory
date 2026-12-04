@@ -54,6 +54,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/hub-views.md` | Action Hub machine lock routes, live views and the record page | the hub's lock routes, views or record page | kw: hub-views, hub, lock-routes, views, record-page
 - `docs/hub-fill.md` | Hub fill watch: a live coordinator with a free slot and startable work is nudged; its saved state, the auto-pull and its stand-down | coordinators under-filling their slots | kw: hub, fill, slots, nudge, auto-pull, stand-down, fill-watch
 - `docs/hub-mcp.md` | hub MCP server: the Action Hub's api as MCP tools, the owner's tools pinned | the hub from an agent | kw: hub-mcp, hub, mcp
+- `docs/mcp-port.md` | the kit's tools as MCP servers: servers, caller identity per host, per-role grants, follow-ups | porting a tool to MCP, a role's MCP grant | kw: mcp-port, mcp, grants, identity
 - `docs/hub-remote-access.md` | Hub remote access | reaching the hub from a phone | kw: hub, remote-access, tunnel, cloudflared
 - `docs/blender-mcp.md` | Blender MCP bridge: a live headless Blender per agent, booked through the machine lock, through the pinned Blender Lab MCP add-on | inspecting or rendering a scene from an agent | kw: blender-mcp, blender, mcp, render
 - `docs/backlog.md` | backlog.py | reading or changing backlog records | kw: backlog

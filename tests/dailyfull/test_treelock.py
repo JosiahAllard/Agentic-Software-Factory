@@ -251,7 +251,7 @@ class Failures(LockCase):
 
     def test_contention_is_busy(self):
         path = self.lock_path()
-        held = OSError(errno.EACCES, 'locked')
+        held = BlockingIOError(errno.EAGAIN, 'locked')
         with mock.patch.object(treelock.TreeLock, '_lock_byte', side_effect=held):
             with self.assertRaises(treelock.TreeBusy):
                 treelock.TreeLock(path).acquire()

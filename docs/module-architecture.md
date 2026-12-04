@@ -379,6 +379,7 @@ None: no module is open to every other.
 | ledger | proc | build | services uses base |
 | loadnode | config | build | work uses facts |
 | loadnode | content | build | work uses facts |
+| loadnode | fs | build | work uses base |
 | loadnode | gate | build | same layer (work): loadnode's row names gate |
 | loadnode | git | build | work uses facts |
 | loadnode | kitlib-root | build | work uses base |

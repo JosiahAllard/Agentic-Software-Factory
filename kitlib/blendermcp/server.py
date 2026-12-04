@@ -8,10 +8,10 @@ with isError true that keeps the add-on's reply, its traceback included.
 Server(bridge).handle(message) -> the response (or None for a notification); run(rfile, wfile)
 serves until rfile ends, with the bridge's watcher running, and then closes every Blender.
 """
-import json
 import traceback
 
 from kitlib import mcpwire
+from kitlib.mcpwire import ToolError
 
 from . import IDLE_S, SERVER_NAME, TOOL_NAMES, addon, codes
 from .instance import Bridge, BridgeError, WAIT_MAX_S
@@ -81,41 +81,10 @@ TOOLS = {
         _obj({'handle': _HANDLE}, ['handle']), False),
 }
 assert tuple(TOOLS) == TOOL_NAMES
-
-
-class ToolError(Exception):
-    def __init__(self, code, message, field=None):
-        Exception.__init__(self, message)
-        self.error = {'code': code, 'message': message, 'field': field}
-
-
-def _is(v, t):
-    if t == 'integer':
-        return isinstance(v, int) and not isinstance(v, bool)
-    if t == 'number':
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
-    py = {'string': str, 'boolean': bool, 'object': dict, 'array': list}.get(t)
-    return py is not None and isinstance(v, py)
-
-
-def _args(name, args):
-    """Checks args against the tool's schema: an object, its required keys, no other keys, the
-    simple types and enums."""
-    props = TOOLS[name][1]['properties']
-    if not isinstance(args, dict):
-        raise ToolError('invalid', 'arguments must be an object')
-    for k in args:
-        if k not in props:
-            raise ToolError('invalid', 'unknown argument %s' % k, k)
-    for k in TOOLS[name][1]['required']:
-        if k not in args:
-            raise ToolError('invalid', '%s is required' % k, k)
-    for k, v in args.items():
-        if not _is(v, props[k]['type']):
-            raise ToolError('invalid', '%s must be %s' % (k, props[k]['type']), k)
-        if 'enum' in props[k] and v not in props[k]['enum']:
-            raise ToolError('invalid', '%s must be one of %s' % (k, ', '.join(props[k]['enum'])), k)
-    return args
+INFO = {'name': SERVER_NAME, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
+        'instructions': 'Headless Blenders of your own (docs/blender-mcp.md), each booked through '
+                        'the machine lock. Open one with blender_open, close it with blender_close. '
+                        'Blender Lab MCP add-on v%s.' % addon.ADDON_VERSION}
 
 
 def _timeout(a, default):
@@ -158,7 +127,7 @@ class Server:
             return {'ok': False, 'error': {'code': UNKNOWN_TOOL, 'message': 'unknown tool %s'
                                            % (name,), 'field': 'name'}}, True
         try:
-            a = _args(name, args if args is not None else {})
+            a = mcpwire.check_args(TOOLS[name][1], args if args is not None else {})
             return getattr(self, '_t_' + name)(a)
         except ToolError as e:
             return {'ok': False, 'error': e.error}, True
@@ -192,45 +161,12 @@ class Server:
         return {'ok': True, 'blender': self.bridge.close(a['handle'])}, False
 
     # ---------------------------------------------------------------- JSON-RPC
+    def known(self, name):
+        return name in TOOLS
+
     def handle(self, msg):
         """One JSON-RPC message (or a batch list) -> the response, or None for notifications."""
-        if isinstance(msg, list):
-            out = [r for r in (self.handle(m) for m in msg) if r is not None]
-            return out or None
-        if not isinstance(msg, dict) or msg.get('jsonrpc') != '2.0' or not isinstance(
-                msg.get('method'), str):
-            return _err(msg.get('id') if isinstance(msg, dict) else None, -32600,
-                        'invalid request')
-        mid, method, params = msg.get('id'), msg['method'], msg.get('params') or {}
-        if 'id' not in msg:
-            return None
-        if not isinstance(params, dict):
-            return _err(mid, -32602, 'params must be an object')
-        if method == 'initialize':
-            want = params.get('protocolVersion')
-            return _ok(mid, {'protocolVersion': want if want in PROTOCOLS else PROTOCOLS[0],
-                             'capabilities': {'tools': {'listChanged': False}},
-                             'serverInfo': {'name': SERVER_NAME, 'version': SERVER_VERSION},
-                             'instructions': 'Headless Blenders of your own (docs/blender-mcp.md), '
-                                             'each booked through the machine lock. Open one '
-                                             'with blender_open, close it with blender_close. '
-                                             'Blender Lab MCP add-on v%s.' % addon.ADDON_VERSION})
-        if method == 'ping':
-            return _ok(mid, {})
-        if method == 'tools/list':
-            return _ok(mid, {'tools': self.tool_list()})
-        if method == 'tools/call':
-            name = params.get('name')
-            if name not in TOOLS:
-                return _err(mid, -32602, 'unknown tool %s' % (name,))
-            payload, is_error = self.call(name, params.get('arguments'))
-            text = json.dumps(payload, ensure_ascii=False, default=str)
-            return _ok(mid, {'content': [{'type': 'text', 'text': text}], 'isError': is_error,
-                             'structuredContent': json.loads(text)})
-        return _err(mid, -32601, 'method not found: %s' % method)
-
-
-_ok, _err = mcpwire.ok, mcpwire.err
+        return mcpwire.dispatch(self, msg, INFO)
 
 
 def run(rfile, wfile, server=None):

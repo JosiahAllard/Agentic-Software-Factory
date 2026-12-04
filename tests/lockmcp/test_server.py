@@ -240,6 +240,22 @@ class ReadOnly(unittest.TestCase):
         self.assertFalse(set(srv.TOOLS) & set(lockmcp.OWNER_ONLY))
         self.assertFalse([n for n in dir(srv.Server) if n[3:] in RETIRED])   # no _t_ handler
 
+    def test_an_empty_batch_is_an_invalid_request(self):
+        r = srv.Server().handle([])
+        self.assertIsNotNone(r, "an empty batch is answered, not dropped")
+        self.assertEqual((r["id"], r["error"]["code"]), (None, -32600))
+
+    def test_an_overriding_handle_runs_inside_a_batch(self):
+        class Tagged(srv.Server):
+            def handle(self, message):
+                r = super().handle(message)
+                if isinstance(message, dict) and r:
+                    r['tagged'] = True
+                return r
+        rs = Tagged().handle([{'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+                              {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}])
+        self.assertEqual([(r['id'], r.get('tagged')) for r in rs], [(1, True), (2, True)])
+
     def test_a_retired_call_never_reaches_the_api(self):
         writes = ("hold_create", "hold_edit", "hold_end", "set_game_mode", "set_games",
                   "set_division", "end_run")

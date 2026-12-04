@@ -57,6 +57,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/mcp-port.md` | the kit's tools as MCP servers: servers, caller identity per host, per-role grants, follow-ups | porting a tool to MCP, a role's MCP grant | kw: mcp-port, mcp, grants, identity
 - `docs/hub-remote-access.md` | Hub remote access | reaching the hub from a phone | kw: hub, remote-access, tunnel, cloudflared
 - `docs/blender-mcp.md` | Blender MCP bridge: a live headless Blender per agent, booked through the machine lock, through the pinned Blender Lab MCP add-on | inspecting or rendering a scene from an agent | kw: blender-mcp, blender, mcp, render
+- `docs/comfy-mcp.md` | ComfyUI MCP server: comfy_gen.py's commands as MCP tools, each generation booked through the machine lock | generating images, 3D or music from an agent | kw: comfy-mcp, comfy, comfyui, mcp, generation
 - `docs/backlog.md` | backlog.py | reading or changing backlog records | kw: backlog
 - `docs/backlog-store.md` | backlog store design | changing the store | kw: backlog-store, store
 - `docs/branch-overlap.md` | branch overlap: unmerged branches touching a file set | checking a sweep's exclusions | kw: branch_overlap, overlap

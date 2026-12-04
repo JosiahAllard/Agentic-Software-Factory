@@ -99,7 +99,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
 | `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch` | hub |
-| `hubmcp`, `lockmcp`, `blendermcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender. | - | hub, lock, extras |
+| `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation. | - | hub, lock, extras |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.
 
@@ -253,4 +253,4 @@ None open.
 | `docs/modules/staging-design.md` | `staging` |
 | `docs/modules/guard-design.md` | `guard`, `hookrun`, `agentview` |
 | `docs/modules/install-design.md` | `pluginsource`, `allowrules`, `machinesetup`, `stackskill`, `kitcmd`, `pmdata/init.py`, `installer/`, `templates/` |
-| `docs/modules/extras-design.md` | `blendermcp`, `optional/` |
+| `docs/modules/extras-design.md` | `blendermcp`, `comfymcp`, `optional/` |

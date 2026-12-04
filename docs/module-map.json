@@ -93,6 +93,13 @@
     "tooldeps"
    ]
   },
+  "comfymcp": {
+   "paths": [
+    "kitlib/comfymcp"
+   ],
+   "why": "The MCP servers",
+   "layer": "apps"
+  },
   "commit": {
    "paths": [
     "kitlib/commit"
@@ -1024,6 +1031,18 @@
    "to": "tooldeps",
    "kind": "build",
    "why": "same layer (services): ci's row names tooldeps"
+  },
+  {
+   "from": "comfymcp",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "comfymcp",
+   "to": "proc",
+   "kind": "build",
+   "why": "apps uses base"
   },
   {
    "from": "commit",

@@ -27,7 +27,7 @@ Main checkout; one bare background call; flags before `--submit`:
 
 ## 3. Read the RESULT
 
-Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
+Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` with `(pushed and verified on ...)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 | Verdict | Means | Do |
 |---|---|---|
@@ -37,8 +37,6 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 | `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
 | `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
 | `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
-
-`pass ... (pushed and verified on origin)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 ## 4. After a landing
 

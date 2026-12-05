@@ -25,7 +25,7 @@ ALLOWED = {
     'kitlib/guard/rules_edit.py':          2,    # the guard refactor (worktree folder: lock_state_dir, WT_ADD)
     'kitlib/launcher/accounts.py':         19,   # launcher wave; the account folders and the claude runner
     'kitlib/launcher/lookup.py':           3,
-    'kitlib/launcher/reboot.py':           4,
+    'kitlib/launcher/reboot.py':           2,
     'kitlib/launcher/settings.py':         1,
     'kitlib/launcher/start.py':            3,
     'kitlib/launcher/stop.py':             9,

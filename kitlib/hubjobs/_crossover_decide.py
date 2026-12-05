@@ -6,15 +6,12 @@ does not take it for a job.
   decide(key, entry, crossing, live, stall, quiet_s, accounts, newest, starts, running, landed,
          mode, now, note_at, cleared, asks, weeks) -> Decision
                                      one session's next step, pure: no file, process or clock read
-  decide_pm(pms, crossing, stall, quiet_s, accounts, newest, starts, running, landed, mode, now,
-            note_at, cleared, asks, points, recorded, names) -> Decision
-                                     the PM's next step, pure (module docstring "The PM")
   decide_unlisted(key, sess, crossing, live, stall, quiet_s, accounts, starts, running, landed,
                   mode, now, files, cleared, asks, weeks) -> Decision
                                      an unlisted session's next step, pure ("Unlisted sessions")
   burn_eta(points, now) -> seconds | None
                                      when a week reaches 100% at its current burn rate, pure
-  pick_target(accounts, current, running, landed, now, tier2) -> (account, why) | None
+  pick_target(accounts, current, running, landed, now, login) -> (account, why) | None
 
 The trigger is the weekly window only (the plan gives no five-hour readings, and a five_hour a
 file still holds is never read): a reading no older than
@@ -30,9 +27,9 @@ noted when it asked. The states of a crossing, each written to disk before its a
 restart resolves each from live facts:
 
   asked       not delivered: deliver again. A newer `handoff` or `restart` record: ready. A newer
-              `stop` record: cleared, the PM told. WAIT_READY_S with nothing: `no-ready` once, and
+              `stop` record: cleared, with a push. WAIT_READY_S with nothing: `no-ready` once, and
               it stays open. The week under EARLY_FLOOR% (a reset) or the session gone: cleared.
-              The session stalled and the mode not full: cleared with `stalled`, left to the PM
+              The session stalled and the mode not full: cleared with `stalled`; the owner decides
               (it cannot reply).
   ready       waits until the record's state note was written after the ask and the transcript
               has been quiet QUIET_S (WAIT_READY_S of it: `no-ready` once); then notes the highest
@@ -68,7 +65,7 @@ write with no successor, its stop refused, an unknown state) is remembered for i
 {account, reset}: the trigger asks it nothing more on that account until that week resets. A
 stall on normal is still pushed (`stalled`); on full such a key is neither stopped nor pushed.
 
-Holds, nothing done: the PM session; no entry, stem or state note; several processes of the stem;
+Holds, nothing done: no entry, stem or state note; several processes of the stem;
 the old process's pid or creation time changed; a stale reading with no stall read; a reset within
 RESET_NEAR_S; no room on any account (no stop and no start: `no-room` once per change, and a stalled
 session stays and wakes at its reset); KEY_CAP starts for the key or MACHINE_CAP on the machine in
@@ -91,8 +88,8 @@ stale reading, <key>:unknown:a1.a2 (no_room); detail <key> alone: every one is f
 Logins (docs/launcher.md "Accounts"). An account not signed in (accounts.signed_in: its login
 ended or is past its refreshTokenExpiresAt), or marked after a no-check-in, is never a target; one
 with a sign-in reason (AccountState signin) is named in a no-room detail as :signin:aN. A target
-whose login ends within LOGIN_RANK_LAST_S is ranked last, and a login crossing skips it. A session,
-the PM too, on an account whose login ends within LOGIN_RANK_LAST_S (still ahead) crosses as at
+whose login ends within LOGIN_RANK_LAST_S is ranked last, and a login crossing skips it. A session
+on an account whose login ends within LOGIN_RANK_LAST_S (still ahead) crosses as at
 the trigger: a login crossing, which keeps login_end. It has no reset-near hold, its own cleared
 mark, no week-reset drop (_login_crossing), and no room is `no-room` with :login:aN, N the
 session's account. A later login end while the old session runs, not stopped (signed in again,
@@ -100,39 +97,9 @@ _resigned), clears it, unless the week is at EARLY_FLOOR% or more: then it goes 
 crossing. A consultant stopped first with no target, after the landed wait, or whose own account
 was signed in again, starts once on its own account (back_home), exempt from KEY_CAP.
 
-The PM (decide_pm; docs/launcher.md "PM crossover") moves too, under the state key PM_DOC and the
-push detail `pm`. Its process is the launched session coordinators.json names (pm_name, else
-pm-session or its pm_session_id as the --resume or --session-id value); its account is pm_account. With no
-pm_session_id or pm_account recorded, pm-crossover cannot move it: `pm-limit` once per change. A conversation
-cannot resume on another account, so its successor starts fresh from its hand-off file through
-`launch.py pm-crossover`, which confirms the new session and writes coordinators.json. The trigger
-is a session's (the early one included). The target is tier 1 only (no account under TARGET_LIMIT% of its week: `no-room pm`). Its states:
-
-  asked       the PM is pushed a checkpoint message (PM_CHECKPOINT: update HANDOFF.md, post
-              hub_handoff_ready from pm with its path); as a session's, but a stall on full goes to
-              ready with `stalled` set, since nothing is stopped first.
-  ready       as a session's (the hand-off file written after the ask, the transcript quiet);
-              then `launch.py pm-crossover --account N --name NEW [--state FILE]` (no --state when
-              stalled: the new PM reads the hand-off file as it is). No room on tier 1: cleared
-              with `no-room pm`, so the PM resumes and a later trigger asks again; but no room
-              only for the rule on a second start (an account under TARGET_LIMIT% read no newer
-              than the job's last start there) holds, quietly and with no ask, until that
-              reading comes or WAIT_READY_S after the newest such start (_landed_only). The
-              week reset (and no stall): cleared, as in asked.
-  starting    coordinators.json naming NEW on account N: done (`crossed`), and the old PM's
-              process is kept as pm_old, never counted unmanaged, until it ends; the owner closes
-              its window. NEW running and not named: `cross-failed`, remembered. Nothing after
-              START_WAIT_S: backoff, then ready.
-
-In every state, coordinators.json naming another PM session than the one asked clears it. A stall
-on normal is pushed `stalled` and left to the owner; on full the start goes ahead with no ask. The
-caps, holds and remembered clears are a session's. A PM that is not a launched process (the
-desktop app) is not moved: a `pm-limit` push, once per week window. A live session of no
-sessions.json entry that is not an unlisted one below gets an `unmanaged` push the same way,
-detail <name>:<reason> (kitlib.launcher.unlisted.REASONS), and is left alone; each run's note
-lists them as never crossed. Every PM crossing
-that ends without `crossed` pushes cross-cleared, cross-failed, no-room or stalled with detail
-`pm`, and each of those texts tells the PM to resume its normal work.
+A live session of no sessions.json entry that is not an unlisted one below gets an `unmanaged`
+push, once per week window, detail <name>:<reason> (kitlib.launcher.unlisted.REASONS), and is left
+alone; each run's note lists them as never crossed.
 
 Unlisted sessions (decide_unlisted): a consultant or deep-worker launch.py started, with no
 sessions.json entry, read back from its window by kitlib.launcher.unlisted (its account, model,
@@ -190,10 +157,8 @@ MACHINE_CAP = 6                # starts on the machine in CAP_WINDOW_S
 BACKOFF_S = C.BACKOFF_S
 STOP_TRIES = len(BACKOFF_S)    # stops of one old session run, each after the last one's backoff
 CAP_WINDOW_S = C.CAP_WINDOW_S
-PM_DOC = '_pm'                 # the PM's key in the state file (no sessions.json key starts with _)
-PM_DETAIL = 'pm'               # its push detail
 EARLY_FLOOR = 95               # % of the week: the early trigger needs at least this
-LEAD_S = 20 * 60               # a session or the PM crosses early when its week would reach 100% this soon
+LEAD_S = 20 * 60               # a session crosses early when its week would reach 100% this soon
 BURN_SPAN_S = 2 * 3600         # the readings burn_eta reads
 BURN_MIN_S = 10 * 60           # fewer minutes of readings than this: no burn rate
 LOGIN_LEAD_S = 3 * 24 * 3600   # a login ending this soon: an urgent sign-in to-do only (usage_crossover)
@@ -214,8 +179,6 @@ SIGNIN_MARK = 'may need sign-in: no check-in after start'   # AccountState signi
 READY_KINDS = ('handoff', 'restart')
 
 Live = collections.namedtuple('Live', 'name pid created')
-PmLive = collections.namedtuple('PmLive', 'name pid created account')
-Recorded = collections.namedtuple('Recorded', 'sid name account')     # coordinators.json's PM
 _C_NO = re.compile(r'^C-(\d+)\Z')
 
 
@@ -369,18 +332,17 @@ def _candidates(accounts, current, running, landed, now, login=False):
     return rows, unread, signin
 
 
-def pick_target(accounts, current, running, landed, now, tier2=True, login=False):
+def pick_target(accounts, current, running, landed, now, login=False):
     """(account, why) of the account to move a session to, or None. `accounts`: {account:
     AccountState}; `current`: the accounts to leave out; `running`: {account: live sessions};
-    `landed`: {account: epoch of the job's last start there}; `tier2` False: tier 1 only (the PM);
-    `login` True (a login crossing): no account whose login ends within LOGIN_RANK_LAST_S, else
+    `landed`: {account: epoch of the job's last start there}; `login` True (a login crossing): no account whose login ends within LOGIN_RANK_LAST_S, else
     such an account ranks last in its tier. Module docstring "The target"."""
     rows, _, _ = _candidates(accounts, current, running, landed, now, login)
     tier1 = [r for r in rows if r[1] < TARGET_LIMIT]
     if tier1:
         pick = min(tier1, key=lambda r: (r[3], r[2]))
         return pick[0], 'under %d%%, its week resets first%s' % (TARGET_LIMIT, _last(pick))
-    second = [r for r in rows if r[1] < TIER2_WEEK] if tier2 else []
+    second = [r for r in rows if r[1] < TIER2_WEEK]
     if second:
         pick = min(second, key=lambda r: (r[3], r[1]))
         return pick[0], 'the lowest week under %d%%%s' % (TIER2_WEEK, _last(pick))
@@ -429,7 +391,7 @@ def _no_room(key, accounts, current, running, landed, now, login=None):
 def _ready_no_room(key, accounts, current, running, landed, now, login=None):
     """A ready session's hold on no target: quiet while only the landed rule leaves no room, up to
     WAIT_READY_S after the newest such start (_landed_only); else _no_room. `login` as no_room."""
-    waiting = _landed_only(current, accounts, running, landed, now, tier2=True, login=bool(login))
+    waiting = _landed_only(current, accounts, running, landed, now, login=bool(login))
     if waiting is not None and now - waiting[1] < WAIT_READY_S:
         return _hold('waiting for a reading of account %s since the last start there' % waiting[0])
     return _no_room(key, accounts, current, running, landed, now, login)
@@ -505,7 +467,7 @@ def _trigger_on(key, acct, skip, stall, quiet_s, accounts, starts, running, land
     if not login and reset - now < RESET_NEAR_S:
         return _hold('the week resets within %d min' % (RESET_NEAR_S // 60))
     if stalled and mode not in (FULL, NOTIFY):     # before the cleared hold, which says nothing
-        return _hold('stalled, left to the PM (%s is not full)' % MODE, 'stalled', key)
+        return _hold('stalled, held for the owner (%s is not full)' % MODE, 'stalled', key)
     if login and _login_cleared(cleared, acct, st.login_end):
         return _hold('its login crossing cleared on account %s for this login: not asked again before '
                      'a new one' % acct)
@@ -662,7 +624,7 @@ def _asked(args, stalled, stall_now, accounts, newest, running, landed, now):
     if stalled:
         return _stall_first(key, entry, c, accounts, running, landed, now)
     if stall_now:               # stopped at the limit before its reply: it cannot send one now
-        return _gone('stalled before its ready record: left to the PM (%s is not full)'
+        return _gone('stalled before its ready record: crossing cleared; the owner decides (%s is not full)'
                      % MODE, 'stalled', key)
     back = _resigned(key, c, accounts, now)
     if back is not None:
@@ -944,7 +906,8 @@ def _u_asked(key, c, old, others, stalled, stall_now, accounts, running, landed,
     if stalled:
         return _stall_first(key, None, c, accounts, running, landed, now)
     if stall_now:
-        return _gone('stalled before its ready file: left to the PM (%s is not full)' % MODE, 'stalled', key)
+        return _gone('stalled before its ready file: crossing cleared; the owner decides (%s is not full)'
+                     % MODE, 'stalled', key)
     back = _resigned(key, c, accounts, now)
     if back is not None:
         return back
@@ -1121,191 +1084,13 @@ def _how(week, high, eta):
     return '%d%% of its week, 100%% in %d min at its burn rate' % (week, eta // 60)
 
 
-def decide_pm(pms, crossing, stall, quiet_s, accounts, newest, starts, running, landed, mode, now,
-              note_at=None, cleared=None, asks=None, points=None, recorded=None, names=()):
-    """The PM's next step (module docstring "The PM"). `pms` [PmLive] of its launched processes;
-    `crossing` its open crossing or None; `newest` its newest hand-off record; `points` its
-    account's week readings (burn_eta); `recorded` coordinators.json's PM (Recorded); `names` the
-    names of the live launched sessions; the rest as decide. Reads nothing itself."""
-    if crossing:
-        return _remembered(_pm_phase(pms, crossing, stall, quiet_s, accounts, newest, starts, running, landed,
-                                     mode, now, note_at, recorded, names), crossing, stall, accounts, now)
-    return _pm_trigger(pms, stall, quiet_s, accounts, starts, running, landed, mode, now, cleared,
-                       asks, points, recorded)
-
-
-def _pm_pick(acct, accounts, running, landed, now, login=False):
-    return pick_target(accounts, {str(acct)}, running, landed, now, tier2=False, login=login)
-
-
-def _landed_only(current, accounts, running, landed, now, tier2=False, login=False):
+def _landed_only(current, accounts, running, landed, now, login=False):
     """(account, epoch) when there is no target only for the landed rule: the account the probe
-    (pick_target with no landed stamps; `tier2` False: tier 1 only, the PM's; `login` as
-    pick_target) would pick, and the newest landed stamp among the accounts it could pick. None
+    (pick_target with no landed stamps; `login` as pick_target) would pick, and the newest landed stamp among the accounts it could pick. None
     when the probe finds none either. Only a yes or no and a name for the note: never a target."""
-    probe = pick_target(accounts, current, running, {}, now, tier2, login)
+    probe = pick_target(accounts, current, running, {}, now, login)
     if probe is None:
         return None
     rows, _, _ = _candidates(accounts, current, running, {}, now, login)
-    limit = TIER2_WEEK if tier2 else TARGET_LIMIT
-    stamps = [landed[r[0]] for r in rows if r[1] < limit and _number((landed or {}).get(r[0]))]
+    stamps = [landed[r[0]] for r in rows if r[1] < TIER2_WEEK and _number((landed or {}).get(r[0]))]
     return (probe[0], max(stamps)) if stamps else None
-
-
-def _recorded_sid(recorded):
-    """coordinators.json's pm_session_id when pm-crossover can use it (relaunch.recorded_pm), else None."""
-    sid = recorded.sid if recorded is not None else None
-    return sid if isinstance(sid, str) and sid and not sid.startswith('<') else None
-
-
-def _pm_trigger(pms, stall, quiet_s, accounts, starts, running, landed, mode, now, cleared, asks,
-                points, recorded=None):
-    if not pms:
-        return _hold('no launched PM session')
-    if len(pms) > 1:
-        return _hold('several PM processes: %s' % ', '.join(sorted(p.name for p in pms)))
-    stalled = is_stalled(stall, quiet_s, now)
-    acct = (stall[0] if stall and stall[0] else None) or pms[0].account
-    st = accounts.get(acct)
-    week, week_reset, high, early, eta = _week_trigger(st.usage if st is not None else None, points, now)
-    login = not stalled and not high and not early and _ending(st, now)     # as _trigger_on
-    if not stalled and not high and not early and not login:
-        if week is not None and week >= TRIGGER_WEEK:
-            return _hold('account %s: %d%% of its week, a stale reading, no stall read' % (acct, week))
-        if stall is not None and stall[1] > now:
-            return _hold('a stall read, but active under %d s ago' % QUIET_S)
-        return _hold('under the trigger')
-    reset = stall[1] if stalled else week_reset
-    if not login and reset - now < RESET_NEAR_S:
-        return _hold('the week resets within %d min' % (RESET_NEAR_S // 60))
-    if _recorded_sid(recorded) is None or recorded.account in (None, ''):
-        return _hold('coordinators.json records no PM session id or account: pm-crossover cannot move it',
-                     'pm-limit', PM_DETAIL)
-    if stalled and mode not in (FULL, NOTIFY):
-        return _hold('stalled, left to the owner (%s is not full)' % MODE, 'stalled', PM_DETAIL)
-    if login and _login_cleared(cleared, acct, st.login_end):
-        return _hold('its login crossing cleared on account %s for this login: not asked again before '
-                     'a new one' % acct)
-    if not login and _cleared_now(cleared, acct, reset):
-        return _hold('its crossing cleared on account %s this week: not asked again before the '
-                     'week resets' % acct)
-    why = cap_reached(PM_DOC, starts, now)
-    if why:
-        return _hold(why, 'cross-failed', PM_DETAIL, 'cap')
-    pick = _pm_pick(acct, accounts, running, landed, now, login)
-    if pick is None:
-        return _no_room(PM_DETAIL, accounts, {str(acct)}, running, landed, now, acct if login else None)
-    target, reason = pick
-    how = 'stalled' if stalled else 'its login ends %s' % when(st.login_end) if login else _how(week, high, eta)
-    note = 'the PM: account %s %s: to account %s (%s)' % (acct, how, target, reason)
-    detail = '%s:a%s' % (PM_DETAIL, target)
-    if mode == NOTIFY:
-        return Decision(WOULD, note, target, 'would-cross', detail,
-                        'would-cross:%s:%s' % (target, 'stall' if stalled else 'login' if login else 'week'))
-    if stalled:                 # full: it cannot reply to a checkpoint message, and nothing is stopped
-        return Decision(START, note, target, 'stalled', detail)
-    n = len(recent(asks, now))
-    if n >= ASK_CAP:
-        return _hold('%d asks in %d h for it already' % (n, CAP_WINDOW_S // 3600), 'cross-failed',
-                     PM_DETAIL, 'ask-cap')
-    return Decision(ASK, note, target, 'crossing', detail, fields={'login_end': st.login_end} if login else None)
-
-
-def _pm_phase(pms, c, stall, quiet_s, accounts, newest, starts, running, landed, mode, now, note_at,
-              recorded, names):
-    phase = c.get('phase')
-    new = c.get('new_name')
-    rec = recorded or Recorded(None, None, None)
-    if (phase == STARTING and new and rec.name == new and str(rec.account) == str(c.get('target'))
-            and rec.sid != c.get('old_sid')):
-        return _gone('coordinators.json names %s on account %s: done' % (new, c.get('target')),
-                     'crossed', new)
-    if rec.sid != c.get('old_sid'):
-        return _gone('coordinators.json names another PM session: moved by someone else',
-                     detail=PM_DETAIL)
-    if mode == NOTIFY:
-        if phase in (ASKED, READY):
-            return _gone('%s is notify: crossing dropped' % MODE, detail=PM_DETAIL)
-        return _hold('%s is notify: %s left as it is' % (MODE, phase))
-    old = [p for p in pms if p.pid == c.get('old_pid') and p.created == c.get('old_created')]
-    stall_now = bool(old) and is_stalled(stall, quiet_s, now)
-    if phase == ASKED:
-        return _pm_asked(c, old, pms, stall_now, accounts, newest, mode, now)
-    if phase == READY:
-        return _pm_ready(c, old, pms, stall_now, accounts, starts, running, landed, mode, now, quiet_s,
-                         note_at, names)
-    if phase == STARTING:
-        if new and new in names:
-            return _gone('its successor %s is up but coordinators.json does not name it' % new,
-                         'cross-failed', PM_DETAIL, remember=True)
-        return _starting((PM_DETAIL, None, c, [], old, [], False), c, now)
-    return _gone('unknown state %r' % (phase,), 'cross-failed', PM_DETAIL, remember=True)
-
-
-def _pm_asked(c, old, pms, stall_now, accounts, newest, mode, now):
-    if not old:
-        return _gone('the PM session ended before its hand-off', detail=PM_DETAIL)
-    if len(pms) > 1:
-        return _hold('several PM processes')
-    rec = newer(newest, c.get('high_c'))
-    if rec is not None and rec.get('kind') == 'stop':
-        return _gone('it replied ready to stop: no crossing', detail=PM_DETAIL, remember=True)
-    if rec is not None and rec.get('kind') in READY_KINDS:
-        return _advance(READY, 'hand-off record %s' % rec.get('id'), state_path=rec.get('state_path'))
-    if stall_now and mode == FULL:
-        return _advance(READY, 'stalled before its hand-off: start on the hand-off file as it is',
-                        stalled=True)
-    if stall_now:
-        return _gone('stalled before its hand-off: left to the owner (%s is not full)' % MODE,
-                     'stalled', PM_DETAIL)
-    back = _resigned(PM_DETAIL, c, accounts, now)
-    if back is not None:
-        return back
-    if _week_dropped(c, accounts, now):
-        return _gone('the week reset: no crossing needed', detail=PM_DETAIL)
-    if not c.get('delivered'):
-        return Decision(ASK, 'the checkpoint message again: not delivered', c.get('target'))
-    if now - c.get('phase_at', now) >= WAIT_READY_S:
-        return _hold('no hand-off record in %d min' % (WAIT_READY_S // 60), 'no-ready', PM_DETAIL)
-    return _hold('waiting for its hand-off record')
-
-
-def _pm_ready(c, old, pms, stall_now, accounts, starts, running, landed, mode, now, quiet_s, note_at,
-              names):
-    if c.get('new_name') and c['new_name'] in names:
-        return _advance(STARTING, 'its successor is up')
-    if not old:
-        return _gone('the PM session ended before its successor started', detail=PM_DETAIL)
-    if len(pms) > 1:
-        return _hold('several PM processes')
-    if _week_dropped(c, accounts, now) and not stall_now:
-        return _gone('the week reset: no crossing needed', detail=PM_DETAIL)
-    if not c.get('stalled'):
-        if stall_now and mode == FULL:
-            return _advance(READY, 'stalled: start on the hand-off file as it is', stalled=True)
-        if stall_now:
-            return _gone('stalled before its successor started: left to the owner '
-                         '(%s is not full)' % MODE, 'stalled', PM_DETAIL)
-        back = _resigned(PM_DETAIL, c, accounts, now)
-        if back is not None:
-            return back
-        wait = _settled(PM_DETAIL, c, quiet_s, note_at, now)
-        if wait is not None:
-            return wait
-    why = cap_reached(PM_DOC, starts, now)
-    if why:
-        return _gone(why, 'cross-failed', PM_DETAIL)
-    retry = c.get('retry_at')
-    if _number(retry) and now < retry:
-        return _hold('backoff after a failed start')
-    login = _login_crossing(c)
-    pick = _pm_pick(c.get('account'), accounts, running, landed, now, login)
-    if pick is None:
-        waiting = _landed_only({str(c.get('account'))}, accounts, running, landed, now, login=login)
-        if waiting is not None and now - waiting[1] < WAIT_READY_S:
-            return _hold('waiting for a reading of account %s since the last start there' % waiting[0])
-        # the PM resumes; the trigger asks again once an account has room
-        note, detail, mark = no_room(PM_DETAIL, accounts, {str(c.get('account'))}, running, landed, now,
-                                     _login_of(c))
-        return _gone(note + ': the PM resumes', 'no-room', detail, mark=mark)   # the trigger's mark
-    return Decision(START, 'to account %s (%s)' % pick, pick[0])

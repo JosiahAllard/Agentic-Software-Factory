@@ -15,8 +15,7 @@ it was and is proved with the existing Windows suite.
 ## Open slices
 
 15. **Peer messaging.** Peer messaging is built: `hosts/claude/adapter/peer.py` writes to Claude
-    Code's Linux Unix socket through `kitlib/platform/linux/unixsock.py`, and `pm-relaunch` and
-    `pm-crossover` run on Linux (docs/launcher.md "PM relaunch"). The bridge (`optional/bridge/`)
+    Code's Linux Unix socket through `kitlib/platform/linux/unixsock.py`. The bridge (`optional/bridge/`)
     stays Windows only, by the owner's decision: the hub reaches Linux agents through peer
     messaging. Still open: the live proof with Claude Code on a Linux machine, and
     `kitlib/machinesetup/procwatch.py`. Risk High (networking).

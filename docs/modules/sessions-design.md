@@ -18,7 +18,7 @@ Low-level design of `kitlib/launcher`, `kitlib/pmwatch`, the session starts (`pm
 
 | Path | Holds |
 |---|---|
-| `launcher/start.py`, `stop.py`, `relaunch.py`, `handoff.py`, `reboot.py`, `home.py` | The verbs |
+| `launcher/start.py`, `stop.py`, `handoff.py`, `reboot.py`, `home.py` | The verbs |
 | `launcher/accounts.py`, `usage.py`, `settings.py`, `state.py`, `lookup.py`, `pipes.py`, `unlisted.py`, `host.py` | Accounts, usage lines, settings, state files, finding live sessions, pipe addresses, sessions with no entry, the fake-able outside |
 | `launcher/window.py`, `linuxwin.py`, `pushdelivery.py` | The window a session runs in; push delivery over the settings |
 | `pmwatch/`, `pmstart/`, `coordinatorstart/`, `hoststart/`, `agentstart/` | The watcher and the starts |

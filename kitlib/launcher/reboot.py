@@ -1,29 +1,20 @@
 """After a restart (docs/launcher.md "After a reboot"): run by the hub's coord-restart job once
 after a boot (kitlib.hubjobs.coord_restart), or by hand. It starts every plain sessions.json entry
-(`agent` false) on the account pick-account chooses, then resumes the PM session with Remote
-Control and tells it to re-sync. An agent entry (a coordinator) is the hub's: coord-restart starts
-it, so after-reboot leaves it alone. Anything already running is left alone, so a second run never
-starts duplicates.
+(`agent` false) on the account pick-account chooses. An agent entry (a coordinator) is the hub's:
+coord-restart starts it, so after-reboot leaves it alone. Anything already running is left alone,
+so a second run never starts duplicates.
 
 An entry's brief is passed whenever it has one; a failed start, of any kind, is logged FAILED and
 the run goes on to the next entry. The run has no console, so the failures around the entries (no
-signed-in account, sessions.json or coordinators.json missing or bad, the PM account not signed
-in) are logged FAILED too, never raised.
+signed-in account, sessions.json missing or bad) are logged FAILED too, never raised.
 
 Skipped: a "_" key, an entry without a stem, "autostart": false, an agent entry, and an entry
-whose stem is already running under any account or recycle. The PM resume is skipped when
-pm-session, the PM session id or coordinators.json's pm_name (pm-relaunch's fork) is running, when
-the Claude desktop app is running (resuming there too would fork the conversation) unless
-launcher.pm_resume_beside_desktop is true, and, more than 15 minutes after boot, when the PM
-transcript was written in the last 15 minutes. --test starts only a throwaway "autostart-test"
-session.
+whose stem is already running under any account or recycle. --test starts only a throwaway
+"autostart-test" session.
 """
-import glob
-import os
-
 from kitlib import platform
 from kitlib.launcher import accounts as A
-from kitlib.launcher import lookup, state, stop, window
+from kitlib.launcher import lookup, state, window
 from kitlib.launcher import start as S
 from kitlib.launcher.settings import LaunchError
 
@@ -35,18 +26,9 @@ AUTOSTART_RETIRED = ("install-autostart is retired: the hub restarts agents (doc
                      "task installed before with: Unregister-ScheduledTask -TaskName '%s' -Confirm:$false"
                      % REBOOT_TASK)
 TEST_NAME = 'autostart-test'
-FRESH_MINUTES = 15
-PM_AGENT = 'pm'    # the kit's PM agent (content/roles/pm.md), resumed as --agent pm-kit:pm
 WAIT_SECONDS = 60
 PROMPT = ('Start up now: the machine restarted and after-reboot launched you. Run your start-up routine, read your '
-          'state note %s, check in with %s and say the machine restarted, then continue '
-          'your queue.')
-PM_PROMPT = ('The machine restarted and the hub resumed you through after-reboot; its coord-restart job brings the '
-             'coordinators back one at a time, about 5 minutes apart. Re-arm the usage watch and any dead-man checks, '
-             'find the coordinators with ListAgents as they come back, and send each a sync (main state, what was in '
-             'flight, anything from the owner). Then tell the owner briefly what came back and what did not. This %s '
-             'is the picked-up Project Manager conversation: the owner continues this %s and does not open the old '
-             'desktop copy.' % (S.PM_NAME, S.PM_NAME))
+          'state note %s, then continue your queue.')
 
 
 def why(e):
@@ -54,52 +36,18 @@ def why(e):
     return str(e) if isinstance(e, LaunchError) else '%s: %s' % (type(e).__name__, e)
 
 
-def desktop_app_running(procs):
-    """True when a Claude process runs that no launcher started: the desktop app (the Store
-    install under WindowsApps) or a session with no Remote Control name."""
-    for p in procs:
-        if (p.get('Name') or '').lower() != 'claude.exe':
-            continue
-        if lookup.STORE_DIR in (p.get('ExecutablePath') or '') or not lookup.rc_name(p.get('CommandLine')):
-            return True
-    return False
-
-
 def running(procs, text):
     """A launched session (lookup.launched: claude.exe, on Linux the host's process images) whose
-    command line contains text (--test's check for TEST_NAME; never the PM's: other sessions' first
-    messages name pm-session)."""
+    command line contains text (--test's check for TEST_NAME)."""
     return any(text in p['CommandLine'] for p in lookup.launched(procs))
-
-
-def runs_session(procs, sid):
-    """A launched session that resumes or starts session sid (stop.runs_as: the --resume/-r or
-    --session-id value), not one whose command line only mentions the id, as a topic session's brief
-    path does."""
-    return any(stop.runs_as(p['CommandLine'], sid) for p in lookup.launched(procs))
-
-
-def newest_transcript_mtime(settings, session_id):
-    best = None
-    roots = {settings.default_folder()}
-    for n in settings.account_numbers():
-        roots.update(settings.account_dirs(n))
-    for root in roots:
-        for p in glob.glob(os.path.join(root, 'projects', '*', session_id + '.jsonl')):
-            try:
-                m = os.path.getmtime(p)
-            except OSError:
-                continue
-            best = m if best is None or m > best else best
-    return best
 
 
 def run(settings, host, test=False, dry_run=False, say=None, permission_mode=None):
     """The lines a run says (and logs). `say`, when given, takes each line as it happens (the
     caller's console) and the run returns none of them: the wait before anything starts is
     WAIT_SECONDS, and a caller that prints only the returned list says nothing until it is over.
-    permission_mode None: today's command lines; else every session it starts, the PM included,
-    gets that mode (window.PERMISSION_MODES)."""
+    permission_mode None: today's command lines; else every session it starts gets that mode
+    (window.PERMISSION_MODES)."""
     out = []
 
     def tell(line):
@@ -141,11 +89,6 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
                 'for it on the taskbar' % TEST_NAME)
         return out
     try:
-        cfg = state.read_coordinators(settings) or {}
-    except Exception as e:                           # a bad coordinators.json still lets the coordinators start
-        log('FAILED to read coordinators.json : %s' % why(e))
-        cfg = {}
-    try:
         acct, _ = A.pick(settings, host.now())
         sessions = state.read_sessions(settings)
     except Exception as e:                           # no account signed in, sessions.json missing or bad
@@ -164,7 +107,7 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
         if lookup.running_stem(procs, entry['stem']):
             log('%s already running, skipped' % key)
             continue
-        args = S.entry_start_args(settings, key, entry, acct, PROMPT % (entry.get('state'), S.PM_REF),
+        args = S.entry_start_args(settings, key, entry, acct, PROMPT % entry.get('state'),
                                   any_brief=True)
         if dry_run:
             tell('would start %s (%s): %s' % (args['name'], key, '; '.join(
@@ -172,7 +115,7 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
             continue
         try:
             S.start(settings, host, permission_mode=permission_mode, **args)
-        except Exception as e:                       # one failed window never skips the rest, sessions.json or the PM
+        except Exception as e:                       # one failed window never skips the rest or sessions.json
             log('FAILED to start %s : %s' % (key, why(e)))
             continue
         log('started %s (%s) on account %s' % (args['name'], key, acct))
@@ -182,60 +125,4 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
             state.write_json(state.path(settings, state.SESSIONS), sessions)
         except Exception as e:
             log('FAILED to write sessions.json : %s' % why(e))
-    out += resume_pm(settings, host, cfg, log, dry_run, permission_mode)
     return out
-
-
-def resume_pm(settings, host, cfg, log, dry_run=False, permission_mode=None):
-    """Resume the PM session unless a check skips it. dry_run: every check runs and the decision
-    is said ('would resume pm-session ...'), but no window opens."""
-    sid, folder, pm_account = cfg.get('pm_session_id'), cfg.get('pm_folder'), cfg.get('pm_account')
-    if not sid or not folder or not pm_account or str(sid).startswith('<'):
-        log('coordinators.json names no PM session (pm_session_id, pm_folder, pm_account), pm-session skipped')
-        return []
-    procs = host.processes()
-    pm_name = cfg.get('pm_name')                     # pm-relaunch's fork: its command line carries the old id
-    named = isinstance(pm_name, str) and pm_name and lookup.find_exact(lookup.launched(procs), pm_name)
-    # by name exactly: PROMPT and start.PM_REF put 'pm-session' in other sessions' first messages
-    if lookup.find_exact(lookup.launched(procs), 'pm-session') or runs_session(procs, sid) or named:
-        log('pm-session already running, skipped')
-        return []
-    if desktop_app_running(procs):
-        if not settings.pm_resume_beside_desktop:
-            log('desktop app running, pm-session skipped')
-            return []
-        log('desktop app running, pm-session not skipped (launcher.pm_resume_beside_desktop)')
-    m = newest_transcript_mtime(settings, sid)
-    if host.uptime_minutes() > FRESH_MINUTES and m is not None and host.now().timestamp() - m < FRESH_MINUTES * 60:
-        log('pm transcript active, pm-session skipped')
-        return []
-    try:
-        d = A.launch_dir(settings, str(pm_account))
-        config_dir = None if settings.is_default(d) else d
-        cmd = window.claude_command('pm-session', PM_PROMPT, S.run_as(PM_AGENT), resume=sid,
-                                    autocompact=S.PM_AUTOCOMPACT, permission_mode=permission_mode)
-        text = window.script('pm-session', window.PM, folder, cmd, config_dir, host.env('AGENT_TEMP'))
-        if dry_run:
-            log('would resume pm-session (session %s, account %s) in %s' % (sid, pm_account, folder))
-            return []
-        host.open_window(text, **window.open_args('pm-session', settings))
-    except Exception as e:                           # the PM account not signed in, or the window failed
-        log('FAILED to resume pm-session : %s' % why(e))
-        return []
-    log('started pm-session')
-    if cfg.get('pm_name') is not None:
-        clear_pm_name(settings, log)
-    return []
-
-
-def clear_pm_name(settings, log):
-    """Drop coordinators.json's pm_name: the PM runs as pm-session again, so a name pm-relaunch
-    gave it no longer names it. Read again so only that key changes; a fault is logged."""
-    try:
-        p = state.path(settings, state.COORDINATORS)
-        cfg = state.read_json(p) or {}
-        if cfg.pop('pm_name', None) is not None:
-            state.write_json(p, cfg)
-            log('cleared pm_name in coordinators.json (the PM runs as pm-session)')
-    except (LaunchError, OSError, ValueError) as e:
-        log('FAILED to clear pm_name in coordinators.json : %s' % why(e))

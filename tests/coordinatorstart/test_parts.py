@@ -165,7 +165,8 @@ class CommandPartsTest(unittest.TestCase):
                 mock.patch.object(parts, "store_root", lambda r: r), \
                 mock.patch.object(parts.backlog_next, "__defaults__", (None, lambda r: r)):
             lines = coordinatorstart._start_parts({"repos_root": "D:/src"}, box, lambda: ENTRY_ALPHA,
-                                                  {"AGENT_TEMP": t}, coordinatorstart._run, None, "H", 5)
+                                                  {"AGENT_TEMP": t}, coordinatorstart._run, None, "H", 5,
+                                                  health=dict)      # no hub asked (MachineCheckPartTest)
         text = "\n".join(lines)
         self.assertIn("C half-done", text)                 # exit 1 with output was parsed
         self.assertNotIn("could not read worktrees", text)
@@ -258,7 +259,7 @@ class ContextPartsTest(unittest.TestCase):
             text = coordinatorstart.context(
                 {"repos_root": "D:/src"}, env={"AGENT_TEMP": t, "PM_KIT_SESSION_NAME": NAME}, cwd="D:/src/alpha",
                 procs=[], run=run, read=read, kit="H", pid=1, pm_cfg={"sessions_file": "S.json"}, machine_cfg={},
-                deadline=0.5)
+                deadline=0.5, repo_checks=())
             release.set()
         self.assertLess(time.monotonic() - t0, 3)
         self.assertIn("  | the tail", text)

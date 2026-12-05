@@ -1,4 +1,6 @@
-"""pm_start check: a registered kit scheduled task whose program is a console program. Read only.
+"""The hub machine-check job's console_tasks check (kitlib.hubjobs.machine_check): a registered kit
+scheduled task whose program is a console program. Read only. A helper module: its leading
+underscore keeps hub job discovery from taking it for a job.
 
 A task whose program is python.exe or powershell.exe (any console program) is started by a
 process with no console, so Windows gives it a new console and shows its window on the desktop
@@ -106,9 +108,9 @@ def judge(tasks, roots=None):
     return lines
 
 
-def check(cfg, read=None):
+def check(read=None):
     """Warning lines for kit tasks that start a console program (`judge`); [] when there are none.
-    Always on: no config key. `cfg` is unused, kept for the checks pattern. On Linux: []."""
+    Always on: no config key. `read`: the task list (kitlib.schedtask.read.read_tasks). On Linux: []."""
     if platform.NAME == 'linux':
         return []
     return judge((read or taskread.read_tasks)())

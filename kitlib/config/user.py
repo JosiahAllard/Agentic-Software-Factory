@@ -69,6 +69,13 @@ def agent_temp(get=os.environ.get, home=None):
     return get('AGENT_TEMP') or get('TEMP') or (home if home is not None else os.path.expanduser('~'))
 
 
+def agent_temp_value():
+    """The AGENT_TEMP value, a string, or None when it is set nowhere: this process's environment,
+    else the user environment read from the registry (user_env: a variable machine_setup.py set
+    after this process started)."""
+    return os.environ.get('AGENT_TEMP') or user_env('AGENT_TEMP')
+
+
 class AbsPath(Str):
     def __init__(self):
         Str.__init__(self, what='an absolute path')

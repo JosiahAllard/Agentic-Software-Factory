@@ -1,6 +1,7 @@
 """kitlib.coordinatorstart.parts: the read-only parts of the coordinator start header that save a
-start its routine calls: the state note's tail, `hub pending`, the `backlog next` offer and the
-stale worktrees (`worktree_remove --classify`).
+start its routine calls: the state note's tail, `hub pending`, the `backlog next` offer, the
+stale worktrees (`worktree_remove --classify`) and the hub machine-check job's problems (its
+latest note from GET /health, shown only when it does not start with "ok").
 
 Each part is a function returning lines; run_all runs them in parallel threads under one overall
 deadline, and a part that fails, raises or is late becomes one "could not read X: reason" line, so
@@ -158,6 +159,31 @@ def worktrees(repo, run, kit=None):
         elif l[:3] in ("  A", "  B", "  C", "  E", "  O") and l[3:5] == "  ":
             lines.append(l)                       # a tree row
     return capped(["worktrees (--classify, read-only):"] + ["  " + l for l in lines])
+
+
+MACHINE_JOB = "machine-check"       # kitlib.hubjobs.machine_check NAME (not imported: hubjobs is
+                                    # the hub's, and the note's `ok` prefix is the whole contract)
+
+
+def hub_health():
+    """GET /health of this machine's hub (kitlib.hubclient: its port from the machine config's
+    `hub` key), waiting PART_TIMEOUT for the answer."""
+    from kitlib.hubclient import client, settings
+    return client.Client(settings.load().port, timeout=PART_TIMEOUT).get("/health")
+
+
+def machine_check(get):
+    """[one line] when the hub's machine-check job (docs/hub-push.md "Timed jobs") reports a
+    problem: its latest note from GET /health `jobs` (`get()` answers the health object), when that
+    note does not start with "ok". [] while the job has no note yet, the hub runs no such job, or
+    the note starts with "ok" (`ok (N checks)`): the job's note starts with "ok" exactly when every
+    check passed."""
+    jobs = (get() or {}).get("jobs")
+    block = jobs.get(MACHINE_JOB) if isinstance(jobs, dict) else None
+    note = block.get("note") if isinstance(block, dict) else None
+    if not isinstance(note, str) or not note or note.startswith("ok"):
+        return []
+    return capped(["machine check (hub, GET /health): %s" % note])
 
 
 def run_all(jobs, deadline=DEADLINE, clock=time.monotonic):

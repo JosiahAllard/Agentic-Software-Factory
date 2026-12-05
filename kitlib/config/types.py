@@ -14,6 +14,36 @@ class ConfigError(Exception):
     """A kit configuration exists but cannot be used. Its message names every problem found."""
 
 
+# How kitlib.config and kitlib.config.pmdata end a rule when they refuse a value: `, not ` and the value
+# as Python writes it (repr): a string quoted, a quote or backslash inside it escaped; a number,
+# true/false or null as one word, ended by the `; ` that joins problems or by the text's end.
+_ECHOED = re.compile(r""", not (?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|[-+\w.]+(?=;|\Z))""", re.S)
+_ECHO_LEFT = re.compile(r""", not """)
+
+
+def without_values(text):
+    """The configuration error `text` with every rejected value taken out: each `, not <value>`
+    goes, so a problem still names its key and its rule (`hub.access.team must be an Access team
+    name (one DNS label)`) and holds nothing the owner wrote as a value: no email, audience tag
+    or path. A `, not ` whose value is neither a whole written string nor one word (a list, an
+    object, a string cut short) is cut with all that follows it. Key names stay, an unknown one
+    the config named too."""
+    text = _ECHOED.sub("", text)
+    left = _ECHO_LEFT.search(text)
+    return text[:left.start()] if left else text
+
+
+def failure_text(e):
+    """The reason in a "could not check" line: the exception's own text, with any rejected value
+    taken out (without_values) when it is a machine config refusal (ConfigError, or
+    kitlib.config.pmdata's PmDataError), so a malformed value is named by key and rule and never shown."""
+    from kitlib.config import pmdata      # here, not at the top: pmdata loads kitlib.git
+    text = str(e)
+    if isinstance(e, (ConfigError, pmdata.PmDataError)):
+        text = without_values(text)
+    return text
+
+
 def parse_json(text, where):
     """The JSON value `text` holds. ConfigError when it is not JSON, or when any object in it
     writes a key twice (notes included), naming every such key."""

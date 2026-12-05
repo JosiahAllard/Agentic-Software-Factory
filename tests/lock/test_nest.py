@@ -37,6 +37,7 @@ class NestCheck(StoreCase):
             with self.subTest(v=v):
                 self.assertEqual(rm.nest_check(self.store, v), (None, "malformed value"))
 
+    @windows_only("the 'not an ancestor' answer is the Windows path; Linux goes by pid namespace (kitlib/lock/run.py _own_pidns)")
     def test_this_process_is_not_its_own_ancestor(self):
         got, why = rm.nest_check(self.store, self.value(os.getpid(), process.own_ctime()))
         self.assertIsNone(got)

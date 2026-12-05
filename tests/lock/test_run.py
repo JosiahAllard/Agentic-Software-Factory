@@ -216,6 +216,7 @@ class CallerFolder(StoreCase):
         self.assertIn(".\\hello.bat", line)
         self.assertFalse(os.path.exists(os.path.join(self.folder, "ran.txt")))
 
+    @windows_only("a .bat launcher run by its dot-slash path (Windows batch file)")
     def test_the_path_form_it_says_runs(self):
         with mock.patch.dict(os.environ, {NO_CWD: "1"}):
             code = self.run_cmd([".\\hello.bat"], self.no_cwd_env())
@@ -860,6 +861,7 @@ class Role(StoreCase):
         self.assertEqual(store_mod.tree_role([(me[0], me[1] + 1)]), "agent")
         self.assertEqual(store_mod.tree_role([(4, 0), me]), "agent")
 
+    @windows_only("os.environ['SystemRoot'] (cmd.exe copied as the fake agent host)")
     def test_a_live_agent_host_in_the_ancestry_makes_an_agent(self):
         fake = os.path.join(self.tmp, "claude.exe")
         shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "cmd.exe"), fake)
@@ -1137,6 +1139,7 @@ class Resources(StoreCase):
         [line] = [x for x in self.store.history_records() if x["id"] == second.id]
         self.assertEqual(line.get("wait_on"), rec["wait_on"])
 
+    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
     def test_a_dead_holders_resource_is_freed_by_the_prune(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d0d0d0"
@@ -1158,6 +1161,7 @@ class Resources(StoreCase):
             s.release()
         self.assertIn("run %s died holding resource %s; it is free" % (rid, LAND), said)
 
+    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
     def test_a_dead_run_holding_slots_and_the_resource_frees_both_for_the_next_claimant(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d1d1d1"
@@ -1179,6 +1183,7 @@ class Resources(StoreCase):
         [line] = [t for t in said if rid in t]
         self.assertIn("died holding it; it is free; so is resource %s" % LAND, line)
 
+    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
     def test_a_dead_waiter_naming_the_resource_is_dropped_and_does_not_keep_it(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d2d2d2"

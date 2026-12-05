@@ -505,7 +505,7 @@ class LoadNodes(CliBase):
                       ("--resource", "vm:x")):
             with self.subTest(extra=extra), self.node_run(5), self.ssh(no_ssh):
                 code, _, err = self.run_on("--registry", self.file, *extra,
-                                           cmd=["python", "-c", "import sys; sys.exit(3)"])
+                                           cmd=[sys.executable, "-c", "import sys; sys.exit(3)"])
                 self.assertEqual(code, 3, err)
                 self.assertNotIn("load node", err)
         self.assertEqual(self.node_runs, [])

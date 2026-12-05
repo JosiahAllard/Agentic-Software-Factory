@@ -247,6 +247,7 @@ class Narrowing(StoreCase):
         self.addCleanup(lambda: p.poll() is None and (p.kill(), p.wait()))
         return p
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_given_back_slots_leave_the_job_record_queue_and_env(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)
@@ -300,6 +301,7 @@ class Narrowing(StoreCase):
         with open(seen, encoding="utf-8") as f:
             self.assertEqual(f.read(), gb().request_path(self.store, s.id))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_a_failed_queue_write_puts_the_record_back(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)
@@ -316,6 +318,7 @@ class Narrowing(StoreCase):
         # The job was narrowed, then widened again: the running command is back on both slots.
         self.assertEqual(affinity(p), lay.cores_mask(L, usable))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_a_failed_record_write_changes_nothing_and_the_asker_hears_refused(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)
@@ -439,6 +442,7 @@ class Narrowing(StoreCase):
         self.assertNotIn("given_back", seen[0])             # ...but no ack before the queue says so
         self.assertEqual(rec["given_back"]["id"], rid)
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_a_polling_asker_never_hears_given_while_the_queue_write_fails(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)
@@ -486,6 +490,7 @@ class Narrowing(StoreCase):
         self.assertEqual(self.queue_cores(s), [usable[0]])
         self.assertEqual(affinity(p), lay.cores_mask(self.layout(), [usable[0]]))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_a_lost_ack_undoes_nothing_is_written_next_poll_and_a_re_ask_is_refused(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)
@@ -575,6 +580,7 @@ class Narrowing(StoreCase):
         return saved, (mock.patch.object(gb().qm, "save", side_effect=save),
                        mock.patch.object(gb().qm, "load", side_effect=load))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_an_unreadable_read_back_after_a_landed_write_never_widens_the_job(self):
         # Widening here would run the job on a slot the landed queue write freed: booked twice.
         s, usable = self.held(2)
@@ -590,6 +596,7 @@ class Narrowing(StoreCase):
         self.assertEqual(self.queue_cores(s), [usable[0]])
         self.assertEqual((s.job.mask, affinity(p), s.cores), (keep, keep, [usable[0]]))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_an_unreadable_read_back_after_a_failed_write_errs_on_an_unused_slot(self):
         # Not knowing, shrink takes the write as landed: the job and record narrow, the queue
         # still books both slots for this run. The slot given back sits unused until the run
@@ -606,6 +613,7 @@ class Narrowing(StoreCase):
         self.assertEqual(self.queue_cores(s), usable)       # still held: never handed out twice
         self.assertEqual((s.job.mask, affinity(p)), (keep, keep))
 
+    @windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32)")
     def test_a_refused_repin_leaves_the_job_narrowed_and_a_later_ask_refused(self):
         s, usable = self.held(2)
         p = self.sleeper(s, give_back=True)

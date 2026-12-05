@@ -856,6 +856,7 @@ class LiveRecords(ApiCase):
 
     entry = MoveToTop.entry
 
+    @windows_only("a waiting entry with pid 0 is dead only on Windows (kitlib.proc.process.alive)")
     def test_live_runs_and_waiting_entries_on_their_keys(self):
         self.live_record(R_LIVE, branch="kit/slug", role="agent", layout="t24 cpu 12",
                          tree="a" * 40, session="s-1")
@@ -989,6 +990,7 @@ FORGED = "\n".join([
 class Caller(StoreCase):
     """Who is asking comes from the process tree, never from the caller."""
 
+    @windows_only("the exe name Claude.exe is matched with the Windows .exe suffix and case folding")
     def test_the_nearest_agent_host_is_found_by_exe_name(self):
         chain = [(1, 11), (2, 22), (3, 33)]
         self.assertEqual(st_mod.chain_host(chain, {1: "python.exe", 2: "Claude.exe",

@@ -14,6 +14,7 @@ from unittest import mock
 from .helpers import StoreCase, clean_env
 from . import test_release_daemons as trd
 
+from tests.platforms import windows_only
 from kitlib.lock import background as bg
 from kitlib.lock import run_end
 
@@ -100,6 +101,7 @@ class BackgroundLeavesASharedDaemon(StoreCase):
         self.assertTrue(any("left the gradle-daemon (pid %d) running" % daemon in s
                             for s in self.said), self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_ctrl_c_leaves_a_daemon_another_jobs_client_uses(self):
         c = self.outside_client()
         code = self.run_shared("outside", lambda: self.interrupt(), "worker", "plain", "stay")
@@ -108,6 +110,7 @@ class BackgroundLeavesASharedDaemon(StoreCase):
         self.assertEqual(self.ended()["how"], "interrupted")
         self.spared(daemon, plain, c)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_stop_past_its_grace_leaves_a_daemon_another_jobs_client_uses(self):
         """The stop path: the child did not pause within bg_stop_grace_s (0 here), so its tree
         is ended, the shared daemon's spared."""
@@ -120,6 +123,7 @@ class BackgroundLeavesASharedDaemon(StoreCase):
         self.assertTrue(any("did not pause in time" in s for s in self.said), self.said)
         self.spared(daemon, plain, c)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_ctrl_c_ends_a_daemon_only_its_own_client_uses(self):
         """Control: a daemon serving only the run's own client is judged and ended, as the
         foreground kill path ends it."""

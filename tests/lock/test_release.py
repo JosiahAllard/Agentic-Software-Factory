@@ -198,6 +198,7 @@ class LiveRuns(RunCase):
         live, _, _ = release.live_runs(self.store)
         self.assertEqual(live, ["active/ (unreadable)"])
 
+    @windows_only("a queue entry one tick past own_ctime is a different process only at the Windows 100 ns creation-time resolution")
     def test_queue_entries_live_gone_and_malformed(self):
         self.write_queue([self.entry("r-1"), self.entry("r-2", ctime=process.own_ctime() + 1),
                           self.entry("r-3", state="bg"), {"id": "r-4", "state": "waiting"},

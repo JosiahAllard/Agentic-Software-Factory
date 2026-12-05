@@ -227,6 +227,14 @@ class SocketOwners(unittest.TestCase):
             self.owners(cover={10}, readlink=readlink)
         self.assertEqual(self.owners(cover={11}, readlink=readlink), {111: [11]})
 
+    def test_a_non_cover_pid_keeps_the_fds_read_before_its_denied_one(self):
+        """Pid 10's fd 0 reads, its fd 1 is denied: fd 0 stays owned, the fds after fd 1 are not read."""
+        def readlink(path):
+            if path.endswith("/10/fd/1"):
+                raise PermissionError(path)
+            return self.LINKS[int(path.split("/")[-3])][path.split("/")[-1]]
+        self.assertEqual(self.owners(cover={11}, readlink=readlink), {111: [10, 11]})
+
     def test_an_unreadable_fd_dir_outside_the_cover_is_skipped(self):
         self.assertEqual(self.owners({10: PermissionError()}, cover={11}), {111: [11]})
         self.assertEqual(self.owners({10: PermissionError()}), {111: [11]})

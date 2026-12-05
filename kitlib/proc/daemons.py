@@ -107,7 +107,7 @@ def stop(found, in_job, terminate=None, snapshot=None, descendants=None, connect
     a pid of a judged tree (connections(cover), cover the set of those pids, daemons and
     descendants, read after the trees). [(pid, label, result)]: terminate_verified's result for
     the daemon itself, or "left: <why>"."""
-    from . import process, tcp            # Windows only; fakes stand in for each in tests
+    from . import process, tcp            # fakes stand in for each in tests
     terminate = terminate or process.terminate_verified
     snapshot = snapshot or process.snapshot
     descendants = descendants or process.descendants

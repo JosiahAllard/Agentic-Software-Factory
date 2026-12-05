@@ -71,7 +71,9 @@ def connections(cover=()):
     OSError when a table cannot be read. On Linux a socket several processes hold has a row for
     each, a row no readable process holds has pid None, and the fds of every pid in `cover` (a
     set) must be readable or OSError is raised (kitlib.platform.linux.tcp); a Windows table names
-    every owner, so cover is unused.""" 
+    every owner, so cover is unused. Limits: a zombie thread-group leader with live threads lists
+    an empty fd dir, and a daemon in another network namespace is not in /proc/self/net. Neither
+    is seen."""
     if kitlib.platform.NAME == "linux":
         return _linuxtcp.proc_net_connections(cover)
     return parse_v4(_wintcp.table(_win32.AF_INET)) + parse_v6(_wintcp.table(_win32.AF_INET6))

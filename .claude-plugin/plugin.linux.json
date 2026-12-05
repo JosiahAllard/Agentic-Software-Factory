@@ -40,6 +40,13 @@
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/mcp/blender_server.py"
       ]
+    },
+    "kit": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/kit_server.py",
+        "kit"
+      ]
     }
   }
 }

@@ -24,7 +24,8 @@ manifests(kit, content) writes the plugin's files, each JSON with indent 2 and a
   a plugin's hooks again whenever any byte of that plugin changes, so they are a second plugin's.
 - `hosts/codex/shell/mcp.json`: the machine-lock MCP server, read-only on Codex
   (hosts/codex/shell/mcp/lock_server.py, hosts.codex.adapter.lock), and the hub MCP server
-  (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), nested under mcpServers, each run with
+  (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), the Blender bridge, and the kit read server
+  (hosts/codex/shell/mcp/kit_server.py kit, kitlib.kitmcp), nested under mcpServers, each run with
   `cwd` "." and its script a path from the plugin root: Codex starts a plugin's MCP server in
   the plugin's folder in its cache and expands no ${PLUGIN_ROOT} in it. That is the Windows file; each other
   platform hosts.json gives Codex gets the same servers with that platform's MCP interpreter
@@ -54,6 +55,7 @@ from kitlib.lockmcp import SERVER_NAME
 from kitlib.host.content import ContentError, banner, capped, role_source, substitute
 
 HOST = 'codex'
+KIT_NAME = 'kit'                     # the kit read server, a kitlib.host.content.KIT_SERVERS name
 SHELL_REL = 'hosts/codex/shell'
 AGENTS_REL = SHELL_REL + '/agents'
 # Folders the renderer no longer writes: the old plugin copy's (pm-kit-local), and the hooks the
@@ -90,7 +92,11 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                           'env_vars': ['PM_KIT_ROOT']},
                BLENDER_NAME: {'type': 'stdio', 'command': 'python',
                               'args': [SHELL_REL + '/mcp/blender_server.py'], 'cwd': '.',
-                              'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']}}
+                              'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']},
+               # the kit read server only; the write servers wait on KIT-MCP-CODEX-WIRING
+               KIT_NAME: {'type': 'stdio', 'command': 'python',
+                          'args': [SHELL_REL + '/mcp/kit_server.py', KIT_NAME], 'cwd': '.',
+                          'env_vars': ['PM_KIT_ROOT']}}
 
 
 def mcp_servers(platform='windows'):
@@ -138,6 +144,10 @@ TOOLS = {
     'cron-create': 'a schedule%s' % NOT_AVAILABLE, 'cron-list': 'the schedules%s' % NOT_AVAILABLE,
     'cron-delete': 'a schedule%s' % NOT_AVAILABLE, 'web-search': 'WebSearch', 'web-fetch': 'WebFetch',
     'mcp-blender': 'the %s MCP server tools' % BLENDER_NAME, 'mcp-suno': 'no Codex Suno tool',
+    'mcp-kit': 'the %s MCP server tools' % KIT_NAME,
+    'mcp-kit-records': 'the kit-records MCP server tools%s' % NOT_AVAILABLE,
+    'mcp-kit-coord': 'the kit-coord MCP server tools%s' % NOT_AVAILABLE,
+    'mcp-kit-land': 'the kit-land MCP server tools%s' % NOT_AVAILABLE,
 }
 # The tokens whose Codex value no hosts.json field holds.
 TOKENS = {

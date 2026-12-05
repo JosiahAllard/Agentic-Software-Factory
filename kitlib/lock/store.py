@@ -53,7 +53,7 @@ import kitlib.platform
 from kitlib.fs import atomic, quarantine
 from kitlib.fs import replace as fsreplace
 from kitlib.host import registry
-from kitlib.platform import PlatformUnsupported
+from kitlib.platform import PlatformUnsupported, dll
 from kitlib.platform.linux import locks
 from kitlib.platform.linux import paths as linux_paths
 from kitlib.platform.linux import process as procfs
@@ -138,11 +138,11 @@ def profile_dir():
                     ("d4", ctypes.c_ubyte * 8)]
     folder = GUID(0x5E6C858F, 0x0E22, 0x4760,
                   (ctypes.c_ubyte * 8)(0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73))
-    get = ctypes.WinDLL("shell32").SHGetKnownFolderPath
+    get = dll.windll("shell32").SHGetKnownFolderPath
     get.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
                     ctypes.POINTER(ctypes.c_wchar_p)]
     get.restype = ctypes.c_long
-    free = ctypes.WinDLL("ole32").CoTaskMemFree
+    free = dll.windll("ole32").CoTaskMemFree
     free.argtypes = [ctypes.c_void_p]
     path = ctypes.c_wchar_p()
     hr = get(ctypes.byref(folder), 0, None, ctypes.byref(path))

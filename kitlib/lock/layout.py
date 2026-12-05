@@ -38,6 +38,7 @@ from ctypes import wintypes
 
 import kitlib.platform
 from kitlib.lock import kinds
+from kitlib.platform import dll
 from kitlib.platform.linux import hardware as linux_hw
 from kitlib.proc import process
 from kitlib.proc.console import output_encoding
@@ -89,7 +90,7 @@ def dxgi_adapters():
     """[{name, vendor_id, device_id, vram_mb, shared_mb, luid, software}] of every adapter DXGI
     lists, in its order (the one driving the main display first). Raises OSError."""
     try:
-        create = ctypes.WinDLL("dxgi").CreateDXGIFactory1
+        create = dll.windll("dxgi").CreateDXGIFactory1
     except (OSError, AttributeError) as e:
         raise OSError("dxgi: %s" % e)
     create.restype = ctypes.c_long

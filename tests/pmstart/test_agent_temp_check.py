@@ -176,7 +176,7 @@ class CDriveCheck(unittest.TestCase):
                                "move the folder CLAUDE_CONFIG_DIR names)"])
 
     def test_the_machine_scope_environment_is_not_read(self):
-        with mock.patch("kitlib.launcher.host._user_env", return_value="C:\\WINDOWS\\TEMP") as user_env, \
+        with mock.patch("kitlib.config.user.user_env", return_value="C:\\WINDOWS\\TEMP") as user_env, \
                 mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(pmstart.cdrive_lines(realpath=SAME), [])
         user_env.assert_not_called()

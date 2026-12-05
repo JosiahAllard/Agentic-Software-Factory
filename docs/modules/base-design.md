@@ -5,7 +5,7 @@ Low-level design of the base layer: `platform`, `proc`, `fs`, `schedtask`, the w
 ## Contract
 
 - **`platform` is the only place that knows the OS.** It imports nothing from the kit. `platform.NAME` is `windows`, `linux` or `unsupported`, read at call time. Every primitive named in `platform.api.NAMES` exists in both backends with one meaning; one with no backend raises `PlatformUnsupported` (an `OSError`). A Windows DLL binds at first use, never at import.
-- **No OS test above `platform`.** Code that differs by OS calls a primitive, or reads `platform.NAME`; `sys.platform` and `os.name` appear only here.
+- **No OS test above `platform`.** Code that differs by OS calls a primitive, or reads `platform.NAME`; `sys.platform` and `os.name` appear only here, and so do `winreg` and `ctypes.windll`/`WinDLL` (`platform.windows.registry`, `platform.dll.windll`; `tests/platform/test_no_os_checks.py`).
 - **Every kit child starts through `proc`**: `proc.spawn` (no console window) or `proc.job.Job` (contained: pinned to cores, memory measured, ended as a tree). A process is named by pid and creation time together. Nothing kills by name.
 - **The console guard** is installed when `kitlib` loads: no start in a kit process opens a console window. On Windows the same hook makes a `Job.start` child born inside its job object (a job list on CreateProcess), so a parent that dies before the resume leaves no suspended child behind. An incident goes to the folder its provider gives (`config` registers one); with none, to the OS temp folder.
 - **`proc.list_processes()`** is the one process listing.
@@ -18,9 +18,9 @@ Low-level design of the base layer: `platform`, `proc`, `fs`, `schedtask`, the w
 
 | Path | Holds |
 |---|---|
-| `platform/__init__.py`, `api.py`, `dll.py`, `mask.py`, `jobparts.py` | `NAME`, `backend()`, `ProcError`, the contract's names, lazy DLLs, the processor-mask arithmetic, the job parts both backends share |
-| `platform/windows/` | The Win32 bindings and every Windows primitive: process, cpu topology, the file lock (`filelock`), job object, pipes, the TCP table, the pid shield, the console hook, the window watch |
-| `platform/linux/` | `contain` (cgroup or fallback containment: the tiers, the probe, the carrier and the Jobs), `contain_cgroup` (its cgroup v2 and systemd calls), `contain_proc` (its /proc reads), `contain_scripts` (its stub, watchdog and starter scripts), `cpu`, `process`, `hardware`, `locks` (flocks, the file lock among them), `paths`, `detach`, `schedule`, `tcp` (the /proc/net listeners), `unixsock` (a Unix socket connect checked by SO_PEERCRED and ctime) |
+| `platform/__init__.py`, `api.py`, `dll.py`, `mask.py`, `jobparts.py` | `NAME`, `backend()`, `ProcError`, the contract's names (process, hardware, affinity, files and system: `is_admin`, `uptime_minutes`), lazy DLLs (`dll.windll` is the one way to bind a Windows DLL), the processor-mask arithmetic, the job parts both backends share |
+| `platform/windows/` | The Win32 bindings and every Windows primitive: process, cpu topology, the file lock (`filelock`), job object, pipes, the TCP table, the pid shield, the console hook, the window watch, the registry and the environment broadcast (`registry`), the system area (`system`) |
+| `platform/linux/` | `contain` (cgroup or fallback containment: the tiers, the probe, the carrier and the Jobs), `contain_cgroup` (its cgroup v2 and systemd calls), `contain_proc` (its /proc reads), `contain_scripts` (its stub, watchdog and starter scripts), `cpu`, `process`, `hardware`, `locks` (flocks, the file lock among them), `paths`, `detach`, `schedule`, `system` (root and uptime), `tcp` (the /proc/net listeners), `unixsock` (a Unix socket connect checked by SO_PEERCRED and ctime) |
 | `proc/` | The OS-neutral face: `spawn`, `job`, `process`, `listing`, `daemons`, `bash`, `tcp`, `console` (installs the hook) |
 | `fs/` | `atomic`, `replace`, `rmtree`, `treelock`, `writelock` |
 | `schedtask/` | The interpreter a task runs, the task command line, register, read, remove; the fake-able host object |

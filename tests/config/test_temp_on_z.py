@@ -151,7 +151,7 @@ class SessionTemps(unittest.TestCase):
 
     def test_a_fenced_process_reads_no_registry_and_no_config_without_a_home(self):
         self.assertTrue(user.fenced())
-        with mock.patch.object(user, '_user_env', refuse), \
+        with mock.patch.object(user, 'user_env', refuse), \
                 mock.patch.object(user, 'user_config', side_effect=AssertionError('config')):
             self.assertEqual(user.session_temps(), [])
 
@@ -162,7 +162,7 @@ class SessionTemps(unittest.TestCase):
             seen.append(name)
             return None
         with mock.patch.object(user, 'fenced', return_value=False), \
-                mock.patch.object(user, '_user_env', fake):
+                mock.patch.object(user, 'user_env', fake):
             user.session_temps(self.home)
         self.assertEqual(seen, list(user.SESSION_VARS))
 
@@ -171,24 +171,23 @@ class SessionTemps(unittest.TestCase):
         self.assertEqual(user.session_temps(self.home, reg=reader({})), [])
 
     def test_user_env_expands_an_expandable_value(self):
-        class Key:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-        import winreg
-        with mock.patch.object(winreg, 'OpenKey', return_value=Key()), \
-                mock.patch.object(winreg, 'QueryValueEx',
-                                  return_value=('%KIT_T_X%\\t', winreg.REG_EXPAND_SZ)), \
-                mock.patch.object(winreg, 'ExpandEnvironmentStrings',
+        reg = user.registry
+        with mock.patch('kitlib.platform.NAME', 'windows'), \
+                mock.patch.object(reg, 'read_value',
+                                  return_value=('%KIT_T_X%\\t', reg.REG_EXPAND_SZ)) as read, \
+                mock.patch.object(reg, 'expand',
                                   side_effect=lambda v: v.replace('%KIT_T_X%', 'Q:\\x')):
-            self.assertEqual(user._user_env('TEMP'), 'Q:\\x\\t')
-        with mock.patch.object(winreg, 'OpenKey', side_effect=OSError('gone')):
-            self.assertIsNone(user._user_env('TEMP'))
+            self.assertEqual(user.user_env('TEMP'), 'Q:\\x\\t')
+            read.assert_called_once_with('HKCU', 'Environment', 'TEMP')
+        with mock.patch('kitlib.platform.NAME', 'windows'), \
+                mock.patch.object(reg, 'read_value', side_effect=OSError('gone')):
+            self.assertIsNone(user.user_env('TEMP'))
 
-    test_user_env_expands_an_expandable_value = windows_only('winreg is Windows only')(
-        test_user_env_expands_an_expandable_value)
+    def test_user_env_is_none_off_windows_and_never_reads_the_registry(self):
+        with mock.patch('kitlib.platform.NAME', 'linux'), \
+                mock.patch.object(user.registry, 'read_value',
+                                  side_effect=AssertionError('registry read')):
+            self.assertIsNone(user.user_env('TEMP'))
 
 
 class MakeTempFallback(unittest.TestCase):

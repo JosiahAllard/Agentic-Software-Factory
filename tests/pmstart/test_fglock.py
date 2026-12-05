@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from kitlib import pmstart
+from kitlib.platform import dll
 from kitlib.pmstart import fglock
 from tests.home import temp_home
 from tests.pmstart import HANDOFF_FAKE, keep_off_launcher_repos
@@ -59,11 +60,12 @@ class FgLockTest(unittest.TestCase):
 
     def test_linux_gives_no_line_and_no_error(self):
         temp_home(self)
-        # Linux has no ctypes.WinDLL: the base reaches read_live and fails with this AttributeError.
+        # Linux has no ctypes.WinDLL: a check that reached read_live would fail with the
+        # PlatformUnsupported dll.windll raises.
         with mock.patch("kitlib.platform.NAME", "linux"), \
-                mock.patch.object(fglock.ctypes, "WinDLL", create=True, side_effect=AttributeError("WinDLL")):
+                mock.patch.object(dll, "_WINDLL", None):
             txt = pmstart.checklist(dict(CFG, standing=["x"]), NOW, procs=[], **FAKES)
-            self.assertNotIn("foreground_lock", txt)     # base: "could not check foreground_lock: AttributeError"
+            self.assertNotIn("foreground_lock", txt)     # base: "could not check foreground_lock: PlatformUnsupported"
             self.assertEqual(fglock.check(CFG), [])
 
     def test_in_checklist_last_and_failure_isolated(self):

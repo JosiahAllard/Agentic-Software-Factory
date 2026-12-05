@@ -64,6 +64,7 @@ from kitlib.ledger import read as lread
 from kitlib.ledger import write as lwrite
 from kitlib.ledger.errors import Refused as LedgerRefused
 from kitlib.ledger.errors import Usage as LedgerUsage
+from kitlib.platform.windows import registry as registry_io
 from kitlib.proc import spawn as procspawn
 
 from . import place, schema
@@ -244,18 +245,12 @@ def read_registry(hive, key, name):
     if kuser.fenced():
         return None
     try:
-        import winreg
-    except ImportError:
-        return None
-    root = winreg.HKEY_LOCAL_MACHINE if hive == 'HKLM' else winreg.HKEY_CURRENT_USER
-    try:
-        with winreg.OpenKey(root, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
-            value, kind = winreg.QueryValueEx(k, name)
+        value, kind = registry_io.read_value(hive, key, name, wow64=True)
     except OSError:
         return None
-    if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str):
+    if kind not in (registry_io.REG_SZ, registry_io.REG_EXPAND_SZ) or not isinstance(value, str):
         return None
-    return value, kind == winreg.REG_EXPAND_SZ
+    return value, kind == registry_io.REG_EXPAND_SZ
 
 
 def _named(name, read, depth):

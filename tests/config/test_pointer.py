@@ -1,7 +1,7 @@
 """The PM-repo pointer (kitlib.config.pointer; docs/kit-json.md "The PM repo pointer"), the
 --pm-repo mode that sets it (kitlib.machinesetup.pointer, tools/machine_setup.py) and preflight's
 `pointer` line (kitlib.preflight.configline.pointer_line). The registry is never read or written
-here: every read goes through a fake winreg module or the test fence, and every write through a
+here: every read goes through a fake registry module or the test fence, and every write through a
 fake registry object.
 """
 import contextlib
@@ -17,7 +17,6 @@ from kitlib.config import pointer, user
 from kitlib.machinesetup import pointer as mpointer
 from kitlib.preflight import configline
 from tests import gitfixture
-from tests.platforms import windows_only
 from tests.preflight.test_preflight import Fixture
 from tools import machine_setup
 
@@ -25,52 +24,37 @@ KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 ROOT = 'a' * 40
 
 
-class Key(object):
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-
-class FakeWinreg(object):
-    """The parts of winreg read_raw uses; `value` is (data, kind), an exception, or None (no
-    value). Every OpenKey call is recorded."""
-    HKEY_LOCAL_MACHINE = 'HKLM'
-    KEY_READ, KEY_WOW64_64KEY = 0x20019, 0x0100
-    REG_SZ, REG_EXPAND_SZ = 1, 2
+class FakeRegistry(object):
+    """kitlib.platform.windows.registry.read_value as read_raw uses it; `value` is (data, kind),
+    an exception, or None (no value). Every call is recorded."""
 
     def __init__(self, value):
-        self.value, self.opened = value, []
+        self.value, self.calls = value, []
 
-    def OpenKey(self, root, path, reserved, access):
-        self.opened.append((root, path, access))
+    def read_value(self, hive, key, name, wow64=False):
+        self.calls.append((hive, key, name, wow64))
+        assert name == pointer.VALUE, name
         if isinstance(self.value, BaseException):
             raise self.value
         if self.value is None:
             raise FileNotFoundError(2, 'not found')
-        return Key()
-
-    def QueryValueEx(self, key, name):
-        assert name == pointer.VALUE, name
         return self.value
 
 
 class Unfenced(unittest.TestCase):
-    """read_raw outside the fence, on a fake winreg."""
+    """read_raw outside the fence, on a fake registry."""
 
     def read(self, value):
-        fake = FakeWinreg(value)
+        fake = FakeRegistry(value)
         with mock.patch.object(user, 'fenced', return_value=False), \
-                mock.patch.object(pointer, '_winreg', return_value=fake):
+                mock.patch.object(pointer.registry_io, 'read_value', fake.read_value):
             got = pointer.read_raw()
         return got, fake
 
     def test_the_value_is_read_from_hklm_in_the_64_bit_view(self):
-        got, fake = self.read(('Z:\\GitHub\\pm', FakeWinreg.REG_SZ))
+        got, fake = self.read(('Z:\\GitHub\\pm', pointer.registry_io.REG_SZ))
         self.assertEqual(got, ('Z:\\GitHub\\pm', None))
-        self.assertEqual(fake.opened, [('HKLM', r'SOFTWARE\pm-kit',
-                                        FakeWinreg.KEY_READ | FakeWinreg.KEY_WOW64_64KEY)])
+        self.assertEqual(fake.calls, [('HKLM', r'SOFTWARE\pm-kit', 'pm_repo', True)])
 
     def test_no_key_or_value_is_no_pointer(self):
         self.assertEqual(self.read(None)[0], (None, None))
@@ -81,12 +65,12 @@ class Unfenced(unittest.TestCase):
         self.assertIn('cannot read HKLM\\SOFTWARE\\pm-kit pm_repo', why)
 
     def test_a_value_that_is_not_reg_sz_is_refused(self):
-        value, why = self.read(('%X%\\pm', FakeWinreg.REG_EXPAND_SZ))[0]
+        value, why = self.read(('%X%\\pm', pointer.registry_io.REG_EXPAND_SZ))[0]
         self.assertIsNone(value)
         self.assertIn('is not a REG_SZ', why)
 
     def test_an_empty_value_is_refused(self):
-        self.assertEqual(self.read(('  ', FakeWinreg.REG_SZ))[0][1],
+        self.assertEqual(self.read(('  ', pointer.registry_io.REG_SZ))[0][1],
                          'HKLM\\SOFTWARE\\pm-kit pm_repo is empty')
 
     def test_the_environment_is_never_read_outside_the_fence(self):
@@ -98,7 +82,8 @@ class TheFence(unittest.TestCase):
     """Under the tests the registry is never opened: the value is the environment's."""
 
     def no_registry(self):
-        return mock.patch.object(pointer, '_winreg', side_effect=AssertionError('registry read'))
+        return mock.patch.object(pointer.registry_io, 'read_value',
+                                 side_effect=AssertionError('registry read'))
 
     def test_the_tests_are_fenced(self):
         self.assertTrue(user.fenced())
@@ -115,14 +100,11 @@ class TheFence(unittest.TestCase):
             self.assertEqual(pointer.read(), pointer.Pointer(pointer.NONE, None, None))
 
     def test_the_registry_is_never_written_under_the_fence(self):
-        import winreg
-        with mock.patch.object(winreg, 'CreateKeyEx', side_effect=AssertionError('registry write')):
+        with mock.patch.object(mpointer.registry, 'write_value',
+                               side_effect=AssertionError('registry write')):
             with self.assertRaises(RuntimeError) as e:
                 mpointer.Registry().write('Q:\\pm')
         self.assertIn('never write the registry', str(e.exception))
-
-    test_the_registry_is_never_written_under_the_fence = windows_only('winreg is Windows only')(
-        test_the_registry_is_never_written_under_the_fence)
 
 
 class Repo(unittest.TestCase):
@@ -382,7 +364,8 @@ class PreflightLine(Fixture):
         if value is not None:
             env[pointer.FENCE_ENV] = value
         with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(pointer, '_winreg', side_effect=AssertionError('registry read')):
+                mock.patch.object(pointer.registry_io, 'read_value',
+                                  side_effect=AssertionError('registry read')):
             return self.run_preflight()
 
     def test_the_line_names_the_pm_repo(self):

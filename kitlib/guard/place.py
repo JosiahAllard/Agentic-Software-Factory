@@ -48,6 +48,7 @@ import re
 
 from kitlib import platform
 from kitlib.git import repo
+from kitlib.platform import dll
 from kitlib.guard import paths
 
 NOT_A_REPO = 'fatal: not a git repository (or any of the parent directories): .git'
@@ -381,8 +382,8 @@ def _win():
         return _API[0]
     import ctypes
     from ctypes import wintypes
-    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    advapi = dll.windll('advapi32', use_last_error=True)
+    kernel = dll.windll('kernel32', use_last_error=True)
     vp, dw, h = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE
     kernel.GetCurrentProcess.restype = h
     kernel.GetCurrentProcess.argtypes = []

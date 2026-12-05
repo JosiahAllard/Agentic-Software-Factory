@@ -34,6 +34,7 @@ from kitlib.config import user
 from kitlib.git import cmd as gitcmd
 from kitlib.git import refs, repo
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import registry as registry_io
 
 KEY_PATH = r'SOFTWARE\pm-kit'
 KEY_NAME = r'HKLM' + '\\' + KEY_PATH
@@ -46,11 +47,6 @@ OK, NONE, BAD = 'OK', 'NONE', 'BAD'
 # read); `error` why it is BAD, else None; `record` the kitlib.config.pmdata Record in its repository's
 # common dir for OK, None when it has none.
 Pointer = collections.namedtuple('Pointer', 'state path error record', defaults=(None,))
-
-
-def _winreg():
-    import winreg
-    return winreg
 
 
 def read_raw():
@@ -68,18 +64,14 @@ def registry():
     if kitlib.platform.NAME == 'linux':
         return linux_paths.read_pointer()
     try:
-        winreg = _winreg()
-    except ImportError:
+        value, kind = registry_io.read_value('HKLM', KEY_PATH, VALUE, wow64=True)
+    except kitlib.platform.PlatformUnsupported:
         return None, 'no registry on this platform'
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY_PATH, 0,
-                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
-            value, kind = winreg.QueryValueEx(k, VALUE)
     except FileNotFoundError:
         return None, None
     except OSError as e:
         return None, 'cannot read %s %s: %s' % (KEY_NAME, VALUE, e)
-    if kind != winreg.REG_SZ:
+    if kind != registry_io.REG_SZ:
         return None, '%s %s is not a REG_SZ (type %s)' % (KEY_NAME, VALUE, kind)
     if not isinstance(value, str) or not value.strip():
         return None, '%s %s is empty' % (KEY_NAME, VALUE)

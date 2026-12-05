@@ -716,12 +716,12 @@ AGENT_TEMP_TASK = "agent-temp-sweep"
 
 def agent_temp_env():
     """AGENT_TEMP from this process's environment, else the user environment in the registry
-    (kitlib.launcher.host._user_env: a variable machine_setup.py set after this session started)."""
+    (kitlib.config.user.user_env: a variable machine_setup.py set after this session started)."""
     v = os.environ.get(AGENT_TEMP_ENV)
     if v:
         return v
-    from kitlib.launcher.host import _user_env
-    return _user_env(AGENT_TEMP_ENV)
+    from kitlib.config.user import user_env
+    return user_env(AGENT_TEMP_ENV)
 
 
 def agent_temp_sweep_key():

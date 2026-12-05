@@ -26,7 +26,9 @@ import stat
 
 import kitlib.platform
 from kitlib import kitroot
+from kitlib.platform import dll
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import registry
 from kitlib.proc import console
 
 from .types import ConfigError, Email, Enum, Field, ListOf, MapOf, Obj, Regex, Str, T, is_note, parse_json
@@ -248,11 +250,11 @@ def _windows_profile():
                     ('d4', ctypes.c_ubyte * 8)]
     folder = GUID(0x5E6C858F, 0x0E22, 0x4760,
                   (ctypes.c_ubyte * 8)(0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73))
-    get = ctypes.WinDLL('shell32').SHGetKnownFolderPath
+    get = dll.windll('shell32').SHGetKnownFolderPath
     get.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
                     ctypes.POINTER(ctypes.c_wchar_p)]
     get.restype = ctypes.c_long
-    free = ctypes.WinDLL('ole32').CoTaskMemFree
+    free = dll.windll('ole32').CoTaskMemFree
     free.argtypes = [ctypes.c_void_p]
     path = ctypes.c_wchar_p()
     hr = get(ctypes.byref(folder), 0, None, ctypes.byref(path))
@@ -435,19 +437,20 @@ def _drive(path):
     return os.path.normcase(os.path.splitdrive(os.path.abspath(path))[0])
 
 
-def _user_env(name):
+def user_env(name):
     """The user environment value `name` (HKCU\\Environment) as Windows stores it for new
-    processes, REG_EXPAND_SZ expanded; None when unset, empty, not a string or unreadable."""
+    processes, REG_EXPAND_SZ expanded; None off Windows, and when unset, empty, not a string or
+    unreadable."""
+    if kitlib.platform.NAME != 'windows':
+        return None
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as key:
-            value, kind = winreg.QueryValueEx(key, name)
+        value, kind = registry.read_value('HKCU', 'Environment', name)
         if not isinstance(value, str) or not value:
             return None
-        if kind == winreg.REG_EXPAND_SZ:
-            value = winreg.ExpandEnvironmentStrings(value)
+        if kind == registry.REG_EXPAND_SZ:
+            value = registry.expand(value)
         return value or None
-    except (ImportError, OSError):
+    except OSError:
         return None
 
 
@@ -473,7 +476,7 @@ def _sessions(sweep, reg):
     if isinstance(d, str) and os.path.isabs(d):
         found.append(d)
     if reg is None and not fenced():
-        reg = _user_env
+        reg = user_env
     for name in SESSION_VARS if reg is not None else ():
         v = reg(name)
         if isinstance(v, str) and os.path.isabs(v):

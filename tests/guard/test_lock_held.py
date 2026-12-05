@@ -18,7 +18,7 @@ if os.name == 'nt':
 RID = 'r-20261006T120000Z-abcdef'
 
 
-@windows_only("KIT-GUARD-LOCK-HELD-LINUX: _default_lock_held (kitlib/guard/context.py) still answers off Windows before nest_check")
+@windows_only("known gap: _default_lock_held (kitlib/guard/context.py) still answers off Windows before nest_check")
 class DefaultLockHeld(StoreCase):
     def setUp(self):
         super().setUp()

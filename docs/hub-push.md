@@ -118,7 +118,8 @@ store's git push (the `push` setting).
   `kitlib.hubjobs.machine_sources`, which hands the makers to `servesources.machine_sources(jobs=)`. The
   machine's server runs them all, a scratch store (`--store`) none; one whose module
   will not import or whose `make` raises is a start-up note and the hub serves without it. The plugin
-  refresh is one (docs/plugin-source.md "Hub refresh"). The server adds one job of its own, `refile`
+  refresh is one (docs/plugin-source.md "Hub refresh"), and the machine check (`machine-check`,
+  "Machine check" below), whose note starts with `ok` exactly when it found nothing. The server adds one job of its own, `refile`
   (`kitlib.hubsite.refile`, every 30 s, made by `serve.build` before the makers' jobs whenever the hub has a
   backlog view), which files bound answers and parks bound asks again (docs/hub-questions.md
   "Filing the answer"). At a job's third failure in a row the job raises
@@ -257,6 +258,76 @@ store's git push (the `push` setting).
 
 Tests: tests/hubsite/test_push.py, tests/host/test_claude_peer.py, tests/launcher/test_pipes.py,
 tests/hubsite/test_page.py (the note beside a to-do's note box).
+
+### Machine check
+
+The timed job `machine-check` (`kitlib/hubjobs/machine_check.py`, every 900 s) checks this
+machine's set-up, read only, and says what it found in its health block's `note` (GET /health
+`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). These checks were the PM session-start
+checklist's until PMSTART-SPLIT; the hub runs them now for every session kind. Each run reads the
+machine config of the hub's home.
+
+- The note starts with `ok` exactly when every check passed: `ok (<n> checks)`. Otherwise it is
+  `<n> problem(s): <line>; <line>`, its first word the count, cut to 1500 characters (`NOTE_MAX`).
+- The coordinator start reads it (`kitlib.coordinatorstart.parts` `machine_check`, one of its
+  parallel parts): a note that does not start with `ok` is one line, `machine check (hub, GET
+  /health): <note>`; an `ok` note, no note yet or no such job is no line; a hub that cannot be
+  reached is the part's `could not read machine check: ...` line. The `ok` prefix is the whole
+  contract between the two parts; a test on each side pins it (tests/hubjobs/test_machine_check.py,
+  tests/coordinatorstart/test_parts.py `MachineCheckPartTest`).
+- A problem is a finding, never a job failure, so it never counts toward `failing`. A check that
+  raises is the problem line `could not check <name>: <Type>: <reason>`, its reason
+  `kitlib.config.types.failure_text`, which drops a rejected config value (`, not '<value>'`).
+- No push, no event, no state file.
+- The hub's autostart task runs in the owner's desktop session (an interactive logon,
+  `kitlib.hubsite.autostart`), so the foreground lock it reads is the owner's; its `TEMP` and `TMP`
+  are a snapshot from the hub's start.
+
+The checks, in order:
+
+- `marketplace`: the pm-kit marketplace of each migrated account folder
+  (`plugins/known_marketplaces.json` `installLocation`) and the machine's managed settings
+  (`extraKnownMarketplaces` source path), against the plugin export
+  (`kitlib.pluginsource.state.marketplace_mismatches`): one `pm-kit marketplace ... is <path>, not
+  the export <root>` line per place that points elsewhere. A missing file or entry is no line; no
+  export state is no line (plugin-refresh reports that, and a folder not migrated or behind:
+  docs/plugin-source.md "Behind warnings").
+- `plugin_enabled`: one line naming every account folder whose `settings.json` has no
+  `enabledPlugins["pm-kit@pm-kit"]`, with `python "<kit>/tools/machine_setup.py" --apply`
+  (docs/machine-setup.md "Default mode"). `false` is the owner's choice and is silent; a
+  `settings.json` that is not a JSON object is its own `could not check the pm-kit plugin in
+  <folder>` line.
+- `agent_temp`: a line for each missing part of the agents' temp folder set-up
+  (docs/machine-setup.md "Extras"): `AGENT_TEMP` unset (`kitlib.config.user.agent_temp_value`: this
+  process, then the user environment), no `agent_temp_sweep` in the machine config, and the
+  `agent-temp-sweep` task not registered (`kitlib.schedtask.read.task_registered`). A task query
+  that fails any other way (access denied, the time limit, no `schtasks`) is `could not check the
+  agent temp sweep task ...`, never "not registered".
+- `cdrive`: one line, `on the C: drive: <item> (<path>; <hint>), ...`, naming each folder that
+  resolves to the C: drive: `TEMP`, `TMP`, the pip, npm, nuget (packages and http cache), dotnet
+  CLI, gradle and uv caches (each by its variable, else its default under `%LOCALAPPDATA%` or
+  `%USERPROFILE%`; the dotnet CLI home only when set), and each account folder's transcripts (its
+  `projects/` folder, resolved through links, so a junction to another drive is not a hit; hint
+  "move the account folder"). It reads the hub process's environment only and runs no subprocess;
+  a relative path or a default whose base variable is unset is skipped.
+- `console_tasks`: one line for each action of a kit scheduled task whose program is a console
+  program (`python.exe`, `py.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`, `bash.exe`;
+  `kitlib/hubjobs/_consoletasks.py` `CONSOLE`): such a task opens a window each time it runs, and
+  its program should be `pythonw.exe` with the carrier `tools\no_window.py` (docs/daily-full.md
+  "The schedule"). The actions come from `schtasks /Query /XML ONE`. A kit task is one with a name
+  the kit registers (the launcher's sign-in task, `agent-temp-sweep`, a name ending
+  `-worktree-sweep` or `-daily-full`) or an action with a word that is an absolute path inside a
+  kit folder (`is_kit`, `kit_roots`: this kit, the live checkout an export runs for, and the folder
+  that holds every export). A `pythonw.exe` program is never flagged. `schtasks` output is read as
+  bytes: UTF-16 goes to the XML parser as is; single-byte text is read in the OEM code page, its
+  declaration dropped unless it names a single-byte encoding (`xml_input`). Windows only.
+- `foreground_lock`: one line while the live foreground lock timeout is not 0, with the command
+  the owner runs in their own PowerShell window (docs/windows-token-leak.md "Keep it after every
+  logon"). Windows only.
+- `kit_currency`: one line when the kit checkout is not current (docs/pm-data-branch.md "The kit
+  checkout"). Check only: no fetch and no merge.
+
+Tests: tests/hubjobs/test_machine_check.py, tests/hubjobs/test_consoletasks.py.
 
 ### Store upkeep
 

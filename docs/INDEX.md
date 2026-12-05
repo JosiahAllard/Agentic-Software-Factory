@@ -26,7 +26,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/modules/ledger-design.md` | low-level design: rulings ledger, rulebooks | changing the ledger | kw: design, lld, ledger, rulebook
 - `docs/modules/checks-design.md` | low-level design: doc tools, repo checks, module map, maintenance lint | changing a check | kw: design, lld, checks, docs, scrub, module-map, maint-lint
 - `docs/modules/tests-design.md` | low-level design: test selection, runners, red-first, the ratchet | changing test tools | kw: design, lld, tests, kit_tests, selection, redfirst
-- `docs/modules/sessions-design.md` | low-level design: launcher, watcher, session starts, coordinator state | changing sessions or a start | kw: design, lld, sessions, launcher, pmstart, pmwatch
+- `docs/modules/sessions-design.md` | low-level design: launcher, watcher, session starts, coordinator state | changing sessions or a start | kw: design, lld, sessions, launcher, coordinatorstart, pmwatch
 - `docs/modules/backlog-design.md` | low-level design: records, scope and claims, plans, narrowing, roles | changing the backlog | kw: design, lld, backlog, scope, narrowing, claims
 - `docs/modules/worktree-design.md` | low-level design: worktrees, classify, remove, sweep, scratch trees, preflight | changing worktree tools | kw: design, lld, worktree, sweep, preflight, scratch
 - `docs/modules/commit-design.md` | low-level design: commit, sync base, review pack | changing commit checks | kw: design, lld, commit, sync-base, review-pack
@@ -47,7 +47,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/hub-using.md` | Action Hub, the owner's page: its tabs and sections | reading what the hub page shows | kw: hub-using, hub, page, tabs, sections
 - `docs/hub-serving.md` | Action Hub, serving it: settings, health, restart, stale code, the store folder | running or restarting the hub server | kw: hub-serving, hub, serve, health, restart, stale-code, store
 - `docs/hub-pm.md` | Action Hub, for the PM: the hub.py verbs and who handles a pending item | the PM working the hub | kw: hub-pm, hub, pending, verbs, pm
-- `docs/hub-push.md` | Action Hub push notifications: who hears what, the timed jobs, store upkeep | a push, a timed job or the store's upkeep | kw: hub-push, hub, push, notifications, timed-jobs, store-upkeep
+- `docs/hub-push.md` | Action Hub push notifications: who hears what, the timed jobs, the machine check, store upkeep | a push, a timed job, a machine set-up check or the store's upkeep | kw: hub-push, hub, push, notifications, timed-jobs, machine-check, store-upkeep
 - `docs/hub-questions.md` | Action Hub questions: fields, class, binding to a record, filing the answer, done by the hub, standing rules | asking or answering a question | kw: hub-questions, hub, questions, filing, binding, standing-rule
 - `docs/hub-records.md` | Action Hub inbox, to-dos, stories, repos, schedules and finding marks | a hub record other than a question | kw: hub-records, hub, inbox, todos, stories, repos, schedules, finding_marks
 - `docs/hub-skill-pages.md` | Action Hub skill edits and published pages | editing a skill on the hub or publishing a page | kw: hub-skill-pages, hub, skill_edits, pages, page_html
@@ -106,7 +106,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/pm-data-branch.md` | PM data on a private branch of the kit repo | PM data | kw: pm-data, data-branch
 - `docs/pm-first-run.md` | PM first run | the first PM session | kw: pm-first-run
 - `docs/plugin-source.md` | the plugin's source: export of pushed kit main, refresh, migrate | installing or refreshing the plugin | kw: plugin-source, plugin, plugin_refresh, export, pm-kit-hooks
-- `docs/pm-start.md` | PM session-start checklist | starting a PM session | kw: pm-start, checklist
+- `docs/pm-start.md` | the retired PM session-start checklist: where each check went; the pm_start config | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
 - `docs/preflight.md` | preflight (with its --board) and checkout guard | starting any task | kw: preflight, board, checkout
 - `docs/stray-restore.md` | discard a main-checkout stray a branch already holds byte for byte | the gate reports main-checkout-stray | kw: stray-restore, stray, main-checkout-stray, restore
 - `docs/redfirst.md` | redfirst | proving a test fails first | kw: redfirst, red

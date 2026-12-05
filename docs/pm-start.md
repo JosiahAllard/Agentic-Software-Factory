@@ -1,12 +1,29 @@
 # PM session-start checklist
 
-`boot/hook.py claude SessionStart pm` (the kit's one hook entry, its `pm` part) prints a checklist at every PM session start (as
-`additionalContext`; logic `kitlib/pmstart`). A hook cannot call tools, so it lists steps for the
-PM. It always exits 0; a failed check becomes one "could not check X: reason" line.
+Retired by PMSTART-SPLIT. The code is gone and the claude host has no `pm` start part, so no PM
+session gets a checklist: a session whose settings still run `boot/hook.py claude SessionStart pm`
+gets the hook entry's soft failure (plain text, exit 0). The checks that served every session moved:
 
-Checks: standing rules, the machine config (`configcheck`), eng_review flags, the rulebooks (one `rulebooks` line: the rules folder, each book with its rule count, and `ledger.py rules --all`, or `none` when no ledger or no book is there, or `unknown` when the machine config cannot be read; `kitlib.pmstart` `rulebook_lines`, docs/ledger.md "Rulebooks"), the hub (with the hub's session watch), the hand-off file ("Hand-off file"), reminders due, and coordinators not running (no host session process, the images `hosts.json` names, with the exact, case-sensitive `--remote-control` name, as `kitlib/launcher/lookup.py`), then the sections below in order, with `worktree_sweep` between `cdrive` and `console_tasks`; each such line names the
-`launch.py start --session <key> --account <n>` that starts it (docs/launcher.md). A repository in sessions.json with no live `consultant-<repo>` session (and no consultant entry of its own) gets one `consultant-<repo> is not running: launch.py consultant --repo <repo> --repo-path <folder>` line, the folder from the machine config's `launcher.repos` or `<its checkout>` when it is not there (`kitlib.pmstart` `_consultants_missing`; no config switch). `<n>` is the account
-this PM session runs on (`kitlib.pmstart` `current_account`), not the entry's stored one, so the PM
+- to the coordinator start (`kitlib/coordinatorstart`): the machine config lines (`configcheck`,
+  docs/kit-json.md "Session start"), eng_review (docs/engineering-rulings.md), the rulebooks line
+  (docs/ledger.md), and its own repository's memory, allow rules and worktree sweep task
+  (`repochecks`; docs/allow-rules.md "Session start", docs/machine-setup.md "Extras");
+- to the hub's `machine-check` job, whose note the coordinator start shows when it is not `ok`
+  (docs/hub-push.md "Machine check"): the marketplace paths, plugin enabled, agent temp, C: drive,
+  console tasks, foreground lock and kit currency checks (docs/pm-data-branch.md "The kit
+  checkout"); the rest of the plugin export check is the plugin-refresh job's (docs/plugin-source.md
+  "Behind warnings");
+- deleted: repo prep (a repository is prepared at its first worktree, docs/new-worktree.md), the
+  kit fetch and fast-forward (the lander fast-forwards local `main`), and the shared worktree sweep
+  task name line.
+
+What follows, down to "Config", is the PM-only part of the retired checklist, kept as the record
+until PM-REMOVE-TEXT removes the PM role and this file. "Config" and "Hook" still hold: the
+`pm_start` key keeps its other readers.
+
+Checks it printed: standing rules, the hub (with the hub's session watch), the hand-off file ("Hand-off file"), reminders due, and coordinators not running (no host session process, the images `hosts.json` names, with the exact, case-sensitive `--remote-control` name, as `kitlib/launcher/lookup.py`); each coordinator line named the
+`launch.py start --session <key> --account <n>` that starts it (docs/launcher.md). A repository in sessions.json with no live `consultant-<repo>` session (and no consultant entry of its own) gets one `consultant-<repo> is not running: launch.py consultant --repo <repo> --repo-path <folder>` line, the folder from the machine config's `launcher.repos` or `<its checkout>` when it is not there (no config switch). `<n>` is the account
+this PM session runs on, not the entry's stored one, so the PM
 launches every coordinator, the kit's included, from whatever account it started on; when that
 account cannot be identified the line says `--account auto` (pick-account's choice). A coordinator the PM stopped on its `ready to stop:`
 reply (skill session-handoff) is listed too; the PM starts it only when its repo gets startable
@@ -16,7 +33,7 @@ A PM that still runs but has lost its Remote Control link (an outage; the web ap
 
 A PM run in the desktop app (not started by `launch.py`) is reached by hub push only when its session name is `Project Manager` (any case) or `pm-session`; under any other name its pushes end `no-live-session` until the session is renamed (docs/hub-push.md "Push notifications").
 
-Hub (`kitlib.pmstart` `hub_site`; docs/action-hub.md): the
+Hub (docs/action-hub.md): the
 lines read the machine config's `hub` key (`kitlib.hubclient.settings`), or every default (port 8790)
 when there is no `hub` key. The check only asks the loopback server on `hub.port`, through
 `kitlib.hubclient.client`; it starts no process and never starts the server, and it imports
@@ -29,14 +46,14 @@ wait. The lines:
 list); a `hub: WARN this hub server is running older code than the hub code now on disk. Owner step:
 restart the Action Hub: python "<hub.py>" restart ...` line when the server's health `code` says
 so (docs/hub-serving.md "Stale code"; none from a hub that gives no `code`); when `<k>` is above 0, a line to process the items (`hub.py pending --for pm`); then the push line
-(`kitlib.pmstart` `push_line`), from the health answer's `push` (docs/hub-push.md
+from the health answer's `push` (docs/hub-push.md
 "Push notifications") and its `jobs` block of the `session-watch` job (docs/session-watch.md). No session runs a background `hub.py wait`: each reads `hub.py pending`
 once at start, and the hub pushes every answer and done to-do to the session that owns it. The
 push line is `hub: push up (last delivery to the PM: <last>, <n> undelivered); session watch
 <state>` while push is up; `hub: WARN push down (...); ...` when it is down, and `hub:
 WARN push notifications are off on this server, ...` when the hub runs no push worker (`push`
 null), each naming `hub.py pending --for pm` to read by hand. `<last>` is `none yet` before the
-first delivery. The session watch part (`kitlib.pmstart` `_session_watch`) is one of:
+first delivery. The session watch part is one of:
 `session watch up (last success <s>s ago)` while the job is healthy (`kitlib.pmwatch`
 `session_job_healthy`: fewer than 3 failures in a row and a success at most 300 s old);
 `session watch starting (no run yet)` while its block shows no finished run and no failure (the
@@ -68,14 +85,14 @@ reaches the line. The `wait` verb stays for a caller that wants it. Failures, ea
 - A machine config that cannot be read at all, or whose check fails with no `hub` key in it: `hub:
   the machine config could not be read (<exception class>)`.
 No token or server message reaches a line. No check looks for a watcher process: the hub's
-session-watch job is the one session watcher (docs/session-watch.md). The last check, always on and with no config key (after `console_tasks`, below), is the live foreground lock timeout (docs/windows-token-leak.md): a line while it is not 0, with the command the owner runs in their own PowerShell window. Code: `kitlib/pmstart/fglock.py`.
+session-watch job is the one session watcher (docs/session-watch.md).
 
 ## Filed answers
 
 When the hub is up and its pending ask answered, the hub lines end, before the push line, with at
 most one line counting the owner's answers the hub filed into their records since the last PM
 start that are still `filed`, waiting for their askers, or that the hub marked done once their
-askers had them (`done_by` `hub`; `kitlib.pmstart` `filed_digest`; docs/hub-questions.md "Filing
+askers had them (`done_by` `hub`; docs/hub-questions.md "Filing
 the answer"). An answer its asker has logged or marked done itself since is not counted, and one
 answered again counts only once it is filed again, by that filing's time.
 A filed answer that changed nothing for the PM to do (`filed_as` `held`, or `pulled` with a
@@ -105,128 +122,9 @@ not a step.
   ask or the done ask fails (`hub: answers filed since <T> not asked (<exception class>)`). A hub that is down, or
   whose pending ask failed, gets no digest and its stamp is neither read nor written.
 
-## Kit currency (`kit_sync`)
-
-When the machine config sets `pm_data` (docs/pm-data-branch.md), the `kit_sync` check keeps the
-main checkout of the repository holding `pm_data.path` (the kit's) current: it fetches `origin`'s `main` (`git fetch --no-tags`, explicit refspec, 3 second limit) and
-fast-forwards local `main` ("kit updated to <short sha>"). It prints nothing when `main` already
-contains `origin/main`. It leaves the checkout alone, with one "kit not updated: ..." line, when it
-is not on `main`, has a merge, cherry-pick, revert or rebase in progress or uncommitted changes, when the landing lock is held, or
-when the fetch fails (offline, timed out); a diverged `main` is reported, never merged. It changes
-no git config and never rebases, resets or forces. The checks are a point in time (the landing lock is only read); `git merge --ff-only` bounds a race with a landing, since it refuses anything that is not a fast-forward. Code: `kitlib/pmstart` `kit_sync`.
-
-## Plugin export (`plugin_current`)
-
-Right after `kit_sync`, the `plugin_current` check prints one line when the pm-kit plugin export is missing, behind the kit's `refs/remotes/<remote>/main`, or an account folder's last refresh failed, each with `python "<kit>/tools/plugin_refresh.py" --apply`, and when there is no export or an account folder is not migrated, with `python "<kit>/tools/plugin_refresh.py" --migrate --apply` instead (`<kit>` the kit's absolute path, `kitlib.pluginsource` `refresh_cmd`: the PM's session runs in another folder); an unreadable export state is a `could not check the pm-kit plugin` line. The refresh checks read the export root only (docs/plugin-source.md "Behind warnings"). The marketplace path check (`kitlib.pluginsource` `marketplace_mismatches`) also reads each migrated account folder's `plugins/known_marketplaces.json` `installLocation` and the machine's managed settings `extraKnownMarketplaces` source path, and prints one `pm-kit marketplace ... is <path>, not the export <root>` line per place that points elsewhere; an unreadable or wrong-shaped file is a `could not check the pm-kit marketplace path` line, a missing file or entry prints nothing, and it never writes or raises. Code: `kitlib/pmstart` `plugin_current`, `kitlib.pluginsource` `current_lines`.
-
-## Plugin enabled (`plugin_enabled`)
-
-Right after `plugin_current`, the `plugin_enabled` check prints one line naming every account folder (`kitlib.launcher.accounts.account_folders`) whose `settings.json` has no `enabledPlugins["pm-kit@pm-kit"]`: `pm-kit plugin: not enabled in <folders>: python "<kit>/tools/machine_setup.py" --apply (docs/machine-setup.md "Default mode")`. `false` is the owner's choice and prints nothing; a `settings.json` that is not a JSON object is its own `could not check the pm-kit plugin in <folder>` line; a machine config whose plugin settings cannot be read is the checklist's `could not check plugin_enabled` line. Code: `kitlib/pmstart` `plugin_enabled`.
-
-## Memory folder (`memory`)
-
-After `plugin_enabled`, the `memory` check reads `.claude/settings.local.json`, then `.claude/settings.json`, of each repository in
-`launcher.repos`, and of the PM repository (the work tree holding `sessions_file`: its own toplevel, a linked worktree included, `pm_memory_repo`), through
-`kitlib.machinesetup.memory.problem_line`. Files without `autoMemoryDirectory` give
-`memory (<repo>): <file> has no autoMemoryDirectory; its memory folder is <folder>. Ask the owner
-(via the hub) to run, in their own PowerShell window: python <kit>/tools/kit_stubs.py memory -C
-<folder> --apply (it writes .claude/settings.local.json, which git ignores; nothing to commit)`: an owner step, since the command
-writes another repository's main checkout. One it cannot read gives `could not check memory
-(<repo>): ...`, as does a check that raises. A key naming another folder is the owner's choice and
-prints nothing. The kit's folder is `<the main checkout's drive>/Agent-memory/<repo folder name>`.
-Then `pm_start.memory_dir` must name the folder the PM repository's settings name (the owner's
-choice when the key names another folder, else the kit's folder; case and slashes
-aside), or one line says what to set it to. Claude Code ignores the key without a word when
-`blockReadsOutsideWorkingDirectories` is set or the workspace is not trusted. Code:
-`kitlib/pmstart` `memory`.
-
-## Allow rules (`allow_rules`)
-
-After `memory`, the `allow_rules` check reads the same two settings files of each repository in
-`launcher.repos` and of the PM repository. It looks for permission rules (`allow`, `deny`, `ask`)
-whose path names a folder under the plugin export root (`plugin.export_dir`, any case, either slash)
-other than the current export. Each file and state gets one line:
-
-`allow rules (<repo>): <file> names plugin export <folder> (gone|not current) in <n> rule(s); the
-current export is <folder>: python "<kit>/tools/allow_rules.py" -C "<repo>" prints the land lines to paste; any other rule naming the old export needs its hash
-changed by hand (owner)`
-
-`allow_rules.py` prints only the land lines. The check flags any rule that names an old export, so
-the owner edits the folder name in the others (a rule for another kit tool, say) by hand.
-
-- `gone`: the folder holds no export marker.
-- `not current`: an older export that is still there, so the allow runs an old `land.py`.
-- A file it cannot read gives `could not check allow_rules (<repo>): <file>: ...`.
-- A missing file prints nothing.
-- With no repository, nothing is read.
-
-The settings are the owner's, so the line names the command and writes nothing (docs/allow-rules.md).
-Code: `kitlib/pmstart` `allow_rules`.
-
-## Repo prep (`repo_prep`)
-
-After `allow_rules`, the `repo_prep` check runs the first-use repo prep (`kitlib.worktree.prep.run`; docs/new-worktree.md "First-use prep") on each repository in `launcher.repos`. The prep adds each host's worktree folder to the repository's `info/exclude` and sets the local `core.hooksPath` to the kit's `githooks/` when none is set and `.git/hooks` holds no hook. It prints a `repo prep: <folder>: ...` line only for what it did or could not do, so a repository already prepared prints nothing. A folder that is not there gives a `could not prep <repo>: ...` line. Code: `kitlib/pmstart` `repo_prep`.
-
-## Agent temp (`agent_temp`)
-
-After `repo_prep`, the `agent_temp` check prints one line for each part of the agents' temp folder set-up
-(docs/machine-setup.md "Extras") that is missing: "AGENT_TEMP is not set (machine_setup.py plans
-it)" when neither the process nor the user environment has `AGENT_TEMP`; "agent_temp_sweep is not
-set in the machine config (machine_setup.py plans it)"; and "agent temp sweep task agent-temp-sweep
-is not registered (machine_setup.py --apply registers it, the owner's act)" when
-`schtasks /Query` (4 second limit) says the task does not exist. A query that fails any other way
-(access denied, the time limit, no `schtasks`) is "could not check the agent temp sweep task
-agent-temp-sweep: ...", after the other two lines, never "not registered"
-(`kitlib.schedtask.read.task_registered`). It changes nothing. A failing environment or
-config reader is one `could not check agent_temp: ...` line. Code: `kitlib/pmstart` `agent_temp_lines`.
-
-## C: drive (`cdrive`)
-
-After `agent_temp`, the `cdrive` check prints one line, "on the C: drive: <item> (<path>; set <VAR>), ...",
-naming each folder that resolves to the C: drive and the variable that would move it; nothing on C: prints
-nothing. Items: `TEMP`, `TMP`; the pip cache (`PIP_CACHE_DIR`, else `%LOCALAPPDATA%\pip\Cache`); the npm cache
-(`npm_config_cache`, else `%LOCALAPPDATA%\npm-cache`); the nuget packages (`NUGET_PACKAGES`, else
-`%USERPROFILE%\.nuget\packages`); the nuget http cache (`NUGET_HTTP_CACHE_PATH`, else `%LOCALAPPDATA%\NuGet\v3-cache`); the dotnet CLI home
-(`DOTNET_CLI_HOME`, checked only when set); the gradle home (`GRADLE_USER_HOME`, else `%USERPROFILE%\.gradle`);
-the uv cache (`UV_CACHE_DIR`, else `%LOCALAPPDATA%\uv\cache`); the Claude transcripts, labelled "agent transcripts" (`projects/` under
-`CLAUDE_CONFIG_DIR`, else `%USERPROFILE%\.claude`, resolved through links with `os.path.realpath`, so a
-junction to another drive is not a hit); its hint reads "move the folder CLAUDE_CONFIG_DIR names" when that
-variable is set and "set CLAUDE_CONFIG_DIR" when it is not. It reads this process's environment variables only (never the
-machine-scope TEMP of system services), runs no subprocess (no `npm config get`), and skips a relative path or a default whose base
-variable is unset. It changes nothing. Code: `kitlib/pmstart` `cdrive_lines`.
-
-## Console tasks (`console_tasks`)
-
-After `agent_temp`, `cdrive` and `worktree_sweep`, and before the foreground lock check, always on and with no config key, the
-`console_tasks` check reads every registered scheduled task's actions from
-`schtasks /Query /XML ONE` (4 second limit) and prints one line for each action of a kit task whose
-program is a console program (`python.exe`, `py.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`,
-`bash.exe`; `kitlib/pmstart/consoletasks.py` `CONSOLE`): "scheduled task <path> starts <program>, a
-console program: a console window opens each time it runs. Its program should be pythonw.exe with
-the carrier tools\no_window.py as its first argument (docs/daily-full.md "The schedule": ...)". Such
-a task opens a window on the desktop each time it runs (docs/daily-full.md "The schedule"). A kit
-task is one with a name the kit registers (the launcher's sign-in task, `agent-temp-sweep`, a name
-ending `-worktree-sweep` or `-daily-full`) or an action with a word (its program, or an argument,
-quoted or not, with a leading `&`, quotes and an option's `-opt:` / `--opt=` taken off, `words`)
-that is an absolute path inside a kit folder (`is_kit`, `kit_roots`): this kit; the
-live checkout an export runs for (`KIT_LIVE_ROOT`, else the main checkout the export's marker
-records when that holds `kit.json` and a `tools` folder); and, when this kit is a plugin export,
-the folder that holds every export. A file named like a kit tool in another folder, another
-repository's `<repo>\tools\gate.py`, is not the kit's. A task that names the kit's checkout while
-the session start runs from a plugin export whose marker names no usable checkout is matched by
-its name only. A `pythonw.exe` program
-is never flagged, with or without the carrier. `schtasks` writes bytes: UTF-16 output (a byte order
-mark, or NULs) goes to the XML parser as bytes, which reads the declaration itself; single-byte
-output is read in the OEM code page, its declaration dropped unless it names a single-byte encoding,
-since `schtasks /Query /XML` declares `encoding="UTF-16"` over single-byte text on a pipe and
-`/XML ONE` declares none (`xml_input`). It changes nothing; a failed read (access denied, the time
-limit, no `schtasks`) is one `could not check console_tasks: ...` line. Code:
-`kitlib/pmstart/consoletasks.py`.
-
 ## Hand-off file
 
-The PM keeps one hand-off file in the PM repository and edits it in place, never a dated copy
-(`kitlib.pmstart` `handoff`). The check reads
+The PM keeps one hand-off file in the PM repository and edits it in place, never a dated copy. The check read
 only the file `pm_start.handoff_file` names and prints `read first: <file>`, or `no hand-off file
 <file>: create it ...` when it is not there. When `pm_start.memory_dir` is set and holds any
 `pm-handoff*.md`, one more line says `hand-off notes belong in <file>: merge and delete <those files>`.
@@ -235,7 +133,10 @@ check handoff` line.
 
 ## Config
 
-The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`; without it the checklist says it is skipped.
+The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`. Its readers now: the
+hub (`sessions_file`, `repos`, `repo_paths`; `kitlib.config.pm`, `kitlib.hubsite`,
+`kitlib.hubbacklog`), the reminders job (`reminders_file`), the launcher, and the coordinator start
+(`eng_review`).
 `<home>`, `<pm-repo>` and `<kit>` stand for absolute paths.
 
 ```json
@@ -249,7 +150,7 @@ The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`; wit
 ```
 
 - `handoff_file` (optional): the PM's one hand-off file, default `HANDOFF.md` in the PM repository's
-  work tree (the repository holding `sessions_file`, `kitlib.pmstart` `pm_memory_repo`); an absolute
+  work tree (the repository holding `sessions_file`); an absolute
   path is used as is. See "Hand-off file".
 - `reminders_file`: `[{"due": "YYYY-MM-DD", "text": "..."}]`. The hub server's reminders job
   (`kitlib.hubjobs.reminders`, every 300 s) reads the same file: its health note gives the due
@@ -257,7 +158,7 @@ The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`; wit
   is best effort: the push worker is in memory and a restart drops pushes still owed, so the health
   note stays the lasting record; the keys already handed over are in `reminders-pushed.json` next to
   the file). It never removes a reminder; a malformed entry is skipped and counted as a job failure,
-  and until the file is fixed the new reminders are handed over again each run. The checklist's `reminders` check is unchanged.
+  and until the file is fixed the new reminders are handed over again each run.
 - `sessions_file`: `{"<key>": {"name": "<remote-control name>", "repo": "<repo>"}}`. An agent
   entry is checked by its effective switch: the hub's Settings `on` or `off` when set
   (docs/hub-records.md "settings/<setting>"), else its `autostart`; one that is off is not checked.
@@ -266,8 +167,8 @@ The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`; wit
 - `pm_watch_cmd` (retired): the standalone watcher is gone; a config still setting the key is
   ignored without a word. The owner removes it.
 - `eng_review` (optional, list of strings): the owner's design-review flags
-  (docs/engineering-rulings.md), printed each start so the PM sends matching ENG questions (from
-  a consultant or a coordinator) to the hub. Empty or absent prints nothing; a value that is not
+  (docs/engineering-rulings.md), printed at each coordinator start (`kitlib.coordinatorstart`
+  `eng_review`) so matching ENG questions go to the hub. Empty or absent prints nothing; a value that is not
   a list of non-empty strings prints "could not check eng_review".
 - Optional too: `standing` (strings, each printed as "standing rule:"), `repos` (more repo names
   for the hub's menus) and `repo_paths` ({repo: folder} for the hub's backlog view,

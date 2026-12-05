@@ -397,7 +397,7 @@
    "paths": [
     "kitlib/ledger"
    ],
-   "why": "The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file",
+   "why": "The rulings ledger and the rulebooks (the standing rules)",
    "layer": "services"
   },
   "loadnode": {
@@ -535,16 +535,6 @@
    "same_layer": [
     "hubvalidate",
     "hubclient"
-   ]
-  },
-  "pending": {
-   "paths": [
-    "kitlib/pending"
-   ],
-   "why": "The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file",
-   "layer": "services",
-   "same_layer": [
-    "ledger"
    ]
   },
   "pieces": {
@@ -2905,24 +2895,6 @@
    "why": "same layer (services): ownerfiles's row names hubvalidate"
   },
   {
-   "from": "pending",
-   "to": "fs",
-   "kind": "build",
-   "why": "services uses base"
-  },
-  {
-   "from": "pending",
-   "to": "git",
-   "kind": "build",
-   "why": "services uses facts"
-  },
-  {
-   "from": "pending",
-   "to": "ledger",
-   "kind": "build",
-   "why": "same layer (services): pending's row names ledger"
-  },
-  {
    "from": "pieces",
    "to": "config",
    "kind": "build",
@@ -3825,12 +3797,6 @@
   {
    "from": "tools",
    "to": "ownerfiles",
-   "kind": "build",
-   "why": "entry uses services"
-  },
-  {
-   "from": "tools",
-   "to": "pending",
    "kind": "build",
    "why": "entry uses services"
   },

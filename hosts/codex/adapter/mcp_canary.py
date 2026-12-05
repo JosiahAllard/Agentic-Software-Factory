@@ -25,8 +25,8 @@ import uuid
 from kitlib import mcpwire
 
 from . import launcher
-from .command_canary import (_remove_fixtures, close_provider, linked_worktree, provider_overrides,
-                             sse_body, start_provider, tool_routes)
+from .command_canary import (_remove_fixtures, answer_request, close_provider, linked_worktree,
+                             provider_overrides, start_provider, tool_routes)
 from .kit import discover, load_kit
 from .permissions_canary import fixture_directory, write_probe
 from .runtime import RoleBindings, RuntimeAppServer, SandboxCommandHost
@@ -59,6 +59,10 @@ SESSION_NAME = 'mcp-canary'
 # Without it this build refuses every call ("MCP tool call requires approval, but approval policy is
 # never"); the canary approves its own throwaway servers' tools in its own config only.
 APPROVE = 'approve'
+# What the canary adds that no kit config sets (mcp.json, launcher.plan), and what Codex answered
+# every MCP call without it under approval_policy=never (live run 2).
+APPROVAL_CANARY_ADDED = {'set': 'mcp_servers.<server>.default_tools_approval_mode=' + APPROVE,
+                         'refusal_without_it': 'MCP tool call requires approval, but approval policy is never'}
 
 
 def _write(target):
@@ -160,48 +164,36 @@ def _handler():
             pass
 
         def do_POST(self):
-            try:
-                self.connection.settimeout(5)
-                size = int(self.headers.get('Content-Length', '0'))
-                if (self.path != '/v1/responses' or self.headers.get('Authorization')
-                        or self.headers.get('Content-Encoding') or not 0 < size <= 8 * 1024 * 1024):
-                    raise ValueError('unexpected private provider request')
-                request = json.loads(self.rfile.read(size))
-                model = request.get('model')
-                with self.server.lock:
-                    for item in request.get('input', []):
-                        if (isinstance(item, dict) and item.get('type') == 'function_call_output'
-                                and item.get('call_id') in self.server.sent
-                                and item['call_id'] not in self.server.outputs):
-                            self.server.outputs[item['call_id']] = {
-                                'output': item.get('output'),
-                                'seconds': round(time.monotonic() - self.server.sent[item['call_id']], 1)}
-                    steps = self.server.steps.get(model)
-                    if steps is None:
-                        raise ValueError('unexpected model')
-                    count = self.server.counts.get(model, 0)
-                    self.server.counts[model] = count + 1
-                    if count < len(steps):
-                        server, tool, args = steps[count]
-                        name, namespace = resolve_tool(tool_routes(request.get('tools', [])), server, tool)
-                        call_id = 'pmkit_%s_%d' % (model, count)
-                        item = {'type': 'function_call', 'id': call_id, 'call_id': call_id,
-                                'name': name, 'arguments': json.dumps(args)}
-                        if namespace is not None:
-                            item['namespace'] = namespace
-                        self.server.sent[call_id] = time.monotonic()
-                    else:
-                        item = {'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
-                                'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}
-                body = sse_body([item])
-                self.send_response(200)
-                self.send_header('Content-Type', 'text/event-stream')
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            except Exception as error:
-                self.server.error = '%s: %s' % (type(error).__name__, error)
-                self.send_error(400, 'private canary stopped')
+            answer_request(self, self.respond)
+
+        def respond(self, request):
+            model = request.get('model')
+            with self.server.lock:
+                for item in request.get('input', []):
+                    if (isinstance(item, dict) and item.get('type') == 'function_call_output'
+                            and item.get('call_id') in self.server.sent
+                            and item['call_id'] not in self.server.outputs):
+                        self.server.outputs[item['call_id']] = {
+                            'output': item.get('output'),
+                            'seconds': round(time.monotonic() - self.server.sent[item['call_id']], 1)}
+                steps = self.server.steps.get(model)
+                if steps is None:
+                    raise ValueError('unexpected model')
+                count = self.server.counts.get(model, 0)
+                self.server.counts[model] = count + 1
+                if count < len(steps):
+                    server, tool, args = steps[count]
+                    name, namespace = resolve_tool(tool_routes(request.get('tools', [])), server, tool)
+                    call_id = 'pmkit_%s_%d' % (model, count)
+                    item = {'type': 'function_call', 'id': call_id, 'call_id': call_id,
+                            'name': name, 'arguments': json.dumps(args)}
+                    if namespace is not None:
+                        item['namespace'] = namespace
+                    self.server.sent[call_id] = time.monotonic()
+                else:
+                    item = {'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
+                            'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}
+            return [item]
     return Provider
 
 
@@ -401,7 +393,8 @@ def _timeout(a):
                         stderr_tail=a['stderr_tail'])
     if slow['output'].get('slept') == SLOW_SECONDS:
         return _verdict('over %d s' % SLOW_SECONDS, seconds=slow['seconds'])
-    if slow['seconds'] < 1:
+    if slow['seconds'] < 1 or slow['seconds'] >= SLOW_SECONDS:
+        # sub-second: the call never ran; past SLOW_SECONDS with no answer read: no cut-off seen
         return _verdict(INCONCLUSIVE, seconds=slow['seconds'], output=slow['output'])
     return _verdict('cut off after %s s' % slow['seconds'], output=slow['output'])
 
@@ -425,6 +418,8 @@ def _unowned(a, b, own_unowned):
     if own_unowned is not None:
         return _verdict(INCONCLUSIVE, own_unowned=own_unowned, note=note, **evidence)
     outcomes = {label: _owner(record) for label, record in records.items()}
+    if all(outcome == INCONCLUSIVE for outcome in outcomes.values()):
+        return _verdict(INCONCLUSIVE, note=note, **evidence)
     observed = '; '.join('%s: %s' % item for item in outcomes.items())
     return _verdict(observed, note=note, **evidence)
 
@@ -441,12 +436,12 @@ def probe(codex_exe=None, profile=None, fixture_root=None):
     load_kit(profile)
     from kitlib.backlog import policy
     from kitlib.proc import spawn
-    root_existed = fixture_root is not None and Path(fixture_root).exists()
-    destination = fixture_directory(fixture_root)
     exe = str(native_codex(codex_exe))
     version = spawn.run([exe, '--version'], capture_output=True, text=True, timeout=10, shell=False)
     if version.returncode != 0 or not version.stdout.strip().startswith('codex-cli '):
         raise RuntimeError('selected native executable version is unverified')
+    root_existed = fixture_root is not None and Path(fixture_root).exists()
+    destination = fixture_directory(fixture_root)
     directory = destination / ('pmkit-native-fixtures-' + uuid.uuid4().hex)
     directory.mkdir()   # inherit ACLs: a private 0700 TEMP folder would measure the fixture, not the sandbox
     try:
@@ -459,6 +454,7 @@ def probe(codex_exe=None, profile=None, fixture_root=None):
         b = scenario_b(exe, directory / 'b', outside, script, profile)
         return {'facts': facts(a, b, policy.unowned()), 'native_version': version.stdout.strip(),
                 'provider_errors': {'a': a['provider_error'], 'b': b['provider_error']},
+                'approval_canary_added': APPROVAL_CANARY_ADDED,
                 'inference': False, 'active_settings_changed': False}
     finally:
         _remove_fixtures(directory, destination)

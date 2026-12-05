@@ -94,63 +94,73 @@ def linked_worktree(main, env):
     return worktree
 
 
+def answer_request(handler, respond):
+    """One private-provider POST on `handler`: bound the connection, check the size, the absent
+    credentials and encoding and the path, read the JSON, then write `respond(request)`'s output
+    items as a 200 event stream. Any error is kept in server.error and answered 400."""
+    try:
+        handler.connection.settimeout(5)
+        size = int(handler.headers.get('Content-Length', '0'))
+        if (not 0 < size <= 8 * 1024 * 1024 or handler.headers.get('Authorization')
+                or handler.headers.get('Content-Encoding')):
+            raise ValueError('unexpected private-provider request')
+        if handler.path != '/v1/responses':
+            raise ValueError('unexpected endpoint')
+        body = sse_body(respond(json.loads(handler.rfile.read(size))))
+        handler.send_response(200)
+        handler.send_header('Content-Type', 'text/event-stream')
+        handler.send_header('Content-Length', str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+    except Exception as error:
+        handler.server.error = '%s: %s' % (type(error).__name__, error)
+        handler.send_error(400, 'private canary stopped')
+
+
 def _handler():
     class Provider(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_POST(self):
-            try:
-                self.connection.settimeout(5)
-                size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 8 * 1024 * 1024 or self.headers.get('Authorization') or self.headers.get('Content-Encoding'):
-                    raise ValueError('unexpected private-provider request')
-                if self.path != '/v1/responses':
-                    raise ValueError('unexpected endpoint')
-                request = json.loads(self.rfile.read(size))
-                model = request.get('model')
-                found = tool_routes(request.get('tools', []))
-                routes = {name: namespace for namespace, name, _spec in found}
-                declarations = {name: spec for _namespace, name, spec in found}
-                def names(specs):
-                    return [name for spec in specs if isinstance(spec, dict) for name in
-                            (names(spec.get('tools', [])) if spec.get('type') == 'namespace' else [spec.get('name', spec.get('type'))])]
-                with self.server.lock:
-                    count = self.server.counts.get(model, 0)
-                    self.server.counts[model] = count + 1
-                    self.server.inventories[model] = names(request.get('tools', []))
-                    if model == 'pmkit-root-probe':
-                        self.server.spawn_specs = [s for s in request.get('tools', []) if s.get('name') == 'spawn_agent']
-                    for item in request.get('input', []):
-                        if isinstance(item, dict) and item.get('type') in {'function_call_output', 'custom_tool_call_output'}:
-                            self.server.tool_outputs.append(item.get('output'))
-                if model not in {'pmkit-root-probe', 'pmkit-child-probe'} or count > 3:
-                    raise ValueError('unexpected model or extra diagnostic turn')
-                if count == 0:
-                    if model == 'pmkit-root-probe' and self.server.child_role is not None:
-                        name, args = 'spawn_agent', {'agent_type': self.server.child_role,
-                                                    'message': 'Run the private kit read once, then finish.'}
-                        parameters = declarations.get(name, {}).get('parameters', {})
-                        if 'task_name' in parameters.get('properties', {}):
-                            args['task_name'] = 'private_probe'
-                    else:
-                        name, args = 'pmkit_run', {'tool': 'worktree_paths', 'args': ['.']}
-                    output = [{'type': 'function_call', 'id': 'pmkit_' + model,
-                               'call_id': 'pmkit_' + model, 'name': name, 'arguments': json.dumps(args)}]
-                    if routes.get(name) is not None:
-                        output[0]['namespace'] = routes[name]
+            answer_request(self, self.respond)
+
+        def respond(self, request):
+            model = request.get('model')
+            found = tool_routes(request.get('tools', []))
+            routes = {name: namespace for namespace, name, _spec in found}
+            declarations = {name: spec for _namespace, name, spec in found}
+            def names(specs):
+                return [name for spec in specs if isinstance(spec, dict) for name in
+                        (names(spec.get('tools', [])) if spec.get('type') == 'namespace' else [spec.get('name', spec.get('type'))])]
+            with self.server.lock:
+                count = self.server.counts.get(model, 0)
+                self.server.counts[model] = count + 1
+                self.server.inventories[model] = names(request.get('tools', []))
+                if model == 'pmkit-root-probe':
+                    self.server.spawn_specs = [s for s in request.get('tools', []) if s.get('name') == 'spawn_agent']
+                for item in request.get('input', []):
+                    if isinstance(item, dict) and item.get('type') in {'function_call_output', 'custom_tool_call_output'}:
+                        self.server.tool_outputs.append(item.get('output'))
+            if model not in {'pmkit-root-probe', 'pmkit-child-probe'} or count > 3:
+                raise ValueError('unexpected model or extra diagnostic turn')
+            if count == 0:
+                if model == 'pmkit-root-probe' and self.server.child_role is not None:
+                    name, args = 'spawn_agent', {'agent_type': self.server.child_role,
+                                                'message': 'Run the private kit read once, then finish.'}
+                    parameters = declarations.get(name, {}).get('parameters', {})
+                    if 'task_name' in parameters.get('properties', {}):
+                        args['task_name'] = 'private_probe'
                 else:
-                    output = [{'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
-                               'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}]
-                body = sse_body(output)
-                self.send_response(200)
-                self.send_header('Content-Type', 'text/event-stream')
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            except Exception as error:
-                self.server.error = '%s: %s' % (type(error).__name__, error)
-                self.send_error(400, 'private canary stopped')
+                    name, args = 'pmkit_run', {'tool': 'worktree_paths', 'args': ['.']}
+                output = [{'type': 'function_call', 'id': 'pmkit_' + model,
+                           'call_id': 'pmkit_' + model, 'name': name, 'arguments': json.dumps(args)}]
+                if routes.get(name) is not None:
+                    output[0]['namespace'] = routes[name]
+            else:
+                output = [{'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
+                           'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}]
+            return output
     return Provider
 
 

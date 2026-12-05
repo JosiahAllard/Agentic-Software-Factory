@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -5,16 +6,18 @@ import tempfile
 import unittest
 from unittest import mock
 
-from hosts.codex.adapter.command_canary import sse_body, tool_routes
-from hosts.codex.adapter.mcp_canary import (INCONCLUSIVE, SLOW_SECONDS, ProbeServer, facts, payload,
-                                            resolve_tool)
+from hosts.codex.adapter.command_canary import answer_request, sse_body, tool_routes
+from hosts.codex.adapter.mcp_canary import (APPROVAL_CANARY_ADDED, APPROVE, INCONCLUSIVE, SLOW_SECONDS,
+                                            ProbeServer, _server, facts, payload, resolve_tool)
 from kitlib.backlog import policy
 from kitlib.host import registry
 
 
-def _record(pid=10, write='written', matched=None, ancestors=('codex.exe', 'python.exe')):
-    return {'pid': pid, 'ppid': 1, 'write': write, 'ancestors': list(ancestors),
-            'matched': matched if matched is not None else {'image': 'codex.exe', 'depth': 0},
+_FOUND = {'image': 'codex.exe', 'depth': 0}
+
+
+def _record(pid=10, write='written', matched=_FOUND, ancestors=('codex.exe', 'python.exe')):
+    return {'pid': pid, 'ppid': 1, 'write': write, 'ancestors': list(ancestors), 'matched': matched,
             'cli_role': None, 'unowned': 'it runs under codex.exe',
             'env': {'PM_KIT_ROLE': None, 'PM_KIT_SESSION_NAME': None, 'PM_KIT_ROOT': 'K'}}
 
@@ -97,6 +100,11 @@ class Facts(unittest.TestCase):
         a['slow'] = {'seconds': 0.0, 'output': {'raw': 'MCP tool call requires approval'}}
         self.assertEqual(facts(a, b, None)['4_timeout']['observed'], INCONCLUSIVE)
 
+    def test_an_unread_answer_past_the_slow_seconds_is_no_cut_off(self):
+        a, b = _scenarios()
+        a['slow'] = {'seconds': float(SLOW_SECONDS), 'output': {'raw': 'Wall time: 90.0 seconds'}}
+        self.assertEqual(facts(a, b, None)['4_timeout']['observed'], INCONCLUSIVE)
+
     def test_unowned_found_only_in_the_servers_own_ancestors(self):
         found = facts(*_scenarios(), None)['5_unowned']['observed']
         self.assertIn('b_1: found codex.exe at depth 0', found)
@@ -104,6 +112,26 @@ class Facts(unittest.TestCase):
         found = facts(*_scenarios(threads=stray), None)['5_unowned']['observed']
         self.assertIn('b_1: %s' % INCONCLUSIVE, found)
         self.assertIn('b_2: unread', found)
+
+    def test_an_unread_match_is_not_found_and_an_absent_image_is_inconclusive(self):
+        threads = [_record(matched=None), _record(matched=None, ancestors=('python.exe',))]
+        found = facts(*_scenarios(threads=threads), None)['5_unowned']['observed']
+        self.assertIn('b_1: not found', found)
+        self.assertIn('b_2: not found', found)
+        a, b = _scenarios()
+        del a['lock']['matched']
+        self.assertIn('a_lock: %s' % INCONCLUSIVE, facts(a, b, None)['5_unowned']['observed'])
+
+    def test_unparsed_payloads_leave_every_fact_inconclusive(self):
+        raw = {'raw': 'MCP tool call requires approval, but approval policy is never'}
+        a = {'lock': dict(raw), 'fwd': dict(raw), 'lock_env_vars': '["PM_KIT_ROOT"]',
+             'session_name_canary_added': True, 'slow': None, 'exit': 0, 'stderr_tail': ''}
+        b = {'threads': [dict(raw), dict(raw)], 'app_server_pid': 1, 'control': 'denied'}
+        self.assertEqual({key: fact['observed'] for key, fact in facts(a, b, None).items()},
+                         dict.fromkeys(('1_sandbox', '2_environment', '3_process', '4_timeout',
+                                        '5_unowned'), INCONCLUSIVE))
+        b['threads'] = [_record(), dict(raw)]
+        self.assertEqual(facts(a, b, None)['1_sandbox']['observed'], INCONCLUSIVE)
 
     def test_a_canary_already_unowned_cannot_observe_fact_five(self):
         found = facts(*_scenarios(), 'it runs under codex.exe')['5_unowned']['observed']
@@ -134,3 +162,39 @@ class Provider(unittest.TestCase):
         self.assertEqual(payload(json.dumps({'content': [{'type': 'text', 'text': inner}]})), {'pid': 4})
         self.assertEqual(payload('Wall time: 0.08 seconds\nOutput:\n' + inner), {'pid': 4})
         self.assertEqual(payload('timed out'), {'raw': 'timed out'})
+
+
+class _Handler:
+    def __init__(self, body, path='/v1/responses', **headers):
+        self.headers = dict({'Content-Length': str(len(body))}, **headers)
+        self.path, self.rfile, self.wfile = path, io.BytesIO(body), io.BytesIO()
+        self.connection, self.server = mock.Mock(), mock.Mock(error=None)
+        self.sent = []
+        self.send_response = lambda code: self.sent.append(code)
+        self.send_error = lambda code, _message: self.sent.append(code)
+        self.send_header = lambda *_: None
+        self.end_headers = lambda: None
+
+
+class SharedProvider(unittest.TestCase):
+    def test_a_request_is_read_and_answered_as_an_event_stream(self):
+        handler = _Handler(json.dumps({'model': 'm'}).encode())
+        answer_request(handler, lambda request: [{'type': 'message', 'model': request['model']}])
+        self.assertEqual(handler.sent, [200])
+        self.assertIsNone(handler.server.error)
+        self.assertIn(b'"model": "m"', handler.wfile.getvalue())
+        handler.connection.settimeout.assert_called_once_with(5)
+
+    def test_credentials_a_wrong_path_or_a_respond_error_answer_400(self):
+        for handler in (_Handler(b'{}', Authorization='Bearer x'), _Handler(b'{}', path='/v1/chat'),
+                        _Handler(b'')):
+            answer_request(handler, lambda _request: [])
+            self.assertEqual(handler.sent, [400])
+            self.assertTrue(handler.server.error.startswith('ValueError'))
+        handler = _Handler(b'{}')
+        answer_request(handler, mock.Mock(side_effect=RuntimeError('no step')))
+        self.assertEqual((handler.sent, handler.server.error), ([400], 'RuntimeError: no step'))
+
+    def test_every_canary_server_carries_the_named_approval(self):
+        self.assertEqual(_server('s.py', 'K', ['PM_KIT_ROOT'])['default_tools_approval_mode'], APPROVE)
+        self.assertTrue(APPROVAL_CANARY_ADDED['set'].endswith('=' + APPROVE))

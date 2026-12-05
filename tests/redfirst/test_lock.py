@@ -25,14 +25,12 @@ from tests.lock.helpers import KINDS, StoreCase
 from tests.lock.test_run import one_usable_slot
 
 from .test_run import Case, TEST_ADD, TEST_MUL, tool
-from tests.platforms import windows_only
 
-if os.name == 'nt':
-    from kitlib.lock import run as lockrun
-    from kitlib.lock import run_held
-    from kitlib.lock import run_wait
-    from kitlib.lock.store import EXIT_BUSY, EXIT_TIMEOUT
-    from kitlib.proc import process
+from kitlib.lock import run as lockrun
+from kitlib.lock import run_held
+from kitlib.lock import run_wait
+from kitlib.lock.store import EXIT_BUSY, EXIT_TIMEOUT
+from kitlib.proc import process
 
 RID = 'r-20261006T120000Z-abcdef'       # the run a nested test's caller holds
 GRADLE = {'glob': 'app/*Test.kt', 'kind': 'gradle', 'dir': 'app', 'project': ':app'}
@@ -118,7 +116,6 @@ class BookMode(unittest.TestCase):
         wait()
         self.assertEqual((ints.seen, ints.mode), (3, R.HOLD))
 
-    @windows_only('the lock is Windows only')
     def test_the_wait_is_the_lock_s_queue_wait(self):
         self.assertIs(R.Interrupts().wait_code, run_wait.acquire.__code__)
 

@@ -2,15 +2,13 @@
 backfill, on a layout from fake hardware (no store)."""
 import os
 import unittest
-from tests.platforms import windows_only
 
 from .helpers import StoreCase
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import layout as lay
-    from kitlib.lock import queue as qm
-    from kitlib.lock import status as st
+from kitlib.lock import api
+from kitlib.lock import layout as lay
+from kitlib.lock import queue as qm
+from kitlib.lock import status as st
 
 NOW = 1_800_000_000.0
 
@@ -27,7 +25,6 @@ def waiter(rid, cpu, expect_s, ticket, **kw):
     return e
 
 
-@windows_only("the lock is Windows only")
 class HolderEnd(unittest.TestCase):
     def test_before_its_expected_end_it_is_that_end(self):
         self.assertEqual(qm.holder_end(NOW - 100, 1000, NOW), NOW + 900)
@@ -43,7 +40,6 @@ class HolderEnd(unittest.TestCase):
         self.assertEqual(qm.holder_end(None, 1000, NOW), NOW + 500)
 
 
-@windows_only("the lock is Windows only")
 class Plan(unittest.TestCase):
     def setUp(self):
         # 8 threads, 2 to a core: 4 cpu slots; no gpu (one placeholder gpu slot).
@@ -135,7 +131,6 @@ class Plan(unittest.TestCase):
         self.assertEqual(got["r-a"]["cores"], [1, 2, 3])
 
 
-@windows_only("the lock is Windows only")
 class MixedOrder(unittest.TestCase):
     """A waiting gpu run whose gpu slots are free goes ahead of cpu-only runs for the
     cores (queue order only); no run passes one ahead of it unless it ends before that
@@ -184,7 +179,6 @@ def moved(seq):
     return {"by": "owner", "name": "reserve_ui", "at": "2026-01-01T00:00:00Z", "seq": seq}
 
 
-@windows_only("the lock is Windows only")
 class MovedToTop(unittest.TestCase):
     """The owner's move to the top: a moved waiting run plans ahead of every other waiting run
     but own_turn ones, the latest move first; nothing behind it backfills across its start, and
@@ -259,7 +253,6 @@ def land(rid, cpu, expect_s, ticket, **kw):
     return waiter(rid, cpu, expect_s, ticket, priority="land", resource=LAND, **kw)
 
 
-@windows_only("the lock is Windows only")
 class LandPriority(unittest.TestCase):
     """priority "land": behind own_turn and owner-moved entries, ahead of every other waiting
     entry (gpu-free ones too), ticket order among landings; backfill as for any run ahead."""
@@ -321,7 +314,6 @@ class LandPriority(unittest.TestCase):
         self.assertEqual(got["r-over"]["start"], NOW + 1000)
 
 
-@windows_only("the lock is Windows only")
 class ResourceExclusion(unittest.TestCase):
     """An entry naming a resource never starts while another live entry holds it, and two
     entries naming it are never planned to overlap, however many slots are free."""
@@ -482,7 +474,6 @@ class ResourceExclusion(unittest.TestCase):
         self.assertEqual((e2["resource"], e2["priority"]), (None, None))
 
 
-@windows_only("the lock is Windows only")
 class WaitCause(unittest.TestCase):
     """plan's why and by: what kept each waiting entry from starting now, read at its first
     planned time; None for an entry planned now. wait_cause: one look's cause in acquire."""
@@ -555,7 +546,6 @@ class WaitCause(unittest.TestCase):
         self.assertEqual(qm.wait_cause(now, [], {"cpu": [{"id": ""}], "gpu": []}), ("bg", ""))
 
 
-@windows_only("the lock is Windows only")
 class Tally(unittest.TestCase):
     """WaitTally: each note's time goes to the note before it; fields() is the record's
     wait_by and wait_on."""
@@ -581,7 +571,6 @@ class Tally(unittest.TestCase):
         self.assertEqual(got, {"wait_by": {"mem": 2.5}, "wait_on": {}})
 
 
-@windows_only("the lock is Windows only")
 class BackfillLabel(StoreCase):
     """What status (and the wait line, which shares queue.BACKFILL_TEXT) says of a backfill:
     planned before a run ahead of it, never that it starts now."""

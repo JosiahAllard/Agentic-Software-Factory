@@ -12,11 +12,9 @@ import threading
 import unittest
 
 from tests.lock.helpers import REPO, StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lockmcp import server as srv
+from kitlib.lock import api
+from kitlib.lockmcp import server as srv
 
 LAUNCHER = os.path.join(REPO, "tests", "lockmcp", "scratch_server.py")
 ENTRY = os.path.join(REPO, "mcp", "lock_server.py")
@@ -229,7 +227,6 @@ class Tools(McpCase):
         self.alive()
 
 
-@windows_only("the lock is Windows only")
 class ReadOnly(unittest.TestCase):
     """The server in process: the retired names are pinned in kitlib.lockmcp, never served."""
 
@@ -371,7 +368,6 @@ class StoreKept(StoreCase):
         self.assertTrue(rec["found"], rec)
 
 
-@windows_only("the lock is Windows only")
 class EntryPoint(unittest.TestCase):
     """mcp/lock_server.py itself: initialize and tools/list read no store."""
 
@@ -384,7 +380,6 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(names, READS)
 
 
-@windows_only("the lock is Windows only")
 class IdShape(unittest.TestCase):
     """srv._id takes the whole string as an id (ID_RE.fullmatch): `$` in a re.match also matches
     before a final newline, and an id names a store file."""

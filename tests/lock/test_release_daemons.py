@@ -17,7 +17,6 @@ from unittest import mock
 
 import kitlib.platform
 from .helpers import StoreCase, clean_env
-from tests.platforms import windows_only
 
 from kitlib.lock import jobset
 from kitlib.lock import run as rm
@@ -791,7 +790,6 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
                         "the gradle daemon outlived the run")
 
 
-@windows_only("the lock is Windows only")
 class CommandLine(unittest.TestCase):
     def test_reads_a_live_process_and_checks_its_ctime(self):
         cl = process.command_line(os.getpid())

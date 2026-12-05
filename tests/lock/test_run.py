@@ -662,7 +662,6 @@ class RepoKinds(StoreCase):
 CPU_FLAGS = ["-e", "CUDA_VISIBLE_DEVICES=", "-e", "JAX_PLATFORMS=cpu"]
 
 
-@windows_only("the lock is Windows only")
 class DockerCpuEnv(unittest.TestCase):
     """A `docker exec` run holding no gpu slot keeps the container's process off the
     gpus: both variables right after `exec`, before any other flag."""
@@ -713,7 +712,6 @@ class FakeJob:
         return self.ids
 
 
-@windows_only("the lock is Windows only")
 class UsagePartial(unittest.TestCase):
     """Usage.partial: a closing sample window that finds the docker client in the job (any case
     of its image name) makes the run partial for good: past a background restart (job_ended) and
@@ -746,7 +744,6 @@ WRITE_GRADLE_OPTS = ("import os,sys; open(sys.argv[1], 'w').write(os.environ.get
                      "'<unset>'))")
 
 
-@windows_only("the lock is Windows only")
 class NoSharedDaemons(unittest.TestCase):
     """A run's commands get Gradle's off switch after the caller's own GRADLE_OPTS, once."""
 

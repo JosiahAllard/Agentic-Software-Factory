@@ -9,7 +9,6 @@ import unittest
 from unittest import mock
 
 from .helpers import StoreCase, clean_env
-from tests.platforms import windows_only
 
 from kitlib.lock import api
 from kitlib.lock import queue as qm
@@ -142,7 +141,6 @@ class ZeroedStatus(ZeroedCase):
         self.assertFalse(any(x.startswith("damaged") for x in st.render(s)))
 
 
-@windows_only("the lock is Windows only")
 class WritersFsync(unittest.TestCase):
     """write_json, create_json and Store.bump fsync the temp file before it is renamed."""
 

@@ -362,13 +362,12 @@ class Queue(QueueCase):
         self.assertEqual(VE.branch_of('a%252Fb.json'), 'a%2Fb')
         self.assertIsNone(VE.branch_of('kit%2fdeep%2fx.json'))       # not a name file_name makes
 
-    def test_design_approval_reads_the_pointer_or_an_old_approval(self):
+    def test_design_approval_reads_the_pointer(self):
         wt, tip = self.branch('a', {'a.txt': 'a\n'})
         pointer = V.design_path(self.repo.root, 'kit/a', 'kit-design-review')
         self.assertEqual(os.path.normcase(os.path.normpath(pointer)),
                          os.path.normcase(os.path.join(self.common, 'worktrees', os.path.basename(wt),
                                                        'kit-design-review')))
-        old = os.path.join(os.path.dirname(pointer), 'kit-design.json')
         approve = 'Branch: kit/a\n%s\nDesign: APPROVE' % ALL_DESIGN
         said = {'d1': (True, 'pm-kit:analyst', approve), 'd2': (True, 'analyst', approve.replace('APPROVE', 'REVISE')),
                 'coord-1': (True, None, approve)}
@@ -394,19 +393,10 @@ class Queue(QueueCase):
         new = ['a.py']
         _, stored = V.add(self.common, given('kit/a', tip), new=new, approval=approval())
         self.assertEqual(stored['tip'], tip)
-        write(pointer, 'd2')                                    # a REVISE: an old approval still passes
-        write(old, json.dumps({'branch': 'kit/a', 'design_reviewer_id': 'd0', 'session': 'coord-1'}))
-        self.assertEqual(approval(), ('d0', None))
-        write(old, json.dumps({'branch': 'kit/a', 'design_reviewer_id': 'Coord-1', 'session': 'coord-1'}))
-        self.assertEqual(approval(), (None, "its old design approval is the coordinator's own (coord-1)"))
+        write(pointer, 'd2')                                    # a REVISE: no approval
         with self.assertRaises(V.ReviewerSaid) as cm:
             V.add(self.common, given('kit/a', tip), new=new, approval=approval())
-        self.assertIn("the coordinator's own", str(cm.exception))
-        for text in ('{', '[]', '{"branch": 1, "design_reviewer_id": "d1", "session": "s"}',
-                     json.dumps({'branch': 'kit/b', 'design_reviewer_id': 'd0', 'session': 'coord-1'})):
-            write(old, text)
-            self.assertIsNone(V.read_design(wt, 'kit/a'), text)
-            self.assertIn('d2 said REVISE', approval()[1], text)
+        self.assertIn('d2 said REVISE', str(cm.exception))
 
     def test_add_refuses_a_tip_that_is_not_the_branch_head(self):
         self.branch('a', {'a.txt': 'a\n'})

@@ -98,7 +98,9 @@ def mcp_servers(platform='windows'):
     command = hookrun.mcp_interpreter(platform)
     return {name: dict(server, command=command) for name, server in MCP_SERVERS.items()}
 
-# ACCOUNT_DEFAULT omits the model override and leaves selection to the Codex account.
+# hosts.json's Codex tiers are all ACCOUNT_DEFAULT: every role runs on the account's configured
+# Codex model and differs by reasoning effort, as the Codex branch's roles.json had it. The owner
+# names models per tier in hosts.json (docs/ROSTER.md) when Codex models are chosen.
 ACCOUNT_DEFAULT = 'account-default'
 TIER_EFFORT = {'light': 'low', 'standard': 'medium', 'strong': 'high', 'deep': 'xhigh'}
 # The role-policy modes that never get a writable Codex sandbox, whatever the role file's `sandbox`
@@ -178,13 +180,13 @@ def tokens(registry_path=None):
 
 
 def role_model(role):
-    """The role default from Role.model_for over hosts.json's Codex maps."""
+    """The model Codex runs `role` on (Role.model_for over hosts.json's Codex maps)."""
     host = registry.host(HOST)
     return role.model_for(dict(host.tiers), dict(host.role_models))
 
 
 def role_tokens(role):
-    """tokens() for `role`'s file: {{long_context_model}} names its role default."""
+    """tokens() for `role`'s file: {{long_context_model}} names the model this role runs on."""
     return dict(tokens(), long_context_model=model_phrase(role_model(role)))
 
 
@@ -227,7 +229,9 @@ def toml_block(value, nl):
 
 
 def substitute_body(role, names):
-    """Render the role body with Codex's coordinator and analyst guidance."""
+    """The developer instructions of `role` on Codex: its body with the tokens filled, the leading
+    newline dropped; the coordinator gains its delegation prelude and its own-worker inventory tool
+    phrase. `names` are every role's name (for role tokens)."""
     src = '%s/kit-%s.toml' % (AGENTS_REL, role.name)
     nl = role.newline
     body = role.body[len(nl):] if role.body.startswith(nl) else role.body
@@ -251,28 +255,6 @@ def substitute_body(role, names):
             'or role authority. Follow the canonical Slots section and coordinator-dispatch skill for the remaining '
             'work-selection and lifecycle rules; a peer coordinator is not an ordinary worker.')
         body = prelude + nl * 2 + body
-    if 'analyst' in dict(registry.host(HOST).role_models):
-        if role.name == 'analyst':
-            original = nl.join((
-                'You are pinned to {{model:light}}; the caller raises you to {{model:strong}} by the reviewer-model or',
-                'art-critic rule, or to {{model:standard}} by the research rule, in its dispatch roster. Do not ask for',
-                'a different model.'))
-            replacement = (
-                'Your role default is {{long_context_model}}. The caller selects your review, research '
-                'or art-critique job through the dispatch roster. Job selection alone does not override '
-                'that default; an existing supported explicit model selection can. Follow the brief and '
-                'do not request a different model.')
-            # A paragraph touches a body edge or a blank line on each side. Keep the blank lines.
-            pattern = r'(\A|^[ \t]*\r?\n)' + re.escape(original) + r'(?=\Z|\r?\n[ \t]*(?:\r?\n|\Z))'
-            body, count = re.subn(pattern, r'\g<1>' + replacement, body, flags=re.MULTILINE)
-            if count != 1:
-                raise ContentError('%s: expected one analyst model-selection paragraph' % src)
-        if role.all_tools or 'dispatch' in role.capabilities:
-            note = ("Codex analyst model selection: for %s review, research and art critique, use the "
-                    "analyst role default. Do not convert the shared roster's job-tier labels into an "
-                    "explicit model override. Existing supported explicit model overrides retain precedence. "
-                    "Keep the shared job, risk and effort rules." % agent_name('analyst'))
-            body = note + nl * 2 + body
     return substitute(body, role_tokens(role), agent_name, names, src, models=prose_models(), tools=tools)
 
 

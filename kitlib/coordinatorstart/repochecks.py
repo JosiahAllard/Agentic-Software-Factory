@@ -76,13 +76,16 @@ def allow_rules(path, label, settings=None):
     return lines
 
 
-def worktree_sweep(path, label, read=None, plugin=None):
+def worktree_sweep(path, label, read=None, plugin=None, repos=None):
     """One line when the repository's `<repo>-worktree-sweep` task (docs/machine-setup.md "Extras")
-    is not registered, or runs from a removed plugin export; none when it is current. A task list
-    that cannot be read is one "could not check" line, as is a repository whose task name cannot
-    be had. `read`: the task list (kitlib.schedtask.read.read_tasks); `plugin`: the plugin
-    Settings loader (default kitlib.pluginsource.layout.load); one that gives None or raises checks
-    presence only."""
+    is not registered, or runs from a removed plugin export; none when it is current. A task name
+    another launcher repository's main checkout takes too is the "shared" line instead, naming each:
+    machine setup registers that task for none (worktreesweep.by_task). A task list that cannot be
+    read is one "could not check" line, as is a repository whose task name cannot be had. `read`:
+    the task list (kitlib.schedtask.read.read_tasks); `plugin`: the plugin Settings loader (default
+    kitlib.pluginsource.layout.load); one that gives None or raises checks presence only. `repos`:
+    the launcher.repos loader, {label: folder} (default kitlib.launcher.settings); one that raises,
+    and a repository it names that cannot be read, takes no part in the shared test."""
     from kitlib.machinesetup import worktreesweep
     from kitlib.pluginsource import layout as plugin_layout
     from kitlib.schedtask import read as taskread
@@ -90,7 +93,7 @@ def worktree_sweep(path, label, read=None, plugin=None):
     try:
         if not os.path.isdir(path):
             raise OSError("no repository folder %s" % path)
-        _main, name = worktreesweep.repo_task(path)
+        main, name = worktreesweep.repo_task(path)
     except Exception as e:
         return ["could not check the worktree sweep task (%s): %s: %s"
                 % (label, type(e).__name__, ktypes.failure_text(e))]
@@ -102,7 +105,12 @@ def worktree_sweep(path, label, read=None, plugin=None):
         s = (plugin or plugin_layout.load)()
     except Exception:           # a bad plugin config is the hub machine check's and allow_rules' to name
         s = None
+    group = _sharing(label, os.path.normpath(main), name, repos)
     name = task_name(name)
+    if group:
+        return ["worktree sweep task %s is shared: %s take that one name, so machine_setup.py "
+                "registers it for none; give each its own repo.name in .kit.json"
+                % (name, worktreesweep.sharers(group))]
     have = worktreesweep.find(tasks, name)
     if have is None:
         return ["worktree sweep task %s (%s) is not registered: machine_setup.py --apply registers "
@@ -111,6 +119,35 @@ def worktree_sweep(path, label, read=None, plugin=None):
     if gone:
         return ["worktree sweep task %s (%s) runs from a removed plugin export %s: machine_setup.py "
                 "--apply registers it again (the owner's act)" % (name, label, gone)]
+    return []
+
+
+def _launcher_repos():
+    from kitlib.launcher import settings
+    return settings.load().repos
+
+
+def _sharing(label, main, name, repos=None):
+    """The launcher repositories (worktreesweep.by_task entries) that take the task name of the
+    repository at `main` from different main checkouts, that one included; [] when none does."""
+    from kitlib.machinesetup import worktreesweep
+    try:
+        folders = (repos or _launcher_repos)()
+    except Exception:           # a bad launcher config is the launcher's to name
+        return []
+    resolved = []
+    for other in sorted(folders):
+        try:
+            m, n = worktreesweep.repo_task(folders[other])
+        except Exception:       # that repository's own start names it
+            continue
+        resolved.append((other, os.path.normpath(m), n))
+    own = os.path.normcase(main)
+    if not any(os.path.normcase(m) == own for _, m, _ in resolved):
+        resolved.append((label, main, name))
+    for _entry, group, shared in worktreesweep.by_task(resolved):
+        if any(os.path.normcase(m) == own for _, m, _ in group):
+            return group if shared else []
     return []
 
 

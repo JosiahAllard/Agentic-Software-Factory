@@ -397,12 +397,18 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
             return ledger_lines(m, entry_once()["repo"])
 
         def own_repo():
-            # the session's own repository, as _start_parts names it: (folder, label)
+            # the session's own repository, as _start_parts names it: (folder, label); None for an
+            # entry that names no repo, whose repo checks are skipped
             entry = entry_once()        # found under repos_root: find_entry needs it set
-            return "%s/%s" % (cfg["repos_root"].replace("\\", "/").rstrip("/"), entry.get("repo")), entry.get("repo")
+            if not entry.get("repo"):
+                return None
+            return "%s/%s" % (cfg["repos_root"].replace("\\", "/").rstrip("/"), entry["repo"]), entry["repo"]
 
         def repo_check(fn):
-            return lambda: fn(*own_repo())
+            def check():
+                own = own_repo()
+                return fn(*own) if own else []
+            return check
 
         checks = [
             ("machine_config", config_lines or configcheck.lines),

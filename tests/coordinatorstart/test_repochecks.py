@@ -6,16 +6,18 @@ task scheduler, the plugin settings, the hub) is faked.
 Moved here from tests/pmstart (the PM checklist is gone): test_allow_rules_check, the memory and
 eng_review cases of test_pmstart, and the worktree-sweep check cases of
 tests/machinesetup/test_worktree_sweep_task.py (PmStartCheck). The PM repository's memory and
-pm_start.memory_dir cases, the shared-task-name case and the checklist-wiring cases went with the
-checklist."""
+pm_start.memory_dir cases and the checklist-wiring cases went with the checklist; the
+shared-task-name case is WorktreeSweepTest's, for the one repository the start checks."""
 import json
 import os
 import tempfile
+import types
 import unittest
 from unittest import mock
 
 from kitlib import coordinatorstart, kitroot
 from kitlib.coordinatorstart import parts, repochecks
+from kitlib.launcher import settings as lsettings
 from kitlib.machinesetup import memory as kmemory
 from kitlib.pluginsource import export as plugin_export, layout as plugin_layout
 from kitlib.schedtask import read as taskread
@@ -147,13 +149,14 @@ class WorktreeSweepTest(unittest.TestCase):
         write(os.path.join(self.exports, THERE, plugin_layout.MARKER), {'commit': 'y'})
         self.settings = plugin_layout.Settings(self.exports, False, 'origin')
 
-    def lines(self, tasks, path=None, plugin=None):
+    def lines(self, tasks, path=None, plugin=None, repos=None):
         def read():
             if isinstance(tasks, Exception):
                 raise tasks
             return tasks
         return repochecks.worktree_sweep(path or self.repo.root, 'demo', read=read,
-                                         plugin=plugin or (lambda: self.settings))
+                                         plugin=plugin or (lambda: self.settings),
+                                         repos=repos or (lambda: {}))
 
     def test_a_missing_task(self):
         self.assertEqual(self.lines([]), [
@@ -182,6 +185,42 @@ class WorktreeSweepTest(unittest.TestCase):
     def test_a_task_list_that_cannot_be_read(self):
         self.assertEqual(self.lines(RuntimeError('schtasks broke')), [
             "could not check the worktree sweep task (demo): RuntimeError: schtasks broke"])
+
+    def test_repositories_that_take_one_name_are_flagged_together(self):
+        # red first: a shared name got the "--apply registers it" hint, which registers it for none
+        mains = []
+        for _ in range(2):
+            repo = gitfixture.TempRepo()
+            self.addCleanup(repo.cleanup)
+            write(os.path.join(repo.root, '.kit.json'), {'repo': {'name': 'same'}})
+            mains.append(os.path.normpath(os.path.realpath(repo.root)))
+        tasks = [sweep_task('same', 'C:\kit', mains[0])]          # one of them registered it by hand
+        launcher = {'one': mains[0], 'two': mains[1], 'demo': self.repo.root,
+                    'gone': os.path.join(self.exports, 'no-repo')}
+        shared = ("worktree sweep task same-worktree-sweep is shared: one (%s), two (%s) take that one "
+                  "name, so machine_setup.py registers it for none; give each its own repo.name in "
+                  ".kit.json" % tuple(mains))
+        for path in mains:
+            self.assertEqual(self.lines(tasks, path=path, repos=lambda: launcher), [shared])
+        # the repository the start checks need not be in launcher.repos to share its name
+        self.assertEqual(self.lines([], path=mains[1], repos=lambda: {'one': mains[0]}), [
+            "worktree sweep task same-worktree-sweep is shared: one (%s), demo (%s) take that one name, so "
+            "machine_setup.py registers it for none; give each its own repo.name in .kit.json" % tuple(mains)])
+        # its own name stays its own: the hint, not "shared"
+        self.assertEqual(self.lines([], repos=lambda: launcher), [
+            "worktree sweep task %s (demo) is not registered: machine_setup.py --apply registers it "
+            "(the owner's act)" % self.task])
+        # labels naming one main checkout are one repository
+        self.assertEqual(self.lines([], path=mains[0], repos=lambda: {'one': mains[0], 'again': mains[0]}), [
+            "worktree sweep task same-worktree-sweep (demo) is not registered: machine_setup.py --apply "
+            "registers it (the owner's act)"])
+
+    def test_a_launcher_config_that_cannot_be_read_checks_this_repository_alone(self):
+        def bad():
+            raise ValueError('bad launcher config')
+        self.assertEqual(self.lines([], repos=bad), [
+            "worktree sweep task %s (demo) is not registered: machine_setup.py --apply registers it "
+            "(the owner's act)" % self.task])
 
     def test_a_repository_that_cannot_be_read_reads_no_tasks(self):
         gone = os.path.join(self.exports, 'no-repo')
@@ -225,8 +264,8 @@ class ContextTest(unittest.TestCase):
         rule = 'Bash(python %s/%s/tools/land.py *)' % (self.exports.replace('\\', '/'), GONE_SHA)
         write(kmemory.local_path(self.repo.root), {'permissions': {'allow': [rule]}})
 
-    def context(self, health, **kw):
-        entry = {'repo': self.name, 'agent': True, 'stem': 'x-coordinator', 'name': 'x-coordinator-a1-n1'}
+    def context(self, health, entry=None, cwd=None, **kw):
+        entry = entry or {'repo': self.name, 'agent': True, 'stem': 'x-coordinator', 'name': 'x-coordinator-a1-n1'}
         files = {'S.json': json.dumps({'x': entry})}
         status = idle_status()
 
@@ -235,11 +274,11 @@ class ContextTest(unittest.TestCase):
         empty = os.path.join(tempfile.gettempdir(), 'coordinatorstart-test-no-notes')
         settings = plugin_layout.Settings(self.exports, False, 'origin')
         with mock.patch.object(plugin_layout, 'load', lambda *a, **k: settings), \
-                mock.patch.object(taskread, 'read_tasks', lambda *a, **k: []), \
+                mock.patch.object(taskread, 'read_tasks', lambda *a, **k: []),                 mock.patch.object(lsettings, 'load', lambda *a, **k: types.SimpleNamespace(repos={self.name: self.repo.root})), \
                 mock.patch.object(kmemory, 'problem_line', lambda path, label=None: 'memory (%s): add it' % label):
             return coordinatorstart.context(
                 {'repos_root': self.top, 'eng_review': ['EX-*']}, env={'AGENT_TEMP': empty, 'TEMP': empty},
-                cwd=self.repo.root, now=NOW, procs=[], run=run, read=reader(files), kit='H', pid=1,
+                cwd=cwd or self.repo.root, now=NOW, procs=[], run=run, read=reader(files), kit='H', pid=1,
                 pm_cfg={'sessions_file': 'S.json', 'eng_review': ['EX-*']}, machine_cfg={},
                 health=health, **kw)
 
@@ -267,6 +306,20 @@ class ContextTest(unittest.TestCase):
                             repo_checks=(('memory', boom),))
         self.assertNotIn('machine check', text)
         self.assertIn('- could not check memory: RuntimeError: disk gone', text.split('\n'))
+
+    def test_an_entry_that_names_no_repo_runs_no_repo_check(self):
+        # red first: it ran them on "<repos_root>/None". find_entry takes an entry with no repo
+        # when the session starts in repos_root itself (its top folder is '')
+        seen = []
+
+        def record(path, label):
+            seen.append((path, label))
+            return ['checked %s' % path]
+        entry = {'agent': True, 'stem': 'x-coordinator', 'name': 'x-coordinator-a1-n1'}
+        text = self.context(lambda: {}, entry=entry, cwd=self.top, repo_checks=(('memory', record),))
+        self.assertEqual(seen, [])
+        self.assertNotIn('/None', text)
+        self.assertNotIn('memory', text)
 
 
 if __name__ == '__main__':

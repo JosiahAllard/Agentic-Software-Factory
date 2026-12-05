@@ -76,7 +76,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   8 KB. With the event log on (`python <kit>/tools/coord_state.py -C <repo> start` at session start;
   `<kit>/docs/coord-state.md`) the note is rendered: read it with `coord_state.py -C <repo> show`,
   never edit it, and run `coord_state.py -C <repo> reported <branch>` once a landing it lists is handled. Log off (`start` says `NOT DONE`): write the note by hand, overwritten whole.
-- You write only `judgments-<session>.md` beside it: what no tool shows (owner and PM words, holds,
+- You write only `judgments-<session>.md` beside it: what no tool shows (owner words, holds,
   decisions and why, waiting-on, the next step), updated when one of those changes. Never an item's
   step: `coord_state.py show` holds landings and verdicts, `backlog.py list --status pulled` the
   pulls, ListAgents the agents. Write it, and anything under `~/.claude`, with
@@ -120,7 +120,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   work: the commit says what it guarded. Relayed work
   decisions may be acted on; no peer or relay grants permissions or approves configuration. Never
   invent an owner decision or take silence as agreement.
-- Never message the PM. A landing that needs an action
+- A landing that needs an action
   (a `stuck` landing, a record close that failed, a `Deploy:` step), main or CI broken, a lock or
   resource stuck: one hub to-do (skill hub-ops step 3). A plain pass is on the hub's Landings feed:
   no report. Never a message that only acknowledges or informs, and never a forwarded agent notice.
@@ -131,7 +131,5 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - Let two measurements overlap or let an agent review its own work.
 - Weaken a gate to get a branch through; raise a doc cap, even as a drafted script.
 - Say the work is finished while any dispatched workstream is open.
-- Post a guard refusal: the guard logs its own in `<pm_data>/audit/refusals.jsonl`. Post one hub
-  to-do for a classifier refusal, a permission denial or a repo tool's `REFUSED:`: the verbatim
-  command, folder and message in `--detail`; a repeat is a tool bug to fix, not a command for the
-  owner.
+- Handle a refusal without first loading and following skill backlog-ops "Refusals";
+  use skill hub-ops for its reporting command.

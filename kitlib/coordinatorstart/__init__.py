@@ -87,10 +87,13 @@ def _read(path):
 
 
 def _run(args, timeout=TIMEOUT):
-    r = gitcmd.subprocess_run(args, capture_output=True, text=True, timeout=timeout)
+    """The output of `args` read as git writes it (UTF-8). The machine-lock JSON it also reads is
+    ASCII, so the same decode serves it; any non-ASCII stderr from it shows as U+FFFD."""
+    r = gitcmd.subprocess_run(args, capture_output=True, timeout=timeout)
     if r.returncode != 0:
-        raise RuntimeError("%s exit %d: %s" % (os.path.basename(args[0]), r.returncode, r.stderr.strip()[:200]))
-    return r.stdout
+        raise RuntimeError("%s exit %d: %s" % (os.path.basename(args[0]), r.returncode,
+                                               gitcmd.text(r.stderr).strip()[:200]))
+    return gitcmd.text(r.stdout)
 
 
 def _need(cfg, key):

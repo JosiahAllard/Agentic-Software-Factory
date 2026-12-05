@@ -85,6 +85,30 @@ class Agents(unittest.TestCase):
                 self.assertNotIn('model', got, 'every tier is the account default')
                 self.assertNotIn('{{', got['developer_instructions'])
 
+    def test_only_the_coordinator_gains_a_lead_paragraph_and_its_own_inventory_tool(self):
+        """The Codex coordinator's instructions are one leading paragraph, then its body with only the
+        lines naming the list-agents tool changed; every other role is the plain substitution."""
+        c = kcontent.load(ROOT)
+        before = dict(cc.TOOLS)
+        listed = cc.TOOLS['list-agents']
+        for role in c.roles:
+            with self.subTest(role=role.name):
+                plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(), role.name,
+                                      models=cc.prose_models(), tools=cc.TOOLS).removeprefix(role.newline)
+                text = cc.substitute_body(role, c.role_names())
+                if role.name != 'coordinator':
+                    self.assertEqual(text, plain)
+                    continue
+                lead, rest = text.split(role.newline * 2, 1)
+                self.assertNotIn('\n', lead)
+                self.assertNotIn('{{', lead)
+                self.assertIn(listed, plain)
+                self.assertNotIn(listed, rest)
+                old, new = plain.split(role.newline), rest.split(role.newline)
+                self.assertEqual(len(old), len(new))
+                self.assertEqual([a for a, b in zip(old, new) if a != b], [a for a in old if listed in a])
+        self.assertEqual(cc.TOOLS, before)
+
     def test_the_test_runner_works_in_its_given_worktree_and_never_creates_one(self):
         c = kcontent.load(ROOT)
         text = cc.renderer().render(c)['hosts/codex/shell/agents/kit-test-runner.toml'].decode('utf-8')

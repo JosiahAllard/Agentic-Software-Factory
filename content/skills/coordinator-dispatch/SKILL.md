@@ -57,7 +57,7 @@ Rules:
 - Busy agent may miss queued message: resend in full.
 - Background run dies with agent: replacement reads logs first; before resume/replace check its jobs, lock runs, ports, worktree.
 - Few long-running agents.
-- **Agents that die together** (API error, usage limit): shared resources first (orphans, stale locks, ports, main vs remote); continue each with short summary, most valuable first. Usage limit: tell PM, wait.
+- **Agents that die together** (API error, usage limit): shared resources first (orphans, stale locks, ports, main vs remote); continue each with short summary, most valuable first. Usage limit: wait.
 - Host planner may lack write tool: plan in report. Never assume one host's agents, tools, file names on another.
 
 ## Upkeep

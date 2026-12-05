@@ -5,7 +5,7 @@ description: Use when you price a backlog record (PM or coordinator) - the check
 
 # Backlog pricing
 
-`python <kit>/tools/backlog.py -C <worktree> set <ID> --priority <n> --priority-by <who>` (skill backlog-ops, step 8). Coordinator: prices 1-5 on unpriced (`--priority-by agent`, or `owner` recording an owner-given price); never over PM/owner price.
+`python <kit>/tools/backlog.py -C <worktree> set <ID> --priority <n> --priority-by <who>` (skill backlog-ops, step 8). Coordinator: prices 1-5 on unpriced (`--priority-by agent`, or `owner` recording an owner-given price); never over an owner or `pm` price.
 
 ## A. Before pricing: close or narrow
 

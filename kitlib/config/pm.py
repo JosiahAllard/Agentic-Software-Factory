@@ -69,10 +69,10 @@ def _toplevel(path):
     from kitlib.git import cmd as gitcmd     # here, not at the top: only this line needs git
     try:
         r = gitcmd.subprocess_run(["git", "-C", path, "rev-parse", "--show-toplevel"],
-                                  capture_output=True, text=True, timeout=TIMEOUT)
+                                  capture_output=True, timeout=TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
-    top = r.stdout.strip() if r.returncode == 0 else ""
+    top = gitcmd.text(r.stdout).strip() if r.returncode == 0 else ""
     return os.path.basename(top.rstrip("/")) or None
 
 

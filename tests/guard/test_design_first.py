@@ -93,6 +93,13 @@ class DesignFirst(unittest.TestCase):
         self.assertEqual(dr.read_pass(self.git_dir),
                          {'reviewer': AID, 'branch': 'kit/wt', 'file': self.design, 'sha256': self.sha})
 
+    def test_a_detached_head_is_refused_though_its_branch_has_an_approval(self):
+        W.World.approve(self.git_dir, 'kit/wt')
+        self.passed(self.write('pkg', 'new.py'))
+        self.w.git.current_branch = lambda cwd: ('', None)
+        self.refused(self.write('pkg', 'new.py'))
+        del self.w.git.current_branch
+
     def test_each_flaw_blocks_the_write(self):
         session = '9f1c2a3b-0000-4000-8000-000000000001'
         unc = '\\\\server\\share\\design.md'

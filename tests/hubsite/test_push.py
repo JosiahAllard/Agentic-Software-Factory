@@ -1691,6 +1691,46 @@ class JobPushTest(PushCase):
         self.worker.send_jobs()
         self.assertEqual(len(self.jobs_sent()), 1)
 
+    def test_session_events_go_to_the_repos_coordinator_and_never_to_pm(self):
+        self.push.states['kit'] = push.NO_SESSION      # bgfail: kept and retried
+        self.worker.job_event('session-watch', 'bgfail', 'kit:r1')
+        self.worker.job_event('session-watch', 'usage', '2:seven_day:96')
+        self.worker.job_event('session-watch', 'limit', 'w')
+        self.worker.job_event('session-watch', 'reset', '2:seven_day:3')
+        self.worker.send_jobs()
+        self.push.states['kit'] = push.WRITTEN
+        self.t += push.SCHEDULE_S[0]
+        self.worker.send_jobs()
+        self.assertEqual([t.splitlines()[0] for t in self.jobs_sent()], [
+            '[hub push] job session-watch bgfail detail:kit:r1 route:kit attempt:1',
+            '[hub push] job session-watch bgfail detail:kit:r1 route:kit attempt:2'])
+        self.assertEqual({r for r, _ in self.push.calls}, {'kit'})
+        for text in self.jobs_sent():
+            self.assertNotIn('<', text)
+
+    def test_idle_and_stopped_go_to_a_live_coordinator_or_are_dropped_at_once(self):
+        self.push = ResolvingPush({'kit'})
+        self.worker = self.make()
+        self.worker.job_event('session-watch', 'idle', 'kit:w')
+        self.worker.job_event('session-watch', 'stopped', 'kit:w2')
+        self.worker.send_jobs()
+        self.assertEqual(sorted(t.splitlines()[0] for t in self.jobs_sent()), [
+            '[hub push] job session-watch idle detail:kit:w route:kit attempt:1',
+            '[hub push] job session-watch stopped detail:kit:w2 route:kit attempt:1'])
+        self.push.live.clear()                          # none live: nothing is owed, no retry
+        self.worker.job_event('session-watch', 'idle', 'kit:w3')
+        self.worker.send_jobs()
+        self.t += push.SCHEDULE_S[-1]
+        self.worker.send_jobs()
+        self.assertEqual(len(self.jobs_sent()), 2)
+        self.assertEqual(self.worker._jobs, {})
+
+    def test_idle_with_a_delivery_object_that_cannot_resolve_is_not_pushed(self):
+        self.worker.job_event('session-watch', 'idle', 'kit:w')     # FakePush has no resolve
+        self.worker.send_jobs()
+        self.assertEqual(self.push.calls, [])
+        self.assertEqual(self.worker._jobs, {})
+
     def test_an_event_naming_no_configured_repository_is_pushed_to_nobody(self):
         self.worker.job_event('unblock-conditions', 'unblocked', 'elsewhere:FOO')
         self.worker.job_event('staging-promote', 'promote-red', 'elsewhere:0123456789')

@@ -2223,6 +2223,7 @@ class Claims(JobBase):
         self.assertEqual(U.claims(self.load(), NOW), {'kit'})
         self.put(crossing(D.STARTED, phase_at=NOW - U.CLAIM_TTL_S))
         self.assertEqual(U.claims(self.load(), NOW), set())
+        self.assertEqual(set(U.open_crossings(self.load())), {'kit'})      # open at any age
 
     def test_no_file_claims_nothing(self):
         self.assertEqual(U.claims(self.load(), NOW), set())
@@ -2232,6 +2233,8 @@ class Claims(JobBase):
             f.write('nope')
         with self.assertRaises(LaunchError):
             U.claims(self.load(), NOW)
+        with self.assertRaises(LaunchError):
+            U.open_crossings(self.load())
 
 
 class Make(JobBase):

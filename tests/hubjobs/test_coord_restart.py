@@ -1656,6 +1656,10 @@ class ReadyJob(JobBase):
         self.assertIn("kit: ready to restart (C-005): the usage crossover has a crossing open", self.go())
         self.assertEqual(self.calls, [])
         self.assertIsNone(self.ready())
+        self.write('usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW - 3 * 3600}}})
+        self.assertIn("kit: ready to restart (C-005): the usage crossover has a crossing open", self.go())  # past the 2 h claim
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
 
     def test_a_record_older_than_the_session_is_taken_and_ignored(self):
         self.asked(at_ago=7200)

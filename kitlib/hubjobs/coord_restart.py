@@ -108,7 +108,7 @@ in, `launch.py stop --name OLD --pid P --successor NEW`) or `stop` (`launch.py s
 P`, so stop.log holds it as a deliberate stop and the wake starts it again), at most one child per
 run, decided by ready_step. Acted on only when: its C-number is above the last one taken; one
 process of the stem runs, created before the record's `at`; the usage crossover has no crossing open
-for the key (the crossover asks for these records itself); the transcript has been quiet
+for the key, of any age (usage_crossover.open_crossings; the down path's claims lapse after 2 h) (the crossover asks for these records itself); the transcript has been quiet
 _crossover_decide.QUIET_S; and the session has not written since the record, READY_SLACK_S allowed
 (a session resumed after it: the record is stale, taken and ignored). A `restart` also needs autostart not off
 and fewer than RECYCLE_CAP recycles in CAP_WINDOW_S; a `stop` on a key the owner switched on is
@@ -901,7 +901,8 @@ class RestartJob(object):
             started = (key, d, entry)
         acted = False
         if started is None:
-            acted, moved = self._ready_pass(ctx, sessions, rows, records, toggles, claimed, now, notes)
+            acted, moved = self._ready_pass(ctx, sessions, rows, records, toggles,
+                                            usage_crossover.open_crossings(self.settings), now, notes)
             changed = changed or moved
         idle = not_running(sessions, live)
         left = ['%s (%s)' % kr for kr in idle if kr[1] != 'down']
@@ -1029,7 +1030,7 @@ class RestartJob(object):
         if code != 0:
             raise StartFailed('%s exited %s: %s' % (what, code, (lines or ['no output'])[-1]))
 
-    def _ready_pass(self, ctx, sessions, rows, records, toggles, claimed, now, notes):
+    def _ready_pass(self, ctx, sessions, rows, records, toggles, crossings, now, notes):
         """(acted, records changed): ready_step for each coordinator entry with a live session of
         its stem or a record taken, and its step done (acted: a child or a sessions.json move); at
         most one child (a recycle or a stop).
@@ -1055,7 +1056,7 @@ class RestartJob(object):
                 continue
             name = live[0].name if live else None
             quiet = None if find is None else (lambda name=name: transcript_ages(find, [name], now).get(name))
-            d = ready_step(key, entry, live, ready, newest.get(key), key in claimed, quiet,
+            d = ready_step(key, entry, live, ready, newest.get(key), key in crossings, quiet,
                            toggles.get(key) is True, now)
             if d.note:
                 notes.append('%s: %s' % (key, d.note))
@@ -1104,7 +1105,7 @@ class RestartJob(object):
         from kitlib.hubjobs import usage_crossover      # it imports this module
         from kitlib.launcher import handoff
         again = (self.hub.handoffs() or {}).get(key)
-        if key in usage_crossover.claims(self.settings, self.clock()) or D.c_number(again) != D.c_number(record):
+        if key in usage_crossover.open_crossings(self.settings) or D.c_number(again) != D.c_number(record):
             return None
         acct = str(entry.get('account'))       # what `handoff --recycle` keeps
         taken = {'c': D.c_number(record), 'kind': record['kind'], 'at': record.get('at'), 'old': old.name,

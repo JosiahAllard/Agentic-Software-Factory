@@ -790,6 +790,21 @@ class BlenderMcp(Base):
         from kitlib import blendermcp
         self.assertLessEqual(set(rolepolicy.BLENDER_WRITES), set(blendermcp.TOOL_NAMES))
 
+    def test_comfy_generating_tools_are_refused_to_the_no_edit_roles(self):
+        for role in ('reviewer', 'test-runner', 'lander'):
+            with self.subTest(role=role):
+                d = self.denied(self.mcp('comfy_image', role, server='comfy'), 'role-blender')
+                self.assertIn('comfy_image', d.reason)
+                self.assertIn('comfy_check', d.reason)
+
+    def test_comfy_check_passes_and_a_write_role_generates(self):
+        self.allowed(self.mcp('comfy_check', 'reviewer', server='comfy'))
+        self.allowed(self.mcp('comfy_template', 'senior-worker', server='comfy'))
+
+    def test_the_comfy_names_are_the_servers(self):
+        from kitlib import comfymcp
+        self.assertEqual(rolepolicy.COMFY_WRITES, comfymcp.WRITE_TOOLS)
+
 
 class Switch(unittest.TestCase):
     """guard.role_policy is the one switch: off (false or unset), no mode holds any role."""

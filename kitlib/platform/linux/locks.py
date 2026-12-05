@@ -1,11 +1,12 @@
 """The lock's exclusion on Linux: fcntl.flock on a file,
-where Windows uses a named mutex, a run's liveness mutex and msvcrt.locking. The kernel drops a
+where Windows uses a named mutex, a run's liveness mutex and a byte-range lock. The kernel drops a
 flock when the last descriptor of its open file description closes, so a holder that dies, however
 it dies, frees the lock: Windows's "an abandoned mutex counts as free". A flock belongs to the open
 file description, not to the process, so two descriptors in one process (two threads, two
 TreeLocks) exclude each other as two Windows handles do; fcntl.lockf locks belong to the process
 and would not. Every descriptor is opened O_CLOEXEC, so a child started with exec never inherits a
-lock. Imported only from the Linux branches of kitlib.lock.store and kitlib.fs.treelock.
+lock. Imported by the Linux branches of kitlib.lock.store and as the Linux backend's files area
+(kitlib.platform.api "Files": lock_fd, unlock_fd, fd_path).
 
   hold(path, wait_s, name)   a context manager: LOCK_EX on `path`, recursive for its thread and
                              exclusive of every other thread and process; OSError when it is not
@@ -14,8 +15,10 @@ lock. Imported only from the Linux branches of kitlib.lock.store and kitlib.fs.t
                              holds it (Store.run_mutex)
   run_lock_held(path)        True while a RunLock holds `path`, False when none does, None when it
                              cannot be told (Store.run_mutex_held)
-  lock_fd(fd), unlock_fd(fd) LOCK_EX | LOCK_NB and LOCK_UN on a descriptor (kitlib.fs.treelock);
-                             a busy lock raises OSError with an errno in BUSY_ERRNOS
+  lock_fd(fd, at)            LOCK_EX | LOCK_NB on a descriptor, the whole file (`at`, Windows's
+                             byte, is unused); BlockingIOError when another holds it
+  unlock_fd(fd, at)          LOCK_UN
+  fd_path(fd)                the file's path from /proc/self/fd, or None
 
 Off Linux (no fcntl) every call raises PlatformUnsupported naming what was asked."""
 import contextlib
@@ -43,15 +46,31 @@ def _need(what):
         raise PlatformUnsupported('%s needs fcntl.flock (Linux); this platform has none' % what)
 
 
-def lock_fd(fd):
-    """LOCK_EX | LOCK_NB on fd: OSError (an errno in BUSY_ERRNOS) when another holds it."""
+def lock_fd(fd, at):
+    """LOCK_EX | LOCK_NB on fd's whole file (`at` is Windows's byte): BlockingIOError when another
+    holds it, OSError for any other failure."""
     _need('a file lock')
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if e.errno in BUSY_ERRNOS and not isinstance(e, BlockingIOError):
+            raise BlockingIOError(errno.EAGAIN, 'the lock is held by another descriptor')
+        raise
 
 
-def unlock_fd(fd):
+def unlock_fd(fd, at):
     _need('a file lock')
     fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def fd_path(fd):
+    """The path of the file fd is open on, from /proc/self/fd; None when it cannot be read or the
+    file was removed."""
+    try:
+        path = os.readlink('/proc/self/fd/%d' % fd)
+    except OSError:
+        return None
+    return None if path.endswith(' (deleted)') or not path.startswith('/') else path
 
 
 def _open(path, flags):

@@ -102,19 +102,21 @@ def stop(found, in_job, terminate=None, snapshot=None, descendants=None, connect
     daemon starts after the read is not ended. A pair two stopped trees share is ended once. A
     daemon left running keeps its tree running, so a daemon in that tree, or serving a process
     in it (a Kotlin daemon a left Gradle daemon compiles on), is left too. Whatever cannot be
-    read leaves the daemon running. [(pid, label, result)]: terminate_verified's result for the
-    daemon itself, or "left: <why>"."""
-    from . import process, tcp            # Windows only; fakes stand in for each in tests
+    read leaves the daemon running: "its connections could not be read" is said of the process
+    snapshot too, and of a connection table that cannot be read or whose owners cannot be read for
+    a pid of a judged tree (connections(cover), cover the set of those pids, daemons and
+    descendants, read after the trees). [(pid, label, result)]: terminate_verified's result for
+    the daemon itself, or "left: <why>"."""
+    from . import process, tcp            # fakes stand in for each in tests
     terminate = terminate or process.terminate_verified
     snapshot = snapshot or process.snapshot
     descendants = descendants or process.descendants
     connections = connections or tcp.connections
     try:
         snap = snapshot()
-        conns = connections()
     except Exception as e:                  # noqa: BLE001 - cannot tell: leave them all
-        why = "its connections could not be read (%s)" % e
-        return [(pid, label, "left: " + why) for pid, _ct, label in found]
+        gone = "its connections could not be read (%s)" % e
+        return [(pid, label, "left: " + gone) for pid, _ct, label in found]
     pairs, trees, why = {}, {}, {}          # pairs: the judged tree, parents before children
     for pid, ct, _label in found:
         try:
@@ -123,6 +125,11 @@ def stop(found, in_job, terminate=None, snapshot=None, descendants=None, connect
             pairs[pid] = [(int(pid), ct)]
             why[pid] = "its process tree could not be read (%s)" % e
         trees[pid] = {p for p, _c in pairs[pid]}
+    try:                                    # the tree's fds must be readable: its pids are the cover
+        conns = connections(set().union(*trees.values()))
+    except Exception as e:                  # noqa: BLE001 - cannot tell: leave them all
+        gone = "its connections could not be read (%s)" % e
+        return [(pid, label, "left: " + gone) for pid, _ct, label in found]
     asked = {}
 
     def where(p):                           # one question per peer, however many passes

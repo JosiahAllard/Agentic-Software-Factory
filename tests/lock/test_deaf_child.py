@@ -10,10 +10,9 @@ import unittest
 
 from .helpers import StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import background as bg
-    from kitlib.lock import run as rm
-    from kitlib.proc import process
+from kitlib.lock import background as bg
+from kitlib.lock import run as rm
+from kitlib.proc import process
 
 DEAF = "import os,sys,time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(300)"
 

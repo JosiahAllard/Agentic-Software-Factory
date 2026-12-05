@@ -34,8 +34,9 @@ def sse_body(items):
 
 
 def tool_routes(tools):
-    """{name: (namespace or None, spec)} of a provider request's tools, namespaces opened."""
-    routes = {}
+    """[(namespace or None, name, spec)] of a provider request's tools, namespaces opened: two
+    namespaces may each hold a tool of the same name."""
+    routes = []
     def inspect(specs, namespace=None):
         for spec in specs:
             if not isinstance(spec, dict):
@@ -43,7 +44,7 @@ def tool_routes(tools):
             if spec.get('type') == 'namespace':
                 inspect(spec.get('tools', []), spec.get('name'))
             elif isinstance(spec.get('name'), str):
-                routes[spec['name']] = (namespace, spec)
+                routes.append((namespace, spec['name'], spec))
     inspect(tools)
     return routes
 
@@ -109,8 +110,8 @@ def _handler():
                 request = json.loads(self.rfile.read(size))
                 model = request.get('model')
                 found = tool_routes(request.get('tools', []))
-                routes = {name: namespace for name, (namespace, _spec) in found.items()}
-                declarations = {name: spec for name, (_namespace, spec) in found.items()}
+                routes = {name: namespace for namespace, name, _spec in found}
+                declarations = {name: spec for _namespace, name, spec in found}
                 def names(specs):
                     return [name for spec in specs if isinstance(spec, dict) for name in
                             (names(spec.get('tools', [])) if spec.get('type') == 'namespace' else [spec.get('name', spec.get('type'))])]

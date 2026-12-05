@@ -94,6 +94,8 @@ class Facts(unittest.TestCase):
         self.assertEqual(facts(a, b, None)['4_timeout']['observed'], 'cut off after 60.2 s')
         a['slow'] = {'seconds': 90.1, 'output': {'slept': SLOW_SECONDS, 'pid': 3}}
         self.assertEqual(facts(a, b, None)['4_timeout']['observed'], 'over %d s' % SLOW_SECONDS)
+        a['slow'] = {'seconds': 0.0, 'output': {'raw': 'MCP tool call requires approval'}}
+        self.assertEqual(facts(a, b, None)['4_timeout']['observed'], INCONCLUSIVE)
 
     def test_unowned_found_only_in_the_servers_own_ancestors(self):
         found = facts(*_scenarios(), None)['5_unowned']['observed']
@@ -112,9 +114,12 @@ class Provider(unittest.TestCase):
     def test_namespaced_mcp_tool_resolves_once(self):
         routes = tool_routes([{'type': 'namespace', 'name': 'mcp__pmkit_fwd__', 'tools': [
                                   {'type': 'function', 'name': 'probe'}, {'type': 'function', 'name': 'slow'}]},
-                              {'type': 'function', 'name': 'mcp__machine-lock__probe'}])
+                              {'type': 'namespace', 'name': 'mcp__machine_lock__', 'tools': [
+                                  {'type': 'function', 'name': 'probe'}]},
+                              {'type': 'function', 'name': 'mcp__hub__probe'}])
         self.assertEqual(resolve_tool(routes, 'pmkit_fwd', 'probe'), ('probe', 'mcp__pmkit_fwd__'))
-        self.assertEqual(resolve_tool(routes, 'machine-lock', 'probe'), ('mcp__machine-lock__probe', None))
+        self.assertEqual(resolve_tool(routes, 'machine-lock', 'probe'), ('probe', 'mcp__machine_lock__'))
+        self.assertEqual(resolve_tool(routes, 'hub', 'probe'), ('mcp__hub__probe', None))
         with self.assertRaises(ValueError):
             resolve_tool(routes, 'absent', 'probe')
 
@@ -127,4 +132,5 @@ class Provider(unittest.TestCase):
         inner = json.dumps({'pid': 4})
         self.assertEqual(payload([{'type': 'input_text', 'text': inner}]), {'pid': 4})
         self.assertEqual(payload(json.dumps({'content': [{'type': 'text', 'text': inner}]})), {'pid': 4})
+        self.assertEqual(payload('Wall time: 0.08 seconds\nOutput:\n' + inner), {'pid': 4})
         self.assertEqual(payload('timed out'), {'raw': 'timed out'})

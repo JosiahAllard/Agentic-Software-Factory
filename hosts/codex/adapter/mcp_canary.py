@@ -56,6 +56,9 @@ FWD_SERVER = 'pmkit_fwd'
 B_SERVER = 'pmkit_probe'
 A_MODEL, B_MODELS = 'pmkit-mcp-marked', ('pmkit-mcp-chat-1', 'pmkit-mcp-chat-2')
 SESSION_NAME = 'mcp-canary'
+# Without it this build refuses every call ("MCP tool call requires approval, but approval policy is
+# never"); the canary approves its own throwaway servers' tools in its own config only.
+APPROVE = 'approve'
 
 
 def _write(target):
@@ -118,23 +121,29 @@ def serve_stdio():
 
 
 def resolve_tool(routes, server, tool):
-    """(name, namespace) of `server`'s `tool` among a request's tool_routes; ValueError unless one."""
-    found = [(name, namespace) for name, (namespace, _spec) in routes.items()
-             if name.endswith(tool) and server in (namespace or '') + name]
+    """(name, namespace) of `server`'s `tool` among a request's tool_routes; ValueError unless one.
+    Codex may write a server name's `-` as `_`, so both are read alike."""
+    wanted = server.replace('-', '_')
+    found = [(name, namespace) for namespace, name, _spec in routes
+             if name.endswith(tool) and wanted in ((namespace or '') + name).replace('-', '_')]
     if len(found) != 1:
-        raise ValueError('no single %s tool of %s among %s' % (tool, server, sorted(routes)))
+        raise ValueError('no single %s tool of %s among %s' % (
+            tool, server, sorted('%s%s' % (namespace or '', name) for namespace, name, _spec in routes)))
     return found[0]
 
 
 def payload(output):
-    """The probe server's answer inside a function_call_output: a dict, else {'raw': text}."""
+    """The probe server's answer inside a function_call_output: a dict, else {'raw': text}. The text
+    may carry Codex's wall-time header before the tool's own text."""
     text = output
     if isinstance(output, list):
         text = ''.join(item.get('text', '') for item in output if isinstance(item, dict))
     if not isinstance(text, str):
         return {'raw': json.dumps(output)}
+    # This build hands the model "Wall time: <s> seconds", a line "Output:", then the tool's text.
+    head, marker, body = text.partition('Output:')
     try:
-        value = json.loads(text)
+        value = json.loads(body if marker and head.startswith('Wall time:') else text)
     except ValueError:
         return {'raw': text}
     if isinstance(value, dict) and isinstance(value.get('content'), list):
@@ -207,7 +216,8 @@ def _output(provider, model, index):
 
 
 def _server(script, kit, env_vars):
-    return {'command': sys.executable, 'args': [str(script), str(kit)], 'env_vars': list(env_vars)}
+    return {'command': sys.executable, 'args': [str(script), str(kit)], 'env_vars': list(env_vars),
+            'default_tools_approval_mode': APPROVE}
 
 
 def _overrides(values):
@@ -248,6 +258,7 @@ def scenario_a(exe, base, outside, script, profile):
         lock = _server(script, profile.kit_root, ())
         replaced = {'mcp_servers.%s.command' % launcher.LOCK_SERVER: lock['command'],
                     'mcp_servers.%s.args' % launcher.LOCK_SERVER: lock['args']}
+        lock_approval = {'mcp_servers.%s.default_tools_approval_mode' % launcher.LOCK_SERVER: APPROVE}
         argv = list(planned.argv)
         for index in range(len(argv) - 1):
             if argv[index] == '--config' and argv[index + 1].split('=', 1)[0] in replaced:
@@ -256,6 +267,7 @@ def scenario_a(exe, base, outside, script, profile):
         extra = dict(provider_overrides(provider.server_port, A_MODEL),
                      **_flatten('mcp_servers.' + FWD_SERVER,
                                 _server(script, profile.kit_root, ('PM_KIT_ROOT',) + ENV_SEEN[:2])),
+                     **lock_approval,
                      **{'approval_policy': 'never', 'windows.sandbox': 'unelevated',
                         'features.plugins': False, 'features.apps': False, 'web_search': 'disabled'})
         cut = argv.index('--')
@@ -308,7 +320,8 @@ def scenario_b(exe, base, outside, script, profile):
     try:
         values = dict(provider_overrides(provider.server_port, B_MODELS[0]),
                       **_flatten('mcp_servers.' + B_SERVER, _server(script, profile.kit_root, ('PM_KIT_ROOT',))),
-                      **{'windows.sandbox': 'unelevated', 'features.hooks': False, 'features.apps': False,
+                      **{'approval_policy': 'never',
+                         'windows.sandbox': 'unelevated', 'features.hooks': False, 'features.apps': False,
                          'features.plugins': False, 'features.shell_tool': False, 'web_search': 'disabled'})
         argv = [exe, '--no-daemon', 'app-server', '--listen', 'stdio://'] + _overrides(values)
         events = []
@@ -388,6 +401,8 @@ def _timeout(a):
                         stderr_tail=a['stderr_tail'])
     if slow['output'].get('slept') == SLOW_SECONDS:
         return _verdict('over %d s' % SLOW_SECONDS, seconds=slow['seconds'])
+    if slow['seconds'] < 1:
+        return _verdict(INCONCLUSIVE, seconds=slow['seconds'], output=slow['output'])
     return _verdict('cut off after %s s' % slow['seconds'], output=slow['output'])
 
 

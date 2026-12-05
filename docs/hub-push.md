@@ -129,10 +129,13 @@ store's git push (the `push` setting).
   `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
-  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`), each owed once per
+  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
+  `bgfail`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
-  detail's first field names (`approval-expired`: of the expired approval's own repository). Every
+  detail's first field names (`approval-expired`: of the expired approval's own repository). `idle` and
+  `stopped` (`<repo>:<session>`) go to a live coordinator only (`push.LIVE_ONLY`): with none live, or a
+  host with no key-resolving `resolve`, they are dropped at once, logged, not retried. Every
   other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block
   shows it. `unblock-conditions` (`kitlib/hubjobs/unblock_conditions.py`, every 300 s) reads
   each `launcher.repos` repository's store with no fetch and, on each blocked record, each `until`
@@ -182,9 +185,10 @@ store's git push (the `push` setting).
   says a new staging tip clears it. A hand-run `promote.py --hunt` on a red already pushed posts no item, a culprit found
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
-  session checks every 60 s, first at 30 s, and raises at most one event a run, pushed to nobody: one event as its kind
-  (`idle`, `stopped`, `limit`, `usage`, `reset`, `bgfail`, `locknotice`, `remote`, `error`) with its
-  subject (session, run or notice id, check) as the detail, `usage` and `reset` with
+  session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a
+  `bgfail` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
+  (above); any other event is at most one a run, pushed to nobody: its kind (`limit`, `usage`, `reset`, `locknotice`, `remote`, `error`)
+  with its subject (run or notice id, check) as the detail, `usage` and `reset` with
   `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with
   times).
   `usage-crossover` (`kitlib/hubjobs/usage_crossover.py`, every 300 s, first at 60 s, before

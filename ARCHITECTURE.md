@@ -149,7 +149,7 @@ One package writes each kind of data; others read it through that package.
 | `.kit.json`, the machine config, the PM-repo pointer, the PM-data record | `config` | the repository; the PM repository's `.pm-kit/`; the machine registry |
 | The lock store (runs, holds, queue, history) | `lock` | the machine's lock folder, under named mutexes |
 | Landing lock, gate-OK record, in-flight mark, verdict-queue entry (format and place) | `records` | the git common dir, or the dev drive outside every checkout |
-| The design review pointer, the design pass record, the old design approval (names, format, place) | `records` | a linked worktree's git dir; the coordinator writes the pointer, the guard's design-first the pass record, nothing the old approval |
+| The design review pointer, the design pass record (names, format, place) | `records` | a linked worktree's git dir; the coordinator writes the pointer, the guard's design-first the pass record |
 | Result record, gate reuse cache, gate budget | `gate` | the dev drive, outside every checkout |
 | The verdict queue's entries | `landing` | the git common dir |
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |

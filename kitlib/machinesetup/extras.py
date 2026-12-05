@@ -126,7 +126,8 @@ class Host(schedhost.Host):
                  % tuple(_ps_quote(x) for x in (path, target, args, workdir, description)))
 
     def icacls(self, args):
-        r = subprocess.run(['icacls'] + list(args), capture_output=True, text=True, creationflags=no_window_flags(0))
+        r = subprocess.run(['icacls'] + list(args), capture_output=True, encoding='oem',
+                           errors='replace', creationflags=no_window_flags(0))
         if r.returncode != 0:
             raise RuntimeError('icacls exit %d: %s' % (r.returncode, (r.stdout + r.stderr).strip()))
         return r.stdout

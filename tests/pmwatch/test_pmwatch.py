@@ -111,6 +111,21 @@ class AlertEvents(unittest.TestCase):
                               "the relaunch failed within 60 s"])
         self.assertEqual(W.alert_events(set(seen), self.d), ([], ["r-1.json"]))
 
+    def test_the_alerts_repo_is_in_the_line_unless_it_has_a_space(self):
+        self.put("r-7", None, raw=json.dumps({"id": "r-7", "reason": "x", "repo": "kit"}))
+        self.put("r-8", None, raw=json.dumps({"id": "r-8", "reason": "x", "repo": "two words"}))
+        self.assertEqual(W.alert_events(set(), self.d)[0],
+                         ["BGFAIL run r-7 repo=kit x", "BGFAIL run r-8 x"])
+
+    def test_session_repos_leaves_out_coordinators_and_notes(self):
+        path = os.path.join(self.d, "sessions.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"a": {"name": "w", "repo": "kit"}, "b": {"name": "c", "repo": "kit", "agent": "x"},
+                       "d": {"name": "z", "repo": "kit", "agent": ""}, "_n": {"name": "n", "repo": "kit"},
+                       "e": {"name": "norepo"}}, f)
+        self.assertEqual(W.session_repos(path), {"w": "kit", "z": "kit"})   # a falsy agent is a worker
+        self.assertEqual(W.session_repos(os.path.join(self.d, "none.json")), {})
+
     def test_missing_folder_is_quiet(self):
         self.assertEqual(W.alert_events({"r-9.json"}, os.path.join(self.d, "none")), ([], []))
 

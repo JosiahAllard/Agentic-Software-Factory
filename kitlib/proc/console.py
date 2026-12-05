@@ -22,6 +22,8 @@ characters, with secrets masked (_mask); it never raises.
 
 Windows only: off Windows install() does nothing, and has_console() answers True without asking
 kernel32, so kitlib.proc.spawn and no_window_flags add nothing there.
+
+output_encoding (from the Windows module) is the codec a console tool's pipe output is read with.
 """
 import os
 import sys
@@ -29,7 +31,7 @@ import sys
 from kitlib.platform.windows import console as _win
 from kitlib.platform.windows.console import (  # noqa: F401  (the face's names)
     ALLOCATED, ATTACHED, CONSOLE_CHOICE, CREATE_NO_WINDOW, MARK, NONE, PRESENT, has_console,
-    installed)
+    installed, output_encoding)
 
 LOG_NAME = 'kit-console-incidents.log'
 CARRIER_LOG_ENV = 'KIT_CONSOLE_INCIDENT_LOG'   # a path that replaces the carrier's log: the tests' own file

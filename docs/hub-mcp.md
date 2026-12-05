@@ -75,7 +75,7 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 `hub_handoff_ready` records a session's hand-off beside its ready reply to the PM (skill
 session-handoff), as `tools/hub.py handoffs add` does (docs/hub-approvals.md "handoffs/C-NNN"): `kind`
 is the reply's word, or `checkin` from a successor that has read its note and taken over,
-`state_path` its state note path and `from` the session's own launcher key (`pm` for the PM), which
+`state_path` its state note path and `from` the session's own launcher key, which
 the hub checks as a question's `from`. The hub stamps the time; `GET /handoffs` reads each session's
 newest record.
 

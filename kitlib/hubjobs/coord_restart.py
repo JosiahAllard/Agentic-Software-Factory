@@ -72,7 +72,7 @@ reading under the limit still starts there.
 
 The hub is the only thing that restarts agents (the launcher's sign-in task is retired,
 docs/launcher.md "Autostart"). After a boot it also runs, once, `launch.py after-reboot` as a
-detached windowless child: it starts the plain sessions and resumes the PM, and leaves the
+detached windowless child: it starts the plain sessions, and leaves the
 coordinators to this job. It runs once per boot, at any uptime: on the hub process's first run
 whose boot (now - uptime) is not the one kept, so a late sign-in still gets it and a hub restart in
 the same boot does not. With no boot kept at all (a first install, a lost file) and the machine up
@@ -779,7 +779,7 @@ class RestartJob(object):
             self._write_records(records)
         if action == MARK:
             return None
-        return 'after a boot: launch.py after-reboot started (plain sessions and the PM; after-reboot.log)'
+        return 'after a boot: launch.py after-reboot started (plain sessions; after-reboot.log)'
 
     def _owner_on(self, on_down, down, now, notes):
         """The keys of `on_down` (switched on in the hub's Settings and down) with no PM fill hold

@@ -88,7 +88,6 @@ class Parse(unittest.TestCase):
         self.assertIsNone(daemons.why_left(10, set(), conns, {30: "in", 40: "in"}.get))
 
 
-@windows_only("the connection table is Windows only")
 class RealTable(unittest.TestCase):
     def test_a_connection_this_test_opens_is_found_with_its_owner(self):
         srv = socket.socket()
@@ -107,6 +106,7 @@ class RealTable(unittest.TestCase):
         ours = [c for c in conns if port in (c[0][2], c[1][2])]
         self.assertEqual(tcp.peers({os.getpid()}, ours), [(os.getpid(), os.getpid())] * 2)
 
+    @windows_only("Linux listeners name no owner")
     def test_a_listener_this_test_opens_is_found_with_its_owner(self):
         srv = socket.socket()
         self.addCleanup(srv.close)
@@ -172,7 +172,9 @@ class LinuxConnections(unittest.TestCase):
 
     def test_on_linux_connections_reads_proc_net(self):
         paths = proc_files(self, ROWS)
-        with mock.patch("kitlib.platform.NAME", "linux"),                 mock.patch("kitlib.platform.linux.tcp.PROC_NET", paths),                 mock.patch("kitlib.platform.linux.tcp.socket_owners", return_value={}) as owners:
+        with mock.patch("kitlib.platform.NAME", "linux"), \
+                mock.patch("kitlib.platform.linux.tcp.PROC_NET", paths), \
+                mock.patch("kitlib.platform.linux.tcp.socket_owners", return_value={}) as owners:
             got = tcp.connections({7})
         owners.assert_called_once_with({7})
         self.assertEqual([c[2] for c in got], [None, None])

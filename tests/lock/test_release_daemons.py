@@ -8,15 +8,18 @@ not). The daemon here is a python child whose command line names Gradle's daemon
 process is the test's own and is ended, and waited for, at its cleanup."""
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from .helpers import StoreCase, clean_env
 from tests.platforms import windows_only
 
+from kitlib.lock import jobset
 from kitlib.lock import run as rm
 from kitlib.lock import run_end
 from kitlib.lock import run_held
@@ -599,7 +602,6 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertIsNone(escaped, "the say's failure left the release")
         self.assertEqual(self.ended()["how"], "error")
 
-    @windows_only("the test reads kernel32 JobSet's handle (s.job.h); a Linux JobSet has none")
     def test_a_done_gate_whose_daemon_results_cannot_be_said_still_closes_its_job(self):
         """Every store.say raises on the done path: stop_daemons leaves the shared daemon, cannot
         say so and does not raise, so the release goes on to close the run's job."""
@@ -614,7 +616,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
             escaped = e
         self.assertTrue(self.judged(), self.said)       # the say that fails was reached
         self.assertIsNone(escaped, "the say's failure left the release")
-        self.assertIsNone(s.job.h, "the release did not close the run's job")
+        self.assertFalse(jobset.is_open(s.job), "the release did not close the run's job")
         self.connected(c)
         cts = self.recorded()
         for pid in cts:
@@ -637,7 +639,6 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
             self.spared(daemon, plain, c)
         self.assertIn("test setup", str(caught.exception))
 
-    @windows_only("a kernel32 JobSet kill ends the command with exit code 1; a Linux JobSet's SIGKILL gives -9")
     def test_the_launchers_kill_leaves_a_daemon_another_jobs_client_uses(self):
         """Launcher.kill (what slot() yields) ends the job's processes but the shared daemon's
         tree, as a cancel does; the block then ends "done"."""
@@ -646,7 +647,8 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         daemon, _, plain = self.shared_pids()
         with s:
             s.launcher.kill()
-            self.assertEqual(s.launcher.wait(p), 1, "the command outlived the launcher's kill")
+            killed = -signal.SIGKILL if kitlib.platform.NAME == "linux" else 1    # a Windows job ends it with 1
+            self.assertEqual(s.launcher.wait(p), killed, "the command outlived the launcher's kill")
         self.assertEqual(self.ended()["how"], "done")
         self.spared(daemon, plain, c)
 

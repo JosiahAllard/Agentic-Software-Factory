@@ -172,13 +172,16 @@ class StopsOnlyWhatServesTheRun(unittest.TestCase):
         self.stop(link(10, 5000, 11, 6000), tree=[(11, 101)])
         self.assertEqual(self.killed, [11, 10])
 
-    def test_an_unreadable_table_leaves_it(self):
-        def broken(cover):
-            raise OSError("no table")
-        out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
-                           terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
-                           descendants=lambda p, ct, snap: [], connections=broken)
-        self.assertIn("could not be read", out[0][2])
+    def test_an_unreadable_table_or_a_tree_pids_fds_leave_it(self):
+        """A table that cannot be read, or the fds of a pid in a judged tree (the cover)."""
+        for err in (OSError("no table"), PermissionError("/proc/10/fd")):
+            def broken(cover, err=err):
+                raise err
+            out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
+                               terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
+                               descendants=lambda p, ct, snap: [], connections=broken)
+            self.assertEqual(out, [(10, "gradle-daemon",
+                                    "left: its connections could not be read (%s)" % err)])
 
     def test_pipe_daemons_are_always_left(self):
         out = self.stop([], found=[(10, 100, "msbuild-node"), (12, 120, "compiler-server")])
@@ -269,15 +272,6 @@ class StopsOnlyWhatServesTheRun(unittest.TestCase):
                      terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
                      descendants=broken, connections=lambda cover: seen.append(cover) or [])
         self.assertEqual(seen, [{10}])
-
-    def test_a_connection_read_that_fails_for_a_tree_pid_leaves_every_daemon(self):
-        def refuse(cover):
-            raise PermissionError("/proc/%d/fd" % min(cover))
-        out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
-                           terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
-                           descendants=lambda p, ct, snap: [], connections=refuse)
-        self.assertEqual(out, [(10, "gradle-daemon",
-                                "left: its connections could not be read (/proc/10/fd)")])
 
     def test_a_stopped_daemon_and_the_daemon_it_ended_too(self):
         """Both judged on one table before either is ended; the Kotlin daemon in the stopped

@@ -157,7 +157,6 @@ SCHEMA = {
     'ledger_dir': Field(PmRepoPath(), None, 'the rulings ledger folder: one file `<ledger_dir>/<repo>.md` per `ledger_repos` name, which it needs, unless the repo checkout holds its own `rulings/` (docs/ledger.md "Files"); set here only; older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'ledger_repos': Field(ListOf(Str(pattern=r'[a-z0-9][a-z0-9-]*', what='a lower-case repo name')), None, 'the repos `ledger.py add --repo` writes; `pm` is the machine-wide one; a repository\'s name is its folder name lower-cased with `_` as `-` (`My_Tools-Repo` is `my-tools-repo`); with `ledger_dir`, each name once, and never `all`, `standing` or the frozen file\'s name; without it, the one-file ledger\'s repo columns besides `all`, and unset: any lower-case name (docs/ledger.md)'),
     'ledger_path': Field(PmRepoPath(), None, 'the one-file rulings ledger (R-nnnn ids); set here only; once `ledger_dir` is set it is frozen: read, never written; removed one release after the split'),
-    'pending_path': Field(PmRepoPath(), None, "the owner's pending-steps file tools/pending.py edits (docs/pending.md)"),
     'scrub_patterns': Field(ListOf(Regex()), None, "case-insensitive patterns for the install's own names (repositories, owner, accounts) that the shipped-text tests and tests/scrub/test_generic.py also refuse"),
     'guard_mcp_prefix': Field(Str(), None, 'the lock MCP tool-name prefix the guard denies owner-only tools under; unset: the kit default (docs/guard-fallback.md "Lock MCP")'),
     'guard_mcp_tools': Field(ListOf(Str()), None, 'more full tool names the guard treats as the lock MCP\'s owner-only tools, as a PreToolUse payload names them (docs/guard-fallback.md "Lock MCP")'),
@@ -179,7 +178,7 @@ SCHEMA = {
 }
 
 # Which of the PM repository's two files holds each key (docs/kit-json.md "Machine config keys").
-POLICY_KEYS = ('ledger_path', 'ledger_dir', 'ledger_repos', 'pending_path',
+POLICY_KEYS = ('ledger_path', 'ledger_dir', 'ledger_repos',
                'guard_rules', 'guard_mark_roots', 'guard_agent_marks',
                'guard_mcp_tools', 'guard_mcp_prefix', 'pm_start', 'coordinator_start', 'pm_watch',
                'machine_lock', 'temp_dir', 'agent_temp_sweep',
@@ -188,7 +187,7 @@ LOCAL_KEYS = ('owner_email', 'scrub_patterns', 'launcher', 'hub', 'dev_drive')
 # Never in the PM repository's files: a ConfigError there (`pm_data` is derived: locate).
 DROPPED_KEYS = ('pm_data',)
 # POLICY_KEYS paths that may be written relative to the PM repository (resolved).
-RELATIVE_KEYS = ('ledger_dir', 'ledger_path', 'pending_path')
+RELATIVE_KEYS = ('ledger_dir', 'ledger_path')
 
 
 class HomeFenced(BaseException):

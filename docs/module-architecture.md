@@ -32,13 +32,12 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | hubvalidate | services | - | `kitlib/hubvalidate` | The Action Hub's data shapes |
 | landed | services | `records` | `kitlib/landed` | Has a commit landed |
 | launcher | services | `hubclient`, `ledger` | `kitlib/launcher` | Long-running sessions |
-| ledger | services | - | `kitlib/ledger` | The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file |
+| ledger | services | - | `kitlib/ledger` | The rulings ledger and the rulebooks (the standing rules) |
 | lock | services | - | `kitlib/lock` | The machine lock |
 | lockui | services | `lock` | `kitlib/lockui` | The schedule window's model and actions, over `lock.api` only |
 | machinepaths | services | - | `kitlib/machinepaths` | The repo checks, one each |
 | modulemap | services | `lock`, `records` | `kitlib/modulemap` | The module map |
 | ownerfiles | services | `hubvalidate`, `hubclient` | `kitlib/ownerfiles` | Owner-only paths |
-| pending | services | `ledger` | `kitlib/pending` | The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file |
 | pieces | services | - | `kitlib/pieces` | The repo checks, one each |
 | pluginsource | services | `launcher` | `kitlib/pluginsource` | The kit's export of pushed main |
 | pytests | services | - | `kitlib/pytests` | The test tools |
@@ -459,9 +458,6 @@ None: no module is open to every other.
 | ownerfiles | git | build | services uses facts |
 | ownerfiles | hubclient | build | same layer (services): ownerfiles's row names hubclient |
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
-| pending | fs | build | services uses base |
-| pending | git | build | services uses facts |
-| pending | ledger | build | same layer (services): pending's row names ledger |
 | pieces | config | build | services uses facts |
 | pluginsource | config | build | services uses facts |
 | pluginsource | fs | build | services uses base |
@@ -613,7 +609,6 @@ None: no module is open to every other.
 | tools | maintlint | build | entry uses apps |
 | tools | modulemap | build | entry uses services |
 | tools | ownerfiles | build | entry uses services |
-| tools | pending | build | entry uses services |
 | tools | pieces | build | entry uses services |
 | tools | platform | build | entry uses base |
 | tools | pluginsource | build | entry uses services |

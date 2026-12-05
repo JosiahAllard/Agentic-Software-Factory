@@ -376,13 +376,13 @@ class KitOperationExecutor:
                 or not all(isinstance(arg, str) and '\x00' not in arg for arg in args)):
             raise ValueError('unknown kit tool or invalid argv')
         tail = tuple(args)
-        if tool in {'commit', 'sync_base'} or (tool in {'ledger', 'pending'} and
+        if tool in {'commit', 'sync_base'} or (tool == 'ledger' and
                                                any(a in {'--commit', '--push'} for a in tail)):
             model = _flag(tail, '--model')
             if model is not None and model != binding.model:
                 raise ValueError('model attribution differs from the bound native model')
             if model is None:
-                if tool in {'ledger', 'pending'}:
+                if tool == 'ledger':
                     tail = (tail[0], '--model', binding.model, *tail[1:])
                 else:
                     tail = ('--model', binding.model, *tail)

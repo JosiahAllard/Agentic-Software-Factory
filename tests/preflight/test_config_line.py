@@ -58,14 +58,14 @@ class ConfigLineTest(unittest.TestCase):
         self.assertEqual(self.line(), 'config    %s (no file yet: every key has its default)' % self.shown)
 
     def test_the_files_read_are_named(self):
-        self.put({'pending_path': os.path.join(self.home, SECRET)})
+        self.put({'ledger_path': os.path.join(self.home, SECRET)})
         self.assertEqual(self.line(), 'config    %s (config.json)' % self.shown)
         self.put({'owner_email': SECRET + '@example.com'}, name=user.LOCAL_FILE_NAME)
         self.assertEqual(self.line(), 'config    %s (config.json, local.json)' % self.shown)
 
     def test_a_home_file_beside_the_pm_repositorys_is_broken_naming_its_removal(self):
         self.put({})
-        self.put_home({'pending_path': os.path.join(self.home, SECRET)}, user.DIR_NAME)
+        self.put_home({'ledger_path': os.path.join(self.home, SECRET)}, user.DIR_NAME)
         out = self.line()
         self.assertTrue(out.startswith('config    BROKEN the machine config moved to the PM '
                                        'repository'), out)
@@ -74,7 +74,7 @@ class ConfigLineTest(unittest.TestCase):
         self.assertNotIn(SECRET, out)
 
     def test_a_home_file_that_was_never_moved_is_broken(self):
-        self.put_home({'pending_path': os.path.join(self.home, SECRET)})
+        self.put_home({'ledger_path': os.path.join(self.home, SECRET)})
         out = self.line()
         self.assertTrue(out.startswith('config    BROKEN the machine config is still in the home folder'), out)
         self.assertIn('A machine config in the home folder', out)
@@ -92,7 +92,7 @@ class ConfigLineTest(unittest.TestCase):
 
     def test_a_bad_value_is_named_by_its_key_never_shown(self):
         # the strict reader's own message quotes the value (`not %r`); the line must not
-        for body, bad in (({'pending_path': [SECRET]}, 'pending_path'),
+        for body, bad in (({'ledger_path': [SECRET]}, 'ledger_path'),
                           ({'temp_dir': 'relative-%s' % SECRET}, 'temp_dir'),
                           ({'ledger_repos': [SECRET + ' Upper Case']}, 'ledger_repos')):
             with self.subTest(bad):

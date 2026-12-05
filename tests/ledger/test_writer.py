@@ -504,7 +504,7 @@ class WriteLockTest(Base):
         self.assertFalse(write.held(self.path))
 
     def test_the_writer_imports_neither_the_gate_nor_the_daily_full_run(self):
-        code = ('import sys; sys.path.insert(0, sys.argv[1]); import kitlib.ledger.write, kitlib.pending; '
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); import kitlib.ledger.write; '
                 'print(sorted(m for m in sys.modules if m.split(".")[:2] in '
                 '(["kitlib", "gate"], ["kitlib", "dailyfull"])))')
         out = subprocess.run([sys.executable, '-c', code, ROOT], capture_output=True, text=True,

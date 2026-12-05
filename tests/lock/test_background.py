@@ -15,12 +15,11 @@ from kitlib.lock.background import running_s
 from .helpers import StoreCase, clean_env
 from .test_run import store_files
 
-if os.name == "nt":
-    from kitlib.lock import background as bg
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_held
-    from kitlib.lock.store import EXIT_REQUIRE, LockError
-    from kitlib.proc import process
+from kitlib.lock import background as bg
+from kitlib.lock import run as rm
+from kitlib.lock import run_held
+from kitlib.lock.store import EXIT_REQUIRE, LockError
+from kitlib.proc import process
 
 REAL_SLEEP = time.sleep
 PID_THEN_WAIT = "import os,sys,time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"

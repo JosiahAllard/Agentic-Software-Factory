@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -410,7 +411,7 @@ class HungWrapper(StopCase):
         self.assertEqual(out.code, G.OK, out.lines)
         self.assertTrue(out.stopped and out.forced, out.lines)
         self.assertTrue(out.lines[0].startswith('STOPPED: gate run %s' % rid), out.lines)
-        self.assertEqual(p.wait(30), 1)             # terminate_verified's exit code
+        self.assertEqual(p.wait(30), 1 if os.name == 'nt' else -signal.SIGKILL)   # terminate_verified's exit code
         self.assertFalse(process.alive(child, child_ctime))
         self.assertTrue(process.alive(sibling.pid, sibling_ctime))
         self.assertIsNone(self.store.read('active/%s.json' % rid))

@@ -10,16 +10,15 @@ from unittest import mock
 from .helpers import OWNER, StoreCase, clean_env
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock import queue as qm
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_held
-    from kitlib.lock import status as st
-    from kitlib.lock.store import LockError, iso, utc_now
-    from kitlib.proc import process
+from kitlib.lock import api
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock import queue as qm
+from kitlib.lock import run as rm
+from kitlib.lock import run_held
+from kitlib.lock import status as st
+from kitlib.lock.store import LockError, iso, utc_now
+from kitlib.proc import process
 
 NOW = 1_800_000_000.0
 RID = "r-20261006T120000Z-abcdef"

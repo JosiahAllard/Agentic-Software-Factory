@@ -11,11 +11,10 @@ from unittest import mock
 from .helpers import OWNER, StoreCase, agent
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import holds as hl
-    from kitlib.lock import kinds
-    from kitlib.lock.store import LockError, iso, utc_now
-    from kitlib.proc import process
+from kitlib.lock import holds as hl
+from kitlib.lock import kinds
+from kitlib.lock.store import LockError, iso, utc_now
+from kitlib.proc import process
 
 H = datetime.timedelta(hours=1)
 

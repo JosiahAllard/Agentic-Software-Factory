@@ -23,11 +23,10 @@ import time
 
 from .helpers import FAST, OWNER, REPO, StoreCase, clean_env, own_affinity
 
-if os.name == "nt":
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock import run as rm
-    from kitlib.lock.store import utc_now
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock import run as rm
+from kitlib.lock.store import utc_now
 
 # The two record strings of the incident's kind: the old format (layout_key's, no g<gpus>) and a
 # key in today's format from a tool that saw two cards (g2, four gpu slots).

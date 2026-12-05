@@ -17,11 +17,10 @@ from unittest import mock
 from .helpers import StoreCase, clean_env
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.proc import process
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.proc import process
 
 # Starts a "daemon" and a plain leftover that outlive it, writes "<pid> <ctime>" of each (read
 # while it holds their handles, so each pid is still that child's; argv[2] is the kit's root),
@@ -89,6 +88,7 @@ class ReleaseCase(StoreCase):
 
 
 class ReleaseStopsDaemons(ReleaseCase):
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_done_gate_run_stops_the_daemon_and_leaves_the_rest(self):
         daemon, plain = self.run_leaving(gate=True)
         plain_ct = self.own(plain)
@@ -127,6 +127,7 @@ class ReleaseStopsDaemons(ReleaseCase):
         self.own(plain)
         self.assertIsNotNone(self.own(daemon), "'gates' stopped the daemon of a run not a gate")
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_stop_stops_it_after_any_run(self):
         self.store.site = {"daemons": "stop"}
         daemon, plain = self.run_leaving()
@@ -139,6 +140,7 @@ class ReleaseStopsDaemons(ReleaseCase):
         self.assertIsNotNone(self.own(daemon), "the daemon of a gate was stopped under 'leave'")
         self.assertNotIn("daemons", self.ended())
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_nested_gate_stops_the_daemons_in_its_own_job(self):
         """A gate booked inside a run that already holds what it needs (gate.py run under
         `machine_lock.py run`) has no record of its own; it still stops what its job left, since
@@ -395,6 +397,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(any("left the gradle-daemon (pid %d) running" % daemon in s
                             for s in self.said), self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_an_errored_gate_leaves_a_daemon_another_jobs_client_uses(self):
         c = self.outside_client()
         s, p = self.book_shared("outside", "worker", "plain")
@@ -403,6 +406,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertEqual(self.ended()["how"], "error")
         self.spared(daemon, plain, c)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_cancelled_gate_leaves_a_daemon_another_jobs_client_uses(self):
         c = self.outside_client()
         s, p = self.book_shared("outside", "worker", "plain", "stay")
@@ -419,6 +423,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         """True once the release said it leaves the daemon: the kill path's passes come next."""
         return any("left the gradle-daemon" in s for s in self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_second_ctrl_c_during_the_kill_still_ends_the_rest(self):
         """Ctrl+C while the cancel's passes end the job's processes: the KeyboardInterrupt goes
         up, and the release that follows (130, "interrupted", as run_command's) ends what the
@@ -465,6 +470,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(self.wait_gone(plain, self.recorded()[plain]),
                         "the leftover outlived an interrupted release")
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_worker_the_daemon_starts_between_the_reads_is_spared(self):
         """A worker the left daemon starts after the process table is read is in the job's pid
         list read after it, yet not in that table: the job is read first, so it is ended only if
@@ -489,6 +495,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         daemon, _, plain = self.shared_pids()
         self.spared(daemon, plain, c, workers=2)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_target_created_after_the_job_was_read_is_not_ended(self):
         """A pid in the job's list whose process now was created after the list was read is
         another process (the listed one ended and its pid was reused): the pass leaves it."""
@@ -600,6 +607,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertIsNone(escaped, "the say's failure left the release")
         self.assertEqual(self.ended()["how"], "error")
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_done_gate_whose_daemon_results_cannot_be_said_still_closes_its_job(self):
         """Every store.say raises on the done path: stop_daemons leaves the shared daemon, cannot
         say so and does not raise, so the release goes on to close the run's job."""
@@ -637,6 +645,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
             self.spared(daemon, plain, c)
         self.assertIn("test setup", str(caught.exception))
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_the_launchers_kill_leaves_a_daemon_another_jobs_client_uses(self):
         """Launcher.kill (what slot() yields) ends the job's processes but the shared daemon's
         tree, as a cancel does; the block then ends "done"."""
@@ -649,6 +658,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertEqual(self.ended()["how"], "done")
         self.spared(daemon, plain, c)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_listed_process_gone_by_the_last_pass_is_not_said_to_run_on(self):
         """A pid every pass lists whose process has exited (as one does between the last list
         and the warning) is not said to run on. Here it is a process this test started and
@@ -664,6 +674,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.spared(daemon, plain, c)
         self.assertFalse([x for x in self.said if "could not be ended" in x], self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_second_kill_keeps_what_the_first_recorded(self):
         """Ctrl+C during the cancel's passes, then the release's end_tree judges again. A daemon
         the first judgement stopped is gone by the second, so only the first says it: the record
@@ -700,6 +711,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         why = "left: pid %d serves pid %d, which is outside the run's job" % (daemon, c.pid)
         self.assertIn((daemon, "gradle-daemon", why), self.results())
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_left_daemon_whose_creation_time_cannot_be_read_is_spared_with_its_tree(self):
         """In the passes, the left daemon cannot be opened to read its creation time (as for a
         process this user may not query), yet it is not surely gone: it and its worker are
@@ -737,6 +749,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(any("could not be read while its tree was ended (no snapshot)" in x
                             for x in self.said), self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_an_errored_gate_ends_a_daemon_only_its_own_client_uses(self):
         """Control: a daemon serving the run's own client dies on the kill path as it always
         did, under machine_lock.daemons "leave" too (the kill path does not read it)."""
@@ -762,6 +775,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(self.wait_gone(plain, self.recorded()[plain]),
                         "a plain leftover outlived the kill")
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_daemon_serving_a_client_in_another_job_is_left_running(self):
         c = self.outside_client()
         daemon, _ = self.run_shared("outside")
@@ -773,6 +787,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(any("left the gradle-daemon (pid %d) running" % daemon in s
                             for s in self.said), self.said)
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_daemon_serving_only_the_runs_own_client_is_stopped(self):
         daemon, client = self.run_shared("inside")
         self.assertNotEqual(client, 0)
@@ -780,6 +795,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         self.assertTrue(self.wait_gone(daemon, self.cts[daemon]),
                         "the gradle daemon outlived the run")
 
+    @windows_only("the daemon judgment reads the Windows tcp connection table (iphlpapi) and kernel32 JobSet (kitlib/platform/windows/job.py)")
     def test_a_client_in_a_job_nested_in_the_runs_counts_as_inside(self):
         daemon, client = self.run_shared("nested")
         self.assertNotEqual(client, 0)

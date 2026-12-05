@@ -9,8 +9,7 @@ import unittest
 
 from .helpers import StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
+from kitlib.lock import run as rm
 
 TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 OTHER = "0123456789abcdef0123456789abcdef01234567"

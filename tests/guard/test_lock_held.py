@@ -6,19 +6,15 @@ import unittest
 
 from .claudehost import decide
 
+from kitlib.proc import process
 from tests.lock.helpers import StoreCase
-from tests.platforms import windows_only
 
 from . import world as W
 from .world import bash
 
-if os.name == 'nt':
-    from kitlib.proc import process
-
 RID = 'r-20261006T120000Z-abcdef'
 
 
-@windows_only("known gap: _default_lock_held (kitlib/guard/context.py) still answers off Windows before nest_check")
 class DefaultLockHeld(StoreCase):
     def setUp(self):
         super().setUp()

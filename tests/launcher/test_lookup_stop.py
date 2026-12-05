@@ -217,9 +217,6 @@ class Stop(unittest.TestCase):
         self.refused('names the PM session', 'pm-b', [fork])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 def rc_row(name, created=None):
     return {'Name': 'claude.exe', 'CommandLine': 'claude.exe --remote-control %s -n %s' % (name, name),
@@ -249,3 +246,7 @@ class RunningCoordinators(unittest.TestCase):
     def test_a_name_without_an_account_falls_back_to_the_entrys_as_text(self):
         sessions = {'k': {'repo': 'r', 'agent': True, 'stem': 'k', 'name': 'k', 'account': 3}}
         self.assertEqual(self.run_view(sessions, [rc_row('k')])[0]['account'], '3')
+
+
+if __name__ == '__main__':
+    unittest.main()

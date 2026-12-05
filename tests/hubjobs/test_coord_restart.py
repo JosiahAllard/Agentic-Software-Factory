@@ -1801,9 +1801,6 @@ class ReadyJob(JobBase):
             self.assertIsNone(self.ready())
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class OwnerStart(JobBase):
     """Owner starts (POST coordinators/start): queued on the job, run as the run's one start, and
@@ -1902,3 +1899,7 @@ class OwnerStart(JobBase):
     def test_an_extra_is_left_down_as_started_by_its_coordinator(self):
         sessions = {'trainer': dict(ENTRY, name='trainer-a1', stem='trainer', by='kit')}
         self.assertEqual(C.not_running(sessions, set()), [('trainer', 'started by kit')])
+
+
+if __name__ == '__main__':
+    unittest.main()

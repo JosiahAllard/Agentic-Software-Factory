@@ -26,9 +26,6 @@ class WriteJsonTests(unittest.TestCase):
             self.assertEqual(json.load(f), {'kit': {'seen_at': 1.0}})
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 def agent(repo, **more):
     return dict({'repo': repo, 'agent': True, 'stem': 's', 'name': 's-a1'}, **more)
@@ -64,3 +61,7 @@ class RepoCoordinators(unittest.TestCase):
     def test_an_empty_by_is_no_extra(self):
         self.assertIsNone(state.extra_of(agent('r', by='')))
         self.assertEqual(state.extra_of(agent('r', by='main')), 'main')
+
+
+if __name__ == '__main__':
+    unittest.main()

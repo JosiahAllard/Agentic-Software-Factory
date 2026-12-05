@@ -11,8 +11,10 @@ from the process list joined with sessions.json (kitlib.launcher.lookup running_
 since is the earliest creation time of the stem's live processes, epoch seconds), `running_error`
 when the listing fails or times out; `queued` the repos whose start is waiting for the hub's
 restart job, and `last_start` {repo: {account, at, code, lines}} of each repo's last owner start
-(Api.coord_starts, set by serve.build from the job; none without it). When the agent entries
-cannot be read, `coordinators_error` and no rows.
+(Api.coord_starts, set by serve.build from the job; none without it). `lines` are launch.py's
+own output, which can name a path on this machine: only the local owner (Request.full) sees them
+whole; any other caller's have each absolute path cut to `.../<its last part>`, as apifindings
+cuts a finding's. When the agent entries cannot be read, `coordinators_error` and no rows.
 
 POST coordinators/start (OWNER, and only the local owner: Request.full, never through the tunnel;
 the hub's own page sends via `web` too, so via is never what decides) takes {repo, account}: repo a
@@ -33,6 +35,7 @@ from kitlib.launcher import state as lstate
 from kitlib.proc import listing
 
 from .apibase import _fields, _invalid
+from .apifindings import _unpathed
 from .store import HubError
 
 PROC_TIMEOUT_S = 15             # the process listing, as the hub's restart job lists it
@@ -86,8 +89,17 @@ def coordinators_list(api, req):
     repo_of = {k: r for r, k, _, _, _ in repos if k is not None}
     got = _starts(api)
     out['queued'] = sorted(repo_of[k] for k in (got.get('queued') or ()) if k in repo_of)
-    out['last_start'] = {repo_of[k]: v for k, v in (got.get('last') or {}).items() if k in repo_of}
+    out['last_start'] = {repo_of[k]: _outcome(v, req) for k, v in (got.get('last') or {}).items()
+                         if k in repo_of}
     return out
+
+
+def _outcome(v, req):
+    """An owner start's outcome as this caller sees it: whole for the local owner, else its
+    lines with no absolute path (apifindings._unpathed)."""
+    if req.full or not isinstance(v, dict) or not isinstance(v.get('lines'), list):
+        return v
+    return dict(v, lines=[_unpathed(x) if isinstance(x, str) else x for x in v['lines']])
 
 
 def coordinators_start(api, req):

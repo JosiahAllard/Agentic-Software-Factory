@@ -223,7 +223,9 @@ accounts (`accounts_error` when they cannot be read); `running` [{repo, key, ses
 by}] of each agent entry with a live session of its stem (`kitlib.launcher.lookup.running_coordinators`:
 `since` the earliest creation time, epoch seconds, of the stem's live processes; `running_error` when
 the process listing fails or times out); `queued` the repos whose start waits on the restart job, and
-`last_start` {repo: {account, at, code, lines}} of each repo's last start from here.
+`last_start` {repo: {account, at, code, lines}} of each repo's last start from here; `lines` are
+launch.py's own output, whole for the local owner only (Request.full), each absolute path cut to
+`.../<its last part>` for any other caller, as a finding's are.
 
 `POST /api/v1/coordinators/start` (the local owner only) takes {repo, account}: `repo` a repo listed
 with a key, `account` `auto` or one of the launcher's accounts, compared as text (a number is taken as

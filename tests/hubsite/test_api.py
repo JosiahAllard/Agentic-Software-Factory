@@ -3444,6 +3444,18 @@ class CoordinatorsTest(ApiCase):
         self.assertEqual(got['queued'], ['Kit'])
         self.assertEqual(got['last_start']['Kit']['code'], 1)
 
+    def test_a_starts_output_keeps_its_paths_for_the_local_owner_only(self):
+        line = 'refused: %s is stale' % os.path.join('Q:' + os.sep, 'cfg', 'usage.json')   # a local path
+        self.api.coord_starts = lambda: {'queued': [], 'last': {'kit': {'account': '1', 'at': NOW, 'code': 1,
+                                                                        'lines': [line]}}}
+
+        def lines(role, **kw):
+            return self.ok('GET', '/coordinators', role, **kw)['last_start']['Kit']['lines']
+        self.assertEqual(lines(OWNER, via='web'), [line])
+        cut = ['refused: .../usage.json is stale']
+        self.assertEqual(lines(OWNER, via='tunnel'), cut)
+        self.assertEqual(lines(AGENT), cut)
+
     def test_a_failed_listing_is_said_and_the_rest_still_answers(self):
         def timed_out():
             raise subprocess.TimeoutExpired('list', 15)

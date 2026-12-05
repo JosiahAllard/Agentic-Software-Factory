@@ -229,11 +229,33 @@ def toml_block(value, nl):
 
 
 def substitute_body(role, names):
-    """The developer instructions of `role` on Codex: its body with the tokens filled, the newline
-    that ends the front matter dropped. `names` are every role's name (for role tokens)."""
+    """The developer instructions of `role` on Codex: its body with the tokens filled, the leading
+    newline dropped; the coordinator gains its delegation prelude and its own-worker inventory tool
+    phrase. `names` are every role's name (for role tokens)."""
     src = '%s/kit-%s.toml' % (AGENTS_REL, role.name)
-    body = substitute(role.body, role_tokens(role), agent_name, names, src, models=prose_models(), tools=TOOLS)
-    return body[len(role.newline):] if body.startswith(role.newline) else body
+    nl = role.newline
+    body = role.body[len(nl):] if role.body.startswith(nl) else role.body
+    tools = TOOLS
+    if role.name == 'coordinator':
+        tools = TOOLS.copy()
+        tools['list-agents'] = 'use your exposed and permitted native own-worker inventory to list'
+        prelude = (
+            'Codex coordinator: delegate ready independent assigned work concurrently to your own genuinely loaded '
+            'kit worker roles before waiting, using native collaboration only when exposed and permitted. '
+            'Before every wait, fill every free agent slot with eligible ready independent work within actual '
+            'reported runtime capacity. If workers remain, use an exposed and permitted any-worker wait to react '
+            'to whichever reports, finishes or stops first; do not block on one specific worker while other '
+            'eligible work could start or another worker could finish. If no such wait is available or permitted, '
+            'state that capability gap rather than treating a single-worker wait as equivalent. '
+            'At startup/resume, after each completion, and whenever capacity becomes free, inspect both your '
+            'named/session-filtered offer and the applicable general next offer; deduplicate record IDs. Use the '
+            'permitted native own-worker inventory and actual reported runtime capacity. If either is unavailable '
+            'or refused, state the precise capability/idle reason rather than inventing counts or treating '
+            'backlog/CPU limits as worker capacity. A queue selector and this guidance grant no claim, checkout '
+            'or role authority. Follow the canonical Slots section and coordinator-dispatch skill for the remaining '
+            'work-selection and lifecycle rules; a peer coordinator is not an ordinary worker.')
+        body = prelude + nl * 2 + body
+    return substitute(body, role_tokens(role), agent_name, names, src, models=prose_models(), tools=tools)
 
 
 class CodexContent:

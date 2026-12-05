@@ -25,9 +25,11 @@ Exit 0 OK (`ENDED:`, empty `next`/`list`); 1 `NOT FOUND:`, `ERROR:`, red check; 
 ## Refusals
 
 The kit's one statement of the refusal rule; the kit header and every role cite it.
-- A classifier refusal or a permission denial is final: it ends that action. Send your caller the exact command, directory and verbatim message (a coordinator: one hub to-do, the command, folder and message in `--detail`, none in `--command`; the PM to the owner) and go on with other work. Never retry, reword, add a pre-emption flag, or route it through another tool, agent, shell or session.
-- A tool's `REFUSED:` on substance is final the same way. A refusal of the form only, whose message names the literal form, may be retried once, by a fresh agent, on the owner's word on that to-do.
+- A classifier refusal or a permission denial is final: it ends that action. Send your caller the exact command, directory and verbatim message (a coordinator: one Hub inbox report containing the exact command, directory and verbatim message as text; the PM to the owner) and go on with other work. Never retry, reword, add a pre-emption flag, or route it through another tool, agent, shell or session.
+- A tool's `REFUSED:` on substance is final the same way. A refusal of the form only, whose message names the literal form, may be retried once, by a fresh agent, on the owner's word on a separate Hub question.
 - A kit-guard (hook) refusal is neither: fix the form its `Instead:` line gives, then retry.
+- Explain the actual rule and reason, and a demonstrated supported method that preserves the intended task, target path and assignment. A correct protective refusal is not itself a kit bug. Any form correction remains subject to the three rules above; do not invent a recovery route when none is supported.
+- A legitimate authorised task with no supported route is a kit gap for the coordinator to own through normal design, independent review, code, tests and a fix. State any real platform or owner dependency and use its established permission/setup approval flow without retrying the held action or inventing authority; continue other ready work. Following the first reporting rule, workers report to their caller; the coordinator files one Hub Inbox report with the exact command, directory and verbatim reason and uses a to-do only for a concrete owner step with commands (skill hub-ops). A notice alone is neither resolution nor approval.
 
 ## Never
 

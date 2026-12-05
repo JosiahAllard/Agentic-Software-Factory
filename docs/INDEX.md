@@ -23,7 +23,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/modules/records-design.md` | low-level design: gate-OK record, landing lock, in flight, verdict entry, landed | changing a record's format or place | kw: design, lld, records, gate-ok, landing-lock, landed
 - `docs/modules/hub-design.md` | low-level design: hub client, shapes, server, jobs, MCP, automatic tasks | changing the Action Hub | kw: design, lld, hub, hubclient, hubsite, hubjobs
 - `docs/modules/owner-files-design.md` | low-level design: owner-only paths, approvals and who applies them, the delegation list | changing owner-file rules | kw: design, lld, owner-files, approval, owner-only, delegations
-- `docs/modules/ledger-design.md` | low-level design: rulings ledger, rulebooks, pending steps | changing the ledger | kw: design, lld, ledger, rulebook, pending
+- `docs/modules/ledger-design.md` | low-level design: rulings ledger, rulebooks | changing the ledger | kw: design, lld, ledger, rulebook
 - `docs/modules/checks-design.md` | low-level design: doc tools, repo checks, module map, maintenance lint | changing a check | kw: design, lld, checks, docs, scrub, module-map, maint-lint
 - `docs/modules/tests-design.md` | low-level design: test selection, runners, red-first, the ratchet | changing test tools | kw: design, lld, tests, kit_tests, selection, redfirst
 - `docs/modules/sessions-design.md` | low-level design: launcher, watcher, session starts, coordinator state | changing sessions or a start | kw: design, lld, sessions, launcher, pmstart, pmwatch
@@ -102,7 +102,6 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `optional/bridge/README.md` | the agent bridge (optional install): layout, the host port, contracts, configuration, status per host and direction, install | changing or installing the bridge, adding a host's bridge half | kw: bridge, optional, port, mcp, messaging, install, status, capability, matrix
 - `docs/new-host.md` | adding a host: the hosts.json entry, adapter, shell, fixtures and the conformance suite | adding an AI platform | kw: new-host, host, adapter, conformance, hosts.json
 - `docs/new-worktree.md` | new_worktree | starting a task | kw: new-worktree, worktree
-- `docs/pending.md` | the pending-steps file | pending steps | kw: pending
 - `docs/pm-data-branch.md` | PM data on a private branch of the kit repo | PM data | kw: pm-data, data-branch
 - `docs/pm-first-run.md` | PM first run | the first PM session | kw: pm-first-run
 - `docs/plugin-source.md` | the plugin's source: export of pushed kit main, refresh, migrate | installing or refreshing the plugin | kw: plugin-source, plugin, plugin_refresh, export, pm-kit-hooks
@@ -162,7 +161,6 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `tools/worktree_remove.py` | remove a worktree, or mark one stale for the nightly sweep (`docs/worktree-remove.md`) | kw: worktree_remove, mark-stale, stale-mark
 - `tools/ledger.py` | rulings ledger (`docs/ledger.md`) | kw: ledger
 - `tools/delegated.py` | run one operation of the owner's delegation list on the owner's order (`docs/delegations.md` "Running") | kw: delegated, delegations, run
-- `tools/pending.py` | pending steps (`docs/pending.md`) | kw: pending
 - `tools/launch.py` | launcher (`docs/launcher.md`) | kw: launch, launcher
 - `tools/daily_full.py` | nightly full run (`docs/daily-full.md`) | kw: daily_full
 - `tools/tool_deps.py` | tests a changed file selects (`docs/test-tools.md`) | kw: tool_deps

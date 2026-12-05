@@ -87,6 +87,10 @@ A clone of the public remote has `main` only. `installer/new-repo.ps1 -PmData <p
 | A contaminated branch reaches `main` | `ancestry_refusal` before the merge, then the pre-push root check |
 | `git gc` / shallow clones of the data worktree's repo | out of scope; the root commit must stay reachable from `pmdata` |
 
+## Archive
+
+The owner kept one private data branch (2026-12-04). The owner's pending-steps file and the retired PM notes sit under `archive/` (`archive/owner/`, `archive/docs/`); nothing reads them. Live and in place: `docs/refusals.md`, `docs/machine-lock.md`, `maint-lint/` (the weekly maint-lint schedule for this repo writes it, so the repo's own entry in `launcher.repos` stays), `reviews/`, and the PM's `HANDOFF.md`. The `pm` ledger is a closed history log, kept in `ledger_repos`; its standing rules live in the shared rulebook.
+
 ## Tasks
 
 Tasks 1-8 have landed on kit main.

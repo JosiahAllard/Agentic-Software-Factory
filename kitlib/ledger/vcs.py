@@ -10,10 +10,9 @@ push sends the current branch to that repository's `repo.remote` (`origin` by de
 lock is given up. A failure
 after the write leaves the entry written and says what was not done. Nothing here prints or exits.
 
-`prepare(..., noun=)` and `commit_one` serve any one file a kit tool writes and then commits alone
-(tools/pending.py too); `noun` names it in the refusals. `prepare(..., extra=)` names more files
-of the same work tree that the commit carries with the ledger file: the rulebook a rule verb
-writes beside its log entry (docs/ledger.md "Rulebooks"), so the two land in one commit.
+`prepare(..., extra=)` names more files of the same work tree that the commit carries with the
+ledger file: the rulebook a rule verb writes beside its log entry (docs/ledger.md "Rulebooks"), so
+the two land in one commit.
 """
 import collections
 import os
@@ -38,7 +37,7 @@ DEFAULT_REMOTE = 'origin'   # the schema default of repo.remote, for a config th
 Plan = collections.namedtuple('Plan', 'root rel trailer env extra', defaults=((),))
 
 
-def locate(path, noun='the ledger'):
+def locate(path):
     """`(work tree root, the file's path relative to it with forward slashes)`; Refused outside
     git. The file's folder may not exist yet (the first add creates it): its nearest existing
     ancestor decides the work tree."""
@@ -50,22 +49,22 @@ def locate(path, noun='the ledger'):
         folder = parent
     root, why = repo.toplevel(folder)
     if root is None:
-        raise Refused('%s is in no git work tree: %s' % (noun, why))
+        raise Refused('the ledger is in no git work tree: %s' % why)
     return root, os.path.relpath(os.path.abspath(path), root).replace('\\', '/')
 
 
-def _settings(root, noun='the ledger'):
+def _settings(root):
     try:
         return kconfig.commit_settings(kconfig.load(root))
     except kconfig.ConfigError as e:
-        raise Refused('%s repository\'s .kit.json: %s' % (noun, e))
+        raise Refused('the ledger repository\'s .kit.json: %s' % e)
 
 
 def short_title(text, limit=TITLE_LIMIT):
     return re.sub(r'\s+', ' ', text).strip()[:limit].rstrip()
 
 
-def prepare(path, branch_ok=False, model=None, env=None, noun='the ledger', provider=None, extra=()):
+def prepare(path, branch_ok=False, model=None, env=None, provider=None, extra=()):
     """A Plan for committing the file at `path` alone (with `extra`, those files too: each in the
     same work tree and, like `path`, without uncommitted changes), or Usage/Refused. Call before
     writing."""
@@ -74,14 +73,14 @@ def prepare(path, branch_ok=False, model=None, env=None, noun='the ledger', prov
         raise Usage(error)
     if not (name or '').strip():
         raise Usage('--commit needs the model for the Co-Authored-By trailer: --model, else %s' % MODEL_ENV)
-    root, rel = locate(path, noun)
+    root, rel = locate(path)
     more = []
     for p in extra:
-        other, other_rel = locate(p, noun)
+        other, other_rel = locate(p)
         if os.path.normcase(os.path.abspath(other)) != os.path.normcase(os.path.abspath(root)):
             raise Refused('%s is in the work tree %s, not in %s with %s' % (p, other, root, rel))
         more.append(other_rel)
-    sets = _settings(root, noun)
+    sets = _settings(root)
     branch, why = refs.current_branch(root)
     if branch is None:
         raise Refused('cannot read the branch of %s: %s' % (root, why))
@@ -121,7 +120,7 @@ def commit_entry(plan, rid, title, decides):
 
 
 def commit_one(plan, subject, what, push=False):
-    """Commit plan's file alone as `subject` with plan's trailer, then push the current branch
+    """Commit plan's files as `subject` with plan's trailer, then push the current branch
     when asked. Returns the lines to print; Refused names what was not done (`what` is written
     either way). A busy `index.lock` (and only that) is retried for INDEX_LOCK_WAIT seconds."""
     sha = commit_file(plan, subject, what)

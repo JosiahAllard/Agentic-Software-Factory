@@ -112,11 +112,9 @@ class TwoFilesTest(_PmRepo):
 
 class RelativeKeysTest(_PmRepo):
     def test_relative_keys_are_read_against_the_pm_repository(self):
-        self.write(self.policy, {'ledger_dir': 'rulings', 'ledger_repos': ['pm'],
-                                 'pending_path': 'docs\\pending.md'})
+        self.write(self.policy, {'ledger_dir': 'rulings', 'ledger_repos': ['pm']})
         cfg = user.user_config(self.home)
         self.assertEqual(cfg['ledger_dir'], os.path.join(self.pm, 'rulings'))
-        self.assertEqual(cfg['pending_path'], os.path.join(self.pm, 'docs', 'pending.md'))
 
     def test_an_absolute_value_is_kept(self):
         self.write(self.policy, {'ledger_path': 'Q:\\ledger.md'})
@@ -127,8 +125,8 @@ class RelativeKeysTest(_PmRepo):
         self.refused('temp_dir must be an absolute path')
 
     def test_resolved_leaves_other_keys_and_empty_values_alone(self):
-        got = user.resolved({'ledger_path': 'a.md', 'temp_dir': 'b', 'pending_path': ''}, 'Q:\\pm')
-        self.assertEqual(got, {'ledger_path': 'Q:\\pm\\a.md', 'temp_dir': 'b', 'pending_path': ''})
+        got = user.resolved({'ledger_path': 'a.md', 'temp_dir': 'b', 'ledger_dir': ''}, 'Q:\\pm')
+        self.assertEqual(got, {'ledger_path': 'Q:\\pm\\a.md', 'temp_dir': 'b', 'ledger_dir': ''})
 
     def test_a_home_file_keeps_relative_paths_refused(self):
         h = os.path.join(self.home, user.DIR_NAME, user.FILE_NAME)

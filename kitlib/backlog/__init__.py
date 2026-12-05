@@ -30,7 +30,9 @@ docs/backlog-store.md). Logic only: no argparse, no printing, no exit.
             pull), merge_lines (a record narrowed again), restore_set and restored_scope (the
             `set` that gives the original members back, for next's RESTORE and the landing)
   opener    open_repo, open_store (the configured store from a worktree), planner (verb -> plan),
-            retarget_dry (the Change a `retarget` without `--apply` would write)
+            retarget_dry (the Change a `retarget` without `--apply` would write), open_for (the
+            one opening every verb shares) and load_for_read (a read verb's snapshot)
+  views     the read verbs' output (next, show, find, list) as lines through an `out` callback
 
 `open_store` is also `kitlib.backlog.open_store`: opener's own function, imported on first use
 (`__getattr__` then keeps it in this module's globals) so that importing another module of this

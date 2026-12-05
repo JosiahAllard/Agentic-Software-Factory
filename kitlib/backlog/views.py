@@ -1,7 +1,9 @@
 """The backlog's read views, as lines (moved from tools/backlog.py's read verbs, behaviour
 unchanged; docs/backlog.md). Each takes the plan.Context and snapshot kitlib.backlog.opener's
 open_for and load_for_read give, and `out(line)`, called once per line in order; a malformed
-request is Usage, raised before any line. Nothing here opens, loads or writes the store.
+request is Usage, raised before any line except in list_lines, which raises it after the banner
+(`orphans` with another filter, `on` without `blocked`). Nothing here opens, loads or writes the
+store.
 
   banner(snap, out)                        the store's banner lines; the Banner
   row(rec, ranks)                          one record's list line

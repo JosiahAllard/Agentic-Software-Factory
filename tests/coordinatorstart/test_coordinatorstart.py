@@ -10,11 +10,13 @@ from unittest import mock
 
 from kitlib import coordinatorstart
 from kitlib.config import ConfigError
+from kitlib.git import cmd as gitcmd
 from kitlib.host.registry import PLUGIN_NAME
 from kitlib.lock import api
 from kitlib.records import landing
 from tests.home import machine_config
 from tests.lock.helpers import OWNER, StoreCase
+from tests.platform import fakeproc
 from tests.realgit import real_git
 
 # the coordinator rules hook as the plugin's hooks.json runs it (boot/hook.py, its coordinator part)
@@ -261,6 +263,13 @@ class MachineTest(StatusCase):
             raise RuntimeError("boom")
         with self.assertRaises(RuntimeError):
             coordinatorstart.machine(ENTRY, run, reader({}), NOW, "H")
+
+
+class RunTest(unittest.TestCase):
+    def test_a_path_with_a_byte_cp1252_lacks_is_read_as_utf8(self):
+        run = fakeproc.bytes_run(b'C:/x/\xc3\x81rbol/.git\n')     # C3 81: 0x81 is undefined in cp1252
+        with mock.patch.object(gitcmd, 'subprocess_run', run):
+            self.assertEqual(coordinatorstart._run(['git', 'rev-parse']), 'C:/x/\xc1rbol/.git\n')
 
 
 class OthersTest(unittest.TestCase):

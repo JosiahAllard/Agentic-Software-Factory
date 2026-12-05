@@ -89,16 +89,19 @@ class StepFailed(Exception):
     step of the run."""
 
 
-def claims(settings, now):
-    """The keys of the crossings whose last phase change is under CLAIM_TTL_S old. LaunchError for
-    a bad file: read as empty it would drop the hold."""
+def open_crossings(settings):
+    """{key: crossing} of every crossing in the state file, of any age: coord-restart's ready pass
+    leaves a key whose crossing is open (a crossing that never clears holds it). LaunchError for a
+    bad file: read as empty it would drop the hold."""
     data = state.read_json(state.path(settings, STATE_FILE)) or {}
     crossings = data.get('crossings')
-    out = set()
-    for key, c in (crossings if isinstance(crossings, dict) else {}).items():
-        if isinstance(c, dict) and D._number(c.get('phase_at')) and now - c['phase_at'] < CLAIM_TTL_S:
-            out.add(key)
-    return out
+    return {key: c for key, c in (crossings if isinstance(crossings, dict) else {}).items() if isinstance(c, dict)}
+
+
+def claims(settings, now):
+    """The keys of the crossings whose last phase change is under CLAIM_TTL_S old."""
+    return {key for key, c in open_crossings(settings).items()
+            if D._number(c.get('phase_at')) and now - c['phase_at'] < CLAIM_TTL_S}
 
 
 CHECKPOINT = ("The hub's usage crossover: this session's account is near its weekly limit, and "
@@ -259,7 +262,7 @@ class CrossoverJob(object):
         run.sign_in_todos(accounts)
         stalls = self._stalls(settings, lives)
         olds = [c.get(f) for c in doc['crossings'].values() if isinstance(c, dict) for f in ('old_name', 'new_name')]
-        quiet = self._quiet(set(stalls) | {n for n in olds if n}, now)
+        quiet = C.transcript_ages(self.host.newest_finder(), set(stalls) | {n for n in olds if n}, now)
         run.newest, run.quiet = newest, quiet      # refreshed in place before a successor's stop (_Run.act)
         running = _running(lives)
         entries = dict(state.entries(sessions))
@@ -422,26 +425,8 @@ class CrossoverJob(object):
                 out[r['name']] = (folders.get(stop[0]), stop[1])
         return out
 
-    def _quiet(self, names, now):
-        """{name: seconds since its transcript was written} of these sessions (the stalled ones
-        and those of open crossings): D.UNREADABLE for one that could not be read, none for one with
-        no transcript found. An old session reads both as not quiet (_seconds); a successor in
-        succ-stop is stopped on none found but held on UNREADABLE."""
-        finder = self.host.newest_finder()
-        out = {}
-        for name in sorted(names):
-            try:
-                t = finder(name)
-            except OSError:
-                out[name] = D.UNREADABLE
-                continue
-            if t is not None:
-                out[name] = now - t
-        return out
-
-
 def _seconds(quiet, name):
-    """An old session's quiet seconds from _quiet's map, or None (unknown: never quiet): an
+    """An old session's quiet seconds from C.transcript_ages' map, or None (unknown: never quiet): an
     unreadable transcript counts as no reading."""
     q = quiet.get(name)
     return None if q == D.UNREADABLE else q
@@ -684,7 +669,7 @@ class _Run(object):
                  if isinstance(c, dict) and c.get('phase') == D.SUCC_STOP and c.get('new_name')}
         for n in names:
             self.quiet.pop(n, None)
-        self.quiet.update(self.job._quiet(names, self.job.clock()))
+        self.quiet.update(C.transcript_ages(self.job.host.newest_finder(), names, self.job.clock()))
 
     def _act_one(self, key, entry, live, d, newest, sessions, coordinators):
         if key in self.unlisted:
@@ -736,13 +721,9 @@ class _Run(object):
         here: record_move writes each whole, and a child of an earlier step (a stop) or anyone may
         have written them since the run read them."""
         c = self.doc['crossings'][key]
-        sessions = state.read_sessions(self.settings)
-        entry = dict(state.entries(sessions)).get(key)
-        if entry is None:
+        if not C.finish_move(self.settings, key, c['target'], c['new_name']):
             self.notes.insert(0, '%s: finish left for the next run: no sessions.json entry now' % key)
             return
-        handoff.record_move(self.settings, sessions, state.read_coordinators(self.settings) or None, key, entry,
-                            c['target'], c['new_name'])
         c.update(phase=D.STARTED, phase_at=self.now)
         self.dirty = True
         self.notes.insert(0, '%s: sessions.json moved to %s' % (key, c['new_name']))
@@ -769,20 +750,15 @@ class _Run(object):
         """succ-stop: the successor that never checked in, by its name and pid (stop.py checks
         both); counted first, as a stop of the old session is."""
         c = self.doc['crossings'][key]
-        self._count_stop(c)
+        C.count_stop(c, self.now)
         self.tell(key, d)
         self.save()
         self.notes.insert(0, '%s: stopping its successor %s' % (key, c['new_name']))
         self._child(stop_argv(self.job.kit, c['new_name'], c['new_pid']))
 
-    def _count_stop(self, c):
-        """A stop is counted, and its backoff set, before the child: a refusal waits it out."""
-        tries = int(c.get('stop_tries') or 0) + 1
-        c.update(stop_tries=tries, stop_retry_at=self.now + D.BACKOFF_S[min(tries, len(D.BACKOFF_S)) - 1])
-
     def _stop_old(self, key, entry, live, d, newest, sessions, coordinators):
         c = self.doc['crossings'][key]
-        self._count_stop(c)
+        C.count_stop(c, self.now)
         self.save()
         self.notes.insert(0, '%s: stopping %s' % (key, c['old_name']))
         self._child(stop_argv(self.job.kit, c['old_name'], c['old_pid'], c['new_name']))
@@ -794,7 +770,7 @@ class _Run(object):
             c['stalled'] = True
         if d.word:
             self.tell(key, d)
-        self._count_stop(c)
+        C.count_stop(c, self.now)
         self.save()
         up = c.get('new_name') in [l.name for l in live]
         self.notes.insert(0, '%s: stopping stalled %s' % (key, c['old_name']))
@@ -896,7 +872,7 @@ class _Run(object):
         """The old session's stop: a consultant's before its start (stop-first, no successor), a
         deep-worker's once its successor checked in."""
         c = self.doc['crossings'][key]
-        self._count_stop(c)
+        C.count_stop(c, self.now)
         self.save()
         self.notes.insert(0, '%s: stopping %s' % (key, c['old_name']))
         self._child(stop_argv(self.job.kit, c['old_name'], c['old_pid'],
@@ -912,7 +888,7 @@ class _Run(object):
             c['stalled'] = True
         if d.word:
             self.tell(key, d)
-        self._count_stop(c)
+        C.count_stop(c, self.now)
         self.save()
         mine = (c.get('old_pid'), c.get('old_created'))
         up = c.get('kind') == UL.DEEP and any(l.name == c.get('new_name') and (l.pid, l.created) != mine

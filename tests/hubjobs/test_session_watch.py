@@ -44,11 +44,12 @@ class Base(unittest.TestCase):
         os.makedirs(self.alerts)
         self.sessions = os.path.join(self.dir, 'sessions.json')
         with open(self.sessions, 'w', encoding='utf-8') as f:
-            json.dump({'a': {'name': 'coord-a'}}, f)
+            json.dump({'a': {'name': 'coord-a', 'repo': 'kit'},
+                       'c': {'name': 'coord-c', 'repo': 'kit', 'agent': 'x'}}, f)
         self.state = os.path.join(self.dir, 'state.json')
         self.cfg = {'sessions_file': self.sessions, 'state_file': self.state}
         self.host = FakeHost(self.alerts)
-        self.host.mtimes['coord-a'] = T0          # active: no IDLE unless a test moves it
+        self.host.mtimes['coord-a'] = self.host.mtimes['coord-c'] = T0          # active: no IDLE unless a test moves it
         self.now = T0
         self.pushed = []
 
@@ -61,7 +62,7 @@ class Base(unittest.TestCase):
 
     def alert(self, run_id, reason='exit 1'):
         with open(os.path.join(self.alerts, run_id + '.json'), 'w', encoding='utf-8') as f:
-            json.dump({'id': run_id, 'reason': reason}, f)
+            json.dump({'id': run_id, 'reason': reason, 'repo': 'kit'}, f)
 
 
 class Baseline(Base):
@@ -80,11 +81,11 @@ class Baseline(Base):
         j(self.ctx())
         self.now = T0 + 30 * 60
         note = j(self.ctx())
-        self.assertEqual(self.pushed, [('idle', 'coord-a')])
+        self.assertEqual(self.pushed, [('idle', 'kit:coord-a')])
         self.assertIn('IDLE coord-a', note)
         self.now += 300
         j(self.ctx())
-        self.assertEqual(self.pushed, [('idle', 'coord-a')])
+        self.assertEqual(self.pushed, [('idle', 'kit:coord-a')])
 
     def test_restart_does_not_repeat(self):
         self.host.mtimes['coord-a'] = T0
@@ -93,10 +94,10 @@ class Baseline(Base):
         self.alert('r1')
         self.now = T0 + 30 * 60
         j(self.ctx())
-        self.assertEqual(len(self.pushed), 1)
+        self.assertEqual(len(self.pushed), 2)
         self.now += 300
         self.job()(self.ctx())                      # a new hub process, same state file
-        self.assertEqual(len(self.pushed), 1)
+        self.assertEqual(len(self.pushed), 2)
 
     def test_unreadable_state_is_a_fresh_baseline(self):
         with open(self.state + SW.STATE_SUFFIX, 'w', encoding='utf-8') as f:
@@ -128,17 +129,17 @@ class Pushes(Base):
         self.alert('run7')
         self.now += 60
         note = j(self.ctx())
-        self.assertEqual(self.pushed, [('bgfail', 'run7')])
-        self.assertIn('BGFAIL run run7 exit 1', note)
+        self.assertEqual(self.pushed, [('bgfail', 'kit:run7')])
+        self.assertIn('BGFAIL run run7 repo=kit exit 1', note)
 
-    def test_several_events_are_one_push_with_the_count(self):
+    def test_each_routed_event_is_its_own_push(self):
         j = self.job()
         j(self.ctx())
         self.alert('r1')
         self.alert('r2')
         self.now += 60
         note = j(self.ctx())
-        self.assertEqual(self.pushed, [('events', '2')])
+        self.assertEqual(self.pushed, [('bgfail', 'kit:r1'), ('bgfail', 'kit:r2')])
         self.assertIn('BGFAIL run r1', note)
         self.assertIn('BGFAIL run r2', note)
 
@@ -151,6 +152,25 @@ class Pushes(Base):
         note = j(self.ctx())
         self.assertNotIn('r000', note)
         self.assertIn('r%03d' % (SW.RECENT_MAX + 4), note)
+
+    def test_a_coordinators_own_idle_is_not_pushed_and_no_unrouted_gives_no_events_push(self):
+        j = self.job()
+        j(self.ctx())
+        self.now = T0 + 30 * 60
+        self.host.mtimes['coord-a'] = self.now      # the coordinator goes quiet, the worker does not
+        self.host.mtimes['coord-c'] = T0
+        note = j(self.ctx())
+        self.assertEqual(self.pushed, [])
+        self.assertIn('IDLE coord-c', note)
+
+    def test_pushes_of_routes_by_repo_and_sends_the_rest_as_one(self):
+        repos = {'w': 'kit'}
+        lines = ['IDLE w 25m since x', 'STOPPED nobody at x', 'BGFAIL run r1 repo=kit exit 1',
+                 'BGFAIL run r2 exit 1', 'LIMIT w account 1 stalled', 'REMOTE w link lost']
+        self.assertEqual(SW.pushes_of(lines, repos),
+                         [('idle', 'kit:w'), ('bgfail', 'kit:r1'), ('events', '2')])
+        self.assertEqual(SW.pushes_of(lines[4:5], repos), [('limit', 'w')])
+        self.assertEqual(SW.pushes_of(lines[1:2], repos), [])
 
     def test_push_of(self):
         self.assertEqual(SW.push_of(['STOPPED coord-a at 2026-10-29T06:00:00']), ('stopped', 'coord-a'))
@@ -178,7 +198,7 @@ class NoPmWatchHold(Base):
         self.alert('r1')
         self.now += 60
         j(self.ctx())
-        self.assertEqual(self.pushed, [('bgfail', 'r1')], 'the job is the one session watcher')
+        self.assertEqual(self.pushed, [('bgfail', 'kit:r1')], 'the job is the one session watcher')
 
 
 class Failures(Base):
@@ -194,7 +214,7 @@ class Failures(Base):
         self.alert('r1')                            # the other checks still run
         self.now += 60
         j(self.ctx())
-        self.assertEqual(self.pushed[-1], ('bgfail', 'r1'))
+        self.assertEqual(self.pushed[-1], ('bgfail', 'kit:r1'))
 
     def test_state_write_failure_is_a_job_failure_after_the_push(self):
         runner = jobs.Jobs([jobs.Job(SW.NAME, SW.EVERY_S, self.job())],
@@ -205,7 +225,7 @@ class Failures(Base):
         self.alert('r1')
         self.now += 60
         runner.run_now(SW.NAME)
-        self.assertEqual(self.pushed, [('bgfail', 'r1')])
+        self.assertEqual(self.pushed, [('bgfail', 'kit:r1')])
         st = runner.status()[SW.NAME]
         self.assertEqual(st['failures'], 1)
         self.assertIn('Error', st['error'])

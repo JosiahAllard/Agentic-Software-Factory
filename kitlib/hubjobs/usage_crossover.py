@@ -477,7 +477,7 @@ class CrossoverJob(object):
         return out
 
 def _seconds(quiet, name):
-    """An old session's quiet seconds from _quiet's map, or None (unknown: never quiet): an
+    """An old session's quiet seconds from C.transcript_ages' map, or None (unknown: never quiet): an
     unreadable transcript counts as no reading."""
     q = quiet.get(name)
     return None if q == D.UNREADABLE else q

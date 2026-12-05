@@ -1767,6 +1767,39 @@ class ReadyJob(JobBase):
         self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
         self.assertEqual(self.mark()['c'], 5)
 
+    def test_the_steps_that_end_a_taken_record_or_leave_it_untaken(self):
+        taken = lambda kind, **more: dict({'c': 5, 'kind': kind, 'old': self.OLD, 'pid': 10, 'at': iso(self.now - 600),
+                                           'created': iso(self.born[self.OLD][1]), 'account': '1'}, **more)
+        tries, out = len(C.BACKOFF_S), lambda ready: {'kit': {'ready': ready}}
+        cases = (                 # (name, the kept ready record, gave-up said, a note, whether it stays taken)
+            ('a stop waits out the backoff of its refused try', taken('stop', stop_tries=1, stop_retry_at=NOW + 100),
+             False, 'backoff after a refused stop', True),
+            ('a stop refused STOP_TRIES times is given up', taken('stop', stop_tries=tries, stop_retry_at=NOW - 1),
+             True, 'refused %d times' % tries, False),
+            ('no successor in the crossovers wait leaves the old session', taken(
+                'restart', new=self.NEW, start_at=NOW - 400), True, 'no successor %s in 300 s' % self.NEW, False),
+            ('a stop whose old session is gone clears', taken('stop'), False, 'stopped', False))
+        for name, ready, gave_up, note, stays in cases:
+            with self.subTest(name):
+                self.calls, self.box.events = [], []
+                if name.endswith('gone clears'):
+                    self.born[self.OLD] = (99, self.born[self.OLD][1])      # its pid is another process now
+                self.write(C.STATE_FILE, out(ready))
+                self.assertIn(note, self.go())
+                self.assertEqual(self.calls, [])
+                self.assertEqual(self.box.events, [('gave-up', 'kit:a1')] if gave_up else [])
+                self.assertEqual('kind' in self.mark(), stays)
+        with self.subTest('a restart is held while autostart is off'):
+            self.born[self.OLD] = (10, self.born[self.OLD][1])
+            self.write(C.STATE_FILE, {})
+            self.calls, self.box.events = [], []
+            self.sessions['kit']['autostart'] = False
+            self.write('sessions.json', self.sessions)
+            self.asked()
+            self.assertIn('autostart off', self.go())
+            self.assertEqual(self.calls, [])
+            self.assertIsNone(self.ready())
+
 
 if __name__ == '__main__':
     unittest.main()

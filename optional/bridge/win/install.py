@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from optional.bridge.core.messages import DeliveryError
+from kitlib.platform import dll
 from kitlib.platform.windows.pipe import (K,INVALID,bind,close,
     create_file,from_sddl,local_free,process_sids)
 from optional.bridge import registry
@@ -53,7 +54,7 @@ class _FileId(ctypes.Structure):
     _fields_=[('VolumeSerialNumber',ctypes.c_ulonglong),('FileId',ctypes.c_ubyte*16)]
 
 
-nt_create_file=bind(ctypes.WinDLL('ntdll',use_last_error=True),'NtCreateFile',
+nt_create_file=bind(dll.windll('ntdll',use_last_error=True),'NtCreateFile',
     [ctypes.POINTER(w.HANDLE),w.ULONG,ctypes.POINTER(_ObjectAttributes),
         ctypes.POINTER(_IoStatus),w.LPVOID,w.ULONG,w.ULONG,w.ULONG,w.ULONG,w.LPVOID,w.ULONG],w.LONG)
 get_information=bind(K,'GetFileInformationByHandleEx',

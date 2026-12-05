@@ -11,7 +11,8 @@ longer asks (take it off).
 
 The same rule covers the Windows APIs: a winreg import and ctypes.windll or ctypes.WinDLL (under
 any alias) belong in kitlib.platform (windows.registry, dll.windll, the system area). Nothing is
-ALLOWED for them; optional/ is not scanned for them (windows_calls)."""
+ALLOWED for them, optional/ included; WINDOWS_STANDALONE names the one file that stays standalone
+(windows_calls)."""
 import ast
 import os
 import unittest
@@ -22,10 +23,12 @@ ALLOWED = frozenset({
     'optional/procwatch/procwatch.py',
     'optional/usage/_usage.py',
     'optional/usage/agent_costs.py',
-    'optional/usage/usage_watch.py',
     'tools/kit.py',
 })
 
+# The one file that calls a Windows API itself: winproc.py is a standard-library-only helper,
+# imported by procwatch.py and comfy_gen.py, which load it without the kit on sys.path.
+WINDOWS_STANDALONE = frozenset({'optional/procwatch/winproc.py'})
 
 POSIX_ONLY = ('getuid', 'geteuid')       # hasattr(os, NAME) tells the OS apart
 LOCK_MODULES = ('msvcrt', 'fcntl')       # a try-import of one tells the OS apart
@@ -112,15 +115,14 @@ def kit_sources(root=ROOT):
 
 
 def asking(root=ROOT):
-    """{repo path: [line]} of every covered file that reads os.name or sys.platform, or (outside
-    optional/, whose standalone tools sit outside kitlib, the same reason they are in ALLOWED for
-    os.name) calls a Windows API itself."""
+    """{repo path: [line]} of every covered file that reads os.name or sys.platform, or calls a
+    Windows API itself (the files in WINDOWS_STANDALONE excepted)."""
     out = {}
     for path in kit_sources(root):
         with open(os.path.join(root, path), 'rb') as f:
             tree = ast.parse(f.read(), path)
         lines = os_checks(tree)
-        if not path.startswith('optional/'):
+        if path not in WINDOWS_STANDALONE:
             lines = sorted(lines + windows_calls(tree))
         if lines:
             out[path] = lines
@@ -137,6 +139,13 @@ class NoOsChecks(unittest.TestCase):
                          '(docs/modules/base-design.md "Contract"): %r' % found)
         self.assertEqual(sorted(ALLOWED - set(found)), [],
                          'these no longer ask the OS themselves: take them off ALLOWED')
+
+    def test_the_standalone_windows_file_still_calls_a_windows_api(self):
+        path = next(iter(WINDOWS_STANDALONE))
+        self.assertIn(path, set(kit_sources()))
+        with open(os.path.join(ROOT, path), 'rb') as f:
+            self.assertTrue(windows_calls(ast.parse(f.read(), path)),
+                            '%s no longer calls a Windows API: take it off WINDOWS_STANDALONE' % path)
 
     def test_the_scan_sees_each_spelling(self):
         for text in ('import os\nos.name', 'import sys\nif sys.platform == "x": pass',

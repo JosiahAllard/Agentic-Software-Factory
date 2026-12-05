@@ -188,7 +188,7 @@ Each kit copy on the machine reads this one file with its own key list, so a key
 - `guard_rules` (map rule -> deny|warn|off): the guard's rule modes, {rule: deny|warn|off}, over the kit defaults (kitlib.guard.modes.DEFAULTS); set here only, never in .kit.json (docs/guard-core.md "Rule modes"); older kit copies reject the key; set it only after every folder runs a kit that knows it
 - `pm_data` (object, checked by kitlib.config.pmdata): the worktree of the PM data branch: {path, branch, remote} (docs/pm-data-branch.md "Layout")
 - `hub` (object, checked by kitlib.hubclient.settings): the Action Hub site settings: port, tunnel_port, store, commit_every_s, push (unset: on only when store is unset and pm_data is set), backlog_refresh_s, access: {team, aud, emails}; unset: every default, and the site still runs; older kit copies reject the key; set it only after every folder runs a kit that knows it
-- `pm_start` (object, checked by kitlib.pmstart): the PM session-start checklist settings (docs/pm-start.md "Config")
+- `pm_start` (object, checked by kitlib.config.pm): the PM repository settings the coordinator start, the hub and its jobs read: repos, repo_paths, sessions_file, reminders_file, eng_review and the like (docs/pm-start.md "Config")
 - `coordinator_start` (object, checked by kitlib.coordinatorstart): the coordinator session-start settings
   Its install values (`kitlib.coordinatorstart`; nothing in the code supplies them):
   - `repos_root` (path): the folder whose top-level folders are the repositories; the session's cwd picks the repo under it. Unset: every check that needs the coordinator's repo prints "could not check ...: repos_root not configured".

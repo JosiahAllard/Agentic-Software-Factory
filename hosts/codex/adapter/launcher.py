@@ -8,7 +8,8 @@ reach its hooks through Codex's native agent definitions yet (README.md, "Not ve
       otherwise), its reasoning effort, and its instructions (the rendered agent file's
       developer_instructions) as per-run --config overrides. Hooks on; the native shell tool off
       (the command broker in runtime.py runs kit tools). The lock MCP server is the plugin's
-      read-only one. The session's environment carries PM_KIT_ROOT, PM_KIT_ROLE=<role> and
+      read-only one, approved to run under codex exec's approval policy never
+      (content.APPROVAL, Q-2598). The session's environment carries PM_KIT_ROOT, PM_KIT_ROLE=<role> and
       PM_KIT_HOST=codex. The brief goes on stdin (Windows limits a command line), labelled.
       A write or test role needs an assigned linked worktree in the host's worktree folder
       (kitlib.worktree.hostdirs), a lander the main checkout. No persistent setting is written.
@@ -146,7 +147,8 @@ def plan(role, cwd, name, brief, model=None, effort=None, kit=None, classify=Non
                  'shell_environment_policy.set.PM_KIT_HOST': HOST,
                  'mcp_servers.%s.command' % LOCK_SERVER: sys.executable,
                  'mcp_servers.%s.args' % LOCK_SERVER: [os.path.join(shell, 'mcp', 'lock_server.py')],
-                 'mcp_servers.%s.env_vars' % LOCK_SERVER: ['PM_KIT_ROOT']}
+                 'mcp_servers.%s.env_vars' % LOCK_SERVER: ['PM_KIT_ROOT'],
+                 'mcp_servers.%s.%s' % (LOCK_SERVER, codex_content.APPROVAL[0]): codex_content.APPROVAL[1]}
     for key, value in overrides.items():
         argv += ['--config', key + '=' + toml_value(value)]
     argv += ['--', '-']

@@ -84,9 +84,14 @@ HOOKS = (
     ('PreToolUse', '*', 'Checking the PM kit guard'),
 )
 HOOK_TIMEOUT = 10
+# Q-2598 "Approve read-only servers only": Codex refuses every MCP call under approval policy never
+# (codex exec's) unless the server sets this (observed, codex-cli 0.167.0-alpha.4.1, through
+# --config). Only the read-only servers carry it, never hub, blender or comfy. NOT VERIFIED that
+# Codex honours it from a plugin's mcp.json (docs/mcp-port.md "Not verified").
+APPROVAL = ('default_tools_approval_mode', 'approve')
 MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                                 'args': [SHELL_REL + '/mcp/lock_server.py'], 'cwd': '.',
-                                'env_vars': ['PM_KIT_ROOT']},
+                                'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]},
                HUB_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/hub_server.py'], 'cwd': '.',
                           'env_vars': ['PM_KIT_ROOT']},
@@ -97,7 +102,7 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                # (docs/mcp-port.md F7)
                KIT_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/kit_server.py', KIT_NAME], 'cwd': '.',
-                          'env_vars': ['PM_KIT_ROOT']}}
+                          'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]}}
 
 
 def mcp_servers(platform='windows'):

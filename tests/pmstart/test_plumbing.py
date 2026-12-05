@@ -11,11 +11,12 @@ from kitlib import pmstart
 from kitlib.config import pm as pmconfig
 from kitlib.config import pmdata
 from kitlib.git import cmd as gitcmd, refs, repo
+from tests.platform import fakeproc
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-def ran(rc=0, out="", err=""):
+def ran(rc=0, out=b"", err=b""):
     return SimpleNamespace(returncode=rc, stdout=out, stderr=err)
 
 
@@ -24,6 +25,13 @@ class ToplevelTest(unittest.TestCase):
     def test_names_the_repository_holding_the_path(self):
         with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(out="C:/x/MyRepo\n")):
             self.assertEqual(pmconfig._toplevel(KIT), "MyRepo")
+
+    def test_reads_the_name_as_utf8_whatever_the_locale(self):
+        # git writes UTF-8; fakeproc decodes text=True alone with cp1252, which has no 0x81
+        for out, name in ((b"C:/x/caf\xc3\xa9\n", "caf\xe9"), (b"C:/x/\xc3\x81rbol\n", "\xc1rbol")):
+            with self.subTest(name=name), mock.patch.object(
+                    gitcmd, "subprocess_run", fakeproc.bytes_run(out)):
+                self.assertEqual(pmconfig._toplevel(KIT), name)
 
     def test_outside_a_repository_or_without_git_gives_none(self):
         with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(rc=128, out="C:/x/MyRepo\n")):

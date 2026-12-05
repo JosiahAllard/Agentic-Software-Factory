@@ -4,13 +4,10 @@ import json
 import os
 import tempfile
 import unittest
-from unittest import mock
 
 from kitlib import coordinatorstart, pmwatch
 from kitlib.config import ConfigError
 from kitlib.config import pm as pmconfig
-from kitlib.git import cmd as gitcmd
-from tests.platform import fakeproc
 
 
 class SectionTest(unittest.TestCase):
@@ -64,13 +61,6 @@ class SectionTest(unittest.TestCase):
         self.assertEqual((pmconfig.load_config(self.path), coordinatorstart.load_config(self.path),
                           pmwatch.load_config(self.path), pmwatch.configured_notice_dir(self.path)),
                          (None, None, {}, None))
-
-
-class ToplevelTest(unittest.TestCase):
-    def test_a_non_ascii_repo_name_is_read_as_utf8(self):
-        run = fakeproc.bytes_run(b'C:/x/caf\xc3\xa9\n')      # C3 A9: cp1252 reads two characters
-        with mock.patch.object(gitcmd, 'subprocess_run', run):
-            self.assertEqual(pmconfig._toplevel('C:/x'), 'caf\xe9')
 
 
 if __name__ == '__main__':

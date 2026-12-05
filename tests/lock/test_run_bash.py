@@ -7,9 +7,8 @@ from unittest import mock
 
 from .helpers import StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.proc import bash
+from kitlib.lock import run as rm
+from kitlib.proc import bash
 
 
 class BareBash(StoreCase):

@@ -22,20 +22,19 @@ from unittest import mock
 from .helpers import FAST, OWNER, REPO, StoreCase, agent, clean_env, own_affinity
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import holds as hl
-    from kitlib.lock import kinds as lockkinds
-    from kitlib.lock import layout as lay
-    from kitlib.lock import queue as qm
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_cmdline
-    from kitlib.lock import run_held
-    from kitlib.lock import run_wait
-    from kitlib.lock import store as store_mod
-    from kitlib.lock.store import LockError, utc_now
-    from kitlib.proc import process
-    from kitlib.proc.spawn import SCHEDULED_ENV
+from kitlib.lock import api
+from kitlib.lock import holds as hl
+from kitlib.lock import kinds as lockkinds
+from kitlib.lock import layout as lay
+from kitlib.lock import queue as qm
+from kitlib.lock import run as rm
+from kitlib.lock import run_cmdline
+from kitlib.lock import run_held
+from kitlib.lock import run_wait
+from kitlib.lock import store as store_mod
+from kitlib.lock.store import LockError, utc_now
+from kitlib.proc import process
+from kitlib.proc.spawn import SCHEDULED_ENV
 
 # A second process booking on the test's store: it holds its slot for a second and prints when.
 BOOK_ONE = """

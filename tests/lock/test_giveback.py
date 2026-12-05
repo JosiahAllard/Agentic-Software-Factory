@@ -19,17 +19,17 @@ import unittest
 from unittest import mock
 
 from .helpers import FAST, OWNER, REPO, StoreCase, clean_env, own_affinity, unopenable
+from tests.platforms import windows_only
 
-if os.name == "nt":
-    import datetime
+import datetime
 
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_held
-    from kitlib.lock.store import utc_now
-    from kitlib.proc import process
-    from kitlib.platform.windows import win32
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock import run as rm
+from kitlib.lock import run_held
+from kitlib.lock.store import utc_now
+from kitlib.proc import process
+from kitlib.platform.windows import win32
 
 
 def gb():
@@ -467,6 +467,7 @@ class Narrowing(StoreCase):
         self.assertEqual(s.job.mask, both)
         self.assertEqual(affinity(p), both)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_record_read_that_collides_with_its_replace_is_not_gone(self):
         # An asker's open of the record that lands while the wrapper
         # replaces it is refused (PermissionError). That is "not now": it looks again, and hears
@@ -718,6 +719,7 @@ class Helpers(unittest.TestCase):
                 json.dump(base if gpu is None else dict(base, gpu=gpu), f)
             self.assertEqual(g.read_request(path)["gpu"], want)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_only_a_missing_record_reads_as_gone(self):
         g = gb()
         d = tempfile.mkdtemp()
@@ -736,6 +738,7 @@ class Helpers(unittest.TestCase):
                 f.write(text)
             self.assertEqual(g.read_record(rec), (None, True))
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_give_whose_record_stays_unreadable_times_out_never_gone(self):
         offer, rec = scratch_offer(self, json.dumps({"state": "held", "cores": [0, 1]}))
         clock = Clock(self)
@@ -763,6 +766,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(info["cores"], [0])
         self.assertEqual(clock.sleeps, 2)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_timed_out_request_it_cannot_read_is_withdrawn_once_it_can(self):
         offer, _rec = scratch_offer(self, json.dumps({"state": "held", "cores": [0, 1]}))
         stack = contextlib.ExitStack()
@@ -781,6 +785,7 @@ class Helpers(unittest.TestCase):
         self.assertFalse(os.path.exists(offer.path))
         self.assertGreaterEqual(clock.now, 1.0)                 # it tried again past wait_s
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_timed_out_request_that_stays_unreadable_is_said(self):
         offer, _rec = scratch_offer(self, json.dumps({"state": "held", "cores": [0, 1]}))
         stack = contextlib.ExitStack()
@@ -793,6 +798,7 @@ class Helpers(unittest.TestCase):
         self.assertTrue(os.path.exists(offer.path))             # left: the run may act on it
         self.assertGreaterEqual(clock.now, 0.5 + gb().WITHDRAW_S)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_held_is_none_while_the_record_cannot_be_read(self):
         offer, rec = scratch_offer(self)
         self.assertEqual(offer.held(), [])                      # no record: gone
@@ -805,6 +811,7 @@ class Helpers(unittest.TestCase):
             json.dump({"state": "ended", "cores": [0, 1]}, f)
         self.assertEqual(offer.held(), [])
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_the_drainer_never_counts_an_unreadable_record_as_no_slots(self):
         g = gb()
         offer, rec = scratch_offer(self, json.dumps({"state": "held", "cores": [0, 1, 2, 3]}))

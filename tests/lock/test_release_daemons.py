@@ -17,11 +17,10 @@ from unittest import mock
 from .helpers import StoreCase, clean_env
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.proc import process
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.proc import process
 
 # Starts a "daemon" and a plain leftover that outlive it, writes "<pid> <ctime>" of each (read
 # while it holds their handles, so each pid is still that child's; argv[2] is the kit's root),

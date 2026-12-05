@@ -11,11 +11,10 @@ from unittest import mock
 from .helpers import StoreCase, clean_env, unopenable
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_held
-    from kitlib.lock import store as store_mod
-    from kitlib.proc import process
+from kitlib.lock import run as rm
+from kitlib.lock import run_held
+from kitlib.lock import store as store_mod
+from kitlib.proc import process
 
 RID = "r-20261006T120000Z-abcdef"
 
@@ -98,6 +97,7 @@ class NestCheck(StoreCase):
         self.assertIn("nested run refused", cm.exception.message)
         self.assertIsNone(self.store.read("queue.json"))
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_record_that_cannot_be_opened_now_is_read_again(self):
         pp, ct = self.parent_or_skip()
         self.live_record(RID, pid=pp, ctime=ct, has={"cpu": 2}, cores=[0, 1])
@@ -117,6 +117,7 @@ class NestCheck(StoreCase):
         self.assertEqual(got["cores"], [0, 1])
         self.assertEqual(len(sleeps), 1)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_record_that_stays_unreadable_is_an_error_never_no_lock(self):
         pp, ct = self.parent_or_skip()
         self.live_record(RID, pid=pp, ctime=ct, has={"cpu": 2}, cores=[0, 1])
@@ -126,6 +127,7 @@ class NestCheck(StoreCase):
         self.assertEqual(cm.exception.code, rm.EXIT_REQUIRE)
         self.assertIn("could not be read", cm.exception.message)
 
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_book_inside_a_parent_whose_record_stays_unreadable_takes_no_lock(self):
         pp, ct = self.parent_or_skip()
         self.live_record(RID, pid=pp, ctime=ct, has={"cpu": 2}, cores=[0, 1])

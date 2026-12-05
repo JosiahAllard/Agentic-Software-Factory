@@ -24,10 +24,9 @@ from tests import gitfixture
 from .helpers import REPO, StoreCase
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import release
-    from kitlib.lock.store import real_root
-    from kitlib.proc import process
+from kitlib.lock import release
+from kitlib.lock.store import real_root
+from kitlib.proc import process
 
 TOOL = os.path.join(REPO, "tools", "lock_release_check.py")
 

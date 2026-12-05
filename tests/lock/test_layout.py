@@ -8,11 +8,10 @@ from unittest import mock
 from .helpers import StoreCase
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import game
-    from kitlib.lock import layout as lay
-    from kitlib.lock.kinds import KindsError
-    from kitlib.platform.windows import job
+from kitlib.lock import game
+from kitlib.lock import layout as lay
+from kitlib.lock.kinds import KindsError
+from kitlib.platform.windows import job
 
 
 @windows_only("the lock is Windows only")

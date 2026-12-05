@@ -219,7 +219,10 @@ class ReleasedAfterRed(LockCase):
 class Names(LockCase):
     def test_one_lock_per_tree(self):
         a = treelock.lock_name(self.wt)
-        self.assertEqual(a, treelock.lock_name(self.wt.upper()))   # Windows paths fold case
+        if os.name == 'nt':
+            self.assertEqual(a, treelock.lock_name(self.wt.upper()))   # Windows paths fold case
+        else:
+            self.assertNotEqual(a, treelock.lock_name(self.wt.upper()))     # a posix path keeps case
         self.assertNotEqual(a, treelock.lock_name(self.wt + '-2'))
         self.assertEqual(os.path.normcase(os.path.dirname(self.lock_path())),
                          os.path.normcase(os.path.realpath(self.repo.common_dir())))

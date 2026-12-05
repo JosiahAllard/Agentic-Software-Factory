@@ -11,13 +11,12 @@ from unittest import mock
 from .helpers import StoreCase, clean_env
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import queue as qm
-    from kitlib.lock import run as rm
-    from kitlib.lock import status as st
-    from kitlib.lock import store as store_mod
-    from kitlib.lock.store import LockError
+from kitlib.lock import api
+from kitlib.lock import queue as qm
+from kitlib.lock import run as rm
+from kitlib.lock import status as st
+from kitlib.lock import store as store_mod
+from kitlib.lock.store import LockError
 
 R_Z = "r-20261006T120000Z-0f0f0f"
 

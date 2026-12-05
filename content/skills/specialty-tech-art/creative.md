@@ -74,7 +74,7 @@ narrow them:
   reach the owner. A render or clip that exists only as a worktree path is one the owner will
   not open. No route at all: say so and give workspace-relative paths to every file.
 - **Pages, renders and clips stay where you wrote them**: who deletes them is the profile's
-  **Shared resources** section's call; list each path in your report for the PM. Renders are never
+  **Shared resources** section's call; list each path in your report for the coordinator. Renders are never
   committed.
 
 ## Visual loop

@@ -11,8 +11,8 @@ Read from skill `coordinator-dispatch`, "The brief".
   animations are scripted (skill `specialty-rigging`). An asset generation cannot supply -> the
   owner, not another agent.
 - Launched sessions start without Blender or Suno, and their agents too: before a 3D or Blender
-  (or Suno sound) dispatch, a coordinator launched without `--mcp blender` (or `--mcp suno`) asks
-  the PM to relaunch it with that flag.
+  (or Suno sound) dispatch, a coordinator launched without `--mcp blender` (or `--mcp suno`) posts
+  one owner hub to-do (skill hub-ops step 3) carrying the exact `launch.py start ... --mcp blender` (or `--mcp suno`) line to relaunch it with that flag.
 - Every creative brief carries this block, filled in:
 
   > FEEL: one sentence. REFERENCES: one to three (a game and what specifically, or an image path,

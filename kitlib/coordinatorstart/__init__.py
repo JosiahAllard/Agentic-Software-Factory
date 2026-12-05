@@ -178,11 +178,12 @@ def cap(cfg, repo, today):
 
 
 def landing_lock(entry, run=_run, read=_read, root=None):
-    """The landing-lock holder line for the coordinator's repo, or None without a repos_root.
+    """The landing-lock holder line for the coordinator's repo, or None without a repos_root or
+    for an entry that names no repo (its repo checks are skipped too).
 
     Read-only: the lock is the file <git common dir>/kit-landing.lock (kitlib.records.landing
     LOCK_NAME), whatever the config says: the old "landing_lock" key is ignored."""
-    if not root:
+    if not root or not entry.get("repo"):
         return None
     repo = "%s/%s" % (root.replace("\\", "/").rstrip("/"), entry.get("repo"))
     common = run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()

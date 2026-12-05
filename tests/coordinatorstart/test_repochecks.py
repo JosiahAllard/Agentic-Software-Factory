@@ -194,7 +194,7 @@ class WorktreeSweepTest(unittest.TestCase):
             self.addCleanup(repo.cleanup)
             write(os.path.join(repo.root, '.kit.json'), {'repo': {'name': 'same'}})
             mains.append(os.path.normpath(os.path.realpath(repo.root)))
-        tasks = [sweep_task('same', 'C:\kit', mains[0])]          # one of them registered it by hand
+        tasks = [sweep_task('same', 'C:\\kit', mains[0])]          # one of them registered it by hand
         launcher = {'one': mains[0], 'two': mains[1], 'demo': self.repo.root,
                     'gone': os.path.join(self.exports, 'no-repo')}
         shared = ("worktree sweep task same-worktree-sweep is shared: one (%s), two (%s) take that one "
@@ -274,7 +274,8 @@ class ContextTest(unittest.TestCase):
         empty = os.path.join(tempfile.gettempdir(), 'coordinatorstart-test-no-notes')
         settings = plugin_layout.Settings(self.exports, False, 'origin')
         with mock.patch.object(plugin_layout, 'load', lambda *a, **k: settings), \
-                mock.patch.object(taskread, 'read_tasks', lambda *a, **k: []),                 mock.patch.object(lsettings, 'load', lambda *a, **k: types.SimpleNamespace(repos={self.name: self.repo.root})), \
+                mock.patch.object(taskread, 'read_tasks', lambda *a, **k: []), \
+                mock.patch.object(lsettings, 'load', lambda *a, **k: types.SimpleNamespace(repos={self.name: self.repo.root})), \
                 mock.patch.object(kmemory, 'problem_line', lambda path, label=None: 'memory (%s): add it' % label):
             return coordinatorstart.context(
                 {'repos_root': self.top, 'eng_review': ['EX-*']}, env={'AGENT_TEMP': empty, 'TEMP': empty},
@@ -320,6 +321,12 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(seen, [])
         self.assertNotIn('/None', text)
         self.assertNotIn('memory', text)
+        self.assertNotIn('landing lock', text)        # red first: "landing lock (None): free"
+
+    def test_landing_lock_of_an_entry_with_no_repo_asks_git_nothing(self):
+        def run(args, timeout=10):
+            raise AssertionError('git asked: %r' % (args,))
+        self.assertIsNone(coordinatorstart.landing_lock({'agent': True}, run=run, root=self.top))
 
 
 if __name__ == '__main__':

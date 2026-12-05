@@ -11,7 +11,7 @@ from unittest import mock
 from kitlib.config import user
 from kitlib.git import repo
 from kitlib.guard import context
-from kitlib.records.design_review import OLD_FILE
+from kitlib.records import design_review as dr
 
 SHA_HEAD = '1' * 40
 SHA_WT = '2' * 40
@@ -124,15 +124,20 @@ class World(object):
 
     @staticmethod
     def approve(git_dir, branch):
-        """The design approval of `branch` in the linked worktree git dir `git_dir`, as verdict.py design writes it
-        (rules_edit.design_first reads it). ctx() writes wt's once, not __init__, so a subclass's own `git init` and
-        `git worktree add` find no git dir there before them."""
+        """The design approval of `branch` in the linked worktree git dir `git_dir`: the pointer and the pass record
+        design_first writes (rules_edit.design_first reads them), over a design file in `git_dir`. The reviewer id
+        differs from world.event's agent id, which design_first would refuse as its own reviewer. ctx() writes wt's
+        once, not __init__, so a subclass's own `git init` and `git worktree add` find no git dir there before them."""
         os.makedirs(git_dir, exist_ok=True)
         if not os.path.exists(os.path.join(git_dir, 'commondir')):     # as git makes a linked worktree's
             with open(os.path.join(git_dir, 'commondir'), 'w', encoding='utf-8') as f:
                 f.write('../..\n')
-        with open(os.path.join(git_dir, OLD_FILE), 'w', encoding='utf-8') as f:
-            json.dump({'branch': branch, 'design_reviewer_id': 'a' * 17, 'session': 'coord-1'}, f)
+        design = os.path.join(git_dir, 'design.md')
+        with open(design, 'w', encoding='utf-8') as f:
+            f.write('# the design\n')
+        with open(os.path.join(git_dir, dr.POINTER), 'w', encoding='utf-8') as f:
+            f.write('a' * 17)
+        dr.write_pass(git_dir, 'a' * 17, branch, design, dr.file_sha256(design)[0])
 
     def stub_main_checkout(self, case):
         """The mock standing in for kitlib.git.repo.main_checkout_toplevel in `case`, answering this

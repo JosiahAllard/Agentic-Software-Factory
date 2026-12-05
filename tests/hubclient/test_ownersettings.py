@@ -20,6 +20,13 @@ class OwnerSettings(unittest.TestCase):
         self.assertNotIn('none', out)
         self.assertIs(sessions['kit']['autostart'], False)          # the caller's dict is untouched
 
+    def test_a_switch_on_an_extra_is_ignored(self):
+        sessions = {'trainer': {'name': 'c-a1', 'agent': True, 'by': 'kit', 'autostart': False},
+                    'blank': {'name': 'b-a1', 'agent': True, 'by': ''}}
+        out = OS.apply(sessions, {'trainer': True, 'blank': True})
+        self.assertIs(out['trainer']['autostart'], False)
+        self.assertIs(out['blank']['autostart'], True)
+
     def test_toggles_from_docs_keeps_on_and_off_switches_only(self):
         docs = {OS.doc_id(OS.COORDINATOR, 'a'): switch('a', OS.ON),
                 OS.doc_id(OS.COORDINATOR, 'b'): switch('b', OS.OFF),

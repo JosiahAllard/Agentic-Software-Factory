@@ -557,17 +557,20 @@ class ApiCase(httpfix.ListenerCase):
         self.addCleanup(git.cleanup)
         temp_home(self)                 # GET settings reads local.json's crossover mode
         # `kit`: the one session key, and the coordinator of the approvals' repository
-        lis = self.listener(api.Api(self.store, views=httpfix.Views(), clock=httpfix.CLOCK,
-                                    session_keys=lambda: {'kit'}, repo_name=lambda r: 'kit',
-                                    coordinators=dict,
-                                    approval_key=lambda: roles.KEY, checkout=lambda r: git.root,
-                                    lock=roles.LockDoor(),
-                                    schedule_repos=lambda: [('r', git.root, 'r')],
-                                    tick_seen=lambda: None, tick_state=lambda: {},
-                                    coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
-                                    # the branch a skill edit's done names holds its text
-                                    kit_blob=lambda branch, path: roles.skilledits.git_blob(
-                                        roles.SKILL_EDIT.encode('utf-8'))))
+        a = api.Api(self.store, views=httpfix.Views(), clock=httpfix.CLOCK,
+                    session_keys=lambda: {'kit'}, repo_name=lambda r: 'kit',
+                    coordinators=dict,
+                    approval_key=lambda: roles.KEY, checkout=lambda r: git.root,
+                    lock=roles.LockDoor(),
+                    schedule_repos=lambda: [('r', git.root, 'r')],
+                    tick_seen=lambda: None, tick_state=lambda: {},
+                    coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
+                    processes=list, launcher_accounts=lambda: list(roles.ACCOUNTS),
+                    # the branch a skill edit's done names holds its text
+                    kit_blob=lambda branch, path: roles.skilledits.git_blob(
+                        roles.SKILL_EDIT.encode('utf-8')))
+        a.coord_start = roles.queued     # serve.build sets it from the restart job
+        lis = self.listener(a)
         for route in api.ROUTES:
             for role, token in ((OWNER, self.owner), (AGENT, self.agent)):
                 seed, body, query = roles.row(route, role)

@@ -170,18 +170,23 @@ in the hub machine's local time like `first_run` (null when off).
 The owner's settings that the hub's jobs read on their next run, set from the page's Settings section
 (`kitlib.hubsite.apisettings`; the ids and the one parser are `kitlib.hubclient.ownersettings`). Two
 kinds: `settings/usage_crossover`, the usage crossover mode, and `settings/coordinator-<key>`, one
-coordinator's switch, `<key>` a sessions.json agent entry's key.
+repo's coordinator switch, `<key>` that coordinator's sessions.json key. A repo has one coordinator
+(`kitlib.launcher.state.repo_coordinators`): its agent entry with no `by`, or of several the one whose
+key is the repo's name. An entry with `by` (the coordinator key that starts it, such as a repo's
+trainer agent) is an extra: it has no switch, the restart job leaves it down ("started by"), and its
+coordinator starts it.
 
 | Field | Meaning |
 |---|---|
 | setting | `usage_crossover` or `coordinator` |
 | value | the mode, one of `notify`, `normal`, `full` (`kitlib.launcher.settings.CROSSOVER_MODES`); for a coordinator `on` or `off` |
-| key | coordinator only: the sessions.json agent entry's key |
+| key | coordinator only: the repo coordinator's sessions.json key |
 | set_at, via | server: when and by which path it was last set |
 
 `POST /api/v1/settings` (owner) takes {setting, value, key?, if_version?}; an agent is refused
-`forbidden`. A mode with a key, a value not in the lists above, or a key that is not a sessions.json
-agent entry (a plain entry's included, and any key while the entries cannot be read) is `invalid`
+`forbidden`. A mode with a key, a value not in the lists above, or a key that is not a repo's
+coordinator (a plain entry's, an extra's or one of a repo with several and none named after it
+included, and any key while the entries cannot be read) is `invalid`
 naming the field, with nothing written. Setting one again takes its `if_version`; without it, or with
 another, it is `conflict`, whose error names the setting's `id`. Nothing writes sessions.json or
 local.json, and no switch ever stops a running session.
@@ -191,8 +196,11 @@ local.json, and no switch ever stops a running session.
   the hub's when it holds a valid mode (source `hub`), else local.json's `launcher.usage_crossover`
   (source `local.json`); a local.json that cannot be read gives a null value and `error` when the hub
   has none.
-- `coordinators`: one row {key, repo, state, source, set_at, via, version} per sessions.json agent
-  entry. `state` is `on` or `off` from the hub's switch (source `hub`); with no switch it is `off`
+- `coordinators`: one row {key, repo, state, source, set_at, via, version, extras, problem} per repo
+  with an agent entry, by repo; `extras` the keys of its `by` entries. A repo whose coordinator
+  cannot be told (several entries, none named after the repo; or only extras) has a null key, state
+  and source and `problem` says why: the owner removes the stale entries or marks the extras with
+  `by` in sessions.json. `state` is `on` or `off` from the hub's switch (source `hub`); with no switch it is `off`
   when the entry's `autostart` is false and `default` when it is absent or true (source
   `sessions.json`): the restart job's own rule, which restarts it after a crash or on a wake only
   (docs/launcher.md "Hub restart"). When the entries cannot be read the answer carries
@@ -202,7 +210,32 @@ local.json, and no switch ever stops a running session.
 
 A switch is the entry's effective `autostart` (`ownersettings.apply`) for every reader of it: the
 restart job (docs/launcher.md "Hub restart"), the PM checklist's coordinator lines (docs/pm-start.md,
-`sessions_file`) and the PM watcher's session list.
+`sessions_file`) and the PM watcher's session list. `ownersettings.read` (the `toggles` above) is
+unchanged.
+
+### Coordinators
+The page's Settings section also shows the coordinators running now and starts one per repo
+(`kitlib.hubsite.apicoords`). Nothing is stored for it.
+
+`GET /api/v1/coordinators` (anyone) answers {repos, accounts, running, queued, last_start}: `repos`
+[{repo, key, problem}] as the settings rows tell them; `accounts` [{n, signed_in}] of the launcher's
+accounts (`accounts_error` when they cannot be read); `running` [{repo, key, session, account, since,
+by}] of each agent entry with a live session of its stem (`kitlib.launcher.lookup.running_coordinators`:
+`since` the earliest creation time, epoch seconds, of the stem's live processes; `running_error` when
+the process listing fails or times out); `queued` the repos whose start waits on the restart job, and
+`last_start` {repo: {account, at, code, lines}} of each repo's last start from here.
+
+`POST /api/v1/coordinators/start` (the local owner only) takes {repo, account}: `repo` a repo listed
+with a key, `account` `auto` or one of the launcher's accounts, compared as text (a number is taken as
+its text). The key is the repo's coordinator's, never the caller's. It queues `launch.py start
+--session <key> --account <N>` on the hub's restart job, which runs it at once (docs/launcher.md "Hub
+restart", owner starts), and answers {queued, key, account}; the outcome shows in `last_start`. Local
+only means Request.full: the owner on this machine's listener, never through the tunnel. `via` does
+not decide it, since the hub's own page sends `web` too, and no `X-Hub-Via` header can claim the
+tunnel's. An agent, the owner through the tunnel, or a transport that asks for agent wording is
+`forbidden`; a repo not listed or with a `problem`, or an account not listed, is `invalid` naming the
+field; a hub with no restart job (no launcher state_dir) is `unavailable`. The hub never deletes a
+sessions.json entry.
 
 ## finding_marks/<fingerprint>
 The owner's mark on one maintenance-lint finding (docs/maint-lint.md), so it stops showing: {status, repo,

@@ -1803,3 +1803,102 @@ class ReadyJob(JobBase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class OwnerStart(JobBase):
+    """Owner starts (POST coordinators/start): queued on the job, run as the run's one start, and
+    its record written only when the child exits 0."""
+
+    HELD = {'kind': 'pace', 'at': NOW - 600}
+
+    def setUp(self):
+        super().setUp()
+        self.live = ['kit-coord-a1']
+        self.write(C.STATE_FILE, {'kit': {'started_at': NOW - 9000, 'starts': [NOW - 9000],
+                                          'held': self.HELD}})
+
+    def argv(self, key, account):
+        return C.start_argv(self.tmp, key, account)
+
+    def test_a_queued_start_runs_launch_start_and_records_the_new_session(self):
+        self.job.request('kit', '2')
+        self.assertEqual(self.job.asked_view()['queued'], ['kit'])
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertIn('kit: started by the owner on account 2', note)
+        rec = self.records()['kit']
+        self.assertEqual(rec['started_at'], NOW)
+        self.assertNotIn('held', rec)
+        self.assertEqual(rec['starts'], [NOW - 9000], 'an owner start is not paced')
+        view = self.job.asked_view()
+        self.assertEqual(view['queued'], [])
+        self.assertEqual(view['last']['kit'], {'account': '2', 'at': NOW, 'code': 0, 'lines': ['said']})
+
+    def test_a_refused_start_leaves_the_record_alone(self):
+        self.code = 1                           # launch.py refuses: the account is not signed in
+        self.live = []                          # down: no sighting rewrites the record either
+        self.job.request('kit', '2')
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertIn("kit: the owner's start on account 2 failed (exit 1): said", note)
+        self.assertEqual(self.records()['kit'], {'started_at': NOW - 9000, 'starts': [NOW - 9000],
+                                                 'held': self.HELD})
+        self.assertEqual(self.job.asked_view()['last']['kit']['code'], 1)
+        self.assertEqual(self.job._fails, 0, "a refused start is not the job's failure")
+
+    def test_a_start_that_cannot_run_is_said_and_writes_nothing(self):
+        self.code = OSError('no python')
+        self.job.request('kit', 'auto')
+        self.assertIn("kit: the owner's start on account auto failed (exit None)", self.run_job())
+        self.assertEqual(self.records()['kit']['started_at'], NOW - 9000)
+
+    def test_an_owner_start_is_the_runs_one_start(self):
+        self.sessions['other'] = dict(ENTRY, name='other-a1', stem='other')
+        self.write('sessions.json', self.sessions)
+        self.live = ['kit-coord-a1']
+        self.run_job()                          # other down once
+        self.job._down['other'] = C.DOWN_RUNS
+        self.job.request('kit', '1')
+        self.now += 300
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '1')])
+        self.assertIn('other: down; decided on the next run (one start per run)', note)
+
+    def test_the_owners_key_down_is_started_once_and_not_counted(self):
+        self.live = []
+        self.job.request('kit', '2')
+        self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertNotIn('kit', self.job._down)
+
+    def test_a_start_asked_while_a_run_goes_is_run_before_it_ends(self):
+        listed = []
+
+        def procs():
+            if not listed:
+                self.job.request('kit', '1')    # the owner clicks while the run lists processes
+            listed.append(1)
+            return [proc('kit-coord-a1')]
+        self.job.procs = procs
+        self.write(C.STATE_FILE, {})
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '1')])
+        self.assertIn('kit: started by the owner on account 1', note)
+        self.assertNotIsInstance(note, jobs.Skip)
+
+    def test_make_publishes_the_start_hook_which_queues_and_kicks_the_job(self):
+        ran = threading.Event()
+
+        class S(object):
+            home = self.tmp
+            run_job = staticmethod(lambda name: ran.set())
+        src = S()
+        with mock.patch.object(lsettings, 'load', lambda home=None: self.settings):
+            C.make(src)
+        src.coord_start('kit', '2')
+        self.assertTrue(ran.wait(5))
+        self.assertEqual(src.coord_starts()['queued'], ['kit'])
+
+    def test_an_extra_is_left_down_as_started_by_its_coordinator(self):
+        sessions = {'trainer': dict(ENTRY, name='trainer-a1', stem='trainer', by='kit')}
+        self.assertEqual(C.not_running(sessions, set()), [('trainer', 'started by kit')])

@@ -319,3 +319,5 @@ class ApiConfig(object):
     coordinators: object = None
     coordinator_entries: object = None
     pm_folder: object = None
+    processes: object = None
+    launcher_accounts: object = None

@@ -8,7 +8,8 @@
                              one parser of a stored coordinator switch; a value neither ON nor
                              OFF is left out, so that key falls back to sessions.json
   apply(sessions, toggles)   a copy of sessions.json's dict with each agent entry in toggles
-                             given that `autostart`; plain entries and `_` keys untouched
+                             given that `autostart`; plain entries, `_` keys and extras (an
+                             entry with `by`, which its coordinator starts) untouched
   read(client, timeout)      (toggles, why) from GET /settings through a hubclient Client; any
                              error gives ({}, its class name)
 
@@ -42,11 +43,13 @@ def toggles_from_docs(docs):
 
 def apply(sessions, toggles):
     """A copy of `sessions` (sessions.json's dict) where each agent entry (`agent` set, key not
-    `_`-prefixed) whose key is in `toggles` has `autostart` set to that bool."""
+    `_`-prefixed, no `by`: kitlib.launcher.state.extra_of) whose key is in `toggles` has
+    `autostart` set to that bool. A switch stored on an extra is ignored: the hub never starts one."""
     out = dict(sessions)
     for key, on in (toggles or {}).items():
         e = out.get(key)
-        if key.startswith('_') or not isinstance(e, dict) or not e.get('agent'):
+        if (key.startswith('_') or not isinstance(e, dict) or not e.get('agent')
+                or (isinstance(e.get('by'), str) and e['by'])):
             continue
         out[key] = dict(e, autostart=bool(on))
     return out

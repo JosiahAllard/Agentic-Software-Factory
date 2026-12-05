@@ -3,6 +3,7 @@ import re
 import unittest
 
 from kitlib.launcher import window
+from kitlib.proc import console
 from tests.launcher.fakes import windows_text
 
 
@@ -145,7 +146,8 @@ class OpenWindow(unittest.TestCase):
         (argv, kw), = run.calls
         self.assertEqual(argv[:4], ['powershell', '-NoProfile', '-NonInteractive', '-Command'])
         self.assertEqual(argv[4], window.runner_script(self.TEXT))
-        self.assertEqual((kw['timeout'], kw['capture_output'], kw['text']), (60, True, True))
+        self.assertEqual((kw['timeout'], kw['capture_output'], kw['errors']), (60, True, 'replace'))
+        self.assertEqual(kw['encoding'], console.output_encoding(kw['creationflags']))
 
     def test_a_failed_open_is_a_runtime_error(self):
         with self.assertRaisesRegex(RuntimeError, r'powershell exit 1\): boom'):

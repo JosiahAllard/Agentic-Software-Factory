@@ -13,6 +13,7 @@ from kitlib.proc import spawn
 from kitlib.schedtask import host as schedhost
 from kitlib.schedtask import read as R
 from tests.platforms import windows_only
+from tests.platform import fakeproc
 
 
 XML = """
@@ -183,6 +184,19 @@ class TaskRegistered(unittest.TestCase):
         import ctypes
         _, run = self.query(1, err='ERROR: %s\n' % ctypes.FormatError(2))
         self.assertFalse(R.task_registered('agent-temp-sweep', run=run))
+
+    @windows_only('the oem codec is Windows\' own')
+    def test_a_localised_not_found_text_in_the_oem_code_page_is_not_registered(self):
+        """schtasks writes its text in the OEM code page: read in the locale's, a non-English
+        not-found text no longer matches Windows' own and the missing task raises."""
+        gone = 'Le fichier spécifié est introuvable.'
+        try:
+            err = ('ERREUR : %s\r\n' % gone).encode('oem')
+        except UnicodeEncodeError:
+            self.skipTest('this OEM code page has no é')
+        run = fakeproc.bytes_run(stderr=err, code=1)
+        with mock.patch.object(R, '_not_found_text', lambda: gone):
+            self.assertFalse(R.task_registered('agent-temp-sweep', run=run))
 
     def test_access_denied_is_a_named_failure_not_unregistered(self):
         _, run = self.query(1, err='ERROR: Access is denied.\n')

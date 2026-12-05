@@ -10,7 +10,7 @@ import os
 from ctypes import wintypes
 
 import kitlib.platform
-from . import cpu, win32
+from . import console, cpu, win32
 from .win32 import K32, FILETIME
 
 PROCESS_TERMINATE = win32.PROCESS_TERMINATE
@@ -460,7 +460,8 @@ def process_rows(timeout, run):
     subprocess.TimeoutExpired after `timeout` seconds; RuntimeError when PowerShell exits non-zero;
     json.JSONDecodeError when its stdout is malformed JSON."""
     r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS],
-            capture_output=True, text=True, timeout=timeout)
+            capture_output=True, encoding=console.output_encoding(0), errors="replace",
+            timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError("powershell exit %d: %s" % (r.returncode, r.stderr.strip()[:200]))
     try:

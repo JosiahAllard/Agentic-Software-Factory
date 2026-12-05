@@ -126,7 +126,8 @@ def task_registered(name, timeout=TASK_TIMEOUT, run=None):
         return schedule.exists(name, run=run)
     run = run or subprocess.run
     try:
-        r = run(['schtasks', '/Query', '/TN', name], capture_output=True, text=True, timeout=timeout,
+        r = run(['schtasks', '/Query', '/TN', name], capture_output=True, encoding='oem',
+                errors='replace', timeout=timeout,
                 creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired:
         raise RuntimeError('schtasks /Query timed out after %s s' % timeout)

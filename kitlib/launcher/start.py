@@ -30,30 +30,11 @@ from kitlib.ledger import rulebook
 from kitlib.launcher import home, lookup, pipes, sessionsettings, state, stop, window
 from kitlib.launcher.settings import LaunchError
 
-# the PM session's live name depends on how it was started: 'Project Manager' in the desktop app, and the
-# --remote-control name reboot resumes it under (stop.PM_RC_NAME) when the launcher ran it; a SendMessage must
-# match one of them. sessions.json holds no PM entry (the PM is coordinators.json's pm_session_id), so a first
-# message that names the PM (deep-worker, consultant, topic, reboot) names both (hosts/claude/adapter/peer.py
-# PM_NAMES is the same pair)
+# the PM's two live names; PM_REF names both
 PM_NAME = stop.PM_RC_NAME
 PM_DESKTOP_NAME = 'Project Manager'
 PM_REF = ("the PM (ListAgents shows its session as '%s' in the desktop app, or '%s' when the launcher resumed it)"
           % (PM_DESKTOP_NAME, PM_NAME))
-PM_REF_RELAUNCHED = ("the PM (ListAgents shows its session as '%s', the name launch.py pm-relaunch gave it; else '%s' "
-                     "or '%s')")
-
-
-def pm_ref(settings):
-    """How a first message names the PM: PM_REF, or, when coordinators.json's pm_name is set (not a
-    placeholder), that name first (pm-relaunch's fork). An unreadable coordinators.json is PM_REF."""
-    try:
-        cfg = state.read_coordinators(settings) or {}
-    except (LaunchError, OSError):
-        return PM_REF
-    name = cfg.get('pm_name') if isinstance(cfg, dict) else None
-    if not isinstance(name, str) or not name or name.startswith('<'):
-        return PM_REF
-    return PM_REF_RELAUNCHED % (name, PM_DESKTOP_NAME, PM_NAME)
 DEFAULT_PROMPT = ('Start up now: run your start-up routine, read your state note (in the '
                   '<repo slug>-coordinator subfolder of the agent temp folder, AGENT_TEMP else TEMP, as '
                   'state-<your session name>.md), then continue the queue in the state note.')
@@ -238,8 +219,6 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
                   'begin.' % brief) if brief else default_prompt
     elif brief:
         prompt = 'Read your standing brief %s first. ' % brief + prompt
-    if PM_REF in prompt:                       # a first message that names the PM names it as PM_REF: the live name here
-        prompt = prompt.replace(PM_REF, pm_ref(settings))
     if predecessor:
         prompt = predecessor_text(predecessor, role == window.COORDINATOR) + prompt
     repo_label = repo or os.path.basename(os.path.normpath(folder))
@@ -352,7 +331,7 @@ def entry_start_args(settings, key, entry, account, prompt, predecessor=None, na
 
 def _session_settings(host, mcp, name, out, role=None):
     """(the --settings file, the JSON start writes there or None) for a session `name`: none for a
-    PM (`role` window.PM: like its relaunch and after-reboot starts, it keeps every tool; `mcp` is
+    PM (`role` window.PM: it keeps every tool; `mcp` is
     refused), when the host has no session_spec (a refusal when `mcp` asks for servers) or the
     rendered file is missing (said in `out`)."""
     if role == window.PM:

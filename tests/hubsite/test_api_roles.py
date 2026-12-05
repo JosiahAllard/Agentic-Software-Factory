@@ -278,7 +278,7 @@ ROWS = {
     ('POST', '/landings'): (None, {'repo': 'r', 'branch': 'kit/x', 'tip': 'a' * 40,
                                    'main': 'b' * 40}, None),
     ('GET', '/handoffs'): (None, None, None),
-    ('POST', '/handoffs'): (None, {'from': 'pm', 'kind': 'stop', 'state_path': r'C:\t\s.md'},
+    ('POST', '/handoffs'): (None, {'from': 'kit', 'kind': 'stop', 'state_path': r'C:\t\s.md'},
                             None),
     ('GET', '/pages'): (None, None, None),
     ('POST', '/pages'): (None, {'id': 'plan-1', 'title': 't', 'html': '<p>x</p>', 'from': 'kit'},

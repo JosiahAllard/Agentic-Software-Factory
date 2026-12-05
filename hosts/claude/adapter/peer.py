@@ -33,11 +33,8 @@ The wire format and the write are here once: optional/bridge/hosts/claude (peer.
 imports canonical_pipe, sender_address, message_frames and write_once from this module (the bridge's
 Linux socket half is still open, docs/linux-support-plan.md slice 15).
 
-Resolution: a launcher key is its sessions.json name; `pm` is coordinators.json's pm_session_id
-matched against the record's sessionId (a relaunched PM's fork matches by its id), then the names
-PM_NAME and pm-session, in that order and in any case (a desktop session the owner named by hand);
-anything else is
-taken as a session name. Only a live record counts (its pid runs with the record's creation time:
+Resolution: a launcher key is its sessions.json name (or a live session of its stem when that
+name trails); anything else is taken as a session name. Only a live record counts (its pid runs with the record's creation time:
 launch.py stop leaves records behind). Several live records of one name: the one pipes.json names
 when its pid and creation time match, else the newest creation time, flagged ambiguous.
 
@@ -78,7 +75,6 @@ SOCK_DIRS = (re.compile(r'/tmp/cc-socks(?:-(0|[1-9][0-9]*))?\Z'),
              re.compile(r'/run/user/(0|[1-9][0-9]*)/cc-socks\Z'))
 SOCK_NAME = re.compile(r'(?:[0-9]+(?:-[0-9a-f]{8})?|[0-9a-f]{1,16})\.sock\Z')
 SOURCE_SOCK_PREFIX = '/pm-kit/kit-hub-'
-PM_NAMES = ('Project Manager', 'pm-session')    # kitlib.launcher.start.PM_DESKTOP_NAME, stop.PM_RC_NAME
 TOKEN_LEN = 32
 ANGLES = str.maketrans({'<': '‹', '>': '›'})     # build_packet: no text closes the wrapper
 MAX_PACKET_BYTES = 256 * 1024
@@ -201,11 +197,6 @@ def read_token(folder, rec):
     if type(token) is not str or len(token) != TOKEN_LEN:
         raise ValueError('no usable peer token')
     return token
-
-
-def _same_name(a, b):
-    """Two session names that are equal ignoring case (the owner names a desktop session by hand)."""
-    return isinstance(a, str) and isinstance(b, str) and a.casefold() == b.casefold()
 
 
 def _usable(rec):
@@ -442,19 +433,6 @@ class HubPush(object):
             return entry['name']
         return recipient
 
-    def _coordinators_value(self, key):
-        try:
-            data = state.read_coordinators(self.settings)
-        except LaunchError:
-            return None
-        value = (data or {}).get(key) if isinstance(data, dict) else None
-        if not isinstance(value, str) or not value or value.startswith('<'):
-            return None                     # unset, or the example file's placeholder
-        return value
-
-    def _pm_session_id(self):
-        return self._coordinators_value('pm_session_id')
-
     def _live(self):
         return [(d, r) for d, r in pipes.records(pipes.registry_dirs(self.settings))
                 if _usable(r) and pipes.is_live(r, self._ctime)]
@@ -474,16 +452,6 @@ class HubPush(object):
 
     def resolve(self, recipient):
         live = self._live()
-        if recipient == push.PM_KEY:
-            sid = self._pm_session_id()
-            hits = [h for h in live if sid is not None and h[1].get('sessionId') == sid]
-            if hits:
-                return self._pick(hits, hits[0][1].get('name') or PM_NAMES[0])
-            for name in PM_NAMES:
-                hits = [h for h in live if _same_name(h[1].get('name'), name)]
-                if hits:
-                    return self._pick(hits, name)
-            return None
         name = self._name(recipient)
         hits = [h for h in live if h[1].get('name') == name]
         if hits:
@@ -503,8 +471,7 @@ class HubPush(object):
     def deliver(self, recipient, text):
         target = self.resolve(recipient)
         if target is None:
-            return push.Sent(push.NO_SESSION, None if recipient == push.PM_KEY else self._name(recipient),
-                             None, False)
+            return push.Sent(push.NO_SESSION, self._name(recipient), None, False)
         rec = target.record
         session = rec.get('sessionId') if isinstance(rec.get('sessionId'), str) else None
         creation = pipes.live_ctime(rec, self._ctime)

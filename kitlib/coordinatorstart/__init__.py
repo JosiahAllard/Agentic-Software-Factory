@@ -275,7 +275,7 @@ def others(entry, procs, env, pid):
     if not names:
         return []
     return ["also running: %s; if one is your predecessor handing off that is expected, "
-            "otherwise stop and tell the PM" % ", ".join(names)]
+            "otherwise stop and tell the owner" % ", ".join(names)]
 
 
 def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read, kit=None,

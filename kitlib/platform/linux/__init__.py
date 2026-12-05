@@ -1,12 +1,12 @@
 """The Linux backend of the seam: every primitive the contract names (kitlib.platform.api). An area
 that is built takes its primitives from its module (BUILT); every other primitive is a stub that
 raises PlatformUnsupported naming itself and its area. Never a primitive that silently does less
-(docs/modules/base-design.md "Contract"). All three areas are built, so no stub is bound today."""
+(docs/modules/base-design.md "Contract"). Every area is built, so no stub is bound today."""
 from kitlib.platform import PlatformUnsupported, api
-from kitlib.platform.linux import cpu, hardware, process
+from kitlib.platform.linux import cpu, hardware, locks, process
 
 # area -> the module that provides its primitives
-BUILT = {'process': process, 'hardware': hardware, 'affinity': cpu}
+BUILT = {'process': process, 'hardware': hardware, 'affinity': cpu, 'files': locks}
 
 
 def _stub(name, area, slice_number):

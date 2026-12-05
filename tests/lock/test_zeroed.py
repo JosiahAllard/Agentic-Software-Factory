@@ -9,15 +9,13 @@ import unittest
 from unittest import mock
 
 from .helpers import StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import queue as qm
-    from kitlib.lock import run as rm
-    from kitlib.lock import status as st
-    from kitlib.lock import store as store_mod
-    from kitlib.lock.store import LockError
+from kitlib.lock import api
+from kitlib.lock import queue as qm
+from kitlib.lock import run as rm
+from kitlib.lock import status as st
+from kitlib.lock import store as store_mod
+from kitlib.lock.store import LockError
 
 R_Z = "r-20261006T120000Z-0f0f0f"
 
@@ -143,7 +141,6 @@ class ZeroedStatus(ZeroedCase):
         self.assertFalse(any(x.startswith("damaged") for x in st.render(s)))
 
 
-@windows_only("the lock is Windows only")
 class WritersFsync(unittest.TestCase):
     """write_json, create_json and Store.bump fsync the temp file before it is renamed."""
 
@@ -154,6 +151,7 @@ class WritersFsync(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.events = []
         real_fsync, real_replace, real_rename = os.fsync, os.replace, os.rename
+        real_link = os.link
 
         def fsync(fd):
             self.events.append("fsync")
@@ -166,7 +164,12 @@ class WritersFsync(unittest.TestCase):
         def rename(a, b, **kw):
             self.events.append("rename")
             return real_rename(a, b, **kw)
-        for name, fn in (("fsync", fsync), ("replace", replace), ("rename", rename)):
+
+        def link(a, b, **kw):               # Linux's create_json places the file with os.link
+            self.events.append("rename")
+            return real_link(a, b, **kw)
+        for name, fn in (("fsync", fsync), ("replace", replace), ("rename", rename),
+                         ("link", link)):
             p = mock.patch("os." + name, fn)
             p.start()
             self.addCleanup(p.stop)

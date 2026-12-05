@@ -5,9 +5,11 @@ restart (stage 2), the hub pulls into a slot left free (stage 3), the nudge name
 import json
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from kitlib.backlog import offer as omod
@@ -16,6 +18,7 @@ from kitlib.hubjobs import fill_watch as W
 from kitlib.hubsite import jobs
 from kitlib.hubsite import push as P
 from kitlib.launcher import settings as lsettings
+from kitlib.proc import job as proc_job
 from tests import gitfixture
 from tests.backlog import helpers as _bh
 from tests.launcher import fakes
@@ -436,6 +439,47 @@ class Clock(object):
 
     def __call__(self):
         return self.t
+
+
+class ListingFailure(WatchFixture, unittest.TestCase):
+
+    def test_malformed_windows_listing_counts_as_a_job_failure(self):
+        self.job.live = W.live_names
+        self.job.pull = mock.Mock()
+        self.job.store = mock.Mock(wraps=self.job.store)
+        clock, log, events = Clock(100), [], mock.Mock()
+        job = jobs.Job('fill-watch', 300, lambda ctx: None)
+        runner = jobs.Jobs([job], notify=events, log=log.append, clock=clock)
+        self.assertTrue(runner.run_now(job.name))
+        health = runner.status()[job.name]
+        self.assertEqual((health['ok_at'], health['failures']), (100, 0))
+
+        job.run = self.job
+        clock.t = 200
+        payload = ('[\n  {\n    "ExecutablePath": "path-sentinel",\n'
+                   '    "CommandLine": "argv-sentinel\x01"\n  }\n]')
+        result = SimpleNamespace(returncode=0, stdout=payload, stderr='')
+        with mock.patch.object(proc_job, 'has_console', return_value=True), \
+                mock.patch('kitlib.platform.NAME', 'windows'), \
+                mock.patch.object(subprocess, 'run', return_value=result) as run:
+            self.assertTrue(runner.run_now(job.name))
+
+        run.assert_called_once()
+        health = runner.status()[job.name]
+        self.assertEqual(health['failures'], 1)
+        self.assertEqual((health['ok_at'], health['runs'], health['last_at']), (100, 2, 200))
+        diagnostic = 'JSONDecodeError: Windows process JSON: line 4 column 34 (char 78)'
+        self.assertEqual(health['error'], diagnostic)
+        self.assertEqual(len(log), 1)
+        self.assertIn(diagnostic, log[0])
+        for output in (health['error'], log[0]):
+            for private in ('argv-sentinel', 'path-sentinel', payload, '\x01', r'\x01'):
+                self.assertNotIn(private, output)
+        self.assertEqual((self.sent, self.reads), ([], []))
+        self.assertIsNone(self.job.liveness)
+        self.job.pull.assert_not_called()
+        self.assertEqual(self.job.store.mock_calls, [])
+        events.assert_not_called()
 
 
 class Persist(Watch):

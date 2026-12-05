@@ -18,8 +18,7 @@ from .helpers import REPO, StoreCase, clean_env
 from .test_cli import load_tool
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.proc import process
+from kitlib.proc import process
 
 TOOL = os.path.join(REPO, "tools", "machine_lock.py")
 CARRIER = os.path.join(REPO, "tools", "no_window.py")
@@ -38,7 +37,7 @@ class FakeRun:
         return subprocess.CompletedProcess(args, self.code, self.stdout, self.stderr)
 
 
-@windows_only("the lock is Windows only")
+@windows_only("dt.command builds the pythonw.exe carrier argv and dt.create asks powershell to start the process through WMI; Linux goes to kitlib.platform.linux.detach")
 class DetachCli(StoreCase):
     """main(['run', ..., '--detach']) with the WMI call faked: what it asks WMI to start."""
 
@@ -152,7 +151,7 @@ def console_windows_of(pids):
     return out
 
 
-@windows_only("the lock is Windows only")
+@windows_only('a real WMI detach (dt.create, through powershell) and console_windows_of, which enumerates windows with ctypes.WinDLL("user32") EnumWindows')
 class DetachEndToEnd(StoreCase):
     """A real detach on a scratch store: WMI starts the carrier, the run's wrapper books the
     scratch store, runs a 2 s sleep and ends. While it runs, neither the wrapper nor its command

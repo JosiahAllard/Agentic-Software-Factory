@@ -18,16 +18,15 @@ from unittest import mock
 
 from .helpers import OWNER, StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import api, notice, stale
-    from kitlib.lock import holds as hl
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.lock import status as st
-    from kitlib.lock import store as store_mod
-    from kitlib.lock.store import iso, utc_now
-    from kitlib.proc import process
+from kitlib.lock import api, notice, stale
+from kitlib.lock import holds as hl
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.lock import status as st
+from kitlib.lock import store as store_mod
+from kitlib.lock.store import iso, utc_now
+from kitlib.proc import process
 
 RID = "r-20261031T000000Z-57a1e0"
 GUIDE_S = 1800                  # warn_s; expect_s 600 is less, so the guide is warn_s

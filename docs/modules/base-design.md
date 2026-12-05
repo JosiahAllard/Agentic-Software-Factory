@@ -11,7 +11,7 @@ Low-level design of the base layer: `platform`, `proc`, `fs`, `schedtask`, the w
 - **`proc.list_processes()`** is the one process listing.
 - **`fs`** gives whole-file atomic write, a replace that waits out a reader, a forced rmtree, a tree lock (one OS lock on a file, one process at a time) and a write lock (one writer of a file across processes and threads, nesting in one thread). The caller names the lock file; `fs` asks git nothing.
 - **`schedtask`** is the one way to register, read and remove a kit scheduled task: a Task Scheduler task on Windows, run windowless through `pythonw` and the no-window carrier; a systemd user unit, else cron, on Linux. The feature that needs a task names it and gives its command.
-- **The wires** carry no policy: `mcpwire` is JSON-RPC 2.0 over stdio, one message per line; `hostrpc` is bounded JSON-lines RPC.
+- **The wires** carry no policy: `mcpwire` is JSON-RPC 2.0 over stdio, one message per line, and the one MCP tool shell every kit MCP server uses: `check_args` (a tool's arguments against its input schema), `ToolError`, and `dispatch(server, msg, info)`, which answers `initialize`, `ping`, `tools/list` and `tools/call` (an empty batch is an invalid request, as JSON-RPC says), with `info` holding the server's name, version, protocols and instructions; `hostrpc` is bounded JSON-lines RPC.
 - **Root files**: `kitroot` names this kit's tools in a printed or run command; `clock` is the time fence; `ident` bounds ids carried between processes. `kitlib/__init__.py` installs the console guard and nothing else.
 
 ## Packages and files
@@ -19,8 +19,8 @@ Low-level design of the base layer: `platform`, `proc`, `fs`, `schedtask`, the w
 | Path | Holds |
 |---|---|
 | `platform/__init__.py`, `api.py`, `dll.py`, `mask.py`, `jobparts.py` | `NAME`, `backend()`, `ProcError`, the contract's names, lazy DLLs, the processor-mask arithmetic, the job parts both backends share |
-| `platform/windows/` | The Win32 bindings and every Windows primitive: process, cpu topology, job object, pipes, the TCP table, the pid shield, the console hook, the window watch |
-| `platform/linux/` | `contain` (cgroup or fallback containment: the tiers, the probe, the carrier and the Jobs), `contain_cgroup` (its cgroup v2 and systemd calls), `contain_proc` (its /proc reads), `contain_scripts` (its stub, watchdog and starter scripts), `cpu`, `process`, `hardware`, `locks`, `paths`, `detach`, `schedule`, `tcp` (the /proc/net listeners), `unixsock` (a Unix socket connect checked by SO_PEERCRED and ctime) |
+| `platform/windows/` | The Win32 bindings and every Windows primitive: process, cpu topology, the file lock (`filelock`), job object, pipes, the TCP table, the pid shield, the console hook, the window watch |
+| `platform/linux/` | `contain` (cgroup or fallback containment: the tiers, the probe, the carrier and the Jobs), `contain_cgroup` (its cgroup v2 and systemd calls), `contain_proc` (its /proc reads), `contain_scripts` (its stub, watchdog and starter scripts), `cpu`, `process`, `hardware`, `locks` (flocks, the file lock among them), `paths`, `detach`, `schedule`, `tcp` (the /proc/net listeners), `unixsock` (a Unix socket connect checked by SO_PEERCRED and ctime) |
 | `proc/` | The OS-neutral face: `spawn`, `job`, `process`, `listing`, `daemons`, `bash`, `tcp`, `console` (installs the hook) |
 | `fs/` | `atomic`, `replace`, `rmtree`, `treelock`, `writelock` |
 | `schedtask/` | The interpreter a task runs, the task command line, register, read, remove; the fake-able host object |

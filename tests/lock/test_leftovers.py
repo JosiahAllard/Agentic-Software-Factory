@@ -4,22 +4,19 @@ in it is moved out of it where the job can do that (a Linux job's leftovers); a 
 is said and never fails the release. Here on Windows: a job object with a leftovers stand-in
 (a Windows job object has none, and moves nothing)."""
 import importlib
-import os
 import sys
 import unittest
 from unittest import mock
 
 from .helpers import StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import background as bg
-    from kitlib.lock import jobset
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.proc.job import Job, JobError
-    from .test_giveback import usable_slots
+from kitlib.lock import background as bg
+from kitlib.lock import jobset
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.proc.job import Job, JobError
+from .test_giveback import usable_slots
 
 EXIT0 = [sys.executable, "-c", "import sys; sys.exit(0)"]
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
@@ -48,7 +45,6 @@ class Fake:
         return list(self.procs)
 
 
-@windows_only("the lock is Windows only")
 class Unit(unittest.TestCase):
     def setUp(self):
         self.said = []
@@ -109,7 +105,6 @@ class Unit(unittest.TestCase):
 ALL = list(range(8))                        # the faked machine's cpus
 
 
-@windows_only("the lock is Windows only")
 class AffinityTiers(unittest.TestCase):
     """The release's own sequence (move_leftovers, then end(kill=False)) on a Linux S2 and W2
     job built without a process: there the pin is each process's affinity, and every moved pid
@@ -178,7 +173,6 @@ def moving_job(log, error=None):
     return Moving
 
 
-@windows_only("the lock is Windows only")
 class Release(StoreCase):
     def setUp(self):
         super().setUp()
@@ -264,7 +258,6 @@ class Release(StoreCase):
         p.wait()
 
 
-@windows_only("the lock is Windows only")
 class Background(StoreCase):
     def test_a_child_that_exits_has_its_leftovers_moved_before_the_close(self):
         self.store.say = lambda t: None

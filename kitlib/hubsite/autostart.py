@@ -33,6 +33,9 @@ from kitlib.schedtask import pythonw as pythonw_mod
 TASK_NAME = 'PM kit hub server'
 VERB = 'serve'
 TASK_TIMEOUT_S = 60     # one PowerShell call that reads the task's state or starts it
+NO_TASK = 'no-task'             # a restart's outcome: there is no task, nothing was started
+DISABLED = 'disabled'           # the task is disabled: nothing was started
+HAND_STARTED = 'hand-started'   # the server stopped was not the task's: nothing was started
 POWERSHELL = ['powershell', '-NoProfile', '-NonInteractive', '-Command']
 ABSENT = 'Absent'       # what task_state's script prints when there is no such task
 LINUX_JOB = 'hub'                # pm-kit-hub.service

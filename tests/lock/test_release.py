@@ -24,10 +24,9 @@ from tests import gitfixture
 from .helpers import REPO, StoreCase
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import release
-    from kitlib.lock.store import real_root
-    from kitlib.proc import process
+from kitlib.lock import release
+from kitlib.lock.store import real_root
+from kitlib.proc import process
 
 TOOL = os.path.join(REPO, "tools", "lock_release_check.py")
 
@@ -75,7 +74,6 @@ class LockPaths(unittest.TestCase):
     """LOCK_PATHS is what a release must not change while a run is live: the entry point and every
     kitlib module it imports. A new import outside them fails here, not in a live release."""
 
-    @windows_only("the lock is Windows only")
     def test_every_module_the_lock_tool_reaches_is_a_lock_path(self):
         reached = reached_kitlib_files(REPO)
         self.assertIn("kitlib/lock/store.py", reached)       # the walk itself works
@@ -84,28 +82,25 @@ class LockPaths(unittest.TestCase):
         self.assertTrue(release.is_lock_path("tools/machine_lock.py"))
         self.assertTrue(release.is_lock_path("kitlib/lock/kinds.json"))
 
-    @windows_only("the lock is Windows only")
     def test_every_lock_path_exists(self):
         for p in release.LOCK_PATHS:
             self.assertTrue(os.path.exists(os.path.join(REPO, *p.rstrip("/").split("/"))), p)
 
-    @windows_only("the lock is Windows only")
     def test_other_paths_are_not_lock_paths(self):
         for p in ("docs/lock-release.md", "kitlib/lockmcp/server.py", "kitlib/locker.py",
                   "tools/machine_lock.pyc", "tools/gate.py", "kitlib/landing/lander.py"):
             self.assertFalse(release.is_lock_path(p), p)
 
-    @windows_only("the lock is Windows only")
     def test_backslash_paths_are_normalised(self):
         self.assertTrue(release.is_lock_path("kitlib\\lock\\store.py"))
         self.assertTrue(release.is_lock_path("tools\\machine_lock.py"))
         self.assertFalse(release.is_lock_path("kitlib\\lockmcp\\server.py"))
 
 
-@windows_only("the lock is Windows only")
 class OwnerLive(unittest.TestCase):
     """release._owner_live(d, alive): False only when alive() says the owner is surely gone."""
 
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run flock decides, for ids matching ID_RE, and these records carry no id (the Linux side: tests/lock/test_pidns.py)")
     def test_a_gone_owner_is_not_live(self):
         self.assertFalse(release._owner_live({"pid": 1234, "ctime": 5}, lambda p, c: False))
         self.assertFalse(release._owner_live({"pid": 1234}, lambda p, c: False))
@@ -199,6 +194,7 @@ class LiveRuns(RunCase):
         live, _, _ = release.live_runs(self.store)
         self.assertEqual(live, ["active/ (unreadable)"])
 
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run flock decides, for ids matching ID_RE, and the test ids r-1 and r-2 do not (the Linux side: tests/lock/test_pidns.py)")
     def test_queue_entries_live_gone_and_malformed(self):
         self.write_queue([self.entry("r-1"), self.entry("r-2", ctime=process.own_ctime() + 1),
                           self.entry("r-3", state="bg"), {"id": "r-4", "state": "waiting"},

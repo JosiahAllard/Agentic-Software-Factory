@@ -32,10 +32,11 @@ it was and is proved with the existing Windows suite.
 
 ## Other open work
 
-- The TCP connection table and build-daemon sparing: `kitlib/proc/tcp.py` reads the listeners on
-  Linux from /proc/net/tcp and tcp6, but the connection table (`GetExtendedTcpTable`) and
-  `kitlib/proc/daemons.py` are Windows only, so on Linux the end-of-run check (`daemons.find` in
-  `kitlib/lock/run_end.py` and `run_held.py`) only warns and kills the tree. In no slice.
+- Build-daemon sparing on Linux: `kitlib/proc/tcp.py` reads the listeners and the established
+  connections from /proc/net/tcp and tcp6, a connection's owners from the socket inodes in
+  /proc/<pid>/fd (`kitlib/platform/linux/tcp.py`), so `kitlib/proc/daemons.py` judges a daemon
+  there as on Windows. Left to check: the end-of-run check (`daemons.find` in
+  `kitlib/lock/run_end.py` and `run_held.py`) on a Linux run. In no slice.
 - The allowlist in `tests/platform/test_no_os_checks.py` of files that still read `os.name` or
   `sys.platform` themselves only shrinks.
 - The end-to-end landing tests skip on Linux (some carry `windows_only`), so a landing has not run

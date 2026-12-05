@@ -37,7 +37,7 @@ Caller: coordinator (deep-worker: requester; topic: PM).
 - **Delete stale tests**; commit names what covers it now.
 - Red first: `python <kit>/tools/redfirst.py -C <worktree> --tests FILE[::FILTER]` (`<kit>/docs/redfirst.md`); never revert tracked files. Name the observable absent without your change.
 - Building: touched tests only, selector's diff pick, without smoke (kit: `python <kit>/tools/kit_tests.py -C <worktree> --select`); with no selector: the test files the change edits. Outside the lock queue; not a gate. Filtered (`gradlew test --tests`, `dotnet test --filter`) sent to lock: `--kind quick-test --expect <estimate>` (skill machine-lock-run step 4); `full suite: ...`: machine lock.
-- Gate: once, after review, when asked: `python <kit>/tools/gate.py -C <worktree>` to a log; read it (`<kit>/docs/gate-run.md` "The final gate"; waiting: `<kit>/docs/gate-records.md` "Waiting on a gate: who arms what"; own gate: no Monitor). ≤5 runs, then ask. Red: one `python <kit>/tools/gate.py -C <worktree> --rerun` (counts toward the 5); FLAKE: lands, report its `backlog.py add` line; REAL/twice: fix, never lands. Base moved: skill branch-sync.
+- Gate: once, after review, when asked: `python <kit>/tools/gate.py -C <worktree>` to a log; read it (`<kit>/docs/gate-run.md` "The final gate"; waiting: `<kit>/docs/gate-records.md` "Waiting on a gate: who arms what"; own gate: no Monitor). Red: one `python <kit>/tools/gate.py -C <worktree> --rerun`; any further gate run needs the coordinator's word; FLAKE: lands, report its `backlog.py add` line; REAL/twice: fix, never lands. Base moved: skill branch-sync.
 
 ## Commit
 

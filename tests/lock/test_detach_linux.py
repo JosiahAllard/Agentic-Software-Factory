@@ -18,10 +18,9 @@ from unittest import mock
 import kitlib.platform
 from kitlib.platform.linux import contain_cgroup
 from kitlib.platform.linux import detach as ld
-from tests.platforms import posix_only, windows_only
+from tests.platforms import posix_only
 
-if os.name == "nt":
-    from kitlib.lock import detach as dt
+from kitlib.lock import detach as dt
 
 
 class FakePopen:
@@ -291,7 +290,6 @@ class Live(unittest.TestCase):
         wait_for(lambda: ended(pid), "the run ended")
 
 
-@windows_only("kitlib.lock imports on Windows only")
 class Dispatch(unittest.TestCase):
     def setUp(self):
         p = mock.patch.object(kitlib.platform, "NAME", "linux")

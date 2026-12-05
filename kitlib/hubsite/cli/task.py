@@ -5,17 +5,16 @@ import os
 
 from kitlib import platform
 from kitlib.hubsite import autostart as hub_autostart
-from kitlib.hubsite import control
 from kitlib.hubsite.cli import common
 
 
 # restart that starts nothing: why, by control's outcome
 NOT_STARTED = {
-    control.NO_TASK: "there is no scheduled task '%s' (hub.py setup --autostart makes it), so "
+    hub_autostart.NO_TASK: "there is no scheduled task '%s' (hub.py setup --autostart makes it), so "
                      "nothing was started" % hub_autostart.TASK_NAME,
-    control.DISABLED: "the scheduled task '%s' is disabled, so nothing was started"
+    hub_autostart.DISABLED: "the scheduled task '%s' is disabled, so nothing was started"
                       % hub_autostart.TASK_NAME,
-    control.HAND_STARTED: "the server was started by hand, not by the scheduled task '%s', so "
+    hub_autostart.HAND_STARTED: "the server was started by hand, not by the scheduled task '%s', so "
                           "nothing was started" % hub_autostart.TASK_NAME,
 }
 
@@ -59,17 +58,17 @@ def not_started(outcome):
     unit = hub_autostart.linux_unit()
     if xdg():
         entry = os.path.basename(hub_autostart.linux_desktop_path())
-        if outcome == control.DISABLED:
+        if outcome == hub_autostart.DISABLED:
             return ("the XDG autostart entry '%s' is disabled (Hidden=true), so nothing was "
                     "started" % entry)
         return ("the job is the XDG autostart entry '%s': hub.py restart cannot start one and "
                 "systemctl does not manage it, so nothing was started" % entry)
     return {
-        control.NO_TASK: "there is no job '%s' for systemctl --user (hub.py setup --autostart "
+        hub_autostart.NO_TASK: "there is no job '%s' for systemctl --user (hub.py setup --autostart "
                          "makes it), so nothing was started" % unit,
-        control.DISABLED: "the job '%s' is disabled in systemctl --user, so nothing was started"
+        hub_autostart.DISABLED: "the job '%s' is disabled in systemctl --user, so nothing was started"
                           % unit,
-        control.HAND_STARTED: "the server was not started by the job '%s' (systemctl --user), so "
+        hub_autostart.HAND_STARTED: "the server was not started by the job '%s' (systemctl --user), so "
                               "nothing was started" % unit,
     }[outcome]
 
@@ -79,17 +78,17 @@ def task_advice(outcome):
     not be started). `serve` is not it: a server started in a console ends with that shell; the
     scheduled task runs it detached and windowless. On Linux the job is a systemd user service."""
     if xdg():
-        if outcome == control.DISABLED:
+        if outcome == hub_autostart.DISABLED:
             return ('enable the XDG autostart entry by removing the Hidden=true line from '
                     '%s (it then starts at your next sign-in to the desktop), or start the '
                     'server now with hub.py serve in a console: %s'
                     % (hub_autostart.linux_desktop_path(), common.START))
         return ('an XDG autostart entry starts the server at your next sign-in to the desktop; '
                 'to start it now, run hub.py serve in a console: %s' % common.START)
-    if outcome == control.NO_TASK:
+    if outcome == hub_autostart.NO_TASK:
         return 'register the %s, then start it: python "%s" setup --autostart; %s' % (
             'job' if linux() else 'task', common.TOOL, start_command())
-    if outcome == control.DISABLED:
+    if outcome == hub_autostart.DISABLED:
         if linux():
             return 'enable the job, then start it: systemctl --user enable %s; %s' % (
                 hub_autostart.linux_unit(), start_command())

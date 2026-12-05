@@ -6,6 +6,7 @@
   Refused       the hub answered with an error status (a ServeError)
   NoHubToken    neither token file (agent or owner) is there to read (client.hub_client)
   NoHubPointer  no PM-repo pointer is set, so there is no token folder (client.hub_client)
+  TokenFileError  a token file exists and cannot serve as a credential (kitlib.hubsite.auth)
 
 kitlib/hubsite/serve.py re-exports ServeError: the one class, reached by either module.
 """
@@ -52,3 +53,7 @@ class NoHubToken(Exception):
 
 class NoHubPointer(Exception):
     """No PM-repo pointer is set, so the hub has no token folder to look in."""
+
+
+class TokenFileError(Exception):
+    """A token file exists and cannot serve as a credential. The message names the file."""

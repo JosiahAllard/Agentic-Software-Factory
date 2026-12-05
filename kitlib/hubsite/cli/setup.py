@@ -37,13 +37,13 @@ from kitlib.config import copies, user
 from kitlib.hubclient import client, settings
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import token as hubtoken
-from kitlib.hubsite import access, auth, storecheck, tunnel
 from kitlib.hubsite import autostart as hub_autostart
 from kitlib.hubsite.cli import common, task
 
 
 def check(out):
     """setup --check: reads only. 0 when ready, 1 when not."""
+    from kitlib.hubsite import access, tunnel               # here: the server's code, not the client's
     from kitlib.pluginsource import layout as plugin_layout, state as plugin_state
     s = settings.load()
     why = []
@@ -89,6 +89,7 @@ def check(out):
 
 
 def setup(a, out, stop=None):
+    from kitlib.hubsite import auth
     if a.check:
         return check(out)
     if (a.autostart or a.whatif) and not settings.load().store:
@@ -142,6 +143,7 @@ def store_root(a):
 
 
 def validate(a, out, stop=None):
+    from kitlib.hubsite import storecheck
     try:
         findings = storecheck.validate(store_root(a))
     except storecheck.StoreReadError as e:

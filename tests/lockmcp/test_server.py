@@ -12,11 +12,9 @@ import threading
 import unittest
 
 from tests.lock.helpers import REPO, StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lockmcp import server as srv
+from kitlib.lock import api
+from kitlib.lockmcp import server as srv
 
 LAUNCHER = os.path.join(REPO, "tests", "lockmcp", "scratch_server.py")
 ENTRY = os.path.join(REPO, "mcp", "lock_server.py")
@@ -43,7 +41,7 @@ class Client:
     def __init__(self, test, argv):
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env=clean_env(), cwd=REPO,
-                                  creationflags=subprocess.CREATE_NO_WINDOW)
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         test.addCleanup(self.close)
         self.lines = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
@@ -229,7 +227,6 @@ class Tools(McpCase):
         self.alive()
 
 
-@windows_only("the lock is Windows only")
 class ReadOnly(unittest.TestCase):
     """The server in process: the retired names are pinned in kitlib.lockmcp, never served."""
 
@@ -239,6 +236,22 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(set(srv.TOOLS), READS)
         self.assertFalse(set(srv.TOOLS) & set(lockmcp.OWNER_ONLY))
         self.assertFalse([n for n in dir(srv.Server) if n[3:] in RETIRED])   # no _t_ handler
+
+    def test_an_empty_batch_is_an_invalid_request(self):
+        r = srv.Server().handle([])
+        self.assertIsNotNone(r, "an empty batch is answered, not dropped")
+        self.assertEqual((r["id"], r["error"]["code"]), (None, -32600))
+
+    def test_an_overriding_handle_runs_inside_a_batch(self):
+        class Tagged(srv.Server):
+            def handle(self, message):
+                r = super().handle(message)
+                if isinstance(message, dict) and r:
+                    r['tagged'] = True
+                return r
+        rs = Tagged().handle([{'jsonrpc': '2.0', 'id': 1, 'method': 'ping'},
+                              {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}])
+        self.assertEqual([(r['id'], r.get('tagged')) for r in rs], [(1, True), (2, True)])
 
     def test_a_retired_call_never_reaches_the_api(self):
         writes = ("hold_create", "hold_edit", "hold_end", "set_game_mode", "set_games",
@@ -355,7 +368,6 @@ class StoreKept(StoreCase):
         self.assertTrue(rec["found"], rec)
 
 
-@windows_only("the lock is Windows only")
 class EntryPoint(unittest.TestCase):
     """mcp/lock_server.py itself: initialize and tools/list read no store."""
 
@@ -368,7 +380,6 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(names, READS)
 
 
-@windows_only("the lock is Windows only")
 class IdShape(unittest.TestCase):
     """srv._id takes the whole string as an id (ID_RE.fullmatch): `$` in a re.match also matches
     before a final newline, and an id names a store file."""

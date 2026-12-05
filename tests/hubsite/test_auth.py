@@ -16,6 +16,7 @@ from unittest import mock
 from kitlib import platform as kitplatform
 from kitlib.config import user
 from kitlib.config.types import ConfigError
+from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubsite import auth
 from tests.home import PM_REPO_FENCE_ENV, pm_repo
@@ -89,14 +90,14 @@ class TokenFileTest(Case):
         path = self.paths[auth.OWNER]
         for text in ('', '\n', 'x' * (len(self.owner) - 1), 'é' * 60, 'a' * 30 + ' ' + 'b' * 30):
             self.put(auth.OWNER, text)
-            with self.assertRaises(auth.TokenFileError, msg=repr(text[:12])) as cm:
+            with self.assertRaises(huberrors.TokenFileError, msg=repr(text[:12])) as cm:
                 auth.ensure_tokens(self.folder)
             self.assertIn(path, str(cm.exception))
             with open(path, encoding='utf-8') as f:
                 self.assertEqual(f.read(), text)             # neither replaced nor adopted
         os.remove(path)
         os.mkdir(path)
-        with self.assertRaises(auth.TokenFileError) as cm:
+        with self.assertRaises(huberrors.TokenFileError) as cm:
             auth.ensure_tokens(self.folder)
         self.assertIn(path, str(cm.exception))
         self.assertTrue(os.path.isdir(path))
@@ -724,7 +725,7 @@ class ApprovalKeyTest(Case):
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(text)
             self.assertIsNone(auth.read_approval_key(self.folder), repr(text[:12]))
-            with self.assertRaises(auth.TokenFileError, msg=repr(text[:12])) as cm:
+            with self.assertRaises(huberrors.TokenFileError, msg=repr(text[:12])) as cm:
                 auth.ensure_approval_key(self.folder)
             self.assertIn(path, str(cm.exception))
             with open(path, encoding='utf-8') as f:

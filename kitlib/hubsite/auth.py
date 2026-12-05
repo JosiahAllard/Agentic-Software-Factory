@@ -81,6 +81,7 @@ import threading
 import time
 
 from kitlib.fs import replace as fsreplace
+from kitlib.hubclient.errors import TokenFileError
 from kitlib.hubclient.token import (AGENT, AGENT_FILE, MAX_TOKEN, MIN_TOKEN, OWNER, OWNER_FILE,
                                     ROLES, TOKEN_FILES, read_secret, read_token)
 
@@ -101,10 +102,6 @@ _MAC = re.compile(r'[0-9a-f]{64}\Z')
 # what Credentials.seen answers: the role, the renewed session value or None, and whether the
 # caller is the strong owner (module docstring, "Strong sessions")
 Seen = collections.namedtuple('Seen', 'role renewed strong')
-
-
-class TokenFileError(Exception):
-    """A token file exists and cannot serve as a credential. The message names the file."""
 
 
 def cookie_name(port=None):

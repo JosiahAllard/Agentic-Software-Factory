@@ -8,18 +8,16 @@ import unittest
 from unittest import mock
 
 from .helpers import OWNER, StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock import queue as qm
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_held
-    from kitlib.lock import status as st
-    from kitlib.lock.store import LockError, iso, utc_now
-    from kitlib.proc import process
+from kitlib.lock import api
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock import queue as qm
+from kitlib.lock import run as rm
+from kitlib.lock import run_held
+from kitlib.lock import status as st
+from kitlib.lock.store import LockError, iso, utc_now
+from kitlib.proc import process
 
 NOW = 1_800_000_000.0
 RID = "r-20261006T120000Z-abcdef"
@@ -38,7 +36,6 @@ def waiter(rid, cpu, expect_s, ticket, **kw):
     return e
 
 
-@windows_only("the lock is Windows only")
 class Threads(unittest.TestCase):
     def test_parse_threads_reads_a_linux_cpuset_list(self):
         self.assertEqual(lay.parse_threads("8-15"), list(range(8, 16)))
@@ -58,7 +55,6 @@ class Threads(unittest.TestCase):
         self.assertEqual(lay.within_slots(L, [9]), [])
 
 
-@windows_only("the lock is Windows only")
 class Plan(unittest.TestCase):
     def setUp(self):
         # 8 threads, 2 to a core: 4 cpu slots; no gpu (one placeholder gpu slot).
@@ -99,7 +95,6 @@ class Plan(unittest.TestCase):
         self.assertEqual(qm.short_pools(self.L, q, q["entries"][1]), [])
 
 
-@windows_only("the lock is Windows only")
 class PlanBehind(unittest.TestCase):
     """A waiting --within run keeps later runs off its own slots only: one that fits outside them
     starts now, one that would need a slot inside them waits for it (the backfill rule)."""

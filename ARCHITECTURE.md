@@ -98,7 +98,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `autotasks` | The automatic tasks the hub schedules. | - | hub |
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
-| `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch` | hub |
+| `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch`, `machinesetup` | hub |
 | `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation, the kit's own tools (the `kit` read server). | - | hub, lock, extras, kitmcp |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.

@@ -62,14 +62,14 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | agentview | guard | `guard`, `hookrun` | `kitlib/agentview` | Everything one role is given and held to on one host |
 | guard | guard | - | `kitlib/guard` | The tool-call guard and the pre-push check |
 | hookrun | guard | `guard` | `kitlib/hookrun` | The one hook runner behind `boot/hook.py`, and the kit header every session and subagent is given |
-| agentstart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
+| agentstart | apps | `pmwatch`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
 | autotasks | apps | - | `kitlib/autotasks` | The automatic tasks the hub schedules |
 | blendermcp | apps | - | `kitlib/blendermcp` | The MCP servers |
 | comfymcp | apps | - | `kitlib/comfymcp` | The MCP servers |
-| coordinatorstart | apps | `pmwatch`, `pmstart`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
-| hoststart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
+| coordinatorstart | apps | `pmwatch`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
+| hoststart | apps | `pmwatch`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
 | hubbacklog | apps | - | `kitlib/hubbacklog` | The Action Hub server |
-| hubjobs | apps | `hubsite`, `pmwatch` | `kitlib/hubjobs` | The Action Hub server |
+| hubjobs | apps | `hubsite`, `pmwatch`, `machinesetup` | `kitlib/hubjobs` | The Action Hub server |
 | hubmcp | apps | - | `kitlib/hubmcp` | The MCP servers |
 | hubsite | apps | `hubbacklog`, `autotasks`, `maintlint`, `pmwatch` | `kitlib/hubsite` | The Action Hub server |
 | kitcmd | apps | - | `kitlib/kitcmd` | Install |
@@ -78,7 +78,6 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | machinesetup | apps | `stackskill`, `autotasks` | `kitlib/machinesetup` | Install |
 | maintlint | apps | - | `kitlib/maintlint` | The maintenance lint |
 | pmdata | apps | - | `kitlib/pmdata` | Install |
-| pmstart | apps | `pmwatch`, `machinesetup`, `autotasks` | `kitlib/pmstart` | The PM watcher and the session starts |
 | pmwatch | apps | `machinesetup`, `autotasks` | `kitlib/pmwatch` | The PM watcher and the session starts |
 | redfirst | apps | - | `kitlib/redfirst` | Red-first evidence runs |
 | stackskill | apps | - | `kitlib/stackskill` | Install |
@@ -169,15 +168,22 @@ None: no module is open to every other.
 | content | git | build | same layer (facts): content's row names git |
 | content | host | build | same layer (facts): content's row names host |
 | content | proc | build | facts uses base |
+| coordinatorstart | allowrules | build | apps uses services |
+| coordinatorstart | autotasks | build | same layer (apps): coordinatorstart's row names autotasks |
 | coordinatorstart | backlog | build | apps uses work |
 | coordinatorstart | config | build | apps uses facts |
 | coordinatorstart | git | build | apps uses facts |
 | coordinatorstart | host | build | apps uses facts |
+| coordinatorstart | hubclient | build | apps uses services |
 | coordinatorstart | kitlib-root | build | apps uses base |
 | coordinatorstart | launcher | build | apps uses services |
-| coordinatorstart | pmstart | build | same layer (apps): coordinatorstart's row names pmstart |
+| coordinatorstart | ledger | build | apps uses services |
+| coordinatorstart | machinesetup | build | same layer (apps): coordinatorstart's row names machinesetup |
+| coordinatorstart | pluginsource | build | apps uses services |
 | coordinatorstart | proc | build | apps uses base |
 | coordinatorstart | records | build | apps uses services |
+| coordinatorstart | schedtask | build | apps uses base |
+| coordinatorstart | worktree | build | apps uses work |
 | coordstate | config | build | work uses facts |
 | coordstate | fs | build | work uses base |
 | coordstate | gate | build | same layer (work): coordstate's row names gate |
@@ -277,14 +283,12 @@ None: no module is open to every other.
 | hosts | machinesetup | build | entry uses apps |
 | hosts | platform | build | entry uses base |
 | hosts | pluginsource | build | entry uses services |
-| hosts | pmstart | build | entry uses apps |
 | hosts | proc | build | entry uses base |
 | hosts | records | build | entry uses services |
 | hosts | worktree | build | entry uses work |
 | hoststart | config | build | apps uses facts |
 | hoststart | coordinatorstart | build | same layer (apps): hoststart's row names coordinatorstart |
 | hoststart | git | build | apps uses facts |
-| hoststart | pmstart | build | same layer (apps): hoststart's row names pmstart |
 | hubbacklog | backlog | build | apps uses work |
 | hubbacklog | config | build | apps uses facts |
 | hubbacklog | git | build | apps uses facts |
@@ -304,12 +308,14 @@ None: no module is open to every other.
 | hubjobs | launcher | build | apps uses services |
 | hubjobs | lock | build | apps uses services |
 | hubjobs | machinepaths | build | apps uses services |
+| hubjobs | machinesetup | build | same layer (apps): hubjobs's row names machinesetup |
 | hubjobs | ownerfiles | build | apps uses services |
 | hubjobs | platform | build | apps uses base |
 | hubjobs | pluginsource | build | apps uses services |
 | hubjobs | pmwatch | build | same layer (apps): hubjobs's row names pmwatch |
 | hubjobs | proc | build | apps uses base |
 | hubjobs | records | build | apps uses services |
+| hubjobs | schedtask | build | apps uses base |
 | hubjobs | staging | build | apps uses work |
 | hubjobs | worktree | build | apps uses work |
 | hubmcp | config | build | apps uses facts |
@@ -469,8 +475,8 @@ None: no module is open to every other.
 | opt-loadnode | kitlib-root | build | entry uses base |
 | opt-loadnode | loadnode | build | entry uses work |
 | opt-loadnode | lock | build | entry uses services |
+| opt-procwatch | config | build | entry uses facts |
 | opt-procwatch | platform | build | entry uses base |
-| opt-procwatch | pmstart | build | entry uses apps |
 | opt-usage | config | build | entry uses facts |
 | ownerfiles | config | build | services uses facts |
 | ownerfiles | content | build | services uses facts |
@@ -490,23 +496,6 @@ None: no module is open to every other.
 | pmdata | config | build | apps uses facts |
 | pmdata | git | build | apps uses facts |
 | pmdata | kitlib-root | build | apps uses base |
-| pmstart | allowrules | build | apps uses services |
-| pmstart | autotasks | build | same layer (apps): pmstart's row names autotasks |
-| pmstart | config | build | apps uses facts |
-| pmstart | git | build | apps uses facts |
-| pmstart | host | build | apps uses facts |
-| pmstart | hubclient | build | apps uses services |
-| pmstart | kitlib-root | build | apps uses base |
-| pmstart | launcher | build | apps uses services |
-| pmstart | ledger | build | apps uses services |
-| pmstart | machinesetup | build | same layer (apps): pmstart's row names machinesetup |
-| pmstart | platform | build | apps uses base |
-| pmstart | pluginsource | build | apps uses services |
-| pmstart | pmwatch | build | same layer (apps): pmstart's row names pmwatch |
-| pmstart | proc | build | apps uses base |
-| pmstart | records | build | apps uses services |
-| pmstart | schedtask | build | apps uses base |
-| pmstart | worktree | build | apps uses work |
 | pmwatch | config | build | apps uses facts |
 | pmwatch | git | build | apps uses facts |
 | pmwatch | hubclient | build | apps uses services |
@@ -632,7 +621,6 @@ None: no module is open to every other.
 | tools | platform | build | entry uses base |
 | tools | pluginsource | build | entry uses services |
 | tools | pmdata | build | entry uses apps |
-| tools | pmstart | build | entry uses apps |
 | tools | pmwatch | build | entry uses apps |
 | tools | preflight | build | entry uses work |
 | tools | proc | build | entry uses base |

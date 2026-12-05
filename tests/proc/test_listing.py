@@ -1,13 +1,15 @@
 """kitlib.proc.listing: the process listing with its system calls faked. On Windows it asks
 PowerShell (through kitlib.proc.spawn); on Linux it reads /proc (kitlib.platform.linux.process.rows).
 kitlib.platform.NAME is patched to 'linux' for the Linux case, so it runs on Windows."""
+import json
 import subprocess
+import traceback
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from kitlib.platform.linux import process as linux_process
-from kitlib.proc import listing
+from kitlib.proc import job, listing
 from tests.platforms import windows_only
 
 ROW = {'Name': 'claude', 'CommandLine': 'claude -n x', 'ExecutablePath': '/usr/bin/claude',
@@ -21,6 +23,9 @@ def ran(rc=0, out="", err=""):
 class ListProcessesTest(unittest.TestCase):
 
     def setUp(self):
+        console = mock.patch.object(job, "has_console", return_value=True)
+        console.start()
+        self.addCleanup(console.stop)
         patch = mock.patch("kitlib.platform.NAME", "windows")
         patch.start()
         self.addCleanup(patch.stop)
@@ -44,10 +49,46 @@ class ListProcessesTest(unittest.TestCase):
             self.call(ran(rc=3, err="  access denied \n"))
         self.assertEqual(str(c.exception), "powershell exit 3: access denied")
 
+    def test_malformed_stdout_identifies_the_windows_json_boundary(self):
+        control = ('[\n  {\n    "ExecutablePath": "path-sentinel",\n'
+                   '    "CommandLine": "argv-sentinel\x01"\n  }\n]')
+        extra = '[\n  "argv-sentinel", "path-sentinel"\n]\n{}'
+        for payload, line, column, pos in ((control, 4, 34, 78), (extra, 4, 1, 39)):
+            with self.subTest(line=line, column=column):
+                try:
+                    self.call(ran(out=payload))
+                except json.JSONDecodeError as error:
+                    self.assertIs(type(error), json.JSONDecodeError)
+                    self.assertEqual(error.msg, "Windows process JSON")
+                    self.assertEqual(error.doc, payload)
+                    self.assertEqual((error.lineno, error.colno, error.pos), (line, column, pos))
+                    self.assertTrue(error.__suppress_context__)
+                    diagnostic = "Windows process JSON: line %d column %d (char %d)" % (
+                        line, column, pos)
+                    self.assertEqual(str(error), diagnostic)
+                    self.assertIn(diagnostic, repr(error))
+                    displayed = ''.join(traceback.format_exception(type(error), error,
+                                                                    error.__traceback__))
+                    self.assertIn("JSONDecodeError: " + diagnostic, displayed)
+                    for output in (str(error), repr(error), displayed):
+                        for private in ("argv-sentinel", "path-sentinel", payload, "\x01", r"\x01"):
+                            self.assertNotIn(private, output)
+                    for chained in ("Invalid control character", "Extra data"):
+                        self.assertNotIn(chained, displayed)
+                else:
+                    self.fail("malformed process JSON returned rows")
+
+    def test_subprocess_errors_propagate_unchanged(self):
+        for error in (subprocess.TimeoutExpired("powershell", listing.TIMEOUT), OSError("no ps")):
+            with self.subTest(error=type(error).__name__), \
+                    mock.patch.object(subprocess, "run", side_effect=error):
+                with self.assertRaises(type(error)) as raised:
+                    listing.list_processes()
+                self.assertIs(raised.exception, error)
+
     @windows_only("Windows only")
     def test_with_no_console_powershell_is_started_with_no_window(self):
         """Session start runs this where there may be no console: PowerShell must not open one."""
-        from kitlib.proc import job
         from kitlib.platform.windows import win32
         for console, flags in ((False, win32.CREATE_NO_WINDOW), (True, 0)):
             with mock.patch.object(job, "has_console", return_value=console), \

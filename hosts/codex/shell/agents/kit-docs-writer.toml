@@ -3,7 +3,6 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-docs-writer"
 description = "Writes a repository's docs from settled facts or the owner's answers: decisions, landing notes, plan ticks, specs. Never code, tests, tools, CI or config."
-model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"
 developer_instructions = """

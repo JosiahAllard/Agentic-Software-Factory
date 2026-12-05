@@ -3,7 +3,6 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-weak-worker"
 description = "Small, well-defined, low-risk changes the brief names exactly: a doc line, a small additive change with its test, a mechanical fix with a known cause."
-model = "gpt-6-luna"
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 developer_instructions = """

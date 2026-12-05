@@ -3,7 +3,6 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-worker"
 description = "Default coder for routine low- and medium-risk work: additive content, UI, pure logic with tests, small known-cause fixes, moves, plan-only and sync work."
-model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"
 developer_instructions = """

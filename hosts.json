@@ -86,8 +86,7 @@
                         "exec_command", "shell", "shell_command", "write_stdin", "mcp__*"],
       "fast_path": "none"
     },
-    "tiers": {"light": "gpt-6-luna", "standard": "gpt-6.2-sol", "strong": "gpt-6.2-astra",
-              "deep": "gpt-6.2-astra"},
-    "role_models": {"analyst": "gpt-6.2-astra"}
+    "tiers": {"light": "account-default", "standard": "account-default", "strong": "account-default",
+              "deep": "account-default"}
   }
 }

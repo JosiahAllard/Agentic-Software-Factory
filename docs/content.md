@@ -165,14 +165,11 @@ A repo's `.claude/agents/<same name>` overriding a kit agent is resolved by Clau
 
 `hosts/codex/adapter/content.py` writes `hosts/codex/shell/agents/kit-<name>.toml`: a header comment
 opening with the generated-file line,
-`name` (`kit-<name>`), `description`, `model` (the role override, else its tier's model, omitted
-for `account-default`), `model_reasoning_effort` (the role's `effort`, else its tier's),
+`name` (`kit-<name>`), `description`, `model` (none while the tier maps to `account-default`: the
+account's model runs; docs/ROSTER.md), `model_reasoning_effort` (the role's `effort`, else its tier's),
 `sandbox_mode` (`read-only` for a `read` or `lander` mode role, else the role's `sandbox`) and `developer_instructions`, the body with Codex's token values
-as a TOML multi-line string. When Codex declares an analyst model override, its renderer replaces
-the analyst's shared model-selection paragraph with the role default and its explicit-selection rule.
-It also prepends guidance to roles with all tools or the dispatch capability so callers use the
-analyst default for review, research and art critique. A Codex agent file has no tool list, so
-`capabilities` and `cache` are not rendered; nor is `compact`, because no per-agent compact key in a Codex agent file has been established
+as a TOML multi-line string. A Codex agent file has no tool list, so `capabilities` and `cache` are not
+rendered; nor is `compact`, because no per-agent compact key in a Codex agent file has been established
 (no Codex install here to check). It owns the agents folder alone: Codex loads the skills from
 `./content/skills/` in the export, so none is copied. Its `retired()` names `hosts/codex/shell/skills`
 and `hosts/codex/shell/boot`, the folders the old hand-made copy needed, and `hosts/codex/shell/hooks`,

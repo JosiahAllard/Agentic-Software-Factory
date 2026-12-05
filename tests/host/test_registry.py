@@ -218,13 +218,11 @@ class Validation(Case):
         del data['claude']['role_models']
         self.assertEqual(registry.host('claude', self.put(data)).role_models, ())
 
-    def test_kit_model_maps_apply_each_hosts_role_overrides(self):
+    def test_the_kit_runs_deep_worker_on_fable_on_claude_alone(self):
         hosts = registry.load()
         self.assertEqual(dict(hosts['claude'].role_models), {'deep-worker': 'fable'})
-        self.assertEqual(dict(hosts['codex'].tiers), {
-            'light': 'gpt-6-luna', 'standard': 'gpt-6.2-sol',
-            'strong': 'gpt-6.2-astra', 'deep': 'gpt-6.2-astra'})
-        self.assertEqual(dict(hosts['codex'].role_models), {'analyst': 'gpt-6.2-astra'})
+        self.assertEqual({n: h.role_models for n, h in hosts.items() if n != 'claude'},
+                         {n: () for n in hosts if n != 'claude'})
 
     def test_the_hook_data_is_read_and_matches_names_and_prefixes(self):
         hook = registry.host('claude', self.put(kit_hosts())).hook

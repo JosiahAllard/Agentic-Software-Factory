@@ -39,7 +39,7 @@ class Launcher(unittest.TestCase):
         result = self.build()
         self.assertEqual(result.cwd, self.world.wt)
         self.main_of.assert_called_once()
-        self.assertEqual(result.argv[result.argv.index("--model") + 1], "gpt-6.2-sol")
+        self.assertNotIn("--model", result.argv)
         self.assertNotIn("--worktree", result.argv)
         self.assertIn("--no-daemon", result.argv)
         self.assertEqual(result.environment["PM_KIT_ROLE"], "worker")
@@ -73,22 +73,6 @@ class Launcher(unittest.TestCase):
         result = self.build(model="chosen-model", effort="high")
         self.assertEqual(result.argv[result.argv.index("--model") + 1], "chosen-model")
         self.assertIn('model_reasoning_effort="high"', result.argv)
-
-    def test_analyst_research_describes_the_role_default_under_each_model_selection(self):
-        self.brief.write_text('Research the question in the brief.', encoding='utf-8')
-        paragraph = ('Your role default is gpt-6.2-astra. The caller selects your review, research '
-                     'or art-critique job through the dispatch roster. Job selection alone does not '
-                     'override that default; an existing supported explicit model selection can. '
-                     'Follow the brief and do not request a different model.')
-        for model, expected in ((None, 'gpt-6.2-astra'), ('gpt-6.2-sol', 'gpt-6.2-sol'),
-                                (content.ACCOUNT_DEFAULT, None)):
-            with self.subTest(model=model):
-                result = self.build('analyst', model=model)
-                values = [result.argv[i + 1] for i, arg in enumerate(result.argv) if arg == '--model']
-                self.assertEqual(values, [expected] if expected else [])
-                instructions, = (tomllib.loads(arg)['developer_instructions'] for arg in result.argv
-                                 if arg.startswith('developer_instructions='))
-                self.assertIn(paragraph, instructions.split('\n\n'))
 
     def test_configuration_literals_parse_and_resolve_packaged_paths(self):
         result = self.build()

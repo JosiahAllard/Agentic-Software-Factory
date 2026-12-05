@@ -104,12 +104,11 @@ class Classify(unittest.TestCase):
         self.assertEqual(ps[701]["origin"], "obs64.exe")
 
     def _with_agent_temp(self, reader):
-        """Run `reader` as the launcher's AGENT_TEMP reader (kitlib.pmstart.agent_temp_env); the
+        """Run `reader` as the launcher's AGENT_TEMP reader (kitlib.config.user.agent_temp_value); the
         kit's own temp folder (work_temp) is set to a different folder so a wrong source shows."""
         import kitlib.config.user as KU
-        import kitlib.pmstart as PS
-        old = PS.agent_temp_env, KU.work_temp
-        PS.agent_temp_env = reader
+        old = KU.agent_temp_value, KU.work_temp
+        KU.agent_temp_value = reader
         KU.work_temp = lambda *a, **k: r"Q:\kit-own-temp"
 
         def clear():
@@ -118,13 +117,13 @@ class Classify(unittest.TestCase):
                     getattr(PW, name).cache_clear()
 
         def restore():
-            PS.agent_temp_env, KU.work_temp = old
+            KU.agent_temp_value, KU.work_temp = old
             clear()
         self.addCleanup(restore)
         clear()
 
     def test_agent_script_in_the_agent_temp_folder_is_an_agent_script(self):
-        # the agents' TEMP is AGENT_TEMP (kitlib.pmstart.agent_temp_env), not the kit's own temp folder
+        # the agents' TEMP is AGENT_TEMP (kitlib.config.user.agent_temp_value), not the kit's own temp folder
         calls = []
         self._with_agent_temp(lambda: calls.append(1) or r"Q:\odd-agent-temp")
         ps = by_pid(world(
@@ -414,10 +413,10 @@ class LogPath(unittest.TestCase):
         self.assertEqual(PW.log_path(None, home=self.home, here=self.tool), self.default)
 
     def _faked_agent_temp(self, value):
-        import kitlib.pmstart as PS
-        old = PS.agent_temp_env
-        PS.agent_temp_env = lambda: value
-        self.addCleanup(setattr, PS, "agent_temp_env", old)
+        import kitlib.config.user as KU
+        old = KU.agent_temp_value
+        KU.agent_temp_value = lambda: value
+        self.addCleanup(setattr, KU, "agent_temp_value", old)
 
     def test_bare_flag_uses_the_agent_temp_folder(self):
         folder = os.path.join(self.tmp.name, "agenttemp")
@@ -682,8 +681,8 @@ class Live(unittest.TestCase):
                 self.assertIn(" procs=", f.read())
 
     def test_bare_log_flag_writes_under_the_profile_logs_folder(self):
-        import kitlib.pmstart as PS
-        if PS.agent_temp_env():
+        import kitlib.config.user as KU
+        if KU.agent_temp_value():
             self.skipTest("an agent temp folder is set here; the fallback is covered by LogPath")
         with tempfile.TemporaryDirectory() as home:
             env = dict(os.environ, USERPROFILE=home, HOME=home)

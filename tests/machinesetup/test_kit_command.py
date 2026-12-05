@@ -14,15 +14,10 @@ from kitlib.machinesetup import kitcommand as K
 from tests import gitfixture
 from tests.machinesetup import test_machinesetup as MS
 from tests.machinesetup import test_worktree_sweep_task as WS
-from tests.pmstart import keep_off_launcher_repos
 from tests.platforms import windows_only
 
 ROOT = 'C:\\kit main'
 RAW = '%USERPROFILE%\\bin;C:\\tools;'
-
-
-def setUpModule():
-    keep_off_launcher_repos()
 
 
 class PathHost(object):

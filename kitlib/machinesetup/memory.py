@@ -2,7 +2,8 @@
 `autoMemoryDirectory` = <memory root>/<repo>. The value is a machine path, so it is written to the
 local file, which git ignores, and never to the tracked settings.json (the scrub tests refuse a
 machine path in a tracked file). tools/kit_stubs.py `memory` is the entry point; the repo setup
-(kitlib.machinesetup.repo) and the PM session-start check (kitlib.pmstart memory) use it too.
+(kitlib.machinesetup.repo) and the coordinator start's repo check (kitlib.coordinatorstart.repochecks
+memory) use it too.
 
 The memory root is the root of the drive (or UNC share) the main checkout is on, plus FOLDER: a repo on
 another drive keeps its memory on that drive. On POSIX there is no drive: it is the home folder plus
@@ -262,8 +263,8 @@ def owner_command(checkout, kit=None):
 def problem_line(checkout, label=None, override=None, main_top=None, kit=None):
     """One line when `checkout`'s settings lack the key or cannot be read; None when the key is there
     (the wanted folder or one the owner chose). The missing line is an owner step, worded as the
-    checklist's other owner-only commands (kitlib.pmstart.fglock): the command writes another
-    repository's main checkout, so an agent never runs it."""
+    start lines' other owner-only commands (the hub machine-check job's foreground lock line): the
+    command writes another repository's main checkout, so an agent never runs it."""
     label = label or os.path.basename(os.path.normpath(checkout))
     m = survey(checkout, override, main_top)
     if m.state in (OK, OTHER):

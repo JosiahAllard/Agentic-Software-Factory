@@ -207,9 +207,9 @@ class MoveDocTest(unittest.TestCase):
 
     def test_the_move_section_names_the_session_start_lines(self):
         from kitlib.config import copies
-        from kitlib.pmstart import configcheck
+        from kitlib.coordinatorstart import configcheck
         move = self.sections()['Moving the machine config folder']
-        self.assertIn('`kitlib.pmstart.configcheck`', move)
+        self.assertIn('`kitlib.coordinatorstart.configcheck`', move)
         self.assertIn(configcheck.LEFTOVER.split(' (')[0], move)
         self.assertIn("Remove-Item -LiteralPath '<file>'", move)
         for line in (configcheck.NEVER, configcheck.DIRTY, configcheck.NOT_OWNER):

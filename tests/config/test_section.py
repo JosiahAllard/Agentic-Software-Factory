@@ -67,10 +67,10 @@ class SectionTest(unittest.TestCase):
 
 
 class ToplevelTest(unittest.TestCase):
-    def test_a_repo_name_with_a_byte_cp1252_lacks_is_read_as_utf8(self):
-        run = fakeproc.bytes_run(b'C:/x/\xc3\x81rbol\n')      # C3 81: 0x81 is undefined in cp1252
+    def test_a_non_ascii_repo_name_is_read_as_utf8(self):
+        run = fakeproc.bytes_run(b'C:/x/caf\xc3\xa9\n')      # C3 A9: cp1252 reads two characters
         with mock.patch.object(gitcmd, 'subprocess_run', run):
-            self.assertEqual(pmconfig._toplevel('C:/x'), '\xc1rbol')
+            self.assertEqual(pmconfig._toplevel('C:/x'), 'caf\xe9')
 
 
 if __name__ == '__main__':

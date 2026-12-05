@@ -48,7 +48,7 @@ the gate's exit 0 and its `GATE OK` line; anything else is a failure. Report the
 the failing lines from the log the gate names, not the whole log.
 
 ## Landing
-Only the coordinator or the project manager submits a landing to the land queue; no other role merges or pushes to the main branch.
+Only the coordinator submits a landing to the land queue; no other role merges or pushes to the main branch.
 There is no standing landing approval here: each landing needs the owner's go for that branch
 (a ruling in the ledger or typed in that session), with the reviewer's verdict. Missing either: do not
 land; say what is missing. From the main checkout, on the main branch:
@@ -87,7 +87,7 @@ line as a finding.
 ## Records
 The backlog, if the repository keeps one through the kit (`python <kit>/tools/backlog.py -C
 <worktree> list`; skill backlog-ops); otherwise nothing but the report. Decisions are the owner's,
-relayed by the project manager; never record one that was not relayed. Tracked files never hold
+relayed by the coordinator; never record one that was not relayed. Tracked files never hold
 secrets, machine paths or personal details. Paths you must never edit: the repository's
 instructions files and its host folders, its CI configuration and `.kit.json`.
 

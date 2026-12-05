@@ -54,7 +54,7 @@ class FindAndStop(unittest.TestCase):
             return "killed"
         out = daemons.stop([(10, 100, "gradle-daemon")], lambda p: "in", terminate=terminate,
                            snapshot=lambda: "SNAP", descendants=descendants,
-                           connections=lambda: [])
+                           connections=lambda cover: [])
         self.assertEqual(read, [(10, 100, "SNAP")])
         self.assertEqual(calls, [(12, 120), (11, 110), (10, 100)])
         self.assertEqual(out, [(10, "gradle-daemon", "killed")])
@@ -79,7 +79,7 @@ class FindAndStop(unittest.TestCase):
         with mock.patch.object(process, "descendants", descendants), \
                 mock.patch.object(process, "terminate_verified", terminate):
             out = daemons.stop([(10, 100, "gradle-daemon")], lambda p: "in",
-                               snapshot=lambda: [], connections=lambda: [])
+                               snapshot=lambda: [], connections=lambda cover: [])
         self.assertEqual(calls, [(11, 110), (10, 100)], "the tree was read again to end it")
         self.assertEqual(reads, [10])
         self.assertEqual(out, [(10, "gradle-daemon", "killed")])
@@ -112,7 +112,7 @@ class StopsOnlyWhatServesTheRun(unittest.TestCase):
             return list(trees.get(p, ())) if trees is not None else list(tree)
         return daemons.stop(list(found), self.JOB.get, terminate=terminate,
                             snapshot=lambda: [], descendants=descendants,
-                            connections=lambda: conns)
+                            connections=lambda cover: conns)
 
     def test_a_daemon_with_a_client_in_another_runs_job_is_not_stopped(self):
         out = self.stop(link(10, 5000, 30, 6000))
@@ -173,7 +173,7 @@ class StopsOnlyWhatServesTheRun(unittest.TestCase):
         self.assertEqual(self.killed, [11, 10])
 
     def test_an_unreadable_table_leaves_it(self):
-        def broken():
+        def broken(cover):
             raise OSError("no table")
         out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
                            terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
@@ -223,8 +223,61 @@ class StopsOnlyWhatServesTheRun(unittest.TestCase):
             raise OSError("no snapshot")
         out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
                            terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
-                           descendants=broken, connections=lambda: [])
+                           descendants=broken, connections=lambda cover: [])
         self.assertIn("tree could not be read", out[0][2])
+
+    def test_an_unreadable_snapshot_leaves_every_daemon_with_the_connections_text(self):
+        def broken():
+            raise OSError("no snapshot")
+        found = [(10, 100, "gradle-daemon"), (12, 120, "kotlin-daemon")]
+        out = daemons.stop(found, self.JOB.get, terminate=lambda *a: self.fail("stopped"),
+                           snapshot=broken, descendants=lambda p, ct, snap: [],
+                           connections=lambda cover: self.fail("read after a failed snapshot"))
+        self.assertEqual(out, [(10, "gradle-daemon", "left: its connections could not be read "
+                                "(no snapshot)"),
+                               (12, "kotlin-daemon", "left: its connections could not be read "
+                                "(no snapshot)")])
+
+    def test_the_tree_is_read_then_the_connections_with_its_pids_then_the_kill(self):
+        calls = []
+
+        def descendants(p, ct, snap):
+            calls.append("descendants %d" % p)
+            return [(11, 110)] if p == 10 else []
+
+        def connections(cover):
+            calls.append("connections")
+            self.cover = cover
+            return []
+
+        def terminate(pid, ct):
+            calls.append("terminate %d" % pid)
+            return "killed"
+        daemons.stop([(10, 100, "gradle-daemon"), (12, 120, "kotlin-daemon")], self.JOB.get,
+                     terminate=terminate, snapshot=lambda: [], descendants=descendants,
+                     connections=connections)
+        self.assertEqual(calls[:3], ["descendants 10", "descendants 12", "connections"])
+        self.assertEqual(sorted(calls[3:]), ["terminate 10", "terminate 11", "terminate 12"])
+        self.assertIsInstance(self.cover, set)
+        self.assertEqual(self.cover, {10, 11, 12}, "the daemons and each descendant")
+
+    def test_a_daemon_whose_tree_could_not_be_read_still_puts_its_own_pid_in_the_cover(self):
+        def broken(p, ct, snap):
+            raise OSError("no snapshot")
+        seen = []
+        daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
+                     terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
+                     descendants=broken, connections=lambda cover: seen.append(cover) or [])
+        self.assertEqual(seen, [{10}])
+
+    def test_a_connection_read_that_fails_for_a_tree_pid_leaves_every_daemon(self):
+        def refuse(cover):
+            raise PermissionError("/proc/%d/fd" % min(cover))
+        out = daemons.stop([(10, 100, "gradle-daemon")], self.JOB.get,
+                           terminate=lambda *a: self.fail("stopped"), snapshot=lambda: [],
+                           descendants=lambda p, ct, snap: [], connections=refuse)
+        self.assertEqual(out, [(10, "gradle-daemon",
+                                "left: its connections could not be read (/proc/10/fd)")])
 
     def test_a_stopped_daemon_and_the_daemon_it_ended_too(self):
         """Both judged on one table before either is ended; the Kotlin daemon in the stopped

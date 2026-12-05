@@ -2,7 +2,8 @@
 is at the other end of a connection on this machine (kitlib.proc.daemons asks it of a build
 daemon). And its listening sockets, each with its owner: which processes listen on a port
 (kitlib.blendermcp asks it of its Blender's port). On Linux the listeners come from /proc/net/tcp
-and tcp6, which name no owner (kitlib.platform.linux.tcp); the connections are Windows only.
+and tcp6, which name no owner (kitlib.platform.linux.tcp); the connections take their owners from
+the socket inodes in /proc/<pid>/fd.
 
 An end is (family, address bytes, port): family 4 or 6, the address in network order, the port
 a number. An IPv4-mapped IPv6 address (::ffff:a.b.c.d) is named as the IPv4 end it is, so both
@@ -65,9 +66,14 @@ def is_loopback(end):
     return addr == b"\0" * 15 + b"\x01"
 
 
-def connections():
+def connections(cover=()):
     """[(local, remote, pid)] of every established TCP connection now, IPv4 and IPv6. Raises
-    OSError when a table cannot be read."""
+    OSError when a table cannot be read. On Linux a socket several processes hold has a row for
+    each, a row no readable process holds has pid None, and the fds of every pid in `cover` (a
+    set) must be readable or OSError is raised (kitlib.platform.linux.tcp); a Windows table names
+    every owner, so cover is unused.""" 
+    if kitlib.platform.NAME == "linux":
+        return _linuxtcp.proc_net_connections(cover)
     return parse_v4(_wintcp.table(_win32.AF_INET)) + parse_v6(_wintcp.table(_win32.AF_INET6))
 
 
@@ -75,7 +81,8 @@ def listeners():
     """[(local, pid)] of every listening TCP socket now, IPv4 and IPv6: local is the end it
     listens on (an any-address listener has the all-zero address). Two sockets that both set
     SO_REUSEADDR can listen on one port, so a port can have more than one row. Raises OSError
-    when a table cannot be read. On Linux each row's pid is None (kitlib.platform.linux.tcp)."""
+    when a table cannot be read. On Linux each row's pid is None (kitlib.platform.linux.tcp: those
+    tables name no owner)."""
     if kitlib.platform.NAME == "linux":
         return _linuxtcp.proc_net_listeners()
     rows = (parse_v4(_wintcp.table(_win32.AF_INET), LISTEN)
@@ -85,8 +92,9 @@ def listeners():
 
 def peers(pids, conns):
     """[(pid, peer)] for each established connection of a process in `pids` whose other end is
-    on this machine: peer is the pid owning that other end, or None when no row owns it (the
-    connection is closing, or the table cannot tell). The other end is on this machine when a
+    on this machine: peer is the pid owning that other end (one pair for each process holding it,
+    on Linux a socket more than one holds), or None when no row owns it (the connection is
+    closing, or the table cannot tell). The other end is on this machine when a
     row owns it, when its address is a loopback one, or when its address is the local address
     of any row in `conns` (one of this machine's own interface addresses): a missing row there
     is None, never another host. Only a connection to an address no row has as its local one
@@ -94,14 +102,14 @@ def peers(pids, conns):
     pids = set(pids)
     owner, here = {}, set()
     for local, remote, pid in conns:
-        owner[(local, remote)] = pid
+        owner.setdefault((local, remote), set()).add(pid)
         here.add(local[:2])                 # (family, address): this machine's own
     out = []
     for local, remote, pid in conns:
         if pid not in pids:
             continue
-        peer = owner.get((remote, local))
-        if peer is None and not is_loopback(remote) and remote[:2] not in here:
+        holders = owner.get((remote, local)) or {None}
+        if holders == {None} and not is_loopback(remote) and remote[:2] not in here:
             continue
-        out.append((pid, peer))
+        out.extend((pid, peer) for peer in sorted(holders, key=lambda h: (h is not None, h)))
     return out

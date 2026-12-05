@@ -17,6 +17,7 @@ from kitlib.config import pointer as cpointer
 from kitlib.config import user
 from kitlib.git import repo
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import registry
 
 from .common import Plan, kit_file, make_folder, python_name
 from . import settings
@@ -43,10 +44,8 @@ class Registry(object):
                                % cpointer.where())
         if kitlib.platform.NAME == 'linux':
             return write_file(linux_paths.MACHINE_POINTER, value)
-        import winreg
-        with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, cpointer.KEY_PATH, 0,
-                                winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
-            winreg.SetValueEx(k, cpointer.VALUE, 0, winreg.REG_SZ, value)
+        registry.write_value('HKLM', cpointer.KEY_PATH, cpointer.VALUE, registry.REG_SZ, value,
+                             wow64=True)
 
 
 def user_command(path):

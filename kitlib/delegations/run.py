@@ -243,19 +243,7 @@ def read_registry(hive, key, name):
     (kitlib.config.user.fenced) the registry is not read: None."""
     if kuser.fenced():
         return None
-    try:
-        import winreg
-    except ImportError:
-        return None
-    root = winreg.HKEY_LOCAL_MACHINE if hive == 'HKLM' else winreg.HKEY_CURRENT_USER
-    try:
-        with winreg.OpenKey(root, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
-            value, kind = winreg.QueryValueEx(k, name)
-    except OSError:
-        return None
-    if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str):
-        return None
-    return value, kind == winreg.REG_EXPAND_SZ
+    return kuser.machine_string(hive, key, name)
 
 
 def _named(name, read, depth):

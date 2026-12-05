@@ -381,8 +381,8 @@ def _win():
         return _API[0]
     import ctypes
     from ctypes import wintypes
-    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    from kitlib.platform.dll import windll
+    advapi, kernel = windll('advapi32', use_last_error=True), windll('kernel32', use_last_error=True)
     vp, dw, h = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE
     kernel.GetCurrentProcess.restype = h
     kernel.GetCurrentProcess.argtypes = []

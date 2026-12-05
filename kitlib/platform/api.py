@@ -1,6 +1,6 @@
 """The seam's contract (docs/modules/base-design.md "Contract"): each primitive's name, signature
 and meaning, and no OS code. Every backend provides every name: kitlib.platform.windows as its
-own process and cpu modules' functions, kitlib.platform.linux by its own code in
+own process, cpu, filelock and system modules' functions, kitlib.platform.linux by its own code in
 kitlib/platform/linux/. A process is named by (pid, ctime), ctime its
 creation time in the backend's own units, so a reused pid is never taken for the process.
 
@@ -47,6 +47,11 @@ Files
                                     non-inheritable (O_NOINHERIT, O_CLOEXEC).
   unlock_fd(fd, at)                 drop it
   fd_path(fd)                       the path of the file fd is open on, or None
+
+System
+  is_admin()                        True when this process runs elevated (Windows: IsUserAnAdmin;
+                                    Linux: effective uid 0); False when that cannot be told
+  uptime_minutes()                  minutes since boot; inf when that cannot be read
 """
 
 PROCESS = ('alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
@@ -54,9 +59,10 @@ PROCESS = ('alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'comma
 HARDWARE = ('threads', 'all_mask', 'l3_domains', 'memory_mb')
 AFFINITY = ('affinity_of', 'set_affinity')
 FILES = ('lock_fd', 'unlock_fd', 'fd_path')
+SYSTEM = ('is_admin', 'uptime_minutes')
 
-# Each area's names and the number of the slice that built it on Linux (files: 7, the next free
+# Each area's names and the number of the slice that built it on Linux (system: 8, the next free
 # number; Linux built it with Windows, so no stub names it).
 AREAS = {'process': (PROCESS, 4), 'hardware': (HARDWARE, 6), 'affinity': (AFFINITY, 5),
-         'files': (FILES, 7)}
-NAMES = PROCESS + HARDWARE + AFFINITY + FILES
+         'files': (FILES, 7), 'system': (SYSTEM, 8)}
+NAMES = PROCESS + HARDWARE + AFFINITY + FILES + SYSTEM

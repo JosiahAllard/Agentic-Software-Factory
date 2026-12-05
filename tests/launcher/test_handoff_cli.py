@@ -11,7 +11,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from kitlib.launcher import handoff, reboot
-from kitlib.launcher import host as hostmod
 from tests.home import machine_config
 from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
 
@@ -98,15 +97,6 @@ class AfterReboot(unittest.TestCase):
         self.assertTrue(any(line.startswith('would start alpha-coord-a1 (alpha)') for line in out))
         self.assertEqual((host.opened, host.slept), ([], []))
         self.assertFalse(os.path.exists(os.path.join(h.state, 'after-reboot.log')))
-
-
-class UserEnv(unittest.TestCase):
-    def test_an_expand_sz_value_is_expanded_and_others_kept(self):
-        def expand(v):
-            return v.replace('%USERPROFILE%', '/home/u')
-        self.assertEqual(hostmod.expand_value('%USERPROFILE%/t', True, expand), '/home/u/t')
-        self.assertEqual(hostmod.expand_value('%USERPROFILE%/t', False, expand), '%USERPROFILE%/t')
-        self.assertEqual(hostmod.expand_value(5, True, expand), 5)
 
 
 class Cli(unittest.TestCase):

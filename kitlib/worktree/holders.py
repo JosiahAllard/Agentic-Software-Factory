@@ -33,6 +33,7 @@ import re
 import stat
 
 import kitlib.platform
+from kitlib.platform import dll
 from kitlib.platform.linux import paths as linux_paths
 
 WINDOWS = kitlib.platform.NAME == 'windows'
@@ -128,7 +129,7 @@ def plain(path):
 
 
 def kernel32():
-    lib = ctypes.WinDLL('kernel32', use_last_error=True)
+    lib = dll.windll('kernel32', use_last_error=True)
     # GOTCHA: a HANDLE through the default restype (c_int) is truncated, and a FAILED open then
     # compares unequal to INVALID_HANDLE_VALUE, so every locked path reads as deletable.
     lib.CreateFileW.restype = ctypes.c_void_p
@@ -290,7 +291,7 @@ def current_directory(pid):
     """One process's current directory, read out of its PEB (64-bit offsets). OSError when it
     cannot be read."""
     lib = kernel32()
-    ntdll = ctypes.WinDLL('ntdll')
+    ntdll = dll.windll('ntdll')
     handle = lib.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, False, pid)
     if handle is None or handle == INVALID_HANDLE or handle == 0:
         raise OSError('OpenProcess %d' % ctypes.get_last_error())

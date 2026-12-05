@@ -205,12 +205,13 @@ class AgentFilesTest(unittest.TestCase):
                     self.assertIsNone(re.search(r"(?<![\w-])%s(?![\w-])" % name, lines[0]), name)
 
     def test_helper_is_light_and_has_no_shell(self):
-        """The helper runs on the light tier's model with read and edit tools only: no shell, so it
-        cannot commit, gate, land, pull or run a kit tool, and no dispatch."""
+        """The helper runs on the light tier's model with read and edit tools, and the kit read
+        server's tools (mcp-kit, every role file), only: no shell, so it cannot commit, gate, land,
+        pull or run a kit tool, and no dispatch."""
         fm = frontmatter((AGENTS / "helper.md").read_text(encoding="utf-8"))
         self.assertEqual(fm.get("model"), "haiku")
         self.assertEqual([t.strip() for t in fm.get("tools", "").split(",")],
-                         ["Read", "Edit", "Write", "Grep", "Glob"])
+                         ["Read", "Edit", "Write", "Grep", "Glob", "mcp__plugin_pm-kit_kit__*"])
 
     def test_builders_get_the_owners_tool_set(self):
         """The owner's builder tool set: no dispatch, PowerShell, Artifact,

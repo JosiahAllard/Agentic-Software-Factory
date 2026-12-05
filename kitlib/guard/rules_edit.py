@@ -204,8 +204,9 @@ def _short_path(path):
     """GetShortPathNameW of `path`, or None when it does not resolve (a missing path)."""
     try:
         import ctypes
+        from kitlib.platform import dll
         buf = ctypes.create_unicode_buffer(1024)
-        n = ctypes.WinDLL('kernel32').GetShortPathNameW(path, buf, len(buf))
+        n = dll.windll('kernel32').GetShortPathNameW(path, buf, len(buf))
     except (ImportError, OSError, AttributeError, ValueError):
         return None
     return buf.value if 0 < n < len(buf) else None

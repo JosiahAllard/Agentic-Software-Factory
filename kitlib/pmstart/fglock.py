@@ -2,6 +2,7 @@
 import ctypes
 
 from kitlib import platform
+from kitlib.platform import dll
 
 SPI_GETFOREGROUNDLOCKTIMEOUT = 0x2000
 FIX = ('& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '
@@ -11,7 +12,7 @@ FIX = ('& ([scriptblock]::Create((Get-Content -Raw -LiteralPath '
 def read_live(user32=None):
     """The live value (GET only; the GET has no foreground restriction). Raises OSError on failure."""
     if user32 is None:
-        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32 = dll.windll("user32", use_last_error=True)
     v = ctypes.c_uint32(1)
     if not user32.SystemParametersInfoW(SPI_GETFOREGROUNDLOCKTIMEOUT, 0, ctypes.byref(v), 0):
         raise ctypes.WinError(ctypes.get_last_error())

@@ -7,7 +7,7 @@
 - `instance.py` opens, calls, watches and closes the Blenders.
 - `server.py` holds the tools.
 
-The names the manifests read (`SERVER_NAME`, `TOOL_NAMES`, the ports, the lock kind) are in `kitlib/blendermcp/__init__.py`, which imports nothing. The stdio JSON-RPC loop is `kitlib/mcpwire`, shared with the lock and hub servers.
+The names the manifests read (`SERVER_NAME`, `TOOL_NAMES`, the ports, the lock kind) are in `kitlib/blendermcp/__init__.py`, which imports nothing. The stdio JSON-RPC loop, the argument check and the MCP methods are `kitlib/mcpwire`, shared by every kit MCP server.
 
 - **Transport:** JSON-RPC 2.0, one message per line on stdin and stdout. It answers `initialize` (protocol 2025-06-18, 2025-03-26 or 2024-11-05), `ping`, `tools/list` and `tools/call`.
 - **Plugin:** `.claude-plugin/plugin.json` names it `blender`, rendered from `hosts/claude/adapter/content.py` `MCP_SERVERS`. A Claude session shows its tools as `mcp__plugin_pm-kit_blender__<tool>`. Codex's plugin carries it as server `blender` (`hosts/codex/shell/mcp/blender_server.py`), but Codex refuses its calls ("Known limits").

@@ -66,6 +66,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | agentstart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
 | autotasks | apps | - | `kitlib/autotasks` | The automatic tasks the hub schedules |
 | blendermcp | apps | - | `kitlib/blendermcp` | The MCP servers |
+| comfymcp | apps | - | `kitlib/comfymcp` | The MCP servers |
 | coordinatorstart | apps | `pmwatch`, `pmstart`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
 | hoststart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
 | hubbacklog | apps | - | `kitlib/hubbacklog` | The Action Hub server |
@@ -146,6 +147,8 @@ None: no module is open to every other.
 | boot | hookrun | build | entry uses guard |
 | ci | platform | build | services uses base |
 | ci | tooldeps | build | same layer (services): ci's row names tooldeps |
+| comfymcp | mcpwire | build | apps uses base |
+| comfymcp | proc | build | apps uses base |
 | commit | attribution | build | work uses facts |
 | commit | backlog | build | same layer (work): commit's row names backlog |
 | commit | config | build | work uses facts |
@@ -376,6 +379,7 @@ None: no module is open to every other.
 | ledger | proc | build | services uses base |
 | loadnode | config | build | work uses facts |
 | loadnode | content | build | work uses facts |
+| loadnode | fs | build | work uses base |
 | loadnode | gate | build | same layer (work): loadnode's row names gate |
 | loadnode | git | build | work uses facts |
 | loadnode | kitlib-root | build | work uses base |

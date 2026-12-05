@@ -41,9 +41,9 @@
 """
 import datetime
 
+from kitlib import hubvalidate
 from kitlib.hubclient import client
 from kitlib.hubclient import errors as huberrors
-from kitlib.hubsite import api
 from kitlib.hubsite.cli import common
 from kitlib.ownerfiles import approvals as ownerapprovals
 
@@ -81,7 +81,7 @@ def approvals(a, out, stop=None):
     now = datetime.datetime.now(datetime.timezone.utc)
     items = [dict(docs[k], id=k, status=ownerapprovals.status_at(docs[k], now) or 'malformed')
              if isinstance(docs[k], dict) else {'id': k, 'status': 'malformed'}
-             for k in sorted(docs, key=api._natural)]
+             for k in sorted(docs, key=hubvalidate.natural)]
     if a.sub == 'show':
         d = next((d for d in items if d['id'] == a.id), None)
         if d is None:

@@ -25,11 +25,11 @@ from unittest import mock
 
 from .helpers import StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.platform.windows import process, win32
+from tests.platforms import windows_only
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.platform.windows import process, win32
 
 # Level 0 starts level 1, which starts level 2; each writes <level>.pid (whole, by rename) and
 # sleeps. "orphan": level 0 exits once level 2 is up, leaving levels 1 and 2 without a live parent.
@@ -149,6 +149,7 @@ class SlotTreeKill(StoreCase):
         self.confine(1)
         return rm.slot("engine-test", "kit", "t", cores=1, store=self.store, env=clean_env())
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_a_stop_ends_the_whole_tree(self):
         argv, d = self.tree()
         with self.slot() as launch:
@@ -161,6 +162,7 @@ class SlotTreeKill(StoreCase):
             self.assert_gone(handles)
         self.assertEqual(self.ended(rid), ("cancelled", 1))
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_an_error_in_the_block_ends_the_whole_tree(self):
         argv, d = self.tree()
         with self.assertRaises(RuntimeError):
@@ -173,6 +175,7 @@ class SlotTreeKill(StoreCase):
         self.assert_gone(handles)
         self.assertEqual(self.ended(rid), ("error", 1))
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_ctrl_c_ends_a_tree_whose_top_already_exited(self):
         # Levels 1 and 2 have no live parent: a walk down from the command's pid cannot find
         # them; the job still holds them.
@@ -190,6 +193,7 @@ class SlotTreeKill(StoreCase):
         self.assert_gone(handles)
         self.assertEqual(self.ended(rid), ("interrupted", 130))
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_the_launchers_kill_ends_the_whole_tree(self):
         argv, d = self.tree()
         with self.slot() as launch:
@@ -200,6 +204,7 @@ class SlotTreeKill(StoreCase):
             self.assertEqual(launch.wait(p), 1)
             self.assert_gone(handles)
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_a_wait_past_its_timeout_ends_the_whole_tree(self):
         argv, d = self.tree()
         with self.slot() as launch:
@@ -211,6 +216,7 @@ class SlotTreeKill(StoreCase):
             self.assert_gone(handles)
         self.assertEqual(self.ended(rid), ("timeout", 1))
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_a_stop_at_the_timeout_ends_the_tree_once(self):
         # The stop and the timeout are both due at the first poll: the stop wins, and the tree
         # is ended once over the wait and the release (end_sparing is the kill path's one call).
@@ -232,6 +238,7 @@ class SlotTreeKill(StoreCase):
         self.assertEqual(ends, [threading.get_ident()])
         self.assertEqual(self.ended(rid), ("cancelled", 1))
 
+    @windows_only("kernel32 JobSet and process handles (kitlib/platform/windows/job.py, process.py)")
     def test_control_killing_only_the_top_leaves_its_descendants(self):
         # The same tree outside any slot: ending its top process alone ends nothing below it.
         argv, d = self.tree()
@@ -258,6 +265,7 @@ class SlotTreeKill(StoreCase):
                     f.write(str(100 + lv))
         return d
 
+    @windows_only("the pid file is made unopenable with the Windows share-nothing open (a directory stands in on Linux)")
     def test_pids_waits_out_a_pid_file_that_cannot_be_opened_yet(self):
         # Red on the read at once: PermissionError from open(), the failure seen.
         d = self.pid_files(late=2)
@@ -274,6 +282,7 @@ class SlotTreeKill(StoreCase):
         t.start()
         self.assertEqual(self.pids(d, hold=()), ({0: 100, 1: 101, 2: 102}, {}))
 
+    @windows_only("the pid file is made unopenable with the Windows share-nothing open (a directory stands in on Linux)")
     def test_pids_fails_naming_a_pid_file_that_never_opens(self):
         d = self.pid_files(late=1)
         path = os.path.join(d, "1.pid")

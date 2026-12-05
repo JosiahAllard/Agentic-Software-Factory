@@ -22,7 +22,7 @@
 
 The server's parts, one file each: servesources (Sources and machine_sources), serveviews
 (SiteViews), servehealth (GET health, `hub status`), serverepos (the kit checkout and the
-repositories' origin remotes the Api asks for); gitsync.scrub takes the `user:password@` of a URL
+repositories' origin remotes the Api asks for); kitlib.hubclient.scrub takes the `user:password@` of a URL
 out of a text.
 
 build() takes its parts from a Sources, so a test serves a temp store on port 0 with stand-ins
@@ -168,8 +168,8 @@ import threading
 import time
 
 from kitlib.config import user
-from kitlib.hubclient import codestale
-from kitlib.hubclient.errors import ServeError
+from kitlib.hubclient import codestale, scrub
+from kitlib.hubclient.errors import ServeError, TokenFileError
 from kitlib.proc import process
 
 from . import api as _api
@@ -244,7 +244,7 @@ def _make_sync(settings, sources, notes):
                             remote=pm['remote'] if pm else None,
                             branch=pm['branch'] if pm else None, push=settings.push)
     except (gitsync.Refused, ValueError, OSError) as e:
-        notes.append(gitsync.scrub('git sync is off: %s' % e))
+        notes.append(scrub.scrub('git sync is off: %s' % e))
         return None, serveviews.SYNC_REFUSED
     return sync, ''
 
@@ -266,7 +266,7 @@ def _make_tunnel(settings, sources, api, notes, log):
             notes.append(TUNNEL_OFF_NOTE % e)
         return None, servehealth.TUNNEL_OFF % e
     except httpd.BindRefused as e:
-        notes.append(gitsync.scrub(TUNNEL_OFF_NOTE % e))
+        notes.append(scrub.scrub(TUNNEL_OFF_NOTE % e))
         return None, servehealth.TUNNEL_OFF % servehealth.TUNNEL_BIND
     except Exception as e:          # noqa: BLE001 - the local listener serves alone
         notes.append(TUNNEL_OFF_NOTE % (TUNNEL_FAILED_NOTE % type(e).__name__))
@@ -280,7 +280,7 @@ def _job_line(log, text):
     if log is None:
         return
     try:
-        log('error', gitsync.scrub(text))
+        log('error', scrub.scrub(text))
     except Exception:               # noqa: BLE001 - a log that fails must not stop a job
         pass
 
@@ -357,7 +357,7 @@ def _push_line(log, text):
     if log is None:
         return
     try:
-        log('note', gitsync.scrub(text))
+        log('note', scrub.scrub(text))
     except Exception:               # noqa: BLE001 - a log that fails must not stop the worker
         pass
 
@@ -405,7 +405,7 @@ def build(settings, sources, log=None):
         try:
             auth.ensure_tokens(sources.tokens)
             auth.ensure_approval_key(sources.tokens)
-        except auth.TokenFileError as e:
+        except TokenFileError as e:
             raise ServeError(str(e))
         except OSError as e:
             raise ServeError('cannot write the token files in %s: %s' % (sources.tokens, e))
@@ -613,7 +613,7 @@ class Hub(object):
         if self._log is None:
             return
         try:
-            self._log(level, gitsync.scrub(text))
+            self._log(level, scrub.scrub(text))
         except Exception:           # noqa: BLE001 - a log that fails must not stop the close
             pass
 

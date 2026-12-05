@@ -1,4 +1,4 @@
-"""The Docs section's tree (kitlib/hubsite/web/index.html renderDocs): All documents > repo > kind with a count
+"""The Docs section's tree (kitlib/hubsite/web/hub-docs.js renderDocs): All documents > repo > kind with a count
 on each node, the cards of the selected node, search, the Unsorted node and the empty and no-match states.
 Run against the stand-in DOM of tests/hubsite/pagedom.py."""
 import json

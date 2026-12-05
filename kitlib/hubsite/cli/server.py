@@ -75,17 +75,15 @@
 import functools
 import os
 
-from kitlib.hubclient import client, localask, settings
+from kitlib import hubvalidate
+from kitlib.hubclient import client, localask, scrub, settings
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import token as hubtoken
-from kitlib.hubsite import api, auth, control, gitsync, httpd, hublog, servehealth
-from kitlib.hubsite import serve as hubserve
 from kitlib.hubsite.cli import common, task
-from kitlib.launcher import pushdelivery
 from kitlib.proc import process, spawn
 
 
-HEALTH = api.BASE + '/health'
+HEALTH = hubvalidate.BASE + '/health'
 
 
 LEVELS = {'error': 'ERROR', 'note': 'NOTE'}     # the log levels that are printed, and as what
@@ -110,17 +108,18 @@ PRIORITY_FAILED = ('the hub server could not raise itself to normal priority: it
 
 def log(out, level, text):
     """The server's error and note lines, to stderr; a request line is not printed. Every line
-    goes through gitsync.scrub: a listener's error line may quote a remote URL as git gave it."""
+    goes through kitlib.hubclient.scrub: a listener's error line may quote a remote URL as git gave it."""
     word = LEVELS.get(level)
     if word is None:
         return
-    out.say('%s: %s' % (word, gitsync.scrub(text)), err=True)   # closed console: a handler goes on
+    out.say('%s: %s' % (word, scrub.scrub(text)), err=True)   # closed console: a handler goes on
 
 
 def file_log(out, folder):
     """The server's log(level, text): every line to log() (the console), and the 'error',
     'note' and 'slow' lines also to the hub log, hublog.LOG_NAME in the token folder `folder`
     (None: a scratch store's run, which files nothing: the machine's server owns that file)."""
+    from kitlib.hubsite import hublog       # here: the client verbs do not load the server's code
     def printed(level, text):
         log(out, level, text)
     if not folder:
@@ -135,12 +134,14 @@ def push_delivery(out, adapter_module):
     saying why there are none; any fault is such a note, the hub serves without push
     notifications. `adapter_module`: the tool's import of the host adapter (tools/_host.py). A
     scratch store (`serve --store`) never asks."""
+    from kitlib.launcher import pushdelivery
     return pushdelivery.push_delivery(adapter_module, note=lambda text: log(out, 'note', text))
 
 
 def serve(a, out, stop=None, *, machine_sources, adapter_module):
     """`machine_sources(sync=...)`: the machine's Sources (kitlib.hubjobs, which the tool
     binds); `adapter_module`: as for push_delivery."""
+    from kitlib.hubsite import serve as hubserve    # here: the client verbs do not load the server
     # The hub is no scheduled job, though its autostart task starts it under the carrier: what
     # it starts (a click's lock run) must not be marked one (docs/lock-api.md "Who may").
     os.environ.pop(spawn.SCHEDULED_ENV, None)
@@ -187,7 +188,8 @@ def status(a, out, stop=None):
     status, obj = localask.ask(port, 'GET', HEALTH, token)
     if status != 200 or obj.get('ok') is not True:
         return common.refused(out, port, status, obj)
-    out.line('hub server on http://%s:%d' % (httpd.LOOPBACK, port))
+    out.line('hub server on http://%s:%d' % (localask.LOOPBACK, port))
+    from kitlib.hubsite import servehealth
     for line in servehealth.status_lines(obj):
         out.line(line)
     return 0
@@ -199,6 +201,7 @@ def open_page(a, out, stop=None):
     token = hubtoken.read_token(folder, hubtoken.OWNER)
     if not token:
         raise huberrors.ServeError('no owner token in %s: run hub.py setup' % folder)
+    from kitlib.hubsite import httpd
     status, obj = localask.ask(port, 'POST', httpd.PAIR_ROUTE, token)
     path = obj.get('path')
     if status != 200 or not isinstance(path, str) or not path.startswith('/'):
@@ -215,6 +218,7 @@ def open_page(a, out, stop=None):
 
 
 def unpair(a, out, stop=None):
+    from kitlib.hubsite import auth, httpd
     port = a.port or settings.load().port
     folder = hubtoken.folder()
     token = hubtoken.read_token(folder, hubtoken.OWNER)
@@ -244,6 +248,7 @@ def unpair(a, out, stop=None):
 
 
 def stopped(out, port, got):
+    from kitlib.hubsite import control
     if not got.ran:
         out.line('nothing to stop: nothing answers on port %d; %s' % (port, control.STILL_CLOSING))
     elif got.pid is None:
@@ -254,6 +259,7 @@ def stopped(out, port, got):
 
 
 def stop(a, out, stop=None):
+    from kitlib.hubsite import control
     port = a.port or settings.load().port
     token = common.owner_token()
     try:
@@ -261,13 +267,14 @@ def stop(a, out, stop=None):
     except control.Refused as e:
         return common.refused(out, e.port, e.status, e.answer)
     except control.TimedOut as e:
-        out.line(gitsync.scrub('TIMED OUT: %s' % e), err=True)
+        out.line(scrub.scrub('TIMED OUT: %s' % e), err=True)
         return client.TIMED_OUT
     stopped(out, port, got)
     return 0
 
 
 def restart(a, out, stop=None):
+    from kitlib.hubsite import control
     new_port = settings.load().port
     port = a.port or new_port
     token = common.owner_token()
@@ -278,12 +285,12 @@ def restart(a, out, stop=None):
     except control.StartFailed as e:
         # the stop went through: say so, then why nothing was started and how to start it
         stopped(out, port, e.stopped)
-        out.line(gitsync.scrub('%s could not be started: %s' % (
+        out.line(scrub.scrub('%s could not be started: %s' % (
             task.job() if task.linux() else 'the scheduled task', e.reason)), err=True)
         out.line(task.task_advice(None), err=True)
         return 1
     except control.TimedOut as e:
-        out.line(gitsync.scrub('TIMED OUT: %s' % e), err=True)
+        out.line(scrub.scrub('TIMED OUT: %s' % e), err=True)
         if e.phase == control.ANSWER_PHASE:
             # the task was started and its server never answered: why is in its start-up lines
             out.line(task.NO_CONSOLE_LINUX if task.linux() else task.NO_CONSOLE, err=True)

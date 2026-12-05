@@ -66,7 +66,6 @@ class Jobs(unittest.TestCase):
         self.assertEqual(n, selfrun.FALLBACK_JOBS)
         self.assertIn('not a processor mask', why)
 
-    @windows_only('the lock is Windows only')
     def test_the_variable_is_the_one_the_lock_sets(self):
         from kitlib.lock import giveback
         from kitlib.lock import run_held

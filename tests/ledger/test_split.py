@@ -321,6 +321,26 @@ class InRepoTest(unittest.TestCase):
         main = files.of_config(self.cfg, here=self.repo.root)
         self.assertEqual(main.homes, {'repo': self.repo.root})
 
+    def test_a_worktree_branched_before_the_book_landed_refuses_the_log_and_the_book(self):
+        wt = os.path.join(self.repo.base, 'wt')
+        self.repo.git('worktree', 'add', '-q', wt, '-b', 'kit/wt')
+        self.put(self.own(self.repo.root, 'rules', 'repo.md'), BOOK % ('main', 'The main copy.'))
+        log, book = os.path.join(self.dir, 'repo.md'), os.path.join(self.dir, 'rules', 'repo.md')
+        old = files.of_config(self.cfg, here=wt)
+        self.assertEqual(old.repos['repo'], log)
+        for path in (log, book):
+            with self.assertRaisesRegex(Refused, 'branched before'):
+                files.writable(old, wt, [path])
+        self.assertIsNone(files.of_config(self.cfg, here=self.repo.root).stale)
+        self.put(self.own(wt, 'rules', 'repo.md'), BOOK % ('wt', 'The worktree copy.'))      # migrated
+        migrated = files.of_config(self.cfg, here=wt)
+        self.assertIsNone(migrated.stale)
+        files.writable(migrated, wt, [self.own(wt, 'repo.md')])
+        bare = files.Files(True, {'repo': self.own(wt, 'repo.md')}, None, (), {'repo': wt})    # stale is None
+        files.writable(bare, wt, [self.own(wt, 'repo.md')])
+        with self.assertRaisesRegex(Refused, 'linked worktree'):
+            files.writable(bare, self.repo.root, [self.own(wt, 'repo.md')])
+
 
 class PrecommitTargetsTest(unittest.TestCase):
 

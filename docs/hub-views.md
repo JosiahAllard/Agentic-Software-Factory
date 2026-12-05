@@ -132,7 +132,7 @@ caller.
   from the hub's checkout (a folder store outside a linked worktree), is `store`: the owner sees the
   store's text, an agent or the tunnel the fixed phrase.
 
-On the page (the record page block in `kitlib/hubsite/web/index.html`), a backlog row's detail in Open,
+On the page (the record page block in `kitlib/hubsite/web/hub-record.js`), a backlog row's detail in Open,
 Parked or Completed opens the record (Edit fields, Edit body, Retire or Open the record), and Back to the
 backlog returns. The record shows its id, repository and where it is (`open` or `completed`), then four
 sections:

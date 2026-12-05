@@ -79,7 +79,6 @@ class Case(unittest.TestCase):
         return r.returncode, lines, out
 
 
-@windows_only('the lock is Windows only')
 class MachineStoreFenced(Case):
     def refused(self, call, *args):
         with self.assertRaises(user.HomeFenced) as cm:
@@ -104,8 +103,10 @@ class MachineStoreFenced(Case):
 
     def test_a_root_that_spells_the_machines_store_is_fenced_too(self):
         real = real_root()
-        for root in (real, real.upper(), real.lower(), real + os.sep,
-                     os.path.join(real, 'active', os.pardir)):
+        spellings = [real, real + os.sep, os.path.join(real, 'active', os.pardir)]
+        if os.name == 'nt':                 # a case-insensitive filesystem; on Linux it is another folder
+            spellings += [real.upper(), real.lower()]
+        for root in spellings:
             with self.subTest(root=root):
                 s = Store(root=root)
                 self.assertFalse(s.testing)
@@ -136,7 +137,6 @@ class MachineStoreFenced(Case):
         self.assertEqual(fake.mock_calls, [])       # nothing was asked of the file system
 
 
-@windows_only('the lock is Windows only')
 class ScratchStore(Case):
     def test_a_scratch_store_is_untouched_by_the_fence(self):
         self.assertTrue(os.environ.get(MARK))
@@ -185,18 +185,25 @@ class ScratchStore(Case):
             ('path', 'prune_files', lambda s: s.prune_files()),
             ('path', 'history_append', lambda s: s.history_append(ended)),
             ('path', 'history_records', lambda s: s.history_records()),
-            ('mutex_name', 'bump', lambda s: s.bump()),
-            ('mutex_name', 'lock', lambda s: hold(s, 'queue')),
-            ('mutex_name', 'run_mutex', lambda s: s.run_mutex(me['id'])),
-            ('mutex_name', 'run_dead', lambda s: s.run_dead(me)),
         )
+        if os.name != 'nt':                 # on Linux the mutexes are flocks on paths, never named
+            uses += (
+                ('path', 'lock', lambda s: hold(s, 'queue')),
+                ('path', 'run_mutex', lambda s: s.run_mutex(me['id'])),
+            )
+        else:
+            uses += (
+                ('mutex_name', 'bump', lambda s: s.bump()),
+                ('mutex_name', 'lock', lambda s: hold(s, 'queue')),
+                ('mutex_name', 'run_mutex', lambda s: s.run_mutex(me['id'])),
+                ('mutex_name', 'run_dead', lambda s: s.run_dead(me)),
+            )
         for method, name, use in uses:
             with self.subTest(through=method, use=name):
                 with self.assertRaises(Reached):
                     use(store(method))
 
 
-@windows_only('the lock is Windows only')
 class RealRun(Case):
     def test_an_unfenced_process_gets_the_machines_store_as_before(self):
         # the child has no marker and a temp USERPROFILE and HOME; it only computes
@@ -209,7 +216,7 @@ class RealRun(Case):
             'bare': root, 'queue': os.path.join(root, 'queue.json'),
             'run': os.path.join(root, 'active', 'r.json'),
             'mutex': 'Global\\MachineLock.queue'}, out)
-        # the store's home is the profile folder Windows reports, not the child's USERPROFILE
+        # the store's home is the profile folder the system reports (Windows, or Linux's password database), not the child's USERPROFILE
         self.assertEqual(json.loads(lines['home']), lockstore.profile_dir(), out)
         self.assertNotIn(CHILD_HOME, lines['home'])
 
@@ -217,7 +224,6 @@ class RealRun(Case):
         self.assertEqual(user.real_profile(), lockstore.profile_dir())
 
 
-@windows_only('the lock is Windows only')
 class DeadRecordsReaped(StoreCase):
     """A booking moves a record whose run is surely gone (Store.run_live) from active/ to ended/,
     after its first look at the queue (so the queue's prune still says which dead runs it
@@ -291,6 +297,7 @@ class DeadRecordsReaped(StoreCase):
                 'kind': 'engine-test', 'need': {'cpu': len(cores), 'gpu': 0}, 'expect_s': 600,
                 'cores': cores, 'gpus': [], 'held_at': time.time()}
 
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free, and the queue entry's pid is the live test process, so its run is never dead (the Linux side: tests/lock/test_pidns.py)")
     def test_a_dead_run_in_active_and_the_queue_is_still_said_to_have_died(self):
         # The reap writes its ended record, which would make the queue's prune drop its entry
         # quietly as settled (queue.prune); the prune looks first.

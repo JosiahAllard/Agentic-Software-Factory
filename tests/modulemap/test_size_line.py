@@ -1,4 +1,4 @@
-"""The size line: no kitlib .py file passes SIZE_LINE lines (ARCHITECTURE.md "Dependency rules" 7).
+"""The size line: no kitlib .py, .js, .html or .css file passes SIZE_LINE lines (ARCHITECTURE.md "Dependency rules" 7).
 
 Lines are len(text.splitlines()), as in tests/guard/test_size_ceiling.py. EXEMPT lists the files
 allowed past the line, each with its reason; an entry whose file is gone or no longer over the
@@ -20,7 +20,7 @@ def counts():
     for folder, dirs, files in os.walk(KITLIB):
         dirs[:] = [d for d in dirs if d != '__pycache__']
         for name in files:
-            if name.endswith('.py'):
+            if name.endswith(('.py', '.js', '.html', '.css')):
                 path = os.path.join(folder, name)
                 with open(path, encoding='utf-8') as f:
                     out[os.path.relpath(path, ROOT).replace(os.sep, '/')] = len(f.read().splitlines())

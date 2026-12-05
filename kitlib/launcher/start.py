@@ -8,8 +8,8 @@
   homes       list a main checkout's home worktrees, or remove one
 
 Every function returns the lines it says; a refusal is a LaunchError (nothing started, nothing
-written). None of them stops a running session: a hand-off starts the successor and the PM stops
-the old one with stop.py once the successor has checked in.
+written). None of them stops a running session: a hand-off starts the successor; stop the old
+one with stop.py once its successor has checked in.
 """
 import json
 import os
@@ -32,8 +32,9 @@ from kitlib.launcher.settings import LaunchError
 
 # the PM session's live name depends on how it was started: 'Project Manager' in the desktop app, and the
 # --remote-control name reboot resumes it under (stop.PM_RC_NAME) when the launcher ran it; a SendMessage must
-# match one of them. sessions.json holds no PM entry (the PM is coordinators.json's pm_session_id), so every
-# first message names both (hosts/claude/adapter/peer.py PM_NAMES is the same pair)
+# match one of them. sessions.json holds no PM entry (the PM is coordinators.json's pm_session_id), so a first
+# message that names the PM (deep-worker, consultant, topic, reboot) names both (hosts/claude/adapter/peer.py
+# PM_NAMES is the same pair)
 PM_NAME = stop.PM_RC_NAME
 PM_DESKTOP_NAME = 'Project Manager'
 PM_REF = ("the PM (ListAgents shows its session as '%s' in the desktop app, or '%s' when the launcher resumed it)"
@@ -55,8 +56,7 @@ def pm_ref(settings):
     return PM_REF_RELAUNCHED % (name, PM_DESKTOP_NAME, PM_NAME)
 DEFAULT_PROMPT = ('Start up now: run your start-up routine, read your state note (in the '
                   '<repo slug>-coordinator subfolder of the agent temp folder, AGENT_TEMP else TEMP, as '
-                  'state-<your session name>.md), check in with %s, '
-                  'then continue the queue in the state note.' % PM_REF)
+                  'state-<your session name>.md), then continue the queue in the state note.')
 HOME_NOTE = (' Your start folder %s is a home worktree of the main checkout %s, and a relative path resolves in '
              'it: do not write there; your branch work goes in your own worktree, and the main checkout, by '
              'absolute path, is read-only to you.')
@@ -115,10 +115,12 @@ DEEP_SUCCESSOR_PROMPT = (
     "merge, land or push. When the work is done, or you are blocked on something only the requester can settle, "
     "SendMessage your report to '%(requester)s' (ListAgents finds it; if it is gone, send it to %(pm)s), then "
     "stay idle: the requester or the PM closes this window.")
-CONSULTANT_PROMPT = (
+# the span of CONSULTANT_PROMPT every version shares (launcher.unlisted reads a consultant by it)
+CONSULTANT_HEAD = (
     "You are %(name)s, a consultant session for the repository at %(repo_path)s. Read its conventions digest "
-    "docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if it is missing), "
-    "reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. Answer engineering "
+    "docs/conventions-digest.md, then your notes file %(notes)s (create it on your first call if it is missing)")
+CONSULTANT_PROMPT = CONSULTANT_HEAD + (
+    ", reply 'ready', and stay idle until asked: no crons, monitors, wake-ups or polling. Answer engineering "
     "questions by SendMessage to whoever asked, and an owner-policy question a standing rule covers from the "
     "repo's rulebook (ledger.py rules --repo), citing the rule's key; record every call and durable fact in your "
     "notes file, which alone keeps them. Never edit code, commit, land or dispatch builds. After a compaction, "
@@ -232,11 +234,11 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
         raise LaunchError('No repo at %s' % folder)
     config_dir, label, tag = account_folder(settings, account, org)
     if not prompt:
-        prompt = ('Start up now: read your standing brief %s first, then run your start-up routine, check in '
-                  'with %s, and begin.' % (brief, PM_REF)) if brief else default_prompt
+        prompt = ('Start up now: read your standing brief %s first, then run your start-up routine and '
+                  'begin.' % brief) if brief else default_prompt
     elif brief:
         prompt = 'Read your standing brief %s first. ' % brief + prompt
-    if PM_REF in prompt:                       # every first message names the PM as PM_REF: the live name here
+    if PM_REF in prompt:                       # a first message that names the PM names it as PM_REF: the live name here
         prompt = prompt.replace(PM_REF, pm_ref(settings))
     if predecessor:
         prompt = predecessor_text(predecessor, role == window.COORDINATOR) + prompt
@@ -396,8 +398,8 @@ def start_entry(settings, host, key, account=None, prompt=None, whatif=False, ho
     same = not account or str(account) == str(entry.get('account'))
     account = account or entry.get('account')
     if prompt is None and entry.get('state'):
-        prompt = ('Start up now: run your start-up routine, read %s, check in with %s, '
-                  'then continue the queue in the state note.' % (entry['state'], PM_REF))
+        prompt = ('Start up now: run your start-up routine, read %s, then continue the queue in the state '
+                  'note.' % entry['state'])
     name = entry.get('name') if same and entry.get('name') else None
     args = entry_start_args(settings, key, entry, str(account), prompt, name=name)
     out += start(settings, host, whatif=whatif, home_worktree=home_worktree, permission_mode=permission_mode,

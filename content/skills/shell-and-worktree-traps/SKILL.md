@@ -15,7 +15,7 @@ Both platforms; then only your platform's section.
 - One foreground gate per worktree, assigned ports; no stray `&`.
 - Cleanup: `python <kit>/tools/worktree_remove.py -C <main checkout> <worktree>`, own worktrees only; else report to lander/coordinator.
 - Usage: `<tool> --help` alone or to file you Read; never piped to `head`, `tail`, `grep`.
-- Background run wait: <kit>/docs/gate-records.md "Waiting on a gate: who arms what" (own: `run_in_background` + exit notice); never foreground `sleep` (blocked) or poll loop. Other conditions: `run_in_background` until-loop (`until <check>; do sleep 5; done`), or Monitor with `description`, `timeout_ms` (else fails).
+- Background run wait: <kit>/docs/gate-records.md "Waiting on a gate: who arms what" (own: `run_in_background` + exit notice); never foreground `sleep` (blocked) or poll loop. Other conditions: one check per turn, or Monitor with `description`, `timeout_ms` (else fails); no sleep or poll loop.
 - Never: `git worktree remove --force`; `git branch -D`; delete another session's branch, take its run; kill by name or command line (others' gates match): own process only, by pid, start time unchanged; move assigned worktree (configured location unless owner reassigns).
 
 Details: `<kit>/docs/worktree-remove.md`; `<kit>/docs/new-worktree.md`.

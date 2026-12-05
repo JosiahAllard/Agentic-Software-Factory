@@ -29,6 +29,7 @@ class SuccessorPrompt(unittest.TestCase):
             text = handoff.successor_prompt(entry, 'old-a1', 'new-a2', state='Z/state-r2.md', key='alpha')
             self.assertIn('hub_handoff_ready (kind checkin, state_path Z/state-r2.md', text)
             self.assertIn('from alpha)', text)
+            self.assertNotIn('Project Manager', text)
 
 
 class RecordMove(unittest.TestCase):
@@ -60,18 +61,14 @@ class RecordMove(unittest.TestCase):
 
 
 class PmName(unittest.TestCase):
-    def test_the_successor_is_told_to_check_in_with_the_pm_session_by_both_live_names(self):
-        for entry in (AGENT, PLAIN):
-            text = handoff.successor_prompt(entry, 'old-a1', 'new-a2')
-            self.assertIn("'Project Manager' in the desktop app, or 'pm-session' when the launcher resumed it", text)
-
-    def test_an_entry_started_without_a_prompt_names_both_too(self):
+    def test_an_entry_started_without_a_prompt_does_not_check_in_with_the_pm(self):
         h = Home(self, accounts=('1', '2'))
         h.write_state('sessions.json', {'alpha': dict(AGENT)})
         host = FakeHost(h.root)
         start.start_entry(h.settings, host, 'alpha', account='2')
         text, = host.opened
-        self.assertIn("''Project Manager'' in the desktop app, or ''pm-session'' when the launcher resumed it", text)
+        self.assertIn('entry-state.md', text)
+        self.assertNotIn('Project Manager', text)
 
 
 class HandoffState(unittest.TestCase):

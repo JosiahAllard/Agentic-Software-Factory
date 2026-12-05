@@ -5,22 +5,21 @@ lines (put, show, listed, wrote) and the bodies it posts.
 import json
 
 from kitlib import hubvalidate
-from kitlib.hubclient import client, localask, settings
+from kitlib.hubclient import client, localask, scrub, settings
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import token as hubtoken
-from kitlib.hubsite import auth, gitsync, selfrestart
-from kitlib.hubsite.gitsync import scrub   # noqa: F401 - the tool scrubs its refusal lines
+from kitlib.hubsite import selfrestart
 
 TOOL = selfrestart.HUB_TOOL
 START = 'python "%s" serve' % TOOL
 OPEN = 'python "%s" open' % TOOL
 # the refusals the tool prints as `REFUSED: <why>`, exit 1
-REFUSED_ERRORS = (huberrors.ServeError, auth.TokenFileError)
+REFUSED_ERRORS = (huberrors.ServeError, huberrors.TokenFileError)
 
 
 def refused(out, port, status, obj):
     err = obj.get('error') if isinstance(obj.get('error'), dict) else {}
-    out.line(gitsync.scrub('REFUSED: the server on port %d answered %d %s: %s' % (
+    out.line(scrub.scrub('REFUSED: the server on port %d answered %d %s: %s' % (
         port, status, err.get('code') or '', err.get('message') or 'not the expected answer')),
         err=True)
     return 1
@@ -37,13 +36,13 @@ def owner_token():
 def put(out, text):
     """One line to stdout: `text` on one line, with no user or password of a URL, and with a
     character the console cannot show written as its escape (by `out.put`)."""
-    out.put(gitsync.scrub(' '.join(str(text).split())))
+    out.put(scrub.scrub(' '.join(str(text).split())))
 
 
 def show(a, out, obj, lines):
     """The answer `obj` of the server: as one JSON line with --json, else `lines`."""
     if getattr(a, 'json', False):
-        out.line(gitsync.scrub(json.dumps(obj, sort_keys=True)))  # ASCII; a `"` ends a URL's user
+        out.line(scrub.scrub(json.dumps(obj, sort_keys=True)))  # ASCII; a `"` ends a URL's user
     else:
         for line in lines:
             put(out, line)

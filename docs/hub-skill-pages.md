@@ -135,7 +135,7 @@ The body is agent-written html. The page draws it nowhere but in the reader's on
 with a `sandbox` attribute that grants nothing (no scripts, forms, same-origin, popups or navigation of
 the hub page) and given the body through `srcdoc` behind a meta policy, `default-src 'none'; style-src
 'unsafe-inline'; img-src data:; media-src data:; form-action 'none'; base-uri 'none'` (`DOC_CSP` in
-`kitlib/hubsite/web/index.html`). The policy blocks what the body loads by itself: images and video or
+`kitlib/hubsite/web/hub-docs.js`). The policy blocks what the body loads by itself: images and video or
 audio other than `data:`, CSS files, fonts, scripts, frames and form posts. A diagram therefore shows only as an inline
 `<svg>` or a `data:` image. Links are not blocked: a link clicked inside the reader moves the frame itself
 to that address, where the policy no longer applies (the sandbox still blocks scripts and forms there).

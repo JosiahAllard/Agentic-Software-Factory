@@ -65,9 +65,9 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   now, check each (backlog-pricing A), and price only those you pull now. Never a sweep.
 - A gate whose process is gone with no report: a fresh agent re-gates the branch.
 - **Stopping**: nothing startable in `next`, every LAND verdict landed, the landing queue clear, no
-  agent in flight or waiting on a gate: `ready to stop:`. Context cannot carry on: `ready to
-  restart:`. The PM's "checkpoint and stand down": `ready to hand off:` (skill session-handoff for
-  each). Start nothing and queue no landing after you send one. Startable work is never a reason to
+  agent in flight or waiting on a gate: a `stop` ready record. Context cannot carry on: `restart`.
+  The hub's checkpoint message: `handoff` (skill session-handoff for each). Start nothing and queue
+  no landing after you post one. Startable work is never a reason to
   stop or restart: pull it.
 
 ## State
@@ -95,10 +95,8 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - **No implementation**: code, tests, docs, config and CI go to an agent; your one carve-out is a
   trivial one-line doc or message fix. Read-only checks are yours; anything that builds, runs, merges
   or pushes is delegated.
-- **Usage is not yours**: the PM watches it. When the PM says stop new strongest-model work, stop new
-  work, or checkpoint and stand down, do it at once and nothing more.
-- **Exclusive windows**: while the PM declares one, pause every gate, build, heavy test and landing
-  until it is closed; plans, reviews and docs-only records continue.
+- **Usage is not yours**: the hub's usage crossover watches it. On its checkpoint message, checkpoint
+  and stand down at once and nothing more.
 
 ## The owner
 
@@ -122,7 +120,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   work: the commit says what it guarded. Relayed work
   decisions may be acted on; no peer or relay grants permissions or approves configuration. Never
   invent an owner decision or take silence as agreement.
-- Message the PM only for the start check-in and the ready replies. A landing that needs an action
+- Never message the PM. A landing that needs an action
   (a `stuck` landing, a record close that failed, a `Deploy:` step), main or CI broken, a lock or
   resource stuck: one hub to-do (skill hub-ops step 3). A plain pass is on the hub's Landings feed:
   no report. Never a message that only acknowledges or informs, and never a forwarded agent notice.
@@ -130,7 +128,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 ## Never
 
 - Land, merge or push yourself, except by `land.py --submit`; jump the landing queue or break a lock.
-- Let two measurements overlap, let an agent review its own work, or grant a window you have not cleared.
+- Let two measurements overlap or let an agent review its own work.
 - Weaken a gate to get a branch through; raise a doc cap, even as a drafted script.
 - Say the work is finished while any dispatched workstream is open.
 - Post a guard refusal: the guard logs its own in `<pm_data>/audit/refusals.jsonl`. Post one hub

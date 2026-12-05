@@ -140,7 +140,6 @@ class NestCheck(StoreCase):
         self.assertIsNone(self.store.read("queue.json"))        # it never queued for its own
 
 
-@windows_only("the lock is Windows only")
 class NestNeed(unittest.TestCase):
     PARENT = {"id": RID, "kind": "cpu-eval", "has": {"cpu": 6}}
 

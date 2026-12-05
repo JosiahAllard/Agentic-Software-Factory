@@ -12,17 +12,16 @@ import kitlib.platform
 from .helpers import StoreCase, clean_env
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import jobset
-    from kitlib.lock import layout as lay
-    from kitlib.lock import run as rm
-    from kitlib.proc import process
-    from .test_giveback import affinity, gb, usable_slots
+from kitlib.lock import jobset
+from kitlib.lock import layout as lay
+from kitlib.lock import run as rm
+from kitlib.proc import process
+from .test_giveback import affinity, gb, usable_slots
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
-@windows_only("the lock is Windows only; real job objects stand in for Linux's one-command jobs")
+@windows_only("affinity() reads the job's cores with kernel32 GetProcessAffinityMask (win32.K32); real job objects stand in for Linux's one-command jobs")
 class SlotJobSet(StoreCase):
     def setUp(self):
         super().setUp()

@@ -151,6 +151,7 @@ class WritersFsync(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.events = []
         real_fsync, real_replace, real_rename = os.fsync, os.replace, os.rename
+        real_link = os.link
 
         def fsync(fd):
             self.events.append("fsync")
@@ -163,7 +164,11 @@ class WritersFsync(unittest.TestCase):
         def rename(a, b, **kw):
             self.events.append("rename")
             return real_rename(a, b, **kw)
-        for name, fn in (("fsync", fsync), ("replace", replace), ("rename", rename)):
+        def link(a, b, **kw):               # Linux's create_json places the file with os.link
+            self.events.append("rename")
+            return real_link(a, b, **kw)
+        for name, fn in (("fsync", fsync), ("replace", replace), ("rename", rename),
+                         ("link", link)):
             p = mock.patch("os." + name, fn)
             p.start()
             self.addCleanup(p.stop)

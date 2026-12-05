@@ -667,7 +667,10 @@ class DockerCpuEnv(unittest.TestCase):
     gpus: both variables right after `exec`, before any other flag."""
 
     def test_no_gpu_docker_exec_gets_both(self):
-        for docker in ("docker", "docker.exe", r"C:\Program Files\Docker\docker.EXE"):
+        dockers = ["docker", "docker.exe"]
+        if os.name == "nt":                 # only Windows splits the backslash path to its basename
+            dockers.append(r"C:\Program Files\Docker\docker.EXE")
+        for docker in dockers:
             with self.subTest(docker=docker):
                 self.assertEqual(run_held.docker_cpu_env(
                     [docker, "exec", "-it", "box", "python", "t.py"], False),

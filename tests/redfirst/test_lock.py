@@ -250,7 +250,7 @@ class Booking(LockCase):
         self.assertEqual(rc, V.EXIT_UNDECIDED, out)
         self.assertEqual(self.booked, [('build', 'fixture', self.slug)])
         self.assertIn('lock      build holds cpu slot', out)
-        self.assertEqual(seen, {'program': 'gradlew.bat', 'entries': [(self.slug, 'held')],
+        self.assertEqual(seen, {'program': 'gradlew.bat' if os.name == 'nt' else 'gradlew', 'entries': [(self.slug, 'held')],
                                 'active': 1})      # held while the command ran
         self.assertIn('gradle exited 1', out)
         self.assertEqual([(r['kind'], r['how'], r['code']) for r in self.ended()],

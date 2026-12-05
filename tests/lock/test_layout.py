@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from .helpers import StoreCase
+from tests.platforms import windows_only
 
 from kitlib.lock import game
 from kitlib.lock import layout as lay
@@ -425,6 +426,7 @@ class FailedDetection(StoreCase):
 class DetectFailed(unittest.TestCase):
     """detect() names what it could not read in `failed`, which in_force will not adopt."""
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.dxgi_adapters and lay.cim_adapters")
     def test_no_gpu_source_answering_is_a_failed_look(self):
         with mock.patch.object(lay, "dxgi_adapters", side_effect=OSError("dxgi: gone")), \
                 mock.patch.object(lay, "cim_adapters",
@@ -434,6 +436,7 @@ class DetectFailed(unittest.TestCase):
         self.assertEqual(hw["source"]["gpu"], "none")
         self.assertIn("gpus", hw["failed"])
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.dxgi_adapters and lay.cim_adapters")
     def test_cim_answering_for_dxgi_is_not(self):
         card = {"name": "Card", "vendor_id": 0x10DE, "device_id": 1, "vram_mb": 4095,
                 "shared_mb": 0, "luid": None, "software": False}
@@ -449,6 +452,7 @@ class DetectFailed(unittest.TestCase):
         self.assertEqual(hw["gpus"], [])
         self.assertNotIn("gpus", hw["failed"])
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.cpu.cores")
     def test_unlisted_cores_are_a_failed_look(self):
         with mock.patch.object(lay.cpu, "cores", return_value=None), \
                 mock.patch.object(lay, "dxgi_adapters", return_value=[]):
@@ -459,6 +463,7 @@ class DetectFailed(unittest.TestCase):
     def test_fake_hardware_is_a_good_look(self):
         self.assertEqual(lay.fake_hardware()["failed"], [])
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.cpu.listed_groups")
     def test_unlisted_groups_are_a_failed_look(self):
         # groups() then stands in group 0 alone (kitlib.platform.windows.cpu.listed_groups).
         with mock.patch.object(lay.cpu, "listed_groups", return_value=None), \
@@ -468,6 +473,7 @@ class DetectFailed(unittest.TestCase):
         self.assertTrue(any("processor groups" in p for p in hw["problems"]), hw["problems"])
         self.assertEqual(hw["threads"], [t for g in hw["groups"] for t in g["threads"]])
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.cpu.listed_groups and lay.cpu.system_mask")
     def test_unlisted_groups_use_the_group_0_stand_in_not_a_second_listing(self):
         # Windows lists the groups only when asked again: the failed look must still be group 0's
         # stand-in, never every group under a "groups" failure.
@@ -498,6 +504,7 @@ class GroupsStandIn(StoreCase):
         self.hw = hw
         self.store = self.make_store()
 
+    @windows_only("on Linux lay.detect is detect_linux (sysfs); this fakes the Windows lay.cpu.listed_groups and lay.cpu.system_mask")
     def test_a_group_0_stand_in_does_not_replace_a_good_layout(self):
         with mock.patch.object(lay, "dxgi_adapters", return_value=[]):
             real = lay.detect()

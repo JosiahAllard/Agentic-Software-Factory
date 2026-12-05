@@ -41,7 +41,7 @@ class Client:
     def __init__(self, test, argv):
         self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, env=clean_env(), cwd=REPO,
-                                  creationflags=subprocess.CREATE_NO_WINDOW)
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         test.addCleanup(self.close)
         self.lines = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()

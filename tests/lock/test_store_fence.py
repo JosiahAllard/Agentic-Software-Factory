@@ -30,6 +30,7 @@ from kitlib.lock.store import EXIT_BUSY, LockError, Settings, Store, iso, real_r
 from kitlib.proc import process
 from tests.home import unmarked_env
 from tests.lock.helpers import StoreCase, clean_env
+from tests.platforms import windows_only
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The marker, spelled here so that a renamed constant fails a test instead of following it.
@@ -102,8 +103,10 @@ class MachineStoreFenced(Case):
 
     def test_a_root_that_spells_the_machines_store_is_fenced_too(self):
         real = real_root()
-        for root in (real, real.upper(), real.lower(), real + os.sep,
-                     os.path.join(real, 'active', os.pardir)):
+        spellings = [real, real + os.sep, os.path.join(real, 'active', os.pardir)]
+        if os.name == 'nt':                 # a case-insensitive filesystem; on Linux it is another folder
+            spellings += [real.upper(), real.lower()]
+        for root in spellings:
             with self.subTest(root=root):
                 s = Store(root=root)
                 self.assertFalse(s.testing)
@@ -182,11 +185,14 @@ class ScratchStore(Case):
             ('path', 'prune_files', lambda s: s.prune_files()),
             ('path', 'history_append', lambda s: s.history_append(ended)),
             ('path', 'history_records', lambda s: s.history_records()),
-            ('mutex_name', 'bump', lambda s: s.bump()),
-            ('mutex_name', 'lock', lambda s: hold(s, 'queue')),
-            ('mutex_name', 'run_mutex', lambda s: s.run_mutex(me['id'])),
-            ('mutex_name', 'run_dead', lambda s: s.run_dead(me)),
         )
+        if os.name == 'nt':                 # on Linux the mutexes are flocks on paths, never named
+            uses += (
+                ('mutex_name', 'bump', lambda s: s.bump()),
+                ('mutex_name', 'lock', lambda s: hold(s, 'queue')),
+                ('mutex_name', 'run_mutex', lambda s: s.run_mutex(me['id'])),
+                ('mutex_name', 'run_dead', lambda s: s.run_dead(me)),
+            )
         for method, name, use in uses:
             with self.subTest(through=method, use=name):
                 with self.assertRaises(Reached):
@@ -286,6 +292,7 @@ class DeadRecordsReaped(StoreCase):
                 'kind': 'engine-test', 'need': {'cpu': len(cores), 'gpu': 0}, 'expect_s': 600,
                 'cores': cores, 'gpus': [], 'held_at': time.time()}
 
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free; the queue entry's pid is the live test process, so its run is never dead")
     def test_a_dead_run_in_active_and_the_queue_is_still_said_to_have_died(self):
         # The reap writes its ended record, which would make the queue's prune drop its entry
         # quietly as settled (queue.prune); the prune looks first.

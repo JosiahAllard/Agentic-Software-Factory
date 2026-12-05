@@ -100,6 +100,7 @@ class LockPaths(unittest.TestCase):
 class OwnerLive(unittest.TestCase):
     """release._owner_live(d, alive): False only when alive() says the owner is surely gone."""
 
+    @windows_only("on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run mutex decides, for ids matching ID_RE; these records carry no id")
     def test_a_gone_owner_is_not_live(self):
         self.assertFalse(release._owner_live({"pid": 1234, "ctime": 5}, lambda p, c: False))
         self.assertFalse(release._owner_live({"pid": 1234}, lambda p, c: False))

@@ -64,7 +64,6 @@ from kitlib.ledger import read as lread
 from kitlib.ledger import write as lwrite
 from kitlib.ledger.errors import Refused as LedgerRefused
 from kitlib.ledger.errors import Usage as LedgerUsage
-from kitlib.platform.windows import registry as registry_io
 from kitlib.proc import spawn as procspawn
 
 from . import place, schema
@@ -244,13 +243,7 @@ def read_registry(hive, key, name):
     (kitlib.config.user.fenced) the registry is not read: None."""
     if kuser.fenced():
         return None
-    try:
-        value, kind = registry_io.read_value(hive, key, name, wow64=True)
-    except OSError:
-        return None
-    if kind not in (registry_io.REG_SZ, registry_io.REG_EXPAND_SZ) or not isinstance(value, str):
-        return None
-    return value, kind == registry_io.REG_EXPAND_SZ
+    return kuser.machine_string(hive, key, name)
 
 
 def _named(name, read, depth):

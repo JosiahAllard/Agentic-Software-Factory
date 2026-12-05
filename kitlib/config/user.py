@@ -26,7 +26,6 @@ import stat
 
 import kitlib.platform
 from kitlib import kitroot
-from kitlib.platform import dll
 from kitlib.platform.linux import paths as linux_paths
 from kitlib.platform.windows import registry
 from kitlib.proc import console
@@ -244,6 +243,7 @@ def _windows_profile():
     OSError when it does not. kitlib.lock.store.profile_dir is the same lookup."""
     import ctypes
     from ctypes import wintypes
+    from kitlib.platform import dll
 
     class GUID(ctypes.Structure):
         _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
@@ -452,6 +452,19 @@ def user_env(name):
         return value or None
     except OSError:
         return None
+
+
+def machine_string(hive, key, name):
+    """`(value, expandable)` of the string value `name` of `key` under `hive` ('HKLM' or 'HKCU',
+    the 64-bit view), or None when there is none, it is not a string or the platform has no
+    registry. Reads whatever the process is; the fence is the caller's (delegations.run)."""
+    try:
+        value, kind = registry.read_value(hive, key, name, wow64=True)
+    except OSError:
+        return None
+    if kind not in (registry.REG_SZ, registry.REG_EXPAND_SZ) or not isinstance(value, str):
+        return None
+    return value, kind == registry.REG_EXPAND_SZ
 
 
 def _norm(path):

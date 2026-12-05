@@ -17,7 +17,6 @@ winreg and ctypes are imported inside each function, so the module imports on an
 Windows each function raises PlatformUnsupported (an OSError).
 """
 from kitlib import platform
-from kitlib.platform import dll
 
 REG_SZ, REG_EXPAND_SZ = 1, 2
 
@@ -59,6 +58,7 @@ def expand(value):
 
 def broadcast_environment_change():
     import ctypes
+    from kitlib.platform import dll
     result = ctypes.c_ulong(0)
     user32 = dll.windll('user32')
     # HWND_BROADCAST, WM_SETTINGCHANGE, "Environment", SMTO_ABORTIFHUNG, 5 s

@@ -89,7 +89,7 @@ A clone of the public remote has `main` only. `installer/new-repo.ps1 -PmData <p
 
 ## Archive
 
-The owner kept one private data branch (2026-12-04). The owner's pending-steps file and the retired PM notes sit under `archive/` (`archive/owner/`, `archive/docs/`); nothing reads them. Live and in place: `docs/refusals.md`, `docs/machine-lock.md`, `maint-lint/` (the weekly `maint-lint-project-manager` schedule writes it, so the `project-manager` entry in `launcher.repos` stays), `reviews/`, and the PM's `HANDOFF.md`. The `pm` ledger is a closed history log, kept in `ledger_repos`; its standing rules live in the shared rulebook.
+The owner kept one private data branch (2026-12-04). The owner's pending-steps file and the retired PM notes sit under `archive/` (`archive/owner/`, `archive/docs/`); nothing reads them. Live and in place: `docs/refusals.md`, `docs/machine-lock.md`, `maint-lint/` (the weekly maint-lint schedule for this repo writes it, so the repo's own entry in `launcher.repos` stays), `reviews/`, and the PM's `HANDOFF.md`. The `pm` ledger is a closed history log, kept in `ledger_repos`; its standing rules live in the shared rulebook.
 
 ## Tasks
 

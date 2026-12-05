@@ -4,10 +4,13 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from kitlib import coordinatorstart, pmwatch
 from kitlib.config import ConfigError
 from kitlib.config import pm as pmconfig
+from kitlib.git import cmd as gitcmd
+from tests.platform import fakeproc
 
 
 class SectionTest(unittest.TestCase):
@@ -61,6 +64,13 @@ class SectionTest(unittest.TestCase):
         self.assertEqual((pmconfig.load_config(self.path), coordinatorstart.load_config(self.path),
                           pmwatch.load_config(self.path), pmwatch.configured_notice_dir(self.path)),
                          (None, None, {}, None))
+
+
+class ToplevelTest(unittest.TestCase):
+    def test_a_repo_name_with_a_byte_cp1252_lacks_is_read_as_utf8(self):
+        run = fakeproc.bytes_run(b'C:/x/\xc3\x81rbol\n')      # C3 81: 0x81 is undefined in cp1252
+        with mock.patch.object(gitcmd, 'subprocess_run', run):
+            self.assertEqual(pmconfig._toplevel('C:/x'), '\xc1rbol')
 
 
 if __name__ == '__main__':

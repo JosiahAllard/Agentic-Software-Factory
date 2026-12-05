@@ -4,7 +4,7 @@ The PM runs it only after a successor is running and has checked in; handoff --r
 exact line. The name is matched against claude.exe's --remote-control argument exactly, as a whole
 token. Refused (REFUSED: ..., nothing stopped):
   - a name or successor naming the PM session (pm-session, Project Manager, or coordinators.json's
-    pm_name, the name an earlier pm-relaunch or pm-crossover gave the PM);
+    pm_name);
   - a name with surrounding spaces, or a successor equal to the name;
   - a successor that is not running;
   - no match; several matches, unless --pid picks one; a --pid that is not one of them;
@@ -73,8 +73,7 @@ def _pm_named(n):
 
 def plan(procs, name, successor=None, pid=0, own_pid=None, pm_session_id=None, pm_name=None):
     """(target, window, conhost, successor rows, lines) for a stop, or Refused. pm_name:
-    coordinators.json's pm_name, the name an earlier pm-relaunch or pm-crossover gave the PM (its
-    command line carries the old session id, not pm_session_id)."""
+    coordinators.json's pm_name (its command line carries the old session id, not pm_session_id)."""
     for n in (name, successor):
         if _pm_named(n) or (pm_name and n == pm_name):
             raise Refused("'%s' names the PM session; never stopped." % n)

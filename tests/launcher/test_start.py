@@ -61,10 +61,9 @@ class Deep(Base):
         self.assertEqual(self.host.opened, [])
         return c.exception
 
-    def test_the_fallback_names_the_pm_by_both_live_names(self):
+    def test_the_pm_is_named_by_its_desktop_session_name(self):
         out = self.deep()
-        self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app, or "
-                      "''pm-session'' when the launcher resumed it", out)
+        self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app)", out)
 
     def test_command_has_agent_model_effort_window_and_name(self):
         out = self.deep()

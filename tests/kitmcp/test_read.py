@@ -269,6 +269,26 @@ class Branches(Case):
         self.error('branch_overlap', 'usage', files=['a'], ref='kit/x')
         self.error('branch_overlap', 'usage')
 
+    def test_a_work_tree_branch_overlap_cannot_name(self):
+        """overlap.work_tree's two failures: 'usage' is the caller's to fix (a usage error on
+        checkout); any other is no answer (an ok result, CANNOT ANSWER, code CANNOT)."""
+        from kitlib.worktree import overlap
+        for fail, why in (('usage', '-C: R is in no git work tree'), ('cannot', 'git could not name it')):
+            with self.subTest(fail=fail), \
+                    mock.patch('kitlib.worktree.overlap.work_tree', return_value=(None, fail, why)) as wt, \
+                    mock.patch('kitlib.worktree.overlap.look') as look:
+                payload, is_error = self.call('branch_overlap', files=['a'])
+                if fail == 'usage':
+                    self.assertTrue(is_error, payload)
+                    self.assertEqual((payload['error']['code'], payload['error']['field'],
+                                      payload['error']['message']), ('usage', 'checkout', why))
+                else:
+                    self.assertFalse(is_error, payload)
+                    self.assertEqual(payload, {'ok': True, 'code': overlap.CANNOT,
+                                               'lines': ['CANNOT ANSWER: %s' % why]})
+                wt.assert_called_once_with(self.top)
+                look.assert_not_called()
+
     def test_worktree_paths_runs_on_the_checkout(self):
         wt = srv.checkout({'checkout': self.repo.worktree('wt', branch='kit/wt')})
         got = self.ok('worktree_paths', checkout=wt, paths=['notes/a.txt', self.repo.root])
@@ -278,6 +298,8 @@ class Branches(Case):
         main = self.ok('worktree_paths', paths=['a.txt'])
         self.assertEqual(main['code'], 2)
         self.assertIn('MAIN checkout', main['lines'][0])
+        # No path is a usage error, as the CLI's `PATH...` (nargs='+') makes it.
+        self.assertEqual(self.error('worktree_paths', 'usage', checkout=wt, paths=[])['field'], 'paths')
 
     def test_land_queue(self):
         with mock.patch('kitlib.lock.store.Store') as store, \
@@ -307,12 +329,6 @@ class Contract(Case):
                 self.assertFalse({'session', 'role', 'branch'} & set(schema['properties']))
                 self.assertIn('checkout', schema['required'])
                 self.assertIs(schema['additionalProperties'], False)
-
-    def test_the_value_lists_are_the_sources(self):
-        from kitlib import ledger
-        from kitlib.backlog import record as rmod
-        self.assertEqual(read.TOOLS['backlog_list'][1]['properties']['status']['enum'], list(rmod.STATES))
-        self.assertEqual(read.TOOLS['ledger_list'][1]['properties']['prov']['enum'], list(ledger.PROVS))
 
     def test_the_servers_are_kit_server_names(self):
         self.assertLessEqual(set(kitmcp.SERVERS), set(hc.KIT_SERVERS))

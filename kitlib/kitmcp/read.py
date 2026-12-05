@@ -279,6 +279,8 @@ def t_branch_overlap(args, session):
 def t_worktree_paths(args, session):
     from kitlib.git import repo
     paths = _strings(args, 'paths')
+    if not paths:
+        raise ToolError('usage', 'paths needs at least one path', 'paths')    # the CLI's nargs='+'
     top = checkout(args)
     lines, code = [], 0
     for path in paths:

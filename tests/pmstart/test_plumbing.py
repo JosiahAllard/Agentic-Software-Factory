@@ -23,7 +23,7 @@ def ran(rc=0, out=b"", err=b""):
 class ToplevelTest(unittest.TestCase):
 
     def test_names_the_repository_holding_the_path(self):
-        with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(out="C:/x/MyRepo\n")):
+        with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(out=b"C:/x/MyRepo\n")):
             self.assertEqual(pmconfig._toplevel(KIT), "MyRepo")
 
     def test_reads_the_name_as_utf8_whatever_the_locale(self):
@@ -34,7 +34,7 @@ class ToplevelTest(unittest.TestCase):
                 self.assertEqual(pmconfig._toplevel(KIT), name)
 
     def test_outside_a_repository_or_without_git_gives_none(self):
-        with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(rc=128, out="C:/x/MyRepo\n")):
+        with mock.patch.object(gitcmd, "subprocess_run", return_value=ran(rc=128, out=b"C:/x/MyRepo\n")):
             self.assertIsNone(pmconfig._toplevel(KIT))
         for exc in (OSError("no git"), subprocess.TimeoutExpired("git", 4)):
             with mock.patch.object(gitcmd, "subprocess_run", side_effect=exc):

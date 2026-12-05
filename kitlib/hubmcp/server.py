@@ -327,9 +327,8 @@ TOOLS = {
                                                     "successor that has checked in."),
               "state_path": {"type": "string", "description": "The absolute path of the state "
                                                               "note, as in the ready reply."},
-              "from": {"type": "string", "description": "Your launcher session key (pm for the "
-                                                        "PM). The hub refuses any other value "
-                                                        "(invalid)."}},
+              "from": {"type": "string", "description": "Your launcher session key. The hub "
+                                                        "refuses any other value (invalid)."}},
              ["kind", "state_path", "from"]), "POST", "/handoffs", AGENT),
 }
 assert not set(TOOLS) & set(OWNER_ONLY)

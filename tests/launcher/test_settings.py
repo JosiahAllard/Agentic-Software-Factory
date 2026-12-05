@@ -36,14 +36,10 @@ class Check(unittest.TestCase):
                 self.assertIn('launcher.coordinator_agent must be an agent name',
                               '\n'.join(S.check({'coordinator_agent': bad})))
 
-    def test_pm_resume_beside_desktop_is_a_bool_key(self):
-        self.assertEqual(S.check({'pm_resume_beside_desktop': True}), [])
-        self.assertEqual(S.check({'pm_resume_beside_desktop': False}), [])
-        for bad in ('true', 1, 0, []):
-            self.assertIn('launcher.pm_resume_beside_desktop must be true or false',
-                          '\n'.join(S.check({'pm_resume_beside_desktop': bad})))
-        self.assertTrue(S.Settings({'pm_resume_beside_desktop': True}, '/h').pm_resume_beside_desktop)
-        self.assertFalse(S.Settings({}, '/h').pm_resume_beside_desktop)
+    def test_the_retired_pm_resume_beside_desktop_is_accepted_and_ignored(self):
+        for value in (True, False, 'yes', 1):
+            self.assertEqual(S.check({'pm_resume_beside_desktop': value}), [], value)
+            self.assertFalse(hasattr(S.Settings({'pm_resume_beside_desktop': value}, '/h'), 'pm_resume_beside_desktop'))
 
     def test_usage_crossover_takes_its_three_values_and_defaults_to_notify(self):
         for good in ('notify', 'normal', 'full'):

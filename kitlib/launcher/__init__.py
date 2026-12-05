@@ -10,7 +10,7 @@ minimized window with Remote Control (docs/launcher.md). tools/launch.py is its 
   start      a coordinator (or any agent) session, a deep-worker, a consultant
   stop       stopping one session and its window
   handoff    a successor on another account, or a recycle on the same one
-  reboot     after a restart: every session in sessions.json, then the PM resumed
+  reboot     after a restart: every plain session in sessions.json
   pythonw    the pythonw.exe a scheduled task runs: the base install's, never a WindowsApps alias
   host       the outside world, faked by tests
 

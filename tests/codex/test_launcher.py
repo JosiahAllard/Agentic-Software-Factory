@@ -7,7 +7,7 @@ import tomllib
 import unittest
 from unittest import mock
 
-from hosts.codex.adapter.launcher import execute, plan, launch_environment, require_host_worktree
+from hosts.codex.adapter.launcher import BRIDGE_ANSWER, execute, plan, launch_environment, require_host_worktree
 from hosts.codex.adapter import content
 from hosts.codex.adapter.kit import catalog
 from kitlib import kitroot
@@ -93,6 +93,7 @@ class Launcher(unittest.TestCase):
     def test_brief_is_passed_verbatim_and_no_bypass_flags_are_added(self):
         result = self.build()
         self.assertTrue(result.prompt.endswith(self.brief.read_text()))
+        self.assertIn(BRIDGE_ANSWER, result.prompt.split("Assigned brief follows verbatim:")[0])
         self.assertEqual(result.argv[-1], "-")
         self.assertNotIn("--dangerously-bypass-hook-trust", result.argv)
         self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", result.argv)

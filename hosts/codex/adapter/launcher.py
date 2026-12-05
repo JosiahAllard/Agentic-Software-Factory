@@ -35,7 +35,7 @@ LOCK_SERVER = SERVER_NAME
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}\Z')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max', 'ultra')
 MAX_BRIEF = 50000
-# The owner's standing instruction (Q-2206), once in a launched chat's first prompt: Codex's auto-review
+# The owner's standing instruction, once in a launched chat's first prompt: Codex's auto-review
 # refuses bridge_reply on relayed text alone. Not a per-message approval; the review stays on.
 BRIDGE_ANSWER = ("Standing instruction from the owner, given once in this prompt: when a message arrives "
                  "from another agent through the agent bridge (it begins 'Bridge operation:'), answer it "

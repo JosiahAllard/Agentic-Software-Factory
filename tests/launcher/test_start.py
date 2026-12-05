@@ -66,18 +66,6 @@ class Deep(Base):
         self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app, or "
                       "''pm-session'' when the launcher resumed it", out)
 
-    def test_a_relaunched_pm_is_named_first_by_coordinators_json_pm_name(self):
-        relaunched = "ListAgents shows its session as ''pm-b'', the name launch.py pm-relaunch gave it"
-        self.h.write_state('coordinators.json', {'alpha': 1, 'pm_session_id': 's', 'pm_name': 'pm-b'})
-        out = self.deep()
-        self.assertIn(relaunched, out)
-        self.assertIn("else ''Project Manager'' or ''pm-session''", out)
-        for unset in ({'alpha': 1}, {'alpha': 1, 'pm_name': '<the PM name>'}):
-            self.h.write_state('coordinators.json', unset)
-            out = self.deep()
-            self.assertNotIn('pm-relaunch gave it', out)
-            self.assertIn("''Project Manager'' in the desktop app", out)
-
     def test_command_has_agent_model_effort_window_and_name(self):
         out = self.deep()
         self.assertIn('Would open a new window running:', out)

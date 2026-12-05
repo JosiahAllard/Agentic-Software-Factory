@@ -100,13 +100,9 @@ store's git push (the `push` setting).
   checked against the record's creation time, and never logged or stored. The hub publishes no registry
   record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
   read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
-  `ambiguous`. The key `pm` (an older hub's outbox entry) is found at send time from the registry alone (sessions.json and
-  `launch.py` play no part, so a PM run in the desktop app counts): the live record whose `sessionId`
-  is coordinators.json's `pm_session_id`; else a live record named `Project Manager` in any case (a
-  desktop session the owner named `Project manager` is found); else one named `pm-session` (any case;
-  `peer.py` `HubPush.resolve`). So with that id stale and both a launcher `pm-session` and a desktop
-  `Project manager` live, the desktop one receives. A session of any other name is not found: the
-  push is `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
+  `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any
+  other name (`peer.py` `HubPush.resolve`), and with no live session of that name the push is
+  `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
   --for <key>` at each start, which catches what a push missed.
 - The session watch: every `push.WATCHER_POLL_S` (30 s) the worker's thread reads the health block of
   the `session-watch` job, the one session watcher (docs/session-watch.md), through `Api.jobs_seen`.
@@ -193,12 +189,11 @@ store's git push (the `push` setting).
   times).
   `usage-crossover` (`kitlib/hubjobs/usage_crossover.py`, every 300 s, first at 60 s, before
   `coord-restart`'s first run) moves a session to another account as its account nears the weekly
-  limit, the PM included: a fresh PM on the target through `launch.py pm-crossover`, and a
-  launched consultant or deep-worker with no sessions.json entry through hand-off files
+  limit, and a launched consultant or deep-worker with no sessions.json entry through hand-off files
   (docs/launcher.md "Usage crossover"); `unmanaged`'s detail is `<name>:<reason>`. It is on `notify` until the owner sets
   the mode in the hub's Settings, or `launcher.usage_crossover` (the hub's wins; docs/hub-records.md "settings/<setting>"). Its words, pushed to nobody (its health shows them): `crossing`, `would-cross`,
   `crossed`, `cross-cleared`, `cross-failed`, `stalled`, `no-ready`, `no-checkin`, `no-room`,
-  `pm-limit`, `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
+  `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
   `serve.build` sets to the newest of each session. A `no-room` detail may end in `:signin:aN`
   (accounts left out for a sign-in) and `:login:aN` (a login crossing: that account's login ends
   soon). An account whose login ended or ends within 3 days, or that a `no-checkin` marked, gets one

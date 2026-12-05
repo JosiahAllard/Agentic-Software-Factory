@@ -252,7 +252,7 @@ docstring "Hand-offs".
 | Field | Written by | Meaning |
 |---|---|---|
 | (doc id) | server | `C-001`, `C-002`, ...: the document's id, not a field; a higher number is newer |
-| from | agent | the session's key: a launcher session key (sessions.json, read on each add) or `pm`, checked as a question's `from` is |
+| from | agent | the session's key: a launcher session key (sessions.json, read on each add), checked as a question's `from` is |
 | kind | agent | `handoff`, `restart` or `stop` (`hubvalidate.HANDOFF_KINDS`): the ready reply's word; or `checkin`: a session started by a hand-off has read its note and taken over (the usage crossover stops the old session on it, docs/launcher.md "Usage crossover") |
 | state_path | agent | the absolute path of the state note, on one line |
 | at | server | ISO time the hub took it |

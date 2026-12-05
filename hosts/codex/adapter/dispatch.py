@@ -217,7 +217,7 @@ def _provider_args(tool, args):
         return args
     trailer(_flag(args, "--model"))  # the explicit active model; never an inherited identity
     if committing_ledger:
-        verbs = COMMIT_LEDGER if tool == "ledger" else {"add", "edit", "done"}
+        verbs = COMMIT_LEDGER
         if not args or args[0] not in verbs:
             raise ValueError("commit/push dispatch requires a documented write verb and full option names")
     return args

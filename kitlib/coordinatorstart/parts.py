@@ -207,5 +207,6 @@ def run_all(jobs, deadline=DEADLINE, clock=time.monotonic):
     end = clock() + deadline
     for t in threads:
         t.join(max(0.0, end - clock()))
-    return [(n, list(results.get(n) or ["could not read %s: no answer within %d s" % (n, deadline)]))
-            for n, _ in jobs]
+    # a part that answered [] (the machine check with an ok note) answered: only a missing result is late
+    return [(n, list(results[n] or []) if n in results else
+             ["could not read %s: no answer within %d s" % (n, deadline)]) for n, _ in jobs]

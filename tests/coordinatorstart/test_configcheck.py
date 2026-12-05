@@ -1,41 +1,32 @@
-"""kitlib.pmstart.configcheck: the machine config's session-start lines: the leftover home file,
-a missing or unreadable pointer, and the integrity line (a file never committed, dirty, or last
-committed by someone other than the owner); no line at all when all is well; and its place right
-after the standing rules in the PM checklist. Every case runs on a temp home; this module puts the
-real check back over the package's stub (tests/pmstart/__init__.py stub_config_lines)."""
-from tests.pmstart import HANDOFF_FAKE
-import datetime
+"""kitlib.coordinatorstart.configcheck: the machine config's session-start lines: the leftover home
+file, a missing or unreadable pointer, and the integrity line (a file never committed, dirty, or
+last committed by someone other than the owner); no line at all when all is well. Every case runs on
+a temp home; this module puts the real check back over the package's stub
+(tests/coordinatorstart/__init__.py stub_config_lines). Where the start texts print it is
+tests/coordinatorstart/test_machine_config.py and tests/hoststart/test_machine_config_check.py.
+Moved from tests/pmstart/test_config_check.py."""
 import os
 import unittest
 from unittest import mock
 
-from kitlib import pmstart
 from kitlib.config import owner
 from kitlib.config import user as kuser
+from kitlib.coordinatorstart import configcheck
 from kitlib.git.cmd import Result
-from kitlib.pmstart import configcheck
+from tests import coordinatorstart as tcs
 from tests import gitfixture
 from tests import home as khome
-from tests import pmstart as tpm
 
 OWNER = 'owner@example.com'
 OTHER = 'agent@example.com'
-NOW = datetime.datetime(2026, 1, 5, 9, 0)
 REL = '.pm-kit/config.json'
 
 
 def setUpModule():
-    """The real check; and the checklist reads none of this machine's pm_data setting, foreground
-    lock, launcher.repos or hub key (as tests/pmstart/test_pmstart.py)."""
-    from kitlib.pmstart import fglock
-    for obj, name, value in ((configcheck, 'lines', tpm.REAL_CONFIG_LINES),
-                             (pmstart, 'pm_data_settings', lambda: None),
-                             (fglock, 'read_live', lambda user32=None: 0)):
-        p = mock.patch.object(obj, name, value)
-        p.start()
-        unittest.addModuleCleanup(p.stop)
-    tpm.keep_off_launcher_repos()
-    tpm.keep_off_hub_site()
+    """The real check over the package's stub."""
+    p = mock.patch.object(configcheck, 'lines', tcs.REAL_CONFIG_LINES)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def git(status='', author=OWNER, tracked=REL, rc=0):
@@ -215,43 +206,6 @@ class PointerTest(unittest.TestCase):
             (line,) = configcheck.lines(loc, git())
         self.assertTrue(line.startswith('machine config: cannot be read: '), line)
         self.assertIn('pointer', line)
-
-
-class ChecklistTest(unittest.TestCase):
-    FAKES = dict(handoff=HANDOFF_FAKE, reminders={"read": lambda p: "[]"},
-                 liveness={"read": lambda p: "{}"})
-
-    def setUp(self):
-        self.home = khome.temp_home(self)
-
-    def test_the_real_check_on_a_temp_home_follows_the_standing_lines(self):
-        txt = pmstart.checklist({"standing": ["x"]}, NOW, procs=[], **self.FAKES)
-        self.assertEqual(txt.splitlines()[1:3], ['- standing rule: x', '- ' + configcheck.NO_POINTER])
-
-    def test_a_clean_setup_adds_no_line(self):
-        folder = khome.machine_config(self.home, {'owner_email': OWNER}, case=self)
-        commit(os.path.dirname(folder), OWNER)
-        txt = pmstart.checklist({"standing": ["x"]}, NOW, procs=[], **self.FAKES)
-        self.assertNotIn('machine config', txt)
-        self.assertNotIn('machine_config', txt)
-        self.assertEqual(txt.splitlines()[1], '- standing rule: x')
-
-    def test_the_fake_location_is_passed_through(self):
-        d = os.path.join(self.home, kuser.DIR_NAME)
-        os.makedirs(d)
-        with open(os.path.join(d, kuser.FILE_NAME), 'w', encoding='utf-8') as fh:
-            fh.write('{}')
-        loc = kuser.locate(self.home)
-        txt = pmstart.checklist({}, NOW, procs=[], machine_config={"loc": loc}, **self.FAKES)
-        self.assertEqual(txt.splitlines()[1], '- ' + configcheck.UNREADABLE % loc.error)
-
-    def test_a_failing_check_is_isolated(self):
-        def boom(**kw):
-            raise OSError('disk gone')
-        with mock.patch.object(configcheck, 'lines', boom):
-            txt = pmstart.checklist({}, NOW, procs=[], **self.FAKES)
-        self.assertEqual(txt.splitlines()[1], '- could not check machine_config: OSError: disk gone')
-        self.assertGreater(len(txt.splitlines()), 3)
 
 
 if __name__ == '__main__':

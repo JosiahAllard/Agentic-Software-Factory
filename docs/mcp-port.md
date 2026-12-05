@@ -261,10 +261,10 @@ each port, the skills name the tool first. One row per tools/*.py:
 - A Claude session and its subagents share each plugin server process.
 - A per-server enable in Codex's config, and per-tool grants on either host.
 - Codex reads `default_tools_approval_mode` from a plugin's mcp.json server entry, as it does from
-  the launcher's `-c` override for the lock server (Q-2598), and so whether the Codex helper's kit
-  read calls run without an approval prompt.
+  the launcher's `-c` override for the lock server (the owner's read-only approval decision), and
+  so whether the Codex helper's kit read calls run without an approval prompt.
 - Claude's allow rule `mcp__plugin_pm-kit_kit` matches the `kit` server's tools by exact server
-  name, not `kit-records` and the other write servers by prefix (Q-2584).
+  name, not `kit-records` and the other write servers by prefix (Q5).
 
 ## Owner decisions
 
@@ -291,8 +291,8 @@ the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not a
   server starts in every session. The read server gets an allow rule for every role. Each write
   server's tools get their allow rules in the follow-up that builds them, as allow_rules does for
   landing. No kit server is cut in session settings. Codex has no allow rule: its form is
-  `default_tools_approval_mode = "approve"` on the lock and kit read servers' entries (Q-2598), and
-  a write server gets it, if at all, in its own follow-up.
+  `default_tools_approval_mode = "approve"` on the lock and kit read servers' entries (the owner's
+  read-only approval decision), and a write server gets it, if at all, in its own follow-up.
 - **Q6 The auto-mode classifier: decided, do nothing.** The kit adds no classifier guidance,
   and the classifier judges each kit tool call itself. A refusal, if one comes, goes to the owner
   with the exact call.
@@ -328,7 +328,8 @@ only parsing and printing.
   (`rolepolicy.kit_grant`, the capability check for the three write servers; the top_only rows are
   F2's); the read server's allow rule (machine setup's `PLUGIN_ALLOW`, and the managed settings
   line through the owner's hub approval); on Codex, `default_tools_approval_mode = "approve"` for the
-  lock and kit read servers (Q-2598); the helper role's read brief may use the kit read tools.
+  lock and kit read servers (the owner's read-only approval decision); the helper role's read
+  brief may use the kit read tools.
   Left: the skill pointers.
 - **F2 The record writes** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,

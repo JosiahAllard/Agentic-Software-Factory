@@ -82,7 +82,7 @@ class Launcher(unittest.TestCase):
                 key, value = result.argv[i + 1].split("=", 1)
                 parsed[key] = tomllib.loads("v=" + value)["v"]
         self.assertTrue(Path(parsed["mcp_servers.machine-lock.args"][0]).is_file())
-        # Q-2598: the read-only lock server runs under codex exec's approval policy never.
+        # The owner's decision: the read-only lock server runs under codex exec's approval policy never.
         self.assertEqual(parsed["mcp_servers.machine-lock.default_tools_approval_mode"], "approve")
         self.assertNotIn("${PLUGIN_ROOT}", str(parsed))
         self.assertTrue(parsed["features.hooks"])

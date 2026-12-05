@@ -84,7 +84,7 @@ HOOKS = (
     ('PreToolUse', '*', 'Checking the PM kit guard'),
 )
 HOOK_TIMEOUT = 10
-# Q-2598 "Approve read-only servers only": Codex refuses every MCP call under approval policy never
+# The owner's decision "Approve read-only servers only": Codex refuses every MCP call under approval policy never
 # (codex exec's) unless the server sets this (observed, codex-cli 0.167.0-alpha.4.1, through
 # --config). Only the read-only servers carry it, never hub, blender or comfy. NOT VERIFIED that
 # Codex honours it from a plugin's mcp.json (docs/mcp-port.md "Not verified").

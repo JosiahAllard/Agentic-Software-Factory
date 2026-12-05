@@ -932,7 +932,7 @@ def plugin_sources(kit, home, event):
 
 # The kit plugin's MCP tools an account's settings allow once the plugin is enabled
 # (plugin.edit_settings): exactly the lock's three (lock_wait_change and lock_stats stay out), and
-# the whole kit read server, every tool of which is a read (Q-2584 "Start all, allow by stage").
+# the whole kit read server, every tool of which is a read (docs/mcp-port.md Q5, "start all and allow by stage").
 # INFERRED: Claude Code matches a server rule by its exact name, so the kit write servers
 # (kit-records, ...) are not covered; the guard's kit-mcp-grant refuses them either way. Only the
 # owner widens a permissions grant.

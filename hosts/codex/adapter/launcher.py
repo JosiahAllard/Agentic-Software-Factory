@@ -9,7 +9,7 @@ reach its hooks through Codex's native agent definitions yet (README.md, "Not ve
       developer_instructions) as per-run --config overrides. Hooks on; the native shell tool off
       (the command broker in runtime.py runs kit tools). The lock MCP server is the plugin's
       read-only one, approved to run under codex exec's approval policy never
-      (content.APPROVAL, Q-2598). The session's environment carries PM_KIT_ROOT, PM_KIT_ROLE=<role> and
+      (content.APPROVAL, read-only servers only). The session's environment carries PM_KIT_ROOT, PM_KIT_ROLE=<role> and
       PM_KIT_HOST=codex. The brief goes on stdin (Windows limits a command line), labelled.
       A write or test role needs an assigned linked worktree in the host's worktree folder
       (kitlib.worktree.hostdirs), a lander the main checkout. No persistent setting is written.

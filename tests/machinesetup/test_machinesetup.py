@@ -852,7 +852,7 @@ class ChangeReports(unittest.TestCase):
         self.assertLess(lines.index('  would remove a'), lines.index('done: register'))
 
 
-# the lock's three read tools and the whole kit read server (Q-2584)
+# the lock's three read tools and the whole kit read server (docs/mcp-port.md Q5)
 LOCK_RULES = ['mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
               'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit']
 PLUGIN_HOOKS_JSON = os.path.join(KIT, 'hosts', 'claude', 'shell', 'hooks', 'hooks.json')

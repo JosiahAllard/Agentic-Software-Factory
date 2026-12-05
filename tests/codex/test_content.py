@@ -240,7 +240,7 @@ class Manifests(unittest.TestCase):
             self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')
             self.assertTrue(os.path.isfile(os.path.join(ROOT, *server['args'][0].split('/'))))
-        # Q-2598: only the read-only servers run without a prompt under approval policy never.
+        # The owner's decision: only the read-only servers run without a prompt under approval policy never.
         approval = {name: server.get('default_tools_approval_mode') for name, server in servers['mcpServers'].items()}
         self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None})
         self.assertFalse([p for p in files if '/hooks' in p[len(cc.SHELL_REL):]], 'no hooks file is rendered')

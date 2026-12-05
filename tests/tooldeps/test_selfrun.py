@@ -430,6 +430,11 @@ class WorkFolder(unittest.TestCase):
                              os.path.normcase(selfrun.work_parent(KIT)), t)
             self.assertTrue(os.path.basename(os.path.dirname(t)).startswith('kit-tests-'), t)
 
+    def test_every_temp_variable_tempfile_reads_names_the_units_folder(self):
+        # tempfile.gettempdir reads TMPDIR first: the invoker's (Git Bash sets one) must not win.
+        env = selfrun.unit_env({'TMPDIR': 'host', 'TEMP': 'host', 'TMP': 'host', 'A': 'b'}, 'unit')
+        self.assertEqual(env, {'TMPDIR': 'unit', 'TEMP': 'unit', 'TMP': 'unit', 'A': 'b'})
+
     def test_a_drive_root_that_cannot_be_used_falls_back_with_a_note(self):
         real = os.makedirs
 
@@ -658,7 +663,8 @@ class RealUnits(TempHomeCase):
             mods.append('tests.p.test_%d' % n)
         probe_out = os.path.join(self.root, 'out')
         os.makedirs(probe_out)
-        env = dict(os.environ, PROBE_OUT=probe_out)
+        # A decoy TMPDIR, as an invoking Git Bash sets one: each unit's own folder still wins.
+        env = dict(os.environ, PROBE_OUT=probe_out, TMPDIR=probe_out)
         out = io.StringIO()
         rc, summary = selfrun.run(mods, self.root, 3, out=out, environ=env, timeout=120)
         self.assertEqual(rc, 0, out.getvalue())

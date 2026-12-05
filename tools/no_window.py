@@ -5,7 +5,7 @@ which has no console, so the program gets a hidden one and everything it starts 
   pythonw no_window.py PROGRAM [ARGS...]
 
 PROGRAM `python` (or `python.exe`) is the python.exe beside the pythonw.exe running this; any other
-PROGRAM is started as named. PROGRAM's TEMP and TMP are AGENT_TEMP when that names a folder that
+PROGRAM is started as named. PROGRAM's TMPDIR, TEMP and TMP are AGENT_TEMP when that names a folder that
 is there or can be made (kitlib.proc.spawn.agent_temp_env); else its environment is this one,
 unchanged. Either way it carries MACHINE_LOCK_SCHEDULED=1 (kitlib.proc.spawn.SCHEDULED_ENV): a
 lock run the owner's role books under it is a scheduled one (docs/lock-api.md "Who may"). It waits for PROGRAM and exits with its exit code, the same 32 bits

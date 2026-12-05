@@ -9,7 +9,7 @@ globals it changed); a worker whose unit timed out, crashed, was interrupted or 
 thread running is replaced. Each worker imports the units' top-level packages once
 (unit_packages) before its first unit. A module whose source has a `KIT_TESTS_OWN_PROCESS = '<why>'` line
 (OWN_PROCESS) runs as its own `python -m unittest <unit>` process instead, and the log says why.
-Each unit gets its own temp folder: TEMP and TMP point at
+Each unit gets its own temp folder: TMPDIR, TEMP and TMP all name
 `<run folder>/<n>`, so `tempfile` scratch, scratch lock stores (whose mutex names derive from their
 path) and fixture repositories never meet another unit's. The run folder is made in the kit's temp folder
 for the checkout (work_parent: kitlib.config.user.work_temp, on the checkout's own drive and out
@@ -197,9 +197,10 @@ def unit_packages(modules):
 
 
 def unit_env(base_env, folder):
-    """The unit's environment: `base_env` with TEMP and TMP set to its own folder."""
+    """The unit's environment: `base_env` with TMPDIR, TEMP and TMP set to its own folder (all
+    three: tempfile.gettempdir reads TMPDIR first, and an invoking Git Bash sets one)."""
     env = dict(base_env)
-    env['TEMP'] = env['TMP'] = folder
+    env['TMPDIR'] = env['TEMP'] = env['TMP'] = folder
     return env
 
 

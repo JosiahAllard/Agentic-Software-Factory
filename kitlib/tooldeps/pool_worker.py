@@ -23,7 +23,7 @@ copy, and fds 1 and 2 point at the unit's output file while it runs, else at the
 
 A unit. Its stdout and stderr (fds 1 and 2, so also the standard handles every process it starts
 inherits) go to its `out` file; stdin is the null device, as today's units have it. cwd is the
-checkout root, os.environ is exactly `env` (TEMP and TMP its own folder; tempfile's cached
+checkout root, os.environ is exactly `env` (TMPDIR, TEMP and TMP its own folder; tempfile's cached
 temp dir is dropped), sys.argv is ['python -m unittest', unit] and sys.path[0] the root, as `-m`
 sets them. unittest.main runs it; the exit status is what the process would have exited with.
 

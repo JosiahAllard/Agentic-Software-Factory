@@ -20,7 +20,7 @@ start in the kit to that.
 since pythonw has no console, PROGRAM starts with a hidden one, which everything it starts in turn
 inherits. PROGRAM is not put in a job (kitlib.proc.job allows no breakaway, so a job here would
 hold every window `launch.py after-reboot` opens until the carrier ends). `exit_code` is how the
-carrier ends with PROGRAM's own code, a crash's included. PROGRAM's TEMP and TMP are the agents'
+carrier ends with PROGRAM's own code, a crash's included. PROGRAM's TMPDIR, TEMP and TMP are the agents'
 temp folder AGENT_TEMP when there is one (`agent_temp_env`): a scheduled task and a detached start
 (kitlib.lock.detach, kitlib.landing.submit) inherit the user environment's TEMP, on the system drive,
 while everything agents produce goes in AGENT_TEMP (docs/daily-full.md "The schedule"; a launched
@@ -89,11 +89,12 @@ def exit_code(code):
 
 
 AGENT_TEMP = 'AGENT_TEMP'
-TEMP_NAMES = ('TEMP', 'TMP')
+# Every variable tempfile.gettempdir reads, TMPDIR first: an inherited TMPDIR would win over the others.
+TEMP_NAMES = ('TMPDIR', 'TEMP', 'TMP')
 
 
 def agent_temp_env(environ=None, makedirs=os.makedirs):
-    """A new environment: `environ` (default os.environ) with TEMP and TMP set to its AGENT_TEMP,
+    """A new environment: `environ` (default os.environ) with TEMP_NAMES set to its AGENT_TEMP,
     that folder made when missing. None, meaning "keep the environment as it is", when AGENT_TEMP
     is unset, empty or not an absolute path with a drive or share, or the folder cannot be made or
     is not a folder. `environ` itself is never changed, and nothing here raises."""
@@ -120,7 +121,7 @@ def carry(argv):
     """Start argv[0] with argv[1:], wait for it, and give its exit code as exit_code has it, for
     sys.exit. A first word `python` or `python.exe` (any case) is the console python beside this
     interpreter, so a task line needs no second path; any other program is started as named. The
-    program's TEMP and TMP are AGENT_TEMP when agent_temp_env gives an environment; else it gets
+    program's TMPDIR, TEMP and TMP are AGENT_TEMP when agent_temp_env gives an environment; else it gets
     this one unchanged. EXIT_USAGE with nothing started for an empty argv, EXIT_NO_START when the
     program cannot be started."""
     argv = list(argv)

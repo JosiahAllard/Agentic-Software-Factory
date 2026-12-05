@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from kitlib.tooldeps import pool
+from kitlib.tooldeps import pool, selfrun
 from tests import testutil
 from tests.gitfixture import fixture_parent, rmtree
 from tests.platforms import windows_only
@@ -157,7 +157,7 @@ class Pool(unittest.TestCase):
         self.n += 1
         temp = os.path.join(self.root, 'temp%d' % self.n)
         os.makedirs(temp)
-        env = dict(self.env, TEMP=temp, TMP=temp)
+        env = selfrun.unit_env(self.env, temp)       # as kit_tests gives each unit its folder
         return self.pool.run_unit((name, 1, 1), False, timeout, env=env)
 
     def read(self, name):

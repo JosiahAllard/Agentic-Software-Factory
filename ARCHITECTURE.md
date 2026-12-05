@@ -52,7 +52,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
 | `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient` | owner-files |
-| `ledger`, `pending` | The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file. | `pending` uses `ledger` | ledger |
+| `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
 | `forbidden`, `scrub`, `machinepaths`, `pieces`, `trailerscheck` | The repo checks, one each: forbidden tokens, owner-specific text, machine paths, the path-to-piece table, commits with no agent trailer. | `scrub` uses `forbidden` | checks |
 | `modulemap` | The module map: load, detect crossings, check, isolation runs, the generated page. | `lock`, `records` | checks |
@@ -153,7 +153,7 @@ One package writes each kind of data; others read it through that package.
 | Result record, gate reuse cache, gate budget | `gate` | the dev drive, outside every checkout |
 | The verdict queue's entries | `landing` | the git common dir |
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |
-| The rulings ledger, rulebooks, pending steps | `ledger`, `pending` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
+| The rulings ledger, rulebooks | `ledger` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
@@ -241,7 +241,7 @@ None open.
 | `docs/modules/records-design.md` | `records`, `landed` |
 | `docs/modules/hub-design.md` | `hubvalidate`, `hubclient`, `hubsite`, `hubjobs`, `hubbacklog`, `hubmcp`, `autotasks` |
 | `docs/modules/owner-files-design.md` | `ownerfiles`, `delegations` |
-| `docs/modules/ledger-design.md` | `ledger`, `pending` |
+| `docs/modules/ledger-design.md` | `ledger` |
 | `docs/modules/checks-design.md` | `docs`, the repo checks, `modulemap`, `maintlint` |
 | `docs/modules/tests-design.md` | `pytests`, `tooldeps`, `ci`, `redfirst` |
 | `docs/modules/sessions-design.md` | `launcher`, `pmwatch`, the session starts, `coordstate` |

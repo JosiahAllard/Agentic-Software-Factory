@@ -108,6 +108,13 @@ class Render(unittest.TestCase):
         self.assertEqual(rules.host_mcp_prefix(ADAPTER.profile), 'mcp__plugin_pm-kit_machine-lock__')
         self.assertEqual(rules.host_mcp_separator(ADAPTER.profile), '__')
 
+    def test_the_prefix_of_another_server(self):
+        """host_mcp_prefix names the server it is given; the lock's is the default."""
+        codex = registry.host('codex').profile
+        self.assertEqual(rules.host_mcp_prefix(ADAPTER.profile, 'kit-records'), 'mcp__plugin_pm-kit_kit-records__')
+        self.assertEqual(rules.host_mcp_prefix(codex, 'kit-records'), 'mcp__kit-records__')
+        self.assertEqual(rules.host_mcp_prefix(codex), 'mcp__machine-lock__')
+
     def test_the_settings_entry_matches_the_guarded_tools(self):
         entry = ADAPTER.settings_entry('C:/k/boot/hook.py', executable='py')
         self.assertEqual(entry, {'PreToolUse': [{'matcher': MATCHER, 'hooks': [

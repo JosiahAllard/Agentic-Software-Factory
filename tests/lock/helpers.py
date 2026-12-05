@@ -14,13 +14,12 @@ import unittest
 from ctypes import wintypes
 
 from kitlib.host import registry
-from tests.platforms import windows_only
-
-if os.name == "nt":
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock.store import Settings, Store, iso, utc_now
-    from kitlib.platform.windows import process, win32
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock.store import Settings, Store, iso, utc_now
+from kitlib.platform.windows import process as winproc
+from kitlib.platform.windows import win32
+from kitlib.proc import process
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KINDS = {"kinds": {
@@ -72,13 +71,15 @@ def own_affinity():
     """The set of thread ids (group 0) this process may run on. Under the machine lock (the gate
     runs the suite as a run) it is the outer run's cores, and a job nested in that run's job
     cannot run anywhere else."""
-    h = process.open_process(os.getpid())
+    if os.name != "nt":
+        return set(os.sched_getaffinity(0))
+    h = winproc.open_process(os.getpid())
     try:
         pm, sm = ctypes.c_size_t(), ctypes.c_size_t()
         if not win32.K32.GetProcessAffinityMask(h, ctypes.byref(pm), ctypes.byref(sm)):
             raise ctypes.WinError(ctypes.get_last_error())
     finally:
-        process.close(h)
+        winproc.close(h)
     return {b for b in range(64) if pm.value >> b & 1}
 
 
@@ -103,7 +104,6 @@ def clean_env(**extra):
     return env
 
 
-@windows_only("the lock is Windows only")
 class StoreCase(unittest.TestCase):
     """setUp makes self.store: a scratch Store on fake_hardware(**HW) with KINDS and FAST
     settings (plus SETTINGS), and game probes: no process runs (self.procs), no anti-cheat service,
@@ -154,6 +154,7 @@ class StoreCase(unittest.TestCase):
         own = own_affinity()
         ok = [i for i, ts in enumerate(L["slots_cpu"]) if set(ts) <= own]
         if len(ok) < slots_needed:
+            # a small machine (a VM with few cpus) does not cover the fake slots' threads 0..23
             self.skipTest("this process may run on only %d of the fake cpu slots" % len(ok))
         rest = [i for i in range(L["cpu_slots"]) if i not in ok]
         if rest:

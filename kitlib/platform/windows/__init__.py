@@ -1,6 +1,6 @@
 """The Windows backend of the seam: the Win32 bindings (win32) and every Windows primitive (cpu,
-process, job, console, tcp, pipe, shield, winwatch). The contract's names
-(kitlib.platform.api.NAMES) are cpu's and process's own functions, unchanged
+process, filelock, job, console, tcp, pipe, shield, winwatch). The contract's names
+(kitlib.platform.api.NAMES) are cpu's, process's and filelock's own functions, unchanged
 (docs/modules/base-design.md "Contract"), asked for through kitlib.platform.backend().
 
 A name is imported when first asked for, never on import: importing a submodule (console, which
@@ -10,11 +10,12 @@ import importlib
 _FROM = {'cpu': ('threads', 'all_mask', 'l3_domains'),
          'process': ('alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
                      'kill_tree', 'memory_mb', 'affinity_of', 'set_affinity',
-                     'process_rows')}
+                     'process_rows'),
+         'filelock': ('lock_fd', 'unlock_fd', 'fd_path')}
 
 __all__ = ['alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
            'kill_tree', 'process_rows', 'threads', 'all_mask', 'l3_domains', 'memory_mb', 'affinity_of',
-           'set_affinity']
+           'set_affinity', 'lock_fd', 'unlock_fd', 'fd_path']
 
 
 def __getattr__(name):

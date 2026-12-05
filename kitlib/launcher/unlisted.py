@@ -124,7 +124,8 @@ def _pattern(template):
     return re.compile('^' + ''.join(out), re.S)
 
 
-_PROMPTS = {CONSULTANT: (_pattern(start.CONSULTANT_PROMPT),),
+# a consultant is read by CONSULTANT_HEAD, which every version of its prompt shares
+_PROMPTS = {CONSULTANT: (_pattern(start.CONSULTANT_HEAD),),
             DEEP: (_pattern(start.DEEP_PROMPT), _pattern(start.DEEP_SUCCESSOR_PROMPT))}
 
 

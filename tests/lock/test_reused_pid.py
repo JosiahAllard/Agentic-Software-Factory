@@ -20,14 +20,15 @@ from unittest import mock
 from .helpers import OWNER, StoreCase
 from tests.platforms import windows_only
 
+from kitlib.lock import api
+from kitlib.lock import holds as hl
+from kitlib.lock import release
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import store as st
+from kitlib.proc import process
+
 if os.name == "nt":
-    from kitlib.lock import api
-    from kitlib.lock import holds as hl
-    from kitlib.lock import release
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import store as st
-    from kitlib.proc import process
     from kitlib.platform.windows import win32
     from kitlib.platform.windows.win32 import K32
 
@@ -56,7 +57,7 @@ def mutex_fails(code):
     return mock.patch.object(K32, "OpenMutexW", fake)
 
 
-@windows_only("the lock is Windows only")
+@windows_only("denied() and mutex_fails() patch win32.K32.OpenProcess and OpenMutexW (ctypes.set_last_error), the Windows calls the reused-pid check goes through")
 class ReusedPid(StoreCase):
     """A record whose pid names a process this user may not open is live only while its run
     mutex is held."""
@@ -233,7 +234,7 @@ class ReusedPid(StoreCase):
             self.assertTrue(hl.claim_alive(self.store, h))
 
 
-@windows_only("the lock is Windows only")
+@windows_only("release._owner_live asks the run mutex through win32.K32.OpenMutexW (ctypes.set_last_error); the Linux branch asks the run flock")
 class OwnerLiveUnknown(unittest.TestCase):
     """release._owner_live: when alive cannot tell (None, or True for a record with no creation
     time), the run is gone only when its run mutex is surely gone."""

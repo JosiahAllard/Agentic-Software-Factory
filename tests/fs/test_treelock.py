@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from kitlib.fs import treelock as T
 
@@ -53,6 +54,24 @@ class TreeLockTest(unittest.TestCase):
                            text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
+
+    def test_a_lock_backend_that_cannot_load_leaves_no_descriptor_open(self):
+        opened = []
+        real_open = os.open
+
+        def spy(*a, **kw):
+            opened.append(real_open(*a, **kw))
+            return opened[-1]
+        lock = T.TreeLock(self.path)
+        with mock.patch.object(T.os, 'open', side_effect=spy), \
+                mock.patch('kitlib.platform.lock_fd', side_effect=ImportError('no msvcrt')):
+            with self.assertRaises(ImportError):
+                lock.acquire()
+        self.assertEqual(len(opened), 1)
+        self.assertIsNone(lock.fd)
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+        T.TreeLock(self.path).acquire().release()       # and the lock is free
 
     def test_a_second_process_is_busy_until_the_holder_ends(self):
         p = self.holder()

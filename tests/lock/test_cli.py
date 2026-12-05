@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from .helpers import REPO, StoreCase, clean_env, under_agent_host
+from tests.platforms import windows_only
 
 TOOL = os.path.join(REPO, "tools", "machine_lock.py")
 
@@ -303,6 +304,7 @@ class Cli(CliBase):
         self.assertIsNone(self.store.read("queue.json"))
         self.assertFalse(os.path.isdir(self.store.path("ended")))
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_division_is_refused_under_an_agent_host_with_a_stripped_environment(self):
         # The old CLI made any caller without CLAUDE_CODE_SESSION_ID / CLAUDE_PID the
         # owner: this exited 0 there.
@@ -376,6 +378,7 @@ class Cli(CliBase):
         self.assertIn("division written; it applies once nothing is live or queued",
                       out.splitlines()[0])
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_top_is_the_owners(self):
         rid = "r-20261006T120000Z-abcdef"
         code, _, err = self.call("top", rid, agent=True)
@@ -502,7 +505,7 @@ class LoadNodes(CliBase):
                       ("--resource", "vm:x")):
             with self.subTest(extra=extra), self.node_run(5), self.ssh(no_ssh):
                 code, _, err = self.run_on("--registry", self.file, *extra,
-                                           cmd=["python", "-c", "import sys; sys.exit(3)"])
+                                           cmd=[sys.executable, "-c", "import sys; sys.exit(3)"])
                 self.assertEqual(code, 3, err)
                 self.assertNotIn("load node", err)
         self.assertEqual(self.node_runs, [])

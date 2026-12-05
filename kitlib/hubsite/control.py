@@ -40,7 +40,7 @@ from kitlib.hubsite import autostart, gitsync, httpd
 from kitlib.proc import process
 
 POLL_S = 0.25
-DEFAULT_TIMEOUT_S = 300
+DEFAULT_TIMEOUT_S = localask.STOP_TIMEOUT_S
 HEALTH = _api.BASE + '/health'
 
 CLOSING_PHASE = 'closing'       # waiting for the port to stop answering
@@ -49,9 +49,7 @@ TASK_PHASE = 'task'             # waiting for the scheduled task to leave Runnin
 ANSWER_PHASE = 'answer'         # waiting for the new server to answer GET health
 
 RESTARTED = 'restarted'         # the task was started and its server answers
-NO_TASK = 'no-task'             # there is no task: nothing was started
-DISABLED = 'disabled'           # the task is disabled: nothing was started
-HAND_STARTED = 'hand-started'   # the server stopped was not the task's: nothing was started
+NO_TASK, DISABLED, HAND_STARTED = autostart.NO_TASK, autostart.DISABLED, autostart.HAND_STARTED
 
 RUNNING = 'Running'
 QUEUED = 'Queued'

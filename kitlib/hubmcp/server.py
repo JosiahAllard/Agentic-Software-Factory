@@ -21,11 +21,11 @@ with isError true and {ok: false, error: {code, message, field}}, never as a cra
 Server(port, tokens, ask, marked, load_settings).handle(message) -> the response (or None for a
 notification); serve(server, rfile, wfile) runs it over two binary streams until rfile ends.
 """
-import json
 import os
 import traceback
 
 from kitlib import hubvalidate, mcpwire
+from kitlib.mcpwire import ToolError
 from kitlib.ownerfiles import request as ownerrequest
 from kitlib.config.types import ConfigError
 from kitlib.hubmcp import OWNER_ONLY, SERVER_NAME
@@ -49,6 +49,8 @@ GUARD_WAIT = ("the guard already denies them to agents by name, but the tools th
 INSTRUCTIONS = ("The Action Hub on this machine (docs/hub-mcp.md): read tools for its questions, "
                 "to-dos, stories, inbox, pages and views, and the agent's writes. The owner's "
                 "writes (answering, marking done, submitting, deleting a page) are not tools here.")
+INFO = {"name": SERVER_NAME, "version": SERVER_VERSION, "protocols": PROTOCOLS,
+        "instructions": INSTRUCTIONS}
 
 _ID = {"type": "string", "description": "The document's id, as the hub gave it (Q-12, T-3, ...)."}
 _PIN = {"type": "integer", "description": "The version of the document you read: the write is "
@@ -351,44 +353,6 @@ class AgentClient(hubclient.Client):
         return token
 
 
-class ToolError(Exception):
-    def __init__(self, code, message, field=None):
-        Exception.__init__(self, message)
-        self.error = {"code": code, "message": message, "field": field}
-
-
-def _args(name, args):
-    """Checks args against the tool's schema: an object, its required keys, no other keys, the
-    simple types and an enum. The hub checks the rest."""
-    schema = TOOLS[name][1]
-    if not isinstance(args, dict):
-        raise ToolError("invalid", "arguments must be an object")
-    for k in args:
-        if k not in schema["properties"]:
-            raise ToolError("invalid", "unknown argument %s" % k, k)
-    for k in schema["required"]:
-        if k not in args:
-            raise ToolError("invalid", "%s is required" % k, k)
-    for k, v in args.items():
-        prop = schema["properties"][k]
-        types = prop.get("type")
-        types = types if isinstance(types, list) else [types]
-        if not any(_is(v, t) for t in types):
-            raise ToolError("invalid", "%s must be %s" % (k, " or ".join(types)), k)
-        if "enum" in prop and v not in prop["enum"]:
-            raise ToolError("invalid", "%s is one of %s" % (k, ", ".join(prop["enum"])), k)
-    return args
-
-
-def _is(v, t):
-    if t == "integer":
-        return isinstance(v, int) and not isinstance(v, bool)
-    if t == "number":
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
-    py = {"string": str, "boolean": bool, "object": dict, "array": list, "null": type(None)}.get(t)
-    return py is not None and isinstance(v, py)
-
-
 def _query(v):
     if isinstance(v, bool):
         return "1" if v else "0"
@@ -440,7 +404,7 @@ class Server:
         if name in OWNER_ONLY:
             return self.owner_tool(name)
         try:
-            a = _args(name, args if args is not None else {})
+            a = mcpwire.check_args(TOOLS[name][1], args if args is not None else {})
             special = getattr(self, "_t_" + name, None)
             return (special(a) if special else self._route(name, a)), False
         except ToolError as e:
@@ -592,43 +556,13 @@ class Server:
         return ownerrequest.request(self.client(), body)
 
     # ---------------------------------------------------------------- JSON-RPC
+    def known(self, name):
+        """A tool tools/call takes: a served tool, or a pinned owner tool (call refuses it)."""
+        return name in TOOLS or name in OWNER_ONLY
+
     def handle(self, msg):
         """One JSON-RPC message (or a batch list) -> the response, or None for notifications."""
-        if isinstance(msg, list):
-            if not msg:
-                return _err(None, -32600, "invalid request: an empty batch")
-            out = [r for r in (self.handle(m) for m in msg) if r is not None]
-            return out or None
-        if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(
-                msg.get("method"), str):
-            return _err(msg.get("id") if isinstance(msg, dict) else None, -32600,
-                        "invalid request")
-        mid, method, params = msg.get("id"), msg["method"], msg.get("params") or {}
-        if "id" not in msg:
-            return None                 # notifications/initialized, cancelled: nothing to say
-        if not isinstance(params, dict):
-            return _err(mid, -32602, "params must be an object")
-        if method == "initialize":
-            want = params.get("protocolVersion")
-            return _ok(mid, {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[0],
-                             "capabilities": {"tools": {"listChanged": False}},
-                             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                             "instructions": INSTRUCTIONS})
-        if method == "ping":
-            return _ok(mid, {})
-        if method == "tools/list":
-            return _ok(mid, {"tools": self.tool_list()})
-        if method == "tools/call":
-            name = params.get("name")
-            if name not in TOOLS and name not in OWNER_ONLY:
-                return _err(mid, -32602, "unknown tool %s" % name)
-            payload, is_error = self.call(name, params.get("arguments"))
-            text = json.dumps(payload, ensure_ascii=False, default=str)
-            res = {"content": [{"type": "text", "text": text}], "isError": is_error}
-            if isinstance(payload, dict):
-                res["structuredContent"] = json.loads(text)
-            return _ok(mid, res)
-        return _err(mid, -32601, "method not found: %s" % method)
+        return mcpwire.dispatch(self, msg, INFO)
 
 
-_ok, _err, serve = mcpwire.ok, mcpwire.err, mcpwire.serve   # the wire both MCP servers share
+serve = mcpwire.serve   # the wire the kit's MCP servers share

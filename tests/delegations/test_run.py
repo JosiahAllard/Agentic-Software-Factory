@@ -855,6 +855,23 @@ class HubApproval(Fixture):
         self.assertFalse(os.path.exists(self.ledger), 'a refused run wrote the ledger')
         return str(cm.exception)
 
+    def in_repo(self):
+        """A cfg whose repo `repo` keeps its log and rulebook in its own checkout (a real git repo)."""
+        repo = gitfixture.TempRepo()
+        self.addCleanup(repo.cleanup)
+        book = os.path.join(repo.root, 'rulings', 'rules', 'repo.md')
+        os.makedirs(os.path.dirname(book))
+        with open(book, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# Repo rules\nRepos: repo\n')
+        self.own_log = os.path.join(repo.root, 'rulings', 'repo.md')
+        return dict(self.cfg, ledger_repos=['repo', 'pm'], launcher={'repos': {'Repo': repo.root}})
+
+    def test_a_run_for_a_repo_with_its_own_rulings_is_refused_before_anything_is_spent(self):
+        cfg = self.in_repo()
+        self.refused_approval('written only in a linked worktree', op=self.op(repo='repo'), cfg=cfg)
+        self.assertEqual(self.events, [])
+        self.assertFalse(os.path.exists(self.own_log), 'the main checkout was written')
+
     def test_the_run_is_verified_checked_consumed_claimed_then_started(self):
         real = lwrite.add
 
@@ -1186,6 +1203,7 @@ class Request(Fixture):
     """request: the owner is asked on the hub only for a run the runner could take."""
 
     op = HubApproval.op
+    in_repo = HubApproval.in_repo
 
     def ask(self, hub='default', pairs=None, **kw):
         op = kw.pop('op', None) or self.op(what='copy the build out')
@@ -1232,6 +1250,13 @@ class Request(Fixture):
         cfg = dict(self.cfg)
         del cfg['dev_drive']
         self.refused_request('sets no dev_drive', cfg=cfg)
+        self.assertEqual(self.hub_r.calls, [])
+
+    def test_a_request_the_run_would_refuse_is_never_asked(self):
+        self.refused_request('written only in a linked worktree', op=self.op(repo='repo'),
+                             cfg=self.in_repo())
+        self.refused_request('no ledger_dir or ledger_path', cfg=dict(self.cfg, ledger_dir=None))
+        self.refused_request('is not one of ledger_repos', op=self.op(repo='other'))
         self.assertEqual(self.hub_r.calls, [])
 
     def test_no_hub_is_refused(self):

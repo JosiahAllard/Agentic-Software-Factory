@@ -374,13 +374,18 @@ def child_env(environ, system):
 
 def target(found, repo):
     """`(repo column, path, split)` of the file the run's entry goes in. `*` is `pm` in a split
-    ledger and `all` in the one-file ledger."""
+    ledger and `all` in the one-file ledger. RunRefused for a repo's own rulings file (it is written
+    only on a worktree branch that lands: lfiles.writable, judged from the file's own folder)."""
     if found.split:
         col = 'pm' if repo == '*' else repo
         path = found.repos.get(col)
         if path is None:
             raise RunRefused('repo %r is not one of ledger_repos (%s): the run has no ledger file'
                              % (col, ', '.join(found.repos)))
+        try:
+            lfiles.writable(found, os.path.dirname(os.path.abspath(path)), [path])
+        except LedgerRefused as e:
+            raise RunRefused('the run cannot be logged: %s' % e)
         return col, path, True
     if not found.frozen:
         raise RunRefused('no ledger file to log the run in')
@@ -744,6 +749,10 @@ def request(op, pairs, cfg, hub, title, reason=None, environ=None, kit_root=KIT_
     argv, _ = filled(op, values, kit_root)
     program(argv[0], path_dirs(registry_env(registry)))
     approval_scope(op, 'a request', values, argv[1:], cfg, kit_root, home, environ)
+    found = lfiles.of_config(cfg)
+    if found is None:
+        raise RunRefused('no ledger_dir or ledger_path in the machine config: a run is logged first')
+    target(found, op.repo)
     if hub is None:
         raise RunRefused('no hub to ask on')
     try:

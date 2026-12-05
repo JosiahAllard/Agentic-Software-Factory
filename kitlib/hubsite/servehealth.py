@@ -41,10 +41,10 @@ message.
 """
 import datetime
 
-from kitlib.hubclient import codestale
+from kitlib.hubclient import codestale, scrub
 
 from . import api as _api
-from . import access, gitsync, httpd, tunnel
+from . import access, httpd, tunnel
 
 TUNNEL_ON = 'on'                # GET health's `tunnel`, and `Hub.tunnel`
 TUNNEL_BOUND = 'bound, keys not fetched'
@@ -157,7 +157,7 @@ def _git_line(git):
         parts.append('diverged from the remote: a person joins them')
     if git.get('failed'):
         # `detail` is in the owner's answer only (health_route); scrubbed there, and here again
-        why = gitsync.scrub(git['detail']) if git.get('detail') else ''
+        why = scrub.scrub(git['detail']) if git.get('detail') else ''
         parts.append('the last pass failed at %s%s' % (git['failed'], ': %s' % why if why else ''))
     return ', '.join(parts)
 
@@ -179,7 +179,7 @@ def _jobs_line(blocks):
             text += ', running'
         said = b.get('error') if b.get('failures') else b.get('note')
         if isinstance(said, str) and said:
-            said = ' '.join(gitsync.scrub(said).split())     # one line, whatever the job wrote
+            said = ' '.join(scrub.scrub(said).split())     # one line, whatever the job wrote
             text += ': ' + (said if len(said) <= JOB_NOTE_MAX else said[:JOB_NOTE_MAX - 3] + '...')
         parts.append(text)
     return '; '.join(parts)
@@ -232,7 +232,7 @@ def status_lines(health, now=None):
         lines.append('jobs: %s' % _jobs_line(health['jobs']))
     said = health.get('tunnel')
     if isinstance(said, str) and said:
-        lines.append('tunnel: %s' % gitsync.scrub(said))    # fixed words; scrubbed all the same
+        lines.append('tunnel: %s' % scrub.scrub(said))    # fixed words; scrubbed all the same
     missing = health.get('unavailable')
     if isinstance(missing, dict) and missing:
         lines.append('unavailable: %s' % ', '.join('%s (%s)' % (k, missing[k])

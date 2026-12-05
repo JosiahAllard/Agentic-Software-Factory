@@ -9,9 +9,8 @@ import unittest
 
 from .helpers import StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import notice
-    from kitlib.lock import run as rm
+from kitlib.lock import notice
+from kitlib.lock import run as rm
 
 
 class Notices(StoreCase):

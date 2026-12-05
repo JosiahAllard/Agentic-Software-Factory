@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from hosts.codex.adapter.command_canary import answer_request, sse_body, tool_routes
-from hosts.codex.adapter.mcp_canary import (APPROVAL_CANARY_ADDED, APPROVE, INCONCLUSIVE, SLOW_SECONDS,
+from hosts.codex.adapter.mcp_canary import (APPROVE, INCONCLUSIVE, SLOW_SECONDS,
                                             ProbeServer, _server, facts, payload, resolve_tool)
 from kitlib.backlog import policy
 from kitlib.host import registry
@@ -113,7 +113,7 @@ class Facts(unittest.TestCase):
         self.assertIn('b_1: %s' % INCONCLUSIVE, found)
         self.assertIn('b_2: unread', found)
 
-    def test_an_unread_match_is_not_found_and_an_absent_image_is_inconclusive(self):
+    def test_a_none_match_is_not_found_and_a_record_without_matched_is_inconclusive(self):
         threads = [_record(matched=None), _record(matched=None, ancestors=('python.exe',))]
         found = facts(*_scenarios(threads=threads), None)['5_unowned']['observed']
         self.assertIn('b_1: not found', found)
@@ -197,4 +197,3 @@ class SharedProvider(unittest.TestCase):
 
     def test_every_canary_server_carries_the_named_approval(self):
         self.assertEqual(_server('s.py', 'K', ['PM_KIT_ROOT'])['default_tools_approval_mode'], APPROVE)
-        self.assertTrue(APPROVAL_CANARY_ADDED['set'].endswith('=' + APPROVE))

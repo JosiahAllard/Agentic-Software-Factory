@@ -62,7 +62,8 @@ APPROVE = 'approve'
 # What the canary adds that no kit config sets (mcp.json, launcher.plan), and what Codex answered
 # every MCP call without it under approval_policy=never (live run 2).
 APPROVAL_CANARY_ADDED = {'set': 'mcp_servers.<server>.default_tools_approval_mode=' + APPROVE,
-                         'refusal_without_it': 'MCP tool call requires approval, but approval policy is never'}
+                         'refusal_without_it': 'MCP tool call requires approval, but approval policy is never',
+                         'observed': 'live run 2, codex-cli 0.167.0-alpha.4.1, 2026-12-05'}
 
 
 def _write(target):

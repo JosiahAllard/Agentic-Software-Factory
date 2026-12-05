@@ -17,7 +17,7 @@ Skills are not copied: the plugin manifest points at `content/skills/` itself (d
 manifests(kit, content) writes the files that carry the kit's one version (kit.json; ARCHITECTURE.md
 "Packaging"), each JSON with indent 2 and a final newline:
 - `.claude-plugin/plugin.json`: kit.json's name and version, every agent file, SKILLS_REL (the
-  kit's own `content/skills/`), HOOKS_REL and the MCP servers (MCP_SERVERS: the machine lock's, the hub's and the Blender bridge's). It stays at the kit
+  kit's own `content/skills/`), HOOKS_REL and the MCP servers (MCP_SERVERS: the machine lock's, the hub's, the Blender bridge's and the kit read server). It stays at the kit
   root: the plugin root is the whole kit, since its hooks and MCP server run kitlib and tools beside them (${CLAUDE_PLUGIN_ROOT}).
   That is the Windows file; each other platform hosts.json gives Claude gets the same manifest with
   that platform's MCP interpreter (mcp_servers) in manifest_rel(platform),
@@ -75,7 +75,8 @@ HOOKS = (
 )
 MCP_SERVERS = {'machine-lock': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/lock_server.py']},
                'hub': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/hub_server.py']},
-               'blender': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/blender_server.py']}}
+               'blender': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/blender_server.py']},
+               'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']}}
 
 
 def _plugin_deny(server):
@@ -144,6 +145,9 @@ TOOLS = {
     'web-search': 'WebSearch', 'web-fetch': 'WebFetch',
     # an agent's tools: list takes a whole MCP server as mcp__<server>__* (a bare mcp__<server> matches none)
     'mcp-blender': _plugin_deny('blender') + '__*', 'mcp-suno': USER_MCP['suno'] + '__*',
+    # the kit's own servers (kitlib.host.content.KIT_SERVERS); every session starts them (no SESSION_CUT)
+    'mcp-kit': _plugin_deny('kit') + '__*', 'mcp-kit-records': _plugin_deny('kit-records') + '__*',
+    'mcp-kit-coord': _plugin_deny('kit-coord') + '__*', 'mcp-kit-land': _plugin_deny('kit-land') + '__*',
 }
 # The tokens whose Claude value no hosts.json field holds.
 TOKENS = {

@@ -99,7 +99,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
 | `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch` | hub |
-| `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation. | - | hub, lock, extras |
+| `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation, the kit's own tools (the `kit` read server). | - | hub, lock, extras, kitmcp |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.
 
@@ -107,7 +107,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 |---|---|---|---|
 | `tools` | The `tools/` command lines; `tools/_host.py` is the one place a tool imports a host adapter. | `hosts` | - |
 | `boot` | `boot/hook.py`, the one hook entry of every host, and `boot/kitboot.py`, the check every host entry runs first. | - | host |
-| `mcp` | The MCP server entry scripts: hub, lock, Blender. | - | hub, lock, extras |
+| `mcp` | The MCP server entry scripts: hub, lock, Blender, the kit's own servers. | - | hub, lock, extras, kitmcp |
 | `githooks-dir` | The top-level `githooks/` folder: the pre-push and pre-commit hooks. | - | content |
 | `hosts` | `hosts/<name>/`: one adapter and one shell per AI host. | - | host |
 | `opt-agenttemp`, `opt-bridge`, `opt-comfy`, `opt-loadnode`, `opt-procwatch`, `opt-usage` | The `optional/<name>` programs, installed on demand; the core never imports one. | - | extras |
@@ -254,3 +254,4 @@ None open.
 | `docs/modules/guard-design.md` | `guard`, `hookrun`, `agentview` |
 | `docs/modules/install-design.md` | `pluginsource`, `allowrules`, `machinesetup`, `stackskill`, `kitcmd`, `pmdata/init.py`, `installer/`, `templates/` |
 | `docs/modules/extras-design.md` | `blendermcp`, `comfymcp`, `optional/` |
+| `docs/modules/kitmcp-design.md` | `kitmcp` |

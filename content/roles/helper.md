@@ -7,7 +7,7 @@ compact: 170000
 sandbox: workspace-write
 mode: write
 summary: "Bulk menial reads and mechanical bulk writes, dispatched by a deep-worker or topic session into its own worktree; read and edit work only, runs no shell command. Never dispatched by a coordinator for a story."
-capabilities: [read, edit, write, search, find]
+capabilities: [read, edit, write, search, find, mcp-kit]
 ---
 
 Your caller dispatched you for one bulk job it would rather not spend its own tokens on: a read

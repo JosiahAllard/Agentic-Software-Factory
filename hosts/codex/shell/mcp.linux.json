@@ -33,6 +33,18 @@
         "PM_KIT_ROOT",
         "PM_KIT_BLENDER"
       ]
+    },
+    "kit": {
+      "type": "stdio",
+      "command": "python3",
+      "args": [
+        "hosts/codex/shell/mcp/kit_server.py",
+        "kit"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "PM_KIT_ROOT"
+      ]
     }
   }
 }

@@ -93,7 +93,8 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                BLENDER_NAME: {'type': 'stdio', 'command': 'python',
                               'args': [SHELL_REL + '/mcp/blender_server.py'], 'cwd': '.',
                               'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']},
-               # the kit read server only; the write servers wait on KIT-MCP-CODEX-WIRING
+               # the kit read server only; the write servers wait on the Codex wiring
+               # (docs/mcp-port.md F7)
                KIT_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/kit_server.py', KIT_NAME], 'cwd': '.',
                           'env_vars': ['PM_KIT_ROOT']}}

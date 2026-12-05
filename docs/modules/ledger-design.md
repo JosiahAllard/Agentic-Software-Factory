@@ -19,6 +19,7 @@ Low-level design of `kitlib/ledger`. The high-level design is ARCHITECTURE.md ("
 | `ledger/files.py`, `safepath.py` | Which file holds what, from the machine config; the path checks |
 | `ledger/fmt.py`, `read.py`, `write.py` | The format; the one reader; add, retire, show, grep |
 | `ledger/rulebook.py` | The rulebooks |
+| `ledger/views.py` | The reads (`rules`, `list`, `show`) as lines, and the configured files they read |
 | `ledger/audit.py`, `precommit.py`, `vcs.py` | The whole-ledger check; the opt-in pre-commit check; commit and push of the ledger file |
 
 ## State

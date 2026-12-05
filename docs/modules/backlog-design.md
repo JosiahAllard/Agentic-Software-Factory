@@ -28,7 +28,8 @@ Low-level design of `kitlib/backlog`. The high-level design is ARCHITECTURE.md (
 | `unblocks.py` | What each record holds up through `item:` blockers (its transitive dependents, their count and best price), which the rank reads; the edge rule is `store_read.item_edges` |
 | `orphans.py` | `list --orphans`: each pulled record's branch, whether an agent works it, and the route that stops its pull |
 | `policy.py`, `roles.py` | Who may run what; the owner's map (owner-only) |
-| `opener.py` | Open the configured store and map a verb to its plan |
+| `opener.py` | Open the configured store and map a verb to its plan; `open_for` and `load_for_read`, the one opening and read load every caller shares |
+| `views.py` | The read verbs' output (`next`, `show`, `find`, `list`), as lines through an `out` callback |
 | `at_landing.py`, `reopen.py`, `narrowed.py`, `pull_branch.py` | The store at a landing; reopening what a reverted landing closed; the narrowed-record check `commit.py` runs; the main-branch rule for `pull` |
 | `audit.py`, `audit_check.py`, `ledger.py`, `errors.py`, `retarget.py` | The audit log and its check; rulings for readers; the four stops; retarget a moved path |
 

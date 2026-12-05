@@ -73,6 +73,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | hubmcp | apps | - | `kitlib/hubmcp` | The MCP servers |
 | hubsite | apps | `hubbacklog`, `autotasks`, `maintlint`, `pmwatch` | `kitlib/hubsite` | The Action Hub server |
 | kitcmd | apps | - | `kitlib/kitcmd` | Install |
+| kitmcp | apps | - | `kitlib/kitmcp` | The MCP servers |
 | lockmcp | apps | - | `kitlib/lockmcp` | The MCP servers |
 | machinesetup | apps | `stackskill`, `autotasks` | `kitlib/machinesetup` | Install |
 | maintlint | apps | - | `kitlib/maintlint` | The maintenance lint |
@@ -268,6 +269,7 @@ None: no module is open to every other.
 | hosts | hubclient | build | entry uses services |
 | hosts | hubmcp | build | entry uses apps |
 | hosts | kitlib-root | build | entry uses base |
+| hosts | kitmcp | build | entry uses apps |
 | hosts | landing | build | entry uses work |
 | hosts | launcher | build | entry uses services |
 | hosts | lock | build | entry uses services |
@@ -341,6 +343,22 @@ None: no module is open to every other.
 | kitcmd | proc | build | apps uses base |
 | kitlib-root | platform | build | same layer (base): kitlib-root's row names platform |
 | kitlib-root | proc | build | same layer (base): kitlib-root's row names proc |
+| kitmcp | backlog | build | apps uses work |
+| kitmcp | config | build | apps uses facts |
+| kitmcp | docs | build | apps uses services |
+| kitmcp | gate | build | apps uses work |
+| kitmcp | git | build | apps uses facts |
+| kitmcp | host | build | apps uses facts |
+| kitmcp | kitlib-root | build | apps uses base |
+| kitmcp | landed | build | apps uses services |
+| kitmcp | landing | build | apps uses work |
+| kitmcp | ledger | build | apps uses services |
+| kitmcp | lock | build | apps uses services |
+| kitmcp | mcpwire | build | apps uses base |
+| kitmcp | modulemap | build | apps uses services |
+| kitmcp | preflight | build | apps uses work |
+| kitmcp | reviewpack | build | apps uses work |
+| kitmcp | worktree | build | apps uses work |
 | landed | config | build | services uses facts |
 | landed | git | build | services uses facts |
 | landed | records | build | same layer (services): landed's row names records |
@@ -428,6 +446,7 @@ None: no module is open to every other.
 | mcp | blendermcp | build | entry uses apps |
 | mcp | host | build | entry uses facts |
 | mcp | hubmcp | build | entry uses apps |
+| mcp | kitmcp | build | entry uses apps |
 | mcp | lockmcp | build | entry uses apps |
 | modulemap | config | build | services uses facts |
 | modulemap | fs | build | services uses base |

@@ -2,7 +2,7 @@
 # Generated from content/roles/helper.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: helper
 description: "Bulk menial reads and mechanical bulk writes in the caller's worktree. Read and edit only: no shell, so no commit, test or landing. Needs exact files."
-tools: Read, Edit, Write, Grep, Glob
+tools: Read, Edit, Write, Grep, Glob, mcp__plugin_pm-kit_kit__*
 model: haiku
 effort: medium
 autoCompactWindow: 170000

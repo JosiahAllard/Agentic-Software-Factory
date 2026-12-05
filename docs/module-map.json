@@ -359,6 +359,13 @@
     "proc"
    ]
   },
+  "kitmcp": {
+   "paths": [
+    "kitlib/kitmcp"
+   ],
+   "why": "The MCP servers",
+   "layer": "apps"
+  },
   "landed": {
    "paths": [
     "kitlib/landed"
@@ -1756,6 +1763,12 @@
   },
   {
    "from": "hosts",
+   "to": "kitmcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "hosts",
    "to": "landing",
    "kind": "build",
    "why": "entry uses work"
@@ -2191,6 +2204,102 @@
    "to": "proc",
    "kind": "build",
    "why": "same layer (base): kitlib-root's row names proc"
+  },
+  {
+   "from": "kitmcp",
+   "to": "backlog",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "config",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "docs",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "gate",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "git",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "host",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "kitlib-root",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "kitmcp",
+   "to": "landed",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "landing",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "ledger",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "lock",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "kitmcp",
+   "to": "modulemap",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "preflight",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "reviewpack",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "worktree",
+   "kind": "build",
+   "why": "apps uses work"
   },
   {
    "from": "landed",
@@ -2711,6 +2820,12 @@
   {
    "from": "mcp",
    "to": "hubmcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "mcp",
+   "to": "kitmcp",
    "kind": "build",
    "why": "entry uses apps"
   },

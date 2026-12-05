@@ -316,6 +316,9 @@ only parsing and printing.
   server's allow rule for every role (Q5). The Codex manifest names only `kit`; `kit-records` joins
   it in F7, and `kit-coord` and `kit-land` join only after the Codex controller-authority work,
   through the registry (Q2).
+  Built: the `kit` server, its two entries, the four capabilities and their render, the read tools
+  and the Codex screen's opening for them (docs/modules/kitmcp-design.md). Left: the
+  `kit-mcp-grant` guard skeleton, the allow rule and the skill pointers.
 - **F2 The record writes** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,
   and `kit-mcp-grant`); the owner and `all` ceilings; the ledger_add lead row; the `via` audit field

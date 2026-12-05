@@ -72,8 +72,14 @@ CAPABILITIES = (
     'read', 'edit', 'write', 'search', 'find', 'bash', 'powershell', 'worktree', 'enter-worktree', 'artifact',
     'dispatch', 'message', 'list-agents', 'stop-task', 'monitor', 'tool-search', 'skill',
     'ask-owner', 'cron-create', 'cron-list', 'cron-delete', 'web-search', 'web-fetch',
-    'mcp-blender', 'mcp-suno',
+    'mcp-blender', 'mcp-suno', 'mcp-kit', 'mcp-kit-records', 'mcp-kit-coord', 'mcp-kit-land',
 )
+# The kit's own MCP servers (docs/mcp-port.md "Servers and tools") and the capability that grants
+# each: `kit` (the read tools) is open to every caller; WRITE_SERVERS are the others, each given
+# only to a role whose capabilities list it. kitlib.kitmcp.SERVERS holds the ones built.
+KIT_SERVERS = {'kit': 'mcp-kit', 'kit-records': 'mcp-kit-records', 'kit-coord': 'mcp-kit-coord',
+               'kit-land': 'mcp-kit-land'}
+WRITE_SERVERS = tuple(s for s in KIT_SERVERS if s != 'kit')
 # The tokens a body or description may hold (docs/content.md "Tokens"). Three take an argument
 # (ARG_TOKENS): `{{agent:<role>}}` the name the host dispatches a role by, `{{model:<tier>}}` the
 # host's model for a tier (TIERS) and `{{tool:<capability>}}` the host's tool for a capability

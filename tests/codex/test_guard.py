@@ -265,6 +265,14 @@ class Tools(Base):
         self.denied(self.event('mcp__github__lock_snapshot', {}), 'host-tool')   # another server's same name
         self.allowed(self.event('mcp__other__do_things', {}), role=None)
 
+    def test_mcp_is_also_the_kit_servers_read_tools_in_a_marked_session(self):
+        from kitlib.kitmcp import read
+        for tool in read.TOOLS:
+            self.allowed(self.event('mcp__kit__' + tool, {'checkout': 'C:/r'}))
+        self.denied(self.event('mcp__kit__lock_snapshot', {}), 'host-tool')     # not a kit read tool
+        self.denied(self.event('mcp__kit-land__land_queue', {}), 'host-tool')   # a write server's
+        self.denied(self.event('mcp__github__doc_find', {}), 'host-tool')       # another server's same name
+
     def test_a_lock_owner_tool_is_refused_to_a_marked_session(self):
         d = self.judge(self.event('mcp__machine-lock__lock_hold_create', {'spec': {}}))
         self.assertEqual(d.verdict, 'deny', d.reason)

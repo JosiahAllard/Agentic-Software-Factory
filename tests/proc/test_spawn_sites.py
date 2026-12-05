@@ -47,7 +47,6 @@ A third rule (ConsoleOutput) reads the same files as the first: no run of a Wind
 tool writes its pipe in a console code page and text=True alone reads the locale's: a non-ASCII
 character comes back wrong, or the reader thread dies and the output is None
 (kitlib.platform.windows.console.output_encoding gives PowerShell's; schtasks and icacls write 'oem').
-A run with no non-ASCII byte on its pipe has a CONSOLE_EXEMPT row, counted and reasoned as EXEMPT.
 """
 import os
 import unittest
@@ -257,9 +256,6 @@ HAZARD_EXEMPT = {
     ('tests/proc/test_console.py', 'WrapperTest.test_the_first_bare_start_ensures_once',
      'CREATE_NEW_CONSOLE'): (2, FLAG_PASSES),
     ('tests/proc/test_console.py', 'OutputEncodingTest', 'CREATE_NEW_CONSOLE'): (
-        1, 'a row of the output_encoding table: the flag is an argument to a codec choice and '
-           'starts nothing'),
-    ('tests/proc/test_console.py', 'OutputEncodingTest', 'DETACHED_PROCESS'): (
         1, 'a row of the output_encoding table: the flag is an argument to a codec choice and '
            'starts nothing'),
     ('tests/proc/test_console.py', 'alloc_exported', 'AllocConsoleWithOptions'): (
@@ -544,14 +540,6 @@ run(['powershell', '-Command', s], capture_output=True)
 '''
 
 
-# (file, tool): (how many such runs it excuses, reason), counted as EXEMPT is
-CONSOLE_EXEMPT = {
-    ('kitlib/lock/detach.py', 'powershell'): (
-        1, 'its input is json.dumps with ensure_ascii and its output two numbers: no non-ASCII '
-           'byte crosses the pipe either way'),
-}
-
-
 class ConsoleOutput(unittest.TestCase):
     """No console-tool run in the kit decodes its output by text=True alone."""
 
@@ -561,20 +549,13 @@ class ConsoleOutput(unittest.TestCase):
                           ('m.py', 4, 'schtasks')])
 
     def test_no_console_tool_output_is_read_in_the_locale_code_page(self):
-        left = dict((key, row[0]) for key, row in CONSOLE_EXEMPT.items())
-        unlisted = []
+        found = []
         for rel in python_files(ROOT):
             with open(os.path.join(ROOT, rel), encoding='utf-8-sig') as f:
-                for _, line, tool in locale_decoded(f.read(), rel):
-                    if left.get((rel, tool), 0) > 0:
-                        left[(rel, tool)] -= 1
-                    else:
-                        unlisted.append('%s:%d  %s' % (rel, line, tool))
-        self.assertEqual(unlisted, [],
+                found.extend(locale_decoded(f.read(), rel))
+        self.assertEqual(['%s:%d  %s' % f for f in found], [],
                          'pass encoding=output_encoding(flags) (PowerShell) or encoding=\'oem\' '
-                         '(schtasks, icacls), with errors=\'replace\'; or add a CONSOLE_EXEMPT row')
-        self.assertEqual(sorted(k for k, n in left.items() if n), [],
-                         'CONSOLE_EXEMPT rows that count more runs than there are')
+                         '(schtasks, icacls), with errors=\'replace\'')
 
 
 # One of each hazard, for HazardFixture. Each line's comment is the label it must be reported as.

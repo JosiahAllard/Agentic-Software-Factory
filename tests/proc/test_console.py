@@ -447,7 +447,6 @@ class OutputEncodingTest(unittest.TestCase):
     TABLE = (((0, 65001), "cp65001"),                    # the child shares this console
              ((CREATE_NO_WINDOW, 65001), "cp437"),       # a new console starts at OEM
              ((CREATE_NEW_CONSOLE, 65001), "cp437"),
-             ((DETACHED_PROCESS, 65001), "cp437"),
              ((0, None), "cp437"))                       # no console here: the child gets a new one
 
     def test_the_flags_and_the_console_choose_the_code_page(self):

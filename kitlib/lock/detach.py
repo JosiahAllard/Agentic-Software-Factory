@@ -39,6 +39,7 @@ import kitlib.platform
 from kitlib.lock.run_held import ORIGIN_ENV
 from kitlib.lock.store import DETACHED_ENV
 from kitlib.proc import process, spawn
+from kitlib.proc.console import output_encoding
 
 
 # Reads {"cmd", "cwd", "env"} as JSON on stdin; prints "<ReturnValue> <ProcessId>".
@@ -145,7 +146,8 @@ def create(argv, cwd, env, run=None, timeout=CREATE_TIMEOUT_S, sleep=None):
         try:
             r = (run or spawn.run)(['powershell', '-NoProfile', '-NonInteractive', '-Command',
                                     CREATE_PS],
-                                   input=data, capture_output=True, text=True, timeout=timeout)
+                                   input=data, capture_output=True, encoding=output_encoding(0),
+                                   errors='replace', timeout=timeout)
         except (OSError, subprocess.SubprocessError) as e:
             return None, 'failed%s: %s' % (' after %d tries' % tries if tries > 1 else '', e)
         parts = (r.stdout or '').split()

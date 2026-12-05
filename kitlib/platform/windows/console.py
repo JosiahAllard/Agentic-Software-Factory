@@ -116,10 +116,13 @@ def has_console():
 
 def output_encoding(flags=0):
     """The codec of what PowerShell, started with creationflags `flags`, writes to a pipe: the
-    output code page of the console it ends up on. A start that makes a console choice
-    (CONSOLE_CHOICE), or any start from a process with no console, puts it on a new console,
-    which starts at the OEM code page whatever this process's is; otherwise it shares this
-    process's console and writes in that one's output code page (65001 after `chcp 65001`).
+    output code page of the console it ends up on. A CREATE_NEW_CONSOLE or CREATE_NO_WINDOW start
+    (the console wrapper's), or any start from a process with no console, puts it on a new
+    console, which starts at the OEM code page whatever this process's is (measured for
+    CREATE_NEW_CONSOLE and CREATE_NO_WINDOW); otherwise it shares this process's console and
+    writes in that one's output code page (65001 after `chcp 65001`). A DETACHED_PROCESS child
+    has no console at all and its code page is not measured: no kit site reads such a child's
+    output, and the OEM answer CONSOLE_CHOICE gives it is no claim about one.
     Native console tools (schtasks, icacls) write the OEM code page always: their readers use
     the stdlib 'oem' codec. Text in either is never the locale code page subprocess's text=True
     reads, so a non-ASCII character comes back wrong or kills the reader. Off Windows it is the

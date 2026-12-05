@@ -6,13 +6,11 @@ import unittest
 
 from .claudehost import decide
 
+from kitlib.proc import process
 from tests.lock.helpers import StoreCase
 
 from . import world as W
 from .world import bash
-
-if os.name == 'nt':
-    from kitlib.proc import process
 
 RID = 'r-20261006T120000Z-abcdef'
 

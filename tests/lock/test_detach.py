@@ -14,14 +14,13 @@ from unittest import mock
 from .helpers import REPO
 from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import detach as dt
-    from kitlib.proc import spawn
+from kitlib.lock import detach as dt
+from kitlib.proc import spawn
 
 TOOL = os.path.join(REPO, "tools", "machine_lock.py")
 
 
-@windows_only("the lock is Windows only")
+@windows_only("dt.command builds the pythonw.exe carrier argv; on Linux kitlib.lock.detach goes to kitlib.platform.linux.detach (tests/lock/test_detach_linux.py)")
 class Command(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -80,7 +79,7 @@ class FakeRun:
         return subprocess.CompletedProcess(args, self.code, self.stdout, self.stderr)
 
 
-@windows_only("the lock is Windows only")
+@windows_only("dt.create asks powershell to start the process through WMI; Linux detaches through kitlib.platform.linux.detach")
 class Create(unittest.TestCase):
     def test_wmi_gets_the_command_line_cwd_and_environment_and_no_show_window(self):
         run = FakeRun()
@@ -136,7 +135,7 @@ class SeqRun(FakeRun):
         return super().__call__(args, **kw)
 
 
-@windows_only("the lock is Windows only")
+@windows_only("dt.create retries a WMI start (through powershell) that answers 8, unknown failure; Linux detaches through kitlib.platform.linux.detach")
 class CreateRetry(unittest.TestCase):
     """Win32_Process.Create's 8 (unknown failure) starts nothing (no pid): create asks again."""
 
@@ -222,7 +221,7 @@ class CreateRetry(unittest.TestCase):
         self.assertEqual((len(run.calls), slept), (1, []))
 
 
-@windows_only("the lock is Windows only")
+@windows_only("dt.wrapper_pid finds the python the pythonw.exe carrier (dt.command) started, from Win32_Process snapshots; Linux detaches through kitlib.platform.linux.detach")
 class WrapperPid(unittest.TestCase):
     def lookup(self, snaps, ctimes, wait_s=1.0):
         snaps = list(snaps)

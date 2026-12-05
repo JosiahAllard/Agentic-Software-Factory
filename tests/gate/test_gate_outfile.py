@@ -9,6 +9,7 @@ lines. TwoGatesOneLog runs that: two real tools/gate.py processes on one output 
 held after its header (its hook module waits at load, before anything is booked); the second
 must say only its REFUSED lines there. Library cases use two handles of one file in this process.
 Scratch repositories in temp; nothing is booked on any lock store."""
+import errno
 import importlib
 import io
 import os
@@ -92,9 +93,41 @@ class Claim(unittest.TestCase):
         with open(self.path, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'a line\n')
 
-    def test_off_windows_a_disk_file_claims_nothing(self):
-        with mock.patch('kitlib.platform.NAME', 'linux'):
-            self.assertEqual(outfile().claim(self.handle()), (None, None, None))
+    def test_the_claim_leaves_the_stream_where_it_writes(self):
+        first = self.handle()
+        first.write('header\n')
+        first.flush()
+        at = os.lseek(first.fileno(), 0, os.SEEK_CUR)
+        held, _, _ = outfile().claim(first)
+        self.addCleanup(held.release)
+        self.assertEqual(os.lseek(first.fileno(), 0, os.SEEK_CUR), at)
+
+    def test_a_lock_the_os_refuses_otherwise_warns_and_the_gate_runs(self):
+        broken = OSError(errno.EIO, 'simulated I/O error')
+        with mock.patch('kitlib.platform.lock_fd', side_effect=broken):
+            held, refused, warning = outfile().claim(self.handle())
+        self.assertEqual((held, refused), (None, None))
+        self.assertTrue(warning.startswith('WARNING: the gate could not claim its output file'),
+                        warning)
+
+    def test_a_lock_backend_that_cannot_load_leaves_no_descriptor_open(self):
+        f, opened, real_open = self.handle(), [], os.open
+
+        def spy(*a, **kw):
+            opened.append(real_open(*a, **kw))
+            return opened[-1]
+        with mock.patch.object(outfile().os, 'open', side_effect=spy), \
+                mock.patch('kitlib.platform.lock_fd', side_effect=ImportError('no msvcrt')):
+            with self.assertRaises(ImportError):
+                outfile().claim(f)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+
+    def test_a_stream_os_fstat_cannot_read_claims_nothing(self):
+        f = self.handle()
+        with mock.patch.object(outfile().os, 'fstat', side_effect=OSError(errno.EBADF, 'bad')):
+            self.assertEqual(outfile().claim(f), (None, None, None))
 
     def test_no_disk_file_claims_nothing(self):
         self.assertEqual(outfile().claim(io.StringIO()), (None, None, None))

@@ -19,8 +19,7 @@ Run needs nothing local? A remote worker may take it instead (skill coordinator-
 8. Past `warn_min`: WARNING, no kill; check progress.
 9. Stop own run: `python <kit>/tools/machine_lock.py stop <run id>`.
 
-Refusals: exit 6 busy (`--no-wait`), 8 `--max-wait` out. 11: reservation leaves too few slots: wait, ask coordinator; `--expect` if shorter than guide. 2 nested: exceeds outer run's hold; run outside. 2 `--within`: malformed, no whole slot, fewer than `--cores`, or with `--hold`. 9 (LOST, node), 14 (started or reply lost, no exit code): may run; printed follow/stop lines, never rerun. 13: artifacts lost. 10 (lock not taken), 1 (`could not start the command`), 12: report. Bare `bash` = Git Bash, never WSL; missing: refused pre-booking, give full path. Gate's build daemons stopped only if that gate alone used them (machine config `machine_lock` `"daemons"`). Another session's exclusive window: pause gates, builds, heavy tests, landings until closed.
-
+Refusals: exit 6 busy (`--no-wait`), 8 `--max-wait` out. 11: reservation leaves too few slots: wait, ask coordinator; `--expect` if shorter than guide. 2 nested: exceeds outer run's hold; run outside. 2 `--within`: malformed, no whole slot, fewer than `--cores`, or with `--hold`. 9 (LOST, node), 14 (started or reply lost, no exit code): may run; printed follow/stop lines, never rerun. 13: artifacts lost. 10 (lock not taken), 1 (`could not start the command`), 12: report. Bare `bash` = Git Bash, never WSL; missing: refused pre-booking, give full path. Gate's build daemons stopped only if that gate alone used them (machine config `machine_lock` `"daemons"`).
 ## Never
 
 - Heavy work unlocked because busy; env variable as lock proof.

@@ -14,9 +14,8 @@ from unittest import mock
 from .helpers import StoreCase, clean_env
 from . import test_release_daemons as trd
 
-if os.name == "nt":
-    from kitlib.lock import background as bg
-    from kitlib.lock import run_end
+from kitlib.lock import background as bg
+from kitlib.lock import run_end
 
 REAL_SLEEP = time.sleep
 LOOP_CAP = 90           # background's one-second loop sleeps a test waits before it gives up

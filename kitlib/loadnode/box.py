@@ -5,7 +5,8 @@ Everything lives under one folder, the base (default `~/pmkit-node` of the node 
 
     mirrors/<repo>.git          a bare mirror per repository, made on the first push to it
     hooks-empty/                every mirror's core.hooksPath: a push runs no hook
-    jobs.lock                   held (flock) while a job is counted and started
+    jobs.lock                   held (kitlib.fs.writelock: a flock on the node) while a job is
+                                counted and started; busy past JOBS_LOCK_WAIT_S, a start is busy
     jobs/<job>/spec.json        what main asked for (check_spec)
     jobs/<job>/pid.json         the job runner's pid, written by start
     jobs/<job>/run.json         its machine lock run id, written by the runner
@@ -62,7 +63,6 @@ old ended jobs, and the refs/node/ refs no job folder owns (a push whose start n
 the time in their job id is SWEEP_S old. A refusal is one JSON line {"ok": false, "error": ...}
 (framed verbs: an X frame); the error never repeats what was sent. Nothing here prints to a user.
 """
-import contextlib
 import datetime
 import glob
 import hashlib
@@ -78,6 +78,7 @@ import time
 
 from kitlib import kitroot
 import kitlib.platform
+from kitlib.fs import writelock
 from kitlib.loadnode import frames
 from kitlib.loadnode import registry
 
@@ -109,6 +110,10 @@ CHUNK = 64 * 1024
 SWEEP_S = 7 * 86400             # an ended job's folder is removed at a start this long after
 POLL_S = 0.5
 KEEP_S = 15.0                   # follow sends K when nothing new came for this long
+# jobs.lock's wait. It and a start's own work under the lock (sweep, the worktree, the detach)
+# stay well inside main's ssh call (job.CALL_TIMEOUT_S, 300 s), so a waiting start never outlasts
+# it as StartUnknown; a busy reply falls back to main, so a short wait loses nothing.
+JOBS_LOCK_WAIT_S = 30
 
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE = 0, 1, 2
 
@@ -300,33 +305,6 @@ def _detach_default(argv, cwd, env):
     return detach.create(argv, cwd, env)
 
 
-@contextlib.contextmanager
-def _flock(path):
-    """Hold an exclusive lock on the file `path` (fcntl.flock on the node; msvcrt where the
-    tests run)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    f = open(path, 'a+b')
-    try:
-        if kitlib.platform.NAME != 'linux':
-            import msvcrt
-            f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-            return
-        import fcntl
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    finally:
-        f.close()
-
-
 def _read_json(path):
     try:
         with open(path, encoding='utf-8') as f:
@@ -367,6 +345,20 @@ class Box(object):
 
     def job_dir(self, job):
         return os.path.join(self.base, 'jobs', job)
+
+    def _jobs_locked(self):
+        """jobs.lock held for the block; writelock.WriteLockError when it cannot be had within
+        JOBS_LOCK_WAIT_S."""
+        return writelock.locked(os.path.join(self.base, 'jobs.lock'), JOBS_LOCK_WAIT_S, 'node jobs')
+
+    def _drop_ref_locked(self, job, m, gate):
+        """_drop_ref under jobs.lock, as a refusal's best effort: a lock not had skips it (the
+        refusal is the reply; sweep_refs removes the ref later)."""
+        try:
+            with self._jobs_locked():
+                self._drop_ref(job, m, gate)
+        except writelock.WriteLockError:
+            pass
 
     def _p(self, job, name):
         return os.path.join(self.job_dir(job), name)
@@ -437,8 +429,7 @@ class Box(object):
         if mine != spec['kit_files']:
             m = self.mirror(spec['repo'])
             if os.path.isdir(m):
-                with _flock(os.path.join(self.base, 'jobs.lock')):
-                    self._drop_ref(spec['job'], m, True)
+                self._drop_ref_locked(spec['job'], m, True)
             return {'ok': False, 'kit': True, 'error': why or (
                 "the node kit's files are not main's: a landing's merged gate runs only on "
                 "exactly main's kit (update the kit on the node)")}
@@ -496,10 +487,20 @@ class Box(object):
         elif spec.get('gate') and self._rev(m, 'refs/node/' + job + BASE_SUFFIX) != spec['base']:
             wrong = 'refs/node/%s%s is not the base asked for' % (job, BASE_SUFFIX)
         if wrong:
-            with _flock(os.path.join(self.base, 'jobs.lock')):
-                self._drop_ref(job, m, spec.get('gate'))
+            self._drop_ref_locked(job, m, spec.get('gate'))
             return {'ok': False, 'error': wrong}
-        with _flock(os.path.join(self.base, 'jobs.lock')):
+        try:
+            return self._begin_locked(spec, env, make_tree, job, m)
+        except writelock.Busy as e:
+            return {'ok': False, 'busy': True, 'error': 'the node\'s jobs.lock is %s; waited %s s'
+                    % (e.holder, e.wait)}
+        except writelock.WriteLockError as e:
+            return {'ok': False, 'error': 'the node\'s jobs.lock could not be taken: %s' % e}
+
+    def _begin_locked(self, spec, env, make_tree, job, m):
+        """_begin's part under jobs.lock: sweep, count the live jobs, make the job's folder and
+        worktree and start its runner."""
+        with self._jobs_locked():
             self.sweep()
             live = self.live_count()
             if live >= spec['max_jobs']:
@@ -554,8 +555,7 @@ class Box(object):
         if not os.path.isdir(m):
             return
         try:
-            with _flock(os.path.join(self.base, 'jobs.lock')):
-                self._drop_ref(job, m, gate)
+            self._drop_ref_locked(job, m, gate)
         except OSError:
             pass
 

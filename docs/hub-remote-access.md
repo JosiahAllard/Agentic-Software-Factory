@@ -293,8 +293,8 @@ Whether the browser itself reaches `<hostname>` is what tells a proxy from a cat
 | 4 | open `https://<team>.cloudflareaccess.com` in the browser | blocked, while `<hostname>` is not | the login name has its own category |
 | 5 | use the page in the browser | it opens and you sign in, but data never updates, or only after about a minute | a response held open is cut or buffered (INFERENCE: from the 55 s long-poll; the repo says nothing of any company proxy) |
 
-What the page says tells the causes apart (`kitlib/hubsite/web/index.html`, `hub.call` and
-`watch`). Only the Access message of step 9.4, "The hub server refused the read (this listener
+What the page says tells the causes apart (`kitlib/hubsite/web/hub-core.js` `hub.call` and
+`hub-main.js` `watch`). Only the Access message of step 9.4, "The hub server refused the read (this listener
 needs a valid Cloudflare Access token)", means the hub was reached: that is an Access matter, not
 the network. The others can come from a proxy:
 
@@ -370,7 +370,7 @@ The routes of role `approver` are POST `/api/v1/approvals/{id}/decide`
 (`kitlib.hubsite.api.ROUTES`), the owner's Approve or Deny of a pending approval, which the server
 signs with the approval key on an approve; and, by the owner's decision, the machine lock's hold
 writes and its division (docs/hub-views.md "Machine lock routes"). The page's Approvals card
-(`kitlib/hubsite/web/index.html`, `approvalCard`) enables its Approve and Deny only when GET
+(`kitlib/hubsite/web/hub-cards.js`, `approvalCard`) enables its Approve and Deny only when GET
 `/api/v1/snapshot` says `strong: true`, which it says only to the strong owner; a refusal is shown
 in the server's words (docs/hub-approvals.md "approvals/A-NNN").
 

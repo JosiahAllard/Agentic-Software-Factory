@@ -12,17 +12,20 @@ never as a crashed server or a JSON-RPC error.
 Server(store).handle(message) -> the response (or None for a notification);
 serve(server, rfile, wfile) runs it over two binary streams until rfile ends.
 """
-import json
 import traceback
 
 from kitlib.lock import api
 from kitlib.lock.store import ID_RE, Store
 from kitlib import mcpwire
+from kitlib.mcpwire import ToolError
 from kitlib.lockmcp import OWNER_ONLY, SERVER_NAME
 
 SERVER_VERSION = "0.1.0"
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")    # newest first
 WAIT_MAX_S = 60.0
+INFO = {"name": SERVER_NAME, "version": SERVER_VERSION, "protocols": PROTOCOLS,
+        "instructions": "The machine lock (kitlib.lock.api): read tools only, open to all. The owner "
+                        "changes the lock outside any agent session."}
 
 _ISO = {"type": "string", "description": "An ISO time with its offset, like 2026-10-06T14:00:00Z."}
 _RUN_ID = {"type": "string", "description": "A run id, like r-20261006T120000Z-abcdef."}
@@ -81,41 +84,6 @@ def _unknown(name):
     return not (isinstance(name, str) and name in TOOLS)
 
 
-class ToolError(Exception):
-    def __init__(self, code, message, field=None):
-        Exception.__init__(self, message)
-        self.error = {"code": code, "message": message, "field": field}
-
-
-def _args(name, args):
-    """Checks args against the tool's schema: an object, its required keys, no other keys, and the
-    simple types. The api checks the rest."""
-    schema = TOOLS[name][1]
-    if not isinstance(args, dict):
-        raise ToolError("invalid", "arguments must be an object")
-    for k in args:
-        if k not in schema["properties"]:
-            raise ToolError("invalid", "unknown argument %s" % k, k)
-    for k in schema["required"]:
-        if k not in args:
-            raise ToolError("invalid", "%s is required" % k, k)
-    for k, v in args.items():
-        types = schema["properties"][k].get("type")
-        types = types if isinstance(types, list) else [types]
-        if not any(_is(v, t) for t in types):
-            raise ToolError("invalid", "%s must be %s" % (k, " or ".join(types)), k)
-    return args
-
-
-def _is(v, t):
-    if t == "integer":
-        return isinstance(v, int) and not isinstance(v, bool)
-    if t == "number":
-        return isinstance(v, (int, float)) and not isinstance(v, bool)
-    py = {"string": str, "boolean": bool, "object": dict, "array": list, "null": type(None)}.get(t)
-    return py is not None and isinstance(v, py)
-
-
 def _id(v, prefix):
     """A run (r-) or hold (h-) id as the lock makes them (store.ID_RE, the whole string: a
     re.match `$` also matches before a final newline); anything else is refused before it
@@ -153,7 +121,7 @@ class Server:
             return {"ok": False, "error": {"code": UNKNOWN_TOOL, "message": "unknown tool %s" % (name,),
                                            "field": "name"}}, True
         try:
-            a = _args(name, args if args is not None else {})
+            a = mcpwire.check_args(TOOLS[name][1], args if args is not None else {})
             if self.store is None:      # inside the try: a store that cannot be built is a reply
                 self.store = Store()
             return getattr(self, "_t_" + name)(a)
@@ -203,44 +171,12 @@ class Server:
         return {"found": rec is not None, "hold": rec}, False
 
     # ---------------------------------------------------------------- JSON-RPC
+    def known(self, name):
+        return not _unknown(name)
+
     def handle(self, msg):
         """One JSON-RPC message (or a batch list) -> the response, or None for notifications."""
-        if isinstance(msg, list):
-            out = [r for r in (self.handle(m) for m in msg) if r is not None]
-            return out or None
-        if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(
-                msg.get("method"), str):
-            return _err(msg.get("id") if isinstance(msg, dict) else None, -32600,
-                        "invalid request")
-        mid, method, params = msg.get("id"), msg["method"], msg.get("params") or {}
-        notify = "id" not in msg
-        if notify:
-            return None                 # notifications/initialized, cancelled: nothing to say
-        if not isinstance(params, dict):
-            return _err(mid, -32602, "params must be an object")
-        if method == "initialize":
-            want = params.get("protocolVersion")
-            return _ok(mid, {"protocolVersion": want if want in PROTOCOLS else PROTOCOLS[0],
-                             "capabilities": {"tools": {"listChanged": False}},
-                             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                             "instructions": "The machine lock (kitlib.lock.api): read tools "
-                                             "only, open to all. The owner changes the lock "
-                                             "outside any agent session."})
-        if method == "ping":
-            return _ok(mid, {})
-        if method == "tools/list":
-            return _ok(mid, {"tools": self.tool_list()})
-        if method == "tools/call":
-            name = params.get("name")
-            if _unknown(name):
-                return _err(mid, -32602, "unknown tool %s" % (name,))
-            payload, is_error = self.call(name, params.get("arguments"))
-            text = json.dumps(payload, ensure_ascii=False, default=str)
-            res = {"content": [{"type": "text", "text": text}], "isError": is_error}
-            if isinstance(payload, dict):
-                res["structuredContent"] = json.loads(text)
-            return _ok(mid, res)
-        return _err(mid, -32601, "method not found: %s" % method)
+        return mcpwire.dispatch(self, msg, INFO)
 
 
-_ok, _err, serve = mcpwire.ok, mcpwire.err, mcpwire.serve   # the wire both MCP servers share
+serve = mcpwire.serve   # the wire the kit's MCP servers share

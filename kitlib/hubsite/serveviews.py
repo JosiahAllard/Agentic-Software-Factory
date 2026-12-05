@@ -41,6 +41,8 @@ phrases, and the reasons of the derived views are replaced by fixed phrases here
       read of after_round() that raises (a backlog source whose `get` takes no `stop`, say) is
       one 'error' line in the log (ROUND_FAILED), once for each failure that is new.
 """
+from kitlib.hubclient import scrub
+
 from . import backlog, derived, gitsync, recordwrite
 from .store import HubError
 
@@ -363,7 +365,7 @@ class SiteViews(object):
         except NoRepoList:
             said = ''
         except Exception as e:      # noqa: BLE001 - the timer's thread goes on
-            said = gitsync.scrub(ROUND_FAILED % (type(e).__name__, e))
+            said = scrub.scrub(ROUND_FAILED % (type(e).__name__, e))
         was, self._round_said = self._round_said, said
         if said and said != was and self._log is not None:
             try:

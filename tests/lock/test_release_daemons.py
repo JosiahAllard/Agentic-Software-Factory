@@ -8,20 +8,21 @@ not). The daemon here is a python child whose command line names Gradle's daemon
 process is the test's own and is ended, and waited for, at its cleanup."""
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import time
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from .helpers import StoreCase, clean_env
-from tests.platforms import windows_only
 
-if os.name == "nt":
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.proc import process
+from kitlib.lock import jobset
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.proc import process
 
 # Starts a "daemon" and a plain leftover that outlive it, writes "<pid> <ctime>" of each (read
 # while it holds their handles, so each pid is still that child's; argv[2] is the kit's root),
@@ -614,7 +615,7 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
             escaped = e
         self.assertTrue(self.judged(), self.said)       # the say that fails was reached
         self.assertIsNone(escaped, "the say's failure left the release")
-        self.assertIsNone(s.job.h, "the release did not close the run's job")
+        self.assertFalse(jobset.is_open(s.job), "the release did not close the run's job")
         self.connected(c)
         cts = self.recorded()
         for pid in cts:
@@ -645,7 +646,8 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
         daemon, _, plain = self.shared_pids()
         with s:
             s.launcher.kill()
-            self.assertEqual(s.launcher.wait(p), 1, "the command outlived the launcher's kill")
+            killed = -signal.SIGKILL if kitlib.platform.NAME == "linux" else 1    # a Windows job ends it with 1
+            self.assertEqual(s.launcher.wait(p), killed, "the command outlived the launcher's kill")
         self.assertEqual(self.ended()["how"], "done")
         self.spared(daemon, plain, c)
 
@@ -788,7 +790,6 @@ class ReleaseLeavesASharedDaemon(ReleaseCase):
                         "the gradle daemon outlived the run")
 
 
-@windows_only("the lock is Windows only")
 class CommandLine(unittest.TestCase):
     def test_reads_a_live_process_and_checks_its_ctime(self):
         cl = process.command_line(os.getpid())

@@ -1,6 +1,5 @@
 """kitlib.lock.queue: holder_end (as the owner ruled it) and plan's order and
 backfill, on a layout from fake hardware (no store)."""
-import os
 import unittest
 
 from .helpers import StoreCase

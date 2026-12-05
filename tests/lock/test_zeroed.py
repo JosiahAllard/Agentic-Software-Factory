@@ -164,6 +164,7 @@ class WritersFsync(unittest.TestCase):
         def rename(a, b, **kw):
             self.events.append("rename")
             return real_rename(a, b, **kw)
+
         def link(a, b, **kw):               # Linux's create_json places the file with os.link
             self.events.append("rename")
             return real_link(a, b, **kw)

@@ -186,7 +186,12 @@ class ScratchStore(Case):
             ('path', 'history_append', lambda s: s.history_append(ended)),
             ('path', 'history_records', lambda s: s.history_records()),
         )
-        if os.name == 'nt':                 # on Linux the mutexes are flocks on paths, never named
+        if os.name != 'nt':                 # on Linux the mutexes are flocks on paths, never named
+            uses += (
+                ('path', 'lock', lambda s: hold(s, 'queue')),
+                ('path', 'run_mutex', lambda s: s.run_mutex(me['id'])),
+            )
+        else:
             uses += (
                 ('mutex_name', 'bump', lambda s: s.bump()),
                 ('mutex_name', 'lock', lambda s: hold(s, 'queue')),
@@ -292,7 +297,7 @@ class DeadRecordsReaped(StoreCase):
                 'kind': 'engine-test', 'need': {'cpu': len(cores), 'gpu': 0}, 'expect_s': 600,
                 'cores': cores, 'gpus': [], 'held_at': time.time()}
 
-    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free; the queue entry's pid is the live test process, so its run is never dead")
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free, and the queue entry's pid is the live test process, so its run is never dead (the Linux side: tests/lock/test_pidns.py)")
     def test_a_dead_run_in_active_and_the_queue_is_still_said_to_have_died(self):
         # The reap writes its ended record, which would make the queue's prune drop its entry
         # quietly as settled (queue.prune); the prune looks first.

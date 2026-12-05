@@ -4,7 +4,6 @@ in it is moved out of it where the job can do that (a Linux job's leftovers); a 
 is said and never fails the release. Here on Windows: a job object with a leftovers stand-in
 (a Windows job object has none, and moves nothing)."""
 import importlib
-import os
 import sys
 import unittest
 from unittest import mock

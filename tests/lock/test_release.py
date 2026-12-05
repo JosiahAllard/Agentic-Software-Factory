@@ -100,7 +100,7 @@ class LockPaths(unittest.TestCase):
 class OwnerLive(unittest.TestCase):
     """release._owner_live(d, alive): False only when alive() says the owner is surely gone."""
 
-    @windows_only("on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run mutex decides, for ids matching ID_RE; these records carry no id")
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run flock decides, for ids matching ID_RE, and these records carry no id (the Linux side: tests/lock/test_pidns.py)")
     def test_a_gone_owner_is_not_live(self):
         self.assertFalse(release._owner_live({"pid": 1234, "ctime": 5}, lambda p, c: False))
         self.assertFalse(release._owner_live({"pid": 1234}, lambda p, c: False))
@@ -194,7 +194,7 @@ class LiveRuns(RunCase):
         live, _, _ = release.live_runs(self.store)
         self.assertEqual(live, ["active/ (unreadable)"])
 
-    @windows_only("on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run mutex decides, for ids matching ID_RE; the test ids r-1 and r-2 do not")
+    @windows_only("process.alive plus K32.OpenMutexW decide on Windows; on Linux release._owner_live (kitlib/lock/release.py) turns alive()==False into None and only the run flock decides, for ids matching ID_RE, and the test ids r-1 and r-2 do not (the Linux side: tests/lock/test_pidns.py)")
     def test_queue_entries_live_gone_and_malformed(self):
         self.write_queue([self.entry("r-1"), self.entry("r-2", ctime=process.own_ctime() + 1),
                           self.entry("r-3", state="bg"), {"id": "r-4", "state": "waiting"},

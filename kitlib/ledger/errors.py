@@ -12,4 +12,9 @@ class Refused(Exception):
 
 class Failed(Exception):
     """A read or write that could not be done (an unreadable file, a missing digest): the tool
-    prints it as `ledger.py: <why>` and exits 1."""
+    prints it as `ledger.py: <why>` and exits 1. `warnings`: lines owed before it (a rulebook that
+    would not load), each printed the same way first."""
+
+    def __init__(self, *args, warnings=()):
+        super().__init__(*args)
+        self.warnings = tuple(warnings)

@@ -19,6 +19,7 @@ from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_folder
 from kitlib.backlog import errors
+from kitlib.backlog import opener
 from kitlib.backlog.errors import Failure, Uncommitted, Usage
 from tools import backlog as backlog_tool
 
@@ -1068,7 +1069,7 @@ class PmDataStore(unittest.TestCase):
         self.repo.commit('configure the store', '.kit.json', cwd=self.wt)
         self.assertEqual(self.status(), [])
         before = self.head()
-        with mock.patch.object(backlog_tool, 'open_store', wraps=backlog_tool.open_store) as opened, \
+        with mock.patch.object(opener, 'open_store', wraps=opener.open_store) as opened, \
                 mock.patch.object(backlog_tool, 'planner', wraps=backlog_tool.planner) as planned:
             rc, out = self.tool('set', 'BAR', '--summary', 'renamed by the tool')
         self.assertEqual(rc, 0, out)

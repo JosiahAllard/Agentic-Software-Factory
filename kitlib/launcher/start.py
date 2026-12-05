@@ -27,14 +27,12 @@ from kitlib.git import cmd
 from kitlib.git import repo as gitrepo
 from kitlib.host import registry
 from kitlib.ledger import rulebook
-from kitlib.launcher import home, lookup, pipes, sessionsettings, state, stop, window
+from kitlib.launcher import home, lookup, pipes, sessionsettings, state, window
 from kitlib.launcher.settings import LaunchError
 
-# the PM's two live names; PM_REF names both
-PM_NAME = stop.PM_RC_NAME
+# the PM's live name in the desktop app; PM_REF names it
 PM_DESKTOP_NAME = 'Project Manager'
-PM_REF = ("the PM (ListAgents shows its session as '%s' in the desktop app, or '%s' when the launcher resumed it)"
-          % (PM_DESKTOP_NAME, PM_NAME))
+PM_REF = "the PM (ListAgents shows its session as '%s' in the desktop app)" % PM_DESKTOP_NAME
 DEFAULT_PROMPT = ('Start up now: run your start-up routine, read your state note (in the '
                   '<repo slug>-coordinator subfolder of the agent temp folder, AGENT_TEMP else TEMP, as '
                   'state-<your session name>.md), then continue the queue in the state note.')
@@ -312,8 +310,8 @@ def home_folder(host, folder, name, whatif=False):
 def entry_start_args(settings, key, entry, account, prompt, predecessor=None, name=None, any_brief=False):
     """start() keyword arguments for a sessions.json entry: its repo, its stem as the name, its
     brief, and no agent for a plain entry. The brief goes to an agent entry only (a hand-off: a
-    plain entry's prompt names its brief already), or to any entry with one when any_brief (after
-    a reboot, as after-reboot.ps1 passed -Brief)."""
+    plain entry's prompt names its brief already), or to any entry with one when any_brief (reboot.py's
+    one-shot, after a boot)."""
     args = dict(repo=entry.get('repo'), account=account, name=name or '%s-a%s' % (entry['stem'], account),
                 prompt=prompt, predecessor=predecessor)
     if entry.get('agent'):

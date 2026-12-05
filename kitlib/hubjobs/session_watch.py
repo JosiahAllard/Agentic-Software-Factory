@@ -1,6 +1,7 @@
 """kitlib.hubjobs.session_watch: the hub server's session watch job, the machine's one session
 watcher. It runs the session checks (kitlib.pmwatch Watcher, docs/session-watch.md) on the code
-the hub loaded and raises their events as job events, pushed to nobody: its health shows them
+the hub loaded and raises their events as job events: a session's idle or stopped and a failed background run go
+to the coordinator of their repository, the rest to nobody, and its health shows them all
 (docs/hub-push.md "Timed jobs").
 
   make(sources) -> jobs.Job      the job, or None when the default host has no watcher readers
@@ -17,9 +18,12 @@ run and replaced whole after every poll. A fresh one records Watcher.start's bas
 first run is silent (REMOTE excepted); a hub restart reads it back, so nothing is
 reported twice. An unreadable one is a fresh baseline.
 
-Push: at most one per run, through ctx.event: one event gives its kind as the word (idle,
-stopped, usage, reset, bgfail, locknotice, remote, limit, error) and its subject (session, account, run
-or notice id, the failed check) as the detail; a usage or reset event's detail is
+Push: through ctx.event. An idle or stopped event of a session sessions.json gives a repo (not a
+coordinator: its own would wake itself) and a bgfail event whose alert names its repo (the line's
+`repo=`) are one push each, the word and `<repo>:<subject>` as the detail: to that repo's
+coordinator (kitlib.hubsite.push JOB_EACH). Any other event is as before, at most one push for
+all of them: its kind as the word (usage, reset, locknotice, remote, limit, error) and its
+subject (account, run or notice id, the failed check) as the detail, to nobody; a usage or reset event's detail is
 <account>:<window>:<percentage now> (`2:seven_day:96`; a reset is always the weekly window), in
 push.field's characters. Several give `events` with their count. The event lines themselves are
 free text, so they never go in a push: the run's note, health's
@@ -67,6 +71,26 @@ def make(sources):
     # sources.settings is read at each check: the hub sets it once its store is open
     return jobs.Job(NAME, EVERY_S, SessionWatch(
         host, settings=lambda: (getattr(sources, 'settings', None) or dict)()))
+
+
+ROUTED = ('idle', 'stopped', 'bgfail')     # the words pushed to a repo's coordinator
+_REPO = re.compile(r'BGFAIL run (\S+) repo=(\S+)')
+
+
+def pushes_of(events, repos):
+    """[(word, detail)] of one run's pushes: module docstring "Push". `repos` is {session name:
+    repo} (kitlib.pmwatch session_repos). A routed event with no repo is not pushed."""
+    out, rest = [], []
+    for line in events:
+        word, subject = push_of([line])
+        if word not in ROUTED:
+            rest.append(line)
+            continue
+        m = _REPO.match(line)
+        repo = m.group(2) if m else repos.get(subject)
+        if repo and subject:
+            out.append((word, '%s:%s' % (repo, subject)))
+    return out + ([push_of(rest)] if rest else [])
 
 
 def push_of(events):
@@ -123,7 +147,8 @@ class SessionWatch(object):
         if events:
             stamp = time.strftime('%H:%M:%S', time.localtime(now))
             self.recent.extend('%s %s' % (stamp, e) for e in events)
-            ctx.event(*push_of(events))
+            for push in pushes_of(events, W.session_repos(sessions)):
+                ctx.event(*push)
         W.save_state(self.path, self.watcher.s)
         if not self.recent:
             return 'no events yet'

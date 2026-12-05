@@ -264,7 +264,7 @@ tests/hubsite/test_page.py (the note beside a to-do's note box).
 The timed job `machine-check` (`kitlib/hubjobs/machine_check.py`, every 900 s) checks this
 machine's set-up, read only, and says what it found in its health block's `note` (GET /health
 `jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). These checks were the PM session-start
-checklist's until PMSTART-SPLIT; the hub runs them now for every session kind. Each run reads the
+checklist's until it was retired; the hub runs them now for every session kind. Each run reads the
 machine config of the hub's home.
 
 - The note starts with `ok` exactly when every check passed: `ok (<n> checks)`. Otherwise it is

@@ -118,15 +118,19 @@ job, an unreadable status) 'none'. Nothing is pushed for it: watcher_status() ->
 snapshot's and GET health's `watcher` (Api.watcher_seen), and the job's own health shows it.
 
 Jobs (the hub's timed jobs, kitlib.hubsite.jobs): job_event(name, event, detail=None), on any
-thread, owes one `job <name> <event> detail:<detail>` push when the event is one of REPO_EVENTS
-(each names one record or branch of one repository: owed once per detail): `unblocked`,
-`promote-revert`, `promote-red` and `promote-machine-red` go to the coordinator of the
-configured repository the detail's first field names (_coordinator_named), `approval-expired`
+thread, owes one `job <name> <event> detail:<detail>` push when the event is one of JOB_EACH
+(each names one record, branch, session or run of one repository: owed once per detail):
+`unblocked`, `promote-revert`, `promote-red` and `promote-machine-red` go to the coordinator of
+the configured repository the detail's first field names (_coordinator_named), `approval-expired`
 to the coordinator of the expired approval's own repository (the detail's third field, read from
-the store: _coordinator). Any other event, and one whose repository has no coordinator, is
-pushed to nobody: the job's health block shows it. The thread sends each owed one every round
-(send_jobs), tried on the same schedule until a try is written or GIVE_UP_S passes. Owed job
-pushes live in memory only, never in the outbox: a restart drops them.
+the store: _coordinator). The session-watch job's `bgfail` (`<repo>:<run id>`) goes the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
+(LIVE_ONLY: _job_to takes the first live key of Api.named_keys, and with none live, or a host
+whose delivery object has no key-resolving `resolve`, the push is dropped at once, logged, never
+retried: stale news). Any other event, and one whose repository has no coordinator, is pushed
+to nobody: the job's health block shows it, and no event goes to `pm`. The thread sends each
+owed one every round (send_jobs), tried on the same schedule until a try is written or
+GIVE_UP_S passes. Owed job pushes live in memory only, never in the outbox: a restart drops
+them.
 
 Files, in `folder` (the launcher's state_dir):
   push-outbox.json         {"<kind>:<id>": {kind, id, event, fingerprint, status, repo, from,
@@ -201,6 +205,15 @@ OUTBOX = 'push-outbox.json'
 # The job events pushed (module docstring "Jobs"), each owed once per detail and sent to the
 # coordinator of the one repository it names, with what to do: each names one thing.
 JOB_EACH = {
+            'idle': 'A session of your repository has gone quiet past the idle window; detail '
+                    'names the repository and the session. Look at it only if it should be '
+                    'working. No reply is needed.',
+            'stopped': 'A session of your repository was stopped by the launcher with no '
+                       'successor; detail names the repository and the session. Start it again '
+                       'only if its work is not done. No reply is needed.',
+            'bgfail': 'A background lock run of your repository failed; detail names the '
+                      'repository and the run id. Its alert file in the lock store says why '
+                      '(`machine_lock.py status`). Fix the cause and run it again.',
             'unblocked': 'A hub timed job cleared a hold whose `until` condition was met: the '
                          'record named in detail (<repo>:<ID>) is unblocked; `backlog.py show '
                          '<ID>` gives the commit. No reply is needed.',
@@ -239,6 +252,9 @@ JOB_EACH = {
                                    'fix to mark and no culprit to hunt, and promote.py refuses '
                                    'both. A new staging tip clears it, or deleting the attempt\'s folder once the '
                                    'machine is fixed. Nothing was reverted or pushed.'}
+# idle and stopped are stale news: sent to a live coordinator only, else dropped at once, never
+# retried for GIVE_UP_S (a pile of them would reach a restarted coordinator in one burst)
+LIVE_ONLY = ('idle', 'stopped')
 UNDELIVERED = 'push-undelivered.jsonl'
 COLLECTIONS = {'questions': 'question', 'todos': 'todo', 'approvals': 'approval',
                'stories': 'story', 'skill_edits': 'skill_edit'}
@@ -596,6 +612,10 @@ class PushWorker(object):
             except HubError:
                 doc = None
             return self._coordinator(doc.get('repo')) if isinstance(doc, dict) else ''
+        if owed['event'] in LIVE_ONLY:
+            with sessions_once():
+                keys = [k for k in self._api_list('named_keys', parts[0]) if k]
+            return self._first_live(keys) or ''
         return self._coordinator_named(parts[0])
 
     def send_jobs(self):

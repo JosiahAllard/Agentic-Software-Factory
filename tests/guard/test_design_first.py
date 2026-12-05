@@ -1,6 +1,6 @@
 """Design before source (docs/guard-rules.md `design-first`): in a linked worktree, a source write, to a new file or an
 existing one, passes only when the pointer kit-design-review names an analyst whose final report approves the branch
-and the design file's current hash (checks a-i), or an old approval (kit-design.json) names the branch. A pass is kept
+and the design file's current hash (checks a-i). A pass is kept
 in kit-design-pass, so a later write reads no transcript. A test or a doc write is not held, and neither is the
 coordinator's own session. Transcripts are planted under the world's temp home and read by the Claude reader."""
 import hashlib
@@ -35,7 +35,6 @@ class DesignFirst(unittest.TestCase):
         self.w = W.World()
         self.addCleanup(self.w.cleanup)
         self.git_dir = os.path.join(self.w.main, '.git', 'worktrees', 'wt')
-        self.approval = os.path.join(self.git_dir, dr.OLD_FILE)
         self.w.approve_wt = False               # the world's worktree comes approved
         os.makedirs(self.git_dir)
         os.makedirs(os.path.join(self.w.wt, 'pkg'))
@@ -93,6 +92,13 @@ class DesignFirst(unittest.TestCase):
             self.passed(self.write(*parts))
         self.assertEqual(dr.read_pass(self.git_dir),
                          {'reviewer': AID, 'branch': 'kit/wt', 'file': self.design, 'sha256': self.sha})
+
+    def test_a_detached_head_is_refused_though_its_branch_has_an_approval(self):
+        W.World.approve(self.git_dir, 'kit/wt')
+        self.passed(self.write('pkg', 'new.py'))
+        self.w.git.current_branch = lambda cwd: ('', None)
+        self.refused(self.write('pkg', 'new.py'))
+        del self.w.git.current_branch
 
     def test_each_flaw_blocks_the_write(self):
         session = '9f1c2a3b-0000-4000-8000-000000000001'
@@ -215,23 +221,6 @@ class DesignFirst(unittest.TestCase):
     def test_a_coordinator_session_passes_and_a_topic_session_is_held(self):
         self.passed(self.write('pkg', 'new.py', env={context.ROLE_ENV: 'coordinator'}, sub=False))
         self.refused(self.write('pkg', 'new.py', env={context.ROLE_ENV: 'topic'}, sub=False))
-
-    def test_an_old_approval_still_approves_its_branch(self):
-        W.World.approve(self.git_dir, 'kit/other')
-        self.refused(self.write('pkg', 'new.py'))
-        W.World.approve(self.git_dir, 'kit/wt')
-        self.passed(self.write('pkg', 'new.py'))
-        self.w.git.current_branch = lambda cwd: ('', None)
-        for text in ('{"branch": "kit/wt"}', '{"branch": ""}'):      # an empty branch approves no detached HEAD
-            with open(self.approval, 'w', encoding='utf-8') as f:
-                f.write(text)
-            self.refused(self.write('pkg', 'new.py'))
-        del self.w.git.current_branch
-        for text in ('{', '[]', '{"branch": 1}', '"kit/wt"', '[' * 100000):
-            with open(self.approval, 'w', encoding='utf-8') as f:
-                f.write(text)
-            self.refused(self.write('pkg', 'new.py'))
-        self.assertEqual(self.calls, [])
 
     def test_a_doc_path_that_links_out_of_the_worktree_is_source(self):
         os.makedirs(os.path.join(self.w.wt, 'docs'))

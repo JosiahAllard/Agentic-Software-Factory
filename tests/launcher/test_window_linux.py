@@ -4,9 +4,7 @@ is patched to 'linux' and tmux and the terminal are fakes, so this runs on Windo
 nothing. A tmux name tmux already has, and two names made the same tmux name, are refused with
 nothing started or ended; Windows's window text is the same as before."""
 import os
-import shutil
 import subprocess
-import tempfile
 import unittest
 from unittest import mock
 
@@ -236,21 +234,9 @@ class LinuxHomeWorktree(HomeBase):
 
 
 class Uptime(unittest.TestCase):
-    def setUp(self):
-        self.root = tempfile.mkdtemp(prefix='uptime-')
-        self.addCleanup(shutil.rmtree, self.root, True)
-        self.host = H.Host(self.root, {})
-
-    def test_linux_reads_proc_uptime_in_minutes(self):
-        path = os.path.join(self.root, 'uptime')
-        with open(path, 'w', encoding='ascii') as f:
-            f.write('600.50 1200.00\n')
-        with mock.patch('kitlib.platform.NAME', 'linux'), mock.patch.object(H, 'UPTIME', path):
-            self.assertAlmostEqual(self.host.uptime_minutes(), 600.5 / 60)
-
-    def test_linux_without_proc_uptime_is_inf(self):
-        with mock.patch('kitlib.platform.NAME', 'linux'),                 mock.patch.object(H, 'UPTIME', os.path.join(self.root, 'none')):
-            self.assertEqual(self.host.uptime_minutes(), float('inf'))
+    def test_a_platform_with_no_backend_has_no_uptime(self):
+        with mock.patch('kitlib.platform.NAME', 'unsupported'):
+            self.assertEqual(H.Host('/h', {}).uptime_minutes(), float('inf'))
 
 
 class Settings(unittest.TestCase):

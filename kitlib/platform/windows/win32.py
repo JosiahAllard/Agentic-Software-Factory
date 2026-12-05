@@ -211,7 +211,8 @@ K32_PROTOTYPES = {_n: (_r, _a) for _n, _r, _a in (
                                                 ctypes.c_int, BOOL)),
         ("LockFileEx", BOOL, (H, DW, DW, DW, DW, ctypes.POINTER(OVERLAPPED))),
         ("UnlockFileEx", BOOL, (H, DW, DW, DW, ctypes.POINTER(OVERLAPPED))),
-        ("GetFinalPathNameByHandleW", DW, (H, wintypes.LPWSTR, DW, DW)))}
+        ("GetFinalPathNameByHandleW", DW, (H, wintypes.LPWSTR, DW, DW)),
+        ("GetTickCount64", ctypes.c_ulonglong, ()))}
 K32 = LazyDLL("kernel32", K32_PROTOTYPES, use_last_error=True)
 
 NTDLL = LazyDLL("ntdll", {

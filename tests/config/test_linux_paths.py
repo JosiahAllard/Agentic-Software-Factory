@@ -162,7 +162,8 @@ class PointerFiles(unittest.TestCase):
 
     def test_the_registry_reader_reads_the_files_on_linux(self):
         write(self.user_file, '/srv/pm\n')
-        with mock.patch.object(pointer, '_winreg', side_effect=AssertionError('registry read')):
+        with mock.patch.object(pointer.registry_io, 'read_value',
+                               side_effect=AssertionError('registry read')):
             self.assertEqual(pointer.registry(), ('/srv/pm', None))
             with mock.patch.object(user, 'fenced', return_value=False):
                 self.assertEqual(pointer.read_raw(), ('/srv/pm', None))

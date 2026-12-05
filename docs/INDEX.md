@@ -36,6 +36,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/modules/guard-design.md` | low-level design: guard rules, parser, role policy, hook runner, agent view | changing the guard or a hook | kw: design, lld, guard, hookrun, role-policy
 - `docs/modules/install-design.md` | low-level design: kit export, machine setup, installers, templates | changing install or refresh | kw: design, lld, install, pluginsource, machine-setup, export
 - `docs/modules/extras-design.md` | low-level design: Blender bridge and the optional packages | changing an optional package | kw: design, lld, extras, optional, blender, bridge
+- `docs/modules/kitmcp-design.md` | low-level design: the kit's own MCP servers, the one Server, the read tools, results and errors | adding or changing a kit MCP tool | kw: design, lld, kitmcp, kit-mcp, read-tools
 - `docs/agent-profile.md` | this repo's profile for worker agents | starting a task | kw: profile, branches, build, test
 - `.claude/agent-profile.md` | stub: the profile moved to docs/agent-profile.md | an agent names the old path | kw: profile
 - `.claude/coordinator-profile.md` | this repo's coordinator profile: risk map pointer, agent types, owner decisions | coordinating the kit | kw: coordinator, profile

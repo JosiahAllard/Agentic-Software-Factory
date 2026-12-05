@@ -856,7 +856,7 @@ class LiveRecords(ApiCase):
 
     entry = MoveToTop.entry
 
-    @windows_only("a waiting entry with pid 0 is dead only on Windows (kitlib.proc.process.alive)")
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free, and this test holds the run mutex")
     def test_live_runs_and_waiting_entries_on_their_keys(self):
         self.live_record(R_LIVE, branch="kit/slug", role="agent", layout="t24 cpu 12",
                          tree="a" * 40, session="s-1")

@@ -1139,7 +1139,7 @@ class Resources(StoreCase):
         [line] = [x for x in self.store.history_records() if x["id"] == second.id]
         self.assertEqual(line.get("wait_on"), rec["wait_on"])
 
-    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free; the entry pid is the live test process, so it is never dead")
     def test_a_dead_holders_resource_is_freed_by_the_prune(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d0d0d0"
@@ -1161,7 +1161,7 @@ class Resources(StoreCase):
             s.release()
         self.assertIn("run %s died holding resource %s; it is free" % (rid, LAND), said)
 
-    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free; the entry pid is the live test process, so it is never dead")
     def test_a_dead_run_holding_slots_and_the_resource_frees_both_for_the_next_claimant(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d1d1d1"
@@ -1183,7 +1183,7 @@ class Resources(StoreCase):
         [line] = [t for t in said if rid in t]
         self.assertIn("died holding it; it is free; so is resource %s" % LAND, line)
 
-    @windows_only("the Windows repo path q:/repo names the landing resource and its dead holder")
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free; the entry pid is the live test process, so it is never dead")
     def test_a_dead_waiter_naming_the_resource_is_dropped_and_does_not_keep_it(self):
         self.confine(2)
         rid = "r-20261006T120000Z-d2d2d2"

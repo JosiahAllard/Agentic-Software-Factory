@@ -21,7 +21,6 @@ import os
 import stat
 
 from kitlib import platform
-from kitlib.platform import dll
 
 REPARSE_POINT = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
 ADMINISTRATORS = 'S-1-5-32-544'
@@ -111,6 +110,7 @@ def _win():
         return _API[0]
     import ctypes
     from ctypes import wintypes
+    from kitlib.platform import dll
     advapi = dll.windll('advapi32', use_last_error=True)
     kernel = dll.windll('kernel32', use_last_error=True)
     vp, dw, h = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE

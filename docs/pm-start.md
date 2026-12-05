@@ -1,6 +1,6 @@
 # PM session-start checklist
 
-Retired by PMSTART-SPLIT. The code is gone and the claude host has no `pm` start part, so no PM
+Retired. The code is gone and the claude host has no `pm` start part, so no PM
 session gets a checklist: a session whose settings still run `boot/hook.py claude SessionStart pm`
 gets the hook entry's soft failure (plain text, exit 0). The checks that served every session moved:
 
@@ -18,7 +18,7 @@ gets the hook entry's soft failure (plain text, exit 0). The checks that served 
   task name line.
 
 What follows, down to "Config", is the PM-only part of the retired checklist, kept as the record
-until PM-REMOVE-TEXT removes the PM role and this file. "Config" and "Hook" still hold: the
+until the PM role's removal takes out the role and this file. "Config" and "Hook" still hold: the
 `pm_start` key keeps its other readers.
 
 Checks it printed: standing rules, the hub (with the hub's session watch), the hand-off file ("Hand-off file"), reminders due, and coordinators not running (no host session process, the images `hosts.json` names, with the exact, case-sensitive `--remote-control` name, as `kitlib/launcher/lookup.py`); each coordinator line named the

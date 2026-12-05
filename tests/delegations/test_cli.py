@@ -128,7 +128,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(calls, [('D-001', [('name', 'alpha')], 'hub:A-001', 'HUB')])
 
     def test_the_run_gets_the_default_checks(self):
-        # the checklist-line precondition went with the PM start checklist (PMSTART-SPLIT)
+        # the checklist-line precondition went with the PM start checklist
         self.write_list()
         res = drun.Result('H-kit-0002', ['tool.exe'], 0, None)
         self.main('run', 'D-001', '--arg', 'name=alpha', '--approval', 'hub:A-001', result=res)

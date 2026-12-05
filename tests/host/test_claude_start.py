@@ -1,7 +1,7 @@
 """ADAPTER.start_text and ADAPTER.start_parts on Claude Code: the text each start hook adds, by its
 part (what boot/hook.py writes and tools/agent_view.py "At start" shows), and the parts a role runs:
 the plugin's hooks.json (the header, the coordinator rules) for every session, whatever its role.
-The PM checklist part ('pm') is gone (PMSTART-SPLIT): naming it is a ValueError."""
+The PM checklist part ('pm') is gone: naming it is a ValueError."""
 import os
 import unittest
 from unittest import mock

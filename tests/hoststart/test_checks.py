@@ -11,7 +11,7 @@ from kitlib.proc import listing
 
 class Checks(unittest.TestCase):
     def test_pm_gets_the_machine_config_check_only_and_no_claude_discovery(self):
-        # the pm checklist is gone (PMSTART-SPLIT): no standing, eng_review, handoff or reminders row
+        # the pm checklist is gone: no standing, eng_review, handoff or reminders row
         with mock.patch.object(listing, 'list_processes', side_effect=AssertionError('wrong host')):
             rows = hoststart.shared_checks('pm', os.getcwd(), config_lines=lambda: ['machine config: x'],
                     now=datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc))

@@ -274,7 +274,7 @@ class Schema(Home):
     def test_triggers(self):
         self.assertIn('must not be empty', self.refused_op(trigger=[]))
         self.assertIn('must be one of', self.refused_op(trigger=['cron']))
-        # the PM start checklist and its trigger and precondition are gone (PMSTART-SPLIT)
+        # the PM start checklist and its trigger and precondition are gone
         self.assertIn('must be one of', self.refused_op(trigger=['standing:pm-start-checklist']))
         self.assertIn('twice', self.refused_op(trigger=['owner-session', 'owner-session']))
 

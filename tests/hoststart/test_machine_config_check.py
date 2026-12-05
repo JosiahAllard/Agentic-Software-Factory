@@ -30,7 +30,7 @@ class MachineConfigCheck(unittest.TestCase):
                                        coordinator_config=cfg, machine_config={}, **kw)
 
     def test_pm_shows_only_the_machine_config_check(self):
-        # the pm checklist is gone (PMSTART-SPLIT): no standing rule, eng_review or reminders row
+        # the pm checklist is gone: no standing rule, eng_review or reminders row
         rows = self.rows('pm')
         self.assertEqual(rows[-1], configcheck.NO_POINTER)
         self.assertFalse([r for r in rows if 'standing rule' in r], rows)

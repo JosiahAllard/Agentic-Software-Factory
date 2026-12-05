@@ -217,5 +217,36 @@ class Stop(unittest.TestCase):
         self.refused('names the PM session', 'pm-b', [fork])
 
 
+
+def rc_row(name, created=None):
+    return {'Name': 'claude.exe', 'CommandLine': 'claude.exe --remote-control %s -n %s' % (name, name),
+            'Created': created}
+
+
+class RunningCoordinators(unittest.TestCase):
+    """lookup.running_coordinators: the hub's running view."""
+
+    def run_view(self, sessions, rows):
+        with mock.patch.object(lookup, 'launched', lambda procs: list(procs)):
+            return lookup.running_coordinators(sessions, rows)
+
+    def test_each_running_entry_with_its_session_account_and_earliest_start(self):
+        sessions = {'_n': 'x', 'kit': {'repo': 'kit', 'agent': True, 'stem': 'kit-c', 'name': 'kit-c-a1', 'account': 1},
+                    'trainer': {'repo': 'ret', 'agent': True, 'stem': 'trainer', 'name': 'trainer-a1', 'by': 'ret'},
+                    'down': {'repo': 'd', 'agent': True, 'stem': 'down', 'name': 'down-a1'},
+                    'plain': {'repo': 'p', 'agent': False, 'stem': 'p', 'name': 'p-a1'}}
+        rows = [rc_row('kit-c-a2', '2026-12-05T10:00:00'), rc_row('kit-c-a2', '2026-12-05T09:00:00'),
+                rc_row('trainer-a1'), rc_row('p-a1', '2026-12-05T08:00:00'), {'Name': 'x'}]
+        got = self.run_view(sessions, rows)
+        since = lookup.row_created({'Created': '2026-12-05T09:00:00'})
+        self.assertEqual(got, [
+            {'repo': 'kit', 'key': 'kit', 'session': 'kit-c-a2', 'account': '2', 'since': since, 'by': None},
+            {'repo': 'ret', 'key': 'trainer', 'session': 'trainer-a1', 'account': '1', 'since': None, 'by': 'ret'}])
+
+    def test_a_name_without_an_account_falls_back_to_the_entrys_as_text(self):
+        sessions = {'k': {'repo': 'r', 'agent': True, 'stem': 'k', 'name': 'k', 'account': 3}}
+        self.assertEqual(self.run_view(sessions, [rc_row('k')])[0]['account'], '3')
+
+
 if __name__ == '__main__':
     unittest.main()

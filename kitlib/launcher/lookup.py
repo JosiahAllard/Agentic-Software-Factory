@@ -6,10 +6,12 @@ Its name is the --remote-control argument (else -n), matched exactly and case-se
 "x-a1" never matches "x-a1-r2". Process rows are dicts with Name, CommandLine, ExecutablePath,
 ProcessId and ParentProcessId (kitlib.proc.listing.list_processes, or a test's list).
 """
+import datetime
 import re
 
 from kitlib import platform
 from kitlib.host import registry
+from kitlib.launcher import state
 from kitlib.launcher.settings import LaunchError
 from kitlib.proc import listing
 
@@ -87,14 +89,64 @@ def live_session_names(procs):
 
 def down_entries(sessions, alive):
     """[(key, entry)] of the sessions.json entries that should run and do not: an object with a
-    name, `autostart` not false, and no live session of exactly that name in `alive` (exact,
-    case-sensitive, as find_exact). The PM checklist's coordinator lines
+    name, `autostart` not false, no `by` (an extra its coordinator starts: state.extra_of), and no
+    live session of exactly that name in `alive` (exact, case-sensitive, as find_exact). The PM checklist's coordinator lines
     and the hub's coordinator restart job (kitlib.hubjobs.coord_restart) both read it, each
     passing sessions with the owner's hub switches already applied
     (kitlib.hubclient.ownersettings.apply), so `autostart` is the effective value."""
     return [(key, e) for key, e in sessions.items()
             if isinstance(e, dict) and e.get("name") and e.get("autostart") is not False
-            and e["name"] not in alive]
+            and not state.extra_of(e) and e["name"] not in alive]
+
+
+_ACCOUNT = re.compile(r'-a(\d+)(?:-r\d+)?\Z')
+
+
+def name_account(name):
+    """The N of a <stem>-a<N>[-r<k>] name, as text, or None."""
+    m = _ACCOUNT.search(name or '')
+    return m.group(1) if m else None
+
+
+def row_created(row):
+    """A process row's Created (ISO, kitlib.proc.listing.list_processes) as epoch seconds, or None."""
+    try:
+        return datetime.datetime.fromisoformat(row.get('Created') or '').timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def running_coordinators(sessions, procs):
+    """[{repo, key, session, account, since, by}], sorted by repo then key, of each agent entry of
+    `sessions` (sessions.json's dict, or its (key, entry) pairs) with a launched session of its
+    name or stem running in `procs` (process rows): `session` the newest-named live session of
+    the stem, `account` its name's N (name_account), else the entry's account as text, `since`
+    the earliest Created (epoch seconds) of the stem's live processes, as the hub's restart job
+    keeps started_at, None when no row has one; `by` the entry's state.extra_of."""
+    created = {}
+    for p in launched(procs):
+        n = rc_name(p.get('CommandLine'))
+        if n:
+            t = row_created(p)
+            created.setdefault(n, [])
+            if t is not None:
+                created[n].append(t)
+    pairs = sessions.items() if isinstance(sessions, dict) else sessions
+    out = []
+    for key, e in pairs:
+        if key.startswith('_') or not isinstance(e, dict) or not e.get('agent'):
+            continue
+        stem, name = e.get('stem'), e.get('name')
+        mine = sorted(n for n in created if n == name or of_stem(n, stem))
+        if not mine:
+            continue
+        times = [t for n in mine for t in created[n]]
+        acct = name_account(mine[-1])
+        if acct is None and e.get('account') not in (None, ''):
+            acct = str(e.get('account'))
+        out.append({'repo': e.get('repo'), 'key': key, 'session': mine[-1], 'account': acct,
+                    'since': min(times) if times else None, 'by': state.extra_of(e)})
+    return sorted(out, key=lambda r: (str(r['repo']), r['key']))
 
 
 _N = re.compile(r"""(?:^|\s)-n\s+(?:"([^"]*)"|'([^']*)'|(\S+))""")

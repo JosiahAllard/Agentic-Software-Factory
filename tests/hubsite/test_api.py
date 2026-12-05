@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -23,6 +24,7 @@ from kitlib.hubsite import backlog as hbacklog
 from kitlib.hubsite import jobs, refile
 from kitlib.hubsite.api import AGENT, BASE, OWNER
 from kitlib.hubsite.store import HubError, Store
+from kitlib.launcher import lookup as llookup
 from kitlib.launcher import settings as lsettings
 from kitlib.maintlint import result as lint_result
 from tests.backlog.helpers import rec
@@ -3391,6 +3393,102 @@ class SettingsTest(ApiCase):
                            {'setting': 'coordinator', 'key': 'kit', 'value': 'off'}, more=('id',))
         self.assertEqual(got['error']['id'], 'coordinator-kit')
         self.assertEqual(self.switch('kit', 'off', if_version=1)['version'], 2)
+
+    def test_one_row_per_repo_and_an_extra_is_no_switch(self):
+        self.entries += [('trainer', {'repo': 'Kit', 'agent': True, 'by': 'kit'}),
+                         ('fleet', {'repo': 'PM', 'agent': True}), ('agents', {'repo': 'PM', 'agent': True})]
+        rows = self.ok('GET', '/settings', AGENT)['coordinators']
+        self.assertEqual([(r['repo'], r['key'], r['extras'], r['problem'] is not None) for r in rows],
+                         [('C', 'spare', [], False), ('Kit', 'kit', ['trainer'], False), ('P', 'paused', [], False),
+                          ('PM', None, [], True)])
+        self.refused('invalid', 'key', 'POST', '/settings', OWNER,
+                     {'setting': 'coordinator', 'key': 'trainer', 'value': 'on'})
+        self.refused('invalid', 'key', 'POST', '/settings', OWNER,
+                     {'setting': 'coordinator', 'key': 'fleet', 'value': 'on'})
+
+
+class CoordinatorsTest(ApiCase):
+    """GET coordinators (anybody's) and POST coordinators/start (the local owner's only):
+    docs/hub-records.md "Coordinators"."""
+
+    def setUp(self):
+        ApiCase.setUp(self)
+        self.entries = [('kit', {'repo': 'Kit', 'agent': True, 'stem': 'kit-c', 'name': 'kit-c-a1', 'account': 1}),
+                        ('trainer', {'repo': 'Kit', 'agent': True, 'stem': 'trainer', 'name': 'trainer-a1', 'by': 'kit'}),
+                        ('fleet', {'repo': 'PM', 'agent': True}), ('agents', {'repo': 'PM', 'agent': True})]
+        self.rows = [{'Name': 'claude.exe', 'CommandLine': 'claude.exe --remote-control kit-c-a2 -n kit-c-a2',
+                      'Created': '2026-12-05T09:00:00'}]
+        self.started = []
+        self.api = api.Api(self.store, session_keys=KNOWN, clock=CLOCK,
+                           coordinator_entries=lambda: list(self.entries), processes=lambda: list(self.rows),
+                           launcher_accounts=lambda: [{'n': '1', 'signed_in': True}, {'n': '2', 'signed_in': False}])
+        self.api.coord_start = lambda key, account: self.started.append((key, account))
+        self.api.coord_starts = lambda: {'queued': ['kit'], 'last': {'kit': {'account': '2', 'at': NOW, 'code': 1,
+                                                                             'lines': ['not signed in']}}}
+        launched = mock.patch.object(llookup, 'launched', lambda procs: list(procs))
+        launched.start()
+        self.addCleanup(launched.stop)
+
+    def start(self, body, **kw):
+        return self.ok('POST', '/coordinators/start', OWNER, body, via='web', **kw)
+
+    def test_the_list_gives_repos_accounts_running_and_the_owners_starts(self):
+        got = self.ok('GET', '/coordinators', AGENT)
+        self.assertEqual(got['repos'][0], {'repo': 'Kit', 'key': 'kit', 'problem': None})
+        self.assertIsNone(got['repos'][1]['key'])
+        self.assertEqual(got['accounts'][1], {'n': '2', 'signed_in': False})
+        (run,) = got['running']
+        self.assertEqual({k: run[k] for k in ('repo', 'key', 'session', 'account', 'by')},
+                         {'repo': 'Kit', 'key': 'kit', 'session': 'kit-c-a2', 'account': '2', 'by': None})
+        self.assertIsInstance(run['since'], float)
+        self.assertEqual(got['queued'], ['Kit'])
+        self.assertEqual(got['last_start']['Kit']['code'], 1)
+
+    def test_a_starts_output_keeps_its_paths_for_the_local_owner_only(self):
+        line = 'refused: %s is stale' % os.path.join('Q:' + os.sep, 'cfg', 'usage.json')   # a local path
+        self.api.coord_starts = lambda: {'queued': [], 'last': {'kit': {'account': '1', 'at': NOW, 'code': 1,
+                                                                        'lines': [line]}}}
+
+        def lines(role, **kw):
+            return self.ok('GET', '/coordinators', role, **kw)['last_start']['Kit']['lines']
+        self.assertEqual(lines(OWNER, via='web'), [line])
+        cut = ['refused: .../usage.json is stale']
+        self.assertEqual(lines(OWNER, via='tunnel'), cut)
+        self.assertEqual(lines(AGENT), cut)
+
+    def test_a_failed_listing_is_said_and_the_rest_still_answers(self):
+        def timed_out():
+            raise subprocess.TimeoutExpired('list', 15)
+        self.api.processes = timed_out
+        got = self.ok('GET', '/coordinators', OWNER)
+        self.assertEqual((got['running'], got['running_error']), ([], 'the process listing timed out'))
+        self.assertEqual(len(got['repos']), 2)
+
+    def test_the_local_owner_queues_a_start_by_repo(self):
+        self.assertEqual(self.start({'repo': 'Kit', 'account': 1}), {'queued': 'Kit', 'key': 'kit',
+                                                                    'account': '1', 'revision': mock.ANY})
+        self.start({'repo': 'Kit', 'account': 'auto'})
+        self.assertEqual(self.started, [('kit', '1'), ('kit', 'auto')])
+
+    def test_only_the_local_owner_starts_one_whatever_via_says(self):
+        body = {'repo': 'Kit', 'account': '1'}
+        self.refused('forbidden', None, 'POST', '/coordinators/start', AGENT, body, via='web')
+        self.refused('forbidden', None, 'POST', '/coordinators/start', OWNER, body, via='tunnel')
+        self.refused('forbidden', None, 'POST', '/coordinators/start', OWNER, body, via='web', agent_words=True)
+        self.assertEqual(self.started, [])
+
+    def test_a_repo_or_account_not_listed_is_invalid(self):
+        for body, field in (({'repo': 'Nope', 'account': '1'}, 'repo'), ({'repo': 'PM', 'account': '1'}, 'repo'),
+                            ({'repo': 'trainer', 'account': '1'}, 'repo'), ({'repo': 'Kit', 'account': '3'}, 'account'),
+                            ({'repo': 'Kit', 'account': True}, 'account'), ({'repo': 'Kit'}, 'account')):
+            with self.subTest(body=body):
+                self.refused('invalid', field, 'POST', '/coordinators/start', OWNER, body, via='web')
+        self.assertEqual(self.started, [])
+
+    def test_no_restart_job_is_unavailable(self):
+        self.api.coord_start = None
+        self.refused('unavailable', 'repo', 'POST', '/coordinators/start', OWNER, {'repo': 'Kit', 'account': '1'},
+                     via='web')
 
 
 class FindingViews(object):

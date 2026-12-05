@@ -98,8 +98,24 @@ A run's note names every agent entry (sessions.json `agent` true, key not `_`-pr
 not running, neither its name nor another session of its stem live (not_running): one the job
 decides on gets its own `KEY: <reason>`; one it never restarts is in one `left down: KEY
 (autostart off), ...` note, with the first reason that holds, tested in this order: `no name`
-(its liveness cannot be read, so it is tested first), `no stem`, `autostart off`. The note says
-`every coordinator is running` only when there is none.
+(its liveness cannot be read, so it is tested first), `no stem`, `started by <key>` (an entry with
+`by`, an extra its own coordinator starts: down_entries never lists it, so the job never starts it),
+`autostart off`. The note says `every coordinator is running` only when there is none.
+
+Owner starts. The hub's Settings page asks for a repo's coordinator on an account (POST
+coordinators/start, the local owner's: kitlib.hubsite.apicoords); make publishes
+`sources.coord_start(key, account)`, which queues it (RestartJob.request: newest per key wins) and
+runs the job at once through `sources.run_job` (serve sets it: jobs.Jobs.run_now) on a thread of its
+own, and `sources.coord_starts()`, what is queued and each key's last outcome. A run takes one
+queued request (the oldest) before the down loop, and it is that run's one start: the down loop
+starts nothing and the ready pass is skipped. A request that arrives while a run is going (run_now
+refuses then) is taken at that run's end when the run started nothing, else by the next run. Its
+child is `launch.py start --session KEY --account N` (start_argv, run_child), which refuses a stem
+already running or an account not signed in. Only a child that exits 0 writes the record:
+`started_at` now (the new session's start, owner_since's baseline, so an owner answer pending
+before it wakes it no more) and `held` dropped; `starts` is left alone (the owner's start counts
+toward no cap or backoff) and the key's down count is cleared. A child that fails is in its outcome
+and the run's note, never a job failure, and is not retried.
 
 Ready records. A run that starts no down coordinator then reads the hub's newest hand-off record of
 each running coordinator (HubReads.handoffs) and acts on one record of kind `restart` (`launch.py
@@ -141,6 +157,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 from kitlib import kitroot, platform, pmwatch
@@ -169,7 +186,6 @@ START_TIMEOUT_S = 180          # launch.py start opens a window and polls ~20 s 
 STATE_FILE = 'coord-restart.json'
 STOP_LOG = 'stop.log'
 _STOP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) stopped '([^']*)' .*; successor '([^']*)'")
-_ACCOUNT = re.compile(r'-a(\d+)(?:-r\d+)?\Z')
 STAMP_S = 1                    # stop.log stamps are whole seconds (pmwatch.stop_log_reader's allowance)
 DETAIL_MAX = 64                # kitlib.hubclient.push field(): a header field's length
 _STAMP = '%Y-%m-%d %H:%M:%S'
@@ -192,6 +208,7 @@ OWNER_KINDS = ('question', 'approval')    # the pending items that are an answer
 # settings/ documents, handoffs() the newest hand-off record per key (None: no read yet), finder()
 # the host's name -> newest transcript write function; any None: none
 HubReads = collections.namedtuple('HubReads', 'pending settings handoffs finder', defaults=(None, None))
+OUTCOME_LINES = 5              # an owner start's last output lines kept for the page
 
 
 class BacklogUnread(Exception):
@@ -219,13 +236,11 @@ def _hold(reason, word=None, account=None):
     return Decision(False, reason, account, word)
 
 
-of_stem = lookup.of_stem          # it lives in kitlib.launcher.lookup; usage_crossover calls it as C.of_stem
-
-
-def name_account(name):
-    """The N of a <stem>-a<N>[-r<k>] name, as text, or None."""
-    m = _ACCOUNT.search(name or '')
-    return m.group(1) if m else None
+# they live in kitlib.launcher.lookup (the hub's running view reads them too); the crossover and
+# the fill watch call them through this module
+of_stem = lookup.of_stem
+name_account = lookup.name_account
+row_created = lookup.row_created
 
 
 def last_account(entry, record):
@@ -386,8 +401,9 @@ def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=N
 def not_running(sessions, live):
     """[(key, reason)], sorted by key, of each agent entry in `sessions` (a dict whose `agent` is
     true, key not `_`-prefixed) whose name is not in `live` and no session of whose stem is:
-    reason `no name`, `no stem`, `autostart off` or `down` (the job decides on it), in that order
-    of test. An entry with no name is never taken as running: its liveness cannot be read."""
+    reason `no name`, `no stem`, `started by <key>` (an extra its coordinator starts, never the
+    job: state.extra_of), `autostart off` or `down` (the job decides on it), in that order of
+    test. An entry with no name is never taken as running: its liveness cannot be read."""
     out = []
     for key in sorted(sessions):
         e = sessions[key]
@@ -396,7 +412,9 @@ def not_running(sessions, live):
         name, stem = e.get('name'), e.get('stem')
         if name and (name in live or (stem and any(of_stem(n, stem) for n in live))):
             continue
+        by = state.extra_of(e)
         out.append((key, 'no name' if not name else 'no stem' if not stem
+                    else 'started by %s' % by if by
                     else 'autostart off' if e.get('autostart') is False else 'down'))
     return out
 
@@ -728,14 +746,6 @@ def owner_items(pending, key):
     return [i for i in items if i.get('kind') in OWNER_KINDS and i.get('from') == key]
 
 
-def row_created(row):
-    """A process row's Created (ISO, kitlib.proc.listing.list_processes) as epoch seconds, or None."""
-    try:
-        return datetime.datetime.fromisoformat(row.get('Created') or '').timestamp()
-    except (AttributeError, TypeError, ValueError):
-        return None
-
-
 def run_child(argv, cwd):
     """(exit code, output lines) of one windowless child, waited for up to START_TIMEOUT_S
     (subprocess.TimeoutExpired past it)."""
@@ -772,7 +782,24 @@ def make(sources):
     job = RestartJob(s, hub=HubReads(
         lambda key, entry: owner_items(getattr(sources, 'pending', None), key),
         lambda: (getattr(sources, 'settings', None) or dict)(), handoffs, finder))
+
+    def coord_start(key, account):
+        """Queue an owner start and run the job now (Owner starts)."""
+        job.request(key, account)
+        run = getattr(sources, 'run_job', None)
+        if run is not None:
+            threading.Thread(target=_run_quiet, args=(run,), name='hub-coord-start', daemon=True).start()
+
+    sources.coord_start = coord_start
+    sources.coord_starts = job.asked_view
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
+
+
+def _run_quiet(run):
+    try:
+        run(NAME)
+    except Exception:           # noqa: BLE001 - a thread's raise would reach no one; run_now counts
+        pass                    # a run's own raise as the job's failure
 
 
 class RestartJob(object):
@@ -806,6 +833,57 @@ class RestartJob(object):
         self._told = {}                 # key: the word pushed while it has been down
         self._fails = 0                 # failures in a row, the framework's count (Skips keep it)
         self._carry = []                # a start's push kept for the next run (_run)
+        self._ask_lock = threading.Lock()
+        self._asked = {}                # key: (account text, asked at): owner starts queued
+        self._outcome = {}              # key: the last owner start's {account, at, code, lines}
+
+    def request(self, key, account):
+        """Queue the owner's start of entry `key` on `account` (text: a number or `auto`); the
+        newest per key wins. The caller has checked both (kitlib.hubsite.apicoords)."""
+        with self._ask_lock:
+            self._asked[key] = (str(account), self.clock())
+
+    def asked_view(self):
+        """{queued: [key, ...], last: {key: {account, at, code, lines}}}: a copy, for the page."""
+        with self._ask_lock:
+            return {'queued': sorted(self._asked), 'last': {k: dict(v) for k, v in self._outcome.items()}}
+
+    def _take_asked(self):
+        """(key, account) of the oldest queued owner start, removed from the queue, or None."""
+        with self._ask_lock:
+            if not self._asked:
+                return None
+            key = min(self._asked, key=lambda k: (self._asked[k][1], k))
+            return key, self._asked.pop(key)[0]
+
+    def _owner_start(self, records, now, notes):
+        """Run one queued owner start (Owner starts): the key started, or None when none was
+        queued. Its record is written only when the child exits 0."""
+        got = self._take_asked()
+        if got is None:
+            return None
+        key, account = got
+        try:
+            code, lines = self.child(start_argv(self.kit, key, account), self.kit)
+        except subprocess.TimeoutExpired:
+            code, lines = None, ['did not end in %d s' % START_TIMEOUT_S]
+        except OSError as e:
+            code, lines = None, ['could not start: %s' % e]
+        lines = list(lines or [])[-OUTCOME_LINES:]
+        with self._ask_lock:
+            self._outcome[key] = {'account': account, 'at': now, 'code': code, 'lines': lines}
+        if code == 0:
+            rec = records.setdefault(key, {})
+            rec['started_at'] = now     # the new session: a sighting replaces it with its Created
+            rec.pop('held', None)
+            self._write_records(records)
+            self._down.pop(key, None)
+            self._told.pop(key, None)
+            notes.append('%s: started by the owner on account %s' % (key, account))
+        else:
+            notes.append('%s: the owner\'s start on account %s failed (exit %s): %s'
+                         % (key, account, code, (lines or ['no output'])[-1]))
+        return key
 
     def __call__(self, ctx):
         try:
@@ -863,6 +941,7 @@ class RestartJob(object):
                 self._told.pop(key, None)
         stops = accts = None
         notes, started, owed = ([booted] if booted else []), None, []
+        asked = self._owner_start(records, now, notes)   # an owner start is this run's one start
         owner_on = self._owner_on([k for k in down if toggles.get(k)       # the ones the loop may start
                                    and not any(of_stem(n, down[k]['stem']) for n in live)], down, now, notes)
         for key in sorted(down):
@@ -871,10 +950,12 @@ class RestartJob(object):
                 self._down.pop(key, None)
                 self._told.pop(key, None)
                 continue
+            if key == asked:            # the owner's start this run: no down count, nothing decided
+                continue
             self._down[key] = self._down.get(key, 0) + 1
             if key in fresh_on:     # just switched on: the next run is this one (docs/launcher.md)
                 self._down[key] = max(self._down[key], DOWN_RUNS)
-            if started is not None:
+            if started is not None or asked is not None:
                 notes.append('%s: down; decided on the next run (one start per run)' % key)
                 continue
             if stops is None:
@@ -900,7 +981,7 @@ class RestartJob(object):
                 continue
             started = (key, d, entry)
         acted = False
-        if started is None:
+        if started is None and asked is None:
             acted, moved = self._ready_pass(ctx, sessions, rows, records, toggles,
                                             usage_crossover.open_crossings(self.settings), now, notes)
             changed = changed or moved
@@ -935,9 +1016,11 @@ class RestartJob(object):
             if k in told:
                 g['gave'] = TOLD
                 changed = True
+        if started is None and asked is None and not acted:
+            asked = self._owner_start(records, now, notes)    # asked while this run was going
         if changed:
             self._write_records(records)
-        if started is None and not booted and not acted:
+        if started is None and asked is None and not booted and not acted:
             # every idle entry is in notes: a `down` one through the loop, the rest left down
             return jobs.Skip('; '.join(notes) or 'every coordinator is running')
         return '; '.join(notes)

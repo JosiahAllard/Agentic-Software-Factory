@@ -79,6 +79,13 @@ class Sources(object):
       settings     callable() -> {id: document} of the store's settings/ (the owner's crossover
                    mode and coordinator switches, kitlib.hubsite.apisettings). Set by build() as
                    `pending` is; None before. Read only.
+      run_job      callable(job name) -> one run of that timed job now (jobs.Jobs.run_now). Set by
+                   build() once the jobs are made; None before.
+      coord_start, coord_starts
+                   the restart job's owner starts: callable(key, account) queues one and runs the
+                   job (through run_job), callable() -> {queued, last}. Set by that job's make
+                   (kitlib.hubjobs.coord_restart "Owner starts"); None without it. build() hands
+                   both to the Api (POST and GET coordinators, kitlib.hubsite.apicoords).
     """
 
     def __init__(self, tokens=None, static_dir=STATIC_DIR, pm_data=None, notices=None, repos=None,
@@ -90,6 +97,9 @@ class Sources(object):
         self.pending = None
         self.handoffs = None
         self.settings = None
+        self.run_job = None
+        self.coord_start = None
+        self.coord_starts = None
         self.findings = findings
         self.lock = lock
         self.push = push

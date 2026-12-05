@@ -4044,7 +4044,18 @@ def settings_answer():
                              {"key": "paused", "repo": "P", "state": "off", "source": "sessions.json",
                               "set_at": None, "via": None, "version": None},
                              {"key": "spare", "repo": "C", "state": "default", "source": "sessions.json",
-                              "set_at": None, "via": None, "version": None}]}
+                              "set_at": None, "via": None, "version": None},
+                             {"key": None, "repo": "PM", "state": None, "source": None, "set_at": None, "via": None,
+                              "version": None, "extras": [], "problem": "several coordinator entries (agents, fleet)"}]}
+
+
+def coordinators_answer():
+    """What GET /coordinators answers (apicoords.coordinators_list)."""
+    return {"ok": True, "repos": [{"repo": "C", "key": "spare", "problem": None},
+                                  {"repo": "Kit", "key": "kit", "problem": None}],
+            "accounts": [{"n": "1", "signed_in": True}, {"n": "2", "signed_in": False}],
+            "running": [{"repo": "Kit", "key": "kit", "session": "kit-a2", "account": "2", "since": 1800000000, "by": None}],
+            "queued": [], "last_start": {}}
 
 
 @unittest.skipUnless(NODE, "node is needed to run the page's logic")
@@ -4075,6 +4086,37 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(got["posts"], [["/settings", {"setting": "coordinator", "key": "spare", "value": "on"}]])
         self.assertTrue(got["said"].startswith("Saved."), got["said"])
         self.assertEqual(got["gets"], 2)                                       # read again after the save
+
+    def coords_page(self, body, post):
+        src = """
+            const listed = SETS, coords = COORDS, POST = ANSWER;
+            server.route = c => c.path === "/settings" ? { status: 200, body: listed }
+              : c.path === "/coordinators" ? { status: 200, body: coords }
+              : c.path === "/coordinators/start" ? POST : undefined;
+        """.replace("SETS", json.dumps(settings_answer())).replace("COORDS", json.dumps(coordinators_answer())).replace(
+            "ANSWER", json.dumps(post)) + body
+        return dom(src, snapshot(), hash="#settings")
+
+    def test_each_repo_starts_on_a_picked_account_and_the_running_ones_show(self):
+        got = self.coords_page("""
+            await start();
+            const pick = $("#set-start-C-account");
+            const opts = [...pick.options].map(o => [o.value, o.disabled]);
+            pick.value = "1";
+            const kitBusy = $("#set-start-Kit").disabled, label = text($("#set-coordinator-kit strong"));
+            await click($("#set-start-C"));
+            return { opts, kitBusy, label, run: text($("#run-kit")), problem: text($("#set-repo-PM")),
+                     posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]),
+                     said: text($("#set-start-C-status")) };
+        """, {"status": 200, "body": {"ok": True, "queued": "C", "key": "spare", "account": "1"}})
+        self.assertEqual(got["opts"], [["auto", False], ["1", False], ["2", True]])
+        self.assertTrue(got["kitBusy"])                                     # running: no second start
+        self.assertEqual(got["label"], "Kit")
+        self.assertIn("kit-a2", got["run"])
+        self.assertIn("account 2", got["run"])
+        self.assertIn("several coordinator entries", got["problem"])
+        self.assertEqual(got["posts"], [["/coordinators/start", {"repo": "C", "account": "1"}]])
+        self.assertTrue(got["said"].startswith("Queued"), got["said"])
 
     def test_a_mode_change_pins_its_version_and_a_conflict_is_said_inline(self):
         got = self.run_page("""
@@ -5155,10 +5197,10 @@ class PageTextTest(unittest.TestCase):
         self.assertNotIn("style:", self.script)
 
     def test_only_the_decided_routes(self):
-        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
+        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/coordinators", "/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
         roots = set(re.findall(r'(?:write|writeQuick|hub\.post|delButton)\("(/[a-z_]+)', self.script))
         self.assertEqual(roots, {"/questions", "/todos", "/stories", "/records", "/inbox", "/approvals", "/pages", "/schedules",
-                                 "/finding_marks", "/skill_edits", "/settings"})
+                                 "/finding_marks", "/skill_edits", "/settings", "/coordinators"})
         # A skill edit is written and withdrawn by the owner; done and fail are the committing agent's, never the page's.
         self.assertEqual(sorted(re.findall(r'"/skill_edits/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script)), ["/edit", "/withdraw"])
         self.assertEqual(re.findall(r'"/approvals/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script), ["/decide"])

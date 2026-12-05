@@ -209,6 +209,8 @@ from .apisched import (  # noqa: F401 - re-exported: callers and tests read thes
     _first_run, _one_checkout, schedules_set)
 from .apisettings import (  # noqa: F401 - re-exported: callers and tests read these off api
     SETTINGS, crossover_mode, settings_list, settings_set)
+from .apicoords import (  # noqa: F401 - re-exported: callers and tests read these off api
+    machine_processes, machine_accounts, coordinators_list, coordinators_start)
 from .apitodos import (  # noqa: F401 - re-exported: callers and tests read these off api
     todos_list, todo_steps, todos_add, _ASKS_REPORT,
     TODO_ASKS_REPORT, _asks_report, TODO_NOTE_MAX, _NOTE_CONTROL, _todo_note, todos_done, todos_ack,
@@ -372,8 +374,12 @@ class Api(object):
     settings call (default: launcher_agents; "Settings" in apisettings).
     `pm_folder()` gives the PM repository's folder name, under which the kit's records are bound,
     '' when unknown (default: machine_pm_folder; named_keys).
+    `processes()` gives this machine's process rows and `launcher_accounts()` [{n, signed_in}] of
+    launcher.accounts, each read on each GET coordinators (defaults: machine_processes,
+    machine_accounts; "Coordinators" in apicoords).
     The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
-    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder) are the fields of
+    tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder,
+    processes, launcher_accounts) are the fields of
     an ApiConfig, given
     as `config` or as keywords; a keyword overrides the config's field."""
 
@@ -385,6 +391,8 @@ class Api(object):
         self.config = config
         self.coordinators = config.coordinators or launcher_coordinators
         self.coordinator_entries = config.coordinator_entries or launcher_agents
+        self.processes = config.processes or machine_processes
+        self.launcher_accounts = config.launcher_accounts or machine_accounts
         self.kit_text = config.kit_text or (lambda blob: None)
         self.kit_key = config.kit_key or (lambda: '')
         self.kit_blob = config.kit_blob or (lambda branch, path: None)
@@ -407,6 +415,12 @@ class Api(object):
         self.watcher_status = None  # PushWorker.watcher_status, set by the worker ("Watcher")
         self.code_status = None     # Hub.code_state, set by serve.build ("Code")
         self.jobs_status = None     # jobs.Jobs.status, set by serve.build ("Jobs")
+        # coord_start(key, account) queues an owner start on the hub's restart job, and
+        # coord_starts() gives {queued, last} of those starts; set by serve.build from the job's
+        # Sources hooks (kitlib.hubjobs.coord_restart "Owner starts"). None: POST
+        # coordinators/start is unavailable ("Coordinators" in apicoords)
+        self.coord_start = None
+        self.coord_starts = None
         # run(qid, fn): fn, the filing of the owner's answer to qid, off the request
         # thread; set by serve.build. None files it in the answer's own call
         # (questions_answer)
@@ -1286,6 +1300,8 @@ ROUTES = (
     _r('POST', '/schedules', OWNER, schedules_set),
     _r('GET', '/settings', ANY, settings_list),
     _r('POST', '/settings', OWNER, settings_set),
+    _r('GET', '/coordinators', ANY, coordinators_list),
+    _r('POST', '/coordinators/start', OWNER, coordinators_start),
     _r('POST', '/approvals', AGENT, approvals_add),
     _r('POST', '/approvals/{id}/decide', APPROVER, approvals_decide),
     _r('POST', '/approvals/{id}/apply', OWNER, approvals_apply),

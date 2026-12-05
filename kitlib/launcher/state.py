@@ -1,10 +1,12 @@
 """The launcher's state files, in launcher.state_dir (docs/launcher.md "State files"):
 
-  sessions.json    {key: {repo, agent, stem, state, brief?, account, name, autostart?}}: every
+  sessions.json    {key: {repo, agent, stem, state, brief?, account, name, autostart?, by?}}: every
                    long-running session; handoff, start --session and reboot rewrite account
                    and name. A key
                    starting with "_" is a note. agent true runs the coordinator agent, a string
-                   that agent, false a plain session.
+                   that agent, false a plain session. by names the key of the coordinator that
+                   starts this entry itself (an extra coordinator of its repo, such as a trainer
+                   session): the hub never lists it as a switch nor starts it (repo_coordinators).
   coordinators.json {repo: account, pm_session_id, pm_name?}: the account each repo's main
                    coordinator is on; pm_session_id and pm_name are for stop's PM refusal
                    (kitlib.launcher.stop).
@@ -29,6 +31,7 @@ from kitlib.fs import atomic
 from kitlib.launcher.settings import LaunchError
 
 SESSIONS = 'sessions.json'
+BY = 'by'
 COORDINATORS = 'coordinators.json'
 
 
@@ -69,6 +72,44 @@ def read_coordinators(settings):
 def entries(sessions):
     """(key, entry) of the real entries: not a "_" note, an object."""
     return [(k, v) for k, v in sessions.items() if not k.startswith('_') and isinstance(v, dict)]
+
+
+def extra_of(entry):
+    """The key of the coordinator that starts agent entry `entry` itself (its `by`), or None."""
+    by = entry.get(BY) if isinstance(entry, dict) and entry.get('agent') else None
+    return by if isinstance(by, str) and by else None
+
+
+def repo_coordinators(sessions):
+    """[(repo, key, entry, extras, problem)], sorted by repo, one per repo with an agent entry in
+    `sessions` (sessions.json's dict, or its (key, entry) pairs): the one rule of which entry is a
+    repo's coordinator, the hub's one switch for that repo. It is the repo's agent entry with no
+    `by`; of several, the one whose key is the repo. `extras` are the sorted keys of its `by`
+    entries. With no such entry, or several and none named after the repo, key and entry are None
+    and `problem` says why (else None)."""
+    pairs = sessions.items() if isinstance(sessions, dict) else sessions
+    mains, extras = {}, {}
+    for key, e in pairs:
+        if key.startswith('_') or not isinstance(e, dict) or not e.get('agent'):
+            continue
+        repo = e.get('repo')
+        if not isinstance(repo, str) or not repo:
+            continue
+        (extras if extra_of(e) else mains).setdefault(repo, []).append((key, e))
+    out = []
+    for repo in sorted(set(mains) | set(extras)):
+        mine = sorted(mains.get(repo, []))
+        ext = sorted(k for k, _ in extras.get(repo, []))
+        named = [(k, e) for k, e in mine if k == repo]
+        if len(mine) == 1 or named:
+            key, entry = (named or mine)[0]
+            out.append((repo, key, entry, ext, None))
+        elif not mine:
+            out.append((repo, None, None, ext, 'no coordinator entry: every entry of this repo has "by"'))
+        else:
+            out.append((repo, None, None, ext, 'several coordinator entries (%s): remove the stale ones or '
+                        'mark the extras with "by" in sessions.json' % ', '.join(k for k, _ in mine)))
+    return out
 
 
 def log(settings, name, line, now=None):

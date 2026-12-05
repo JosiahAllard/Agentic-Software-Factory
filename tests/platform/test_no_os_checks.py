@@ -141,11 +141,11 @@ class NoOsChecks(unittest.TestCase):
                          'these no longer ask the OS themselves: take them off ALLOWED')
 
     def test_the_standalone_windows_file_still_calls_a_windows_api(self):
-        path = next(iter(WINDOWS_STANDALONE))
-        self.assertIn(path, set(kit_sources()))
-        with open(os.path.join(ROOT, path), 'rb') as f:
-            self.assertTrue(windows_calls(ast.parse(f.read(), path)),
-                            '%s no longer calls a Windows API: take it off WINDOWS_STANDALONE' % path)
+        for path in sorted(WINDOWS_STANDALONE):
+            self.assertIn(path, set(kit_sources()))
+            with open(os.path.join(ROOT, path), 'rb') as f:
+                self.assertTrue(windows_calls(ast.parse(f.read(), path)),
+                                '%s no longer calls a Windows API: take it off WINDOWS_STANDALONE' % path)
 
     def test_the_scan_sees_each_spelling(self):
         for text in ('import os\nos.name', 'import sys\nif sys.platform == "x": pass',

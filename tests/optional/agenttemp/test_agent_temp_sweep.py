@@ -624,7 +624,6 @@ def started(*pairs):
                     for i, (n, c) in enumerate(pairs)]
 
 
-@windows_only('the sweep and its tests are Windows only')
 class RegistryReads(unittest.TestCase):
     """registry_user_temp and env_changed_at read the user environment through kitlib."""
 
@@ -632,10 +631,10 @@ class RegistryReads(unittest.TestCase):
         return mock.patch.object(S, 'kuser', types.SimpleNamespace(user_env=values.get))
 
     def test_temp_wins_and_a_blank_temp_falls_to_tmp(self):
-        with self.user({'TEMP': 'C:\t', 'TMP': 'C:\m'}):
-            self.assertEqual(S.registry_user_temp(), 'C:\t')
-        with self.user({'TEMP': '  ', 'TMP': 'C:\m'}):
-            self.assertEqual(S.registry_user_temp(), 'C:\m')
+        with self.user({'TEMP': r'C:\t', 'TMP': r'C:\m'}):
+            self.assertEqual(S.registry_user_temp(), r'C:\t')
+        with self.user({'TEMP': '  ', 'TMP': r'C:\m'}):
+            self.assertEqual(S.registry_user_temp(), r'C:\m')
         with self.user({}):
             self.assertIsNone(S.registry_user_temp())
 
@@ -659,6 +658,7 @@ class RegistryReads(unittest.TestCase):
             self.assertIsNone(S.env_changed_at())
 
 
+@windows_only('the sweep and its tests are Windows only')
 class UserTemp(Case):
     """The second root: <user temp>/claude, its session units only (agent_temp_sweep.user_temp), and
     the one-time drain of the Windows default user temp's claude folder (--drain-old-user-temp)."""

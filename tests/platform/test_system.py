@@ -62,9 +62,10 @@ class WindowsProfile(unittest.TestCase):
                 windows_paths.profile()
 
     @windows_only('SHGetKnownFolderPath is Windows only')
-    def test_on_windows_the_profile_is_an_absolute_existing_folder(self):
-        path = windows_paths.profile()
-        self.assertTrue(os.path.isabs(path) and os.path.isdir(path), path)
+    def test_on_windows_the_profile_is_the_users_home_folder(self):
+        home = os.path.realpath(os.path.expanduser('~'))
+        self.assertEqual(os.path.normcase(os.path.realpath(windows_paths.profile())),
+                         os.path.normcase(home))
 
 
 if __name__ == '__main__':

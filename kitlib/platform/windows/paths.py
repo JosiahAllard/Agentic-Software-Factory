@@ -1,19 +1,18 @@
 """The user's profile folder as Windows reports it (SHGetKnownFolderPath, FOLDERID_Profile); the
 Windows twin of kitlib.platform.linux.paths.profile. Off Windows dll.windll raises
 PlatformUnsupported."""
-import ctypes
-from ctypes import wintypes
-
-from kitlib.platform import dll
-
-
-class GUID(ctypes.Structure):
-    _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
-                ('d4', ctypes.c_ubyte * 8)]
 
 
 def profile():
-    """The profile folder; OSError when Windows does not give one."""
+    """The profile folder; OSError when Windows does not give one. ctypes loads here, not at
+    import: kitlib.config.user imports this module, and a guard hook must not load ctypes."""
+    import ctypes
+    from ctypes import wintypes
+    from kitlib.platform import dll
+
+    class GUID(ctypes.Structure):
+        _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
+                    ('d4', ctypes.c_ubyte * 8)]
     folder = GUID(0x5E6C858F, 0x0E22, 0x4760,
                   (ctypes.c_ubyte * 8)(0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73))
     get = dll.windll('shell32').SHGetKnownFolderPath

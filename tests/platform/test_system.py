@@ -7,8 +7,12 @@ import types
 import unittest
 from unittest import mock
 
+from kitlib import platform
+from kitlib.platform import dll
 from kitlib.platform.linux import system as linux_system
+from kitlib.platform.windows import paths as windows_paths
 from kitlib.platform.windows import system as windows_system
+from tests.platforms import windows_only
 
 
 class LinuxSystem(unittest.TestCase):
@@ -49,6 +53,18 @@ class WindowsSystem(unittest.TestCase):
             self.assertTrue(windows_system.is_admin())
         with mock.patch.object(windows_system, 'SHELL32', types.SimpleNamespace(IsUserAnAdmin=fails)):
             self.assertFalse(windows_system.is_admin())
+
+
+class WindowsProfile(unittest.TestCase):
+    def test_off_windows_the_profile_lookup_is_platform_unsupported(self):
+        with mock.patch.object(dll, '_WINDLL', None):
+            with self.assertRaises(platform.PlatformUnsupported):
+                windows_paths.profile()
+
+    @windows_only('SHGetKnownFolderPath is Windows only')
+    def test_on_windows_the_profile_is_an_absolute_existing_folder(self):
+        path = windows_paths.profile()
+        self.assertTrue(os.path.isabs(path) and os.path.isdir(path), path)
 
 
 if __name__ == '__main__':

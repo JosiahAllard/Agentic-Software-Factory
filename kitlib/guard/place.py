@@ -345,60 +345,10 @@ def owned_by_me(path):
             return os.stat(path).st_uid == os.geteuid()
         except (OSError, AttributeError):
             return False
-    api = _win()
-    if not _ME:
-        token = api.wintypes.HANDLE()
-        if not api.advapi.OpenProcessToken(api.kernel.GetCurrentProcess(), 0x0008, api.ctypes.byref(token)):
-            return False
-        try:
-            need = api.wintypes.DWORD()
-            api.advapi.GetTokenInformation(token, 1, None, 0, api.ctypes.byref(need))
-            buf = api.ctypes.create_string_buffer(need.value)
-            if not api.advapi.GetTokenInformation(token, 1, buf, need, api.ctypes.byref(need)):
-                return False
-        finally:
-            api.kernel.CloseHandle(token)
-        _ME.append(buf)                      # TOKEN_USER: the SID pointer comes first
-    ctypes = api.ctypes
-    sid_me = ctypes.c_void_p.from_buffer(_ME[0]).value
-    owner, sd = ctypes.c_void_p(), ctypes.c_void_p()
-    rc = api.advapi.GetNamedSecurityInfoW(path, 1, 1, ctypes.byref(owner), None, None, None, ctypes.byref(sd))
-    if rc != 0:
-        return False
+    from kitlib.platform.windows import pipe
     try:
-        return bool(owner.value) and bool(api.advapi.EqualSid(owner, sid_me))
-    finally:
-        api.kernel.LocalFree(sd)
-
-
-_API = []
-
-
-def _win():
-    """advapi32 and kernel32 with every signature this module calls declared (a HANDLE or a
-    pointer passed as a bare int is truncated on 64-bit Windows)."""
-    if _API:
-        return _API[0]
-    import ctypes
-    from ctypes import wintypes
-    from kitlib.platform.dll import windll
-    advapi, kernel = windll('advapi32', use_last_error=True), windll('kernel32', use_last_error=True)
-    vp, dw, h = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE
-    kernel.GetCurrentProcess.restype = h
-    kernel.GetCurrentProcess.argtypes = []
-    kernel.CloseHandle.argtypes = [h]
-    kernel.LocalFree.argtypes = [vp]
-    kernel.LocalFree.restype = vp
-    advapi.OpenProcessToken.argtypes = [h, dw, ctypes.POINTER(h)]
-    advapi.GetTokenInformation.argtypes = [h, ctypes.c_int, vp, dw, ctypes.POINTER(dw)]
-    advapi.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, dw, ctypes.POINTER(vp), vp, vp, vp,
-                                             ctypes.POINTER(vp)]
-    advapi.GetNamedSecurityInfoW.restype = dw
-    advapi.EqualSid.argtypes = [vp, vp]
-
-    class Api(object):
-        pass
-    api = Api()
-    api.ctypes, api.wintypes, api.advapi, api.kernel = ctypes, wintypes, advapi, kernel
-    _API.append(api)
-    return api
+        if not _ME:
+            _ME.append(pipe.process_sids(os.getpid())[0])
+        return pipe.path_owner_sid(path) == _ME[0]
+    except (platform.ProcError, OSError):
+        return False

@@ -5,6 +5,7 @@ the rest of what that feature asks of the machine.
 """
 import subprocess
 
+from kitlib.proc.console import output_encoding
 from kitlib.proc.job import no_window_flags
 
 from . import read
@@ -15,8 +16,10 @@ class Host(object):
     Linux."""
 
     def _ps(self, script):
+        flags = no_window_flags(0)
         r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script],
-                           capture_output=True, text=True, creationflags=no_window_flags(0))
+                           capture_output=True, encoding=output_encoding(flags), errors='replace',
+                           creationflags=flags)
         if r.returncode != 0:
             raise RuntimeError('powershell exit %d: %s' % (r.returncode, (r.stderr or r.stdout).strip()))
         return r.stdout

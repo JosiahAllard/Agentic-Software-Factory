@@ -31,6 +31,7 @@ import subprocess
 
 from kitlib import platform
 from kitlib.host import agentname, sessionmark
+from kitlib.proc.console import output_encoding
 from kitlib.proc.spawn import SCHEDULED_ENV
 
 ROLE_ENV = sessionmark.ENV
@@ -176,9 +177,10 @@ def open_window(text, run=subprocess.run, name=None, terminal=None):
     if _linux():
         from kitlib.launcher import linuxwin
         return linuxwin.open_window(text, name, terminal)
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     r = run(['powershell', '-NoProfile', '-NonInteractive', '-Command', runner_script(text)],
-            capture_output=True, text=True, timeout=60,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            capture_output=True, encoding=output_encoding(flags), errors='replace', timeout=60,
+            creationflags=flags)
     if r.returncode != 0:
         raise RuntimeError('opening the window failed (powershell exit %d): %s'
                            % (r.returncode, (r.stderr or '').strip()[:300]))

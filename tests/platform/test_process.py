@@ -12,6 +12,7 @@ import types
 import unittest
 from unittest import mock
 from tests.platforms import windows_only
+from tests.platform import fakeproc
 
 if os.name == "nt":
     from kitlib.platform.windows import process, win32
@@ -283,6 +284,14 @@ class Process(unittest.TestCase):
         m = process.memory_mb()
         self.assertGreater(m["commit_mb"], 0)
         self.assertLessEqual(m["commit_mb"], m["commit_limit_mb"])
+
+    def test_process_rows_reads_powershell_output_in_its_console_code_page(self):
+        """PowerShell writes 'café ü' as OEM 437 bytes; read in the locale code page it comes back
+        wrong, or (0x81) not at all."""
+        run = fakeproc.bytes_run(b'[{"Name":"caf\x82 \x81"}]\r\n')
+        with fakeproc.code_pages(437, 437):
+            rows = process.process_rows(10, run)
+        self.assertEqual([r["Name"] for r in rows], ["café ü"])
 
 
 if __name__ == "__main__":

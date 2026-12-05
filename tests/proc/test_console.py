@@ -19,6 +19,7 @@ import tempfile
 import unittest
 from unittest import mock
 from tests.platforms import windows_only
+from tests.platform import fakeproc
 
 if os.name == "nt":
     import _winapi
@@ -435,6 +436,28 @@ class EnsureTest(unittest.TestCase):
 
     def test_has_console_is_true_here_or_false(self):
         self.assertIsInstance(console.has_console(), bool)
+
+
+@windows_only("Windows only")
+class OutputEncodingTest(unittest.TestCase):
+    """output_encoding: the code page a PowerShell child writes its pipe in, for its flags."""
+
+    # (creationflags, this process's console output code page or None for no console) -> codec;
+    # the OEM code page is 437
+    TABLE = (((0, 65001), "cp65001"),                    # the child shares this console
+             ((CREATE_NO_WINDOW, 65001), "cp437"),       # a new console starts at OEM
+             ((CREATE_NEW_CONSOLE, 65001), "cp437"),
+             ((DETACHED_PROCESS, 65001), "cp437"),
+             ((0, None), "cp437"))                       # no console here: the child gets a new one
+
+    def test_the_flags_and_the_console_choose_the_code_page(self):
+        for (flags, cp), want in self.TABLE:
+            with self.subTest(flags=flags, console=cp), fakeproc.code_pages(437, cp):
+                self.assertEqual(console.output_encoding(flags), want)
+
+    def test_oem_bytes_read_back_through_it(self):
+        with fakeproc.code_pages(437, None):
+            self.assertEqual(b"caf\x82 \x81".decode(console.output_encoding(0)), "café ü")
 
 
 @windows_only("Windows only")

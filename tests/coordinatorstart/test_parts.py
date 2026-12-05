@@ -233,6 +233,18 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual(out["b"], ["could not read b: no key"])
         self.assertEqual(out["c"], ["ok"])
 
+    def test_a_malformed_hub_value_is_named_by_key_not_shown(self):
+        # red first: the raise's own text went out, the owner's value with it
+        from kitlib.hubclient import settings as hubsettings
+        value = 'Bad Team owner@example.org'
+
+        def health():
+            return hubsettings.settings({'access': {'team': value, 'aud': 'x', 'emails': []}})
+        [(name, lines)] = parts.run_all([("hub", health)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn('hub.access.team must be an Access team name', lines[0])
+        self.assertNotIn('owner@example.org', lines[0])
+
     def test_a_part_that_answers_no_lines_answered(self):
         # red first: an empty answer read as "no answer within N s"
         self.assertEqual(parts.run_all([("quiet", lambda: []), ("none", lambda: None)]),

@@ -16,6 +16,7 @@ import threading
 import time
 
 from kitlib import kitroot
+from kitlib.config import types as ktypes
 from kitlib.config import user as kuser
 from kitlib.proc import job
 
@@ -199,7 +200,8 @@ def run_all(jobs, deadline=DEADLINE, clock=time.monotonic):
         except KeyError as e:
             results[name] = ["could not read %s: %s" % (name, str(e).strip("'\""))]
         except Exception as e:
-            results[name] = ["could not read %s: %s: %s" % (name, type(e).__name__, str(e)[:200])]
+            # failure_text: a machine config refusal (hub_health's settings.load) names no value
+            results[name] = ["could not read %s: %s: %s" % (name, type(e).__name__, ktypes.failure_text(e)[:200])]
 
     threads = [threading.Thread(target=work, args=j, daemon=True) for j in jobs]
     for t in threads:

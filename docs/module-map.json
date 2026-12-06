@@ -1799,6 +1799,12 @@
   },
   {
    "from": "hosts",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "hosts",
    "to": "platform",
    "kind": "build",
    "why": "entry uses base"

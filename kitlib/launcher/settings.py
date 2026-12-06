@@ -17,6 +17,8 @@ each comes from this object, and a missing one is an error that says which key t
                       detached tmux session
   usage_crossover     how far the hub's usage crossover job goes (kitlib.hubjobs.usage_crossover):
                       notify, normal or full; unset: notify, which stops and starts nothing
+  memory_recycle_mb   the private memory (MB, a positive integer) over which the hub asks an idle
+                      coordinator to recycle itself (kitlib.hubjobs._memory_recycle); unset: 1024
 """
 import os
 import re
@@ -34,7 +36,8 @@ _NUM = re.compile(r'^[1-9][0-9]?$')
 _AGENT = re.compile(r'^(?:%s)?[A-Za-z0-9_-]+$' % re.escape(agentname.PREFIX))
 # pm_resume_beside_desktop is retired and read by nothing; it stays known so a config that still sets it loads.
 KNOWN = ('state_dir', 'repos', 'accounts', 'orgs', 'coordinator_agent', 'pm_resume_beside_desktop',
-         'terminal', 'usage_crossover')
+         'terminal', 'usage_crossover', 'memory_recycle_mb')
+DEFAULT_MEMORY_RECYCLE_MB = 1024
 NOTIFY, NORMAL, FULL = 'notify', 'normal', 'full'   # usage_crossover's values
 CROSSOVER_MODES = (NOTIFY, NORMAL, FULL)
 
@@ -108,6 +111,9 @@ def check(obj):
     if uc is not None and uc not in CROSSOVER_MODES:
         errs.append('launcher.usage_crossover must be one of %s, not %r'
                     % (', '.join(CROSSOVER_MODES), uc))
+    mb = obj.get('memory_recycle_mb')
+    if mb is not None and (type(mb) is not int or mb < 1):
+        errs.append('launcher.memory_recycle_mb must be a positive whole number of MB, not %r' % (mb,))
     return errs
 
 
@@ -127,6 +133,7 @@ class Settings(object):
         self.coordinator_agent = obj.get('coordinator_agent') or DEFAULT_COORDINATOR_AGENT
         self.terminal = list(obj['terminal']) if obj.get('terminal') else None
         self.usage_crossover = obj.get('usage_crossover') or NOTIFY
+        self.memory_recycle_mb = obj.get('memory_recycle_mb') or DEFAULT_MEMORY_RECYCLE_MB
 
     def expand(self, folder):
         """A configured folder made absolute: ~ is the home folder."""

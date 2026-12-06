@@ -139,6 +139,15 @@ class Tree(unittest.TestCase):
         self.assertTrue(process.command_line(self.gpid).endswith(' kit-grandchild-marker'))
         self.assertIsNone(process.command_line(self.child.pid, self.ct + 1))
 
+    def test_private_bytes_is_rss_anon_plus_swap_and_none_at_another_ctime(self):
+        with open('/proc/%d/status' % self.child.pid) as f:
+            kb = {k: int(v.split()[0]) for k, _, v in (l.partition(':') for l in f)
+                  if k in ('RssAnon', 'VmSwap')}
+        got = procfs().private_bytes(self.child.pid, self.ct)
+        self.assertGreater(got, 0)
+        self.assertAlmostEqual(got, 1024 * sum(kb.values()), delta=4 << 20)   # read twice, a moment apart
+        self.assertIsNone(procfs().private_bytes(self.child.pid, self.ct + 1))
+
     def test_a_pid_at_another_ctime_is_not_killed(self):
         self.assertEqual(process.terminate_verified(self.child.pid, self.ct - 1), 'reused')
         self.assertTrue(process.alive(self.child.pid, self.ct))

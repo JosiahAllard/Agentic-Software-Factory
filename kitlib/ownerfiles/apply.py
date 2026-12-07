@@ -694,9 +694,9 @@ def _undone(failed):
 
 
 def undo(applied):
-    """Put back what `applied` did: the branch moved back from the commit by compare-and-swap,
-    the files restored, the approved paths' index entries HEAD's again. The failures, as text
-    ([] when all is back)."""
+    """Put back what `applied` did: the branch moved back from its tip (the page commit, else
+    the approved one) by compare-and-swap, the files restored, the index entries of the approved
+    paths and the page HEAD's again. The failures, as text ([] when all is back)."""
     failed = []
     out, why = _git(applied.worktree, ['update-ref', '-m', 'hub: put back hub apply',
                                        'refs/heads/' + applied.branch, applied.old,

@@ -18,7 +18,7 @@ Client.wait() answers with `timed_out` true. The errors are kitlib.hubclient.err
 
 hub_client(port)  a Client of the token folder, with HUB_SITE_TIMEOUT_S per call, after a look
                   that a token file is there: NoHubPointer with no PM-repo pointer, NoHubToken
-                  when neither token file is (the session starts' quick ask, kitlib.pmstart)
+                  when neither token file is (the session starts' quick ask)
 
 Client(port, tokens, via=localask.VIA_CLI)
   get(path, role, query), post(path, role, body)   one call; `path` is below hubvalidate.BASE

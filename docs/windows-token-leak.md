@@ -1,8 +1,8 @@
 # Windows token leak: slow process launches
 
 Optional, Windows only. A kit that launches thousands of git and Python processes per test suite
-feels this leak first. The PM session-start checklist warns while the live value is not 0
-(docs/pm-start.md, `kitlib/pmstart/fglock.py`).
+feels this leak first. The hub's machine-check job warns while the live value is not 0, and the
+coordinator start shows its line (docs/hub-push.md "Machine check", `foreground_lock`).
 
 ## Symptom
 

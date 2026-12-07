@@ -353,17 +353,6 @@ class PluginJobTest(JobCase):
         self.assertEqual(len(self.child.calls), 3)
         self.assertEqual(job(ctx()), 'current at %s' % self.main()[:12])
 
-    def test_the_session_start_names_a_pending_codex_copy_until_it_clears(self):
-        self.k.seed_migrated(self.folders)
-        self.job()(ctx())
-        self.assertEqual(plugin_state.current_lines(self.k.kit, self.settings(None), folders=self.folders, managed=None), [])
-        line = 'codex: deferred: Codex is running; close it and run plugin_refresh.py --apply'
-        plugin_state.set_pending(self.k.root, 'codex', line)
-        self.assertEqual(plugin_state.current_lines(self.k.kit, self.settings(None), folders=self.folders, managed=None),
-                         ['pm-kit plugin codex copy not refreshed: %s' % line])
-        plugin_state.clear_pending(self.k.root, 'codex')
-        self.assertEqual(plugin_state.current_lines(self.k.kit, self.settings(None), folders=self.folders, managed=None), [])
-
     def test_one_real_failure_counts_once_in_the_runner(self):
         self.k.seed_migrated(self.folders)
         self.child.code, self.child.lines = 1, ['FAILED: x']

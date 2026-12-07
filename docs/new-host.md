@@ -91,8 +91,8 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
 - `CONTEXT_EVENTS`: the start events, every hook event but `hook.tool_event`.
 - `start_text(event_name, kit, payload, environ, part)` (optional): the text one start hook adds,
   when it is more than the kit header (Codex adds a lead's start checks). `part` names one of
-  several hooks registered on one event (Claude's coordinator rules and PM checklist are
-  SessionStart parts); `None` is the plain hook, whose text begins with the kit header; a part the
+  several hooks registered on one event (Claude's coordinator rules are a SessionStart
+  part); `None` is the plain hook, whose text begins with the kit header; a part the
   adapter does not have raises. `boot/hook.py` writes exactly this, and `tools/agent_view.py` shows
   it for each part a role runs, so the view is what the hook says. Without it, a start event gets
   the kit header and takes no part.

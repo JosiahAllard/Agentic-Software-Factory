@@ -200,6 +200,59 @@ class Cli(CliBase):
     def test_stop_of_no_run(self):
         self.assertEqual(self.call("stop", "r-20261006T120000Z-abcdef")[0], 1)
 
+    def test_stop_reads_a_succession_only_for_another_sessions_run_with_a_booking_name(self):
+        # docs/lock-api.md "Who may", "A successor's stop": the second ask carries the fact, and
+        # its refusal says which check failed.
+        rid = "r-20261006T120000Z-a1a1a1"
+        for name, asked in (("combat-training-a1", 1), (None, 0)):
+            with self.subTest(session_name=name):
+                self.live_record(rid, role="agent", session="sess-A", ancestors=[[900001, 1]],
+                                 hosts=[[900001, 1]], session_name=name)
+                read = mock.Mock(return_value={"error": "no check-in of combat"})
+                with mock.patch.object(self.tool, "succession_of", read):
+                    code, _, err = self.call("stop", rid, agent=True)
+                self.assertEqual(code, 2, err)
+                self.assertIn("belongs to another session", err)
+                self.assertEqual(read.call_count, asked)
+                if asked:
+                    self.assertEqual(read.call_args[0][0]["session_name"], name)
+                    self.assertIn("; not a successor stop: no check-in of combat", err)
+                self.assertFalse(os.path.exists(self.store.path("active", rid + ".stop")))
+
+    def test_succession_of_reads_launch_py_and_fails_closed(self):
+        # The fact comes from `launch.py succession` beside this tool; its last non-empty stdout
+        # line is the fact, so a stray warning line first does not refuse every stop.
+        import subprocess
+        fact = {"name": "combat-training-a2", "host": [7, 1.5], "succeeds": "combat-training-a1",
+                "repo": "kit", "key": "combat", "checkin": "h1"}
+        rec = {"session_name": "combat-training-a1", "repo": "kit"}
+
+        def child(code=0, stdout="", stderr="", raises=None):
+            done = mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+            return mock.patch.object(self.tool.subprocess, "run",
+                                     side_effect=raises, return_value=done)
+
+        with child(stdout="DeprecationWarning: x\n%s\n\n" % json.dumps(fact)) as run:
+            self.assertEqual(self.tool.succession_of(rec), fact)
+        argv = run.call_args[0][0]
+        self.assertEqual(argv[1], os.path.join(os.path.dirname(os.path.abspath(TOOL)), "launch.py"))
+        self.assertEqual(argv[2:], ["succession", "--booking", "combat-training-a1", "--repo", "kit"])
+        self.assertEqual(run.call_args[1]["timeout"], self.tool.SUCCESSION_TIMEOUT_S)
+        for kw, want in (
+                (dict(code=1, stdout='{"error": "no check-in of combat"}\n'), "no check-in of combat"),
+                (dict(raises=subprocess.TimeoutExpired("launch.py", 30)), "timed out after 30 s"),
+                (dict(raises=OSError("no python")), "cannot start launch.py succession: OSError"),
+                (dict(stdout="not json\n"), "exited 0 with no fact"),
+                (dict(stdout="[1]\n"), "exited 0 with no fact"),
+                (dict(stdout='%s\nwarning after\n' % json.dumps(fact)), "exited 0 with no fact"),
+                (dict(code=1, stdout=json.dumps(fact), stderr="Traceback\nKeyError: x\n"),
+                 "exited 1 with no fact: KeyError: x"),
+                (dict(code=0, stdout='{"error": "e"}'), "exited 0 with no fact")):
+            with self.subTest(kw=kw), child(**kw):
+                got = self.tool.succession_of(rec)
+            self.assertEqual(list(got), ["error"])
+            self.assertIn(want, got["error"])
+
     def test_owner_holds_and_agents_cannot_make_them(self):
         self.assertEqual(self.call("hold", "half", "--for", "1h", agent=True)[0], 2)
         self.assertEqual(self.call("hold", "half", owner=True)[0], 2)          # no window

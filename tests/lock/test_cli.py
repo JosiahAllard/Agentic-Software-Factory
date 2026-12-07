@@ -219,6 +219,37 @@ class Cli(CliBase):
                     self.assertIn("; not a successor stop: no check-in of combat", err)
                 self.assertFalse(os.path.exists(self.store.path("active", rid + ".stop")))
 
+    def test_a_successor_stop_asks_again_and_is_granted(self):
+        # The second ask with a matching fact ends the run as a successor stop. The test store's
+        # actor carries its outermost host and name (api.end_run reads them only on a real store).
+        from kitlib.lock import api
+        rid = "r-20261006T120000Z-a1a1a2"
+        self.live_record(rid, role="agent", session="sess-A", ancestors=[[900001, 1]],
+                         hosts=[[900001, 1]], session_name="combat-training-a1")
+        fact = {"name": "combat-training-a2", "host": [700001, 5], "succeeds": "combat-training-a1",
+                "repo": "kit", "key": "combat", "checkin": "h1"}
+        real_actor, real_record, asked = self.tool.actor, api.run_record, []
+
+        def successor(a, store):
+            return dict(real_actor(a, store), session_host=[700001, 5], session_name="combat-training-a2")
+
+        def record(r, store):           # the first read is the record; after the ask, the run has ended
+            asked.append(r)
+            return real_record(r, store) if len(asked) == 1 else {"live": False}
+
+        with mock.patch.object(self.tool, "actor", successor), \
+                mock.patch.object(self.tool, "succession_of", return_value=fact) as read, \
+                mock.patch.object(self.tool.api, "run_record", record):
+            code, out, err = self.call("stop", rid, agent=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(read.call_count, 1)
+        self.assertIn("run %s was booked by combat-training-a1; you succeed it, so it is asked to stop "
+                      "as a successor stop" % rid, out)
+        with open(self.store.path("active", rid + ".stop"), encoding="utf-8") as f:
+            why = json.load(f)["why"]
+        self.assertTrue(why.startswith(api.SUCCESSOR), why)
+        self.assertIn("succeeds combat-training-a1", why)
+
     def test_succession_of_reads_launch_py_and_fails_closed(self):
         # The fact comes from `launch.py succession` beside this tool; its last non-empty stdout
         # line is the fact, so a stray warning line first does not refuse every stop.

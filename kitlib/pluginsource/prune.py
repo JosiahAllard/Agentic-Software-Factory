@@ -179,10 +179,10 @@ def in_use_sha12s(u):
     return found
 
 
-def _version_named(u, version):
-    """True when a text of `u` names <...>\\pm-kit\\pm-kit\\<version> (a plugins cache folder)."""
-    name = registry.PLUGIN_NAME
-    pat = re.compile(r'[\\/]%s[\\/]%s[\\/]%s' % (name, name, re.escape(version.lower())) + _ENDS)
+def _version_named(u, version, plugin=registry.PLUGIN_NAME):
+    """True when a text of `u` names <...>\\pm-kit\\<plugin>\\<version> (a plugins cache folder)."""
+    pat = re.compile(r'[\\/]%s[\\/]%s[\\/]%s' % (registry.PLUGIN_NAME, re.escape(plugin),
+                                                 re.escape(version.lower())) + _ENDS)
     return any(pat.search(t) for t in u.texts)
 
 
@@ -300,15 +300,16 @@ def prune(root, keep=KEEP, now=None, young_days=None, in_use=None, out=None, poi
     return removed, failed
 
 
-def cache_dir(folder):
-    """Account folder `folder`'s plugins cache of the kit: <folder>\\plugins\\cache\\pm-kit\\pm-kit,
-    one <version> folder per install Claude Code copied there."""
-    return os.path.join(folder, 'plugins', 'cache', registry.PLUGIN_NAME, registry.PLUGIN_NAME)
+def cache_dir(folder, plugin=registry.PLUGIN_NAME):
+    """Account folder `folder`'s plugins cache of the kit plugin `plugin` (the core's or a pack's):
+    <folder>\\plugins\\cache\\pm-kit\\<plugin>, one <version> folder per install Claude Code copied there."""
+    return os.path.join(folder, 'plugins', 'cache', registry.PLUGIN_NAME, plugin)
 
 
 def prune_caches(folders, in_use, apply=False, now=None):
-    """Old versions in each account folder's plugins cache (cache_dir): [(version folder, action,
-    why)], action 'kept', 'would' (a dry run), 'removed' or 'failed'. Kept: every version when
+    """Old versions in each account folder's plugins cache of each kit plugin (cache_dir; the core
+    and each pack of registry.plugin_ids, each read against its own install record): [(version
+    folder, action, why)], action 'kept', 'would' (a dry run), 'removed' or 'failed'. Kept: every version when
     `in_use` (a reader, as for prune) could not read everything, or the account's install record
     (accounts.installed_path) is missing, unreadable or names no install, or a link lies on the way
     to the cache; the version the install record's installPath names; the newest, and each
@@ -319,8 +320,9 @@ def prune_caches(folders, in_use, apply=False, now=None):
     now = now or datetime.datetime.now()
     u, unread = _read(in_use)
     rows = []
-    for f in folders:
-        cache = cache_dir(f)
+    for f, pid in [(f, pid) for f in folders for pid in registry.plugin_ids()]:
+        plugin = pid.split('@')[0]
+        cache = cache_dir(f, plugin)
         try:
             names = sorted(os.listdir(cache))
         except OSError:
@@ -328,7 +330,7 @@ def prune_caches(folders, in_use, apply=False, now=None):
         hops = [os.path.join(f, 'plugins'), os.path.join(f, 'plugins', 'cache'),
                 os.path.dirname(cache), cache]
         linked = any(plugin_layout._is_link(h) for h in hops)
-        installed = plugin_state._host().installed_path(f)
+        installed = plugin_state._host().installed_path(f, pid)
         vers, claims = [], []
         for n in names:
             p = os.path.join(cache, n)
@@ -356,7 +358,7 @@ def prune_caches(folders, in_use, apply=False, now=None):
                 why = 'a link or junction lies on the way to %s' % cache
             elif installed is None:
                 why = ('the install record %s is missing, cannot be read or names no %s install'
-                       % (os.path.join(f, 'plugins', 'installed_plugins.json'), registry.PLUGIN_ID))
+                       % (os.path.join(f, 'plugins', 'installed_plugins.json'), pid))
             elif plugin_layout._under(installed, p):
                 why = 'the install record names it'
             elif _CLAIMED.match(n):
@@ -365,7 +367,7 @@ def prune_caches(folders, in_use, apply=False, now=None):
                 why = 'the newest, or its time cannot be read'
             elif now - replaced < datetime.timedelta(days=IN_USE_YOUNG_DAYS):
                 why = 'replaced less than %d day ago' % IN_USE_YOUNG_DAYS
-            elif _version_named(u, n):
+            elif _version_named(u, n, plugin):
                 why = 'a running process or scheduled task names it'
             else:
                 why = None

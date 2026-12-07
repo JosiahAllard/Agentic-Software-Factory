@@ -15,6 +15,8 @@
   unowned_caller(tree, path)  why this process runs for such a host (one of its images above it,
                               or a tree or registry that cannot be read), else None
   host_folders(path)          the repo folder each host keeps its own files in (".claude")
+  plugin_ids()                every kit plugin's install id: the core's, then each pack's
+  pack_plugin_id(pack)        one pack's plugin install id (PACK_PLUGINS)
   state_path(home, *parts)    a path in the kit's per-user state folder (~/.claude)
   host_module_name(path)      the default host's file readers' module: <adapter>.<name>_host
   host_module(path)           that module, imported by its computed name (ImportError for a host
@@ -66,6 +68,9 @@ ENV = 'PM_KIT_HOST'
 # agree); every host's shell names the kit's plugin so.
 PLUGIN_NAME = 'pm-kit'
 PLUGIN_ID = '%s@%s' % (PLUGIN_NAME, PLUGIN_NAME)   # the kit plugin in an install record: plugin@marketplace, both named PLUGIN_NAME
+# Each content pack's own plugin (content/packs.json; docs/content.md "Packs"), in the kit's one
+# marketplace beside the core plugin: a pack is on or off as its plugin is enabled or not.
+PACK_PLUGINS = {'creative': 'pm-kit-creative'}
 TIERS = ('light', 'standard', 'strong', 'deep')
 
 _NAME = re.compile(r'[a-z][a-z0-9-]*\Z')
@@ -125,6 +130,17 @@ class Host:
     tiers: tuple
     default: bool = False
     role_models: tuple = ()
+
+
+def plugin_ids():
+    """Every kit plugin's install id (plugin@marketplace): the core's first, then each pack's
+    (PACK_PLUGINS), all in the one marketplace PLUGIN_NAME."""
+    return (PLUGIN_ID,) + tuple('%s@%s' % (p, PLUGIN_NAME) for p in PACK_PLUGINS.values())
+
+
+def pack_plugin_id(pack):
+    """The install id of pack `pack`'s plugin; KeyError for a pack PACK_PLUGINS lacks."""
+    return '%s@%s' % (PACK_PLUGINS[pack], PLUGIN_NAME)
 
 
 def _pairs(items):

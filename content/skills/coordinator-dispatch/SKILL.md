@@ -1,6 +1,6 @@
 ---
 name: coordinator-dispatch
-description: Use as a coordinator before any dispatch - pulling the record, the worktree, writing a brief, choosing the role and tier, a creative (art, 3D, sound) brief, assigning shared resources or a measurement, requesting a deep-worker session, continuing or resuming agents, and the daily prune and weekly tool-set upkeep runs.
+description: Use as a coordinator before any dispatch - pulling the record, the worktree, writing a brief, choosing the role and tier, assigning shared resources or a measurement, requesting a deep-worker session, continuing or resuming agents, and the daily prune and weekly tool-set upkeep runs.
 ---
 
 # Coordinator: dispatch

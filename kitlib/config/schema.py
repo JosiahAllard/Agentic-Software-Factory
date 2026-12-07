@@ -3,7 +3,7 @@ it does. docs/kit-json.md is these lines (`doc_lines()`); tests/config keeps the
 
 A section's value is an object, or (where `FILE_OK`) a string naming a repo-relative JSON file
 that holds the object. Defaults of None mean "absent": the tool that reads the key decides.
-Kit-level sections (repo, owner, hook, heavy, roles, kinds) are read by kitlib itself; the rest are the
+Kit-level sections (repo, owner, hook, heavy, roles, kinds, packs) are read by kitlib itself; the rest are the
 per-tool sections the PM kit's tools read (kit/tools/_kit.py SECTIONS), checked here for shape only.
 """
 from kitlib import platform
@@ -199,6 +199,9 @@ SECTIONS = {
     },
     'roles': {},
     'kinds': {},
+    'packs': {
+        'creative': Field(Bool(), True, 'the creative pack (content/packs.json: the art, 3D and sound skills and the Blender and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only'),
+    },
     'backlog': {
         'store': Field(Either(Enum('ref', 'branch', 'main'), RelPath()), 'ref',
                        'the record store: ref (refs/backlog/main), branch (the backlog branch), main (docs/backlog) or a folder (docs/backlog.md); the default ref is read-only, so a repository that writes records names its store'),

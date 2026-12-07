@@ -288,8 +288,10 @@ class Manifests(unittest.TestCase):
     def test_claude_and_codex_list_the_same_mcp_servers(self):
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         codex = set(json.loads(files[cc.MCP_REL])['mcpServers'])
-        with open(os.path.join(ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
-            claude = set(json.load(f)['mcpServers'])
+        claude = set()      # Claude's core plugin and its pack plugins together (Codex has no packs)
+        for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
+            with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
+                claude |= set(json.load(f)['mcpServers'])
         self.assertEqual(codex, claude)
         self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'kit'})
 

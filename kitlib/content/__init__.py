@@ -1,7 +1,9 @@
 """kitlib.content: render `content/` into each host's files (docs/content.md).
 
-`load(root)` reads every role (`content/roles/*.md`, kitlib.host.content.parse_role) and every
-skill folder (`content/skills/<name>/`, its files as bytes). `render(root, renderers)` asks each
+`load(root)` reads every role (`content/roles/*.md`, kitlib.host.content.parse_role), every
+skill folder (`content/skills/<name>/`, its files as bytes) and the packs (`content/packs.json`,
+`parse_packs`; none without the file: docs/content.md "Packs"). `parse_packs(data)` is also read
+by the plugin export, from the exported tree's file. `render(root, renderers)` asks each
 host's ContentRenderer for its files. `drift` compares them with the committed files: a file that
 differs, one that is missing, and one in a folder a renderer owns that it no longer writes, or in a
 folder it has retired (`retired()`, optional), is stale.
@@ -34,10 +36,12 @@ import json
 import os
 import re
 
-from kitlib.host.content import MODES, Content, ContentError, Skill, parse_role
+from kitlib.host.content import MODES, Content, ContentError, Pack, Skill, parse_role
 
 ROLES_REL = 'content/roles'
 SKILLS_REL = 'content/skills'
+PACKS_REL = 'content/packs.json'
+PACK_KEYS = ('skills', 'mcp')
 KIT_REL = 'kit.json'
 ROSTER_REL = 'docs/ROSTER.md'
 SKIP_DIRS = ('__pycache__',)
@@ -128,6 +132,53 @@ def load_skills(root):
     return tuple(skills)
 
 
+def parse_packs(data, skill_names=None):
+    """The Packs of content/packs.json's bytes `data`, sorted by name: {pack: {"skills": [skill],
+    "mcp": [server]}}. ContentError for a file not of that shape, an unknown key, a name in two
+    packs, or (given `skill_names`) a skill that is not one of them."""
+    try:
+        raw = json.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise ContentError('%s: not JSON: %s' % (PACKS_REL, e)) from None
+    if not isinstance(raw, dict):
+        raise ContentError('%s: not an object' % PACKS_REL)
+    packs, seen = [], {}
+    for name in sorted(raw):
+        body, where = raw[name], '%s: pack %s' % (PACKS_REL, name)
+        if not _KIT_NAME.match(name) or not isinstance(body, dict):
+            raise ContentError('%s: a pack is a lowercase name and an object' % where)
+        unknown = sorted(set(body) - set(PACK_KEYS))
+        if unknown:
+            raise ContentError('%s: unknown key %s (known: %s)' % (where, ', '.join(unknown), ', '.join(PACK_KEYS)))
+        lists = {}
+        for key in PACK_KEYS:
+            items = body.get(key, [])
+            if not isinstance(items, list) or not all(isinstance(i, str) and _KIT_NAME.match(i) for i in items):
+                raise ContentError('%s: %s is a list of names' % (where, key))
+            for i in items:
+                if (key, i) in seen:
+                    raise ContentError('%s: %s %s is in pack %s too' % (where, key[:-1] if key == 'skills' else key,
+                                                                       i, seen[(key, i)]))
+                seen[(key, i)] = name
+            lists[key] = tuple(items)
+        if skill_names is not None:
+            missing = [s for s in lists['skills'] if s not in skill_names]
+            if missing:
+                raise ContentError('%s: no skill folder %s' % (where, ', '.join(missing)))
+        packs.append(Pack(name=name, skills=lists['skills'], mcp=lists['mcp']))
+    return tuple(packs)
+
+
+def load_packs(root, skill_names=None):
+    """parse_packs of `<root>/content/packs.json`; () when there is no such file."""
+    try:
+        with open(_join(root, PACKS_REL), 'rb') as f:
+            data = f.read()
+    except FileNotFoundError:
+        return ()
+    return parse_packs(data, skill_names)
+
+
 def role_modes(kit):
     """{role name: mode} of every role file under `<kit>/content/roles` that names a mode (cached
     per `kit`); {} when the folder is missing. A file that does not parse is left out."""
@@ -193,7 +244,8 @@ def role_model(name, tiers, role_models, kit):
 
 def load(root):
     """The Content under `<root>/content`; ContentError when a file is not of its shape."""
-    return Content(roles=load_roles(root), skills=load_skills(root))
+    skills = load_skills(root)
+    return Content(roles=load_roles(root), skills=skills, packs=load_packs(root, {s.name for s in skills}))
 
 
 def render(root, renderers, content=None, tiers=None):

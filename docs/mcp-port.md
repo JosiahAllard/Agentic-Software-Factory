@@ -79,7 +79,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   lock inside (Q3, decided).
 - **Why a grant is per server.** The mechanisms observed today act on a whole server. Claude:
   SESSION_CUT can hold `_plugin_deny(server)` (hosts/claude/adapter/content.py), `launch.py --mcp`
-  turns a cut server on, and a capability renders as `mcp__plugin_pm-kit_<server>__*` (mcp-blender).
+  turns a cut server on, and a capability renders as `mcp__plugin_<plugin>_<server>__*` (mcp-blender),
+  where `<plugin>` is `pm-kit`, or for blender the creative pack's plugin `pm-kit-creative`.
   The kit servers use only the last for subagents: Q5 decided that sessions start all of them. Codex:
   `policy.screen` judges by tool name; a per-server enable in Codex's own config is INFERRED. A
   per-tool grant is INFERRED on both hosts (a Claude `tools:` entry naming one MCP tool, a Codex

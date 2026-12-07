@@ -41,8 +41,8 @@ class PluginEnabledTest(unittest.TestCase):
                 f.write(raw)
         return d
 
-    def check(self, folders):
-        return pmstart.plugin_enabled(settings=object(), folders=folders)
+    def check(self, folders, packs=()):
+        return pmstart.plugin_enabled(settings=object(), folders=folders, packs=list(packs))
 
     def test_absent_warns_true_and_false_are_silent(self):
         on = self.folder('.claude', {'enabledPlugins': {PID: True}})
@@ -55,6 +55,30 @@ class PluginEnabledTest(unittest.TestCase):
         self.assertIn('/tools/machine_setup.py" --apply', got[0])
         self.assertIn('docs/machine-setup.md "Default mode"', got[0])
         self.assertEqual(self.check([on, off]), [])
+
+    def test_a_pack_absent_where_the_core_is_enabled_is_its_own_line(self):
+        pack = 'pm-kit-creative@pm-kit'
+        on = self.folder('.claude', {'enabledPlugins': {PID: True}})
+        has = self.folder('.claude-has', {'enabledPlugins': {PID: True, pack: True}})
+        off = self.folder('.claude-off', {'enabledPlugins': {PID: True, pack: False}})   # the owner's choice
+        core_off = self.folder('.claude-core-off', {'enabledPlugins': {PID: False}})
+        none = self.folder('.claude-none')
+        got = self.check([on, has, off, core_off, none], packs=[pack])
+        self.assertEqual(len(got), 2, got)
+        self.assertIn('pm-kit plugin: not enabled in %s' % none, got[0])
+        self.assertTrue(got[1].startswith('pm-kit pack plugin %s: not enabled in %s: python "' % (pack, on)), got[1])
+        self.assertIn('/tools/machine_setup.py" --apply', got[1])
+        self.assertEqual(self.check([on], packs=[]), [])          # the export lists no pack
+
+    def test_the_packs_default_to_those_the_exports_marketplace_lists(self):
+        on = self.folder('.claude', {'enabledPlugins': {PID: True}})
+        export = os.path.join(self.root, 'export')
+        os.makedirs(os.path.join(export, '.claude-plugin'))
+        with open(os.path.join(export, '.claude-plugin', 'marketplace.json'), 'w', encoding='utf-8') as f:
+            json.dump({'name': 'pm-kit', 'plugins': [{'name': 'pm-kit'}, {'name': 'pm-kit-creative'}]}, f)
+        got = pmstart.plugin_enabled(settings=mock.Mock(export_dir=export), folders=[on])
+        self.assertEqual(len(got), 1, got)
+        self.assertIn('pm-kit pack plugin pm-kit-creative@pm-kit: not enabled in %s' % on, got[0])
 
     def test_a_settings_file_that_is_not_a_json_object_is_named(self):
         bad = self.folder('.claude-bad', raw=b'[1, 2')
@@ -69,7 +93,7 @@ class PluginEnabledTest(unittest.TestCase):
 
     def test_in_the_checklist(self):
         none = self.folder('.claude-none')
-        txt = pmstart.checklist({}, NOW, procs=[], plugin_enabled={"settings": object(), "folders": [none]},
+        txt = pmstart.checklist({}, NOW, procs=[], plugin_enabled={"settings": object(), "folders": [none], "packs": []},
                                 **FAKES)
         self.assertIn('- pm-kit plugin: not enabled in %s' % none, txt)
 

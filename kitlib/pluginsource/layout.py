@@ -11,6 +11,7 @@ the marketplace file's path, and the kit checkout a printed command names.
   read_marker(folder)              an export folder's marker
   export_checkout(folder)          the main checkout its marker names, while it still is one, or None
   current_folder(root)             the folder <root>/.claude-plugin/marketplace.json names
+  marketplace_plugins(root)        the plugin names it lists
   live_root() / refresh_cmd()      the kit a printed command names, and the refresh command
 
 RefreshError and StateError are the package's errors. It reads only.
@@ -346,6 +347,15 @@ def _pointed_folder(pointer, root):
         return None
     name = data.get('folder')
     return name if isinstance(name, str) and _SHA12.match(name) else None
+
+
+def marketplace_plugins(root):
+    """The plugin names marketplace.json lists (an empty set: no file, unreadable, another shape)."""
+    try:
+        with open(marketplace_path(root), encoding='utf-8-sig') as fh:
+            return {p['name'] for p in json.load(fh)['plugins'] if isinstance(p.get('name'), str)}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return set()
 
 
 def current_folder(root):

@@ -44,6 +44,10 @@ class Source(unittest.TestCase):
                  'hosts/claude/adapter/content.py and content/roles/'),
                 ('.claude-plugin/plugin.linux.json', manifest % 'claude'),
                 ('.claude-plugin/marketplace.json', manifest % 'claude'),
+                ('hosts/claude/shell/packs/creative/.claude-plugin/plugin.json',
+                 'content/packs.json, ' + manifest % 'claude'),
+                ('hosts/claude/shell/packs/creative/.claude-plugin/plugin.linux.json',
+                 'content/packs.json, ' + manifest % 'claude'),
                 ('hosts/claude/shell/agents', 'content/roles/'),                  # the folders themselves
                 ('hosts/codex/shell/skills/', 'content/skills/'),
                 ('hosts/codex/shell/boot', 'boot/'),

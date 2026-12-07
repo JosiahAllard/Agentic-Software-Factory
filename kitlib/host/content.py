@@ -146,9 +146,25 @@ class Skill:
 
 
 @dataclasses.dataclass(frozen=True)
+class Pack:
+    name: str
+    skills: tuple                # skill names, as content/packs.json lists them
+    mcp: tuple                   # MCP server names, as content/packs.json lists them
+
+
+@dataclasses.dataclass(frozen=True)
 class Content:
     roles: tuple                 # Role, sorted by name
     skills: tuple                # Skill, sorted by name
+    packs: tuple = ()            # Pack, sorted by name (content/packs.json; docs/content.md "Packs")
+
+    def pack_skills(self):
+        """The names of the skills some pack holds: every other skill is core."""
+        return frozenset(s for p in self.packs for s in p.skills)
+
+    def pack_servers(self):
+        """The names of the MCP servers some pack holds."""
+        return frozenset(m for p in self.packs for m in p.mcp)
 
     def role(self, name):
         for r in self.roles:

@@ -21,7 +21,7 @@ rendered agent file says so in its header comment.
 | Sessions | `adapter/sessions.py` | read-only app-server reads (`ADAPTER.sessions()`) |
 | Design review reader | `adapter/rollouts.py` | `ADAPTER.agent_review()`, which the guard's `design-first` and `verdict.py add` judge the design review pointer (docs/guard-rules.md `design-first`) with: the thread's rollout under `<CODEX_HOME>/sessions/` (`.jsonl` or `.jsonl.zst`), its kit role from a spawned child's `agent_role` (checked against its spawn record), its final report the last turn's `last_agent_message`. A hand-started session records no role, so its review is refused; so is a rollout that cannot be read (no `compression.zstd`, a partial frame while the thread runs) |
 | Runtime broker | `adapter/runtime.py`, `dispatch.py`, `controller.py`, `launcher.py`, `workflow.py` | runs kit tools in a bound native thread's sandbox, every call held as an agent of the bound role with the role policy on; launch, controller and landing execution refuse |
-| Native checks | `shell/scripts/runtime_probe.py`, `command_canary.py`, `permissions_canary.py`, `workflow_canary.py` | run by hand against an installed `codex.exe`; none runs in the gate |
+| Native checks | `shell/scripts/runtime_probe.py`, `command_canary.py`, `permissions_canary.py`, `workflow_canary.py`, `mcp_canary.py` (the MCP server facts, docs/mcp-port.md F0) | run by hand against an installed `codex.exe`; none runs in the gate |
 
 The `pm-kit` plugin root is the export folder, which holds `boot/` and `hosts.json`, so nothing is
 copied for Codex. Its hooks are a second plugin because Codex's hook trust covers the plugin's whole

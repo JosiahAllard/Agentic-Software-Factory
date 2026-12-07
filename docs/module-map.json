@@ -539,7 +539,8 @@
    "layer": "services",
    "same_layer": [
     "hubvalidate",
-    "hubclient"
+    "hubclient",
+    "modulemap"
    ]
   },
   "pieces": {
@@ -1827,6 +1828,12 @@
   },
   {
    "from": "hosts",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "hosts",
    "to": "platform",
    "kind": "build",
    "why": "entry uses base"
@@ -3042,6 +3049,12 @@
    "to": "hubvalidate",
    "kind": "build",
    "why": "same layer (services): ownerfiles's row names hubvalidate"
+  },
+  {
+   "from": "ownerfiles",
+   "to": "modulemap",
+   "kind": "build",
+   "why": "same layer (services): ownerfiles's row names modulemap"
   },
   {
    "from": "pieces",

@@ -179,9 +179,19 @@ agent, docs/guard-owner.md). The steps are `kitlib/ownerfiles/apply.py`'s docstr
   tree's `.kit.json`, so an uncommitted edit there cannot loosen them. A main checkout that is not on
   its main branch is refused, as `gate land` refuses it: another branch's `.kit.json` would choose
   the rules.
-- The branch is moved by compare-and-swap from the HEAD the checks read, then the approved files are
-  written and their index entries set to the commit's. The decision (for an approve), `commit`,
-  `consumed_at` and `applied` are one write pinned to the version the caller gave.
+- The module page: when the approved commit's `.kit.json` "modules" names a map the approval
+  changes and a page the approval does not carry, the hub commits the page that map gives
+  (`kitlib.modulemap.check` `page_of`, as `module_map.py --page --write` renders it) in a commit of
+  its own on the approved one: author `apply.AUTHOR`, no trailer, so the approved commit still
+  changes only the approved files. The page path passes the approved files' checks (a plain path
+  of the work tree, a regular file at HEAD, the work tree's copy HEAD's, the filters, nothing
+  staged, the probes), and the owner-file rules judge both commits: a page at an owner-only path
+  refuses, and so does an approved map that does not load. A page HEAD holds already is no commit.
+- The branch is moved by compare-and-swap from the HEAD the checks read to the tip (the page
+  commit, else the approved one), then the files are written and their index entries set to the
+  tip's. The decision (for an approve), `commit` (the approved commit: with a page commit the
+  branch is one commit further), `consumed_at` and `applied` are one write pinned to the version
+  the caller gave; the reply names the approved commit too.
 - What cannot be applied stays `approved` with `apply` {at, error}: nothing is committed and the
   worktree is untouched. A failure after the branch moved puts the branch, the files and the index
   back and names anything it could not put back; so does a failed consume write.
@@ -197,6 +207,8 @@ Known limits:
 - A failed put-back of the branch after a concurrent commit on it (the compare-and-swap of `undo`
   refused) leaves the hub's commit in the branch's history, unconsumed: the reason names it.
 - The hub's commit carries no `Co-Authored-By` line, so `tools/trailers.py` warns on it.
+- The hub renders the module page with its installed kit's `kitlib/modulemap/page.py`, not the
+  branch's: a branch that changes how the page is rendered writes the page again itself.
 
 ## landings/L-NNN
 The landing feed: one event per branch `tools/land.py` landed, posted by the landing itself after the

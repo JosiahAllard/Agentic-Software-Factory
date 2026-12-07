@@ -37,7 +37,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | lockui | services | `lock` | `kitlib/lockui` | The schedule window's model and actions, over `lock.api` only |
 | machinepaths | services | - | `kitlib/machinepaths` | The repo checks, one each |
 | modulemap | services | `lock`, `records` | `kitlib/modulemap` | The module map |
-| ownerfiles | services | `hubvalidate`, `hubclient` | `kitlib/ownerfiles` | Owner-only paths |
+| ownerfiles | services | `hubvalidate`, `hubclient`, `modulemap` | `kitlib/ownerfiles` | Owner-only paths |
 | pieces | services | - | `kitlib/pieces` | The repo checks, one each |
 | pluginsource | services | `launcher` | `kitlib/pluginsource` | The kit's export of pushed main |
 | pytests | services | - | `kitlib/pytests` | The test tools |
@@ -281,6 +281,7 @@ None: no module is open to every other.
 | hosts | lock | build | entry uses services |
 | hosts | lockmcp | build | entry uses apps |
 | hosts | machinesetup | build | entry uses apps |
+| hosts | mcpwire | build | entry uses base |
 | hosts | platform | build | entry uses base |
 | hosts | pluginsource | build | entry uses services |
 | hosts | proc | build | entry uses base |
@@ -484,6 +485,7 @@ None: no module is open to every other.
 | ownerfiles | git | build | services uses facts |
 | ownerfiles | hubclient | build | same layer (services): ownerfiles's row names hubclient |
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
+| ownerfiles | modulemap | build | same layer (services): ownerfiles's row names modulemap |
 | pieces | config | build | services uses facts |
 | pluginsource | content | build | services uses facts |
 | pluginsource | config | build | services uses facts |

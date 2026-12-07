@@ -2,9 +2,11 @@
 ARCHITECTURE.md "Roles"). Lifted from the Codex branch's guard_adapter and kit_adapter, with no host
 in it.
 
-Off unless the repository opts in: the main checkout's .kit.json `guard.role_policy` is true. With it
-off no role is held, whatever mode a role file or the roles table names, so every call is judged
-exactly as before. With it on, a role is held to its mode: `roles.<role>.mode` in that .kit.json
+One rule here is always on, whatever the switch below: kit-mcp-grant (kit_grant), a kit write
+server's tools only for a role whose role file lists that server (docs/mcp-port.md "Grants and the
+shared operation"). Every other rule is off unless the repository opts in: the main checkout's
+.kit.json `guard.role_policy` is true. With it off no role is held to a mode, whatever mode a role
+file or the roles table names, so every other call is judged exactly as before. With it on, a role is held to its mode: `roles.<role>.mode` in that .kit.json
 (a key under the role's old or new name too, kitlib.content.names_of), else the `mode` of its
 role file, `<kit>/content/roles/<role>.md` under the kit root the guard runs from (Ctx.kit;
 kitlib.content.role_mode, which reads an old name such as opus-worker as its new one). A role with neither, or whose role files are missing or unreadable, is judged as before.
@@ -26,7 +28,14 @@ the owner's is `main`, held to the mode `main` is given.
   file). A shell write to one stays refused: the jail's roots are folders, not globs.
 
   screen(action, ctx)   (check's Decision, context's Ctx): what rules.decide runs once the shared
-                        rules allow the call (a call they refuse never reaches the policy)
+                        rules allow the call (a call they refuse never reaches the policy);
+                        kit_grant's refusal first, switch or not
+  kit_grant(action, ctx)  kit-mcp-grant: an MCP call under a kit write server's prefix
+                  (kitlib.host.content.WRITE_SERVERS; rules.host_mcp_prefix) by a role that does not
+                  list its capability (KIT_SERVERS; kitlib.content.role_lists: or `capabilities:
+                  all`), the role as role_of reads it over the role files; `main` lists nothing. The
+                  owner's own session, the `kit` read server and every other server pass. By prefix
+                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
@@ -69,7 +78,7 @@ import re
 from kitlib.host import agentname
 from kitlib import config as kconfig
 from kitlib import content as kcontent
-from kitlib.host.content import MODES
+from kitlib.host.content import KIT_SERVERS, MODES, WRITE_SERVERS
 from kitlib.git import repo
 
 from . import commands as cm
@@ -151,8 +160,9 @@ def enabled(cfg):
 
 
 def mode(action, ctx):
-    """(role, mode) of the Action, mode None when the policy is off for it: an action no rule
-    here judges (only edits, shell calls, the lock's MCP tools and blender_mcp_tool's are), the owner's own session
+    """(role, mode) of the Action, mode None when the switched policy is off for it (kit_grant is not
+    read here: it is on for every call): an action no mode rule
+    judges (only edits, shell calls, the lock's MCP tools and blender_mcp_tool's are), the owner's own session
     (rules.is_owner_session), a session outside any checkout's .kit.json, a .kit.json
     that does not turn the policy on, or a role with no mode in the roles table or its role file."""
     if action is None or action.kind not in ('edit', 'shell', 'mcp'):
@@ -522,6 +532,26 @@ def blender_mcp_tool(action, ctx):
     return tail if tail in BLENDER_WRITES + COMFY_WRITES else None
 
 
+def kit_grant(action, ctx):
+    """kit-mcp-grant's refusal of the MCP Action, or None (module docstring)."""
+    tool = action.tool or ''
+    if action.kind != 'mcp' or not tool:
+        return None
+    profile = ctx.host_profile()
+    server = next((s for s in WRITE_SERVERS if tool.startswith(rules.host_mcp_prefix(profile, s))), None)
+    if server is None or rules.is_owner_session(action, ctx):
+        return None
+    kit = getattr(ctx, 'kit', None)
+    role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
+    cap = KIT_SERVERS[server]
+    if kit and kcontent.role_lists(role, cap, kit):
+        return None
+    return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit MCP tool %s is on the %s server, which the %s role\'s '
+                 'capabilities do not list (%s, in its role file; docs/mcp-port.md "Grants and the shared operation"). '
+                 'Report the change to your caller. To look first, the kit read server\'s tools:'
+                 % (tool, server, role, cap), rules.host_mcp_prefix(profile, 'kit') + '*')
+
+
 def rules_for(m):
     """[(rule, text)] of the RULES rows that hold mode `m`, in order."""
     return [(rule, text) for rule, modes, text in RULES if m in modes]
@@ -562,6 +592,9 @@ def owner_roots(ctx, top):
 
 
 def screen(action, ctx):
+    d = kit_grant(action, ctx)                  # always on, before the switch
+    if d:
+        return d, ctx
     role, m = mode(action, ctx)
     if m is None:
         return None, ctx                        # off: the shared rules alone, as before

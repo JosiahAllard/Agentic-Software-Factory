@@ -1,19 +1,13 @@
 """ADAPTER.start_text and ADAPTER.start_parts on Claude Code: the text each start hook adds, by its
 part (what boot/hook.py writes and tools/agent_view.py "At start" shows), and the parts a role runs:
-the plugin's hooks.json (the header, the coordinator rules) for every session, and the PM checklist
-from the PM's own settings. With no pm_start config the PM part is the skip line and the machine
-config lines (kitlib.pmstart.configcheck)."""
+the plugin's hooks.json (the header, the coordinator rules) for every session, whatever its role.
+The PM checklist part ('pm') is gone: naming it is a ValueError."""
 import os
 import unittest
 from unittest import mock
 
-from kitlib import agentstart, coordinatorstart, pmstart
-from kitlib.config import pm as pmconfig
-from kitlib.config import user
+from kitlib import agentstart, coordinatorstart
 from kitlib.hookrun import header
-from kitlib.pmstart import configcheck
-from tests import home as khome
-from tests import pmstart as tpm
 
 from hosts.claude.adapter import content
 from hosts.claude.adapter.host import ADAPTER
@@ -68,49 +62,15 @@ class Start(unittest.TestCase):
         render.assert_called_once_with(env=env, cwd=KIT)
         self.assertEqual(ADAPTER.start_text('SessionStart', KIT, {'cwd': KIT}, {}, 'coordinator'), '')
 
-    def test_the_pm_part_is_the_checklist(self):
-        with mock.patch.object(pmconfig, 'load_config', return_value={'x': 1}), \
-                mock.patch.object(pmstart, 'checklist', return_value='LIST') as checklist:
-            self.assertEqual(ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm'), 'LIST')
-        checklist.assert_called_once_with({'x': 1})
-        with mock.patch.object(pmconfig, 'load_config', return_value=None), \
-                mock.patch.object(user, 'display', return_value='CONFIG'):
-            self.assertIn('checklist skipped', ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm'))
-
-    def test_a_failing_check_is_a_line(self):
-        with mock.patch.object(pmconfig, 'load_config', side_effect=OSError('gone')):
-            self.assertEqual(ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm'),
-                             'PM session start: checklist failed: OSError: gone')
-
-    def test_with_no_pm_start_config_the_machine_config_line_still_shows(self):
-        # the real check on a temp home with no PM repo pointer (tests/pmstart stubs it process-wide)
-        khome.temp_home(self)
-        with mock.patch.object(configcheck, 'lines', tpm.REAL_CONFIG_LINES):
-            lines = ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm').split('\n')
-        self.assertIn('checklist skipped', lines[0])
-        self.assertEqual(lines[1:], ['- ' + configcheck.NO_POINTER])
-
-    def test_with_no_pm_start_config_a_failing_check_is_one_line(self):
-        def boom():
-            raise OSError('disk gone')
-        with mock.patch.object(pmconfig, 'load_config', return_value=None), \
-                mock.patch.object(user, 'display', return_value='CONFIG'), \
-                mock.patch.object(configcheck, 'lines', boom):
-            got = ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm')
-        self.assertEqual(got.split('\n'), ['PM session start: no pm_start config in CONFIG; checklist skipped.',
-                                           '- could not check machine_config: OSError: disk gone'])
-
-    def test_with_no_pm_start_config_and_all_well_the_skip_line_stands_alone(self):
-        with mock.patch.object(pmconfig, 'load_config', return_value=None), \
-                mock.patch.object(user, 'display', return_value='CONFIG'), \
-                mock.patch.object(configcheck, 'lines', lambda: []):
-            self.assertEqual(ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm'),
-                             'PM session start: no pm_start config in CONFIG; checklist skipped.')
+    def test_the_pm_part_is_gone(self):
+        # a machine whose PM settings still run `SessionStart pm` gets boot/hook.py's soft failure
+        with self.assertRaises(ValueError):
+            ADAPTER.start_text('SessionStart', KIT, {}, {}, 'pm')
 
     def test_the_parts_a_role_runs(self):
         plugin = tuple(part for event, _, part in content.HOOKS if event == 'SessionStart')
         self.assertEqual(plugin, (None, 'coordinator'))
-        self.assertEqual(ADAPTER.start_parts('SessionStart', 'pm'), plugin + ('pm',))
+        self.assertEqual(ADAPTER.start_parts('SessionStart', 'pm'), plugin)
         self.assertEqual(ADAPTER.start_parts('SessionStart', 'coordinator'), plugin)
         self.assertEqual(ADAPTER.start_parts('SubagentStart', 'pm'), (None,))
 

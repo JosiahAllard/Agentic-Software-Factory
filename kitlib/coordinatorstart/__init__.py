@@ -6,9 +6,11 @@ environment variable PM_KIT_ROLE is "coordinator". After the standing lines come
 filing and pricing-pass lines (each switched on in the config), then the live checks (cap,
 machine state, other coordinators, the ledger line, the hub key: the session's sessions.json
 key, which it posts hub questions --from (its pending list is printed in the start context; answers come by
-push), or "unknown" when no entry is found), run as in kitlib.pmstart: each is a pure function over fakeable inputs
-(process list, file reads, a subprocess runner, now, the machine config), and a failed one is one
-"could not check X: reason" line. No check reads the rulings ledger: with the split ledger
+push), or "unknown" when no entry is found), the owner's eng_review flags, then the checks of its own
+repository (kitlib.coordinatorstart.repochecks: memory, allow rules, worktree sweep task). Each is a
+pure function over fakeable inputs (process list, file reads, a subprocess runner, now, the machine
+config), and a failed one is one "could not check X: reason" line, a rejected config value never in
+it (kitlib.config.types.failure_text). No check reads the rulings ledger: with the split ledger
 (`ledger_dir`, docs/ledger.md "Files") the ledger line names the repo's file from the machine
 config, and the file is never opened.
 
@@ -22,15 +24,16 @@ import os
 import re
 import sys
 
-from kitlib import kitroot, pmstart
+from kitlib import kitroot
 from kitlib.host import sessionmark
 from kitlib.config import user as kuser
 from kitlib.config import pm as pmconfig
 from kitlib.git import cmd as gitcmd
+from kitlib.config import types as ktypes
 from kitlib.launcher import lookup
-from kitlib.pmstart import configcheck
+from kitlib.ledger import files as ledger_files, rulebook
 from kitlib.proc import listing
-from kitlib.coordinatorstart import parts
+from kitlib.coordinatorstart import configcheck, parts, repochecks
 from kitlib.records import landing
 
 KEY = "coordinator_start"
@@ -175,11 +178,12 @@ def cap(cfg, repo, today):
 
 
 def landing_lock(entry, run=_run, read=_read, root=None):
-    """The landing-lock holder line for the coordinator's repo, or None without a repos_root.
+    """The landing-lock holder line for the coordinator's repo, or None without a repos_root or
+    for an entry that names no repo (its repo checks are skipped too).
 
     Read-only: the lock is the file <git common dir>/kit-landing.lock (kitlib.records.landing
     LOCK_NAME), whatever the config says: the old "landing_lock" key is ignored."""
-    if not root:
+    if not root or not entry.get("repo"):
         return None
     repo = "%s/%s" % (root.replace("\\", "/").rstrip("/"), entry.get("repo"))
     common = run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
@@ -237,13 +241,13 @@ def ledger_lines(machine, repo):
     from the machine config `machine` (kitlib.config.user.user_config's). `repo` (the sessions
     file's folder name) is matched against `ledger_repos` lower-cased with every '_' as '-' (so
     My_Tools-Repo is my-tools-repo); a repo not named there gets the folder and the names
-    instead. The ledger file is never opened. The rulebook line (pmstart.rulebook_lines, with
+    instead. The ledger file is never opened. The rulebook line (rulebook_lines, with
     `rules --repo` for `repo`) is always there: it names the rules folder, each rulebook with
     its count, or says there is none."""
-    book = pmstart.rulebook_lines(machine, repo)     # machine None: the config cannot be read
+    book = rulebook_lines(machine, repo)     # machine None: the config cannot be read
     if not machine or not machine.get("ledger_dir"):
         return book
-    files = pmstart.ledger_repo_files(machine)
+    files = ledger_repo_files(machine)
     repo = str(repo or "")
     key = ledger_name(repo)
     if key in files:
@@ -251,6 +255,51 @@ def ledger_lines(machine, repo):
     named = key if key == repo else "%s (from %s)" % (key, repo)
     return ["ledger (reference, HOW each repo works): one file per ledger_repos name in %s (%s); none is named %s"
             % (machine["ledger_dir"], ", ".join(files), named)] + book
+
+
+def ledger_repo_files(machine):
+    """`{repo: log file}` of the machine config `machine` (kitlib.ledger.files.of_config: a repo's
+    own `rulings/<repo>.md` when its checkout has its rulebook, else `<ledger_dir>/<repo>.md`)."""
+    found = ledger_files.of_config(machine)
+    return found.repos if found is not None else {}
+
+
+def rulebook_lines(machine, repo=None):
+    """[the rulebook line] from the machine config `machine` (None: it cannot be read, which the
+    line says apart from "nothing configured"): the rules folder, each rulebook
+    present with its rule count, and the `tools/ledger.py rules` command to read them
+    (`--repo REPO`, or `--all` without `repo`: a repo the start could not name). Always one line:
+    no ledger configured, or no rulebook in the folder, says so (docs/ledger.md "Rulebooks"). The
+    rulebooks are loaded for their counts only; a parse error is `ledger.py check`'s to report."""
+    cmd = kitroot.command("ledger") + (" rules --repo %s" % repo if repo else " rules --all")
+    if machine is None:
+        return ["rulebooks (standing rules): unknown - the machine config cannot be read (see the machine config line)"]
+    found = ledger_files.of_config(machine)
+    if found is None:
+        return ["rulebooks (standing rules): none - no ledger_dir or ledger_path is set"]
+    books, _ = rulebook.load(found.rules)
+    if not books:
+        return ["rulebooks (standing rules): none in %s" % ", ".join(found.rules)]
+    counts = ", ".join("%s %d" % ("shared" if n == rulebook.SHARED else n, len(b.rules))
+                       for n, b in books.items())
+    return ["rulebooks (standing rules, read before deciding) in %s: %s rules; read with: %s"
+            % (", ".join(found.rules), counts, cmd)]
+
+
+def eng_review(pm):
+    """One line on the pm_start section's "eng_review" (`pm`: items, areas or record prefixes the
+    owner reviews; docs/engineering-rulings.md), which ENG_LINE names as owner-only. No line while
+    the key is absent or the list is empty. Anything but a list of non-empty strings raises (the
+    start prints it as "could not check eng_review")."""
+    if "eng_review" not in pm:
+        return []
+    flags = pm["eng_review"]
+    if not isinstance(flags, list) or not all(isinstance(f, str) and f.strip() for f in flags):
+        raise TypeError("eng_review must be a list of non-empty strings")
+    if not flags:
+        return []
+    return ["eng_review: ENG questions matching %s go to the hub, not decided; "
+            "check the list is current" % ", ".join(flags)]
 
 
 def ledger_name(repo):
@@ -281,8 +330,9 @@ def others(entry, procs, env, pid):
 
 def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read, kit=None,
             pid=None, pm_cfg=None, live=True, machine_cfg=None,
-            config_lines=None, run_loose=None, deadline=parts.DEADLINE):
-    """The heading, one "- <text>" line per string in cfg["standing"], the ENG filing line (only when cfg["eng_filing"] is true), the pricing-pass line (only when cfg["pricing_pass"] is true), then the live checks (the ledger check prints only with `ledger_dir` set, and nothing when the machine config cannot be read). `machine_cfg`: the machine config (default kitlib.config.user.user_config(), read by the ledger check). `config_lines`: the machine config check, first of the live checks (default kitlib.pmstart.configcheck.lines). Last come the read-only start parts (kitlib.coordinatorstart.parts: state note tail, hub pending, backlog next, stale worktrees), run in parallel under one `deadline`; `run_loose` runs the worktree classify (default: `run` when it was passed, else stdout whatever the exit code)."""
+            config_lines=None, run_loose=None, deadline=parts.DEADLINE, repo_checks=None,
+            health=None):
+    """The heading, one "- <text>" line per string in cfg["standing"], the ENG filing line (only when cfg["eng_filing"] is true), the pricing-pass line (only when cfg["pricing_pass"] is true), then the live checks (the ledger check prints only with `ledger_dir` set, and nothing when the machine config cannot be read). `machine_cfg`: the machine config (default kitlib.config.user.user_config(), read by the ledger check). `config_lines`: the machine config check, first of the live checks (default kitlib.coordinatorstart.configcheck.lines). `repo_checks`: [(name, check(path, label))] run on the session's own repository after the ledger and eng_review checks (default repochecks.CHECKS). Last come the read-only start parts (kitlib.coordinatorstart.parts: state note tail, hub pending, backlog next, stale worktrees, the hub machine check), run in parallel under one `deadline`; `run_loose` runs the worktree classify (default: `run` when it was passed, else stdout whatever the exit code); `health` answers the hub's GET /health for the machine check part (default parts.hub_health when `run` is the real runner; with a `run` passed, no hub is asked and the part gives no line)."""
     env = os.environ if env is None else env
     lines = [str(t) for t in cfg.get("standing") or []]
     if cfg.get("eng_filing") is True:
@@ -300,9 +350,14 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
                 box["p"] = procs if procs is not None else listing.list_processes()
             return box["p"]
 
+        def pm_once():
+            if "pm" not in box:
+                box["pm"] = pm_cfg if pm_cfg is not None else pmconfig.load_config() or {}
+            return box["pm"]
+
         def entry_once():
             if "e" not in box:
-                sf = (pm_cfg if pm_cfg is not None else pmconfig.load_config() or {}).get("sessions_file")
+                sf = pm_once().get("sessions_file")
                 if not sf:
                     raise KeyError("pm_start.sessions_file not configured")
                 try:
@@ -333,7 +388,7 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
             try:
                 m = machine_cfg if machine_cfg is not None else kuser.user_config()
             except kuser.ConfigError:
-                return pmstart.rulebook_lines(None)
+                return rulebook_lines(None)
             if not m.get("ledger_dir"):
                 try:
                     repo = entry_once()["repo"]
@@ -342,6 +397,20 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
                 return ledger_lines(m, repo)
             return ledger_lines(m, entry_once()["repo"])
 
+        def own_repo():
+            # the session's own repository, as _start_parts names it: (folder, label); None for an
+            # entry that names no repo, whose repo checks are skipped
+            entry = entry_once()        # found under repos_root: find_entry needs it set
+            if not entry.get("repo"):
+                return None
+            return "%s/%s" % (cfg["repos_root"].replace("\\", "/").rstrip("/"), entry["repo"]), entry["repo"]
+
+        def repo_check(fn):
+            def check():
+                own = own_repo()
+                return fn(*own) if own else []
+            return check
+
         checks = [
             ("machine_config", config_lines or configcheck.lines),
             ("cap", lambda: cap(cfg, entry_once()["repo"], now.date())),
@@ -349,19 +418,20 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
             ("other coordinators", lambda: others(entry_once(), procs_once(), env, pid)),
             ("ledger", ledger),
             ("hub key", own_key),
-        ]
+            ("eng_review", lambda: eng_review(pm_once())),
+        ] + [(name, repo_check(fn)) for name, fn in (repochecks.CHECKS if repo_checks is None else repo_checks)]
         for name, fn in checks:
             try:
                 lines.extend(fn())
             except KeyError as e:
                 lines.append("could not check %s: %s" % (name, str(e).strip("'\"")))
             except Exception as e:
-                lines.append("could not check %s: %s: %s" % (name, type(e).__name__, e))
-        lines.extend(_start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline))
+                lines.append("could not check %s: %s: %s" % (name, type(e).__name__, ktypes.failure_text(e)))
+        lines.extend(_start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline, health))
     return "Coordinator session start:\n" + "\n".join("- " + l for l in lines)
 
 
-def _start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline):
+def _start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline, health=None):
     """The lines of the read-only start parts. The sessions entry is read once here (the checks
     above cached it or its failure), then the parts run in threads."""
     try:
@@ -373,6 +443,8 @@ def _start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline):
         key = next((k for k, v in box["s"].items() if v is entry and not str(k).startswith("_")), None)
     if run_loose is None:
         run_loose = parts.run_loose if run is _run else run
+    if health is None:      # a test's own runner: no hub asked (the part gives no line)
+        health = parts.hub_health if run is _run else dict
     if run is _run:
         run = parts.run_strict          # the parts' runner ends a timed-out command's whole process tree
 
@@ -387,7 +459,8 @@ def _start_parts(cfg, box, entry_once, env, run, run_loose, kit, deadline):
     jobs = [("state note", lambda: parts.state_note(env, env.get(NAME_VAR) or box.get("name"), slugs)),
             ("hub pending", lambda: parts.hub_pending(key, run, kit)),
             ("backlog next", lambda: parts.backlog_next(need(), key, run, kit)),
-            ("worktrees", lambda: parts.worktrees(need(), run_loose, kit))]
+            ("worktrees", lambda: parts.worktrees(need(), run_loose, kit)),
+            ("machine check", lambda: parts.machine_check(health))]
     out = []
     for _, lines in parts.run_all(jobs, deadline):
         out.extend(lines)
@@ -402,7 +475,7 @@ def render(env=None, path=None, **kw):
         cfg = load_config(path)
         if cfg is None:
             text = "Coordinator session start: no coordinator_start config in %s; skipped." % (path or kuser.display())
-            # the machine config lines still show (kitlib.pmstart.configcheck, as at the PM part)
+            # the machine config lines still show (kitlib.coordinatorstart.configcheck)
             return configcheck.appended(text, kw.get("config_lines"))
         return context(cfg, env=env, **kw)
     except Exception as e:

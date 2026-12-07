@@ -1,9 +1,8 @@
-"""kitlib.machinesetup.worktreesweep (docs/machine-setup.md "Extras", the worktree sweep tasks) and
-pm-start's check of those tasks (kitlib.pmstart.worktree_sweep_lines): the task line, the stale
-export test, the tool's root, the step through machine setup against the fake host of
-test_machinesetup, the --no-worktree-sweep flag, and the session-start lines. Nothing here reads or
-writes the real task scheduler: the host's task list, dry run and registration are fakes, and the
-pm-start check is given its readers.
+"""kitlib.machinesetup.worktreesweep (docs/machine-setup.md "Extras", the worktree sweep tasks): the
+task line, the stale export test, the tool's root, the step through machine setup against the fake
+host of test_machinesetup and the --no-worktree-sweep flag. The coordinator start's check of a
+repository's task is tests/coordinatorstart/test_repochecks.py WorktreeSweepTest. Nothing here reads
+or writes the real task scheduler: the host's task list, dry run and registration are fakes.
 """
 import contextlib
 import datetime
@@ -16,7 +15,6 @@ import unittest
 from unittest import mock
 
 from kitlib import machinesetup as M
-from kitlib import pmstart
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.config import user as kuser
 from kitlib.machinesetup import agenttemp, extras, worktreesweep as W
@@ -25,15 +23,10 @@ from kitlib.worktree import task as T
 from tests import gitfixture
 from tests.home import machine_config, no_machine_owner, temp_home
 from tests.machinesetup import test_machinesetup as MS
-from tests.pmstart import keep_off_launcher_repos
 
 PYW = 'C:\\Py\\pythonw.exe'
 GONE = 'bbbbbbbbbbbb'                 # an export folder with no marker: pruned
 THERE = 'aaaaaaaaaaaa'                # an export folder that still holds its marker
-
-
-def setUpModule():
-    keep_off_launcher_repos()
 
 
 def write_json(path, obj):
@@ -449,93 +442,6 @@ class Tool(StepBase):
     def test_the_flag_is_machine_only(self):
         code, out = self.cli('--repo', self.repo.root, '--no-worktree-sweep')
         self.assertNotEqual(code, 0)
-
-
-class PmStartCheck(unittest.TestCase):
-    """kitlib.pmstart.worktree_sweep_lines with its readers given."""
-
-    def setUp(self):
-        no_machine_owner(self)
-        self.repo = gitfixture.TempRepo()
-        self.addCleanup(self.repo.cleanup)
-        self.main = os.path.realpath(self.repo.root)
-        self.task = T.task_name(os.path.basename(self.main))
-        self.exports = tempfile.mkdtemp(prefix='wsweep-pm-exports-')
-        self.addCleanup(gitfixture.rmtree, self.exports)
-        write_json(os.path.join(self.exports, THERE, plugin_layout.MARKER), {'commit': 'y'})
-        self.settings = plugin_layout.Settings(self.exports, False, 'origin')
-
-    def lines(self, tasks, repos=None, plugin=None):
-        def read():
-            if isinstance(tasks, Exception):
-                raise tasks
-            return tasks
-        return pmstart.worktree_sweep_lines(repos={'demo': self.repo.root} if repos is None else repos,
-                                            read=read, plugin=plugin or (lambda: self.settings))
-
-    def test_a_missing_task(self):
-        self.assertEqual(self.lines([]), [
-            "worktree sweep task %s (demo) is not registered: machine_setup.py --apply registers it "
-            "(the owner's act)" % self.task])
-
-    def test_a_task_on_a_removed_export(self):
-        tasks = [sweep_task(os.path.basename(self.main), os.path.join(self.exports, GONE), self.main)]
-        self.assertEqual(self.lines(tasks), [
-            "worktree sweep task %s (demo) runs from a removed plugin export %s: machine_setup.py --apply "
-            "registers it again (the owner's act)" % (self.task, GONE)])
-
-    def test_current_tasks_give_no_line(self):
-        tasks = [sweep_task(os.path.basename(self.main), os.path.join(self.exports, THERE), self.main),
-                 sweep_task('unrelated', 'C:\\kit', 'C:\\x')]
-        self.assertEqual(self.lines(tasks), [])
-
-    def test_no_plugin_settings_checks_presence_only(self):
-        tasks = [sweep_task(os.path.basename(self.main), os.path.join(self.exports, GONE), self.main)]
-        self.assertEqual(self.lines(tasks, plugin=lambda: None), [])
-
-    def test_a_task_list_that_cannot_be_read(self):
-        self.assertEqual(self.lines(RuntimeError('schtasks broke')), [
-            "could not check the worktree sweep tasks: RuntimeError: schtasks broke"])
-
-    def test_a_repository_that_cannot_be_read(self):
-        gone = os.path.join(self.exports, 'no-repo')
-        out = self.lines([], repos={'demo': gone})
-        self.assertEqual(len(out), 1, out)
-        self.assertTrue(out[0].startswith('could not check the worktree sweep task (demo): '), out)
-
-    def test_repositories_that_take_one_name_are_flagged_together(self):
-        mains = []
-        for _ in range(2):
-            repo = gitfixture.TempRepo()
-            self.addCleanup(repo.cleanup)
-            write_json(os.path.join(repo.root, '.kit.json'), {'repo': {'name': 'same'}})
-            mains.append(os.path.normpath(os.path.realpath(repo.root)))
-        tasks = [sweep_task('same', 'C:\\kit', mains[0])]          # one of them registered it by hand
-        out = self.lines(tasks, repos={'one': mains[0], 'two': mains[1], 'demo': self.repo.root})
-        self.assertEqual(out, [
-            "worktree sweep task %s (demo) is not registered: machine_setup.py --apply registers it "
-            "(the owner's act)" % self.task,
-            "worktree sweep task same-worktree-sweep is shared: one (%s), two (%s) take that one name, so "
-            "machine_setup.py registers it for none; give each its own repo.name in .kit.json" % tuple(mains)])
-        self.assertEqual(self.lines([], repos={'one': mains[0], 'again': mains[0]}), [
-            "worktree sweep task same-worktree-sweep (again) is not registered: machine_setup.py --apply "
-            "registers it (the owner's act)"])
-
-    def test_no_repositories_reads_no_tasks(self):
-        self.assertEqual(self.lines(AssertionError('read'), repos={}), [])
-
-    def test_the_checklist_carries_the_line(self):
-        temp_home(self)
-        handoff = {"globber": lambda p: [], "exists": lambda p: True, "pm_repo": lambda c: "X:/pm"}  # one file, no strays
-        fakes = dict(pm_data=lambda: None, handoff=handoff, reminders={"read": lambda p: "[]"},
-                     liveness={"read": lambda p: "{}"}, repos={},
-                     foreground_lock={"read": lambda: 0},
-                     worktree_sweep={'repos': {'demo': self.repo.root}, 'read': lambda: [],
-                                     'plugin': lambda: self.settings})
-        text = pmstart.checklist({}, datetime.datetime(2026, 10, 20, 9, 0), procs=[], **fakes)
-        self.assertIn("- worktree sweep task %s (demo) is not registered" % self.task, text)
-        self.assertIn("- read first: ", text)
-        self.assertNotIn("could not check handoff", text)
 
 
 if __name__ == '__main__':

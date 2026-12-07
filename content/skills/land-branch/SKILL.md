@@ -22,7 +22,7 @@ Main checkout; one bare background call; flags before `--submit`:
 
 - `--reviewed-by`: verdict's `reviewer_id` (Medium+: analyst's; never your own session). Batch: `--expect-tip` + `--reviewed-by` per branch, same order; miscount: USAGE + `Instead:`; no verdict: REFUSED.
 - Prints `REVIEW` lines, `SUBMITTED ... wait: ...` (missing: report), `RESULT`, JSON per branch; exit = landing's. Wait for host exit notice; no poll, sleep, Monitor (`<kit>/docs/gate-landing.md` "Submitting a landing", "Waiting in the same call").
-- Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue`.
+- Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue` (tool `land_queue` first; CLI fallback).
 - **Batches.** Queued submissions fold up to `"landing".batch_max` (default 5; 1: off); `FOLDED: ...`; may reorder. Profile **Landing** allows: several verdicts, same-tests or nested-tests branches only (`<kit>/docs/gate-landing.md` "Batch"); all or nothing. Strict, `.kit.json` branches: alone (`land.py --check-strict`).
 
 ## 3. Read the RESULT
@@ -45,7 +45,7 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` wit
 - Cleanup: `land.py` removes branch, worktree, remote branch. `kept` lines, push verified: repo command (`--find cleanup`), else `python <kit>/tools/worktree_remove.py -C <main checkout> <worktree>`. "Filename too long"/"Permission denied": leave, report. Absolute paths only.
 - Test pinning files outside its module: map in gate selector (`--find gate`), else next landing reds.
 - Red promotion (hub `promote-red`) or daily run: fix first; fix landed: `<kit>/tools/promote.py -C <main checkout> --fixed <sha>`; one failed fix: `--hunt` (daily: `daily_full.py --bisect`); `<kit>/docs/modules/staging-design.md` "Culprit and revert". Hub `promote-machine-red`: fix the machine or tool, not the tree (no `--fixed`, no `--hunt`).
-- New session: `land.py --queue`, record land results (skill session-handoff); never resubmit queued.
+- New session: `land.py --queue` (tool `land_queue` first; CLI fallback), record land results (skill session-handoff); never resubmit queued.
 
 ## Lander
 

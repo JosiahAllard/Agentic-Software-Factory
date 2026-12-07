@@ -108,12 +108,16 @@ class RefreshWiringTest(unittest.TestCase):
         self.assertIn('codex: skipped: a marked session (pm)', '\n'.join(self.lines))
 
     def test_the_claude_lines_and_exit_code_are_the_same_with_or_without_codex(self):
+        self.f = self.k.folders(os.path.join('codex-scratch', '.claude'))
+        self.k.seed_migrated(self.f)
         runner = accounts.Runner(self.k.home, claude='claude.cmd', run_proc=FakeProc())
         plain = []
         code = plugin_refresh.refresh(self.k.kit, self.s, self.f, plain.append, apply=False, runner=runner, now=NOW)
         self.assertEqual(self.refresh(apply=False), code)
-        self.assertEqual([l for l in self.lines if not l.startswith('codex:')], plain)
-        self.assertFalse([l for l in plain if 'codex' in l])
+        prefix = codex.LABEL + ':'
+        self.assertEqual([l for l in self.lines if not l.startswith(prefix)], plain)
+        self.assertTrue(any('codex-scratch' in l for l in plain), plain)
+        self.assertTrue(any(l.startswith(prefix) for l in self.lines), self.lines)
 
     def test_a_dry_run_writes_nothing(self):
         before = (tree(self.h.home), tree(self.h.market))

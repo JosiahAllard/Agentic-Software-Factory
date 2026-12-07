@@ -15,10 +15,12 @@ from kitlib.backlog import offer as omod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
+from kitlib.host import registry
 from kitlib.ledger import read as lread
 
-from tests.backlog import test_cli
+from tests.backlog import ownertree, test_cli
 from tests.backlog.helpers import TODAY, priced, rec, record_text
+from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog.test_offer import snap
 
 
@@ -501,6 +503,9 @@ class NextCli(unittest.TestCase):
     setUp = test_cli.Cli.setUp
     run_tool = test_cli.Cli.run_tool
     ok = test_cli.Cli.ok
+
+    def test_the_module_runs_on_the_owner_s_tree(self):
+        self.assertIs(registry.ancestor_images, ownertree.images)
 
     def publish(self, texts):
         backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)

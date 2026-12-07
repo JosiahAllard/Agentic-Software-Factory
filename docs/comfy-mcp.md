@@ -6,7 +6,13 @@
 
 The stdio JSON-RPC loop, the argument check and the MCP methods are `kitlib/mcpwire`, shared by every kit MCP server. The server is given the script's path (`Server(comfy_gen, ...)`): kitlib names no `optional/` path and never imports it.
 
-No host registers the server yet: there is no entry script, no plugin manifest entry and no role capability. Until then it is reachable only from Python (`Server(...).handle(message)`, served with `mcpwire.serve`).
+## Hosts
+
+The entry scripts are `mcp/comfy_server.py` (Claude) and `hosts/codex/shell/mcp/comfy_server.py` (Codex). Each takes no arguments, boots the kit (boot/kitboot.py) and serves `Server(<kit>/optional/comfy/comfy_gen.py)` with `mcpwire.serve`, the path taken from the entry's own folder. Nothing installs or starts the server outside a host session: the owner turns it on.
+- **Claude:** it is in the creative pack (docs/content.md "Packs"), so the pack's plugin `pm-kit-creative` names it `comfy` in `hosts/claude/shell/packs/creative/.claude-plugin/plugin.json`, rendered from `hosts/claude/adapter/content.py` `MCP_SERVERS` and `PACK_SERVER_PLUGIN`. Its tools are `mcp__plugin_pm-kit-creative_comfy__<tool>`. A launched session starts without it, as with blender (`SESSION_CUT`); `launch.py start ... --mcp comfy` turns it on (docs/launcher.md "Session settings").
+- **Roles:** the capability `mcp-comfy` goes to the roles that hold `mcp-blender` (worker, strong-worker, senior-worker, weak-worker); `capabilities: all` roles get it too, and of those the read role (consultant) keeps only `comfy_check` through the guard ("Allow rules"). analyst, test-runner and lander get no comfy server.
+- **Codex:** its plugin carries it as server `comfy` in `hosts/codex/shell/mcp.json`, passing `PM_KIT_ROOT`, `COMFY_URL`, `AGENT_TEMP`, `KIT_MACHINE_LOCK` and `MACHINE_LOCK_RUN` (comfy_gen reads each). Codex's guard lets a marked session call only the lock's and the kit's read tools, so every `comfy_*` call is refused there, as blender's are (docs/blender-mcp.md "Known limits").
+- **Linux:** the server is listed there too (and cut at launch on Claude), but comfy_gen is Windows only: it loads `optional/procwatch/winproc.py`, which needs `ctypes.WinDLL`. So every call, `comfy_check` included, comes back `failed` with the import error in `stderr`, not `comfy_down`: it is not an outage. Inferred from the result codes (a non-zero exit with no outage token is `failed`), not from a Linux run.
 
 ## Tools
 
@@ -62,6 +68,7 @@ The server books nothing itself. comfy_gen does, per generating command: it re-r
 - `stublock.py` stands in for the machine lock (`KIT_MACHINE_LOCK`): it logs each booking and runs the command, refuses, exits a given code, or hangs with a sleeping child standing in for ComfyUI.
 - comfy_gen's state, shared temp and Comfy Desktop folder are scratch folders (`APPDATA`, `LOCALAPPDATA` and the tests' fence, `KIT_HOME_FENCE`).
 - The runs are Windows only, as comfy_gen is (it loads `optional/procwatch/winproc.py`); the argument and result tests run everywhere.
+- Both entry scripts run as child processes: on every platform they list the tools (no comfy_gen runs); on Windows, among the runs with the scratch folders, a `comfy_check` at a dead port comes back `comfy_down` with exit 2, which only comfy_gen's own check gives, so each entry found the script.
 
 ## Known limits
 

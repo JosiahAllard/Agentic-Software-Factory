@@ -73,7 +73,7 @@ CAPABILITIES = (
     'read', 'edit', 'write', 'search', 'find', 'bash', 'powershell', 'worktree', 'enter-worktree', 'artifact',
     'dispatch', 'message', 'list-agents', 'stop-task', 'monitor', 'tool-search', 'skill',
     'ask-owner', 'cron-create', 'cron-list', 'cron-delete', 'web-search', 'web-fetch',
-    'mcp-blender', 'mcp-suno', 'mcp-kit', 'mcp-kit-records', 'mcp-kit-coord', 'mcp-kit-land',
+    'mcp-blender', 'mcp-comfy', 'mcp-suno', 'mcp-kit', 'mcp-kit-records', 'mcp-kit-coord', 'mcp-kit-land',
 )
 # The kit's own MCP servers (docs/mcp-port.md "Servers and tools") and the capability that grants
 # each: `kit` (the read tools) is open to every caller; WRITE_SERVERS are the others, each given

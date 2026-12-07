@@ -11,6 +11,12 @@
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/blender_server.py"
       ]
+    },
+    "comfy": {
+      "command": "python",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/comfy_server.py"
+      ]
     }
   }
 }

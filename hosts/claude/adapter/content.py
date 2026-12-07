@@ -88,13 +88,14 @@ HOOKS = (
 MCP_SERVERS = {'machine-lock': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/lock_server.py']},
                'hub': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/hub_server.py']},
                'blender': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/blender_server.py']},
+               'comfy': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/comfy_server.py']},
                'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']}}
 
 
 # The plugin each MCP_SERVERS server is in: a pack's server is in its pack's plugin
 # (registry.PACK_PLUGINS), any other in the core plugin. content/packs.json says which pack holds a
 # server; manifests() refuses content that disagrees with this map.
-PACK_SERVER_PLUGIN = {'blender': registry.PACK_PLUGINS['creative']}
+PACK_SERVER_PLUGIN = {'blender': registry.PACK_PLUGINS['creative'], 'comfy': registry.PACK_PLUGINS['creative']}
 
 
 def server_plugin(server):
@@ -117,7 +118,7 @@ USER_MCP = {'suno': 'mcp__suno'}
 # and `launch.py --mcp <server>` can take it back. Artifact is the PM's alone: the PM never starts
 # with these settings (kitlib.launcher.start gives a PM role none).
 SESSION_CUT = ('Artifact', 'NotebookEdit', 'ReportFindings', 'ScheduleWakeup', 'SendFeedback', 'Workflow',
-               _plugin_deny('blender'), USER_MCP['suno'])
+               _plugin_deny('blender'), _plugin_deny('comfy'), USER_MCP['suno'])
 # The bundled skills hidden from the model (still /name to the owner); the artifact-* ones go with
 # the Artifact tool, which says to load them.
 HIDDEN_SKILLS = ('artifact-capabilities', 'artifact-design', 'artifact-diagramming',
@@ -178,7 +179,8 @@ TOOLS = {
     'cron-create': 'CronCreate', 'cron-list': 'CronList', 'cron-delete': 'CronDelete',
     'web-search': 'WebSearch', 'web-fetch': 'WebFetch',
     # an agent's tools: list takes a whole MCP server as mcp__<server>__* (a bare mcp__<server> matches none)
-    'mcp-blender': _plugin_deny('blender') + '__*', 'mcp-suno': USER_MCP['suno'] + '__*',
+    'mcp-blender': _plugin_deny('blender') + '__*', 'mcp-comfy': _plugin_deny('comfy') + '__*',
+    'mcp-suno': USER_MCP['suno'] + '__*',
     # the kit's own servers (kitlib.host.content.KIT_SERVERS); every session starts them (no SESSION_CUT)
     'mcp-kit': _plugin_deny('kit') + '__*', 'mcp-kit-records': _plugin_deny('kit-records') + '__*',
     'mcp-kit-coord': _plugin_deny('kit-coord') + '__*', 'mcp-kit-land': _plugin_deny('kit-land') + '__*',

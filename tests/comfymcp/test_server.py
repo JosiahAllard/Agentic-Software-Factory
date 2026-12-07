@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -20,6 +21,9 @@ from tests.platforms import windows_only
 
 COMFY_GEN = os.path.join(REPO, 'optional', 'comfy', 'comfy_gen.py')
 STUB = os.path.join(REPO, 'tests', 'comfymcp', 'stublock.py')
+# The entry scripts the hosts' manifests start: Claude's creative pack and Codex's mcp.json.
+ENTRIES = ('mcp/comfy_server.py', 'hosts/codex/shell/mcp/comfy_server.py')
+INIT = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}}
 
 
 def call(srv, name, args=None):
@@ -27,6 +31,17 @@ def call(srv, name, args=None):
     res = srv.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                       'params': {'name': name, 'arguments': args or {}}})
     return res['result']['structuredContent'], res['result']['isError']
+
+
+def serve_entry(rel, env, *requests):
+    """The responses of entry script `rel` (ENTRIES), run as a child Python on `requests` (one
+    JSON-RPC line each) until its stdin ends."""
+    r = subprocess.run([sys.executable, os.path.join(REPO, *rel.split('/'))],
+                       input=''.join(json.dumps(q) + '\n' for q in requests), capture_output=True,
+                       text=True, encoding='utf-8', env=dict(env, PM_KIT_ROOT=REPO), timeout=180)
+    if r.returncode:
+        raise AssertionError('%s exited %d: %s' % (rel, r.returncode, r.stderr))
+    return [json.loads(line) for line in r.stdout.splitlines()]
 
 
 class Shape(unittest.TestCase):
@@ -41,6 +56,16 @@ class Shape(unittest.TestCase):
         self.assertEqual(tuple(t['name'] for t in res['result']['tools']), TOOL_NAMES)
         init = self.srv.handle({'jsonrpc': '2.0', 'id': 2, 'method': 'initialize', 'params': {}})
         self.assertEqual(init['result']['serverInfo']['name'], SERVER_NAME)
+
+    def test_each_entry_serves_the_tools(self):
+        """Both hosts' entries boot the kit and list the tools; tools/list runs no comfy_gen, so
+        this holds where comfy_gen cannot load (Linux)."""
+        for rel in ENTRIES:
+            with self.subTest(rel=rel):
+                init, listed = serve_entry(rel, clean_env(), INIT,
+                                           {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
+                self.assertEqual(init['result']['serverInfo']['name'], SERVER_NAME)
+                self.assertEqual(tuple(t['name'] for t in listed['result']['tools']), TOOL_NAMES)
 
     def test_a_relative_path_is_refused_before_any_run(self):
         for args, field in (({'image': 'in.png', 'out': self.out, 'name': 'x'}, 'image'),
@@ -190,6 +215,19 @@ class Runs(unittest.TestCase):
         self.assertFalse(is_error, payload)
         self.assertTrue(payload['models_missing'])        # the stand-in lists only Real-ESRGAN
         self.assertIn('ComfyUI fake', payload['stdout'])
+        self.assertEqual(self.bookings(), [])
+
+    def test_each_entry_finds_comfy_gen(self):
+        """comfy_check's comfy_down with exit 2 comes only from comfy_gen's own check (no ComfyUI at
+        the URL, no install in the scratch APPDATA), so each entry ran the kit's comfy_gen.py."""
+        for rel in ENTRIES:
+            with self.subTest(rel=rel):
+                _, res = serve_entry(rel, dict(self.env, COMFY_URL=_dead_url()), INIT,
+                                     {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                                      'params': {'name': 'comfy_check', 'arguments': {}}})
+                payload = res['result']['structuredContent']
+                self.assertTrue(res['result']['isError'])
+                self.assertEqual((payload['error']['code'], payload['exit']), ('comfy_down', 2))
         self.assertEqual(self.bookings(), [])
 
     def test_check_down_with_and_without_an_install(self):

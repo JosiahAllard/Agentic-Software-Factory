@@ -1,0 +1,16 @@
+{
+  "name": "pm-kit-creative",
+  "version": "0.4.0",
+  "description": "The PM kit's creative pack as a Claude Code plugin (docs/content.md, Packs): its skills, which the plugin export places in hosts/claude/shell/packs/creative/skills/, and its MCP servers. Rendered from content/packs.json by tools/render_content.py; never edit it by hand.",
+  "skills": [
+    "./skills/"
+  ],
+  "mcpServers": {
+    "blender": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/blender_server.py"
+      ]
+    }
+  }
+}

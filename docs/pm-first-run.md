@@ -42,8 +42,8 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
    key, the folder's permissions and the sweep task line (docs/machine-setup.md "Extras").
    It refuses a folder the sweep would refuse, such as `%LOCALAPPDATA%\Temp`. The owner applies it
    with `--apply`, which also registers the sweep task after printing a dry run of the sweep
-   (`--no-sweep-task` leaves it out). Success: the PM checklist prints no `agent_temp` lines
-   (docs/pm-start.md "Agent temp (`agent_temp`)").
+   (`--no-sweep-task` leaves it out). Success: the hub's machine-check note names no `agent_temp`
+   problem (docs/hub-push.md "Machine check").
 
 6. **Turn on the guard** (hand step): the PreToolUse entry that
    `python <kit>/boot/hook.py claude --settings-entry` prints goes in the account's settings

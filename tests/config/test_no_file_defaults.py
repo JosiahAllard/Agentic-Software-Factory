@@ -289,6 +289,22 @@ class OwnerEmail(Case):
             user.user_config(r.home)
 
 
+class Packs(Case):
+    """`packs` (docs/kit-json.md): every pack is on unless the file turns it off."""
+
+    def test_every_pack_is_on_with_no_file_and_a_file_turns_one_off(self):
+        r = self.repo()
+        self.assertEqual(r.load().section('packs'), {'creative': True})
+        r.kit({'packs': {'creative': False}})
+        self.assertEqual(r.load().section('packs'), {'creative': False})
+
+    def test_a_pack_value_that_is_no_bool_refuses(self):
+        r = self.repo()
+        r.kit({'packs': {'creative': 'off'}})
+        with self.assertRaises(config.ConfigError):
+            r.load()
+
+
 class BrokenFile(Case):
 
     def test_a_broken_file_still_refuses(self):

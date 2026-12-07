@@ -110,7 +110,12 @@ class RealContentTest(unittest.TestCase):
             agents = json.load(f)['agents']
         self.assertEqual(sorted(agents), sorted('./hosts/claude/shell/agents/%s.md' % n for n in content.load(KIT_ROOT).role_names()))
 
-    def test_the_plugin_loads_the_skills_from_content(self):
+    def test_the_plugin_loads_the_core_skills_from_content(self):
+        """The core plugin names content/skills/, the core skills' folder; a pack's skills are in
+        content/packs/<pack>/skills/, its own plugin's, which the core manifest never names."""
+        c = content.load(KIT_ROOT)
+        in_pack = {s for p in c.packs for s in p.skills}
+        self.assertTrue(in_pack and {s.name for s in c.skills} - in_pack)
         with open(os.path.join(KIT_ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
             self.assertEqual(json.load(f)['skills'], ['./content/skills/'])
 
@@ -181,11 +186,40 @@ class ManifestTest(unittest.TestCase):
         `python`); plugin.json, the Windows file, keeps `python`. Nothing else differs."""
         windows = self.load('.claude-plugin', 'plugin.json')
         linux = self.load('.claude-plugin', 'plugin.linux.json')
-        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'kit', 'machine-lock'])
+        self.assertEqual(sorted(linux['mcpServers']), ['hub', 'kit', 'machine-lock'])
         for name, server in windows['mcpServers'].items():
             self.assertEqual(server['command'], 'python')
             self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
         self.assertEqual(dict(linux, mcpServers=None), dict(windows, mcpServers=None))
+
+    def test_the_creative_pack_is_a_plugin_of_its_own_beside_the_core(self):
+        """The pack manifest (docs/content.md "Packs"): its own name, the kit's version, the skills the
+        export places beside it and the pack's plugin servers only: suno is a user-scope server
+        (USER_MCP), never a plugin's. Its blender argument climbs from the pack root to the kit's own
+        mcp/ file, and the Linux file differs in the interpreter alone."""
+        kit = content.load_kit(KIT_ROOT)
+        root = os.path.join(KIT_ROOT, *claude_content.pack_root('creative').split('/'))
+        windows = self.load(*claude_content.manifest_rel('windows', claude_content.pack_root('creative')).split('/'))
+        linux = self.load(*claude_content.manifest_rel('linux', claude_content.pack_root('creative')).split('/'))
+        self.assertEqual((windows['name'], windows['version'], windows['skills']),
+                         (registry.PACK_PLUGINS['creative'], kit['version'], ['./skills/']))
+        self.assertEqual(sorted(windows['mcpServers']), ['blender'])
+        self.assertNotIn('suno', linux['mcpServers'])
+        arg = windows['mcpServers']['blender']['args'][0]
+        self.assertTrue(arg.startswith('${CLAUDE_PLUGIN_ROOT}/'))
+        self.assertEqual(os.path.normcase(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))),
+                         os.path.normcase(os.path.join(KIT_ROOT, 'mcp', 'blender_server.py')))
+        self.assertTrue(os.path.isfile(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))))
+        self.assertEqual(linux['mcpServers']['blender'], dict(windows['mcpServers']['blender'], command='python3'))
+        self.assertEqual(dict(linux, mcpServers=None), dict(windows, mcpServers=None))
+
+    def test_a_pack_server_is_denied_and_granted_under_its_own_plugin(self):
+        """Claude names a plugin server's tools mcp__plugin_<plugin>_<server>: blender is the pack's."""
+        self.assertEqual(claude_content.server_plugin('blender'), registry.PACK_PLUGINS['creative'])
+        self.assertEqual(claude_content.server_plugin('hub'), registry.PLUGIN_NAME)
+        settings = self.load('hosts', 'claude', 'shell', 'session-settings.json')
+        self.assertIn('mcp__plugin_pm-kit-creative_blender', settings['permissions']['deny'])
+        self.assertNotIn('mcp__plugin_pm-kit_blender', settings['permissions']['deny'])
 
     def test_load_kit_refusals(self):
         root = tempfile.mkdtemp()
@@ -213,6 +247,12 @@ class ManifestTest(unittest.TestCase):
         # the consultant's notes file is in agent temp now, so no role file names a `writes` path
         self.assertEqual({r.name: r.writes for r in content.load(KIT_ROOT).roles if r.writes}, {})
         self.assertEqual(content.role_writes('consultant', KIT_ROOT), ())
+        # role_lists: a capability the role file lists, any for `capabilities: all`, none for no file
+        for name, cap, want in (('helper', 'mcp-kit', True), ('helper', 'mcp-kit-records', False),
+                                ('pm', 'mcp-kit-land', True), ('opus-worker', 'mcp-kit', True),
+                                ('nobody', 'mcp-kit', False), (None, 'mcp-kit', False)):
+            with self.subTest(name=name, cap=cap):
+                self.assertIs(content.role_lists(name, cap, KIT_ROOT), want)
         for r in content.load(KIT_ROOT).roles:
             with self.subTest(r.name):
                 agent = read(os.path.join(KIT_ROOT, 'hosts', 'claude', 'shell', 'agents', r.name + '.md'))
@@ -453,7 +493,8 @@ class TempTreeTest(unittest.TestCase):
         self.addCleanup(fx.cleanup)
         self.root = fx.root
         for rel in ('content', '.claude-plugin', 'boot',      # boot/: a host's plugin ships a copy
-                    os.path.join('hosts', 'claude', 'shell', 'agents')):
+                    os.path.join('hosts', 'claude', 'shell', 'agents'),
+                    os.path.join('hosts', 'claude', 'shell', 'packs')):
             shutil.copytree(os.path.join(KIT_ROOT, rel), os.path.join(self.root, rel))
         # hosts.json: a plugin ships its host's entry
         for rel in ('kit.json', 'hosts.json', os.path.join('hosts', 'claude', 'shell', 'hooks', 'hooks.json'),
@@ -496,7 +537,9 @@ class TempTreeTest(unittest.TestCase):
         write(self.path('kit.json'), b'{"name": "pm-kit", "version": "9.8.7"}\n')
         self.assertEqual(content.drift(self.root, self.rs),
                          ['differs: .claude-plugin/marketplace.json', 'differs: .claude-plugin/plugin.json',
-                          'differs: .claude-plugin/plugin.linux.json'])
+                          'differs: .claude-plugin/plugin.linux.json',
+                          'differs: hosts/claude/shell/packs/creative/.claude-plugin/plugin.json',
+                          'differs: hosts/claude/shell/packs/creative/.claude-plugin/plugin.linux.json'])
         content.write(self.root, self.rs)
         self.assertEqual(json.loads(read(self.path('.claude-plugin', 'plugin.json')))['version'], '9.8.7')
         self.assertEqual(json.loads(read(self.path('.claude-plugin', 'plugin.linux.json')))['version'], '9.8.7')

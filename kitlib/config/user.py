@@ -27,6 +27,7 @@ import stat
 import kitlib.platform
 from kitlib import kitroot
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import paths as windows_paths
 from kitlib.platform.windows import registry
 from kitlib.proc import console
 
@@ -67,6 +68,13 @@ def agent_temp(get=os.environ.get, home=None):
     the user's). `get(name)` reads a variable (default this process's environment); an empty one
     counts as unset. Always a string; nothing here raises."""
     return get('AGENT_TEMP') or get('TEMP') or (home if home is not None else os.path.expanduser('~'))
+
+
+def agent_temp_value():
+    """The AGENT_TEMP value, a string, or None when it is set nowhere: this process's environment,
+    else the user environment read from the registry (user_env: a variable machine_setup.py set
+    after this process started)."""
+    return os.environ.get('AGENT_TEMP') or user_env('AGENT_TEMP')
 
 
 class AbsPath(Str):
@@ -166,7 +174,7 @@ SCHEMA = {
     'guard_rules': Field(MapOf(Enum('deny', 'warn', 'off'), what='rule'), None, 'the guard\'s rule modes, {rule: deny|warn|off}, over the kit defaults (kitlib.guard.modes.DEFAULTS); set here only, never in .kit.json (docs/guard-core.md "Rule modes"); older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'pm_data': Field(Owned('kitlib.config.pmdata'), None, 'the worktree of the PM data branch: {path, branch, remote} (docs/pm-data-branch.md "Layout")'),
     'hub': Field(Owned('kitlib.hubclient.settings'), None, 'the Action Hub site settings: port, tunnel_port, store, commit_every_s, push (unset: on only when store is unset and pm_data is set), backlog_refresh_s, access: {team, aud, emails}; unset: every default, and the site still runs; older kit copies reject the key; set it only after every folder runs a kit that knows it'),
-    'pm_start': Field(Owned('kitlib.pmstart'), None, 'the PM session-start checklist settings (docs/pm-start.md "Config")'),
+    'pm_start': Field(Owned('kitlib.config.pm'), None, 'the PM repository settings the coordinator start, the hub and its jobs read: repos, repo_paths, sessions_file, reminders_file, eng_review and the like (docs/pm-start.md "Config")'),
     'coordinator_start': Field(Owned('kitlib.coordinatorstart'), None, 'the coordinator session-start settings'),
     'pm_watch': Field(Owned('kitlib.pmwatch'), None, "the hub session-watch job's settings (docs/session-watch.md)"),
     'launcher': Field(Owned('kitlib.launcher'), None, 'the session launcher settings: state folder, repos, account folders (docs/launcher.md "Settings")'),
@@ -195,8 +203,8 @@ class HomeFenced(BaseException):
     """home_dir() resolved a real home folder in a fenced process (the kit's tests and their
     children): one fence_home() fenced, or one whose environment carries FENCE_ENV. The machine
     lock raises it too, for a use of the machine's lock store there (kitlib.lock.store.fence). A
-    BaseException, so the `except Exception` that isolates a check (pmstart's "could not check"
-    lines, pmwatch's third failure) cannot turn the refusal into a line a test may miss."""
+    BaseException, so the `except Exception` that isolates a check (a session start's "could not
+    check" lines, pmwatch's third failure) cannot turn the refusal into a line a test may miss."""
 
 
 FENCE_MESSAGE = ('home lookup refused under the kit\'s tests: it resolved the real home folder; '
@@ -238,41 +246,13 @@ def _real_key(path):
         return _home_key(path)
 
 
-def _windows_profile():
-    """The user's profile folder as Windows reports it (SHGetKnownFolderPath, FOLDERID_Profile);
-    OSError when it does not. kitlib.lock.store.profile_dir is the same lookup."""
-    import ctypes
-    from ctypes import wintypes
-    from kitlib.platform import dll
-
-    class GUID(ctypes.Structure):
-        _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
-                    ('d4', ctypes.c_ubyte * 8)]
-    folder = GUID(0x5E6C858F, 0x0E22, 0x4760,
-                  (ctypes.c_ubyte * 8)(0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73))
-    get = dll.windll('shell32').SHGetKnownFolderPath
-    get.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
-                    ctypes.POINTER(ctypes.c_wchar_p)]
-    get.restype = ctypes.c_long
-    free = dll.windll('ole32').CoTaskMemFree
-    free.argtypes = [ctypes.c_void_p]
-    path = ctypes.c_wchar_p()
-    hr = get(ctypes.byref(folder), 0, None, ctypes.byref(path))
-    try:
-        if hr != 0 or not path.value:
-            raise OSError('SHGetKnownFolderPath(FOLDERID_Profile) failed: 0x%08X' % (hr & 0xFFFFFFFF))
-        return path.value
-    finally:
-        free(path)
-
-
 def _system_profile():
-    """The user's profile folder as the system reports it: Windows's (_windows_profile), or on
+    """The user's profile folder as the system reports it: Windows's (kitlib.platform.windows.paths.profile), or on
     Linux the password database's (kitlib.platform.linux.paths.profile). OSError when it does
     not answer."""
     if kitlib.platform.NAME == 'linux':
         return linux_paths.profile()
-    return _windows_profile()
+    return windows_paths.profile()
 
 
 def _profile():
@@ -852,7 +832,7 @@ def config_file(home=None):
 def readable_file(home=None):
     """The machine config's policy file a reader opens (locate()): the PM repository's
     config.json for OK, the known-absent home file for NONE. ConfigError when the config cannot
-    be read (UNMOVED, LEFTOVER, BAD): a reader that opens the file itself (pmstart, pmwatch,
+    be read (UNMOVED, LEFTOVER, BAD): a reader that opens the file itself (kitlib.config.pm, pmwatch,
     ...) must not take a file it cannot use for an absent one."""
     loc = locate(home)
     if loc.error:

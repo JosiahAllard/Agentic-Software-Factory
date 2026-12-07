@@ -3,7 +3,7 @@ no home or folders given, a lookup refuses the fenced home instead of listing th
 folders and reading the machine config."""
 import unittest
 
-from kitlib.pluginsource import layout as plugin_layout, state as plugin_state
+from kitlib.pluginsource import state as plugin_state
 from kitlib.config import user
 from kitlib.launcher import accounts
 from tests.home import fence_decoy
@@ -25,20 +25,19 @@ class AccountFoldersFenceTest(unittest.TestCase):
         self.assertTrue(accounts.is_default(a, k.home))
 
 
-class CurrentLinesFenceTest(unittest.TestCase):
-    """The incident: pm_start's plugin check with folders left None."""
+class MarketplaceFenceTest(unittest.TestCase):
+    """The incident (once pm_start's plugin check, now the hub machine-check job's marketplace
+    check): the marketplace paths with folders left None."""
 
     def setUp(self):
         self.k = Kit(self)
-        self.s = plugin_layout.Settings(self.k.root, False, 'origin')
         (self.two,) = self.k.folders('.claude-two')
-        self.k.seed_migrated([self.two])
         fence_decoy(self)
 
-    def test_current_lines_without_folders_is_refused(self):
+    def test_marketplace_mismatches_without_folders_is_refused(self):
         with self.assertRaises(user.HomeFenced):
-            plugin_state.current_lines(self.k.kit, self.s)
-        self.assertIsInstance(plugin_state.current_lines(self.k.kit, self.s, folders=[self.two]), list)
+            plugin_state.marketplace_mismatches(self.k.root)
+        self.assertIsInstance(plugin_state.marketplace_mismatches(self.k.root, folders=[self.two]), list)
 
 
 if __name__ == '__main__':

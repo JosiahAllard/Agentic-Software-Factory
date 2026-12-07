@@ -242,7 +242,9 @@ Nothing in the kit needs it.
 
 Each account folder installs the plugin from the kit's export of pushed main, not from the
 checkout (docs/plugin-source.md). `python tools/plugin_refresh.py --migrate --apply` adds the
-export root as the marketplace `pm-kit` and installs `pm-kit@pm-kit` in every account folder; after
+export root as the marketplace `pm-kit` and installs `pm-kit@pm-kit`, and each pack's plugin
+(`pm-kit-creative@pm-kit`, docs/content.md "Packs") unless the folder's `settings.json` turns it
+off, in every account folder; after
 each kit landing `python tools/plugin_refresh.py --apply` refreshes them. Each is a dry run without
 `--apply`. Migrate one folder first (`--folder DIR`, repeatable), check a session there, then the
 rest; `--apply` refuses a folder that is not migrated (docs/plugin-source.md "Migrating"). The
@@ -267,6 +269,11 @@ Verified on the owner's machine:
   settings. A plugin-dir copy cannot override the managed install.
 
 The kit loads itself through neither `--plugin-dir` nor `CLAUDE_CODE_PLUGIN_DIRS`.
+
+A checkout install (`claude plugin marketplace add <checkout>`, the checkout's own
+`.claude-plugin/marketplace.json`) has no pack: that marketplace lists the core plugin alone, and a
+pack's skills reach their plugin root only in an export, which places them there
+(docs/plugin-source.md "Layout").
 
 The plugin root is the whole kit (export), and `.claude-plugin/plugin.json` stays at its root: the
 hooks and the MCP servers run kitlib and tools beside them. plugin.json, marketplace.json and the
@@ -351,5 +358,5 @@ a machine path) would get (dry run), and with `--apply` adds it when neither tha
 `.claude/settings.json` has the key. Exit 1 when either file cannot be read as a JSON object, 2 on
 usage or a host registry it cannot read. The command it prints names the kit's main checkout, also
 when it runs from the plugin's export (`kitlib.machinesetup.outcome.kit_root`: the checkout the export's marker
-names, docs/plugin-source.md "Layout"). Logic: `kitlib/machinesetup/memory.py`; docs/pm-start.md "Memory
-folder (`memory`)".
+names, docs/plugin-source.md "Layout"). Logic: `kitlib/machinesetup/memory.py`; the coordinator
+start shows the same line for its own repository (`kitlib.coordinatorstart.repochecks` `memory`).

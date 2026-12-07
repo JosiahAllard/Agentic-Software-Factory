@@ -51,17 +51,14 @@ class ClaudeConformance(conformance.HostConformance, bridge_conformance.mixin('c
         return out
 
     def test_the_start_parts_run_through_the_one_entry(self):
-        """The coordinator rules (hooks.json) and the PM checklist (the PM settings, docs/pm-start.md)
-        are named parts of SessionStart; a part SubagentStart or the guard lacks fails."""
+        """The coordinator rules (hooks.json) are the one named part of SessionStart; the retired PM
+        checklist part, or a part SubagentStart or the guard lacks, fails."""
         from hosts.claude.adapter import host
-        self.assertEqual(host.PARTS, ('coordinator', 'pm'))
+        self.assertEqual(host.PARTS, ('coordinator',))
         code, out = self.run_hook('SessionStart', {'cwd': self.KIT_ROOT}, None, part='coordinator')
         self.assertEqual((code, out), (0, ''), 'an unmarked session gets no coordinator rules')
-        with mock.patch('kitlib.config.pm.load_config', return_value={}), \
-                mock.patch('kitlib.pmstart.checklist', return_value='the PM checklist'):
-            code, out = self.run_hook('SessionStart', {}, None, part='pm')
-        self.assertEqual(self.read_context(out), 'the PM checklist')
-        for event, part in (('SubagentStart', 'pm'), ('SessionStart', 'nope'), ('PreToolUse', 'pm')):
+        for event, part in (('SessionStart', 'pm'), ('SubagentStart', 'pm'), ('SessionStart', 'nope'),
+                            ('PreToolUse', 'pm')):
             with self.assertRaises(ValueError):
                 self.run_hook(event, {}, None, part=part)
 

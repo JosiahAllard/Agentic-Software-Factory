@@ -299,13 +299,8 @@ def _agent_output_dir():
     the agents' temp folder rather than the ComfyUI install . A local ComfyUI
     keeps its folder."""
     root = os.environ.get("AGENT_TEMP")
-    if not root:
-        try:
-            import winreg
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-                root = winreg.QueryValueEx(key, "AGENT_TEMP")[0]
-        except (ImportError, OSError):
-            root = None
+    if not root and kuser is not None:
+        root = kuser.user_env("AGENT_TEMP")
     if not root:
         return None
     path = os.path.join(root, "comfy")

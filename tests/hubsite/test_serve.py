@@ -950,7 +950,7 @@ class ViewsCase(ServeCase):
             return [{'name': 'alpha', 'aliases': []}]
 
         missing = os.path.join(self.root, 'no-agents-here')
-        hub = self.build(usage=usage, repos=repos, agents=missing, skills=os.path.join(self.root, 'no-skills-here'),
+        hub = self.build(usage=usage, repos=repos, agents=missing, skills=[(os.path.join(self.root, 'no-skills-here'), 'content/skills')],
                          notices=os.path.join(self.root, 'no-notices-here'))
         hub.start()
         r = get(hub.port, BASE + '/usage', self.owner)
@@ -2118,7 +2118,7 @@ class MachineCase(unittest.TestCase):
         self.assertEqual(src.static_dir, servesources.STATIC_DIR)
         self.assertEqual(os.path.basename(servesources.STATIC_DIR), 'web')
         self.assertEqual(os.path.split(src.agents)[1], 'agents')
-        self.assertEqual(src.skills, os.path.join(servesources.kitroot.root(), 'content', 'skills'))
+        self.assertEqual(src.skills, servesources.skills_dirs())
         self.assertIsNone(servesources.machine_sources(self.home, sync=False).sync)
         # the machine lock's door, made now and opened on its first read (none here)
         from kitlib.hubsite import lockdoor

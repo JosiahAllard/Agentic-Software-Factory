@@ -188,7 +188,6 @@ def stop_argv(kit, name, pid, successor=None, dry_run=False):
 
 
 def make(sources):
-    from kitlib.hubclient import push
     home = getattr(sources, 'home', None)
     try:
         lsettings.load(home).state_dir()
@@ -199,17 +198,13 @@ def make(sources):
     except (ImportError, AttributeError, OSError, ValueError):     # registry.RegistryError
         return None
 
-    def deliver(name, text):            # sources.push and .handoffs are read at each run
-        if sources.push is None:
-            return False
-        return sources.push.deliver(name, text).state in (push.WRITTEN, push.UNCERTAIN)
-
-    def handoffs():
+    def handoffs():                     # sources.handoffs is read at each run
         read = getattr(sources, 'handoffs', None)
         return None if read is None else read()
 
     # sources.settings is read at each run: the hub sets it once its store is open
-    job = CrossoverJob(lambda: hub_load(home, getattr(sources, 'settings', None)), deliver, handoffs, host)
+    job = CrossoverJob(lambda: hub_load(home, getattr(sources, 'settings', None)), C.deliverer(sources),
+                       handoffs, host)
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
 
 

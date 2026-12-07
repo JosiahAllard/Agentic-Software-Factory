@@ -181,15 +181,15 @@ def _r_agent_script(p, ctx):
 @functools.lru_cache(maxsize=None)
 def _agent_temp_claude():
     """'<agent temp folder>\\claude\\', lower case, backslashes: the agents' TEMP, which the launcher
-    sets from AGENT_TEMP (kitlib.pmstart.agent_temp_env: process environment, then the user
+    sets from AGENT_TEMP (kitlib.config.user.agent_temp_value: process environment, then the user
     registry). A string that matches no command line when AGENT_TEMP is unset or kitlib cannot be
     read, e.g. a copy of this tool outside the kit."""
     root = os.path.normpath(os.path.join(HERE, "..", ".."))
     if root not in sys.path:
         sys.path.append(root)
     try:
-        from kitlib.pmstart import agent_temp_env
-        temp = agent_temp_env()
+        from kitlib.config import user as kuser
+        temp = kuser.agent_temp_value()
     except (ImportError, OSError):
         # kitlib missing or the registry unreadable: keep this rule off rather than guess a folder
         return "\x00"           # an impossible path: no match
@@ -537,14 +537,14 @@ def log_line(when, procs, rows, pool_gb, killed=None):
 
 
 def default_log(home=None):
-    """The log a hand --log writes: procwatch.log in the agent temp folder (kitlib.pmstart.agent_temp_env);
+    """The log a hand --log writes: procwatch.log in the agent temp folder (kitlib.config.user.agent_temp_value);
     with none set or readable, <home>/.claude/logs/procwatch.log (home = the user's profile)."""
     try:
         root = os.path.normpath(os.path.join(HERE, "..", ".."))
         if root not in sys.path:
             sys.path.append(root)
-        from kitlib.pmstart import agent_temp_env
-        temp = agent_temp_env()
+        from kitlib.config import user as kuser
+        temp = kuser.agent_temp_value()
     except (ImportError, OSError):
         temp = None
     if temp:

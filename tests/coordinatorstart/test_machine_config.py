@@ -1,14 +1,14 @@
-"""kitlib.coordinatorstart: the machine config check (kitlib.pmstart.configcheck) in the
+"""kitlib.coordinatorstart: the machine config check (kitlib.coordinatorstart.configcheck) in the
 coordinator context, right after the standing lines, and after the skip line when there is no
 coordinator_start config. Every case runs the real check on a temp home (the package stubs it:
-tests/pmstart/__init__.py stub_config_lines)."""
+tests/coordinatorstart/__init__.py stub_config_lines)."""
 import unittest
 from unittest import mock
 
 from kitlib import coordinatorstart
-from kitlib.pmstart import configcheck
+from kitlib.coordinatorstart import configcheck
 from tests import home as khome
-from tests import pmstart as tpm
+from tests import coordinatorstart as tpm
 from tests.coordinatorstart import test_coordinatorstart as tc
 
 

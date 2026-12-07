@@ -172,10 +172,13 @@ class EntryPoint(unittest.TestCase):
         self.assertEqual(listed['structuredContent'], {'ok': True, 'open': [], 'ended': []})
         self.assertFalse(os.path.exists(nowhere))
 
-    def test_the_plugin_starts_this_server(self):
-        with open(os.path.join(REPO, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
+    def test_the_creative_pack_plugin_starts_this_server(self):
+        pack = os.path.join(REPO, 'hosts', 'claude', 'shell', 'packs', 'creative')
+        with open(os.path.join(pack, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
             s = json.load(f)['mcpServers'][SERVER_NAME]
-        self.assertEqual((s['command'], s['args']), ('python', ['${CLAUDE_PLUGIN_ROOT}/mcp/blender_server.py']))
+        rel = '../../../../../mcp/blender_server.py'
+        self.assertEqual((s['command'], s['args']), ('python', ['${CLAUDE_PLUGIN_ROOT}/' + rel]))
+        self.assertEqual(os.path.normpath(os.path.join(pack, rel)), os.path.normpath(ENTRY))   # the pack root reaches it
         self.assertTrue(os.path.isfile(ENTRY))
 
 

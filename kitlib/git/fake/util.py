@@ -49,7 +49,8 @@ class Opts(dict):
 
 def parse(spec, args, stop_at_nonopt=False, keep_unknown=False):
     """(opts, positionals, paths_after_dashdash or None). Options may follow positionals (git
-    permutes) unless stop_at_nonopt. An unknown option is Unsupported (git <cmd> <option>)."""
+    permutes) unless stop_at_nonopt; after --end-of-options every word up to -- is a positional. An
+    unknown option is Unsupported (git <cmd> <option>)."""
     opts, pos = Opts(spec), []
     i = 0
     n = len(args)
@@ -57,6 +58,11 @@ def parse(spec, args, stop_at_nonopt=False, keep_unknown=False):
         a = args[i]
         if a == '--':
             return opts, pos, list(args[i + 1:])
+        if a == '--end-of-options':         # parse-options: no later word is an option; '--' still splits
+            rest = list(args[i + 1:])
+            if '--' in rest:
+                return opts, pos + rest[:rest.index('--')], rest[rest.index('--') + 1:]
+            return opts, pos + rest, None
         if a.startswith('--') and len(a) > 2:
             name, eq, val = a[2:].partition('=')
             kind = spec.kind.get(name)

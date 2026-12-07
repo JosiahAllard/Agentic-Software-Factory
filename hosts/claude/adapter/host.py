@@ -30,15 +30,12 @@ kitlib.hookrun.main.dispatch.
                        and SubagentStart), and at a SubagentStart of a dispatched kit role the
                        agent-start block after it (kitlib.agentstart, _agent_start); 'coordinator' the coordinator rules
                        (kitlib.coordinatorstart.render, checked in the payload's cwd) in a session
-                       marked coordinator, else nothing; 'pm' the PM checklist (kitlib.pmstart; the
-                       PM settings' SessionStart hook, docs/pm-start.md), or with no pm_start config
-                       the skip line and the machine config lines (kitlib.pmstart.configcheck
-                       appended). A check that fails says
-                       so in the text; it never raises. boot/hook.py writes it; tools/agent_view.py
-                       shows it.
+                       marked coordinator, else nothing. Any other part is a ValueError (the PM
+                       checklist part 'pm' is gone; a machine whose PM settings still run it gets
+                       boot/hook.py's soft failure). A check that fails says so in the text; it
+                       never raises. boot/hook.py writes it; tools/agent_view.py shows it.
   start_parts(event_name, role)   the parts a session of `role` runs at `event_name`: the plugin's
-                       (content.HOOKS, every session) and, at a PM's SessionStart, 'pm' (its
-                       settings, written by kitlib.machinesetup)
+                       (content.HOOKS, every session), whatever the role
   settings_entry(script, executable)   the PreToolUse entry for settings.json (MATCHER, exec form):
                        `script` (boot/hook.py), then `claude PreToolUse`
   sessions()           hosts.claude.adapter.claude_host, Claude's session files (kitlib.pmwatch's seam)
@@ -76,7 +73,7 @@ from hosts.claude.adapter import events
 
 MATCHER = 'Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|mcp__.*'
 CONTEXT_EVENTS = ('SessionStart', 'SubagentStart')
-PARTS = ('coordinator', 'pm')
+PARTS = ('coordinator',)
 LINUX_MANAGED_SETTINGS = '/etc/claude-code/managed-settings.json'      # managed_settings_path on Linux
 # A warned allow's reason as PreToolUse additionalContext (render). False: a warned allow renders
 # as nothing, as any allow did before rule modes (docs/guard-core.md "Rule modes").
@@ -157,30 +154,16 @@ class ClaudeAdapter(object):
             return head
         if event_name != 'SessionStart' or part not in PARTS:
             raise ValueError('no %s start check %r' % (event_name, part))
-        if part == 'coordinator':
-            from kitlib import coordinatorstart
-            try:
-                return coordinatorstart.render(env=environ, cwd=(payload or {}).get('cwd') or None) or ''
-            except Exception as e:
-                return "Coordinator session start: could not check: %s: %s" % (type(e).__name__, e)
+        from kitlib import coordinatorstart
         try:
-            from kitlib import pmstart
-            from kitlib.config import pm as pmconfig
-            cfg = pmconfig.load_config()
-            if cfg is None:
-                from kitlib.config import user
-                from kitlib.pmstart import configcheck     # the machine config lines still show
-                return configcheck.appended(
-                    "PM session start: no pm_start config in %s; checklist skipped." % user.display())
-            return pmstart.checklist(cfg)
+            return coordinatorstart.render(env=environ, cwd=(payload or {}).get('cwd') or None) or ''
         except Exception as e:
-            return "PM session start: checklist failed: %s: %s" % (type(e).__name__, e)
+            return "Coordinator session start: could not check: %s: %s" % (type(e).__name__, e)
 
     @staticmethod
     def start_parts(event_name, role):
         from hosts.claude.adapter import content
-        parts = tuple(part for event, _, part in content.HOOKS if event == event_name)
-        return parts + (('pm',) if event_name == 'SessionStart' and role == 'pm' else ())
+        return tuple(part for event, _, part in content.HOOKS if event == event_name)
 
     def settings_entry(self, script, executable=None):
         from kitlib.hookrun import main as hookrun

@@ -118,13 +118,13 @@ PC. It runs on Windows and Linux and needs Python 3 (standard library only), git
 Kit tools run from the kit checkout, in any repository: `python <kit>/tools/<name>.py -C <checkout>`
 (docs/install.md).
 
-1. **Start the PM.** Open Claude Code in the PM's own folder. A session-start hook prints a
-   checklist of what needs doing (docs/pm-start.md).
+1. **Start the PM.** Open Claude Code in the PM's own folder (docs/pm-first-run.md). The
+   machine's set-up checks are the hub's machine-check job (docs/hub-push.md "Machine check").
 2. **Start a coordinator** in each repository you want worked on, with the environment variable
    `PM_KIT_ROLE` set to `coordinator`: `claude --agent pm-kit:coordinator --remote-control "<name>"`, or let
    `<kit>/tools/launch.py start` do it (docs/launcher.md).
-   Use exactly the name its entry in the PM's sessions file has (docs/pm-start.md), or the PM's
-   checklist reports it as not running. On its first start it drafts the repository's profiles
+   Use exactly the name its entry in the PM's sessions file has (docs/pm-start.md "Config"), or
+   the hub's coordinator restart job counts it as not running. On its first start it drafts the repository's profiles
    for you to approve.
 3. **Let it run.** The coordinator gives each task to an agent in its own worktree. A reviewer
    checks the branch, and a lander lands it with `<kit>/tools/land.py -C <repo>`.
@@ -150,7 +150,7 @@ it in place.
 | A PM's first setup of a machine | docs/pm-first-run.md |
 | What the kit ships | docs/shipping.md |
 | The Action Hub | docs/action-hub.md |
-| The PM's session-start checklist | docs/pm-start.md |
+| The `pm_start` config (the PM's session-start checklist is retired) | docs/pm-start.md |
 | A repository's settings file | docs/kit-json.md |
 | Gate and landing | docs/gate.md |
 | The machine lock | docs/lock-api.md, skill `machine-lock-run` |

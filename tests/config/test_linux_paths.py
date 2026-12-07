@@ -72,7 +72,7 @@ class Profile(unittest.TestCase):
 
     def test_the_windows_lookup_is_not_asked(self):
         on_linux(self, '/home/u')
-        with mock.patch.object(user, '_windows_profile', side_effect=AssertionError('Windows asked')):
+        with mock.patch.object(user.windows_paths, 'profile', side_effect=AssertionError('Windows asked')):
             self.assertEqual(user.real_profile(), '/home/u')
 
 

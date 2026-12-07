@@ -210,8 +210,8 @@ def decide(event, ctx=None, environ=None, profile=None, review=None):
     """The Decision on the kitlib.host.Action `event`: 'allow', or the first rule's deny or ask. With no `ctx`, a context.Ctx of
     `environ` (default os.environ) and the host `profile` (a HostProfile or a callable returning one) is built here, so its reads
     fail inside decide. The shared rules judge first, so a call they refuse is refused as it always was; a call they allow or ask
-    then meets the role policy (kitlib.guard.rolepolicy; its refusal wins over an ask), which is off for a role whose .kit.json
-    entry names no mode, and, when it adds write-jail roots, the shared rules again. Each refusal meets its rule's mode
+    then meets the role policy (kitlib.guard.rolepolicy; its refusal wins over an ask): its always-on kit-mcp-grant, then the
+    rest, off for a role whose .kit.json entry names no mode, and, when it adds write-jail roots, the shared rules again. Each refusal meets its rule's mode
     (kitlib.guard.modes): an allow that a warn-mode rule refused carries the warnings (rule WARNED, reason WARNING plus each
     refusal's reason), each quoting at most CITE_MAX characters of a shell call's text (refuse, cited). `review`, the hook
     adapter's review reader maker, is set as ctx.review when given (context.Ctx.agent_review)."""

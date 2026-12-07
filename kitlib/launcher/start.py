@@ -195,8 +195,9 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
     session is a plain session marked window.TOPIC (topic). permission_mode None: the window's own
     default (window.session_command); else one of window.PERMISSION_MODES. A host with a
     `session_spec` (sessionsettings.Spec; launch.py sets it) starts the session with --settings:
-    the rendered file, or with `mcp` (MCP server names) a file of this session's own, written only
-    when the window opens and removed when opening it fails."""
+    the rendered file, or with `mcp` (MCP server names) or a pack the main checkout's .kit.json
+    turns off (packs_off) a file of this session's own, written only when the window opens and
+    removed when opening it fails."""
     if autocompact is None:
         autocompact = DEFAULT_AUTOCOMPACT
     if bool(repo) == bool(repo_path):
@@ -229,7 +230,7 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
         if add_dir:
             prompt += HOME_NOTE % (start_in, add_dir)
             folder = start_in
-    settings_path, settings_data = _session_settings(host, mcp, name, out, role)
+    settings_path, settings_data = _session_settings(host, mcp, name, out, role, folder)
     command = window.claude_command(name, prompt, run_as(agent), model, effort, autocompact, add_dir=add_dir,
                                    remote_control=remote_control, permission_mode=permission_mode,
                                    settings=settings_path)
@@ -327,11 +328,32 @@ def entry_start_args(settings, key, entry, account, prompt, predecessor=None, na
     return args
 
 
-def _session_settings(host, mcp, name, out, role=None):
-    """(the --settings file, the JSON start writes there or None) for a session `name`: none for a
-    PM (`role` window.PM: it keeps every tool; `mcp` is
+def packs_off(host, packs, folder):
+    """(the packs of `packs` the .kit.json of `folder`'s MAIN checkout turns off, sorted; that
+    checkout's folder name) (docs/launcher.md "Session settings"): a branch's own .kit.json never
+    flips a pack. A folder git cannot place in a checkout turns none off; a .kit.json that cannot be
+    read is a LaunchError."""
+    from kitlib import config as kconfig
+    if not packs:
+        return [], None
+    place = host.place(folder)
+    main = (gitrepo.main_checkout_toplevel(folder, place)
+            if place.kind in (gitrepo.MAIN, gitrepo.LINKED) else None)
+    if not main:
+        return [], None
+    try:
+        section = kconfig.load(main).section('packs')
+    except kconfig.ConfigError as e:
+        raise LaunchError('cannot tell which packs %s turns off: %s' % (kconfig.config_path(main), e)) from None
+    return sorted(p for p in packs if section.get(p) is False), os.path.basename(os.path.normpath(main))
+
+
+def _session_settings(host, mcp, name, out, role=None, folder=None):
+    """(the --settings file, the JSON start writes there or None) for a session `name` in `folder`:
+    none for a PM (`role` window.PM: it keeps every tool; `mcp` is
     refused), when the host has no session_spec (a refusal when `mcp` asks for servers) or the
-    rendered file is missing (said in `out`)."""
+    rendered file is missing (said in `out`). A pack the main checkout turns off (packs_off) gives
+    the session a file of its own with that pack's plugin off."""
     if role == window.PM:
         if mcp:
             raise LaunchError('--mcp is not for the PM: it starts with no session settings, so every MCP server is on.')
@@ -341,11 +363,13 @@ def _session_settings(host, mcp, name, out, role=None):
         if mcp:
             raise LaunchError('--mcp needs the session settings, which this launcher has none of.')
         return None, None
+    off, repo_name = packs_off(host, spec.packs, folder) if folder else ([], None)
     path, missing = sessionsettings.resolve(spec)
     if missing:
         out.append(missing)
         return None, None
-    return sessionsettings.plan(spec, path, mcp, agent_temp(host), name, int(pipes.launch_ms(host.now())))
+    return sessionsettings.plan(spec, path, mcp, agent_temp(host), name, int(pipes.launch_ms(host.now())),
+                                off, repo_name)
 
 
 def start_entry(settings, host, key, account=None, prompt=None, whatif=False, home_worktree=False,

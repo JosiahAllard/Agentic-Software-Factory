@@ -301,6 +301,19 @@ def memory_counters(h):
     return m if K32.K32GetProcessMemoryInfo(h, ctypes.byref(m), m.cb) else None
 
 
+def private_bytes(pid):
+    """The private memory in bytes of pid: its commit charge, PrivateUsage. None when it is gone
+    or cannot be read. Query access only."""
+    h = open_process(pid)
+    if not h:
+        return None
+    try:
+        m = memory_counters(h)
+        return int(m.PrivateUsage) if m else None
+    finally:
+        K32.CloseHandle(h)
+
+
 def process_working_set(h):
     """(peak, now) working set in bytes of the process behind handle h, or (0, 0)."""
     m = memory_counters(h)

@@ -1,31 +1,21 @@
-"""kitlib.pmstart.consoletasks: the session-start warning for a kit scheduled task whose program is a
-console program (python.exe, powershell.exe, ...) rather than pythonw.exe with the carrier
-tools/no_window.py (docs/pm-start.md, docs/daily-full.md "The schedule"). Fake task definitions
-only; reading the task scheduler is tests/schedtask/test_read.py's."""
-import datetime
+"""kitlib.hubjobs._consoletasks: the hub machine-check job's warning for a kit scheduled task whose
+program is a console program (python.exe, powershell.exe, ...) rather than pythonw.exe with the
+carrier tools/no_window.py (docs/daily-full.md "The schedule"). Fake task definitions only; reading
+the task scheduler is tests/schedtask/test_read.py's. Moved from tests/pmstart/test_console_tasks.py;
+the job's wiring is tests/hubjobs/test_machine_check.py ConsoleTasksTest."""
 import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from kitlib import pmstart
+from kitlib.hubjobs import _consoletasks as ct
 from kitlib.pluginsource import layout as plugin_layout
-from kitlib.pmstart import consoletasks as ct
 from kitlib.schedtask import read as taskread
-from tests.home import temp_home
-from tests.pmstart import HANDOFF_FAKE, keep_off_launcher_repos
 
-NOW = datetime.datetime(2026, 10, 13, 9, 0)
 KIT = r"Q:\kit"
 PYW = r"C:\Py\pythonw.exe"
 CARRIED = '"Q:\\kit\\tools\\no_window.py" python "Q:\\kit\\tools\\daily_full.py" -C "Q:\\repo"'
-FAKES = dict(pm_data=lambda: None, handoff=HANDOFF_FAKE, reminders={"read": lambda p: "[]"},
-             liveness={"read": lambda p: "{}"}, repos={},
-             foreground_lock={"read": lambda: 0})
-
-
-def setUpModule():
-    keep_off_launcher_repos()
 
 
 def task(path, exe, args=""):
@@ -181,29 +171,21 @@ XML = """
 """
 
 
-class InTheChecklist(unittest.TestCase):
-    def checklist(self, read):
-        temp_home(self)     # the hub check's current account reads an empty machine config
-        return pmstart.checklist({}, NOW, procs=[], console_tasks={"read": read}, **FAKES)
+class Check(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch("kitlib.platform.NAME", "windows")
+        patch.start()
+        self.addCleanup(patch.stop)
 
-    def test_a_flagged_task_is_a_checklist_line(self):
+    def test_a_flagged_task_is_a_line(self):
         def read():
             return taskread.parse(XML.replace("Q:\\kit", ct.KIT))
-        txt = self.checklist(read)
-        self.assertIn(r"- scheduled task \kit-daily-full starts python.exe, a console program", txt)
+        lines = ct.check(read=read)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn(r"scheduled task \kit-daily-full starts python.exe, a console program", lines[0])
 
     def test_no_line_when_every_kit_task_is_carried(self):
-        txt = self.checklist(lambda: [task(r"\kit-daily-full", PYW, CARRIED)])
-        self.assertNotIn("scheduled task", txt)
-
-    def test_a_failed_read_is_one_could_not_check_line(self):
-        def boom():
-            raise RuntimeError("schtasks /Query /XML timed out after 4 s")
-        txt = self.checklist(boom)
-        self.assertIn("- could not check console_tasks: RuntimeError: schtasks /Query /XML timed out", txt)
-
-    def test_the_tests_keep_the_check_off_this_machine(self):
-        self.assertEqual(ct.check({}), [])
+        self.assertEqual(ct.check(read=lambda: [task(r"\kit-daily-full", PYW, CARRIED)]), [])
 
 
 class Linux(unittest.TestCase):
@@ -211,16 +193,14 @@ class Linux(unittest.TestCase):
     and never reads."""
 
     def setUp(self):
-        from unittest import mock
         patch = mock.patch("kitlib.platform.NAME", "linux")
         patch.start()
         self.addCleanup(patch.stop)
-        self.mock = mock
 
     def test_check_is_empty_without_reading(self):
         def read():
             raise AssertionError("read on Linux")
-        self.assertEqual(ct.check({}, read=read), [])
+        self.assertEqual(ct.check(read=read), [])
 
 
 if __name__ == "__main__":

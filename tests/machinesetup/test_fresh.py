@@ -62,7 +62,8 @@ def guard_in(data, kit):
 class FakeClaude(object):
     """subprocess.run for claude.Runner. Records (folder, CLAUDE_CONFIG_DIR or None, args, guard.py's
     entry already in that folder's settings.json); `plugin install` writes what the real CLI was
-    seen to write (enabledPlugins, extraKnownMarketplaces) unless `enables` is False. `fail` maps
+    seen to write (enabledPlugins, extraKnownMarketplaces, and the plugin's install record) unless
+    `enables` is False. `fail` maps
     (folder basename, first three args joined) to a return code."""
 
     def __init__(self, home, kit):
@@ -86,6 +87,12 @@ class FakeClaude(object):
                                                                                    'path': 'x'}}
             with open(path, 'wb') as f:
                 f.write(settings.write(layout, data))
+            record = os.path.join(folder, *accounts.INSTALLED)
+            recs = load(record) if os.path.isfile(record) else {'version': 2, 'plugins': {}}
+            recs['plugins'][args[2]] = [{'scope': 'user', 'installPath': os.path.join(folder, 'cache', args[2])}]
+            os.makedirs(os.path.dirname(record), exist_ok=True)
+            with open(record, 'w', encoding='utf-8') as f:
+                json.dump(recs, f)
         return subprocess.CompletedProcess(cmd, rc, b'fake claude\n')
 
 
@@ -355,6 +362,48 @@ class Fresh(FreshBase):
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertIn('%s: enabledPlugins["%s"] is false; left as is' % (self.s2, PID), out)
         self.assertEqual(self.snapshot(), before)
+
+    def test_fresh_installs_each_pack_the_export_lists_unless_the_owner_turned_it_off(self):
+        """A kit whose main has the creative pack: the migrate installs it after the core where
+        settings.json does not turn it off; a folder whose core is in place but whose install record
+        lacks the pack gets a change of its own."""
+        pack = 'pm-kit-creative@pm-kit'
+        root = 'hosts/claude/shell/packs/creative'
+        files = {'content/packs.json': '{"creative": {}}', 'content/packs/creative/skills/art/SKILL.md': 'x\n',
+                 'mcp/blender_server.py': 'x\n', root + '/.claude-plugin/plugin.json':
+                 '{"name": "pm-kit-creative", "version": "0.1.0", "skills": ["./skills/"], "mcpServers": '
+                 '{"blender": {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/blender_server.py"]}}}'}
+        for rel, text in files.items():
+            self.repo.write(rel, text)
+        self.repo.commit('the creative pack', *files)
+        self.repo.git('push', '-q', 'origin', 'main')
+        with open(self.s2, 'w', encoding='utf-8') as f:
+            json.dump(dict(self.doc2, enabledPlugins={pack: False}), f, indent=2)
+        code, out = self.run_it(apply=True)
+        self.assertEqual(code, M.EXIT_OK, out)
+        install = ['plugin', 'install', pack, '-s', 'user']
+        self.assertEqual([c[2] for c in self.host.fake.calls if c[1] is None][-1], install)
+        self.assertNotIn(install, [c[2] for c in self.host.fake.calls if c[1] == self.c2])
+        self.assertIs(load(self.s1)['enabledPlugins'][pack], True)
+        self.assertIs(load(self.s2)['enabledPlugins'][pack], False)
+        n = len(self.host.fake.calls)
+        code, out = self.run_it(apply=True)                          # every pack in place: nothing to do
+        self.assertEqual(code, M.EXIT_OK, out)
+        self.assertEqual(len(self.host.fake.calls), n)
+        self.assertIn('%s: enabledPlugins["%s"] is false; left as is' % (self.s2, pack), out)
+        os.remove(os.path.join(self.c1, *accounts.INSTALLED))       # the core stays enabled and migrated
+        code, out = self.run_it(apply=True)
+        self.assertEqual(code, M.EXIT_OK, out)
+        self.assertIn('%s: install the kit pack plugin %s from the export' % (self.c1, pack), out)
+        self.assertEqual([c[2] for c in self.host.fake.calls[n:]], list(map(list, plugin_refresh.UPDATE_STEPS)) + [install])
+        os.remove(os.path.join(self.c1, *accounts.INSTALLED))
+        self.host.fake.enables = False                               # the install leaves the pack off
+        code, out = self.run_it(apply=True)
+        self.assertEqual(code, M.EXIT_REFUSED, out)
+        self.assertIn('machine-setup: STOPPED at: %s: install the kit pack plugin' % self.c1, out)
+        again = 'to run it again: %s --folder "%s"' % (plugin_layout.refresh_cmd(), self.c1)
+        self.assertIn(again, out)                                    # the plain refresh _install_packs runs
+        self.assertNotIn('--migrate', again)
 
     def test_fresh_reinstalls_a_plugin_enabled_from_the_kit_checkout(self):
         """enabledPlugins true with no migrated record (installed from the checkout, the retired way:

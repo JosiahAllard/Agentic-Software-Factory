@@ -10,7 +10,8 @@ role, else the role's `sandbox`: sandbox_mode) and
 `developer_instructions`, the role body with its tokens filled from TOKENS, as a TOML multi-line
 string. Codex agent files carry no tool list, so `capabilities` and `cache` are not rendered; the
 sandbox is what limits a role. Lines end as the role file's do. The skills are not copied: the plugin
-root is the whole export, and plugin.json names the kit's own `content/skills/`. `retired()` names
+root is the whole export, and plugin.json names the kit's own `content/skills/` and each pack's
+`content/packs/<pack>/skills/`. `retired()` names
 the folders the renderer no longer writes (`hosts/codex/shell/skills` and `hosts/codex/shell/boot`,
 the old plugin copy's; `hosts/codex/shell/hooks`, the hooks before they moved to the hooks plugin),
 so any file left there is stale.
@@ -19,7 +20,9 @@ manifests(kit, content) writes the plugin's files, each JSON with indent 2 and a
 - `hosts/codex/shell/plugin.json`: Codex's plugin manifest, which the plugin export
   (kitlib.pluginsource.export.export) writes, version stamped, at `.codex-plugin/plugin.json` of the
   export folder: the plugin root is the whole export, as the default host's is. kit.json's name and version,
-  the skills (PLUGIN_SKILLS_REL, the kit's own `content/skills/`) and the MCP servers file (MCP_REL),
+  the skills (plugin_skills: the kit's own `content/skills/`, then each pack's folder that holds a
+  skill, `content/packs/<pack>/skills/`: Codex has no per-repository pack switch, so it loads every
+  pack) and the MCP servers file (MCP_REL),
   each a path from that root (docs/plugin-source.md "Codex"). No hooks: Codex asks the owner to trust
   a plugin's hooks again whenever any byte of that plugin changes, so they are a second plugin's.
 - `hosts/codex/shell/mcp.json`: the machine-lock MCP server, read-only on Codex
@@ -46,6 +49,7 @@ which the plugin export (kitlib.pluginsource) writes in hooks.json's place.
 import json
 import re
 
+from kitlib import content as kcontent
 from kitlib.host import agentname
 from kitlib.hookrun import main as hookrun
 from kitlib.host import registry
@@ -71,7 +75,6 @@ ENTRY = 'boot/hook.py'               # the kit's one hook entry, which STUB_ENTR
 PLUGIN_ROOT = '${PLUGIN_ROOT}'
 # The plugin's skills: the kit's content folder itself, as for the default host (Codex loads them from the
 # plugin root, the export; docs/plugin-source.md "Codex").
-PLUGIN_SKILLS_REL = 'content/skills'
 DESCRIPTION = ('The PM kit as a Codex plugin (ARCHITECTURE.md, Packaging; hosts/codex/README.md): its '
                'skills, the read-only machine lock MCP server and the hub MCP server; its hooks are the '
                'pm-kit-hooks plugin. Rendered from kit.json and content/ by '
@@ -84,9 +87,14 @@ HOOKS = (
     ('PreToolUse', '*', 'Checking the PM kit guard'),
 )
 HOOK_TIMEOUT = 10
+# The owner's decision "Approve read-only servers only": Codex refuses every MCP call under approval policy never
+# (codex exec's) unless the server sets this (observed, codex-cli 0.167.0-alpha.4.1, through
+# --config). Only the read-only servers carry it, never hub, blender or comfy. NOT VERIFIED that
+# Codex honours it from a plugin's mcp.json (docs/mcp-port.md "Not verified").
+APPROVAL = ('default_tools_approval_mode', 'approve')
 MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                                 'args': [SHELL_REL + '/mcp/lock_server.py'], 'cwd': '.',
-                                'env_vars': ['PM_KIT_ROOT']},
+                                'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]},
                HUB_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/hub_server.py'], 'cwd': '.',
                           'env_vars': ['PM_KIT_ROOT']},
@@ -97,7 +105,7 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                # (docs/mcp-port.md F7)
                KIT_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/kit_server.py', KIT_NAME], 'cwd': '.',
-                          'env_vars': ['PM_KIT_ROOT']}}
+                          'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]}}
 
 
 def mcp_servers(platform='windows'):
@@ -365,11 +373,17 @@ class CodexContent:
         """{path: bytes} of plugin.json, and mcp.json once for each platform hosts.json gives
         Codex, for `kit` ({"name", "version"}). No hooks file: the hooks plugin's are hand-written."""
         plugin = {'name': kit['name'], 'version': kit['version'], 'description': DESCRIPTION,
-                  'skills': './%s/' % PLUGIN_SKILLS_REL, 'mcpServers': './' + MCP_REL}
+                  'skills': plugin_skills(content), 'mcpServers': './' + MCP_REL}
         out = {MANIFEST_REL: dump(plugin)}
         for platform in registry.host(HOST, registry_path).platforms:
             out[mcp_rel(platform)] = dump({'mcpServers': mcp_servers(platform)})
         return out
+
+
+def plugin_skills(content):
+    """plugin.json's `skills`: each skill folder of `content` (kitlib.content.skill_folders_of: the
+    kit's own content/skills/, then each pack's that holds a skill), a path from the plugin root."""
+    return ['./%s/' % rel for rel in kcontent.skill_folders_of(content)]
 
 
 def dump(data):

@@ -222,10 +222,21 @@ class AgentOutputDir(unittest.TestCase):
 
     def test_no_agent_temp_anywhere_gives_none(self):
         env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
-        fake_winreg = mock.MagicMock()
-        fake_winreg.OpenKey.side_effect = OSError("no key")
         with mock.patch.dict(os.environ, env, clear=True), \
-             mock.patch.dict(sys.modules, {"winreg": fake_winreg}):
+             mock.patch.object(G.kuser, "user_env", lambda name: None):
+            self.assertIsNone(G._agent_output_dir())
+
+    def test_the_user_environment_gives_agent_temp_when_the_process_has_none(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
+        asked = []
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(G.kuser, "user_env", lambda name: asked.append(name) or self.tmp):
+            path = G._agent_output_dir()
+        self.assertEqual((asked, path), (["AGENT_TEMP"], os.path.join(self.tmp, "comfy")))
+
+    def test_without_the_kit_library_the_user_environment_is_not_asked(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(G, "kuser", None):
             self.assertIsNone(G._agent_output_dir())
 
 

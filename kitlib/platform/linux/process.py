@@ -17,6 +17,9 @@ only ctimes below the stamp).
   alive, proc_ctime, own_ctime, snapshot, process_parents, listed_ctimes, listed_ctime, _ancestor,
   ancestry, ancestors_of, own_ancestors, descendants, command_line, terminate_verified, kill_tree
                       as kitlib.platform.windows.process documents them
+  private_bytes(pid)
+                      RssAnon plus VmSwap of its status, the private memory Windows reads as
+                      PrivateUsage
   pidns(pid)          the inode of pid's PID namespace, None when it cannot be read
   stamp_now()         the seam's stamp (kitlib.lock.run_end filetime_now on Linux)
   rows()              every process as kitlib.proc.listing.list_processes's dicts (Name,
@@ -301,6 +304,25 @@ def command_line(pid, ctime=None):
     if args and args[-1] == b'':
         args.pop()
     return ' '.join(a.decode('utf-8', 'replace') for a in args)
+
+
+def private_bytes(pid):
+    """The private memory in bytes of pid: RssAnon plus VmSwap of /proc/<pid>/status, its
+    anonymous pages in memory and swapped out. None when it is gone or cannot be read, or has no
+    RssAnon line (a kernel thread, a zombie)."""
+    try:
+        with open('%s/%d/status' % (PROC, int(pid)), encoding='ascii', errors='replace') as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):
+        return None
+    kb = {}
+    for line in lines:
+        name, _, rest = line.partition(':')
+        if name in ('RssAnon', 'VmSwap'):
+            parts = rest.split()
+            if parts and parts[0].isdigit():
+                kb[name] = int(parts[0])
+    return 1024 * sum(kb.values()) if 'RssAnon' in kb else None
 
 
 def _pidfd_open(pid):

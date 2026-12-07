@@ -75,15 +75,15 @@ def pages(a, out, stop=None):
 
 
 def blob_at(checkout, rev, skill):
-    """The blob id of the skill's source at `rev` in `checkout` (git rev-parse, a read)."""
+    """The blob id of the skill's source at `rev` in `checkout`, its folder found in that rev's
+    tree (git ls-tree, a read: skilledits.tree_args, source_in_tree)."""
     from kitlib.git import cmd
-    path = skilledits.source_path(skill)
-    out, why = cmd.run_text(['rev-parse', '--verify', '--quiet', '%s:%s' % (rev, path)],
-                            checkout)
-    if not skilledits.is_blob(out):
-        raise huberrors.ServeError('cannot read %s at %s in %s: %s'
-                               % (path, rev, checkout, why or 'not found'))
-    return out
+    out, why = cmd.run_text(skilledits.tree_args(rev), checkout)
+    got = skilledits.source_in_tree(skill, out)
+    if got is None:
+        raise huberrors.ServeError("cannot read skill %s's SKILL.md at %s in %s: %s"
+                                   % (skill, rev, checkout, why or 'not found, or in two folders'))
+    return got[1]
 
 
 def skill_edit(a, out, stop=None):

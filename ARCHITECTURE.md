@@ -51,7 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
-| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient` | owner-files |
+| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
 | `forbidden`, `scrub`, `machinepaths`, `pieces`, `trailerscheck` | The repo checks, one each: forbidden tokens, owner-specific text, machine paths, the path-to-piece table, commits with no agent trailer. | `scrub` uses `forbidden` | checks |
@@ -94,11 +94,11 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | Package | Owns | Same layer | Design |
 |---|---|---|---|
 | `machinesetup`, `stackskill`, `kitcmd`, `pmdata` | Install: set up a machine, a repository's committed setup, a stack's skills, the `kit` command, making the PM-data branch (`pmdata` holds only its `init`; the record is in `config`). | `machinesetup` uses `stackskill`, `autotasks` | install |
-| `pmwatch`, `pmstart`, `coordinatorstart`, `hoststart`, `agentstart` | The session checks (run by the hub's session-watch job) and the session starts: the checks and context each kind of session is given. | `pmwatch` uses `machinesetup`, `autotasks`; `pmstart` uses `pmwatch`, `machinesetup`, `autotasks`; `coordinatorstart` uses `pmwatch`, `pmstart`, `machinesetup`, `autotasks`; `hoststart` uses `pmwatch`, `pmstart`, `coordinatorstart`, `machinesetup`, `autotasks`; `agentstart` uses `pmwatch`, `pmstart`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | sessions |
+| `pmwatch`, `coordinatorstart`, `hoststart`, `agentstart` | The session checks (run by the hub's session-watch job) and the session starts: the checks and context each kind of session is given. | `pmwatch` uses `machinesetup`, `autotasks`; `coordinatorstart` uses `pmwatch`, `machinesetup`, `autotasks`; `hoststart` uses `pmwatch`, `coordinatorstart`, `machinesetup`, `autotasks`; `agentstart` uses `pmwatch`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | sessions |
 | `autotasks` | The automatic tasks the hub schedules. | - | hub |
 | `maintlint` | The maintenance lint. | - | checks |
 | `redfirst` | Red-first evidence runs. | - | tests |
-| `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch` | hub |
+| `hubbacklog`, `hubsite`, `hubjobs` | The Action Hub server: store, API, listeners, push, backlog views, timed jobs. | `hubsite` uses `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`; `hubjobs` uses `hubsite`, `pmwatch`, `machinesetup` | hub |
 | `hubmcp`, `lockmcp`, `blendermcp`, `comfymcp`, `kitmcp` | The MCP servers: the hub's API, the lock's read tools, a booked headless Blender, ComfyUI generation, the kit's own tools (the `kit` read server). | - | hub, lock, extras, kitmcp |
 
 **7. Entry points** parse arguments, call the library, print, exit. Paths and exit codes stay stable. Nothing in `kitlib` imports one.
@@ -180,7 +180,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ### Content
 
-`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` itself, so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none.
+`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` and each `content/packs/<pack>/skills/` itself (Claude's pack folders through each pack's plugin, where the export places them), so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none. `content/packs.json` names the packs and their MCP servers, and `content/packs/<pack>/skills/` holds each pack's skills; a repository can turn a pack off in `.kit.json` (`packs`): on Claude each ships as a plugin of its own beside the core, and no core skill or kit code depends on one (docs/content.md "Packs").
 
 ## Packaging
 
@@ -188,7 +188,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 - **The live kit.** The machine runs the kit from an export of pushed main (`pluginsource`): each host installs its thin plugin from that export, and a refresh re-points every account when main moves (docs/plugin-source.md). There is no other way to ship it: no pinned release.
 - **Boot.** Every host entry runs the stdlib-only `boot/kitboot.py` before importing `kitlib`.
 - **Hooks.** The one hook entry (Contracts, "Hook entry"). Each host's shell registers its hooks in a rendered manifest; Codex's hooks are a second plugin whose fixed-bytes stub runs the installed export's entry, so a new kit version asks for no new hook trust.
-- **Bundled per host.** The rendered agents, the skills, the lock, hub and Blender MCP servers, and the host's hooks.
+- **Bundled per host.** The rendered agents, the skills, the lock, hub and Blender MCP servers, and the host's hooks. On Claude the core plugin `pm-kit` holds all but the creative pack's skills and Blender server, which are the plugin `pm-kit-creative` from the same export and marketplace; the launcher turns it off for a repository whose `.kit.json` says so (docs/content.md "Packs").
 - **Instructions.** `AGENTS.md` is canonical; `CLAUDE.md` imports it. The repo profile is `docs/agent-profile.md`; each host's own-folder stub points to it.
 - **Git hooks.** `githooks/` holds `pre-push` and the opt-in `pre-commit`.
 - **Machine setup** runs once per machine and writes nothing into any repository. A repository that wants a committed setup asks for one (`machine_setup.py --repo`).

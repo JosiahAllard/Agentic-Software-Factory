@@ -229,7 +229,7 @@ class MovedSkillLinks(unittest.TestCase):
         self.addCleanup(shutil.rmtree, root, True)
         kit, old, home = (os.path.join(root, n) for n in ('kit', 'old-kit', 'home'))
         acct = os.path.join(home, '.claude')
-        want = os.path.join(kit, *(links.SKILLS_DIR + '/land-branch').split('/'))
+        want = os.path.join(kit, *('content/skills/land-branch').split('/'))
         was = os.path.join(kit, *(moved + '/land-branch').split('/'))
         T.touch(os.path.join(want, 'SKILL.md'))
         T.touch(os.path.join(was, 'SKILL.md'))

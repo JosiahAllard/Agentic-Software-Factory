@@ -23,6 +23,8 @@ resets first among those under the limit, else its last account (docs/launcher.m
   ready_step(key, entry, live, ready, newest, crossing, quiet, owner_on, now)
                                      -> _crossover_decide.Decision: a running coordinator's next
                                      step on its own `restart` or `stop` hand-off record, pure
+  deliverer(sources)                 deliver(name, text) -> True when the hub's push wrote the
+                                     message or may have: this job's and the usage crossover's
   count_stop(c, now), transcript_ages(finder, names, now), finish_move(settings, key, target, new)
                                      a stop counted with its backoff, transcript ages by name, the
                                      sessions.json move a hand-off left undone: this job's and the
@@ -138,15 +140,25 @@ key whose `at` is after the successor's creation. `gave-up` (detail KEY:aN) once
 (_crossover_decide's, as the crossover waits; never a stop), a stop refused to the end.
 A failed child is a failure (health), not retried.
 
+Memory recycle (kitlib.hubjobs._memory_recycle). A run that started nothing, took no owner start and
+acted on no ready record then asks each running coordinator whose session's process tree holds more
+private memory than launcher.memory_recycle_mb, and that is idle, to checkpoint and post a `restart`
+ready record (HubReads.deliver), which the ready pass above recycles. Its read order, what counts as
+busy and when it asks again are in that module's docstring. A `restart` record posted after the
+hub's ask of that same process is claimed only while no work process runs in the session's tree
+(_memory_recycle.work_rows): the record's transcript check cannot see a command the session started
+after posting it.
+
 State kept across hub restarts, in <launcher.state_dir>/coord-restart.json:
-{key: {seen_at, started_at, account, starts, held, toggle_seen, ready}}: the last time a session of the stem was seen
+{key: {seen_at, started_at, account, starts, held, toggle_seen, ready, memory}}: the last time a session of the stem was seen
 running, when it started (its process's creation time), the account it ran on, the epoch seconds of the job's own starts, the wake baseline of the
 deliberate stop it is held on (dropped once it is seen running), the version of the owner's
 switch for it the job last saw (Owner switches), and the ready record taken: {c, recycles, account,
 gave[, kind, at, state_path, old, pid, created, new, start_at, stop_tries, stop_retry_at]}: its
 C-number, the recycles in CAP_WINDOW_S, the account, `gave-up` OWED or TOLD, and while it is acted
 on its kind, time and state note, the old session's name, pid and creation time, the successor's
-name and start, the stop count and backoff (only {c, recycles, account, gave} once done); and BOOT_KEY: {boot_at}, the
+name and start, the stop count and backoff (only {c, recycles, account, gave} once done), and the memory recycle's
+last ask {pid, created, asked_at, mb}; and BOOT_KEY: {boot_at}, the
 boot (epoch seconds) after-reboot last ran for. The down count and what was pushed are in memory
 only, so a hub restart waits DOWN_RUNS runs again.
 """
@@ -206,8 +218,10 @@ Wake = collections.namedtuple('Wake', 'reason ids then', defaults=('run backlog 
 OWNER_KINDS = ('question', 'approval')    # the pending items that are an answer or a decision
 # what the job reads from the hub: pending(key, entry) its owner items, settings() the store's
 # settings/ documents, handoffs() the newest hand-off record per key (None: no read yet), finder()
-# the host's name -> newest transcript write function; any None: none
-HubReads = collections.namedtuple('HubReads', 'pending settings handoffs finder', defaults=(None, None))
+# the host's name -> newest transcript write function, deliver(name, text) a message to a live
+# session (deliverer; the memory recycle's); any None: none
+HubReads = collections.namedtuple('HubReads', 'pending settings handoffs finder deliver',
+                                  defaults=(None, None, None))
 OUTCOME_LINES = 5              # an owner start's last output lines kept for the page
 
 
@@ -572,6 +586,19 @@ def transcript_ages(finder, names, now):
     return out
 
 
+def deliverer(sources):
+    """deliver(name, text) -> True when the hub's push wrote the message to the live session `name`
+    or may have (WRITTEN, UNCERTAIN), False otherwise and while the hub has no push worker:
+    sources.push is read at each call, since the hub sets it after the jobs are made."""
+    from kitlib.hubclient import push
+
+    def deliver(name, text):
+        if sources.push is None:
+            return False
+        return sources.push.deliver(name, text).state in (push.WRITTEN, push.UNCERTAIN)
+    return deliver
+
+
 def finish_move(settings, key, target, new):
     """The sessions.json (and coordinators.json) move a hand-off that started `new` on account
     `target` left undone, on both read again here: record_move writes each whole. False when the
@@ -781,7 +808,7 @@ def make(sources):
     # sources.pending, .settings and .handoffs are read at each run: the hub sets them once its Api is built
     job = RestartJob(s, hub=HubReads(
         lambda key, entry: owner_items(getattr(sources, 'pending', None), key),
-        lambda: (getattr(sources, 'settings', None) or dict)(), handoffs, finder))
+        lambda: (getattr(sources, 'settings', None) or dict)(), handoffs, finder, deliverer(sources)))
 
     def coord_start(key, account):
         """Queue an owner start and run the job now (Owner starts)."""
@@ -811,8 +838,9 @@ class RestartJob(object):
     (default offered_ids with the run's session_liveness; BacklogUnread when unread), `hub` a
     HubReads: `pending(key, entry)` the entry's pending owner answers and decided approvals (OwnerUnread when unread), `settings()` the store's
     settings/ documents (the owner's coordinator switches), `handoffs()` the newest hand-off
-    records and `finder()` the host's transcript reader (Ready records); default HubReads(None,
-    None), no pending item, no switch and no ready pass; make gives the hub's."""
+    records and `finder()` the host's transcript reader (Ready records), `deliver(name, text)` the
+    memory recycle's message; default HubReads(None, None), no pending item, no switch, no ready
+    pass and no memory recycle; make gives the hub's."""
 
     def __init__(self, settings, procs=None, child=None, clock=None, kit=None, uptime=None, detached=None,
                  backlog=None, hub=None):
@@ -820,6 +848,7 @@ class RestartJob(object):
         self.hub = hub or HubReads(None, None)
         self.pending = self.hub.pending or (lambda key, entry: [])
         self._session_live = None       # this run's session liveness (_run), for the wake
+        self._listed = []               # this run's process rows (_run), for the ready pass's work check
         self.backlog = backlog or (lambda key, entry: offered_ids(
             settings, key, entry, session_live=self._session_live))
         self.procs = procs or list_processes
@@ -914,6 +943,7 @@ class RestartJob(object):
         except subprocess.TimeoutExpired as e:     # not a failure: no push, the next run lists again
             skip = skip_timed_out(e)
             return jobs.Skip('; '.join(x for x in (booted, skip.note) if x))
+        self._listed = listed
         rows = lookup.launched(listed)
         live = {lookup.rc_name(p.get('CommandLine')) for p in rows}
         live.discard(None)
@@ -985,6 +1015,10 @@ class RestartJob(object):
             acted, moved = self._ready_pass(ctx, sessions, rows, records, toggles,
                                             usage_crossover.open_crossings(self.settings), now, notes)
             changed = changed or moved
+        if started is None and asked is None and not acted and not ctx.stop.is_set():
+            from kitlib.hubjobs import _memory_recycle as M     # it imports this module
+            acted = M.memory_pass(self.settings, self.hub, self._write_records, sessions, listed, records,
+                                  now, notes)
         idle = not_running(sessions, live)
         left = ['%s (%s)' % kr for kr in idle if kr[1] != 'down']
         if left:
@@ -1164,6 +1198,8 @@ class RestartJob(object):
             elif child or ctx.stop.is_set():
                 notes.append('%s: left for the next run (%s)' % (
                     key, 'one child per run' if child else 'the hub is closing'))
+            elif d.action == D.START and self._working(rec, live[0], newest.get(key)):
+                notes.append('%s: a work process runs in the session the hub asked: decided on the next run' % key)
             elif 'kind' in ready:
                 count_stop(ready, now)
                 self._write_records(records)        # before the child: a refusal waits out its backoff
@@ -1179,6 +1215,12 @@ class RestartJob(object):
                 acted = child = True
                 self._ready_child(d.action, key, taken)
         return acted, changed
+
+    def _working(self, rec, live, record):
+        """True when `record` is a `restart` the memory recycle asked `live` for and a work process
+        runs in its tree (Memory recycle)."""
+        from kitlib.hubjobs import _memory_recycle as M     # it imports this module
+        return M.hub_asked(rec.get('memory'), live, record) and bool(M.work_rows(self._listed, live))
 
     def _take(self, key, entry, old, record, ready, now):
         """The ready record taken: the crossings and the hand-off record read again first, so a

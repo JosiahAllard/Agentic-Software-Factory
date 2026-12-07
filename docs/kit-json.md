@@ -64,7 +64,7 @@ Off with no file, each switched on by its key: `repo.push_block` (a push to main
 - `kinds.<kind>.share` (bool, default false): with gpu "pool": a run may take one gpu slot instead (--gpu-share training)
 - `kinds.<kind>.warn_min` (int >= 1, default 60): minutes a run may hold its slots before it is warned of
 - `kinds.<kind>.why` (string): the reason for its size, a ruling or a measurement
-- `packs.creative` (bool, default true): the creative pack (content/packs.json: the art, 3D and sound skills and the Blender and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only
+- `packs.creative` (bool, default true): the creative pack (content/packs.json and content/packs/creative/skills/: the art, 3D and sound skills and the Blender and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only
 - `backlog.store` (ref|branch|main or repo path, default "ref"): the record store: ref (refs/backlog/main), branch (the backlog branch), main (docs/backlog) or a folder (docs/backlog.md); the default ref is read-only, so a repository that writes records names its store
 - `backlog.phases` (list of string, default []): phase names in order
 - `backlog.id_grammar` (upper|mixed, default "upper"): item id spelling

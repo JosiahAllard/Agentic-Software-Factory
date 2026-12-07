@@ -369,7 +369,7 @@ class Fresh(FreshBase):
         lacks the pack gets a change of its own."""
         pack = 'pm-kit-creative@pm-kit'
         root = 'hosts/claude/shell/packs/creative'
-        files = {'content/packs.json': '{"creative": {"skills": ["art"]}}', 'content/skills/art/SKILL.md': 'x\n',
+        files = {'content/packs.json': '{"creative": {}}', 'content/packs/creative/skills/art/SKILL.md': 'x\n',
                  'mcp/blender_server.py': 'x\n', root + '/.claude-plugin/plugin.json':
                  '{"name": "pm-kit-creative", "version": "0.1.0", "skills": ["./skills/"], "mcpServers": '
                  '{"blender": {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/blender_server.py"]}}}'}

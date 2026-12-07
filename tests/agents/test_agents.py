@@ -3,6 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
+from kitlib import content as kcontent
 from kitlib.host import registry
 from tests.shipped import scan
 
@@ -194,7 +195,8 @@ class AgentFilesTest(unittest.TestCase):
         that role has a file, and the line names no retired role."""
         root = AGENTS.parents[3]
         roles = {p.stem for p in (root / "content" / "roles").glob("*.md")}
-        skills = sorted((root / "content" / "skills").glob("specialty-*/SKILL.md"))
+        skills = sorted(p for rel, _pack in kcontent.skill_folders(str(root))
+                        for p in (root / rel).glob("specialty-*/SKILL.md"))
         self.assertTrue(skills)
         for p in skills:
             with self.subTest(skill=p.parent.name):

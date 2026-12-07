@@ -1,9 +1,9 @@
 # Where do I change X
 
 `content/` holds every role and skill, written once for every host (docs/content.md). This file maps
-where each thing a role is given or held to comes from; the renderer reads only `roles/` and
-`skills/`. "Render" means `python tools/render_content.py --write`, which rewrites every host's agent
-files, the plugin manifests and docs/ROSTER.md's two tables; commit what it writes.
+where each thing a role is given or held to comes from; the renderer reads only `roles/`, `skills/`,
+`packs/` and `packs.json`. "Render" means `python tools/render_content.py --write`, which rewrites
+every host's agent files, the plugin manifests and docs/ROSTER.md's two tables; commit what it writes.
 
 | To change | Edit | Then |
 |---|---|---|
@@ -17,6 +17,7 @@ files, the plugin manifests and docs/ROSTER.md's two tables; commit what it writ
 | The rules a mode is held to | `kitlib/guard/rolepolicy.py` (`RULES`, `LOCK_VERBS`) | nothing to render |
 | Its backlog rights | the role file's `mode`, `group` and `run` give its group; what each group may do is `kitlib/backlog/roles.py` (owner-only) | render when `mode` changes (a host's `sandbox_mode`); nothing for `group` or `run` |
 | A skill | `content/skills/<name>/` | nothing to render: every host loads it from there |
+| A pack's skill (the creative pack's art, 3D and sound skills) | `content/packs/<pack>/skills/<name>/`; the pack's MCP servers are in `content/packs.json` (docs/content.md "Packs") | nothing to render for a skill; render for a new pack, whose folder one host's plugin manifest lists |
 | The profile a role reads when its repository has none | `content/default-profile.md` (docs/agent-profile.md); a repository's own is the file its host's `profile_path` token names | nothing to render |
 | A host's wording | the role's tokens (`{{name}}`, docs/content.md "Tokens"), filled from the host's table in `hosts/<name>/adapter/content.py` or its `hosts.json` profile | render |
 | What a session gets at start | the kit header is `kitlib/hookrun/header.py`; the PM and coordinator start checks are `kitlib/pmstart`, `kitlib/coordinatorstart` and `kitlib/hoststart`, run by each host's start hooks | nothing to render |

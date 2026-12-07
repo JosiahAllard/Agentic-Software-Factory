@@ -64,7 +64,7 @@ under the title.
   row opens its detail in the pane.
 - **Agents** (`#agents`, its own entry in More). Each agent's model and effort; a row opens its detail.
 - **Skills** (`#skills`, its own entry in More). The kit's skills, read only: a row is a skill's name and
-  description, and its detail is the header and the body of `content/skills/<name>/SKILL.md` as plain
+  description, and its detail is the header and the body of the skill's source (the row's `source`) as plain
   text, read from `GET /skills/<name>` when the card opens (the snapshot carries no body). The source only, never a host's rendered copy; the page edits nothing.
 - **Settings** (`#settings`, its own entry in More), read from `GET /api/v1/settings` each time it is
   shown (docs/hub-records.md "settings/<setting>"). A select sets the usage crossover mode, with where

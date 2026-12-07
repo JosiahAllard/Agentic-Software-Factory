@@ -109,9 +109,10 @@ def survey(plan, ctx):
                                                          'SessionStart hook drop wait for it')
             plan.note('plugin', '%s: the kit plugin is not enabled and no claude CLI is on PATH; once it '
                                 'is, run %s%s' % (d, plugin_refresh.migrate_cmd(d), wait))
+        cli = registry.default_profile().cli_program
         for d, path, missing in pack_todo:
-            plan.note('plugin', '%s: the pack plugin %s is not installed and no claude CLI is on PATH; once '
-                                'it is, run %s --folder "%s"' % (d, ', '.join(missing), plugin_layout.refresh_cmd(), d))
+            plan.note('plugin', '%s: the pack plugin %s is not installed and no %s CLI is on PATH; once '
+                                'it is, run %s --folder "%s"' % (d, ', '.join(missing), cli, plugin_layout.refresh_cmd(), d))
         todo, pack_todo = [], []
     edits = [(d, path) for d, path, have in candidates if have is True or (d, path) in todo]
     if not todo and not pack_todo and not outside:   # an outside folder's hand steps need the export
@@ -137,7 +138,8 @@ def survey(plan, ctx):
                       'failure tolerated)' % (bak, path, plugin_refresh.migrate_cmd(d)))
     for d, path, missing in pack_todo:
         bak = free_name('%s.machine-setup-%s-pack.bak' % (path, ctx.today))
-        steps = '; '.join('claude plugin install %s -s user' % p for p in missing)
+        steps = '; '.join('%s plugin install %s -s user' % (registry.default_profile().cli_program, p)
+                          for p in missing)
         plan.add('plugin', '%s: install the kit pack plugin %s from the export (a refresh of this folder: %s; '
                            'settings.json backed up first: %s)' % (d, ', '.join(missing), steps, os.path.basename(bak)),
                  lambda d=d, path=path, missing=missing, bak=bak: _install_packs(ctx, s, runner, d, path, missing, bak),

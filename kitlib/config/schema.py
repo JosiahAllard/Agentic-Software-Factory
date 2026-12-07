@@ -200,7 +200,7 @@ SECTIONS = {
     'roles': {},
     'kinds': {},
     'packs': {
-        'creative': Field(Bool(), True, 'the creative pack (content/packs.json: the art, 3D and sound skills and the Blender and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only'),
+        'creative': Field(Bool(), True, 'the creative pack (content/packs.json and content/packs/creative/skills/: the art, 3D and sound skills and the Blender and Suno MCP servers) is on in the sessions the launcher starts for this repository; false starts them with its plugin off (docs/launcher.md "Session settings"); read from the main checkout only'),
     },
     'backlog': {
         'store': Field(Either(Enum('ref', 'branch', 'main'), RelPath()), 'ref',

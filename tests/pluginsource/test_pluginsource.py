@@ -227,6 +227,7 @@ class ExportTest(Base):
 
 
 PACK_ROOT = 'hosts/claude/shell/packs/creative'
+ART = 'content/packs/creative/skills/art'
 PACK_MANIFEST = ('{\n  "name": "pm-kit-creative",\n  "version": "0.1.0",\n  "skills": ["./skills/"],\n'
                  '  "mcpServers": {"blender": {"command": "%s", "args": ["${CLAUDE_PLUGIN_ROOT}/%s"]}}\n}\n')
 
@@ -234,8 +235,8 @@ PACK_MANIFEST = ('{\n  "name": "pm-kit-creative",\n  "version": "0.1.0",\n  "ski
 class PackBase(Base):
     def push_pack(self, server='../../../../../mcp/blender_server.py', packs=None):
         r = self.k.repo
-        files = {'content/packs.json': json.dumps(packs or {'creative': {'skills': ['art'], 'mcp': ['blender']}}),
-                 'content/skills/art/SKILL.md': 'art\n', 'content/skills/art/refs/loop.md': 'loop\n',
+        files = {'content/packs.json': json.dumps(packs or {'creative': {'mcp': ['blender']}}),
+                 ART + '/SKILL.md': 'art\n', ART + '/refs/loop.md': 'loop\n',
                  'content/skills/core/SKILL.md': 'core\n', 'mcp/blender_server.py': 'x = 1\n',
                  PACK_ROOT + '/.claude-plugin/plugin.json': PACK_MANIFEST % ('python', server),
                  PACK_ROOT + '/.claude-plugin/plugin.linux.json': PACK_MANIFEST % ('python3', server)}
@@ -252,18 +253,18 @@ class PackExportTest(PackBase):
 
     def test_the_pack_skills_are_placed_in_its_root_and_kept_in_content(self):
         folder, _v = plugin_export.export(self.k.kit, self.push_pack(), self.k.root, NOW)
-        for rel in ('content/skills/art/SKILL.md', PACK_ROOT + '/skills/art/SKILL.md',
+        for rel in (ART + '/SKILL.md', PACK_ROOT + '/skills/art/SKILL.md',
                     PACK_ROOT + '/skills/art/refs/loop.md', 'content/skills/core/SKILL.md'):
             self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split('/'))), rel)
         self.assertFalse(os.path.exists(os.path.join(folder, *(PACK_ROOT + '/skills/core').split('/'))))
 
     def test_a_placed_pack_file_keeps_its_sources_mode(self):
         """export chmods a 100755 file by its path's mode, so a placed copy carries its source's."""
-        oids = {'content/skills/art/SKILL.md': 'a', 'content/skills/art/run.sh': 'b',
+        oids = {ART + '/SKILL.md': 'a', ART + '/run.sh': 'b', 'content/skills/core/SKILL.md': 'd',
                 PACK_ROOT + '/.claude-plugin/plugin.json': 'c'}
-        modes = {'content/skills/art/SKILL.md': '100644', 'content/skills/art/run.sh': '100755'}
-        pack = kcontent.parse_packs(b'{"creative": {"skills": ["art"]}}')
-        placed = plugin_export.pack_placements(oids, pack, modes)
+        modes = {ART + '/SKILL.md': '100644', ART + '/run.sh': '100755'}
+        _core, packs = kcontent.skill_layout(oids, b'{"creative": {}}')
+        placed = plugin_export.pack_placements(oids, packs, modes)
         self.assertEqual(placed, {PACK_ROOT + '/skills/art/SKILL.md': 'a', PACK_ROOT + '/skills/art/run.sh': 'b'})
         self.assertEqual((modes[PACK_ROOT + '/skills/art/run.sh'], modes[PACK_ROOT + '/skills/art/SKILL.md']),
                          ('100755', '100644'))
@@ -305,10 +306,29 @@ class PackExportTest(PackBase):
                 self.assertFalse(os.path.exists(os.path.join(root, sha[:12])))       # nothing renamed in
 
     def test_a_pack_manifest_packs_json_does_not_name_is_refused(self):
-        sha = self.push_pack(packs={'other': {'skills': ['art']}})
+        sha = self.push_pack(packs={'other': {}})
         with self.assertRaises(plugin_layout.RefreshError) as cm:
             plugin_export.export(self.k.kit, sha, self.k.root, NOW)
         self.assertIn('no pack creative', str(cm.exception))
+
+    def test_a_server_argument_from_the_plugin_root_is_a_hosts_root_variable_and_a_slash(self):
+        for arg, want in (('${CLAUDE_PLUGIN_ROOT}/x.py', True), ('${PLUGIN_ROOT}/x.py', True),
+                          ('${CLAUDE_PLUGIN_ROOT}x.py', False), ('$CLAUDE_PLUGIN_ROOT/x.py', False),
+                          ('a/${PLUGIN_ROOT}/x.py', False), ('${_PLUGIN_ROOT}/x.py', False)):
+            with self.subTest(arg):
+                self.assertEqual(bool(plugin_export.PLUGIN_ROOT_ARG.match(arg)), want)
+
+    def test_a_tree_the_content_check_refuses_is_refused(self):
+        """tree_packs runs kitlib.content.skill_layout on the tree, the check load runs on a
+        checkout: a skill in two folders, the old skills key."""
+        oids = {ART + '/SKILL.md': 'a', 'content/skills/art/SKILL.md': 'b', kcontent.PACKS_REL: 'p'}
+        for label, packs_data in (('a skill in two folders', b'{"creative": {}}'),
+                                  ('the old skills key', b'{"creative": {"skills": ["art"]}}')):
+            with self.subTest(label):
+                with self.assertRaises(plugin_layout.RefreshError):
+                    plugin_export.tree_packs(oids, {'p': ('blob', packs_data)})
+        self.assertEqual(plugin_export.tree_packs({ART + '/SKILL.md': 'a', kcontent.PACKS_REL: 'p'},
+                                                  {'p': ('blob', b'{"creative": {}}')})[0].skills, ('art',))
 
 
 class PackRefreshTest(PackBase):

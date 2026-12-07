@@ -46,15 +46,17 @@ class EditsCase(unittest.TestCase):
         self.addCleanup(self.store.close)
         self.views = Views()
         self.branches = {}          # branch -> blob of the skill source on it (kit_blob)
+        self.paths = {}             # skill -> its SKILL.md path on every branch (core when absent)
         self.reads = []
         self.texts = {}             # blob -> its text in the kit checkout (kit_text)
         self.api = api.Api(self.store, views=self.views, clock=CLOCK,
                            kit_key=lambda: 'kit', kit_blob=self.kit_blob,
                            kit_text=self.texts.get, coordinators=dict)
 
-    def kit_blob(self, branch, path):
-        self.reads.append((branch, path))
-        return self.branches.get(branch)
+    def kit_blob(self, branch, skill):
+        self.reads.append((branch, skill))
+        got = self.branches.get(branch)
+        return None if got is None else (self.paths.get(skill, skilledits.source_path(skill)), got)
 
     def call(self, method, path, role, body=None, query=None):
         return self.api.call(method, BASE + path, role, body, query)
@@ -255,8 +257,22 @@ class DoneTest(EditsCase):
         d = self.item(self.eid)
         self.assertEqual((d['status'], d['branch'], d['blob']),
                          ('committed', 'kit/skill-edit', blob(NEW)))
-        self.assertEqual(self.reads, [('kit/skill-edit', 'content/skills/builder/SKILL.md')])
+        self.assertEqual(self.reads, [('kit/skill-edit', 'builder')])
         self.assertEqual(self.ok('GET', '/pending', AGENT)['items'], [])
+
+    def test_a_branch_holding_another_text_names_the_skills_path_on_it(self):
+        self.paths['builder'] = 'content/packs/creative/skills/builder/SKILL.md'
+        self.branches['kit/skill-edit'] = blob(OLD)
+        st, obj = self.call('POST', '/skill_edits/%s/done' % self.eid, AGENT, self.done())
+        self.assertIn('content/packs/creative/skills/builder/SKILL.md', obj['error']['message'])
+
+    def test_a_kit_blob_of_another_shape_raises_rather_than_reading_as_the_text(self):
+        for got in (blob(NEW), (blob(NEW),)):
+            with self.subTest(got=got):
+                self.api = api.Api(self.store, views=self.views, clock=CLOCK, kit_blob=lambda b, s, got=got: got)
+                with self.assertRaises((TypeError, ValueError)):
+                    self.api.call('POST', BASE + '/skill_edits/%s/done' % self.eid, AGENT, self.done(),
+                                  raise_unexpected=True)
 
     def test_a_blob_that_is_not_the_owners_text_is_refused(self):
         self.branches['kit/skill-edit'] = blob(LATER)
@@ -354,7 +370,8 @@ class PushTest(unittest.TestCase):
         self.branches = {}
         self.api = api.Api(self.store, views=Views(), clock=ticks,
                            session_keys=lambda: {'kit', 'zeta'}, kit_key=lambda: 'kit',
-                           kit_blob=lambda branch, path: self.branches.get(branch),
+                           kit_blob=lambda branch, skill: (skilledits.source_path(skill), self.branches[branch])
+                           if branch in self.branches else None,
                            coordinators=dict)
         self.push = FakePush()
         self.t = 1000000.0
@@ -430,28 +447,42 @@ class KitCheckoutTest(unittest.TestCase):
         os.makedirs(os.path.join(root, 'builder'))
         with open(os.path.join(root, 'builder', 'SKILL.md'), 'wb') as f:
             f.write(OLD.replace('\n', '\r\n').encode('utf-8'))
-        self.assertEqual(derived.skill_source(root, 'builder'),
+        self.assertEqual(derived.skill_source([(root, 'content/skills')], 'builder'),
                          {'name': 'builder', 'text': OLD, 'blob': blob(OLD)})
 
-    def test_kit_blob_reads_the_branch_with_rev_parse_and_nothing_else(self):
+    def test_kit_blob_finds_the_skills_folder_in_the_branchs_tree_with_ls_tree(self):
         calls = []
+        a, b = 'a' * 40, 'b' * 40
+        core = 'content/skills/builder/SKILL.md'
+        pack = 'content/packs/creative/skills/specialty-sound/SKILL.md'
+        listing = ('100644 blob %s\t%s\n100644 blob %s\t%s\n100644 blob %s\tcontent/skills/builder/more.md\n'
+                   '100644 blob %s\tcontent/packs/creative/skills/specialty-sound/refs/SKILL.md\n'
+                   % (a, core, b, pack, b, b))
+        two = listing + '100644 blob %s\tcontent/skills/specialty-sound/SKILL.md\n' % a
 
         def run(args, cwd):
             calls.append((args, cwd))
-            return ('a' * 40, None) if args[-1].startswith('kit/b:') else (None, 'unknown')
+            return {'kit/b': (listing, None), 'kit/two': (two, None)}.get(args[3], (None, 'unknown'))
         with mock.patch.object(serverepos, 'kit_checkout', lambda kit_root=None: 'C:/kit'):
             kb = serverepos._kit_blob(run=run)
-            self.assertEqual(kb('kit/b', 'content/skills/builder/SKILL.md'), 'a' * 40)
-            self.assertIsNone(kb('kit/none', 'content/skills/builder/SKILL.md'))
-        self.assertEqual(calls[0], (['rev-parse', '--verify', '--quiet',
-                                     'kit/b:content/skills/builder/SKILL.md'], 'C:/kit'))
-        self.assertTrue(all(a[0] == 'rev-parse' for a, _ in calls))
+            for rev, skill, want in (('kit/b', 'builder', (core, a)), ('kit/b', 'specialty-sound', (pack, b)),
+                                     ('kit/b', 'nope', None), ('kit/two', 'specialty-sound', None),
+                                     ('kit/none', 'builder', None)):
+                with self.subTest(rev=rev, skill=skill):
+                    self.assertEqual(kb(rev, skill), want)
+        self.assertEqual(calls[0], (['ls-tree', '-r', '--end-of-options', 'kit/b', '--', 'content/skills',
+                                     'content/packs'], 'C:/kit'))
+        self.assertTrue(all(c[0][0] == 'ls-tree' for c in calls))
 
-    def test_no_kit_checkout_or_a_non_blob_answer_reads_as_none(self):
+    def test_no_kit_checkout_or_a_line_that_is_no_blob_reads_as_none(self):
+        line = '100644 blob %s\tcontent/skills/b/SKILL.md\n'
         with mock.patch.object(serverepos, 'kit_checkout', lambda kit_root=None: None):
-            self.assertIsNone(serverepos._kit_blob(run=lambda a, c: ('a' * 40, None))('b', 'p'))
+            self.assertIsNone(serverepos._kit_blob(run=lambda a, c: (line % ('a' * 40), None))('main', 'b'))
         with mock.patch.object(serverepos, 'kit_checkout', lambda kit_root=None: 'C:/kit'):
-            self.assertIsNone(serverepos._kit_blob(run=lambda a, c: ('not a blob', None))('b', 'p'))
+            for out in (line % 'not-a-blob', '040000 tree %s\tcontent/skills/b/SKILL.md\n' % ('a' * 40),
+                        'content/skills/b/SKILL.md\n', '', None):
+                with self.subTest(out=out):
+                    self.assertIsNone(serverepos._kit_blob(run=lambda a, c, out=out: (out, None))('main', 'b'))
 
     def test_kit_key_is_the_configured_name_of_the_kit_checkouts_remote(self):
         with mock.patch.object(serverepos, 'kit_checkout', lambda kit_root=None: 'C:/kit'):

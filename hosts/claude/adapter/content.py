@@ -16,9 +16,9 @@ Skills are not copied: the plugin manifest points at `content/skills/` itself (d
 
 manifests(kit, content) writes the files that carry the kit's one version (kit.json; ARCHITECTURE.md
 "Packaging"), each JSON with indent 2 and a final newline:
-- `.claude-plugin/plugin.json`: kit.json's name and version, every agent file, each core skill's
-  folder under SKILLS_REL (the kit's own `content/skills/<name>/`: every skill no pack holds),
-  HOOKS_REL and the core MCP servers (MCP_SERVERS less every pack's: the machine lock's, the hub's and the kit read server). It stays at the kit
+- `.claude-plugin/plugin.json`: kit.json's name and version, every agent file, SKILLS_REL (the
+  kit's own `content/skills/`: the core skills; a pack's are in content/packs/<pack>/skills/, which
+  this manifest never names), HOOKS_REL and the core MCP servers (MCP_SERVERS less every pack's: the machine lock's, the hub's and the kit read server). It stays at the kit
   root: the plugin root is the whole kit, since its hooks and MCP server run kitlib and tools beside them (${CLAUDE_PLUGIN_ROOT}).
   That is the Windows file; each other platform hosts.json gives Claude gets the same manifest with
   that platform's MCP interpreter (mcp_servers) in manifest_rel(platform),
@@ -331,12 +331,10 @@ class ClaudeContent:
         ({"name", "version"}, kitlib.content.load_kit) and `content`, the manifest and the hooks
         file once for each platform hosts.json gives Claude."""
         self._check_packs(content)
-        in_pack = content.pack_skills()
         plugin = {
             'name': kit['name'], 'version': kit['version'], 'description': DESCRIPTION,
             'agents': ['./%s/%s.md' % (AGENTS_REL, n) for n in sorted(content.role_names())],
-            'skills': ['./%s/%s/' % (SKILLS_REL, s.name) for s in content.skills if s.name not in in_pack],
-            'hooks': './' + HOOKS_REL,
+            'skills': ['./%s/' % SKILLS_REL], 'hooks': './' + HOOKS_REL,
         }
         core_servers = set(MCP_SERVERS) - content.pack_servers()
         market = {

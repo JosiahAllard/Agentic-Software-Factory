@@ -50,12 +50,12 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 
 - **Agents** (`hosts/claude/shell/agents/`): the agent definitions; docs/ROSTER.md says which model and
   effort each runs at and what it is for.
-- **Skills** (`content/skills/<name>/SKILL.md`, the plugin's skills folder itself, never copied:
+- **Skills** (`content/skills/<name>/SKILL.md`, the manifest's `skills` folder itself, never copied:
   docs/content.md): backlog-ops, backlog-pricing, branch-review, branch-sync, builder,
   coordinator-dispatch, flaky-test-triage, hub-ops, ledger-ops, land-branch (uses
   `tools/land.py`), machine-lock-run, mutation-testing, session-handoff,
   shell-and-worktree-traps, specialty-review, specialty-research, specialty-docs,
-  topic-session. Each is listed by folder in the manifest's `skills`.
+  topic-session.
   branch-review and coordinator-dispatch hold the
   coordinator's procedure, loaded only when needed. Skills name kit tools by path
   (`tests/skills` checks each exists); only `tools/gate.json` is the repository's own
@@ -68,7 +68,7 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 `pm-kit-creative`, installed from the same export and marketplace (docs/content.md "Packs"); a
 repository's `.kit.json` `packs.creative: false` starts its launched sessions without it.
 
-- **Skills** (placed under the pack root by the export, from `content/skills/`): specialty-3d-assets,
+- **Skills** (placed under the pack root by the export, from `content/packs/creative/skills/`): specialty-3d-assets,
   specialty-art-critique, specialty-rigging, specialty-sound, specialty-tech-art.
 - **Blender MCP server** (`mcp/blender_server.py`, docs/blender-mcp.md).
 

@@ -111,12 +111,13 @@ class RealContentTest(unittest.TestCase):
         self.assertEqual(sorted(agents), sorted('./hosts/claude/shell/agents/%s.md' % n for n in content.load(KIT_ROOT).role_names()))
 
     def test_the_plugin_loads_the_core_skills_from_content(self):
-        """The core plugin names each skill folder no pack holds; a pack's skills are its own plugin's."""
+        """The core plugin names content/skills/, the core skills' folder; a pack's skills are in
+        content/packs/<pack>/skills/, its own plugin's, which the core manifest never names."""
         c = content.load(KIT_ROOT)
-        core = sorted({s.name for s in c.skills} - c.pack_skills())
-        self.assertTrue(core and c.pack_skills())
+        in_pack = {s for p in c.packs for s in p.skills}
+        self.assertTrue(in_pack and {s.name for s in c.skills} - in_pack)
         with open(os.path.join(KIT_ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
-            self.assertEqual(json.load(f)['skills'], ['./content/skills/%s/' % n for n in core])
+            self.assertEqual(json.load(f)['skills'], ['./content/skills/'])
 
     def test_every_agent_file_opens_its_front_matter_with_the_generated_line(self):
         """The banner is a YAML comment inside the front matter, so the front matter stays first."""

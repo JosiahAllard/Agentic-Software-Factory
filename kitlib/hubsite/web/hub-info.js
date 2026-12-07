@@ -181,15 +181,15 @@
     show([], el("div", {class:"lpage"}, head, landingFilters(repos), cut, body));
   }
 
-  // Skills: the kit's skill sources (content/skills/<name>/SKILL.md). A row is a skill's name and description; its
+  // Skills: the kit's skill sources (content/skills/<name>/SKILL.md, a pack's content/packs/<pack>/skills/<name>/SKILL.md). A row is a skill's name and description; its
   // card has the header (name, description), the skill's edits (skillEditRow), an Edit button and the body as the
   // text it is. The owner edits a skill's text here and an agent commits it (skillEditor).
   function renderSkills(){
     const rows = state.skills.slice().sort((a,b) => String(a.id).localeCompare(String(b.id)));
-    if (!rows.length) { show(["skills"], state.gone.skills ? null : el("div", {class:"empty"}, el("strong", {text: ready ? "No skills found" : "Skills needs the hub server"}), "Each skill is read from its source file, content/skills/<name>/SKILL.md.")); return; }
+    if (!rows.length) { show(["skills"], state.gone.skills ? null : el("div", {class:"empty"}, el("strong", {text: ready ? "No skills found" : "Skills needs the hub server"}), "Each skill is read from its source file, content/skills/<name>/SKILL.md or a pack's content/packs/<pack>/skills/<name>/SKILL.md.")); return; }
     const at = settle(rows.map(s => ["skill", s]));
     const skillRow = s => rowCard("skill", { ...s, title: s.description || "(no description)" }, [], "");
-    show(["skills"], el("p", {class:"unote", text: "The skill sources in the kit's content/skills folder. Edit writes a skill's new text; an agent commits it."}), rows.map(s => drawn(skillRow, s)));
+    show(["skills"], el("p", {class:"unote", text: "The skill sources in the kit's content/skills folder and each pack's content/packs/<pack>/skills folder. Edit writes a skill's new text; an agent commits it."}), rows.map(s => drawn(skillRow, s)));
     pickDetail(at);
   }
   // A skill's body is not in the snapshot: it is read (GET /skills/<name>) when its card is drawn, kept for
@@ -257,7 +257,7 @@
     return el("article", {class:"q", id: "sk-" + s.id},
       el("div", {class:"meta"}, el("span", {class:"id", text: s.id}), ed.id ? el("span", {class:"chip need", text: "Editing " + ed.id}) : el("span", {class:"chip need", text:"New edit"})),
       el("h2", {text: s.description || "(no description)"}),
-      el("p", {class:"unote", text: "Your text replaces the whole of content/skills/" + s.id + "/SKILL.md once an agent commits it; Submit sends it to the kit's coordinator. " + SKILL_LAG}),
+      el("p", {class:"unote", text: "Your text replaces the whole of " + (s.source || "the skill's SKILL.md") + " once an agent commits it; Submit sends it to the kit's coordinator. " + SKILL_LAG}),
       again ? el("p", {class:"unote", text: "Re-apply on the new text: the skill as it is now is below your text. Bring your change onto it; Save or Submit puts your edit on that text."}) : null,
       ta, el("div", {class:"act"}, save, submit, cancel, st), now);
   }

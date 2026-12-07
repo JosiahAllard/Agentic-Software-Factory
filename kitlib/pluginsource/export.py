@@ -37,10 +37,13 @@ PLATFORM_FILES = (HOOKS_FILE, 'mcp.json', plugin_layout.MANIFEST)
 # own copy step's to write; this module names no host.
 _HOST_MANIFEST = re.compile(r'^hosts/([a-z][a-z0-9-]*)/shell/plugin\.json$')
 # A pack's own Claude plugin (docs/content.md "Packs"): its root hosts/<host>/shell/packs/<pack>,
-# its manifest <root>/.claude-plugin/plugin.json (pack_roots). A plugin's skills may not leave its
-# root, so the export places the pack's skills from content/skills/ there again (pack_placements).
-_PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-]*))/\.claude-plugin/plugin\.json$')
-PLUGIN_ROOT_VAR = '${CLAUDE_PLUGIN_ROOT}'  # what Claude replaces with a plugin's root in its manifest
+# its manifest <root>/MANIFEST (pack_roots). A plugin's skills may not leave its root, so the export
+# places the pack's skills from content/packs/<pack>/skills/ there (pack_placements).
+_PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-]*))/%s$'
+                            % re.escape(plugin_layout.MANIFEST))
+# A server argument from a plugin's root: a host's plugin-root variable (${<HOST>_PLUGIN_ROOT}, or
+# ${PLUGIN_ROOT}), which the host replaces with that root, then a /.
+PLUGIN_ROOT_ARG = re.compile(r'^\$\{(?:[A-Z][A-Z0-9_]*_)?PLUGIN_ROOT\}/')
 LEFT_OUT = 'tests'                   # the top-level folder export leaves out
 _RESERVED = frozenset(['CON', 'PRN', 'AUX', 'NUL'] + ['COM%d' % i for i in range(1, 10)]
                       + ['LPT%d' % i for i in range(1, 10)])
@@ -151,48 +154,48 @@ def pack_roots(paths):
 
 def tree_packs(oids, data):
     """The Packs of the tree's content/packs.json (`oids`: {path: oid}; `data`: {oid: (type,
-    bytes)}), checked against the tree's skill folders; () when the tree has none. RefreshError for
-    a file kitlib.content refuses."""
+    bytes)}), checked against the tree's skill folders by kitlib.content.skill_layout, the check
+    load runs; () when the tree has no packs. RefreshError for a tree that check refuses."""
     oid = oids.get(kcontent.PACKS_REL)
-    if oid is None or oid not in data:
-        return ()
-    prefix = kcontent.SKILLS_REL + '/'
-    skills = {p[len(prefix):].split('/')[0] for p in oids if p.startswith(prefix) and p.count('/') > prefix.count('/')}
+    packs_data = data[oid][1] if oid is not None and oid in data else None
+    paths = [p for p in oids if p.startswith((kcontent.SKILLS_REL + '/', kcontent.PACKS_DIR_REL + '/'))]
     try:
-        return kcontent.parse_packs(data[oid][1], skills)
+        return kcontent.skill_layout(paths, packs_data)[1]
     except kcontent.ContentError as e:
         raise plugin_layout.RefreshError(str(e))
 
 
 def pack_placements(oids, packs, modes=None):
-    """{export path: blob oid}: each file of a pack skill's folder, content/skills/<skill>/<rest>,
-    placed again at <pack root>/skills/<skill>/<rest> for each pack whose manifest the tree holds
-    (pack_roots; content/skills/ keeps them too, for a host that loads that folder whole). Given
+    """{export path: blob oid}: each file of a pack's skill folders,
+    content/packs/<pack>/skills/<skill>/<rest> (kitlib.content.skill_of), placed again at
+    <pack root>/skills/<skill>/<rest> for each pack whose manifest the tree holds (pack_roots;
+    content/packs/ keeps them too, for a host that loads that folder itself, as Codex does). Given
     `modes` ({path: git mode}), each placed path gets its source's mode there, so an executable
     file stays one. RefreshError for a pack manifest no pack of `packs` names, or a placed path the tree holds."""
     named = {p.name: p for p in packs}
-    prefix = kcontent.SKILLS_REL + '/'
     placed = {}
     for pack, root in sorted(pack_roots(oids).items()):
         if pack not in named:
-            raise plugin_layout.RefreshError('%s/.claude-plugin/plugin.json is a pack plugin, but %s names '
-                                             'no pack %s' % (root, kcontent.PACKS_REL, pack))
-        for skill in named[pack].skills:
-            for path, oid in oids.items():
-                if path.startswith('%s%s/' % (prefix, skill)):
-                    dest = '%s/skills/%s' % (root, path[len(prefix):])
-                    if dest in oids:
-                        raise plugin_layout.RefreshError('the tree holds %s, where the export places '
-                                                         'pack %s\'s skill %s' % (dest, pack, skill))
-                    placed[dest] = oid
-                    if modes is not None and path in modes:
-                        modes[dest] = modes[path]
+            raise plugin_layout.RefreshError('%s/%s is a pack plugin, but %s names no pack %s'
+                                             % (root, plugin_layout.MANIFEST, kcontent.PACKS_REL, pack))
+        prefix = kcontent.PACK_SKILLS_REL % pack + '/'
+        for path, oid in sorted(oids.items()):
+            got = kcontent.skill_of(path)
+            if got is None or got[1] != pack or got[0] not in named[pack].skills:
+                continue
+            dest = '%s/skills/%s' % (root, path[len(prefix):])
+            if dest in oids:
+                raise plugin_layout.RefreshError('the tree holds %s, where the export places '
+                                                 'pack %s\'s skill %s' % (dest, pack, got[0]))
+            placed[dest] = oid
+            if modes is not None and path in modes:
+                modes[dest] = modes[path]
     return placed
 
 
 def check_pack_servers(folder, roots):
     """RefreshError unless each MCP server argument of each pack plugin's manifest under `folder`
-    (`roots`: {pack: root}) that starts with PLUGIN_ROOT_VAR, that replaced by the pack's root, names
+    (`roots`: {pack: root}) that starts with PLUGIN_ROOT_ARG, that replaced by the pack's root, names
     a file inside `folder` (a pack's servers live in the kit's own folders, outside its root)."""
     top = os.path.normcase(os.path.realpath(folder))
     for pack, root in sorted(roots.items()):
@@ -204,9 +207,10 @@ def check_pack_servers(folder, roots):
         except (OSError, ValueError, AttributeError, TypeError) as e:
             raise plugin_layout.RefreshError('cannot read pack %s\'s %s: %s' % (pack, rel, e))
         for name, arg in args:
-            if not isinstance(arg, str) or not arg.startswith(PLUGIN_ROOT_VAR + '/'):
+            m = PLUGIN_ROOT_ARG.match(arg) if isinstance(arg, str) else None
+            if m is None:
                 continue
-            full = os.path.realpath(os.path.join(folder, *root.split('/'), *arg[len(PLUGIN_ROOT_VAR) + 1:].split('/')))
+            full = os.path.realpath(os.path.join(folder, *root.split('/'), *arg[m.end():].split('/')))
             inside = os.path.normcase(full).startswith(top + os.sep)
             if not inside or not os.path.isfile(full):
                 raise plugin_layout.RefreshError('pack %s\'s MCP server %s names %s, which is no file in the '

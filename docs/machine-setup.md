@@ -49,7 +49,7 @@ That is the command for a junction or a directory symlink. A file symlink (one w
 
 In each config folder it checks `tools`, `knowledge` and `skills`. A link counts when its target is in this kit or, with `--old-kit`, in the older kit clone:
 
-- A container that is itself such a link: one leftover note for the container. For `skills`, each skill under its target that the kit has no folder for in `content/skills` is named too: a repo-local skill moves to its repo before the link goes.
+- A container that is itself such a link: one leftover note for the container. For `skills`, each skill under its target that the kit has no folder for in its skill folders (`content/skills` and each pack's, `kitlib.content` `skill_folders`) is named too: a repo-local skill moves to its repo before the link goes.
 - A link whose target is outside this kit (and, with `--old-kit`, the older clone) is left alone but never silently: a container that is a link elsewhere, for example an account folder following `~/.claude`, or an entry of a real `tools`, `knowledge` or `skills` folder that is, gets one note (`links.skipped`). In the default mode a link an earlier setup made into a kit clone that has moved since is one of these, so the note carries the same remove command:
 
   ```

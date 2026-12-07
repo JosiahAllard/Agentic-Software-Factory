@@ -85,8 +85,12 @@ class FakeHV(object):
 
 
 class FakeSlot(object):
-    def __init__(self, log, rid='r1', parent=None):
-        self.log, self.id, self.parent = log, rid, parent
+    """kitlib.lock.run_held.Slot's face: `nested` is a slot with no run of its own, whose id is
+    its parent's; the block's exit releases 130 "interrupted" on Ctrl+C, 1 "error" on another
+    exception, as Slot's does."""
+
+    def __init__(self, log, rid='r1', parent=None, nested=False):
+        self.log, self.id, self.parent, self.nested = log, rid, parent, nested
         self.stop = False
         self.released = []
         self.env = {}
@@ -94,7 +98,10 @@ class FakeSlot(object):
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, kind, exc, tb):
+        if kind is not None:
+            self.release(*((130, 'interrupted') if issubclass(kind, KeyboardInterrupt)
+                           else (1, 'error')))
         return False
 
     def release(self, code, how):
@@ -257,6 +264,32 @@ class Power(Base):
         self.assertEqual(self.hv.vm, 'Running')
         self.assertTrue(self.said('linux_vm: kit-linux-ref is left on: run r2 holds or waits for it'))
         self.assertEqual(self.marker()[1]['state'], 'started')
+
+    def test_a_run_nested_in_a_lock_run_that_holds_the_vm_leaves_it_on(self):
+        self.slot = FakeSlot(self.log, rid='p1', parent={'id': 'p1'}, nested=True)
+        self.queue(('p1', 'held'))
+        self.assertEqual(self.run_vm(), 0)
+        self.assertEqual(self.hv.vm, 'Running')
+        self.assertNotIn('stop', self.hv.names())
+        self.assertTrue(self.said('linux_vm: kit-linux-ref is left on: run p1 holds or waits for it'))
+        self.assertEqual(self.marker()[1]['state'], 'started')
+
+    def test_the_next_run_stops_a_vm_the_kit_started_and_a_dead_run_left_on(self):
+        self.kit_vm()
+        self.assertEqual(self.run_vm(), 0)
+        self.assertNotIn('start', self.hv.names())
+        self.assertTrue(self.said('linux_vm: kit-linux-ref is running, started by the kit'))
+        self.assertTrue(self.said('linux_vm: kit-linux-ref stopped (the kit started it)'))
+        self.assertEqual((self.hv.vm, self.marker()), ('Off', (False, None)))
+        self.assertEqual(self.log, ['stop', 'release'])
+
+    def test_ctrl_c_in_the_run_stops_the_vm_and_releases_130(self):
+        self.guest.command_r = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_vm()
+        self.assertEqual((self.hv.vm, self.marker()), ('Off', (False, None)))
+        self.assertEqual(self.log, ['stop', 'release'])
+        self.assertEqual(self.slot.released, [(130, 'interrupted')])
 
     def test_a_refused_key_fails_at_once(self):
         self.guest.probes = [(255, 'done', 'kitvm@10.0.0.9: Permission denied (publickey).')]
@@ -491,12 +524,17 @@ class Marker(Base):
         self.assertFalse(self.settle('Running', 100))
         self.assertEqual(self.marker(), (False, None))
 
-    def test_others_leaves_out_the_slots_own_entry_and_its_parents(self):
+    def test_others_leaves_out_the_bookings_own_entry_never_its_parents(self):
         self.queue(('c1', 'held'), ('p1', 'held'), ('x', 'bg'), ('w', 'waiting'))
         own = linuxvm.own_ids(FakeSlot([], rid='c1', parent={'id': 'p1'}))
-        self.assertEqual(own, {'c1', 'p1'})
-        self.assertEqual(sorted(linuxvm.others(self.store, own)), ['w', 'x'])
-        self.assertEqual(linuxvm.others(self.store, own, waiting=False), ['x'])
+        self.assertEqual(own, {'c1'})
+        self.assertEqual(sorted(linuxvm.others(self.store, own)), ['p1', 'w', 'x'])
+        self.assertEqual(sorted(linuxvm.others(self.store, own, waiting=False)), ['p1', 'x'])
+        # a slot with no run of its own carries its parent's id: nothing is left out
+        nested = FakeSlot([], rid='p1', parent={'id': 'p1'}, nested=True)
+        self.assertEqual(linuxvm.own_ids(nested), set())
+        self.assertEqual(sorted(linuxvm.others(self.store, linuxvm.own_ids(nested))),
+                         ['c1', 'p1', 'w', 'x'])
 
 
 class GuestSlot(object):

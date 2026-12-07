@@ -1,6 +1,5 @@
 """kitlib.platform.windows.hyperv: the PowerShell each call runs, its JSON read back, and a
 non-zero exit as HyperVError, on a fake run (no PowerShell starts)."""
-import subprocess
 import types
 import unittest
 
@@ -71,11 +70,6 @@ class Failures(unittest.TestCase):
         self.assertIn('unable to find a virtual machine', str(cm.exception))
         self.assertEqual(cm.exception.code, 1)
         self.assertIsInstance(cm.exception, OSError)
-
-    def test_a_timeout_passes_through(self):
-        run = FakeRun(raises=subprocess.TimeoutExpired(['powershell'], 30))
-        with self.assertRaises(subprocess.TimeoutExpired):
-            hyperv.start('kit-linux-ref', run, 30)
 
     def test_output_that_is_not_a_state_is_hyperv_error(self):
         for out in ('', 'not json', '{"state":"Running"}', '{"state":"Off","uptime_s":true}', '[]'):

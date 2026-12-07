@@ -292,12 +292,12 @@ def others(store, own_ids=(), waiting=True):
 
 
 def own_ids(slot):
-    """The queue entries that are this run's own: its slot's id and its parent's (a nested slot
-    with no run of its own has its parent's id, and that entry holds the resource for it)."""
-    ids = {slot.id}
-    if slot.parent:
-        ids.add(slot.parent.get('id'))
-    return ids - {None}
+    """The queue entry that is this booking's own: its slot's id, never its parent's. A nested
+    slot with no run of its own (Slot.nested) carries its parent's id and has no entry: nothing
+    is left out, so the parent's hold on the resource keeps the VM on."""
+    if getattr(slot, 'nested', False) or slot.id is None:
+        return set()
+    return {slot.id}
 
 
 def _stop(store, hv, say):

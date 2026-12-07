@@ -51,7 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
-| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient` | owner-files |
+| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
 | `forbidden`, `scrub`, `machinepaths`, `pieces`, `trailerscheck` | The repo checks, one each: forbidden tokens, owner-specific text, machine paths, the path-to-piece table, commits with no agent trailer. | `scrub` uses `forbidden` | checks |

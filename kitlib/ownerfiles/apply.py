@@ -9,10 +9,11 @@ step answers why it refuses, or None.
                                     or (None, why)
   apply(root, branch, did, doc, key, now, checks=())
                                     (Applied, None) once the approved change is committed on
-                                    `branch` in the worktree `root` and its files are written;
-                                    else (None, why) with the branch, files and index as they were
+                                    `branch` in the worktree `root` (with the module page in a
+                                    commit after it) and its files are written; else (None, why)
+                                    with the branch, files and index as they were
   undo(applied)                     the failures of putting an Applied back (the branch moved back
-                                    by compare-and-swap, the files restored), as text
+                                    from its tip by compare-and-swap, the files restored), as text
   hub_client(given) / fetch(client, doc_id) / state_error(doc_id, doc)
                                     the hub's copy of an approval and why it cannot be applied
                                     now (kitlib.worktree.new reads a base through them)
@@ -47,13 +48,20 @@ all is staged against HEAD (_staged_error); each probe in
 (GIT_INDEX_FILE), never the worktree's: the approved bytes hashed as they are (--no-filters),
 HEAD's tree with the approved entries, one parent, the message the approval's title, its reason
 and `Owner-Approval: hub:A-<n>`, author and committer AUTHOR (never the owner, so the owner-file
-rules judge it by its approval), no hook. kitlib.ownerfiles.rules.violations must find nothing on
-it, under the rules the land check reads (_owner_rules: the config the commit holds merged with
-main's, never the work tree's `.kit.json`; refused, as land refuses, when the main checkout is
-not on its main branch), with the approval judged in process (the delta rule
-and approvals.check, unconsumed). The branch is moved by
-compare-and-swap (`update-ref <new> <old>`: the commit point), then the files are written and the
-approved paths' index entries set to the commit's (git's index.lock, a bounded retry). A failure
+rules judge it by its approval), no hook. The architecture page (_page): when the approved
+commit's config names a module map the approval changes and a page (`.kit.json` "modules", not
+among the approved paths), the page that map gives (kitlib.modulemap.check page_of) goes in a
+commit of its own on the approved one, author AUTHOR, no trailer, so the approved commit still
+changes only the approved paths (the delta rule). A map that does not load refuses, and so does a
+page the approved paths' checks refuse (_path_error, a HEAD entry not a regular file, a work-tree
+copy not HEAD's, the filters, staged, a probe of `checks`); a page HEAD holds already is no
+commit. kitlib.ownerfiles.rules.violations must find nothing on the tip (the page commit, else
+the approved one), under the rules the land check reads (_owner_rules: the config the tip holds
+merged with main's, never the work tree's `.kit.json`; refused, as land refuses, when the main
+checkout is not on its main branch), with the approval judged in process (the delta rule and
+approvals.check, unconsumed): a page at an owner-only path refuses. The branch is moved by
+compare-and-swap (`update-ref <tip> <old>`: the commit point), then the files are written and
+their index entries set to the tip's (git's index.lock, a bounded retry). A failure
 after the branch moved puts back what was done: the branch moved back by compare-and-swap, the
 files restored, the index entries HEAD's again; a put-back that fails is named in the why. The
 caller consumes the approval (approvals.consume_fields) and, when that write fails, calls undo.
@@ -76,9 +84,10 @@ INDEX_TRIES = 10            # attempts at the worktree's index while another git
 INDEX_WAIT_S = 0.2
 NULL = '0' * 40
 
-# What apply did: the commit, the branch tip it replaced, the branch and the worktree, and the
-# files it wrote (write's state, for undo).
-Applied = collections.namedtuple('Applied', 'commit old branch worktree written entries')
+# What apply did: the approved commit, the branch tip it replaced, the branch and the worktree, the
+# files it wrote (write's state, for undo), the index entries before, and the branch's new tip (the
+# page commit on the approved one, else the approved commit).
+Applied = collections.namedtuple('Applied', 'commit old branch worktree written entries tip')
 
 
 def doc_id(value):
@@ -227,22 +236,22 @@ def prewrite(root, did, doc, paths, head):
 
 
 def write(root, doc, plan=None):
-    """((saved, made), None) once every approved file is written (the plan's bytes, else the
-    approved content's UTF-8 bytes, no line-ending change) or deleted; else (None, why) with the
+    """((saved, made), None) once every file of the plan is written (its bytes; with no plan, each
+    approved file's content as UTF-8 bytes; no line-ending change) or deleted; else (None, why) with the
     work tree restored. `saved`: [(full path, its bytes before or None)]; `made`: the folders
     this call created."""
+    if plan is None:
+        plan = {f['path']: (f.get('blob'), None if f.get('content') is None
+                            else f['content'].encode('utf-8')) for f in doc['files']}
     saved, made = [], []
     try:
-        for f in doc['files']:
-            full = os.path.join(root, *f['path'].split('/'))
+        for path, (_blob, data) in sorted(plan.items()):
+            full = os.path.join(root, *path.split('/'))
             old = None
             if os.path.lexists(full):
                 with open(full, 'rb') as fh:
                     old = fh.read()
             saved.append((full, old))
-            content = f.get('content')
-            data = plan[f['path']][1] if plan else (None if content is None
-                                                    else content.encode('utf-8'))
             if data is None:
                 os.remove(full)
                 continue
@@ -537,9 +546,72 @@ def _checks(root, branch, did, doc, key, now, checks):
     return (old, plan, at_head, repo), None
 
 
-def _build(root, did, doc, old, plan, at_head):
-    """(the commit of the approved change on `old`, None), made on a private index, or (None,
-    why)."""
+def _page_message(did):
+    return ('Module page from the map of hub:%s (module_map.py --page --write)\n\nThe architecture '
+            'page the approved map gives, committed by the hub after it.\n' % did)
+
+
+def _page(root, old, new, plan, checks):
+    """(({page: (blob, bytes)}, {page: its HEAD entry}), None): the architecture page the approved
+    map gives (kitlib.modulemap.check page_of, under the config the approved commit `new` holds),
+    for a commit of its own on `new`; ({}, {}) when the approval changes no map with a page, carries
+    the page itself or HEAD holds that page already. (None, why) when it cannot be committed: the
+    approved map does not load, the page is not a plain path of the work tree or not a regular
+    file at HEAD, the work tree's page is not HEAD's copy, the filters would store other bytes, it
+    is staged, or a probe of `checks` refuses it."""
+    from kitlib import config as kconfig
+    from kitlib.modulemap import MapError
+    from kitlib.modulemap import check as mapcheck
+    from kitlib.ownerfiles import approvals as ap
+    try:
+        cfg = kconfig.load_at(root, new)
+    except kconfig.ConfigError:
+        return ({}, {}), None           # no config, no page: as _owner_rules reads it
+    try:
+        got = mapcheck.page_of(root, cfg, {p: data for p, (_blob, data) in plan.items()})
+    except MapError as e:
+        return None, ('the approved module map does not load, so its page cannot be made: %s. Ask '
+                      'the owner again with a map that loads' % e)
+    if got is None or got[0] in plan:
+        return ({}, {}), None
+    rel, text = got
+    why = _path_error(root, rel)
+    if why:
+        return None, why
+    blob = ap.blob_id(text)
+    known, entry = oc.tree_entry(root, old, rel)
+    if not known:
+        return None, 'git cannot read the entry of %s in %s' % (rel, root)
+    if entry is not None and entry[0] not in oc.REGULAR_MODES:
+        return None, ('the page %s is not a regular file at HEAD (mode %s): the hub writes a plain '
+                      'file only' % (rel, entry[0]))
+    if entry is not None and entry[1] == blob:
+        return ({}, {}), None
+    full = os.path.join(root, *rel.split('/'))
+    if entry is None:
+        drift = os.path.lexists(full) and 'a file is there where HEAD has none'
+    else:
+        drift = ((not os.path.isfile(full) or _hash_object(root, rel) != entry[1])
+                 and 'it was changed')
+    if drift:
+        return None, ('the page %s in the work tree is not HEAD\'s copy, the one the page of the '
+                      'approved map replaces: %s. Put it back.' % (rel, drift))
+    page = {rel: (blob, text.encode('utf-8'))}
+    why = _filters_error(root, page)
+    if why:
+        return None, why
+    heads, why = _at_head(root, old, [rel])
+    if heads is None:
+        return None, why
+    for probe in checks:
+        why = probe(root, [rel])
+        if why:
+            return None, why
+    return (page, heads), None
+
+
+def _build(root, parent, plan, at_head, message):
+    """(the commit of `plan` on `parent`, None), made on a private index, or (None, why)."""
     tmp = tempfile.mkdtemp(prefix='kit-apply-')
     try:
         env = dict(cmd.scrubbed_env(), GIT_INDEX_FILE=os.path.join(tmp, 'index'),
@@ -553,7 +625,7 @@ def _build(root, did, doc, old, plan, at_head):
                 return None, why
             if out.strip() != blob:
                 return None, '%s hashed as %s, not %s' % (p, out.strip()[:12], blob[:12])
-        for args, stdin in ((['read-tree', old], None),
+        for args, stdin in ((['read-tree', parent], None),
                             (['update-index', '--index-info'],
                              _info(_target(at_head, plan), sorted(plan)))):
             out, why = _git(root, args, env, stdin)
@@ -562,8 +634,8 @@ def _build(root, did, doc, old, plan, at_head):
         tree, why = _git(root, ['write-tree'], env)
         if tree is None:
             return None, why
-        sha, why = _git(root, ['commit-tree', tree.strip(), '-p', old], env,
-                        _message(did, doc).encode('utf-8'))
+        sha, why = _git(root, ['commit-tree', tree.strip(), '-p', parent], env,
+                        message.encode('utf-8'))
         return (sha.strip(), None) if sha is not None else (None, why)
     finally:
         shutil.rmtree(tmp, True)
@@ -573,27 +645,38 @@ def apply(root, branch, did, doc, key, now, checks=()):
     """(Applied, None) once the approved change of `doc` (the approval `did`, the hub's stored
     document) is committed on `branch` in the worktree `root` and written there; else (None, why),
     with what was done put back (module docstring). `key`: the approval key; `now`: an aware
-    datetime; `checks`: probes (root, paths) -> why or None, run before anything is written."""
+    datetime; `checks`: probes (root, paths) -> why or None, run on the approved paths and on the
+    page (_page) before anything is written."""
     got, why = _checks(root, branch, did, doc, key, now, checks)
     if got is None:
         return None, why
     old, plan, at_head, repo = got
-    new, why = _build(root, did, doc, old, plan, at_head)
+    new, why = _build(root, old, plan, at_head, _message(did, doc))
     if new is None:
         return None, 'the commit could not be made: %s' % why
-    rules, why = _owner_rules(root, new)
+    got, why = _page(root, old, new, plan, checks)
+    if got is None:
+        return None, why
+    page, heads = got
+    tip = new
+    if page:
+        tip, why = _build(root, new, page, heads, _page_message(did))
+        if tip is None:
+            return None, 'the page commit could not be made: %s' % why
+        plan, at_head = dict(plan, **page), dict(at_head, **heads)
+    rules, why = _owner_rules(root, tip)
     if rules is None:
         return None, why
-    bad, why = oc.violations(root, rules, new, (old,),
+    bad, why = oc.violations(root, rules, tip, (old,),
                              approvals=_Approved(key, did, doc, repo, now))
     if bad is None or bad:
         return None, 'the commit would not pass the owner-file rules: %s' % (
             why or oc.describe(rules, bad))
     out, why = _git(root, ['update-ref', '-m', 'hub: apply hub:%s' % did,
-                           'refs/heads/' + branch, new, old])
+                           'refs/heads/' + branch, tip, old])
     if out is None:
         return None, '%s could not be moved from %s: %s' % (branch, old[:12], why)
-    done = Applied(new, old, branch, root, None, at_head)
+    done = Applied(new, old, branch, root, None, at_head, tip)
     written, why = write(root, doc, plan)
     if written is None:
         return None, why + _undone(undo(done))
@@ -617,9 +700,9 @@ def undo(applied):
     failed = []
     out, why = _git(applied.worktree, ['update-ref', '-m', 'hub: put back hub apply',
                                        'refs/heads/' + applied.branch, applied.old,
-                                       applied.commit])
+                                       applied.tip])
     if out is None:
-        failed.append('%s is still at %s: %s' % (applied.branch, applied.commit[:12], why))
+        failed.append('%s is still at %s: %s' % (applied.branch, applied.tip[:12], why))
     if applied.written is not None:
         failed.extend(restore(applied.written))
         why = _set_index(applied.worktree, applied.entries)

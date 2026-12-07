@@ -6,7 +6,8 @@ kind (allowed), counted by a ratchet, or refused. A ratchet whose count is over 
 too; one under its ceiling gets a "lower the ceiling" line. A ceiling above the base's is refused
 unless the owner's map raises it (ratchet.py), and so is an architecture page that does not match
 the map (page.py). run() also prints or writes that page and the scope report (scope.py), and
-keeps a scope record when asked (scopelog.py).
+keeps a scope record when asked (scopelog.py). page_of renders the page of a map given as bytes
+(the hub's apply of an approved map, kitlib.ownerfiles.apply).
 """
 import collections
 import json
@@ -23,7 +24,7 @@ from . import detectors, ratchet
 from . import page as pagemod
 from . import scope as scopemod
 from . import scopelog
-from .load import ROOT, MapError, load_ceilings, load_map
+from .load import ROOT, MapError, ModuleMap, load_ceilings, load_map, parse_json
 
 SECTION = 'modules'
 LIST_TIMEOUT = 120
@@ -243,6 +244,25 @@ def render_page(root, mm, map_path):
     """The architecture page text for `mm`, its header naming the map repo-relative (by file name
     when the map is outside the checkout)."""
     return pagemod.render(mm, _rel(root, map_path) or os.path.basename(map_path))
+
+
+def page_of(root, cfg, files):
+    """`(page rel, its text)` for the map in `files` ({repo-relative path: bytes, None for a
+    delete}) when `cfg`'s "modules" names that map and a page, rendered as `--page --write`
+    renders it; else None. MapError when that map does not load (the hub's apply of an owner
+    approval, kitlib.ownerfiles.apply)."""
+    sec = cfg.section(SECTION)
+    rel, page = sec.get('map'), sec.get('page')
+    if not (rel and page) or files.get(rel.replace('\\', '/')) is None:
+        return None
+    try:
+        text = files[rel.replace('\\', '/')].decode('utf-8-sig')
+        mm = ModuleMap(parse_json(text, rel), where=rel)
+    except UnicodeDecodeError as e:
+        raise MapError('the module map %s is not UTF-8: %s' % (rel, e))
+    except kconfig.ConfigError as e:
+        raise MapError(str(e))
+    return page.replace('\\', '/'), render_page(root, mm, _abs(root, rel))
 
 
 def _page_check(root, cfg, mm, map_path, given_map):

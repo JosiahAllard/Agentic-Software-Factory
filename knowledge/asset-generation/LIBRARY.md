@@ -26,7 +26,7 @@ name, and add what the tool cannot know.
 - Required: `file`, `category`, `summary` (one line, the words a search will use), `tool`,
   `model` (a script's path, or `none`), `licence`, `source_repo`, `generated` (date).
 - `licence` is MODELS.md's value. `CHECK: see knowledge base` and any free text are written `unknown`.
-- An attribution-required asset (CC-BY, Suno and the like) also needs `author`, `source_url` and
+- An attribution-required asset (CC BY, Suno and the like) also needs `author`, `source_url` and
   `attribution` (the text to ship). A Suno clip puts its id in `clip_id`.
 - `reference_only: true` when the model is under MODELS.md "Reference-only models". The library
   never says an asset may ship: each repo's asset policy decides.

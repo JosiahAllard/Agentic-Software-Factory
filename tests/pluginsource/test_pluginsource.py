@@ -13,6 +13,7 @@ from unittest import mock
 from kitlib.pluginsource import (
     layout as plugin_layout, export as plugin_export, state as plugin_state, prune as plugin_prune,
     refresh as plugin_refresh)
+from kitlib import content as kcontent
 from kitlib.host import registry
 from kitlib.launcher import accounts
 from tests.platforms import posix_only, windows_only
@@ -255,6 +256,17 @@ class PackExportTest(PackBase):
                     PACK_ROOT + '/skills/art/refs/loop.md', 'content/skills/core/SKILL.md'):
             self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split('/'))), rel)
         self.assertFalse(os.path.exists(os.path.join(folder, *(PACK_ROOT + '/skills/core').split('/'))))
+
+    def test_a_placed_pack_file_keeps_its_sources_mode(self):
+        """export chmods a 100755 file by its path's mode, so a placed copy carries its source's."""
+        oids = {'content/skills/art/SKILL.md': 'a', 'content/skills/art/run.sh': 'b',
+                PACK_ROOT + '/.claude-plugin/plugin.json': 'c'}
+        modes = {'content/skills/art/SKILL.md': '100644', 'content/skills/art/run.sh': '100755'}
+        pack = kcontent.parse_packs(b'{"creative": {"skills": ["art"]}}')
+        placed = plugin_export.pack_placements(oids, pack, modes)
+        self.assertEqual(placed, {PACK_ROOT + '/skills/art/SKILL.md': 'a', PACK_ROOT + '/skills/art/run.sh': 'b'})
+        self.assertEqual((modes[PACK_ROOT + '/skills/art/run.sh'], modes[PACK_ROOT + '/skills/art/SKILL.md']),
+                         ('100755', '100644'))
 
     def test_the_pack_manifest_is_stamped_and_holds_the_running_platforms_file(self):
         sha = self.push_pack()

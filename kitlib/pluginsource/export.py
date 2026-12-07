@@ -164,11 +164,12 @@ def tree_packs(oids, data):
         raise plugin_layout.RefreshError(str(e))
 
 
-def pack_placements(oids, packs):
+def pack_placements(oids, packs, modes=None):
     """{export path: blob oid}: each file of a pack skill's folder, content/skills/<skill>/<rest>,
     placed again at <pack root>/skills/<skill>/<rest> for each pack whose manifest the tree holds
-    (pack_roots; content/skills/ keeps them too, for a host that loads that folder whole).
-    RefreshError for a pack manifest no pack of `packs` names, or a placed path the tree holds."""
+    (pack_roots; content/skills/ keeps them too, for a host that loads that folder whole). Given
+    `modes` ({path: git mode}), each placed path gets its source's mode there, so an executable
+    file stays one. RefreshError for a pack manifest no pack of `packs` names, or a placed path the tree holds."""
     named = {p.name: p for p in packs}
     prefix = kcontent.SKILLS_REL + '/'
     placed = {}
@@ -184,6 +185,8 @@ def pack_placements(oids, packs):
                         raise plugin_layout.RefreshError('the tree holds %s, where the export places '
                                                          'pack %s\'s skill %s' % (dest, pack, skill))
                     placed[dest] = oid
+                    if modes is not None and path in modes:
+                        modes[dest] = modes[path]
     return placed
 
 
@@ -263,7 +266,7 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
     placed = host_manifests(oids)
     roots = pack_roots(oids)
     stamped = {plugin_layout.MANIFEST} | set(placed) | {r + '/' + plugin_layout.MANIFEST for r in roots.values()}
-    placed.update(pack_placements(oids, tree_packs(oids, data)))
+    placed.update(pack_placements(oids, tree_packs(oids, data), modes))
     tmp = dest + '.tmp'
     if os.path.lexists(tmp):
         plugin_layout._rmtree(tmp)

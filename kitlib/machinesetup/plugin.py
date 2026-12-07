@@ -111,7 +111,7 @@ def survey(plan, ctx):
                                 'is, run %s%s' % (d, plugin_refresh.migrate_cmd(d), wait))
         for d, path, missing in pack_todo:
             plan.note('plugin', '%s: the pack plugin %s is not installed and no claude CLI is on PATH; once '
-                                'it is, run %s --folder "%s"' % (d, ', '.join(missing), plugin_layout.refresh_cmd(True), d))
+                                'it is, run %s --folder "%s"' % (d, ', '.join(missing), plugin_layout.refresh_cmd(), d))
         todo, pack_todo = [], []
     edits = [(d, path) for d, path, have in candidates if have is True or (d, path) in todo]
     if not todo and not pack_todo and not outside:   # an outside folder's hand steps need the export
@@ -142,7 +142,7 @@ def survey(plan, ctx):
                            'settings.json backed up first: %s)' % (d, ', '.join(missing), steps, os.path.basename(bak)),
                  lambda d=d, path=path, missing=missing, bak=bak: _install_packs(ctx, s, runner, d, path, missing, bak),
                  undo='copy "%s" over "%s"; to run it again: %s --folder "%s"'
-                      % (bak, path, plugin_layout.refresh_cmd(True), d))
+                      % (bak, path, plugin_layout.refresh_cmd(), d))
     _plan_settings(plan, ctx, edits, pid)
 
 
@@ -290,7 +290,9 @@ def _backup(path, bak):
 
 def _install_packs(ctx, s, runner, d, path, missing, bak):
     """The pack install change: a refresh of folder `d` (its pack_steps install each missing pack),
-    settings.json copied to `bak` first; RuntimeError when it fails or leaves a pack not enabled."""
+    settings.json copied to `bak` first; RuntimeError when it fails or leaves a pack not installed
+    or not enabled."""
+    from kitlib.launcher import accounts
     from kitlib.pluginsource import refresh as plugin_refresh
     _backup(path, bak)
     lines = []
@@ -298,6 +300,9 @@ def _install_packs(ctx, s, runner, d, path, missing, bak):
     if rc != 0:
         bad = [l for l in lines if l.startswith(('REFUSED', 'FAILED'))] or lines[-1:]
         raise RuntimeError('; '.join(bad) or 'the refresh exited %d' % rc)
+    absent = [p for p in missing if accounts.installed_path(d, p) is None]
+    if absent:
+        raise RuntimeError('the refresh exited 0, but %s has no install record of %s' % (d, absent[0]))
     off = [p for p in missing if enabled(path, p) is not True]
     if off:
         raise RuntimeError('the refresh exited 0, but enabledPlugins["%s"] in %s is not true (does the '

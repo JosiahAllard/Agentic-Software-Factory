@@ -396,6 +396,14 @@ class Fresh(FreshBase):
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertIn('%s: install the kit pack plugin %s from the export' % (self.c1, pack), out)
         self.assertEqual([c[2] for c in self.host.fake.calls[n:]], list(map(list, plugin_refresh.UPDATE_STEPS)) + [install])
+        os.remove(os.path.join(self.c1, *accounts.INSTALLED))
+        self.host.fake.enables = False                               # the install leaves the pack off
+        code, out = self.run_it(apply=True)
+        self.assertEqual(code, M.EXIT_REFUSED, out)
+        self.assertIn('machine-setup: STOPPED at: %s: install the kit pack plugin' % self.c1, out)
+        again = 'to run it again: %s --folder "%s"' % (plugin_layout.refresh_cmd(), self.c1)
+        self.assertIn(again, out)                                    # the plain refresh _install_packs runs
+        self.assertNotIn('--migrate', again)
 
     def test_fresh_reinstalls_a_plugin_enabled_from_the_kit_checkout(self):
         """enabledPlugins true with no migrated record (installed from the checkout, the retired way:

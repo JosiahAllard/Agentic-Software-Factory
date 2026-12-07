@@ -452,8 +452,8 @@ class KitCheckoutTest(unittest.TestCase):
 
     def test_kit_blob_finds_the_skills_folder_in_the_branchs_tree_with_ls_tree(self):
         calls = []
-        a, b = 'a' * 40, 'b' * 40
         core = 'content/skills/builder/SKILL.md'
+        a, b = 'a' * 40, 'b' * 40
         pack = 'content/packs/creative/skills/specialty-sound/SKILL.md'
         listing = ('100644 blob %s\t%s\n100644 blob %s\t%s\n100644 blob %s\tcontent/skills/builder/more.md\n'
                    '100644 blob %s\tcontent/packs/creative/skills/specialty-sound/refs/SKILL.md\n'

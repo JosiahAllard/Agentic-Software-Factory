@@ -1564,7 +1564,8 @@ class ReadyJob(JobBase):
         return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
                             kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
                             backlog=self.backlog, hub=types.SimpleNamespace(
-                                pending=None, settings=lambda: self.docs, handoffs=self.handoffs, finder=self.finder))
+                                pending=None, settings=lambda: self.docs, handoffs=self.handoffs, finder=self.finder,
+                                deliver=None))      # no memory recycle (MemoryJob's)
 
     def procs(self):
         return [dict(proc(n), ProcessId=self.born[n][0], Created=iso(self.born[n][1])) for n in self.live]

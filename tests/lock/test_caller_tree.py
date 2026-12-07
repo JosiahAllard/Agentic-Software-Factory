@@ -271,14 +271,14 @@ class SessionHost(unittest.TestCase):
             return store.session_host(pairs)
 
     def test_the_outermost_host_names_the_session(self):
-        lines = {(HOST, 200): 'claude --remote-control combat-training-a3',
+        lines = {(HOST, 200): 'claude --remote-control sess-a3',
                  (CARRIER, 300): 'claude -n nested'}
         got = self.read([[SHELL, 400], self.INNER, self.OUTER], lines)
-        self.assertEqual(got, (self.OUTER, 'combat-training-a3'))
+        self.assertEqual(got, (self.OUTER, 'sess-a3'))
 
     def test_an_unnamed_outer_host_names_nothing_though_a_nested_one_is_named(self):
         # A nested `claude -n <K's name>` must not stand in for its unnamed session.
-        lines = {(HOST, 200): 'claude', (CARRIER, 300): 'claude -n combat-training-a3'}
+        lines = {(HOST, 200): 'claude', (CARRIER, 300): 'claude -n sess-a3'}
         self.assertEqual(self.read([self.INNER, self.OUTER], lines), (self.OUTER, None))
 
     def test_an_unreadable_command_line_names_nothing(self):

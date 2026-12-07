@@ -362,8 +362,8 @@ class Recorded(Base):
 
         def named(pairs):
             seen.append(pairs)
-            return pairs[0], "combat-training-a1"
-        for hosts, want in (([[20, 200]], "combat-training-a1"), ([], None)):
+            return pairs[0], "sess-a1"
+        for hosts, want in (([[20, 200]], "sess-a1"), ([], None)):
             with self.subTest(hosts=hosts), mock.patch.object(rm, "booking_hosts", lambda a: hosts), \
                     mock.patch.object(rm, "session_host", named):
                 seen.clear()

@@ -114,9 +114,9 @@ class Hub(object):
         return {'items': [rec] if rec else []}
 
 
-COMBAT = {'repo': 'retribution', 'agent': 'trainer', 'stem': 'combat-training', 'state': 's.md',
-          'account': 3, 'name': 'combat-training-a3'}
-CHECKIN = {'id': 'H-122', 'from': 'combat', 'kind': 'checkin', 'state_path': 'Z:/s.md'}
+LINEAGE = {'repo': 'repo-a', 'agent': 'trainer', 'stem': 'sess', 'state': 's.md',
+          'account': 3, 'name': 'sess-a3'}
+CHECKIN = {'id': 'H-122', 'from': 'lineage', 'kind': 'checkin', 'state_path': 'Z:/s.md'}
 
 
 class Succession(unittest.TestCase):
@@ -126,40 +126,40 @@ class Succession(unittest.TestCase):
     def setUp(self):
         windows_text(self)
         self.h = Home(self)
-        self.h.write_state('sessions.json', {'_note': 'x', 'combat': dict(COMBAT),
-                                             'retribution': dict(COMBAT, stem='retribution-coordinator',
-                                                                 name='retribution-coordinator-a3')})
-        self.rows = [session(4242, 'combat-training-a3'), session(5151, 'retribution-coordinator-a3')]
+        self.h.write_state('sessions.json', {'_note': 'x', 'lineage': dict(LINEAGE),
+                                             'repo-a': dict(LINEAGE, stem='repo-a-coord',
+                                                                 name='repo-a-coord-a3')})
+        self.rows = [session(4242, 'sess-a3'), session(5151, 'repo-a-coord-a3')]
         ctime = mock.patch.object(handoff.process, 'proc_ctime', lambda pid: pid * 10)
         ctime.start()
         self.addCleanup(ctime.stop)
 
-    def fact(self, booking='combat-training-a1', repo='Retribution', hub=None, rows=None):
+    def fact(self, booking='sess-a1', repo='Repo-A', hub=None, rows=None):
         return handoff.succession(booking, repo, self.h.settings,
-                                  hub or Hub({'combat': CHECKIN}), self.rows if rows is None else rows)
+                                  hub or Hub({'lineage': CHECKIN}), self.rows if rows is None else rows)
 
     def test_a_chain_of_the_same_stem_succeeds_the_booking_session(self):
-        for booking in ('combat-training-a1', 'combat-training-a2-r3', 'combat-training'):
+        for booking in ('sess-a1', 'sess-a2-r3', 'sess'):
             with self.subTest(booking):
                 self.assertEqual(self.fact(booking), {
-                    'name': 'combat-training-a3', 'host': [4242, 42420], 'succeeds': booking,
-                    'repo': 'retribution', 'key': 'combat', 'checkin': 'H-122'})
+                    'name': 'sess-a3', 'host': [4242, 42420], 'succeeds': booking,
+                    'repo': 'repo-a', 'key': 'lineage', 'checkin': 'H-122'})
 
     def test_each_refusal_is_an_error(self):
         cases = (
-            ('another stem', dict(booking='combat-trainer-a1'), 'no launcher sessions'),
-            ('a stem renamed away', dict(booking='combat-old-a1'), 'no launcher sessions'),
-            ('another repo', dict(repo='GriffBall'), "not the run's GriffBall"),
+            ('another stem', dict(booking='sesx-a1'), 'no launcher sessions'),
+            ('a stem renamed away', dict(booking='gone-a1'), 'no launcher sessions'),
+            ('another repo', dict(repo='Repo-B'), "not the run's Repo-B"),
             ('no booking name', dict(booking=None), 'names no booking session'),
-            ('the newest record is a hand-off', dict(hub=Hub({'combat': dict(CHECKIN, kind='handoff')})),
+            ('the newest record is a hand-off', dict(hub=Hub({'lineage': dict(CHECKIN, kind='handoff')})),
              'is handoff, not a check-in'),
             ('no record', dict(hub=Hub({})), 'is none, not a check-in'),
             ('the hub cannot be read', dict(hub=Hub(error=OSError('down'))),
              'cannot read the succession: OSError: down'),
-            ('no live session', dict(rows=[]), 'no live sessions are named combat-training-a3'),
-            ('two live sessions of the name', dict(rows=[session(4242, 'combat-training-a3'),
-                                                          session(4343, 'combat-training-a3')]),
-             '2 live sessions are named combat-training-a3'))
+            ('no live session', dict(rows=[]), 'no live sessions are named sess-a3'),
+            ('two live sessions of the name', dict(rows=[session(4242, 'sess-a3'),
+                                                          session(4343, 'sess-a3')]),
+             '2 live sessions are named sess-a3'))
         for label, kw, want in cases:
             with self.subTest(label):
                 got = self.fact(**kw)

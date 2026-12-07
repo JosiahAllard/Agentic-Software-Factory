@@ -48,6 +48,7 @@ from kitlib.lock.store import (EXIT_REQUIRE, EXIT_USAGE, LockError, Settings,  #
                                Store, caller, iso, new_id, utc_now)
 from kitlib.loadnode import box, dispatch                          # noqa: E402
 from kitlib.proc import bash                                       # noqa: E402
+from kitlib.proc import spawn                                      # noqa: E402
 # Not used here: loaded at start because kitlib.proc.daemons imports it inside functions that run
 # at the end of a run, and a first load then could read a checkout a landing has rewritten.
 from kitlib.proc import tcp                                        # noqa: E402, F401
@@ -419,8 +420,8 @@ def succession_of(d):
     argv = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "launch.py"),
             "succession", "--booking", d.get("session_name") or "", "--repo", d.get("repo") or ""]
     try:
-        p = subprocess.run(argv, capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=SUCCESSION_TIMEOUT_S)
+        p = spawn.run(argv, capture_output=True, encoding="utf-8", errors="replace",
+                      timeout=SUCCESSION_TIMEOUT_S)     # no window (kitlib.proc.spawn)
     except subprocess.TimeoutExpired:
         return {"error": "launch.py succession timed out after %d s" % SUCCESSION_TIMEOUT_S}
     except OSError as e:

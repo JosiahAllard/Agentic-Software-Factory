@@ -1808,24 +1808,29 @@ class Make(JobBase):
         self.assertLess(U.FIRST_S, C.FIRST_S)
 
     def test_a_written_or_uncertain_try_counts_as_delivered_and_no_other(self):
+        """For both jobs that deliver (coord_restart.deliverer, shared), with the push worker read at
+        each call: the hub sets it after the jobs are made."""
         class Delivery(object):
             state = None
 
             def deliver(inner, name, text):
                 inner.to = name
                 return push.Sent(inner.state, name, None, False)
-        s = self.sources()
-        s.push = Delivery()
-        with mock.patch.object(lsettings, 'load', lambda home=None: self.load()), \
-                mock.patch.object(U.session_watch, 'host_module', return_value=self.host):
-            job = U.make(s)
-        for state, delivered in ((push.WRITTEN, True), (push.UNCERTAIN, True), (push.NOT_WRITTEN, False),
-                                 (push.NO_SESSION, False)):
-            s.push.state = state
-            self.assertEqual(job.run.deliver(OLD.name, 'x'), delivered, state)
-        self.assertEqual(s.push.to, OLD.name)
-        s.push = None
-        self.assertFalse(job.run.deliver(OLD.name, 'x'))
+        for maker, of in ((U.make, lambda job: job.run.deliver), (C.make, lambda job: job.run.hub.deliver)):
+            with self.subTest(job=maker.__module__):
+                s = self.sources()
+                with mock.patch.object(lsettings, 'load', lambda home=None: self.load()), \
+                        mock.patch.object(U.session_watch, 'host_module', return_value=self.host):
+                    deliver = of(maker(s))
+                self.assertFalse(deliver(OLD.name, 'x'), 'no push worker yet')
+                s.push = Delivery()
+                for state, delivered in ((push.WRITTEN, True), (push.UNCERTAIN, True),
+                                         (push.NOT_WRITTEN, False), (push.NO_SESSION, False)):
+                    s.push.state = state
+                    self.assertEqual(deliver(OLD.name, 'x'), delivered, state)
+                self.assertEqual(s.push.to, OLD.name)
+                s.push = None
+                self.assertFalse(deliver(OLD.name, 'x'))
 
     def test_no_push_worker_delivers_nothing_and_a_hub_with_no_read_skips(self):
         s = self.sources()

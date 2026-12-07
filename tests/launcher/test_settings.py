@@ -50,6 +50,15 @@ class Check(unittest.TestCase):
                           '\n'.join(S.check({'usage_crossover': bad})), bad)
         self.assertEqual(S.Settings({}, '/h').usage_crossover, 'notify')
 
+    def test_memory_recycle_mb_takes_a_positive_whole_number_and_defaults_to_1024(self):
+        self.assertEqual(S.check({'memory_recycle_mb': 2048}), [])
+        self.assertEqual(S.Settings({'memory_recycle_mb': 2048}, '/h').memory_recycle_mb, 2048)
+        for bad in (0, -1, 1.5, '1024', True):
+            with self.subTest(bad):
+                self.assertIn('launcher.memory_recycle_mb must be a positive whole number',
+                              '\n'.join(S.check({'memory_recycle_mb': bad})))
+        self.assertEqual(S.Settings({}, '/h').memory_recycle_mb, 1024)
+
     def test_a_bad_object_raises_a_config_error(self):
         with self.assertRaises(ConfigError):
             S.Settings({'accounts': {}}, '/h')

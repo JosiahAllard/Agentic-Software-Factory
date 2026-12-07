@@ -10,13 +10,13 @@ import importlib
 _FROM = {'cpu': ('threads', 'all_mask', 'l3_domains'),
          'process': ('alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
                      'kill_tree', 'memory_mb', 'affinity_of', 'set_affinity',
-                     'process_rows'),
+                     'process_rows', 'private_bytes'),
          'filelock': ('lock_fd', 'unlock_fd', 'fd_path'),
          'system': ('is_admin', 'uptime_minutes')}
 
 __all__ = ['alive', 'proc_ctime', 'own_ctime', 'ancestry', 'descendants', 'command_line',
            'kill_tree', 'process_rows', 'threads', 'all_mask', 'l3_domains', 'memory_mb', 'affinity_of',
-           'set_affinity', 'lock_fd', 'unlock_fd', 'fd_path', 'is_admin', 'uptime_minutes']
+           'set_affinity', 'lock_fd', 'unlock_fd', 'fd_path', 'is_admin', 'uptime_minutes', 'private_bytes']
 
 
 def __getattr__(name):

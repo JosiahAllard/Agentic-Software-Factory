@@ -39,6 +39,8 @@ def at_exit(path):
 class T(unittest.TestCase):
     def test_leaves_everything_changed(self):
         out = os.environ['PROBE_OUT']
+        for key in ('TMPDIR', 'TEMP', 'TMP'):
+            self.assertEqual(os.environ[key], os.path.join(os.environ['PROBE_ROOT'], 'temp1'))
         with open(os.path.join(out, 'dirty.json'), 'w') as fh:
             fh.write('{"pid": %d, "temp": %s}' % (os.getpid(), __import__('json').dumps(
                 tempfile.gettempdir())))
@@ -67,6 +69,8 @@ import unittest
 class T(unittest.TestCase):
     def test_finds_a_fresh_interpreter(self):
         out = os.environ['PROBE_OUT']
+        for key in ('TMPDIR', 'TEMP', 'TMP'):
+            self.assertEqual(os.environ[key], os.path.join(os.environ['PROBE_ROOT'], 'temp2'))
         with open(os.path.join(out, 'clean.json'), 'w') as fh:
             fh.write('{"pid": %d}' % os.getpid())
         self.assertEqual(os.path.normcase(os.getcwd()), os.path.normcase(os.environ['PROBE_ROOT']))

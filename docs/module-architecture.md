@@ -281,6 +281,7 @@ None: no module is open to every other.
 | hosts | lock | build | entry uses services |
 | hosts | lockmcp | build | entry uses apps |
 | hosts | machinesetup | build | entry uses apps |
+| hosts | mcpwire | build | entry uses base |
 | hosts | platform | build | entry uses base |
 | hosts | pluginsource | build | entry uses services |
 | hosts | proc | build | entry uses base |

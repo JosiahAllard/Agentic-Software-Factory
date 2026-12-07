@@ -105,7 +105,7 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
 ## Hand-off
 
 Before a compact, a recycle or the end of the day, update the one hand-off file, HANDOFF.md in the
-Data repo, in place; never write a dated copy or a pm-handoff*.md. Put in it: what is running and
+data repo, in place; never write a dated copy or a pm-handoff*.md. Put in it: what is running and
 where, what waits on the owner, what was promised to whom, and the next step. The next session
 starts from it. HANDOFF.md is git-ignored in the data repo: a working note, never committed.
 Keep it <= 8 KB, open items only, and rewrite it whole each time rather than appending: drop done

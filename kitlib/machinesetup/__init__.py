@@ -263,7 +263,7 @@ def run_pointer(ctx, apply=False, out=None):
 
     emit('pm-repo: %s' % ('APPLY' if apply else 'DRY RUN (nothing changed; add --apply to act)'),
          '  kit:            %s' % ctx.kit,
-         '  pm repo:        %s' % ctx.pm_repo)
+         '  data repo:      %s' % ctx.pm_repo)
     return _carry_out('pm-repo', pointer.survey(ctx, apply=apply), apply, emit, lines)
 
 

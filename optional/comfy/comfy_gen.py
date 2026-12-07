@@ -48,7 +48,7 @@ owner may clear output/ at any time. A ComfyUI this tool starts puts output/ und
 %AGENT_TEMP%\\comfy when AGENT_TEMP is set; a local ComfyUI keeps its folder.
 
 Every saved file gets a sidecar <file>.json (tool, model, licence, inputs, seed,
-settings, date, seconds taken) for the repository's ATTRIBUTIONS row.
+settings, date, generated_seconds) for the repository's ATTRIBUTIONS row.
 
 GPU etiquette: generation shares the GPU with the game engine. Serialising
 generations against each other and against the repos' engine, network and
@@ -60,7 +60,7 @@ idle (the hidden `release` command, the run's --on-release). One
 command is one slice: keep it under ~10 minutes. Keep images near 1 MP, and never
 generate during a measurement window.
 
-Knowledge base (read before; record sessions in the repo's docs/ops/assets.md): <kit>/knowledge/asset-generation/
+Knowledge base (read before; record sessions in the creative library's lessons, else the repo's docs/ops/assets.md): <kit>/knowledge/asset-generation/
 """
 import argparse
 import datetime
@@ -991,7 +991,7 @@ def save_outputs(args, entry, meta, started, only_nodes=None):
             f.write(C.view(item, timeout=600))
         side = dict(meta, file=os.path.basename(path), output_node=nid, output_kind=kind,
                     tool="ComfyUI (local)", generated=datetime.datetime.now().isoformat(timespec="seconds"),
-                    seconds=round(time.time() - started, 1))
+                    generated_seconds=round(time.time() - started, 1))
         with open(path + ".json", "w", encoding="utf-8") as f:
             json.dump(side, f, indent=2)
         saved.append(path)

@@ -63,7 +63,7 @@ deletes it:
   changing how the game looks or sounds is the owner's decision.
 - Never change gameplay, physics or netcode to make something look or sound better: report the
   conflict.
-- Generation sessions are recorded as keyword lines in the repo's `docs/ops/assets.md` (create it on the first session), failures included.
+- Generation sessions are recorded as keyword lines in the creative library's lessons (knowledge/asset-generation/LIBRARY.md), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
 - Asset policy: <where the repository keeps it>; anything it does not yet allow is the owner's decision.
 
 ## Audio
@@ -76,7 +76,7 @@ Each line is a default kept unless the owner deletes it:
 - Never wire a new sound into the game, or replace an existing one, unless the brief says to:
   changing how the game sounds is the owner's decision.
 - Never change gameplay, physics or netcode to make something sound better: report the conflict.
-- Generation sessions are recorded as keyword lines in the repo's `docs/ops/assets.md` (create it on the first session), failures included.
+- Generation sessions are recorded as keyword lines in the creative library's lessons (knowledge/asset-generation/LIBRARY.md), else the repo's `docs/ops/assets.md` (create it on the first session), failures included.
 - Asset policy: <where the repository keeps it>; anything it does not yet allow is the owner's decision.
 - Text to speech: announcer lines only.
 - Local music generation: music only (menu, match and victory themes, stingers over a few seconds),

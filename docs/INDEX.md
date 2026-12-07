@@ -134,6 +134,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `templates/common/coordinator-profile.TEMPLATE.md` | starter coordinator profile | installing | kw: template, coordinator
 - `knowledge/asset-generation/README.md` | asset generation knowledge base | generating assets | kw: asset-generation, knowledge
 - `knowledge/asset-generation/BEST_PRACTICES.md` | best practices | generating assets | kw: best-practices, assets
+- `knowledge/asset-generation/LIBRARY.md` | shared creative library: layout, entries, lessons | generating or reusing assets | kw: library, creative, lessons, assets
 - `knowledge/asset-generation/MODELS.md` | approved models | picking a model | kw: models, assets
 
 ## Tools

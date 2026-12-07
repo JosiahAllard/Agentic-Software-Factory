@@ -1,7 +1,7 @@
 # Best practices
 
-Rules of thumb that have held up. Add a rule only once a lesson has repeated in a repository's
-`docs/ops/assets.md` (README rule 5).
+Rules of thumb that have held up. Add a rule only once a lesson has repeated in a creative
+library's lesson files or a repository's `docs/ops/assets.md` (README rule 5).
 
 ## Images
 

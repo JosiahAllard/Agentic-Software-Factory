@@ -1,5 +1,5 @@
-"""The machine config's session-start lines, for the PM and coordinator session starts
-(kitlib.pmstart.checklist, kitlib.coordinatorstart.render, kitlib.hoststart.shared_checks).
+"""The machine config's session-start lines, for the session starts (kitlib.coordinatorstart.render,
+kitlib.hoststart.shared_checks, the claude host's start text).
 
   lines(loc, run, rules)   no line when all is well; otherwise what is wrong with the machine config
                            (kitlib.config.user.locate): no pointer, a pointer or file that cannot be
@@ -87,8 +87,8 @@ def integrity(loc, run=None, rules=None):
 
 def appended(text, check=None):
     """`text` and then each line of the machine config check (`check`, default lines) as a
-    "\\n- <line>": for a start text with no checklist to run it in (the PM part of the claude host
-    with no pm_start config). A check that raises is one "could not check machine_config" line;
+    "\\n- <line>": for a start text with no checks to run it in (a coordinator start with no
+    coordinator_start config). A check that raises is one "could not check machine_config" line;
     this never raises."""
     try:
         extra = (check or lines)()

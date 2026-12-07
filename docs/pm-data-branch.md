@@ -55,15 +55,25 @@ The private remote is judged by the URL git hands the hook (its second argument)
 - `kitlib.git.repo.classify` calls the data worktree LINKED, which would let a subagent edit PM data and read the kit's `.kit.json` for it. So the configured `pm_data.path` is a MAIN-like place: the main-checkout rules (subagent edits, `checkout`, `reset --hard`, `clean`, `stash`, bulk add) apply to it, and its config is its own `.kit.json` (an exception to "a worktree's own `.kit.json` is never read": only this one path, which agents cannot edit).
 - `core.hooksPath` is one setting for the whole repository, so the kit's `githooks/` runs for the data worktree too. A repository-local `hooks/pre-commit` there (for example the ledger check) would never run. The opt-in `githooks/pre-commit` has a ledger-staged condition: it runs `tools/ledger.py check --base HEAD` only when the commit changes a configured ledger file or a rulebook, and nothing else (docs/ledger.md "Pre-commit check").
 
-## Session start: keep the kit current
+## The kit checkout
 
-A check in `kitlib/pmstart` `checklist`, `kit_sync`, runs when `pm_data` is set. Like the other checks it returns lines and never raises (a failure becomes "could not check kit_sync: reason").
+The hub's `machine-check` job checks, when `pm_data` is set, that the kit checkout is current
+(`kitlib/hubjobs/machine_check.py` `kit_currency`; docs/hub-push.md "Machine check"). It is check
+only: no fetch and no merge, since the lander fast-forwards local `main` at each landing and a
+landing's push updates `refs/remotes/origin/main`.
 
-1. The kit checkout is `kitlib.git.repo.main_checkout_toplevel(<pm_data.path>)`. Not on `main`, a merge in progress (`refs.merge_in_progress`), not clean (`refs.is_clean`) or the landing lock held (`kitlib.records.landing`): print one line saying which, and stop.
-2. `git fetch origin refs/heads/main:refs/remotes/origin/main` (the public remote, explicit refspec, `kitlib.git.cmd` network timeout of 3 seconds; the hook's other checks are unaffected). Offline or timed out: print "kit not updated: <why>", stop.
-3. Already contains `origin/main`: print nothing. Local main is a fast-forward behind: `git merge --ff-only refs/remotes/origin/main`, print "kit updated to <short sha>". Diverged: print "kit main has diverged from origin/main; not merged".
+1. The kit checkout is `kitlib.git.repo.main_checkout_toplevel(<pm_data.path>)`. None found: one
+   line saying so.
+2. The landing lock held (`kitlib.records.landing`): no line, so a landing in progress is never
+   called dirty or diverged.
+3. Not on `main`, a merge in progress (`refs.merge_in_progress`), a cherry-pick, revert, rebase or
+   am in progress (git's own marker files), or not clean (`refs.is_clean`): one line saying which.
+4. Local `main` contains `refs/remotes/origin/main`: no line. Behind: "kit main is behind
+   origin/main ...: the next landing fast-forwards it". Diverged: "kit main has diverged from
+   origin/main ...".
 
-It never rebases, resets or forces, and never touches the data worktree. The hook runs outside the guard (it is the hook's own process), so the main-checkout rule on `merge` does not apply to it.
+A git read that fails is one `could not check kit_currency: ...` line. It never touches the data
+worktree.
 
 ## Other users
 

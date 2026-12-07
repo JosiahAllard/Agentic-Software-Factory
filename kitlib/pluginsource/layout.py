@@ -195,7 +195,7 @@ def live_root(kit=None, environ=None):
     a folder, else the main checkout its marker records (export_checkout) when that holds kit.json
     and a tools folder (a test's live kit fixture makes one), else itself. A tool pinned to an
     export of pushed main (kitlib.gate.pin), or run from the plugin's export with no KIT_LIVE_ROOT
-    (the session start hook, pm_start), runs from a folder a later prune may remove."""
+    (the session start hook), runs from a folder a later prune may remove."""
     kit = kit or kit_root()
     if not os.path.isfile(os.path.join(kit, MARKER)):
         return kit

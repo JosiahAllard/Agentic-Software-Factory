@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kitlib import coordinatorstart, pmstart, pmwatch
+from kitlib import coordinatorstart, pmwatch
 from kitlib.config import ConfigError, user
 from kitlib.config import pm as pmconfig
 from tests.home import machine_config, pm_repo
@@ -269,7 +269,7 @@ class ReadersTest(_Home):
                 self.assertIn(user.locate(self.home).state, (user.UNMOVED, user.BAD))
                 with self.env():
                     for name, read, error in (
-                            ('pmstart', pmconfig.load_config, ConfigError),
+                            ('pm_start config', pmconfig.load_config, ConfigError),
                             ('coordinatorstart', coordinatorstart.load_config, ConfigError),
                             ('pmwatch', pmwatch.load_config, ConfigError),
                             ('pmwatch notice dir', pmwatch.configured_notice_dir, ConfigError),

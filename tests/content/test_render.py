@@ -181,7 +181,7 @@ class ManifestTest(unittest.TestCase):
         `python`); plugin.json, the Windows file, keeps `python`. Nothing else differs."""
         windows = self.load('.claude-plugin', 'plugin.json')
         linux = self.load('.claude-plugin', 'plugin.linux.json')
-        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'machine-lock'])
+        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'kit', 'machine-lock'])
         for name, server in windows['mcpServers'].items():
             self.assertEqual(server['command'], 'python')
             self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
@@ -213,6 +213,12 @@ class ManifestTest(unittest.TestCase):
         # the consultant's notes file is in agent temp now, so no role file names a `writes` path
         self.assertEqual({r.name: r.writes for r in content.load(KIT_ROOT).roles if r.writes}, {})
         self.assertEqual(content.role_writes('consultant', KIT_ROOT), ())
+        # role_lists: a capability the role file lists, any for `capabilities: all`, none for no file
+        for name, cap, want in (('helper', 'mcp-kit', True), ('helper', 'mcp-kit-records', False),
+                                ('pm', 'mcp-kit-land', True), ('opus-worker', 'mcp-kit', True),
+                                ('nobody', 'mcp-kit', False), (None, 'mcp-kit', False)):
+            with self.subTest(name=name, cap=cap):
+                self.assertIs(content.role_lists(name, cap, KIT_ROOT), want)
         for r in content.load(KIT_ROOT).roles:
             with self.subTest(r.name):
                 agent = read(os.path.join(KIT_ROOT, 'hosts', 'claude', 'shell', 'agents', r.name + '.md'))

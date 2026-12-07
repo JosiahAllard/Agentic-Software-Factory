@@ -195,8 +195,9 @@ version, nothing else). Claude's are each JSON with indent 2 and a final newline
 - `.claude-plugin/plugin.json`: the name and version, every agent file, the skills folder
   (`./content/skills/`), the
   hooks file and the MCP servers of `MCP_SERVERS`: `machine-lock`
-  (`python ${CLAUDE_PLUGIN_ROOT}/mcp/lock_server.py`), `hub` (`mcp/hub_server.py`, docs/hub-mcp.md) and
-  `blender` (`mcp/blender_server.py`, docs/blender-mcp.md).
+  (`python ${CLAUDE_PLUGIN_ROOT}/mcp/lock_server.py`), `hub` (`mcp/hub_server.py`, docs/hub-mcp.md),
+  `blender` (`mcp/blender_server.py`, docs/blender-mcp.md) and `kit` (`mcp/kit_server.py kit`,
+  docs/modules/kitmcp-design.md).
   It stays at the kit root because the plugin root is the whole kit: the hooks and the MCP servers
   run kitlib and tools beside them, and an installed plugin reaches only files under its root.
   The export (docs/plugin-source.md) stamps its version as `<version>-main.<count>`. That is the

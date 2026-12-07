@@ -183,6 +183,15 @@ def role_writes(name, kit):
     return role.writes if role else ()
 
 
+def role_lists(name, capability, kit):
+    """True when role `name` (an old name read as its new one) lists `capability` in its role file
+    under `kit`, or is `capabilities: all`; False when it has no readable file."""
+    if not isinstance(name, str):
+        return False
+    role = _roles(kit).get(ALIASES.get(name, name))
+    return bool(role) and (role.all_tools or capability in role.capabilities)
+
+
 def role_model(name, tiers, role_models, kit):
     """The model a host runs role `name` on (Role.model_for: its entry in `role_models`, the host's
     role -> model map, else `tiers`, its tier -> model map, at the role's tier), from the role file

@@ -11,13 +11,17 @@ import unittest
 from unittest import mock
 
 from hosts.claude.adapter import content as claude_content
+from kitlib.git import repo as gitrepo
 from kitlib.launcher import sessionsettings, start, unlisted, window
 from kitlib.launcher.settings import LaunchError
+from tests import gitfixture
 from tests.launcher.fakes import NOW
 from tests.launcher.test_unlisted import Base, rows
 
-CUT = ('Read', 'NotebookEdit', 'mcp__plugin_pm-kit_hub', 'mcp__plugin_pm-kit_blender')
-HUB, BLENDER = 'mcp__plugin_pm-kit_hub', 'mcp__plugin_pm-kit_blender'
+HUB, BLENDER = 'mcp__plugin_pm-kit_hub', 'mcp__plugin_pm-kit-creative_blender'
+CUT = ('Read', 'NotebookEdit', HUB, BLENDER)
+CREATIVE = 'pm-kit-creative@pm-kit'
+PACKS = {'creative': (CREATIVE, ('blender', 'suno'))}
 
 
 def role(capabilities=(), all_tools=False):
@@ -57,7 +61,7 @@ class Render(unittest.TestCase):
     def test_each_kit_server_has_its_plugin_deny_entry_and_each_user_server_its_own(self):
         self.assertEqual(claude_content.mcp_deny_names(),
                          dict({n: 'mcp__plugin_pm-kit_%s' % n for n in claude_content.MCP_SERVERS},
-                              suno='mcp__suno'))
+                              blender=BLENDER, suno='mcp__suno'))     # blender is in the creative pack's plugin
 
     def test_an_mcp_capability_never_lifts_its_servers_session_deny(self):
         c = types.SimpleNamespace(roles=[role(['mcp-blender', 'mcp-suno'])])
@@ -125,6 +129,25 @@ class Files(unittest.TestCase):
         write_json(own, data)
         with self.assertRaisesRegex(LaunchError, 'already there'):
             sessionsettings.plan(self.spec, path, ['hub'], self.root, 'n', 7)
+
+    def test_a_pack_off_is_a_file_of_its_own_with_its_plugin_off(self):
+        spec = self.spec._replace(packs=PACKS)
+        path, _ = sessionsettings.resolve(spec)
+        self.assertEqual(sessionsettings.plan(spec, path, (), self.root, 'n', 7), (path, None))     # none off
+        got, data = sessionsettings.plan(spec, path, (), self.root, 'n', 7, ['creative'], 'alpha')
+        self.assertEqual(got, os.path.join(self.root, 'launcher', 'settings-n-7.json'))
+        self.assertEqual(data, {'permissions': {'deny': list(CUT)}, 'other': 1, 'enabledPlugins': {CREATIVE: False}})
+        _, data = sessionsettings.plan(spec, path, ['hub'], self.root, 'n', 7, ['creative'], 'alpha')
+        self.assertEqual(data['permissions']['deny'], ['Read', 'NotebookEdit', BLENDER])
+
+    def test_a_server_of_a_pack_off_is_refused(self):
+        spec = self.spec._replace(packs=PACKS)
+        path, _ = sessionsettings.resolve(spec)
+        for server in ('blender', 'suno'):
+            with self.assertRaisesRegex(LaunchError, "--mcp %s: %s is in the creative pack, which alpha's "
+                                                     r"\.kit\.json turns off" % (server, server)):
+                sessionsettings.plan(spec, path, ['hub', server], self.root, 'n', 7, ['creative'], 'alpha')
+        self.assertIsNotNone(sessionsettings.plan(spec, path, ['blender'], self.root, 'n', 7)[1])   # on: lifted
 
 
 class Command(unittest.TestCase):
@@ -210,11 +233,66 @@ class Launch(Base):
         with self.assertRaisesRegex(LaunchError, '--mcp is not for the PM'):
             start.start(self.h.settings, self.host, repo='alpha', account='1', agent='pm-kit:pm', mcp=['hub'])
 
+    def test_a_folder_git_cannot_place_keeps_every_pack_on(self):
+        self.host.session_spec = self.spec._replace(packs=PACKS)
+        self.host.where = gitrepo.NONE
+        self.assertIn(' --settings %s --remote-control ' % window.q(self.rendered), self.deep())
+        self.assertFalse(os.path.exists(os.path.dirname(self.own)))
+
     def test_a_host_without_a_spec_passes_none_and_refuses_mcp(self):
         self.host.session_spec = None
         self.assertNotIn('--settings', self.deep())
         with self.assertRaisesRegex(LaunchError, '--mcp needs the session settings'):
             self.deep(mcp=['hub'])
+
+
+class PackOff(Base):
+    """The main checkout's .kit.json turns a pack off for every session in it or in a worktree of
+    it; a branch's own .kit.json never turns it back on. Real repositories: start places the folder
+    with git."""
+
+    def setUp(self):
+        super().setUp()
+        self.spec = kit_with(os.path.join(self.h.root, 'kit'), {'permissions': {'deny': list(CUT)}})._replace(
+            packs=PACKS)
+        self.rendered = os.path.join(self.spec.kit, *self.spec.rel.split('/'))
+        self.host.session_spec = self.spec
+        self.host.place = gitrepo.classify
+        self.git = gitfixture.TempRepo()
+        self.addCleanup(self.git.cleanup)
+        self.own = os.path.join(self.temp, 'launcher', 'settings-deep-net-race-%d.json' % (NOW.timestamp() * 1000))
+
+    def kit_json(self, folder, creative):
+        with open(os.path.join(folder, '.kit.json'), 'w', encoding='utf-8') as f:
+            json.dump({'packs': {'creative': creative}}, f)
+
+    def test_the_main_checkouts_off_holds_in_a_worktree_whose_branch_says_on(self):
+        self.kit_json(self.git.root, False)
+        self.git.commit('packs', '.kit.json')
+        wt = self.git.worktree('art')
+        self.kit_json(wt, True)
+        text = self.deep(repo_path=wt)
+        self.assertIn(' --settings %s --remote-control ' % window.q(self.own), text)
+        with open(self.own, encoding='utf-8') as f:
+            self.assertEqual(json.load(f), {'permissions': {'deny': list(CUT)}, 'enabledPlugins': {CREATIVE: False}})
+        with self.assertRaisesRegex(LaunchError, "blender is in the creative pack, which repo's"):
+            self.deep(repo_path=wt, mcp=['blender'])
+
+    def test_on_and_no_kit_json_start_with_the_rendered_file_itself(self):
+        wt = self.git.worktree('art')
+        self.kit_json(wt, False)                       # a branch cannot turn it off either
+        self.assertIn(' --settings %s --remote-control ' % window.q(self.rendered), self.deep(repo_path=wt))
+        self.kit_json(self.git.root, True)
+        self.assertIn(' --settings %s --remote-control ' % window.q(self.rendered),
+                      self.deep(repo_path=self.git.root))
+        self.assertFalse(os.path.exists(os.path.dirname(self.own)))
+
+    def test_a_kit_json_that_cannot_be_read_refuses_the_launch(self):
+        with open(os.path.join(self.git.root, '.kit.json'), 'w', encoding='utf-8') as f:
+            f.write('{"packs": {"creative": "no"}}')
+        with self.assertRaisesRegex(LaunchError, 'cannot tell which packs .*kit.json turns off'):
+            self.deep(repo_path=self.git.root)
+        self.assertEqual(self.host.opened, [])
 
 
 class Parsing(unittest.TestCase):
@@ -241,6 +319,7 @@ class Parsing(unittest.TestCase):
         spec = self.launch.session_spec()
         self.assertEqual((spec.rel, spec.mcp_deny), (claude_content.SESSION_SETTINGS_REL,
                                                      claude_content.mcp_deny_names()))
+        self.assertEqual(spec.packs, PACKS)
         with mock.patch.object(self.launch.layout, 'default_kit', return_value=(None, 'an export')):
             self.assertIsNone(self.launch.session_spec().kit)
 

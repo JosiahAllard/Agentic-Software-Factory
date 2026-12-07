@@ -18,7 +18,7 @@ from tests.platforms import windows_only
 
 if os.name == 'nt':
     from ctypes import wintypes as w
-    from kitlib.platform.windows.pipe import PrivateListener, connect, peek, process_image, protect_file, read, write
+    from kitlib.platform.windows.pipe import PrivateListener, connect, peek, path_owner_sid, process_image, process_sids, protect_file, read, write
     from kitlib.proc.process import own_ctime, proc_ctime
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -146,6 +146,21 @@ class PrivatePipes(unittest.TestCase):
             path.write_bytes(b'fixture')
             protect_file(path)
             self.assertEqual(path.read_bytes(), b'fixture')
+
+    def test_the_owner_of_a_new_file_is_this_user_or_administrators(self):
+        """Creates a file in a temp folder: its owner SID equals process_sids(os.getpid())[0], or is
+        Administrators (S-1-5-32-544), who own files an elevated process creates."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'owned.txt'
+            path.write_bytes(b'x')
+            self.assertIn(path_owner_sid(str(path)),
+                          (process_sids(os.getpid())[0], 'S-1-5-32-544'))
+
+    def test_the_owner_of_an_absent_path_is_refused_with_the_return_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ProcError) as caught:
+                path_owner_sid(str(Path(directory) / 'absent'))
+        self.assertEqual(caught.exception.code, 'GetNamedSecurityInfoW returned 2')
 
     def test_a_folder_that_grants_this_user_no_write_owner_still_gets_a_private_file(self):
         # The owner's sessions folder: inherited Administrators/SYSTEM full, Authenticated Users

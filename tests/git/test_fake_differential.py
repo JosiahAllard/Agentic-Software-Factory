@@ -148,6 +148,8 @@ BRANCH_AND_LAND = [
     ('git', ['for-each-ref', '--format=%(refname:short) %(upstream:short)', 'refs/heads/']),
     ('git', ['ls-tree', '-r', 'HEAD']),
     ('git', ['ls-tree', '--name-only', 'HEAD']),
+    ('git', ['ls-tree', '-r', '--end-of-options', 'kit/x', '--', 'sub', 'README.md']),
+    ('git', ['ls-tree', '-r', '--end-of-options', 'kit/x']),
     ('git', ['cat-file', '-t', 'HEAD']),
     ('git', ['cat-file', '-p', 'HEAD^{tree}']),
     ('git', ['cat-file', '-e', 'HEAD:sub/c.txt']),

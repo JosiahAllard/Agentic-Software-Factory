@@ -19,7 +19,8 @@
     ["hosts.json", ["host"]],
     ["tests/host/fakehost/**", ["host"]],
     ["content/roles/**", ["content", "agents", "host"]],
-    ["content/skills/**", ["content", "skills", "host"]],
+    ["content/skills/**", ["content", "skills", "host", "tests.agents.test_agents", "tests.templates.test_templates"]],
+    ["content/packs/**", ["content", "skills", "host", "tests.agents.test_agents", "tests.templates.test_templates"]],
     ["hosts/claude/adapter/**", ["content"]],
     ["hosts/claude/shell/agents/**", ["agents", "content"]],
     ["hosts/codex/**", ["codex"]],
@@ -59,7 +60,8 @@
     ["docs/*.md", ["content"]],
     ["content/roles/*", ["launcher"]],
     ["hosts/*/shell/agents/*", ["launcher"]],
-    ["content/skills/*/SKILL.md", ["docs"]]
+    ["content/skills/*/SKILL.md", ["docs"]],
+    ["content/packs/*/skills/*/SKILL.md", ["docs"]]
   ],
   "prose": ["docs/**", "*.md", ".gitignore", ".claude/**"],
   "always": ["scrub", "platform", "ci", "tests.proc.test_spawn_sites", "tests.bridge.test_port", "tests.modulemap.test_kit_map"],

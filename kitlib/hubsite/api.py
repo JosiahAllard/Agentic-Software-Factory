@@ -364,8 +364,9 @@ class Api(object):
     None (default: tick_last_seen), `tick_state()` the tick's records by schedule key (default:
     tick_run_state); all are read on each use ("Schedules" in apisched). `kit_key()` gives the session key
     of the kit repository's coordinator, '' when none is known (default), so a submitted skill
-    edit is no session's; `kit_blob(branch, path)` gives the blob id of `path` on `branch` in this
-    machine's kit checkout, or None when git cannot read it; with none given (default) every
+    edit is no session's; `kit_blob(rev, skill)` gives the (path, blob) of skill `skill`'s
+    SKILL.md at `rev` in this machine's kit checkout, its folder found in that rev's tree
+    (content/skills or a pack's), or None when git cannot read it; with none given (default) every
     read is None, so the done route is refused; `kit_text(blob)` gives the text of that blob in
     the kit checkout (CRLF read as LF), or None (default: always None) ("Skill edits" in apiskills).
     `coordinators()` gives {session key: repo} of sessions.json's coordinator sessions, read on
@@ -395,7 +396,7 @@ class Api(object):
         self.launcher_accounts = config.launcher_accounts or machine_accounts
         self.kit_text = config.kit_text or (lambda blob: None)
         self.kit_key = config.kit_key or (lambda: '')
-        self.kit_blob = config.kit_blob or (lambda branch, path: None)
+        self.kit_blob = config.kit_blob or (lambda rev, skill: None)
         self.tick_state = config.tick_state or tick_run_state
         self.schedule_repos = config.schedule_repos or launcher_checkouts
         self.tick_seen = config.tick_seen or tick_last_seen

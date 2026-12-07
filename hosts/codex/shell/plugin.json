@@ -2,6 +2,9 @@
   "name": "pm-kit",
   "version": "0.4.0",
   "description": "The PM kit as a Codex plugin (ARCHITECTURE.md, Packaging; hosts/codex/README.md): its skills, the read-only machine lock MCP server and the hub MCP server; its hooks are the pm-kit-hooks plugin. Rendered from kit.json and content/ by tools/render_content.py; never edit it by hand.",
-  "skills": "./content/skills/",
+  "skills": [
+    "./content/skills/",
+    "./content/packs/creative/skills/"
+  ],
   "mcpServers": "./hosts/codex/shell/mcp.json"
 }

@@ -301,7 +301,10 @@ The checks, in order:
   `enabledPlugins["pm-kit@pm-kit"]`, with `python "<kit>/tools/machine_setup.py" --apply`
   (docs/machine-setup.md "Default mode"). `false` is the owner's choice and is silent; a
   `settings.json` that is not a JSON object is its own `could not check the pm-kit plugin in
-  <folder>` line.
+  <folder>` line. Each pack plugin the export's marketplace lists (`kitlib.pluginsource.refresh`
+  `pack_ids`; docs/content.md "Packs") gets a `pm-kit pack plugin <id>: not enabled in ...` line
+  of its own, naming the folders whose core is enabled but whose `settings.json` has no entry for
+  the pack (`false` is again silent), with the same command.
 - `agent_temp`: a line for each missing part of the agents' temp folder set-up
   (docs/machine-setup.md "Extras"): `AGENT_TEMP` unset (`kitlib.config.user.agent_temp_value`: this
   process, then the user environment), no `agent_temp_sweep` in the machine config, and the

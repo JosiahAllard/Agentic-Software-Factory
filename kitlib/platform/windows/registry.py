@@ -6,6 +6,8 @@ and machine environment (docs/modules/base-design.md "Contract").
                                 (value, kind) of one value; hive is 'HKLM' or 'HKCU' (ValueError
                                 for any other); FileNotFoundError when it is absent; wow64 reads
                                 the 64-bit view
+  last_write(hive, key)         when the key was last written: winreg.QueryInfoKey's raw count of 100 ns
+                                ticks since 1601 (FileNotFoundError when it is absent)
   write_value(hive, key, name, kind, value, wow64=False)
                                 set one value, creating the key when it is absent
   expand(value)                 the string with its %VAR% references expanded
@@ -43,6 +45,12 @@ def read_value(hive, key, name, wow64=False):
     access = winreg.KEY_READ | (winreg.KEY_WOW64_64KEY if wow64 else 0)
     with winreg.OpenKey(_hive(winreg, hive), key, 0, access) as k:
         return winreg.QueryValueEx(k, name)
+
+
+def last_write(hive, key):
+    winreg = _winreg()
+    with winreg.OpenKey(_hive(winreg, hive), key, 0, winreg.KEY_READ) as k:
+        return winreg.QueryInfoKey(k)[2]
 
 
 def write_value(hive, key, name, kind, value, wow64=False):

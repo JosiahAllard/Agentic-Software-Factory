@@ -167,7 +167,7 @@ E1_PARAMS = (('-verb', 5), ('-runlevel', 4), ('-credential', 3))
 _CONFIG_DIRS = (user.DIR_NAME + '/',)
 E2_FRAGMENTS = tuple(dict.fromkeys(f.lower() for f in (
     ('settings.json', 'settings.local.json', user.DIR_NAME + '/', 'agents.md',
-     'owner-delegations', '.kit.json', 'content/roles', 'content/skills', '.git/hooks',
+     'owner-delegations', '.kit.json', 'content/roles', 'content/skills', 'content/packs', '.git/hooks',
      '.git/config', 'hookspath', 'machine_setup', 'render_content')
     + _CONFIG_DIRS
     + tuple(registry.union('owner_paths'))

@@ -102,7 +102,7 @@
     const readAt = v => { if (!("age" in v)) return u.as_of; const t = Date.parse(u.as_of); return Number.isInteger(v.age) && !isNaN(t) ? new Date(t - v.age * 60000).toISOString() : null; };
     const usage = Object.entries(obj(u.accounts)).map(([account, v]) => ({ id: account, account, five_hour: pct(obj(v).five), seven_day: pct(obj(v).week), measured_at: readAt(obj(v)), ...(obj(v).five_reset !== undefined ? {five_reset: obj(v).five_reset} : {}), ...(obj(v).week_reset !== undefined ? {week_reset: obj(v).week_reset} : {}), ...(obj(v).stale === true ? {stale: true} : {}), ...(obj(v).missing === true ? {missing: true} : {}) }));
     const agents = list(a.agents).map(x => ({ id: String(x.name || ""), model: x.model, effort: x.effort === "-" ? "" : x.effort, role: x.description }));
-    const skills = list(sk.skills).map(x => ({ id: String(x.name || ""), description: x.description }));
+    const skills = list(sk.skills).map(x => ({ id: String(x.name || ""), description: x.description, source: typeof x.source === "string" ? x.source : "" }));
     const pages = pageRows(col);
     return { pages, revision: Number.isInteger(s.revision) ? s.revision : 0, gone, partial, stale,
       push: s.push && typeof s.push === "object" ? s.push : null, code: s.code && typeof s.code === "object" ? s.code : null, watcher: s.watcher && typeof s.watcher === "object" ? s.watcher : null,

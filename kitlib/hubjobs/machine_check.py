@@ -110,30 +110,42 @@ def marketplace(home=None, settings=_READ, folders=None, managed=None):
 
 # ---------------------------------------------------------------- plugin_enabled
 
-def plugin_enabled(home=None, settings=_READ, folders=None):
+def plugin_enabled(home=None, settings=_READ, folders=None, packs=None):
     """One line naming the account folders whose settings.json does not enable the pm-kit plugin
     (enabledPlugins["pm-kit@pm-kit"] absent), with the machine setup command that installs it
-    (docs/machine-setup.md "Default mode"); false is the owner's choice and is silent. A
+    (docs/machine-setup.md "Default mode"); false is the owner's choice and is silent. A line of its
+    own names, for each pack plugin, the folders whose core is enabled but whose settings.json has no
+    entry for the pack (docs/content.md "Packs"; false is again the owner's choice). A
     settings.json that is not a JSON object is its own `could not check` line. `settings`: the plugin
     Settings (default kitlib.pluginsource.layout.load(home)); None checks nothing. `folders`: the
-    account folders (default this machine's)."""
+    account folders (default this machine's). `packs`: the pack plugin ids (default those the
+    export's marketplace lists, kitlib.pluginsource.refresh.pack_ids, so a pack is named only once
+    the export can install it)."""
     from kitlib.host import registry
     from kitlib.machinesetup import plugin
-    from kitlib.pluginsource import layout as plugin_layout
+    from kitlib.pluginsource import layout as plugin_layout, refresh as plugin_refresh
     s = plugin_layout.load(home) if settings is _READ else settings
     if s is None:
         return []
-    lines, absent = [], []
+    ids = plugin_refresh.pack_ids(s.export_dir) if packs is None else packs
+    setup = 'python "%s/tools/machine_setup.py" --apply (docs/machine-setup.md "Default mode")' % (
+        plugin_layout.live_root().replace('\\', '/'))
+    lines, absent, pack_absent = [], [], {pid: [] for pid in ids}
     for d in _account_folders(home) if folders is None else folders:
-        have = plugin.enabled(os.path.join(d, 'settings.json'), registry.PLUGIN_ID)
+        path = os.path.join(d, 'settings.json')
+        have = plugin.enabled(path, registry.PLUGIN_ID)
         if have is None:
             lines.append('could not check the pm-kit plugin in %s: its settings.json is not a JSON object' % d)
         elif have is plugin.ABSENT:
             absent.append(d)
+        elif have is True:
+            for pid in ids:
+                if plugin.enabled(path, pid) is plugin.ABSENT:
+                    pack_absent[pid].append(d)
+    lines[:0] = ['pm-kit pack plugin %s: not enabled in %s: %s' % (pid, ', '.join(ds), setup)
+                 for pid, ds in pack_absent.items() if ds]
     if absent:
-        lines.insert(0, 'pm-kit plugin: not enabled in %s: python "%s/tools/machine_setup.py" --apply '
-                        '(docs/machine-setup.md "Default mode")'
-                     % (', '.join(absent), plugin_layout.live_root().replace('\\', '/')))
+        lines.insert(0, 'pm-kit plugin: not enabled in %s: %s' % (', '.join(absent), setup))
     return lines
 
 

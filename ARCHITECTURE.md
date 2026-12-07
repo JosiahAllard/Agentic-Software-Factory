@@ -51,7 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
-| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient` | owner-files |
+| `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
 | `forbidden`, `scrub`, `machinepaths`, `pieces`, `trailerscheck` | The repo checks, one each: forbidden tokens, owner-specific text, machine paths, the path-to-piece table, commits with no agent trailer. | `scrub` uses `forbidden` | checks |
@@ -180,7 +180,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ### Content
 
-`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` itself, so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none.
+`content/roles/` and `content/skills/`: every role and skill written once. `python tools/render_content.py --write` renders the roles into each host's agents and manifests; every host loads `content/skills/` and each `content/packs/<pack>/skills/` itself (Claude's pack folders through each pack's plugin, where the export places them), so skill text is identical everywhere. Rendered files are committed and open with a generated-file line; `tools/commit.py` renders when a source is committed, the guard refuses a hand edit, and a test fails on drift. Every role exists on every host, with a tier per role and a tier-to-model map per host; a role's own model, where it has one, is `hosts.json` `role_models` (deep-worker runs the host's strongest long-context model). The role list lives only in `content/roles/`: docs/ROSTER.md, the launcher and the backlog policy read it from there. `content/default-profile.md` is the profile a role reads in a repository with none. `content/packs.json` names the packs and their MCP servers, and `content/packs/<pack>/skills/` holds each pack's skills; a repository can turn a pack off in `.kit.json` (`packs`): on Claude each ships as a plugin of its own beside the core, and no core skill or kit code depends on one (docs/content.md "Packs").
 
 ## Packaging
 
@@ -188,7 +188,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 - **The live kit.** The machine runs the kit from an export of pushed main (`pluginsource`): each host installs its thin plugin from that export, and a refresh re-points every account when main moves (docs/plugin-source.md). There is no other way to ship it: no pinned release.
 - **Boot.** Every host entry runs the stdlib-only `boot/kitboot.py` before importing `kitlib`.
 - **Hooks.** The one hook entry (Contracts, "Hook entry"). Each host's shell registers its hooks in a rendered manifest; Codex's hooks are a second plugin whose fixed-bytes stub runs the installed export's entry, so a new kit version asks for no new hook trust.
-- **Bundled per host.** The rendered agents, the skills, the lock, hub and Blender MCP servers, and the host's hooks.
+- **Bundled per host.** The rendered agents, the skills, the lock, hub and Blender MCP servers, and the host's hooks. On Claude the core plugin `pm-kit` holds all but the creative pack's skills and Blender server, which are the plugin `pm-kit-creative` from the same export and marketplace; the launcher turns it off for a repository whose `.kit.json` says so (docs/content.md "Packs").
 - **Instructions.** `AGENTS.md` is canonical; `CLAUDE.md` imports it. The repo profile is `docs/agent-profile.md`; each host's own-folder stub points to it.
 - **Git hooks.** `githooks/` holds `pre-push` and the opt-in `pre-commit`.
 - **Machine setup** runs once per machine and writes nothing into any repository. A repository that wants a committed setup asks for one (`machine_setup.py --repo`).

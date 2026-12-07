@@ -10,9 +10,9 @@ usage and agents again).
   repos(cfg, stored, ...)       -> [{"name", "aliases"}]
   usage(report, clock)          -> {"available", "accounts"|"reason", "as_of"}
   agents(agents_dir)            -> {"available", "agents"|"reason"}
-  skills(skills_dir)            -> {"available", "skills"|"reason"}   (name, description)
-  skill(skills_dir, name)       -> {"name", "description", "body"}|None
-  skill_source(skills_dir, name)-> {"name", "text", "blob"}|None   the whole SKILL.md and its blob
+  skills(skills_dirs)           -> {"available", "skills"|"reason"}   (name, description, source)
+  skill(skills_dirs, name)      -> {"name", "description", "body"}|None
+  skill_source(skills_dirs, name)-> {"name", "text", "blob"}|None  the whole SKILL.md and its blob
   findings(lint_dir)            -> [row]    the maintenance lint's last findings, every repo
   lint_runs(lint_dir)           -> [run]    each repo's last lint run: started, ledger, skip
 """
@@ -175,10 +175,10 @@ def agents(agents_dir):
     return {"available": True, "agents": out}
 
 
-def _skill_file(skills_dir, name):
-    """(description, body) of <skills_dir>/<name>/SKILL.md, or None when it cannot be read."""
+def _skill_file(folder, name):
+    """(description, body) of <folder>/<name>/SKILL.md, or None when it cannot be read."""
     try:
-        with open(os.path.join(skills_dir, name, "SKILL.md"), "rb") as f:
+        with open(os.path.join(folder, name, "SKILL.md"), "rb") as f:
             data = f.read()
     except OSError:
         return None
@@ -191,51 +191,67 @@ def _skill_file(skills_dir, name):
     return fm.get("description", ""), text.decode("utf-8", "replace").strip("\r\n")
 
 
-def skills(skills_dir):
-    """The kit's skills in skills_dir (content/skills, the source: <name>/SKILL.md for each
-    <name> folder): {"available": True, "skills": [{"name", "description"}]} sorted by name,
-    with no body (skill() gives it). `name` is the folder's name, `description` the
-    frontmatter's, empty for a file with none. A folder with no SKILL.md is left out. A missing
-    folder gives {"available": False, "reason"}."""
-    try:
-        names = sorted(os.listdir(skills_dir))
-    except (OSError, TypeError) as e:
-        return {"available": False, "reason": "cannot read %s: %s" % (skills_dir, e)}
+def _listed(skills_dirs):
+    """[(folder, kit-relative folder, its entries)] of each of `skills_dirs` ((folder, kit-relative
+    folder), ...: servesources.skills_dirs) that can be listed."""
     out = []
-    for name in names:
-        got = _skill_file(skills_dir, name)
-        if got is not None:
-            out.append({"name": name, "description": got[0]})
-    return {"available": True, "skills": out}
+    for folder, rel in skills_dirs or ():
+        try:
+            out.append((folder, rel, os.listdir(folder)))
+        except (OSError, TypeError):
+            continue
+    return out
 
 
-def skill(skills_dir, name):
+def _skill_at(skills_dirs, name):
+    """(folder, kit-relative folder) of the first of `skills_dirs` that lists `name`, or None. The
+    name is compared with each folder listing and never joined into a path unless it is one of
+    its entries."""
+    if not isinstance(name, str):
+        return None
+    return next(((folder, rel) for folder, rel, listed in _listed(skills_dirs) if name in listed), None)
+
+
+def skills(skills_dirs):
+    """The kit's skills in `skills_dirs` ((folder, kit-relative folder), ...: the core's
+    content/skills and each pack's content/packs/<pack>/skills, the sources, <name>/SKILL.md for each
+    <name> folder): {"available": True, "skills": [{"name", "description", "source"}]} sorted by
+    name, with no body (skill() gives it). `name` is the folder's name, `description` the
+    frontmatter's, empty for a file with none, `source` the kit-relative path of its SKILL.md. A
+    folder with no SKILL.md is left out, and a name in two folders is the first's (the kit's
+    content check refuses that layout). No folder that can be listed gives
+    {"available": False, "reason"}."""
+    listed = _listed(skills_dirs)
+    if not listed:
+        return {"available": False, "reason": "cannot read %s" % ", ".join(str(f) for f, _ in skills_dirs or ())}
+    out, seen = [], set()
+    for folder, rel, names in listed:
+        for name in sorted(names):
+            got = None if name in seen else _skill_file(folder, name)
+            if got is not None:
+                seen.add(name)
+                out.append({"name": name, "description": got[0], "source": "%s/%s/SKILL.md" % (rel, name)})
+    return {"available": True, "skills": sorted(out, key=lambda r: r["name"])}
+
+
+def skill(skills_dirs, name):
     """One skill, {"name", "description", "body"} (the text after the frontmatter), or None when
-    `name` is not one of the folders skills() lists. The name is compared with the folder
-    listing and never joined into a path unless it is one of its entries."""
-    try:
-        listed = os.listdir(skills_dir)
-    except (OSError, TypeError):
-        return None
-    if not isinstance(name, str) or name not in listed:
-        return None
-    got = _skill_file(skills_dir, name)
+    `name` is not one of the folders skills() lists (_skill_at)."""
+    at = _skill_at(skills_dirs, name)
+    got = None if at is None else _skill_file(at[0], name)
     return None if got is None else {"name": name, "description": got[0], "body": got[1]}
 
 
-def skill_source(skills_dir, name):
+def skill_source(skills_dirs, name):
     """One skill's whole source, {"name", "text", "blob"}: the SKILL.md text, front matter and all
     (UTF-8, CRLF read as LF), and the git blob id of that text (a skill edit's base_blob: the
     text as served, as git stores a text file, so a CRLF checkout has its blob on main), or None when `name` is not one of the listed folders or the file cannot be read as UTF-8. The
-    name is compared with the folder listing as skill() does."""
-    try:
-        listed = os.listdir(skills_dir)
-    except (OSError, TypeError):
-        return None
-    if not isinstance(name, str) or name not in listed:
+    name is found as skill() finds it."""
+    at = _skill_at(skills_dirs, name)
+    if at is None:
         return None
     try:
-        with open(os.path.join(skills_dir, name, "SKILL.md"), "rb") as f:
+        with open(os.path.join(at[0], name, "SKILL.md"), "rb") as f:
             data = f.read()
         text = data.decode("utf-8")
     except (OSError, UnicodeDecodeError):

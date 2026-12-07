@@ -539,7 +539,8 @@
    "layer": "services",
    "same_layer": [
     "hubvalidate",
-    "hubclient"
+    "hubclient",
+    "modulemap"
    ]
   },
   "pieces": {
@@ -1827,6 +1828,12 @@
   },
   {
    "from": "hosts",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "hosts",
    "to": "platform",
    "kind": "build",
    "why": "entry uses base"
@@ -2685,6 +2692,12 @@
   },
   {
    "from": "machinesetup",
+   "to": "content",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "machinesetup",
    "to": "config",
    "kind": "build",
    "why": "apps uses facts"
@@ -2913,6 +2926,12 @@
   },
   {
    "from": "opt-agenttemp",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "opt-agenttemp",
    "to": "proc",
    "kind": "build",
    "why": "entry uses base"
@@ -3008,6 +3027,12 @@
    "why": "entry uses facts"
   },
   {
+   "from": "opt-usage",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
    "from": "ownerfiles",
    "to": "config",
    "kind": "build",
@@ -3038,8 +3063,20 @@
    "why": "same layer (services): ownerfiles's row names hubvalidate"
   },
   {
+   "from": "ownerfiles",
+   "to": "modulemap",
+   "kind": "build",
+   "why": "same layer (services): ownerfiles's row names modulemap"
+  },
+  {
    "from": "pieces",
    "to": "config",
+   "kind": "build",
+   "why": "services uses facts"
+  },
+  {
+   "from": "pluginsource",
+   "to": "content",
    "kind": "build",
    "why": "services uses facts"
   },

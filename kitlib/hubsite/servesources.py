@@ -6,7 +6,7 @@ from a Sources; a test hands it one of stand-ins.
   machine_sources(home=None, sync=True, jobs=())
                                                 this machine's Sources, from its machine config,
                                                 with the timed jobs it is handed
-  agents_dir(), skills_dir()                    the kit's agent definitions and skill sources
+  agents_dir(), skills_dirs()                   the kit's agent definitions and skill sources
 """
 import json
 import os
@@ -40,7 +40,7 @@ class Sources(object):
                    check accepts without a repos/ document; None: none
       usage        callable() -> the lines kitlib.launcher.usage prints
       agents       the folder of agent definitions
-      skills       the folder of skill sources (content/skills: <name>/SKILL.md each)
+      skills       the folders of skill sources, ((folder, kit-relative folder), ...): skills_dirs
       backlog      callable(refresh_s) -> a kitlib.hubsite.backlog.Views (or its like: get, start,
                    stop, days, clock, timer_error; a callable `wait`, when it has one, is
                    wrapped by build(), and its get() is then also called with `stop=`, the
@@ -171,9 +171,12 @@ def agents_dir(environ=None):
     return os.path.join(kitroot.root(), os.path.normpath(shell), 'agents')
 
 
-def skills_dir():
-    """The kit's skill sources, <kit>/content/skills: never a host's rendered copy."""
-    return os.path.join(kitroot.root(), 'content', 'skills')
+def skills_dirs():
+    """The kit's skill sources, ((folder, kit-relative folder), ...): kitlib.content.skill_folders
+    of the kit (content/skills, then each content/packs/<pack>/skills), never a host's rendered copy."""
+    from kitlib import content as kcontent
+    root = kitroot.root()
+    return tuple((os.path.join(root, *rel.split('/')), rel) for rel, _pack in kcontent.skill_folders(root))
 
 
 def _configured_repos(cfg, toplevel=None):
@@ -240,7 +243,7 @@ def machine_sources(home=None, sync=True, jobs=()):
         raise ConfigError(str(e))
     src = Sources(tokens=_token.folder(home), pm_data=pm,
                   notices=pmwatch.configured_notice_dir(path),
-                  agents=agents_dir(), skills=skills_dir(),
+                  agents=agents_dir(), skills=skills_dirs(),
                   sync=gitsync.GitSync if sync else None, home=home)
     # The timed jobs, as handed (no line here per job). `sync` is false only for a scratch store
     # (tools/hub.py serve --store), which runs no machine job.

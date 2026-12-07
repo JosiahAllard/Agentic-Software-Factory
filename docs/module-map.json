@@ -539,7 +539,8 @@
    "layer": "services",
    "same_layer": [
     "hubvalidate",
-    "hubclient"
+    "hubclient",
+    "modulemap"
    ]
   },
   "pieces": {
@@ -3036,6 +3037,12 @@
    "to": "hubvalidate",
    "kind": "build",
    "why": "same layer (services): ownerfiles's row names hubvalidate"
+  },
+  {
+   "from": "ownerfiles",
+   "to": "modulemap",
+   "kind": "build",
+   "why": "same layer (services): ownerfiles's row names modulemap"
   },
   {
    "from": "pieces",

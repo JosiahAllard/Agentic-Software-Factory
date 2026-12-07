@@ -355,6 +355,23 @@ class Recorded(Base):
                        detached=True, env=env)
         self.assertIn([p.pid, ct], r.rec["hosts"])
 
+    def test_a_run_records_its_booking_session_name_from_its_hosts_alone(self):
+        # The successor's stop reads it (docs/lock-api.md "Who may"); a run with no surely-live
+        # host records none and stays owner-only.
+        seen = []
+
+        def named(pairs):
+            seen.append(pairs)
+            return pairs[0], "sess-a1"
+        for hosts, want in (([[20, 200]], "sess-a1"), ([], None)):
+            with self.subTest(hosts=hosts), mock.patch.object(rm, "booking_hosts", lambda a: hosts), \
+                    mock.patch.object(rm, "session_host", named):
+                seen.clear()
+                r = rm.Run(self.store, self.layout(), "kit", "t", "engine-test", None, [], "waiting",
+                           env=clean_env())
+                self.assertEqual(r.rec["session_name"], want)
+                self.assertEqual(seen, [hosts] if hosts else [])
+
     def test_book_records_the_kinds_guide(self):
         self.confine(1)
         s = rm.book("engine-test", "kit", "t", cores=1, store=self.store, env=clean_env())

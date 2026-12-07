@@ -29,6 +29,7 @@ import datetime
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -47,6 +48,7 @@ from kitlib.lock.store import (EXIT_REQUIRE, EXIT_USAGE, LockError, Settings,  #
                                Store, caller, iso, new_id, utc_now)
 from kitlib.loadnode import box, dispatch                          # noqa: E402
 from kitlib.proc import bash                                       # noqa: E402
+from kitlib.proc import spawn                                      # noqa: E402
 # Not used here: loaded at start because kitlib.proc.daemons imports it inside functions that run
 # at the end of a run, and a first load then could read a checkout a landing has rewritten.
 from kitlib.proc import tcp                                        # noqa: E402, F401
@@ -227,8 +229,8 @@ def parser():
     t.add_argument("--force", action="store_true",
                    help="kept for old scripts; ending another session's run is the owner's "
                         "and needs no flag (an agent is refused, exit 2). An agent ends a "
-                        "scheduled run past twice its guide with plain `stop`; --force stays "
-                        "the owner's")
+                        "scheduled run past twice its guide, or a run its launcher session's "
+                        "predecessor booked, with plain `stop`; --force stays the owner's")
     o = sub.add_parser("top", allow_abbrev=False,
                        help="the owner's: move a waiting run to the front of the queue (runs "
                             "holding slots keep them)")
@@ -407,10 +409,46 @@ def cmd_status(a, store):
     return 0
 
 
+SUCCESSION_TIMEOUT_S = 30      # a python start, sessions.json, one hub ask, one process listing
+
+
+def succession_of(d):
+    """The successor fact of run record d, from `launch.py succession` in this tool's own folder
+    (a child process: the launcher and the hub client stay out of the lock's imports and
+    LOCK_PATHS). Its last non-empty stdout line is the fact. Anything else is {error}, which
+    authorize refuses (docs/lock-api.md "Who may", "A successor's stop")."""
+    argv = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "launch.py"),
+            "succession", "--booking", d.get("session_name") or "", "--repo", d.get("repo") or ""]
+    try:
+        p = spawn.run(argv, capture_output=True, encoding="utf-8", errors="replace",
+                      timeout=SUCCESSION_TIMEOUT_S)     # no window (kitlib.proc.spawn)
+    except subprocess.TimeoutExpired:
+        return {"error": "launch.py succession timed out after %d s" % SUCCESSION_TIMEOUT_S}
+    except OSError as e:
+        return {"error": "cannot start launch.py succession: %s: %s" % (type(e).__name__, e)}
+    lines = [x for x in (p.stdout or "").splitlines() if x.strip()]
+    try:
+        fact = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        fact = None
+    if isinstance(fact, dict) and (p.returncode == 0) == ("error" not in fact):
+        return fact
+    err = [x for x in (p.stderr or "").splitlines() if x.strip()]
+    return {"error": "launch.py succession exited %s with no fact%s" % (
+        p.returncode, ": " + err[-1].strip() if err else "")}
+
+
 def cmd_stop(a, store):
-    r = api.end_run(actor(a, store), a.id, store)
+    r, d = api.end_run(actor(a, store), a.id, store), {}
+    if not r["ok"] and r["error"]["code"] == "forbidden":
+        d = api.run_record(a.id, store) or {}
+        if d.get("ok") is not False and d.get("session_name"):     # a successor's stop: ask again with the fact
+            r = api.end_run(actor(a, store), a.id, store, succession=succession_of(d))
     if not r["ok"]:
         return api_result(r)
+    if r["result"].get("successor"):
+        out("run %s was booked by %s; you succeed it, so it is asked to stop as a successor stop"
+            % (a.id, d.get("session_name")))
     budget = store.settings.stop_s
     limit, hook = time.monotonic() + budget, None
     while time.monotonic() < limit:

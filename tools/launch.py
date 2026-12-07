@@ -21,6 +21,7 @@ gets a PM_KIT_ROLE mark. Exit codes: 0 done; 1 refused or failed; 2 a stop refus
 usage; 130 Ctrl+C.
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -196,7 +197,27 @@ def parser():
 
     i = sub.add_parser('install-autostart', help='retired: refuses, registers nothing (the hub restarts agents)')
     i.add_argument('--what-if', action='store_true')
+
+    public = '{%s}' % ','.join(sub.choices)
+    c = sub.add_parser('succession')        # hidden: machine_lock.py stop's, not a person's (main)
+    c.add_argument('--booking', required=True)
+    c.add_argument('--repo', required=True)
+    sub.metavar = public                    # usage and -h list the public commands only
     return p
+
+
+def succession(a, host):
+    """The hidden `succession`: the successor fact machine_lock.py stop asks for
+    (kitlib.launcher.handoff.succession, docs/lock-api.md "A successor's stop"), one JSON object
+    on stdout. Exit 0 a fact; 1 {error}, also when the launcher or hub settings cannot be read."""
+    try:
+        from kitlib.hubclient import client, settings as hub_settings    # only here
+        fact = handoff.succession(a.booking, a.repo, S.load(host.home),
+                                  client.hub_client(hub_settings.load(home=host.home).port))
+    except Exception as e:          # noqa: BLE001 - any failure is an {error}: the lock refuses
+        fact = {'error': 'cannot read the launcher or the hub: %s: %s' % (type(e).__name__, e)}
+    print(json.dumps(fact, sort_keys=True))
+    return 1 if 'error' in fact else 0
 
 
 SESSION_EXCLUSIVE = (('org', '--org'), ('brief', '--brief'), ('name', '--name'), ('agent', '--agent'),
@@ -294,6 +315,8 @@ def run(a, settings, host):
 
 def main(argv=None, host=None):
     a = parser().parse_args(argv)
+    if a.cmd == 'succession':
+        return succession(a, host or Host())
     fresh, host = host is None, host or Host()
     try:
         if fresh:

@@ -52,7 +52,7 @@ from ctypes import wintypes
 import kitlib.platform
 from kitlib.fs import atomic, quarantine
 from kitlib.fs import replace as fsreplace
-from kitlib.host import registry
+from kitlib.host import registry, sessionmark
 from kitlib.platform import PlatformUnsupported, dll
 from kitlib.platform.linux import locks
 from kitlib.platform.linux import paths as linux_paths
@@ -330,6 +330,28 @@ def booking_hosts(pairs, snap=None, hosts=None, live=None):
         return found
     except Exception:
         return []
+
+
+def session_host(pairs):
+    """([pid, ctime], name) of the outermost agent host among pairs ([pid, ctime]: a caller's
+    ancestors, or a run's booking hosts): the one listed as an agent host image (agent_hosts) that
+    started first, as a parent starts before its child. `name` is that host's own session name, the
+    --remote-control (else -n) value of its live command line (sessionmark.rc_name); None when
+    that host has none or it cannot be read, never an inner host's, so a nested `claude -n <name>`
+    under an unnamed session names nothing. (None, None) when there is no agent host or the
+    listing or the host registry cannot be read. The successor stop reads it (api.end_run)."""
+    try:
+        names = {int(p): (n or "").lower() for p, _pp, n in process.snapshot()}
+        hosts = agent_hosts()
+        found = sorted(([int(p), int(c)] for p, c in pairs or () if names.get(int(p)) in hosts),
+                       key=lambda h: h[1])
+        if not found:
+            return None, None
+        top = found[0]
+        return top, sessionmark.rc_name(process.command_line(top[0], top[1]))
+    except Exception:
+        return None, None
+
 
 # WMI's provider host: the parent of every process Win32_Process.Create starts (kitlib.lock.detach,
 # a detached lock run or a submitted landing). It is listed, but this user cannot open it, so a

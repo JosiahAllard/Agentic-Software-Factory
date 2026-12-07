@@ -1,10 +1,11 @@
 """The hand-off note a successor is told to read (docs/launcher.md "Hand-off")."""
 import unittest
+from unittest import mock
 
 from kitlib.launcher import handoff, start
 from kitlib.launcher import state as files
 from kitlib.launcher.settings import LaunchError
-from tests.launcher.fakes import FakeHost, Home
+from tests.launcher.fakes import FakeHost, Home, session, windows_text
 
 AGENT = {'repo': 'alpha', 'agent': True, 'stem': 'alpha-coord', 'state': 'entry-state.md', 'account': 1,
          'name': 'alpha-coord-a1'}
@@ -97,6 +98,82 @@ class HandoffState(unittest.TestCase):
         with self.assertRaisesRegex(LaunchError, '--state takes one --session'):
             handoff.handoff(self.h.settings, self.host, all_=True, account='2', state='Z/state-r2.md')
         self.assertEqual(self.host.opened, [])
+
+
+class Hub(object):
+    """A hub client stand-in: GET /handoffs?from=<key> answers that key's newest record."""
+
+    def __init__(self, newest=None, error=None):
+        self.newest, self.error, self.asked = newest or {}, error, []
+
+    def get(self, path, role=None, query=None, timeout=None):
+        self.asked.append((path, query))
+        if self.error:
+            raise self.error
+        rec = self.newest.get((query or {}).get('from'))
+        return {'items': [rec] if rec else []}
+
+
+COMBAT = {'repo': 'retribution', 'agent': 'trainer', 'stem': 'combat-training', 'state': 's.md',
+          'account': 3, 'name': 'combat-training-a3'}
+CHECKIN = {'id': 'H-122', 'from': 'combat', 'kind': 'checkin', 'state_path': 'Z:/s.md'}
+
+
+class Succession(unittest.TestCase):
+    """handoff.succession: the fact a successor's machine-lock stop carries (docs/lock-api.md
+    "Who may"). It never raises; whatever it cannot read or match is an error."""
+
+    def setUp(self):
+        windows_text(self)
+        self.h = Home(self)
+        self.h.write_state('sessions.json', {'_note': 'x', 'combat': dict(COMBAT),
+                                             'retribution': dict(COMBAT, stem='retribution-coordinator',
+                                                                 name='retribution-coordinator-a3')})
+        self.rows = [session(4242, 'combat-training-a3'), session(5151, 'retribution-coordinator-a3')]
+        ctime = mock.patch.object(handoff.process, 'proc_ctime', lambda pid: pid * 10)
+        ctime.start()
+        self.addCleanup(ctime.stop)
+
+    def fact(self, booking='combat-training-a1', repo='Retribution', hub=None, rows=None):
+        return handoff.succession(booking, repo, self.h.settings,
+                                  hub or Hub({'combat': CHECKIN}), self.rows if rows is None else rows)
+
+    def test_a_chain_of_the_same_stem_succeeds_the_booking_session(self):
+        for booking in ('combat-training-a1', 'combat-training-a2-r3', 'combat-training'):
+            with self.subTest(booking):
+                self.assertEqual(self.fact(booking), {
+                    'name': 'combat-training-a3', 'host': [4242, 42420], 'succeeds': booking,
+                    'repo': 'retribution', 'key': 'combat', 'checkin': 'H-122'})
+
+    def test_each_refusal_is_an_error(self):
+        cases = (
+            ('another stem', dict(booking='combat-trainer-a1'), 'no launcher sessions'),
+            ('a stem renamed away', dict(booking='combat-old-a1'), 'no launcher sessions'),
+            ('another repo', dict(repo='GriffBall'), "not the run's GriffBall"),
+            ('no booking name', dict(booking=None), 'names no booking session'),
+            ('the newest record is a hand-off', dict(hub=Hub({'combat': dict(CHECKIN, kind='handoff')})),
+             'is handoff, not a check-in'),
+            ('no record', dict(hub=Hub({})), 'is none, not a check-in'),
+            ('the hub cannot be read', dict(hub=Hub(error=OSError('down'))),
+             'cannot read the succession: OSError: down'),
+            ('no live session', dict(rows=[]), 'no live sessions are named combat-training-a3'),
+            ('two live sessions of the name', dict(rows=[session(4242, 'combat-training-a3'),
+                                                          session(4343, 'combat-training-a3')]),
+             '2 live sessions are named combat-training-a3'))
+        for label, kw, want in cases:
+            with self.subTest(label):
+                got = self.fact(**kw)
+                self.assertEqual(list(got), ['error'], got)
+                self.assertIn(want, got['error'])
+
+    def test_unreadable_sessions_are_an_error(self):
+        with open(files.path(self.h.settings, files.SESSIONS), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        self.assertIn('cannot read the succession: LaunchError', self.fact()['error'])
+
+    def test_a_creation_time_it_cannot_read_is_an_error(self):
+        with mock.patch.object(handoff.process, 'proc_ctime', lambda pid: None):
+            self.assertIn('creation time', self.fact()['error'])
 
 
 if __name__ == '__main__':

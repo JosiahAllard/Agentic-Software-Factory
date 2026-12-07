@@ -29,8 +29,9 @@ that settles it ends that coordinator's turn:
   1. What the run holds, never noted (each is another path's): autostart off; not exactly one live
      session of the stem; RECYCLE_CAP recycles in CAP_WINDOW_S already (a session that stood down
      would never be restarted); a crossing open for the key (usage_crossover.open_crossings); a
-     ready record taken (`ready` with a kind); its newest hand-off record a `restart` or `stop`
-     newer than the session's start that the ready pass has not judged (C-number above `ready.c`).
+     ready record taken (`ready` with a kind); its newest hand-off record newer than the session's
+     start and either a `handoff` (a checkpoint the usage crossover asked for) or a `restart` or
+     `stop` that the ready pass has not judged (C-number above `ready.c`).
   2. Memory, from the run's own listing: the root unread is noted and nothing asked; at or under
      the limit is noted.
   3. Over the limit: the transcript (main and subagent writes, the host's finder): missing,
@@ -141,9 +142,11 @@ def _held(entry, live, ready, newest, crossing, now):
         return True
     if len(D.recent(ready.get('recycles'), now)) >= C.RECYCLE_CAP:
         return True
-    at, born = C.item_epoch(newest or {}), C.row_created({'Created': live[0].created})
-    return ((newest or {}).get('kind') in C.READY_KINDS and D.c_number(newest) > ready.get('c', -1)
-            and (at is None or born is None or at > born))
+    kind = (newest or {}).get('kind')
+    if kind != 'handoff' and not (kind in C.READY_KINDS and D.c_number(newest) > ready.get('c', -1)):
+        return False
+    at, born = C.item_epoch(newest), C.row_created({'Created': live[0].created})
+    return at is None or born is None or at > born
 
 
 def memory_pass(settings, hub, write, sessions, listed, records, now, notes):

@@ -1834,7 +1834,7 @@ class MemoryJob(JobBase):
         super().setUp()
         self.live = [self.OLD]
         for target, name, value in (
-                (M.platform, 'private_bytes', lambda pid, ctime=None: None if pid not in self.mem else self.mem[pid] * MB),
+                (M.platform, 'private_bytes', lambda pid: None if pid not in self.mem else self.mem[pid] * MB),
                 (M, 'queued_landing', self.queued)):
             p = mock.patch.object(target, name, value, create=target is M.platform)
             p.start()
@@ -1940,21 +1940,45 @@ class MemoryJob(JobBase):
             ('the recycle cap is full', lambda: self.write(C.STATE_FILE, {'kit': {'ready': {
                 'c': 4, 'recycles': [self.now - 3600 * i for i in range(1, C.RECYCLE_CAP + 1)]}}})),
             ('autostart is off', autostart_off),
-            ('two sessions of the stem run', two_sessions))
-        for name, hold in cases + (('nothing holds it', lambda: None),):
+            ('two sessions of the stem run', two_sessions),
+            ('a ready record is taken', lambda: self.write(C.STATE_FILE, {'kit': {'ready': {
+                'c': 5, 'kind': 'restart', 'old': self.OLD, 'pid': 10, 'at': iso(self.now - 600),
+                'created': iso(NOW - 3600), 'account': '1', 'new': self.NEW, 'start_at': self.now - 100}}})),
+            ('a restart record newer than the session is not judged yet', lambda: self.asked(at_ago=40)),
+            ('a handoff record is newer than the session', lambda: self.newest.update(
+                kit=ready_rec('handoff', 5, self.now - 600))))
+        passes = (('nothing holds it', lambda: None),
+                  ('a handoff record is older than the session', lambda: self.newest.update(
+                      kit=ready_rec('handoff', 5, NOW - 7200))))
+        for name, hold in cases + passes:
             with self.subTest(name):
                 self.write('usage-crossover.json', {'crossings': {}})
                 self.write(C.STATE_FILE, {})
                 self.sessions['kit'] = dict(ENTRY)
                 self.write('sessions.json', self.sessions)
-                self.live = [self.OLD]
+                self.live, self.newest, self.sent = [self.OLD], {}, []
+                self.wrote = {self.OLD: self.now - 2 * M.IDLE_S}
                 hold()
                 note = self.go()
-                if name == 'nothing holds it':
+                if (name, hold) in passes:
                     self.assertIn('kit: memory 1500 MB over 1024 MB, idle: asked to restart', note)
                     continue
                 self.assertNotIn('memory', note)
                 self.assertEqual(self.sent, [])
+
+    def test_an_entry_that_is_no_coordinator_is_never_read(self):
+        reads = []
+        self.born['plain-a1'] = (13, NOW - 3600)        # sessions.json's plain entry, running
+        for name, entry in (('no agent', dict(ENTRY, agent=False)), ('no stem', {k: v for k, v in ENTRY.items() if k != 'stem'})):
+            with self.subTest(name):
+                self.born[self.OLD] = (10, NOW - 3600)
+                self.sessions['kit'] = entry
+                self.write('sessions.json', self.sessions)
+                self.live = [self.OLD, 'plain-a1']
+                with mock.patch.object(M, 'tree_mb', lambda tree: reads.append(tree) or 5000):
+                    note = self.go()
+                self.assertNotIn('memory', note)
+                self.assertEqual((reads, self.sent), ([], []))
 
     def test_a_restart_record_after_the_hubs_ask_waits_while_a_work_process_runs(self):
         self.write(C.STATE_FILE, {'kit': {'memory': {'pid': 10, 'created': iso(NOW - 3600), 'asked_at': NOW - 1200,

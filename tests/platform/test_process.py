@@ -56,11 +56,10 @@ class Process(unittest.TestCase):
         self.assertTrue(process.alive(os.getpid(), process.own_ctime()))
         self.assertFalse(process.alive(os.getpid(), process.own_ctime() + 1))
 
-    def test_private_bytes_reads_this_process_and_none_at_another_ctime(self):
-        own = process.private_bytes(os.getpid(), process.own_ctime())
-        self.assertGreater(own, 1 << 20)
-        self.assertGreater(process.private_bytes(os.getpid()), 0)
-        self.assertIsNone(process.private_bytes(os.getpid(), process.own_ctime() + 1))
+    def test_private_bytes_reads_this_process_and_none_when_it_cannot_open(self):
+        self.assertGreater(process.private_bytes(os.getpid()), 1 << 20)
+        with denied(os.getpid()):
+            self.assertIsNone(process.private_bytes(os.getpid()))
 
     def test_a_ctime_that_is_not_a_number_is_alive_when_the_handle_opens(self):
         self.assertTrue(process.alive(os.getpid(), "x"))

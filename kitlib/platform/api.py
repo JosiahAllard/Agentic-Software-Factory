@@ -13,8 +13,9 @@ Process
   descendants(pid, ctime, snap=None)
                                     [(pid, ctime)] of every live process under it
   command_line(pid, ctime=None)     its command line, or None
-  private_bytes(pid, ctime=None)    its private memory in bytes (Windows: PrivateUsage, the commit
-                                    charge; Linux: RssAnon plus VmSwap), or None
+  private_bytes(pid)                its private memory in bytes (Windows: PrivateUsage, the commit
+                                    charge; Linux: RssAnon plus VmSwap), or None; no ctime: the
+                                    caller matches the process by its listing row
   kill_tree(pid, ctime, code=1, snap=None)
                                     end it and every live process under it, each verified by
                                     its ctime; {pid: result}

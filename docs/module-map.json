@@ -2692,6 +2692,12 @@
   },
   {
    "from": "machinesetup",
+   "to": "content",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "machinesetup",
    "to": "config",
    "kind": "build",
    "why": "apps uses facts"
@@ -3065,6 +3071,12 @@
   {
    "from": "pieces",
    "to": "config",
+   "kind": "build",
+   "why": "services uses facts"
+  },
+  {
+   "from": "pluginsource",
+   "to": "content",
    "kind": "build",
    "why": "services uses facts"
   },

@@ -431,8 +431,9 @@ class HostConformance(object):
 
     def test_skills_ship_when_declared(self):
         """A host with skills ships every skill file: copied byte for byte by its renderer, or
-        loaded from content/skills itself, which its plugin manifest names (docs/content.md
-        "Manifests")."""
+        loaded from its skill folder itself (content/skills, content/packs/<pack>/skills), which
+        a manifest of its names: the host's plugin manifest, or the pack's own
+        (shell/packs/<pack>/, whose ./skills/ the export fills; docs/content.md "Manifests")."""
         if not self.entry.capabilities.skills:
             return
         c = kcontent.load(self.KIT_ROOT)
@@ -442,8 +443,15 @@ class HostConformance(object):
         if not missing:
             return
         manifests = r.manifests(kcontent.load_kit(self.KIT_ROOT), c) if hasattr(r, 'manifests') else {}
-        self.assertTrue([p for p, d in manifests.items() if ('./%s/' % kcontent.SKILLS_REL).encode() in d],
-                        'skills neither copied nor named in a manifest: %s' % missing[:3])
+        pack_of = {n: p.name for p in c.packs for n in p.skills}
+        for folder, pack in kcontent.skill_folders(self.KIT_ROOT):
+            if not [m for m in missing if pack_of.get(m.split('/')[0]) == pack]:
+                continue
+            named = [p for p, d in manifests.items() if ('./%s/' % folder).encode() in d]
+            if pack is not None:
+                named += [p for p, d in manifests.items() if '/packs/%s/' % pack in p and b'"./skills/"' in d]
+            with self.subTest(folder=folder):
+                self.assertTrue(named, 'skills of %s neither copied nor named in a manifest: %s' % (folder, missing[:3]))
 
     def test_manifests_carry_kit_json_version(self):
         r = self.renderer()

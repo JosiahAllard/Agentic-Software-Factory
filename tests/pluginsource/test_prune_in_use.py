@@ -236,6 +236,30 @@ class CachePruneTest(unittest.TestCase):
         self.assertEqual(self.acts(rows)['0.1.0-main.10'], 'removed')
         self.assertEqual(sorted(os.listdir(plugin_prune.cache_dir(a))), ['0.1.0-main.11', '0.1.0-main.20'])
 
+    def test_a_pack_plugins_cache_is_pruned_against_its_own_install_record(self):
+        """The creative pack's cache (pm-kit\\pm-kit-creative) beside the core's: each version
+        folder kept or removed by the pack's install record and the texts naming the pack's path."""
+        pack, pid = registry.PACK_PLUGINS['creative'], registry.pack_plugin_id('creative')
+        a = self.account('.claude-1', ['0.1.0-main.1', '0.1.0-main.2'], installed='0.1.0-main.2')
+        cache = plugin_prune.cache_dir(a, pack)
+        for i, v in enumerate(['0.1.0-main.1', '0.1.0-main.2', '0.1.0-main.3', '0.1.0-main.4']):
+            os.makedirs(os.path.join(cache, v))
+            os.utime(os.path.join(cache, v), (self.old + i * 60, self.old + i * 60))
+        rows = plugin_prune.prune_caches([a], reads(), now=self.now)
+        self.assertEqual({os.path.basename(p) for p, act, why in rows
+                          if os.path.dirname(p) == cache and act == 'kept' and pid in why},
+                         {'0.1.0-main.1', '0.1.0-main.2', '0.1.0-main.3', '0.1.0-main.4'})  # no pack record
+        with open(os.path.join(a, 'plugins', 'installed_plugins.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'version': 2, 'plugins': {
+                registry.PLUGIN_ID: [{'scope': 'user', 'installPath': os.path.join(plugin_prune.cache_dir(a), '0.1.0-main.2')}],
+                pid: [{'scope': 'user', 'installPath': os.path.join(cache, '0.1.0-main.3')}]}}, fh)
+        named = r'node C:\h\.claude-1\plugins\cache\pm-kit\%s\0.1.0-main.1\x.js' % pack
+        rows = plugin_prune.prune_caches([a], reads([named]), apply=True, now=self.now)
+        self.assertEqual({os.path.basename(p): act for p, act, _why in rows if os.path.dirname(p) == cache},
+                         {'0.1.0-main.1': 'kept', '0.1.0-main.2': 'removed', '0.1.0-main.3': 'kept',
+                          '0.1.0-main.4': 'kept'})
+        self.assertEqual(os.listdir(plugin_prune.cache_dir(a)), ['0.1.0-main.2'])       # the core's own prune
+
     def test_an_unreadable_install_record_keeps_the_whole_account(self):
         a = self.account('.claude-2', ['0.1.0-main.1', '0.1.0-main.2', '0.1.0-main.3'], record=False)
         with open(os.path.join(a, 'plugins', 'installed_plugins.json'), 'w', encoding='utf-8') as fh:

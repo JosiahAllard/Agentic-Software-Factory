@@ -567,8 +567,8 @@ class ApiCase(httpfix.ListenerCase):
                     coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
                     processes=list, launcher_accounts=lambda: list(roles.ACCOUNTS),
                     # the branch a skill edit's done names holds its text
-                    kit_blob=lambda branch, path: roles.skilledits.git_blob(
-                        roles.SKILL_EDIT.encode('utf-8')))
+                    kit_blob=lambda branch, skill: (roles.skilledits.source_path(skill), roles.skilledits.git_blob(
+                        roles.SKILL_EDIT.encode('utf-8'))))
         a.coord_start = roles.queued     # serve.build sets it from the restart job
         lis = self.listener(a)
         for route in api.ROUTES:

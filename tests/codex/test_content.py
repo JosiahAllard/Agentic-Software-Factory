@@ -218,6 +218,15 @@ class Tokens(unittest.TestCase):
 
 
 class Manifests(unittest.TestCase):
+    def test_the_skills_list_names_each_pack_folder_that_holds_a_skill(self):
+        """content/skills/, then each pack's content/packs/<pack>/skills/ by name; a pack with no
+        skill (an mcp-only pack) has no folder to name."""
+        c = kcontent.load(ROOT)
+        packs = (hc.Pack('zeta', ('z-skill',), ()), hc.Pack('alpha', ('a-skill',), ('blender',)),
+                 hc.Pack('empty', (), ('suno',)))
+        got = cc.plugin_skills(dataclasses.replace(c, packs=tuple(sorted(packs, key=lambda p: p.name))))
+        self.assertEqual(got, ['./content/skills/', './content/packs/alpha/skills/', './content/packs/zeta/skills/'])
+
     def test_the_plugin_files(self):
         kit = kcontent.load_kit(ROOT)
         files = cc.renderer().manifests(kit, kcontent.load(ROOT))
@@ -227,10 +236,11 @@ class Manifests(unittest.TestCase):
         # root, the export (no $schema and no extensions: the live Codex refuses that form).
         # No hooks: they are the separate plugin pm-kit-hooks (hosts/codex/shell/hooks-plugin).
         self.assertEqual(sorted(plugin), ['description', 'mcpServers', 'name', 'skills', 'version'])
-        self.assertEqual(plugin['skills'], './content/skills/')
+        # Codex loads every pack (no per-repository switch): the core folder, then each pack's.
+        self.assertEqual(plugin['skills'], ['./content/skills/', './content/packs/creative/skills/'])
         self.assertEqual(plugin['mcpServers'], './hosts/codex/shell/mcp.json')
-        for key in ('skills', 'mcpServers'):
-            self.assertTrue(os.path.exists(os.path.join(ROOT, *plugin[key][2:].strip('/').split('/'))), key)
+        for rel in plugin['skills'] + [plugin['mcpServers']]:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, *rel[2:].strip('/').split('/'))), rel)
         # Codex starts a plugin's MCP server in its cache copy and expands no ${PLUGIN_ROOT}.
         servers = json.loads(files[cc.MCP_REL])
         self.assertEqual(sorted(servers), ['mcpServers'])
@@ -291,8 +301,10 @@ class Manifests(unittest.TestCase):
     def test_claude_and_codex_list_the_same_mcp_servers(self):
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         codex = set(json.loads(files[cc.MCP_REL])['mcpServers'])
-        with open(os.path.join(ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
-            claude = set(json.load(f)['mcpServers'])
+        claude = set()      # Claude's core plugin and its pack plugins together (Codex has no packs)
+        for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
+            with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
+                claude |= set(json.load(f)['mcpServers'])
         self.assertEqual(codex, claude)
         self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'kit'})
 

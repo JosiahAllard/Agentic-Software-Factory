@@ -14,7 +14,8 @@ What it reports, in each config folder:
 - In a real `tools` or `knowledge` folder, each entry that is a link into this kit or the older
   clone. A real folder at one of the names an earlier setup linked (TOOL_LINKS, KNOWLEDGE_LINKS) is
   noted and left as it is; nothing is renamed or deleted.
-- In a real `skills` folder, each link at a kit skill's name (a folder under SKILLS_DIR) into this
+- In a real `skills` folder, each link at a kit skill's name (a folder under a skill folder,
+  kitlib.content.skill_folders) into this
   kit (MOVED_SKILLS_DIRS included) or the older clone; the plugin loads those skills. A link at
   another name into either is noted and left: the kit has no such skill, so a repo-local skill
   moves to its repo first.
@@ -38,7 +39,6 @@ TOOL_LINKS = (('machine_lock', 'tools'), ('kitlib', 'kitlib'), ('comfy', 'option
               ('procwatch', 'optional/procwatch'), ('usage', 'optional/usage'),
               ('agenttemp', 'optional/agenttemp'))
 KNOWLEDGE_LINKS = (('asset-generation', 'knowledge/asset-generation'),)
-SKILLS_DIR = 'content/skills'                  # the skills, written once (no rendered copy)
 # Where the skills were before: claude/skills before the hosts/ move, then the Claude shell's
 # rendered copy until skills moved to content/skills. Both are under the kit, so a link into either
 # is a leftover.
@@ -60,12 +60,17 @@ def kit_path(kit, rel):
 
 
 def kit_skills(kit):
-    """The names of the kit's skills: the folders under SKILLS_DIR."""
-    d = kit_path(kit, SKILLS_DIR)
-    try:
-        return set(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)))
-    except OSError:
-        return set()
+    """The names of the kit's skills: the folders under each of its skill folders
+    (kitlib.content.skill_folders: content/skills and each pack's), written once (no rendered copy)."""
+    from kitlib import content as kcontent
+    out = set()
+    for rel, _pack in kcontent.skill_folders(kit):
+        d = kit_path(kit, rel)
+        try:
+            out.update(n for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)))
+        except OSError:
+            continue
+    return out
 
 
 def remove_cmd(path):

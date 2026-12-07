@@ -425,6 +425,7 @@ None: no module is open to every other.
 | machinepaths | git | build | services uses facts |
 | machinesetup | allowrules | build | apps uses services |
 | machinesetup | autotasks | build | same layer (apps): machinesetup's row names autotasks |
+| machinesetup | content | build | apps uses facts |
 | machinesetup | config | build | apps uses facts |
 | machinesetup | fs | build | apps uses base |
 | machinesetup | git | build | apps uses facts |
@@ -488,6 +489,7 @@ None: no module is open to every other.
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
 | ownerfiles | modulemap | build | same layer (services): ownerfiles's row names modulemap |
 | pieces | config | build | services uses facts |
+| pluginsource | content | build | services uses facts |
 | pluginsource | config | build | services uses facts |
 | pluginsource | fs | build | services uses base |
 | pluginsource | git | build | services uses facts |

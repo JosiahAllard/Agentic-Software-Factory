@@ -3,7 +3,8 @@ below): the owner's edits of a kit skill, from draft to committed. kitlib.hubsit
 re-exports every name here.
 
 Skill edits (docs/hub-skill-pages.md "skill_edits/E-NNN"). The owner writes a new text for one kit
-skill's source, content/skills/<name>/SKILL.md, and an agent commits it; the hub writes no
+skill's source, content/skills/<name>/SKILL.md (a pack skill's in content/packs/<pack>/skills/),
+and an agent commits it; the hub writes no
 repository. GET skills/{name}/source (ANY) gives {name, text, blob}: the whole SKILL.md of a
 listed skill as this hub serves it (the skill_source view; CRLF read as LF) and the git blob id
 of that text. Only the owner writes an edit, as only the owner writes a story (POST stories,
@@ -22,7 +23,8 @@ source_blob the blob on main (the served blob when kit_blob reads none), for the
 POST skill_edits/{id}/done {branch, blob, if_version} and POST skill_edits/{id}/fail {why,
 current_blob?, if_version} are AGENT, and only for a submitted edit: done refuses a blob that is
 not git_blob of the edit's text as UTF-8, and it reads the blob of the source on `branch` in
-the kit checkout itself (the Api's kit_blob) and refuses one it cannot read or that is not that
+the kit checkout itself (the Api's kit_blob, which finds the skill's folder in that branch's tree)
+and refuses one it cannot read or that is not that
 blob (field branch), so an agent cannot mark committed a text it never wrote; with no kit_blob it
 reads nothing, so done is refused. fail with a current_blob
 that is not base_blob (the worker's check against main) makes the edit superseded, else failed.
@@ -93,12 +95,16 @@ def _source_at(api, d):
 
 
 def _main_blob(api, name):
-    """The blob of skill `name`'s source on main in the kit checkout (kit_blob), or None."""
+    """The blob of skill `name`'s source on main in the kit checkout (kit_blob), or None. Only
+    the read is caught: a kit_blob giving another shape than (path, blob) or None raises."""
     try:
-        got = api.kit_blob('main', skilledits.source_path(name))
+        got = api.kit_blob('main', name)
     except Exception:               # noqa: BLE001 - git could not be asked: not read
         return None
-    return got if skilledits.is_blob(got) else None
+    if got is None:
+        return None
+    _path, blob = got
+    return blob if skilledits.is_blob(blob) else None
 
 
 def skill_edits_get(api, req):
@@ -192,14 +198,15 @@ def skill_edits_done(api, req):
     if blob != want:
         raise _invalid("blob %s is not the owner's text (%s): commit the text `hub.py skill-edit "
                        "show %s --out FILE` writes, byte for byte" % (blob, want, doc_id), 'blob')
-    path = skilledits.source_path(d.get('skill'))
+    skill = d.get('skill')
     try:
-        got = api.kit_blob(branch, path)
+        got = api.kit_blob(branch, skill)
     except Exception:               # noqa: BLE001 - git could not be asked: not verified
         got = None
     if got is None:
-        raise _invalid('the hub could not read %s on branch %s in the kit checkout'
-                       % (path, branch), 'branch')
+        raise _invalid("the hub could not read skill %s's SKILL.md on branch %s in the kit checkout"
+                       % (skill, branch), 'branch')
+    path, got = got                 # outside the try: another shape than (path, blob) raises
     if got != want:
         raise _invalid("branch %s holds %s as blob %s, not the owner's text (%s)"
                        % (branch, path, got, want), 'branch')

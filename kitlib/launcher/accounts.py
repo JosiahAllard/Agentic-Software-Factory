@@ -439,14 +439,14 @@ def account_folders(home=None):
     return dedupe(os.path.abspath(d) for d in dirs if os.path.isdir(d))
 
 
-def installed_path(folder):
-    """The folder account folder `folder`'s Claude Code loads the kit plugin from, read from its
-    install record: the user-scope install's installPath, else the first record's absolute
-    installPath. None for no record, one that cannot be read, or no install of the kit. The
-    path is not checked on disk."""
+def installed_path(folder, plugin_id=registry.PLUGIN_ID):
+    """The folder account folder `folder`'s Claude Code loads the kit plugin (or the plugin
+    `plugin_id`, a pack's) from, read from its install record: the user-scope install's
+    installPath, else the first record's absolute installPath. None for no record, one that cannot
+    be read, or no install of the plugin. The path is not checked on disk."""
     try:
         with open(os.path.join(folder, *INSTALLED), encoding='utf-8-sig') as fh:
-            recs = json.load(fh)['plugins'][registry.PLUGIN_ID]
+            recs = json.load(fh)['plugins'][plugin_id]
         paths = [(r.get('scope'), r.get('installPath')) for r in recs]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -455,6 +455,18 @@ def installed_path(folder):
         if scope == USER_SCOPE:
             return p
     return paths[0][1] if paths else None
+
+
+def plugin_turned_off(folder, plugin_id):
+    """True when account folder `folder`'s settings.json sets enabledPlugins[plugin_id] to anything
+    but true: the owner turned the plugin off there, and an install (which writes it true) never
+    runs. False for no file, a file that cannot be read as a JSON object, or no such key."""
+    try:
+        with open(os.path.join(folder, 'settings.json'), encoding='utf-8-sig') as fh:
+            have = json.load(fh)['enabledPlugins'][plugin_id]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return have is not True
 
 
 def installs(folders=None):

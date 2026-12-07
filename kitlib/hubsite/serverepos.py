@@ -46,18 +46,18 @@ def _kit_key(repo_name, remote_ids, kit_root=None):
 
 
 def _kit_blob(kit_root=None, run=None):
-    """Api's kit_blob(branch, path) (kitlib.hubsite.api, "Skill edits"): the blob id of `path`
-    on `branch` in the kit checkout, read with `git rev-parse --verify` (`run`, default
-    kitlib.git.cmd.run_text; a read: the hub never writes a repository), or None when there is no
-    checkout or git cannot read it."""
-    def kit_blob(branch, path):
+    """Api's kit_blob(rev, skill) (kitlib.hubsite.api, "Skill edits"): (path, blob) of skill
+    `skill`'s SKILL.md at `rev` in the kit checkout, its folder found in that rev's tree
+    (skilledits.tree_args, read with `run`, default kitlib.git.cmd.run_text; a read: the hub never
+    writes a repository; skilledits.source_in_tree), or None when there is no checkout, git
+    cannot read it, or the tree holds no one such file."""
+    def kit_blob(rev, skill):
         from kitlib.git import cmd
         checkout = kit_checkout(kit_root)
         if not checkout:
             return None
-        out, _why = (run or cmd.run_text)(['rev-parse', '--verify', '--quiet',
-                                           '%s:%s' % (branch, path)], checkout)
-        return out if skilledits.is_blob(out) else None
+        out, _why = (run or cmd.run_text)(skilledits.tree_args(rev), checkout)
+        return skilledits.source_in_tree(skill, out)
     return kit_blob
 
 

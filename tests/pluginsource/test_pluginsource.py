@@ -13,6 +13,7 @@ from unittest import mock
 from kitlib.pluginsource import (
     layout as plugin_layout, export as plugin_export, state as plugin_state, prune as plugin_prune,
     refresh as plugin_refresh)
+from kitlib import content as kcontent
 from kitlib.host import registry
 from kitlib.launcher import accounts
 from tests.platforms import posix_only, windows_only
@@ -223,6 +224,164 @@ class ExportTest(Base):
         for body in (b'{"name": "x"}', b'{"version": "1", "x": {"version": "2"}}'):
             with self.assertRaises(plugin_layout.RefreshError):
                 plugin_export.stamp(body, '1-main.2')
+
+
+PACK_ROOT = 'hosts/claude/shell/packs/creative'
+ART = 'content/packs/creative/skills/art'
+PACK_MANIFEST = ('{\n  "name": "pm-kit-creative",\n  "version": "0.1.0",\n  "skills": ["./skills/"],\n'
+                 '  "mcpServers": {"blender": {"command": "%s", "args": ["${CLAUDE_PLUGIN_ROOT}/%s"]}}\n}\n')
+
+
+class PackBase(Base):
+    def push_pack(self, server='../../../../../mcp/blender_server.py', packs=None):
+        r = self.k.repo
+        files = {'content/packs.json': json.dumps(packs or {'creative': {'mcp': ['blender']}}),
+                 ART + '/SKILL.md': 'art\n', ART + '/refs/loop.md': 'loop\n',
+                 'content/skills/core/SKILL.md': 'core\n', 'mcp/blender_server.py': 'x = 1\n',
+                 PACK_ROOT + '/.claude-plugin/plugin.json': PACK_MANIFEST % ('python', server),
+                 PACK_ROOT + '/.claude-plugin/plugin.linux.json': PACK_MANIFEST % ('python3', server)}
+        for rel, text in files.items():
+            r.write(rel, text)
+        r.commit('pack', *files)
+        r.git('push', '-q', 'origin', 'main')
+        return plugin_export.remote_main(self.k.kit, 'origin')
+
+
+class PackExportTest(PackBase):
+    """A pack plugin in the export (docs/plugin-source.md "Packs"): its skills placed in its root,
+    its manifest stamped and checked, and the marketplace naming it beside the core."""
+
+    def test_the_pack_skills_are_placed_in_its_root_and_kept_in_content(self):
+        folder, _v = plugin_export.export(self.k.kit, self.push_pack(), self.k.root, NOW)
+        for rel in (ART + '/SKILL.md', PACK_ROOT + '/skills/art/SKILL.md',
+                    PACK_ROOT + '/skills/art/refs/loop.md', 'content/skills/core/SKILL.md'):
+            self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split('/'))), rel)
+        self.assertFalse(os.path.exists(os.path.join(folder, *(PACK_ROOT + '/skills/core').split('/'))))
+
+    def test_a_placed_pack_file_keeps_its_sources_mode(self):
+        """export chmods a 100755 file by its path's mode, so a placed copy carries its source's."""
+        oids = {ART + '/SKILL.md': 'a', ART + '/run.sh': 'b', 'content/skills/core/SKILL.md': 'd',
+                PACK_ROOT + '/.claude-plugin/plugin.json': 'c'}
+        modes = {ART + '/SKILL.md': '100644', ART + '/run.sh': '100755'}
+        _core, packs = kcontent.skill_layout(oids, b'{"creative": {}}')
+        placed = plugin_export.pack_placements(oids, packs, modes)
+        self.assertEqual(placed, {PACK_ROOT + '/skills/art/SKILL.md': 'a', PACK_ROOT + '/skills/art/run.sh': 'b'})
+        self.assertEqual((modes[PACK_ROOT + '/skills/art/run.sh'], modes[PACK_ROOT + '/skills/art/SKILL.md']),
+                         ('100755', '100644'))
+
+    def test_the_pack_manifest_is_stamped_and_holds_the_running_platforms_file(self):
+        sha = self.push_pack()
+        for platform, command in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(platform):
+                folder, version = plugin_export.export(self.k.kit, sha, os.path.join(self.k.root, platform),
+                                                       NOW, platform=platform)
+                got = read_json(os.path.join(folder, *(PACK_ROOT + '/.claude-plugin/plugin.json').split('/')))
+                self.assertEqual((got['version'], got['mcpServers']['blender']['command']), (version, command))
+
+    def test_the_marketplace_names_the_core_and_each_pack_plugin(self):
+        sha = self.push_pack()
+        folder, _v = plugin_export.export(self.k.kit, sha, self.k.root, NOW)
+        plugin_export.write_marketplace(self.k.root, os.path.basename(folder))
+        m = read_json(plugin_layout.marketplace_path(self.k.root))
+        self.assertEqual([(p['name'], p['source']) for p in m['plugins']],
+                         [('pm-kit', './' + sha[:12]), ('pm-kit-creative', './%s/%s' % (sha[:12], PACK_ROOT))])
+        self.assertEqual(plugin_layout.current_folder(self.k.root), sha[:12])
+
+    def test_an_export_without_packs_names_the_core_alone(self):
+        sha = plugin_export.remote_main(self.k.kit, 'origin')
+        folder, _v = plugin_export.export(self.k.kit, sha, self.k.root, NOW)
+        plugin_export.write_marketplace(self.k.root, os.path.basename(folder))
+        self.assertEqual([p['name'] for p in read_json(plugin_layout.marketplace_path(self.k.root))['plugins']],
+                         ['pm-kit'])
+
+    def test_a_pack_server_that_names_no_file_in_the_export_is_refused(self):
+        for label, server in (('four steps', '../../../../mcp/blender_server.py'),
+                              ('outside the export', '../../../../../../outside.py')):
+            with self.subTest(label):
+                sha = self.push_pack(server)
+                root = os.path.join(self.k.root, label.replace(' ', '-'))
+                with self.assertRaises(plugin_layout.RefreshError) as cm:
+                    plugin_export.export(self.k.kit, sha, root, NOW)
+                self.assertIn('blender', str(cm.exception))
+                self.assertFalse(os.path.exists(os.path.join(root, sha[:12])))       # nothing renamed in
+
+    def test_a_pack_manifest_packs_json_does_not_name_is_refused(self):
+        sha = self.push_pack(packs={'other': {}})
+        with self.assertRaises(plugin_layout.RefreshError) as cm:
+            plugin_export.export(self.k.kit, sha, self.k.root, NOW)
+        self.assertIn('no pack creative', str(cm.exception))
+
+    def test_a_server_argument_from_the_plugin_root_is_a_hosts_root_variable_and_a_slash(self):
+        for arg, want in (('${CLAUDE_PLUGIN_ROOT}/x.py', True), ('${PLUGIN_ROOT}/x.py', True),
+                          ('${CLAUDE_PLUGIN_ROOT}x.py', False), ('$CLAUDE_PLUGIN_ROOT/x.py', False),
+                          ('a/${PLUGIN_ROOT}/x.py', False), ('${_PLUGIN_ROOT}/x.py', False)):
+            with self.subTest(arg):
+                self.assertEqual(bool(plugin_export.PLUGIN_ROOT_ARG.match(arg)), want)
+
+    def test_a_tree_the_content_check_refuses_is_refused(self):
+        """tree_packs runs kitlib.content.skill_layout on the tree, the check load runs on a
+        checkout: a skill in two folders, the old skills key."""
+        one = {ART + '/SKILL.md': 'a', kcontent.PACKS_REL: 'p'}
+        two = dict(one, **{'content/skills/art/SKILL.md': 'b'})
+        for label, oids, packs_data, why in (
+                ('a skill in two folders', two, b'{"creative": {}}', 'skill art is in two folders'),
+                ('the old skills key', one, b'{"creative": {"skills": ["art"]}}', 'unknown key skills')):
+            with self.subTest(label):
+                with self.assertRaises(plugin_layout.RefreshError) as cm:
+                    plugin_export.tree_packs(oids, {'p': ('blob', packs_data)})
+                self.assertIn(why, str(cm.exception))
+        self.assertEqual(plugin_export.tree_packs({ART + '/SKILL.md': 'a', kcontent.PACKS_REL: 'p'},
+                                                  {'p': ('blob', b'{"creative": {}}')})[0].skills, ('art',))
+
+
+class PackRefreshTest(PackBase):
+    """Each account folder gets the pack plugin after the core: installed when its install record
+    lacks it, updated when it has it, never installed where its settings.json turns it off (an
+    install writes it true)."""
+    PID = 'pm-kit-creative@pm-kit'
+
+    def write(self, folder, rel, data):
+        path = os.path.join(folder, *rel.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+
+    def test_pack_steps_install_update_or_leave_the_owners_false(self):
+        new, have, off = self.k.folders('.claude-new', '.claude-have', '.claude-off')
+        self.write(have, 'plugins/installed_plugins.json',
+                   {'plugins': {self.PID: [{'scope': 'user', 'installPath': os.path.join(have, 'c')}]}})
+        self.write(off, 'settings.json', {'enabledPlugins': {self.PID: False}})
+        self.assertEqual(plugin_refresh.pack_steps(new, [self.PID]), (['plugin', 'install', self.PID, '-s', 'user'],))
+        self.assertEqual(plugin_refresh.pack_steps(have, [self.PID]), (['plugin', 'update', self.PID],))
+        self.assertEqual(plugin_refresh.pack_steps(off, [self.PID]), ())
+        self.assertEqual(plugin_refresh.pack_steps(new, []), ())
+
+    def test_a_refresh_installs_the_pack_after_the_core_and_a_folder_without_it_reruns(self):
+        self.push_pack()
+        (f,) = self.k.folders('.claude-two')
+        self.k.seed_migrated([f])
+        proc = FakeProc()
+        self.assertEqual(self.refresh([f], proc), 0, self.lines)
+        self.assertEqual([c[0] for c in proc.calls], list(map(list, plugin_refresh.UPDATE_STEPS))
+                         + [['plugin', 'install', self.PID, '-s', 'user']])
+        again = FakeProc()                    # the fake installed nothing: the folder still lacks it
+        self.assertEqual(self.refresh([f], again), 0, self.lines)
+        self.assertEqual(again.calls[-1][0], ['plugin', 'install', self.PID, '-s', 'user'])
+        self.write(f, 'plugins/installed_plugins.json',
+                   {'plugins': {self.PID: [{'scope': 'user', 'installPath': os.path.join(f, 'c')}]}})
+        done = FakeProc()
+        self.assertEqual(self.refresh([f], done), 0, self.lines)
+        self.assertEqual(done.calls, [])
+
+    def test_a_migrate_installs_the_pack_unless_the_owner_turned_it_off(self):
+        self.push_pack()
+        on, off = self.k.folders('.claude-on', '.claude-off')
+        self.write(off, 'settings.json', {'enabledPlugins': {self.PID: False}})
+        proc = FakeProc()
+        self.assertEqual(self.refresh([on, off], proc, migrate=True), 0, self.lines)
+        self.assertEqual([c[0] for c in proc.calls if c[1] == on][-2:],
+                         [['plugin', 'install', 'pm-kit@pm-kit', '-s', 'user'], ['plugin', 'install', self.PID, '-s', 'user']])
+        self.assertEqual([c[0] for c in proc.calls if c[1] == off][-1], ['plugin', 'install', 'pm-kit@pm-kit', '-s', 'user'])
 
 
 class MarketplaceTest(Base):

@@ -215,15 +215,23 @@ def session_spec():
     """The sessionsettings.Spec of start.CLI_HOST's renderer, or None when its adapter will not
     import or its renderer lacks session_settings_rel() or mcp_deny_names() (kitlib.host.content
     ContentRenderer): sessions then start with no --settings and --mcp is refused. Its kit is the stable kit, the
-    kit checkout this tool's (layout.default_kit: an export's file goes at the next refresh)."""
+    kit checkout this tool's (layout.default_kit: an export's file goes at the next refresh). Its packs
+    are this kit's content/packs.json, each with its plugin id (kitlib.host.registry.pack_plugin_id);
+    a packs.json that does not parse is a LaunchError."""
     try:
         import _host
         r = _host.adapter_module(start.CLI_HOST).ADAPTER.content().renderer()
         rel, mcp_deny = r.session_settings_rel, r.mcp_deny_names
     except (ImportError, AttributeError):
         return None
+    from kitlib import content as kcontent
+    from kitlib.host import registry
+    try:
+        packs = {p.name: (registry.pack_plugin_id(p.name), p.mcp) for p in kcontent.load_packs(kitroot.root())}
+    except (kcontent.ContentError, KeyError) as e:
+        raise S.LaunchError("the kit's %s: %s" % (kcontent.PACKS_REL, e)) from None
     stable, _ = layout.default_kit(kitroot.root())
-    return sessionsettings.Spec(rel(), mcp_deny(), stable)
+    return sessionsettings.Spec(rel(), mcp_deny(), stable, packs)
 
 
 def run(a, settings, host):
@@ -286,10 +294,10 @@ def run(a, settings, host):
 
 def main(argv=None, host=None):
     a = parser().parse_args(argv)
-    if host is None:
-        host = Host()
-        host.session_spec = session_spec()
+    fresh, host = host is None, host or Host()
     try:
+        if fresh:
+            host.session_spec = session_spec()
         settings = S.load(host.home)
         lines = run(a, settings, host)
     except stop.Refused as e:

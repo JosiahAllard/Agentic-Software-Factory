@@ -413,8 +413,8 @@ class RolesCase(unittest.TestCase):
                     coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
                     processes=list, launcher_accounts=lambda: list(ACCOUNTS),
                     tick_seen=lambda: None, tick_state=lambda: {},
-                    kit_blob=lambda branch, path: skilledits.git_blob(
-                        SKILL_EDIT.encode('utf-8')))
+                    kit_blob=lambda branch, skill: (skilledits.source_path(skill), skilledits.git_blob(
+                        SKILL_EDIT.encode('utf-8'))))
         a.coord_start = queued
         return store, a, doc_id
 

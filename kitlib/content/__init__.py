@@ -1,7 +1,13 @@
 """kitlib.content: render `content/` into each host's files (docs/content.md).
 
-`load(root)` reads every role (`content/roles/*.md`, kitlib.host.content.parse_role) and every
-skill folder (`content/skills/<name>/`, its files as bytes). `render(root, renderers)` asks each
+`load(root)` reads every role (`content/roles/*.md`, kitlib.host.content.parse_role), every
+skill folder (the core's `content/skills/<name>/` and each pack's
+`content/packs/<pack>/skills/<name>/`, its files as bytes) and the packs (`content/packs.json`;
+none without the file: docs/content.md "Packs"). `skill_layout(paths, packs_data)` is the one
+check of those folders against packs.json, over kit-relative paths and the file's bytes, so the
+plugin export runs it on the exported tree too; `skill_of(rel)` names the skill folder a path is
+in. `skill_folders(root)` lists the skill folders a reader walks, `skill_folders_of(content)` those
+of a loaded Content. `render(root, renderers)` asks each
 host's ContentRenderer for its files. `drift` compares them with the committed files: a file that
 differs, one that is missing, and one in a folder a renderer owns that it no longer writes, or in a
 folder it has retired (`retired()`, optional), is stale.
@@ -30,14 +36,19 @@ them once. None raises: no `content/roles` folder gives {}, and a role file that
 or parsed is left out, so the policy is off for that role rather than the guard failing.
 """
 import collections
+import dataclasses
 import json
 import os
 import re
 
-from kitlib.host.content import MODES, Content, ContentError, Skill, parse_role
+from kitlib.host.content import MODES, Content, ContentError, Pack, Skill, parse_role
 
 ROLES_REL = 'content/roles'
 SKILLS_REL = 'content/skills'
+PACKS_REL = 'content/packs.json'
+PACKS_DIR_REL = 'content/packs'                # each pack's own folder: PACKS_DIR_REL/<pack>
+PACK_SKILLS_REL = PACKS_DIR_REL + '/%s/skills'  # a pack's skill folders (% the pack's name)
+PACK_KEYS = ('mcp',)
 KIT_REL = 'kit.json'
 ROSTER_REL = 'docs/ROSTER.md'
 SKIP_DIRS = ('__pycache__',)
@@ -111,21 +122,133 @@ def load_roles(root):
     return tuple(roles)
 
 
-def load_skills(root):
-    folder = _join(root, SKILLS_REL)
-    skills = []
-    for n in sorted(os.listdir(folder)):
-        d = os.path.join(folder, n)
-        if not os.path.isdir(d) or n in SKIP_DIRS:
+def skill_dir(name, pack=None):
+    """The kit-relative folder of skill `name`: SKILLS_REL/<name> for a core skill, else
+    PACK_SKILLS_REL/<name> of pack `pack`."""
+    return '%s/%s' % (SKILLS_REL if pack is None else PACK_SKILLS_REL % pack, name)
+
+
+def skill_of(rel):
+    """(skill, pack or None) for the kit-relative posix path `rel` of a file inside a skill folder
+    (SKILLS_REL/<skill>/<rest> or PACK_SKILLS_REL/<skill>/<rest>), else None."""
+    parts = rel.split('/')
+    if len(parts) >= 4 and parts[:2] == SKILLS_REL.split('/'):
+        return parts[2], None
+    if len(parts) >= 6 and parts[:2] == PACKS_DIR_REL.split('/') and parts[3] == 'skills':
+        return parts[4], parts[2]
+    return None
+
+
+def skill_layout(paths, packs_data):
+    """(core skill names, Packs) from `paths`, the kit-relative posix paths of the files under
+    SKILLS_REL and PACKS_DIR_REL, and `packs_data`, content/packs.json's bytes (None: no file):
+    parse_packs, each Pack's skills its PACK_SKILLS_REL folders, both sorted by name. Reads
+    nothing. ContentError for a PACKS_DIR_REL/<pack> packs.json does not name, a skill name in
+    two folders, a skill folder with no SKILL.md, or a packs.json parse_packs refuses."""
+    packs = parse_packs(packs_data) if packs_data is not None else ()
+    named = {p.name for p in packs}
+    where, has_md = {}, set()
+    for rel in sorted(paths):
+        parts = rel.split('/')
+        if len(parts) > 3 and parts[:2] == PACKS_DIR_REL.split('/') and parts[2] not in named:
+            raise ContentError('%s/%s: no pack %s in %s' % (PACKS_DIR_REL, parts[2], parts[2], PACKS_REL))
+        got = skill_of(rel)
+        if got is None:
             continue
+        skill, pack = got
+        if where.get(skill, pack) != pack:
+            raise ContentError('skill %s is in two folders: %s and %s'
+                               % (skill, skill_dir(skill, where[skill]), skill_dir(skill, pack)))
+        where[skill] = pack
+        if rel == skill_dir(skill, pack) + '/SKILL.md':
+            has_md.add(skill)
+    missing = sorted(set(where) - has_md)
+    if missing:
+        raise ContentError('%s: no SKILL.md' % skill_dir(missing[0], where[missing[0]]))
+    core = tuple(sorted(s for s, p in where.items() if p is None))
+    return core, tuple(dataclasses.replace(p, skills=tuple(sorted(s for s, q in where.items() if q == p.name)))
+                       for p in packs)
+
+
+def skill_folders(root):
+    """((kit-relative folder, pack or None), ...): SKILLS_REL, then each PACK_SKILLS_REL folder
+    under `<root>/content/packs`, by pack name. The one way a reader finds the skill folders."""
+    try:
+        names = sorted(os.listdir(_join(root, PACKS_DIR_REL)))
+    except OSError:
+        names = []
+    return ((SKILLS_REL, None),) + tuple((PACK_SKILLS_REL % n, n) for n in names
+                                         if os.path.isdir(_join(root, PACK_SKILLS_REL % n)))
+
+
+def skill_folders_of(content):
+    """The kit-relative skill folders of `content` (a Content): SKILLS_REL, then each of its packs'
+    PACK_SKILLS_REL folder that holds a skill, by pack name. skill_folders without the disk, for a
+    renderer, which reads nothing."""
+    return (SKILLS_REL,) + tuple(PACK_SKILLS_REL % p.name for p in content.packs if p.skills)
+
+
+def _layout(root):
+    """skill_layout of the files under `<root>`'s SKILLS_REL and PACKS_DIR_REL and its packs.json."""
+    paths = ['%s/%s' % (rel, f) for rel in (SKILLS_REL, PACKS_DIR_REL) for f in _files_under(_join(root, rel))]
+    try:
+        with open(_join(root, PACKS_REL), 'rb') as f:
+            data = f.read()
+    except FileNotFoundError:
+        data = None
+    return skill_layout(paths, data)
+
+
+def load_skills(root, layout=None):
+    """Every Skill under `<root>` (skill_layout's folders, `layout` when given), by name."""
+    core, packs = layout or _layout(root)
+    where = dict([(n, None) for n in core] + [(n, p.name) for p in packs for n in p.skills])
+    skills = []
+    for n in sorted(where):
+        d = _join(root, skill_dir(n, where[n]))
         files = []
         for rel in _files_under(d):
             with open(os.path.join(d, *rel.split('/')), 'rb') as f:
                 files.append((rel, f.read()))
-        if 'SKILL.md' not in dict(files):
-            raise ContentError('%s/%s: no SKILL.md' % (SKILLS_REL, n))
         skills.append(Skill(name=n, files=tuple(files)))
     return tuple(skills)
+
+
+def parse_packs(data):
+    """The Packs of content/packs.json's bytes `data`, sorted by name: {pack: {"mcp": [server]}},
+    each Pack's skills empty (skill_layout fills them from the folders). ContentError for a file
+    not of that shape, an unknown key (the old "skills" among them: a pack's skills are its
+    folder), or a name in two packs."""
+    try:
+        raw = json.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise ContentError('%s: not JSON: %s' % (PACKS_REL, e)) from None
+    if not isinstance(raw, dict):
+        raise ContentError('%s: not an object' % PACKS_REL)
+    packs, seen = [], {}
+    for name in sorted(raw):
+        body, where = raw[name], '%s: pack %s' % (PACKS_REL, name)
+        if not _KIT_NAME.match(name) or not isinstance(body, dict):
+            raise ContentError('%s: a pack is a lowercase name and an object' % where)
+        unknown = sorted(set(body) - set(PACK_KEYS))
+        if unknown:
+            raise ContentError('%s: unknown key %s (known: %s; a pack\'s skills are its folder, %s)'
+                               % (where, ', '.join(unknown), ', '.join(PACK_KEYS), PACK_SKILLS_REL % name))
+        items = body.get('mcp', [])
+        if not isinstance(items, list) or not all(isinstance(i, str) and _KIT_NAME.match(i) for i in items):
+            raise ContentError('%s: mcp is a list of names' % where)
+        for i in items:
+            if i in seen:
+                raise ContentError('%s: mcp %s is in pack %s too' % (where, i, seen[i]))
+            seen[i] = name
+        packs.append(Pack(name=name, skills=(), mcp=tuple(items)))
+    return tuple(packs)
+
+
+def load_packs(root):
+    """The Packs under `<root>` (skill_layout: content/packs.json and the pack folders); () when
+    there is no packs.json."""
+    return _layout(root)[1]
 
 
 def role_modes(kit):
@@ -202,7 +325,8 @@ def role_model(name, tiers, role_models, kit):
 
 def load(root):
     """The Content under `<root>/content`; ContentError when a file is not of its shape."""
-    return Content(roles=load_roles(root), skills=load_skills(root))
+    layout = _layout(root)
+    return Content(roles=load_roles(root), skills=load_skills(root, layout), packs=layout[1])
 
 
 def render(root, renderers, content=None, tiers=None):

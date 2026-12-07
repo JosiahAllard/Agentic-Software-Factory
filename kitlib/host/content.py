@@ -37,7 +37,8 @@ The body is neutral prose. Values that differ by host are tokens, `{{name}}`, `{
 tables. A role file keeps its own line endings, and the body is copied byte for byte apart from its
 tokens.
 
-A skill is a folder, `content/skills/<name>/`, whose files every host ships unchanged.
+A skill is a folder, `content/skills/<name>/` (a pack's: `content/packs/<pack>/skills/<name>/`),
+whose files every host ships unchanged.
 
 `banner(source)` is the line every rendered file a comment can go in opens with: the repo-relative
 file it is generated from, and the command
@@ -146,9 +147,21 @@ class Skill:
 
 
 @dataclasses.dataclass(frozen=True)
+class Pack:
+    name: str
+    skills: tuple                # skill names: its content/packs/<pack>/skills/ folders, sorted
+    mcp: tuple                   # MCP server names, as content/packs.json lists them
+
+
+@dataclasses.dataclass(frozen=True)
 class Content:
     roles: tuple                 # Role, sorted by name
     skills: tuple                # Skill, sorted by name
+    packs: tuple = ()            # Pack, sorted by name (content/packs.json; docs/content.md "Packs")
+
+    def pack_servers(self):
+        """The names of the MCP servers some pack holds."""
+        return frozenset(m for p in self.packs for m in p.mcp)
 
     def role(self, name):
         for r in self.roles:

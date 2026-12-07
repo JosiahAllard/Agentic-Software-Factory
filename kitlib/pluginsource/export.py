@@ -4,9 +4,12 @@
   export(kit, sha, root)           <root>/<sha12>/: the tracked files at sha but tests/, plugin.json
                                    stamped, each per-platform manifest the running platform's
                                    (platform_manifests), each host's own manifest placed
-                                   (host_manifests) and stamped,
-                                   the marker naming the kit's main checkout
-  write_marketplace(root, folder)  <root>/.claude-plugin/marketplace.json names that folder
+                                   (host_manifests) and stamped, each pack's skills placed in
+                                   its plugin's root (pack_placements) and its manifest stamped
+                                   and checked (check_pack_servers), the marker naming the kit's
+                                   main checkout
+  write_marketplace(root, folder)  <root>/.claude-plugin/marketplace.json names that folder and
+                                   each pack plugin in it (export_packs)
   sync_live_pointer(s, folder)     plugin-live.json names that folder
 
 The export holds tracked files only (git ls-tree of the commit, blobs from one cat-file batch),
@@ -17,6 +20,7 @@ import json
 import os
 import re
 
+from kitlib import content as kcontent
 from kitlib import platform as kitplatform
 from kitlib.git import batch, cmd, refs, repo
 from kitlib.host import registry
@@ -32,6 +36,14 @@ PLATFORM_FILES = (HOOKS_FILE, 'mcp.json', plugin_layout.MANIFEST)
 # .codex-plugin/plugin.json; docs/plugin-source.md "Codex"). The host's marketplace file is its
 # own copy step's to write; this module names no host.
 _HOST_MANIFEST = re.compile(r'^hosts/([a-z][a-z0-9-]*)/shell/plugin\.json$')
+# A pack's own Claude plugin (docs/content.md "Packs"): its root hosts/<host>/shell/packs/<pack>,
+# its manifest <root>/MANIFEST (pack_roots). A plugin's skills may not leave its root, so the export
+# places the pack's skills from content/packs/<pack>/skills/ there (pack_placements).
+_PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-]*))/%s$'
+                            % re.escape(plugin_layout.MANIFEST))
+# A server argument from a plugin's root: a host's plugin-root variable (${<HOST>_PLUGIN_ROOT}, or
+# ${PLUGIN_ROOT}), which the host replaces with that root, then a /.
+PLUGIN_ROOT_ARG = re.compile(r'^\$\{(?:[A-Z][A-Z0-9_]*_)?PLUGIN_ROOT\}/')
 LEFT_OUT = 'tests'                   # the top-level folder export leaves out
 _RESERVED = frozenset(['CON', 'PRN', 'AUX', 'NUL'] + ['COM%d' % i for i in range(1, 10)]
                       + ['LPT%d' % i for i in range(1, 10)])
@@ -135,6 +147,76 @@ def host_manifests(oids):
     return placed
 
 
+def pack_roots(paths):
+    """{pack: its plugin's root} of each pack manifest among the tree `paths`."""
+    return {m.group(2): m.group(1) for m in (_PACK_MANIFEST.match(p) for p in paths) if m}
+
+
+def tree_packs(oids, data):
+    """The Packs of the tree's content/packs.json (`oids`: {path: oid}; `data`: {oid: (type,
+    bytes)}), checked against the tree's skill folders by kitlib.content.skill_layout, the check
+    load runs; () when the tree has no packs. RefreshError for a tree that check refuses."""
+    oid = oids.get(kcontent.PACKS_REL)
+    packs_data = data[oid][1] if oid is not None and oid in data else None
+    paths = [p for p in oids if p.startswith((kcontent.SKILLS_REL + '/', kcontent.PACKS_DIR_REL + '/'))]
+    try:
+        return kcontent.skill_layout(paths, packs_data)[1]
+    except kcontent.ContentError as e:
+        raise plugin_layout.RefreshError(str(e))
+
+
+def pack_placements(oids, packs, modes=None):
+    """{export path: blob oid}: each file of a pack's skill folders,
+    content/packs/<pack>/skills/<skill>/<rest> (kitlib.content.skill_of), placed again at
+    <pack root>/skills/<skill>/<rest> for each pack whose manifest the tree holds (pack_roots;
+    content/packs/ keeps them too, for a host that loads that folder itself, as Codex does). Given
+    `modes` ({path: git mode}), each placed path gets its source's mode there, so an executable
+    file stays one. RefreshError for a pack manifest no pack of `packs` names, or a placed path the tree holds."""
+    named = {p.name: p for p in packs}
+    placed = {}
+    for pack, root in sorted(pack_roots(oids).items()):
+        if pack not in named:
+            raise plugin_layout.RefreshError('%s/%s is a pack plugin, but %s names no pack %s'
+                                             % (root, plugin_layout.MANIFEST, kcontent.PACKS_REL, pack))
+        prefix = kcontent.PACK_SKILLS_REL % pack + '/'
+        for path, oid in sorted(oids.items()):
+            got = kcontent.skill_of(path)
+            if got is None or got[1] != pack or got[0] not in named[pack].skills:
+                continue
+            dest = '%s/skills/%s' % (root, path[len(prefix):])
+            if dest in oids:
+                raise plugin_layout.RefreshError('the tree holds %s, where the export places '
+                                                 'pack %s\'s skill %s' % (dest, pack, got[0]))
+            placed[dest] = oid
+            if modes is not None and path in modes:
+                modes[dest] = modes[path]
+    return placed
+
+
+def check_pack_servers(folder, roots):
+    """RefreshError unless each MCP server argument of each pack plugin's manifest under `folder`
+    (`roots`: {pack: root}) that starts with PLUGIN_ROOT_ARG, that replaced by the pack's root, names
+    a file inside `folder` (a pack's servers live in the kit's own folders, outside its root)."""
+    top = os.path.normcase(os.path.realpath(folder))
+    for pack, root in sorted(roots.items()):
+        rel = root + '/' + plugin_layout.MANIFEST
+        try:
+            with open(os.path.join(folder, *rel.split('/')), encoding='utf-8-sig') as fh:
+                servers = json.load(fh).get('mcpServers') or {}
+            args = [(name, a) for name, srv in sorted(servers.items()) for a in srv.get('args') or ()]
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            raise plugin_layout.RefreshError('cannot read pack %s\'s %s: %s' % (pack, rel, e))
+        for name, arg in args:
+            m = PLUGIN_ROOT_ARG.match(arg) if isinstance(arg, str) else None
+            if m is None:
+                continue
+            full = os.path.realpath(os.path.join(folder, *root.split('/'), *arg[m.end():].split('/')))
+            inside = os.path.normcase(full).startswith(top + os.sep)
+            if not inside or not os.path.isfile(full):
+                raise plugin_layout.RefreshError('pack %s\'s MCP server %s names %s, which is no file in the '
+                                                 'export (%s)' % (pack, name, arg, rel))
+
+
 def platform_manifests(paths, platform):
     """{manifest path: the path whose bytes the export writes there} for `platform`: each
     PLATFORM_FILES manifest among `paths` (`<dir>/hooks/hooks.json`, `<dir>/mcp.json`,
@@ -186,6 +268,9 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
     modes = {e[3]: e[0] for e in blobs}
     swap = platform_manifests(oids, kitplatform.NAME if platform is None else platform)
     placed = host_manifests(oids)
+    roots = pack_roots(oids)
+    stamped = {plugin_layout.MANIFEST} | set(placed) | {r + '/' + plugin_layout.MANIFEST for r in roots.values()}
+    placed.update(pack_placements(oids, tree_packs(oids, data), modes))
     tmp = dest + '.tmp'
     if os.path.lexists(tmp):
         plugin_layout._rmtree(tmp)
@@ -196,7 +281,7 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
         if got is None:
             raise plugin_layout.RefreshError('git has no blob %s for %s' % (oid[:12], path))
         body = got[1]
-        if path == plugin_layout.MANIFEST or path in placed:
+        if path in stamped:
             body = stamp(body, version, path)
         full = os.path.join(tmp, *path.split('/'))
         os.makedirs(os.path.dirname(full), exist_ok=True)
@@ -204,6 +289,7 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
             fh.write(body)
         if modes.get(path) == '100755' and kitplatform.NAME != 'windows':
             os.chmod(full, 0o755)  # git skips a non-executable hook (githooks/pre-push)
+    check_pack_servers(tmp, roots)
     skipped = [e[3] for e in entries if e not in blobs]
     marker = {'sha': sha, 'version': version, 'exported_at': plugin_layout._stamp(now),
               'skipped': skipped, 'made_by': made_by}
@@ -217,17 +303,47 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
     return dest, version
 
 
+def export_packs(folder):
+    """[(plugin name, pack root)] of each pack plugin export folder `folder` holds (its manifest
+    under hosts/<host>/shell/packs/<pack>/), sorted by root; RefreshError for one that names none."""
+    out = []
+    packs = os.path.join(folder, 'hosts')
+    for host in sorted(os.listdir(packs)) if os.path.isdir(packs) else ():
+        base = os.path.join(packs, host, 'shell', 'packs')
+        for pack in sorted(os.listdir(base)) if os.path.isdir(base) else ():
+            rel = 'hosts/%s/shell/packs/%s' % (host, pack)
+            if not _PACK_MANIFEST.match(rel + '/' + plugin_layout.MANIFEST):
+                continue
+            path = os.path.join(base, pack, *plugin_layout.MANIFEST.split('/'))
+            if not os.path.isfile(path):
+                continue
+            try:
+                with open(path, encoding='utf-8-sig') as fh:
+                    name = json.load(fh).get('name')
+            except (OSError, ValueError, AttributeError) as e:
+                raise plugin_layout.RefreshError('cannot read %s: %s' % (path, e))
+            if not isinstance(name, str) or not name:
+                raise plugin_layout.RefreshError('%s names no plugin' % path)
+            out.append((name, rel))
+    return out
+
+
 def write_marketplace(root, folder):
     """<root>/.claude-plugin/marketplace.json: the marketplace `pm-kit` whose plugin `pm-kit` is
-    `./<folder>`. The names never change, so agent names (pm-kit:<agent>) and allow entries do not.
+    `./<folder>`, and each pack plugin the export holds (export_packs) at `./<folder>/<pack root>`.
+    The names never change, so agent names (pm-kit:<agent>) and allow entries do not.
     A host with a marketplace file of its own writes it in its copy step (docs/plugin-source.md
     "Codex")."""
+    plugins = [{'name': registry.PLUGIN_NAME, 'source': './%s' % folder,
+                'description': 'The PM kit: agents, skills and the machine lock and hub MCP servers.'}]
+    plugins += [{'name': name, 'source': './%s/%s' % (folder, rel),
+                 'description': 'A PM kit pack: its skills and MCP servers (docs/content.md "Packs").'}
+                for name, rel in export_packs(os.path.join(root, folder))]
     plugin_layout._write_json(plugin_layout.marketplace_path(root), {
         'name': registry.PLUGIN_NAME,
         'description': 'The PM kit\'s plugin, exported from pushed kit main (docs/plugin-source.md).',
         'owner': {'name': 'PM kit'},
-        'plugins': [{'name': registry.PLUGIN_NAME, 'source': './%s' % folder,
-                     'description': 'The PM kit: agents, skills and the machine lock and hub MCP servers.'}],
+        'plugins': plugins,
     })
 
 

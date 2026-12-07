@@ -165,6 +165,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `tools/launch.py` | launcher (`docs/launcher.md`) | kw: launch, launcher
 - `tools/daily_full.py` | nightly full run (`docs/daily-full.md`) | kw: daily_full
 - `tools/tool_deps.py` | tests a changed file selects (`docs/test-tools.md`) | kw: tool_deps
+- `tools/linux_vm.py` | a test run on the Linux reference VM, started and stopped round it (`docs/linux-support-plan.md` "Running tests on the reference VM") | kw: linux_vm, vm, kit-linux-ref, hyper-v
 - `tools/pytests.py` | test runner (`docs/test-tools.md`) | kw: pytests
 - `tools/forbidden.py` | forbidden-text check (`docs/repo-checks.md`) | kw: forbidden
 - `tools/agent_roster.py` | checks or writes docs/ROSTER.md's tables alone, rendered from content/roles and the hosts' tier maps (`docs/ROSTER.md`) | kw: agent_roster, roster

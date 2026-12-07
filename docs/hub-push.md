@@ -203,6 +203,11 @@ store's git push (the `push` setting).
   (accounts left out for a sign-in) and `:login:aN` (a login crossing: that account's login ends
   soon). An account whose login ended or ends within 3 days, or that a `no-checkin` marked, gets one
   urgent hub to-do with its login command (`hub.py todos add --command`, from `usage-crossover`).
+  `linux-vm-sweep` (`kitlib/hubjobs/linux_vm_sweep.py`, every 900 s, Windows only;
+  docs/linux-support-plan.md "Running tests on the reference VM") runs `linux_vm.py sweep`, at most
+  360 s: it stops the reference VM when a run that died left it on (the kit started it, no run
+  holds it). A stop is a success with its line as the note; nothing to do or a busy VM lock is a
+  skip; a failed Hyper-V call or queue read is a failure. It raises no words.
   `plugin-refresh` (`kitlib.hubsite.plugin_job`, docs/plugin-source.md "Hub refresh") raises
   `behind`, pushed to nobody, once for each kit main when the export is not at it and the job
   will not refresh it: detail `<main sha12>:<why>`, `why` one of `no-export` (no export yet) and

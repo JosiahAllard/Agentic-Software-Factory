@@ -269,7 +269,10 @@ class AgentFilesTest(unittest.TestCase):
     def test_agent_naming_a_skill_can_load_skills(self):
         # An explicit `tools:` list without Skill stops the agent invoking any skill (also on the
         # main thread under `claude --agent`), so a body that says to use one is unreachable.
-        skills = [d.name for d in (AGENTS.parents[3] / "content" / "skills").iterdir() if d.is_dir()]
+        root = AGENTS.parents[3]
+        skills = [d.name for rel, _pack in kcontent.skill_folders(str(root))
+                  for d in (root / rel).iterdir() if d.is_dir()]
+        self.assertIn("specialty-sound", skills)    # a pack's folder is read too
         for p in AGENTS.glob("*.md"):
             text = p.read_text(encoding="utf-8")
             tools = frontmatter(text).get("tools")

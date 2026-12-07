@@ -321,12 +321,15 @@ class PackExportTest(PackBase):
     def test_a_tree_the_content_check_refuses_is_refused(self):
         """tree_packs runs kitlib.content.skill_layout on the tree, the check load runs on a
         checkout: a skill in two folders, the old skills key."""
-        oids = {ART + '/SKILL.md': 'a', 'content/skills/art/SKILL.md': 'b', kcontent.PACKS_REL: 'p'}
-        for label, packs_data in (('a skill in two folders', b'{"creative": {}}'),
-                                  ('the old skills key', b'{"creative": {"skills": ["art"]}}')):
+        one = {ART + '/SKILL.md': 'a', kcontent.PACKS_REL: 'p'}
+        two = dict(one, **{'content/skills/art/SKILL.md': 'b'})
+        for label, oids, packs_data, why in (
+                ('a skill in two folders', two, b'{"creative": {}}', 'skill art is in two folders'),
+                ('the old skills key', one, b'{"creative": {"skills": ["art"]}}', 'unknown key skills')):
             with self.subTest(label):
-                with self.assertRaises(plugin_layout.RefreshError):
+                with self.assertRaises(plugin_layout.RefreshError) as cm:
                     plugin_export.tree_packs(oids, {'p': ('blob', packs_data)})
+                self.assertIn(why, str(cm.exception))
         self.assertEqual(plugin_export.tree_packs({ART + '/SKILL.md': 'a', kcontent.PACKS_REL: 'p'},
                                                   {'p': ('blob', b'{"creative": {}}')})[0].skills, ('art',))
 

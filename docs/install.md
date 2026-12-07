@@ -358,5 +358,5 @@ a machine path) would get (dry run), and with `--apply` adds it when neither tha
 `.claude/settings.json` has the key. Exit 1 when either file cannot be read as a JSON object, 2 on
 usage or a host registry it cannot read. The command it prints names the kit's main checkout, also
 when it runs from the plugin's export (`kitlib.machinesetup.outcome.kit_root`: the checkout the export's marker
-names, docs/plugin-source.md "Layout"). Logic: `kitlib/machinesetup/memory.py`; docs/pm-start.md "Memory
-folder (`memory`)".
+names, docs/plugin-source.md "Layout"). Logic: `kitlib/machinesetup/memory.py`; the coordinator
+start shows the same line for its own repository (`kitlib.coordinatorstart.repochecks` `memory`).

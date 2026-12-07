@@ -4,7 +4,7 @@ The hub server's `session-watch` job (`kitlib/hubjobs/session_watch.py`) is the 
 
 The job's state is its own file, `<state_file>.hub.json`. It is loaded at the first run and replaced whole after every poll. A fresh file is a silent baseline: sessions already quiet and alerts already there are recorded, not reported (REMOTE and LIMIT keep no baseline). A hub restart reads the file back, so nothing is reported twice. The state is written after the push, so a write that fails never swallows the run's events. A check that raises is the Watcher's own failure (ERROR on its third in a row). A failure outside the checks (the config, building or starting the Watcher, the state write) is the job's: health counts it, and its third in a row pushes `failing` (kitlib.hubsite.jobs).
 
-Whether the job is watching shows in two places. The hub's health and snapshot carry `watcher` (docs/hub-push.md "Push notifications", Status). The PM session-start hub line says `session watch up`, `starting`, `down` or `none` (docs/pm-start.md, the hub block). Both use one rule, `kitlib.pmwatch` `session_job_healthy`: the job's health block shows fewer than 3 failures in a row (`SESSION_JOB_FAILS`) and a success (`ok_at`) at most 300 s old (`SESSION_JOB_STALE_S`). A job that only skips (no `sessions_file`) has no success, so it is never healthy.
+Whether the job is watching shows in two places. The hub's health and snapshot carry `watcher` (docs/hub-push.md "Push notifications", Status). The hub's push worker reads the same block for the PM's push state (docs/hub-push.md "Push notifications", the session watch). Both use one rule, `kitlib.pmwatch` `session_job_healthy`: the job's health block shows fewer than 3 failures in a row (`SESSION_JOB_FAILS`) and a success (`ok_at`) at most 300 s old (`SESSION_JOB_STALE_S`). A job that only skips (no `sessions_file`) has no success, so it is never healthy.
 
 ## Stopped sessions
 
@@ -56,6 +56,6 @@ With no `sessions_file`, every run is a skip (`pm_watch.sessions_file is not set
 
 ## Limits
 
-- A first run that hangs shows as `starting`. The pm-start line says `session watch starting (no run yet)` while the job's block shows no finished run and no failure, and it does not warn. GET health gives no server uptime, so neither can bound that window. A job whose first run never ends stays `starting` until the hub restarts. The job's `running` field and its `last_at` in health show it.
+- A first run that hangs is not a failure: the job's block shows no finished run and no failure, and nothing warns. GET health gives no server uptime, so neither can bound that window. A job whose first run never ends stays `starting` until the hub restarts. The job's `running` field and its `last_at` in health show it.
 - While the hub is down, nothing watches. On restart the job reads its saved state, so an event that happened in the gap is reported at the first run after it, not lost. A stall or link loss that ended inside the gap is not reported.
 - The Remote Control field and the usage-limit readers have the known limits given in their sections above.

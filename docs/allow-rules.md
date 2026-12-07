@@ -6,7 +6,7 @@ prompt, and nothing wider. The owner pastes
 them into the main checkout's `.claude/settings.local.json`. The tool writes no file, and neither
 does the session-start check that finds rules naming an old export. Code: `kitlib/allowrules`
 (`rules.py` holds the line text and the reference matcher); tests: `tests/allowrules/test_rules.py`,
-`tests/pmstart/test_allow_rules_check.py`.
+`tests/coordinatorstart/test_repochecks.py`.
 
 ## The command
 
@@ -143,5 +143,17 @@ can point the allowed `kit land` at another folder's tools.
 
 ## Session start
 
-pm-start's `allow_rules` check (docs/pm-start.md "Allow rules") scans the repository settings of
-`launcher.repos` and the PM repository for rules that name a vanished or superseded export.
+The coordinator start's `allow_rules` check (`kitlib.coordinatorstart.repochecks`) reads
+`.claude/settings.local.json`, then `.claude/settings.json`, of the coordinator's own repository
+for permission rules (`allow`, `deny`, `ask`) whose path names a folder under the plugin export
+root (`plugin.export_dir`, any case, either slash) other than the current export. Each file and
+state gets one line:
+
+`allow rules (<repo>): <file> names plugin export <folder> (gone|not current) in <n> rule(s); the
+current export is <folder>: python "<kit>/tools/allow_rules.py" -C "<repo>" prints the land lines to
+paste; any other rule naming the old export needs its hash changed by hand (owner)`
+
+- `gone`: the folder holds no export marker; `not current`: an older export that is still there,
+  so the allow runs an old `land.py`.
+- A file it cannot read gives `could not check allow_rules (<repo>): <file>: ...`; a missing file
+  prints nothing.

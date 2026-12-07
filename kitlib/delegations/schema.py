@@ -23,8 +23,7 @@ SCHEMA_VERSION = 1
 ID = r'D-[0-9]{3,}'
 REPO = r'[a-z0-9][a-z0-9-]*|\*'
 ARG_NAME = r'[a-z][a-z0-9_]{0,30}'
-TRIGGERS = ('owner-session', 'hub-answer', 'hub-approval', 'standing:after-landing',
-            'standing:pm-start-checklist')
+TRIGGERS = ('owner-session', 'hub-answer', 'hub-approval', 'standing:after-landing')
 SHELLS = ('PowerShell', 'Bash')
 KIT_SIGIL = '<kit>'
 # Characters refused anywhere in a command: quotes, chaining, redirection, variables and
@@ -96,10 +95,6 @@ PRECONDITIONS = {
         'repo_path': Field(Str(pattern=r'[A-Za-z]:[\\/].*', what='an absolute path'), None, 'the main checkout'),
         'branch': Field(Str(), None, 'the branch that must have landed'),
     }, required=('kind', 'repo_path', 'branch')),
-    'checklist-line': Strict({
-        'kind': Field(Enum('checklist-line'), None, ''),
-        'text': Field(Str(), None, 'the text a PM start checklist line must hold'),
-    }, required=('kind', 'text')),
 }
 
 

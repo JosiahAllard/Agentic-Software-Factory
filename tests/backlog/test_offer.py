@@ -4,6 +4,7 @@ import unittest
 from unittest import mock
 
 from kitlib.git import cmd
+from kitlib.host import registry
 from kitlib.backlog import offer as omod
 from kitlib.backlog import opener
 from kitlib.backlog import plan as pmod
@@ -13,8 +14,9 @@ from kitlib.backlog import store as smod
 from kitlib.backlog import store_read, store_ref
 from kitlib.backlog import unblocks
 
-from tests.backlog import test_cli
+from tests.backlog import ownertree, test_cli
 from tests.backlog.helpers import TODAY, StoreCase, priced, rec, record_text
+from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 
 
 def snap(*records, rules=None):
@@ -1070,6 +1072,9 @@ class Restore(unittest.TestCase):
 class NextCliNarrows(unittest.TestCase):
     """Through tools/backlog.py `next`: the offer row's `(narrows, below)`, the NARROWS line and
     the counts line's `| N narrows`."""
+
+    def test_the_module_runs_on_the_owner_s_tree(self):
+        self.assertIs(registry.ancestor_images, ownertree.images)
 
     def setUp(self):
         test_cli.Cli.setUp(self)

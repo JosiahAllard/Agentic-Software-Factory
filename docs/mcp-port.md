@@ -222,6 +222,7 @@ each port, the skills name the tool first. One row per tools/*.py:
 | landed | `kit` (F1) |
 | launch | owner and machine tool, never ported |
 | ledger | read verbs in `kit` (F1); add in `kit-records` (F2) |
+| linux_vm | dev runner, not ported |
 | lock_release_check | owner and machine tool, never ported |
 | machine_lock | already MCP: the `machine-lock` server's read tools; writes stay off MCP (Q3) |
 | machine_paths | check runner, not ported now |
@@ -261,6 +262,11 @@ each port, the skills name the tool first. One row per tools/*.py:
 - One server process per Codex session, and Codex's 60 s tool timeout (F0).
 - A Claude session and its subagents share each plugin server process.
 - A per-server enable in Codex's config, and per-tool grants on either host.
+- Codex reads `default_tools_approval_mode` from a plugin's mcp.json server entry, as it does from
+  the launcher's `-c` override for the lock server (the owner's read-only approval decision), and
+  so whether the Codex helper's kit read calls run without an approval prompt.
+- Claude's allow rule `mcp__plugin_pm-kit_kit` matches the `kit` server's tools by exact server
+  name, not `kit-records` and the other write servers by prefix (Q5).
 
 ## Owner decisions
 
@@ -286,7 +292,9 @@ the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not a
 - **Q5 Claude permissions and settings: decided, start all and allow by stage.** Every kit
   server starts in every session. The read server gets an allow rule for every role. Each write
   server's tools get their allow rules in the follow-up that builds them, as allow_rules does for
-  landing. No kit server is cut in session settings.
+  landing. No kit server is cut in session settings. Codex has no allow rule: its form is
+  `default_tools_approval_mode = "approve"` on the lock and kit read servers' entries (the owner's
+  read-only approval decision), and a write server gets it, if at all, in its own follow-up.
 - **Q6 The auto-mode classifier: decided, do nothing.** The kit adds no classifier guidance,
   and the classifier judges each kit tool call itself. A refusal, if one comes, goes to the owner
   with the exact call.
@@ -318,13 +326,22 @@ only parsing and printing.
   it in F7, and `kit-coord` and `kit-land` join only after the Codex controller-authority work,
   through the registry (Q2).
   Built: the `kit` server, its two entries, the four capabilities and their render, the read tools
-  and the Codex screen's opening for them (docs/modules/kitmcp-design.md). Left: the
-  `kit-mcp-grant` guard skeleton, the allow rule and the skill pointers.
+  and the Codex screen's opening for them (docs/modules/kitmcp-design.md); `kit-mcp-grant`
+  (`rolepolicy.kit_grant`, the capability check for the three write servers; the top_only rows are
+  F2's); the read server's allow rule (machine setup's `PLUGIN_ALLOW`, and the managed settings
+  line through the owner's hub approval); on Codex, `default_tools_approval_mode = "approve"` for the
+  lock and kit read servers (the owner's read-only approval decision); the helper role's read
+  brief may use the kit read tools.
+  Left: the skill pointers.
 - **F2 The record writes** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,
   and `kit-mcp-grant`); the owner and `all` ceilings; the ledger_add lead row; the `via` audit field
   and `audit_check`; parity tests against every backlog.py REFUSED case; allow rules for its tools
-  (Q5). On Codex, by mark (Q2), after F7.
+  (Q5). On Codex, by mark (Q2), after F7. Two facts from F1 bind it: a subagent's call runs in its
+  session's server process (INFERRED, "Long runs"), so a write's audit session is the parent
+  session's; and `rules.is_owner_session` is never true on Codex, so `kit-mcp-grant` judges the
+  owner's unmarked Codex chat as `main` and refuses it the write servers until F7 settles Codex's
+  owner.
 - **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
   Claude first; on Codex only through the controller registry (Q2), after the Codex

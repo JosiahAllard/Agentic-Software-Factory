@@ -30,7 +30,7 @@ pack the export's marketplace lists gets one change of its own (_install_packs: 
 folder, which installs it).
 
 After the installs, each refresh-set folder whose plugin is enabled (before this run, or by its
-install change) gets one more change (_plan_settings, edit_settings): the machine-lock tools' allow
+install change) gets one more change (_plan_settings, edit_settings): the kit plugin's MCP tools' allow
 rules and the drop of the kit SessionStart entries the plugin also runs (settings.plugin_edit),
 re-read and recomputed on the file the CLI left, with its own .bak.
 """
@@ -105,7 +105,7 @@ def survey(plan, ctx):
     runner = ctx.host.plugin_runner(ctx.home) if todo or pack_todo else None
     if (todo or pack_todo) and (runner is None or not runner.available()):
         for d, path in todo:
-            wait = '' if enabled(path, pid) is True else ('; the lock tools\' allow rules and the kit '
+            wait = '' if enabled(path, pid) is True else ('; the MCP tools\' allow rules and the kit '
                                                          'SessionStart hook drop wait for it')
             plan.note('plugin', '%s: the kit plugin is not enabled and no claude CLI is on PATH; once it '
                                 'is, run %s%s' % (d, plugin_refresh.migrate_cmd(d), wait))
@@ -206,7 +206,7 @@ def _plan_settings(plan, ctx, folders, pid):
             continue
         what = []
         if added:
-            what.append('add %d allow rules for the lock tools (%s)' % (len(added), ', '.join(added)))
+            what.append('add %d allow rules for the kit plugin\'s MCP tools (%s)' % (len(added), ', '.join(added)))
         if dropped:
             what.append('remove %d kit %s entries the plugin runs (%s)'
                         % (len(dropped), settings.REPLACED_EVENT, '; '.join(sorted(set(dropped)))))
@@ -244,7 +244,7 @@ def edit_settings(kit, home, path, bak, pid):
     a JSON object whose enabledPlugins[pid] is true; settings.plugin_edit's result is written through
     settings._write (`bak` first, then a replace), or nothing when it changes nothing."""
     if enabled(path, pid) is not True:
-        raise RuntimeError('enabledPlugins["%s"] in %s is not true; the lock tools\' allow rules and the kit '
+        raise RuntimeError('enabledPlugins["%s"] in %s is not true; the MCP tools\' allow rules and the kit '
                            '%s entries are left' % (pid, path, settings.REPLACED_EVENT))
     with open(path, 'rb') as f:
         raw = f.read()

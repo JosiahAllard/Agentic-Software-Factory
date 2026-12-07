@@ -434,7 +434,7 @@ def account_folders(home=None):
             dirs.extend(ls.account_dirs(n))
         for n in sorted(ls.orgs, key=int):
             dirs.append(ls.org_dir(n))
-    except Exception:            # a missing or bad launcher config: pm_start reports it on its own
+    except Exception:            # a missing or bad launcher config adds no folder; the launcher reports it
         pass
     return dedupe(os.path.abspath(d) for d in dirs if os.path.isdir(d))
 

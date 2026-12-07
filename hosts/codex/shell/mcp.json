@@ -9,7 +9,8 @@
       "cwd": ".",
       "env_vars": [
         "PM_KIT_ROOT"
-      ]
+      ],
+      "default_tools_approval_mode": "approve"
     },
     "hub": {
       "type": "stdio",
@@ -44,7 +45,8 @@
       "cwd": ".",
       "env_vars": [
         "PM_KIT_ROOT"
-      ]
+      ],
+      "default_tools_approval_mode": "approve"
     }
   }
 }

@@ -316,7 +316,8 @@ class ContextTest(unittest.TestCase):
         empty = os.path.join(tempfile.gettempdir(), "coordinatorstart-test-no-notes")   # never holds a note
         base = dict(env={"CLAUDE_CONFIG_DIR": "C:/u/.claude-ex2", "AGENT_TEMP": empty, "TEMP": empty},
                     cwd=ROOT + "/alpha", now=NOW,
-                    procs=[], run=run, read=reader(files), kit="H", pid=1, pm_cfg=self.PM, machine_cfg={})
+                    procs=[], run=run, read=reader(files), kit="H", pid=1, pm_cfg=self.PM, machine_cfg={},
+                    repo_checks=())     # the repo checks read no folder here: tests/coordinatorstart/test_repochecks.py
         base.update(kw)
         return coordinatorstart.context(dict(dict(repos_root=ROOT), **cfg), **base)
 
@@ -423,7 +424,7 @@ class ContextTest(unittest.TestCase):
             text = coordinatorstart.context(
                 {"repos_root": ROOT, "cap": {"alpha": [{"cap": 4}]}},
                 env={"AGENT_TEMP": d}, cwd=ROOT + "/alpha", now=NOW, procs=[], run=lambda a, timeout=10: "G",
-                kit="H", pid=1, pm_cfg={"sessions_file": p}, machine_cfg={})
+                kit="H", pid=1, pm_cfg={"sessions_file": p}, machine_cfg={}, repo_checks=())
         self.assertIn("- agent cap 4", text)
 
     def test_repos_root_comes_from_the_config(self):

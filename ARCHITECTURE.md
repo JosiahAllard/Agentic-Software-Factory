@@ -39,7 +39,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `host` | `hosts.json` read as data, the host contract and content contract types, agent names, the session mark. Names no host. | - | host |
 | `attribution` | Who made a commit: the agent trailer, the model name, the co-author line. | `host` | host |
 | `content` | Roles and skills written once: the model, the render into each host's files, the roster, render on commit. | `git`, `host` | content |
-| `config` | What is configured: `.kit.json` (schema, load, policy, owner paths), the machine config, the PM-repo pointer, the PM-data record, the PM's settings and known repositories. | `git`, `host`, `content` | config |
+| `config` | What is configured: `.kit.json` (schema, load, policy, owner paths), the machine config, the data repo pointer, the PM-data record, the PM's settings and known repositories. | `git`, `host`, `content` | config |
 
 **3. Services** hold the machine-wide state and rules that many features share.
 
@@ -146,7 +146,7 @@ One package writes each kind of data; others read it through that package.
 
 | Data | Owner | Where |
 |---|---|---|
-| `.kit.json`, the machine config, the PM-repo pointer, the PM-data record | `config` | the repository; the PM repository's `.pm-kit/`; the machine registry |
+| `.kit.json`, the machine config, the data repo pointer, the PM-data record | `config` | the repository; the data repo's `.pm-kit/`; the machine registry |
 | The lock store (runs, holds, queue, history) | `lock` | the machine's lock folder, under named mutexes |
 | Landing lock, gate-OK record, in-flight mark, verdict-queue entry (format and place) | `records` | the git common dir, or the dev drive outside every checkout |
 | The design review pointer, the design pass record (names, format, place) | `records` | a linked worktree's git dir; the coordinator writes the pointer, the guard's design-first the pass record |

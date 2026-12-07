@@ -57,7 +57,7 @@ class LocateTest(Case):
         self.assertEqual((loc.state, loc.path, loc.folder, loc.leftover),
                          (kuser.LEFTOVER, self.pm_file, self.folder, left))
         self.assertEqual(loc.error, kuser.LEFTOVER_WHY % (self.pm_file, left, left, kuser.MOVE_DOC))
-        self.assertIn('moved to the PM repository', loc.error)
+        self.assertIn('moved to the data repo', loc.error)
         self.assertIn("Remove-Item -LiteralPath '%s'" % left, loc.error)
 
     def test_every_reader_fails_with_the_leftover_error_and_none_reads_the_pm_file(self):

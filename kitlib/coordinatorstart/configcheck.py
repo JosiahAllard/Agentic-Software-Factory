@@ -29,7 +29,7 @@ PREFIX = 'machine config: '
 LEFTOVER = PREFIX + ("a copy is still in the home folder (%s); the kit reads only %s and stops "
                      "until it is removed: remove it (Remove-Item -LiteralPath '%s')")
 UNREADABLE = PREFIX + 'cannot be read: %s'
-NO_POINTER = PREFIX + ('no PM repo pointer: set it (tools/machine_setup.py --pm-repo, %s)'
+NO_POINTER = PREFIX + ('no data repo pointer: set it (tools/machine_setup.py --pm-repo, %s)'
                        % kuser.POINTER_DOC)
 DIRTY = PREFIX + '%s has uncommitted changes: check them (git -C %s diff -- %s)'
 NOT_OWNER = PREFIX + ('%s was last committed by someone other than the owner: check it '

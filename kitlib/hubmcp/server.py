@@ -69,7 +69,7 @@ _REFS = {"type": "array", "items": {"type": "string"},
          "description": "Ids of other hub documents this one names."}
 _URGENT = {"type": "boolean"}
 _RECORD_SAYS = ("The backlog record the question is about: {repo, id}, repo a repository the "
-                "hub has configured (the kit's own records: the PM repository's folder name, "
+                "hub has configured (the kit's own records: the data repo's folder name, "
                 "which hub_view view 'repos' lists). The hub reads it now and "
                 "refuses a repo it has not configured, a record that repo's backlog does not "
                 "have or has completed, and a record it cannot read (unavailable).")
@@ -77,7 +77,7 @@ _RECORD = {"type": "object", "description": _RECORD_SAYS,
            "properties": {"repo": {"type": "string"}, "id": {"type": "string"}},
            "required": ["repo", "id"], "additionalProperties": False}
 _WAITS_SAYS = ("The backlog record that waits on this %s: {repo, id}, as a question's record "
-               "is checked (the PM repository's folder name for the kit's own records). The "
+               "is checked (the data repo's folder name for the kit's own records). The "
                "hub parks the record on the owner (an owner line `until %s`) until %s, and "
                "refuses a repo it has not configured, a record that repo's backlog does not have "
                "or has completed, and a record it cannot read (unavailable).%s")

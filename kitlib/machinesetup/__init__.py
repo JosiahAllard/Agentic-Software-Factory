@@ -238,14 +238,14 @@ def run_managed(ctx, apply=False, out=None):
     emit('managed-settings: %s' % ('APPLY' if apply else 'DRY RUN (nothing changed; add --apply to act)'),
          '  kit:            %s' % ctx.kit,
          '  template:       %s' % kit_file(ctx.kit, managed.SOURCE),
-         '  overlay:        %s%s' % (overlay or '<PM repo>/.pm-kit/%s' % managed.OVERLAY,
+         '  overlay:        %s%s' % (overlay or '<data repo>/.pm-kit/%s' % managed.OVERLAY,
                                      '' if overlay and os.path.lexists(overlay) else ' (none)'),
          '  managed file:   %s' % ctx.host.managed_path())
     if not overlay or not os.path.lexists(overlay):
         emit('WARNING: no overlay found at %s%s: the file is made from the template '
              'alone, without your own lines (the agents\' git identity, the auto-mode lines that name '
-             'you)' % (overlay or '<PM repo>/.pm-kit/%s' % managed.OVERLAY,
-                       '' if overlay else ' (no usable PM-repo pointer yet: tools/machine_setup.py --pm-repo)'))
+             'you)' % (overlay or '<data repo>/.pm-kit/%s' % managed.OVERLAY,
+                       '' if overlay else ' (no usable data repo pointer yet: tools/machine_setup.py --pm-repo)'))
     return _carry_out('managed-settings', managed.survey(ctx, apply=apply), apply, emit, lines)
 
 

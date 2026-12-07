@@ -308,7 +308,7 @@ class NoHomeConfigPathTest(unittest.TestCase):
     def test_no_kit_code_builds_a_home_folder_config_path(self):
         found = findings(tracked_files(), read_text)
         self.assertEqual(found, [], 'kit code names a machine-config path in the home folder; '
-                                    'derive it from kitlib.config.user.locate (the PM repository), '
+                                    'derive it from kitlib.config.user.locate (the data repo), '
                                     'or add its (file, function) to ALLOWED with its reason')
 
     def test_every_allowed_scope_still_needs_it(self):

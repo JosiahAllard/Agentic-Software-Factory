@@ -150,13 +150,13 @@ class PointerFiles(unittest.TestCase):
         os.makedirs(self.machine)               # a folder where the file goes
         value, why = paths.read_pointer()
         self.assertIsNone(value)
-        self.assertIn('cannot read the PM repo pointer %s' % self.machine, why)
+        self.assertIn('cannot read the data repo pointer %s' % self.machine, why)
 
     def test_no_profile_and_no_machine_file_is_bad(self):
         on_linux(self, KeyError('uid not found'))
         value, why = paths.read_pointer()
         self.assertIsNone(value)
-        self.assertIn('cannot find the user PM repo pointer file', why)
+        self.assertIn('cannot find the user data repo pointer file', why)
         write(self.machine, '/srv/pm\n')
         self.assertEqual(paths.read_pointer(), ('/srv/pm', None))
 

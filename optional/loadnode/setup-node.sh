@@ -633,7 +633,7 @@ step_report() {
     threads=$(nproc 2>/dev/null || echo 1)
     slots=$(( threads / 8 )); [ "$slots" -ge 1 ] || slots=1
     mem=$(awk '/^MemTotal:/ { printf "%d", $2 * 3 / 4 / 1024 }' /proc/meminfo)
-    say "registry entry for main (<PM repo>/.pm-kit/load-nodes.json, \"nodes\" list; slots and memory_mb are suggestions):"
+    say "registry entry for main (<data repo>/.pm-kit/load-nodes.json, \"nodes\" list; slots and memory_mb are suggestions):"
     say "  {\"name\": \"$name\", \"address\": \"${addr:-<this box's LAN IP>}\", \"user\": \"$NODE_USER\", \"host_key\": \"$hk\", \"slots\": $slots, \"memory_mb\": $mem, \"identity_file\": \"~/.ssh/pmkit_node_ed25519\"}"
 }
 

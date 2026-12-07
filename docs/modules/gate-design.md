@@ -33,7 +33,7 @@ Low-level design of `kitlib/gate`, `kitlib/loadnode` and `kitlib/dailyfull`. The
 
 ## State
 
-The result record, the reuse cache, the gate budget and each run's log, on the dev drive outside every checkout. The daily run's last result. The load-node registry in the PM repository.
+The result record, the reuse cache, the gate budget and each run's log, on the dev drive outside every checkout. The daily run's last result. The load-node registry in the data repo.
 
 ## Errors
 

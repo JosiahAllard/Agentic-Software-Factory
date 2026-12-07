@@ -2920,6 +2920,12 @@
   },
   {
    "from": "opt-agenttemp",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "opt-agenttemp",
    "to": "proc",
    "kind": "build",
    "why": "entry uses base"
@@ -3013,6 +3019,12 @@
    "to": "config",
    "kind": "build",
    "why": "entry uses facts"
+  },
+  {
+   "from": "opt-usage",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
   },
   {
    "from": "ownerfiles",

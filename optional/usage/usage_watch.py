@@ -72,17 +72,29 @@ def line(r):
         ' | seven_day over 80: ask the owner before any L-sized or strongest-model dispatch' if r['week'] > 80 else '')
 
 
-def parent_alive(pid):
-    if os.name != 'nt':
-        return os.getppid() == pid
-    import ctypes
-    h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
+def _kit_platform():
+    """kitlib.platform of the kit this folder belongs to, or None. _usage._kit_user() is called
+    first: its guarded search is what puts the kit root on sys.path."""
+    if U._kit_user() is None:
+        return None
+    try:
+        from kitlib import platform
+    except Exception:
+        return None
+    return platform
+
+
+def parent_alive(pid, ctime=None):
+    """Whether the process that started this watcher is still it. Windows: kitlib.platform.alive
+    with the start time `ctime` read at start, so a reused pid is not taken for it. Elsewhere the
+    parent is still `pid` while os.getppid() says so. Fails closed: no kitlib, or on Windows no
+    `ctime`, is False (the watcher stops)."""
+    kplatform = _kit_platform()
+    if kplatform is None:
         return False
-    code = ctypes.c_ulong()
-    ok = ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
-    ctypes.windll.kernel32.CloseHandle(h)
-    return bool(ok) and code.value == 259                          # STILL_ACTIVE
+    if kplatform.NAME == 'windows':
+        return ctime is not None and kplatform.alive(pid, ctime)
+    return os.getppid() == pid
 
 
 def event(last, r, now):
@@ -115,18 +127,22 @@ def main(argv=None):
         config_dir = os.environ.get('CLAUDE_CONFIG_DIR') or U.default_config_dir()
     path = os.path.join(config_dir, 'usage-status.json')
     parent = os.getppid()
+    kplatform = _kit_platform()
+    parent_ctime = kplatform.proc_ctime(parent) if kplatform else None
     start = time.time()
 
     first = read(path)
     if a.once:
         print(line(first) if first else 'STALE usage file missing or unreadable: %s (unknown, not 0)' % path)
         return
+    if not parent_alive(parent, parent_ctime):
+        return                                      # no kit, or no start time to hold the parent to
     if first:
         print('watching %s | %s' % (path, line(first)), flush=True)
     last = first
     while True:
         time.sleep(a.poll)
-        if not parent_alive(parent):
+        if not parent_alive(parent, parent_ctime):
             return                                  # PARENT: the coordinator is gone; stop quietly
         r = read(path)
         now = dt.datetime.now(dt.timezone.utc)

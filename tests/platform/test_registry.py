@@ -38,6 +38,7 @@ def fake_winreg(value=None):
         return value
 
     w.OpenKey, w.CreateKeyEx, w.QueryValueEx = open_key, create_key, query
+    w.QueryInfoKey = lambda key: (0, 1, 132_000_000_000_000_000)
     w.SetValueEx = lambda k, name, reserved, kind, data: w.calls.append(('set', name, kind, data))
     w.ExpandEnvironmentStrings = lambda v: v.replace('%X%', 'x')
     return w
@@ -68,9 +69,16 @@ class Registry(unittest.TestCase):
         self.assertEqual(w.calls, [('create', 'HKLM!', 'SOFTWARE\\k', 2 | 0x100),
                                    ('set', 'v', registry.REG_SZ, 'data')])
 
+    def test_last_write_is_the_raw_filetime_of_the_key(self):
+        w = fake_winreg()
+        with self.on(w):
+            self.assertEqual(registry.last_write('HKCU', 'Environment'), 132_000_000_000_000_000)
+        self.assertEqual(w.calls, [('open', 'HKCU!', 'Environment', 1)])
+
     def test_any_other_hive_is_a_value_error(self):
         with self.on(fake_winreg(('d', 1))):
             for call in (lambda: registry.read_value('HKU', 'k', 'v'),
+                         lambda: registry.last_write('HKU', 'k'),
                          lambda: registry.write_value('HKCR', 'k', 'v', 1, 'd')):
                 with self.assertRaises(ValueError):
                     call()

@@ -11,6 +11,7 @@ kitlib.platform.ProcError with a fixed code. Windows only.
     process_sids(pid)              (user SID, owner SID) of a process
     process_image(pid)             the resolved image path of a process
     descriptor(handle)             (owner SID, SDDL) of a kernel object
+    path_owner_sid(path)           the owner SID text of a file or folder
 """
 import ctypes
 from ctypes import wintypes as w
@@ -71,6 +72,9 @@ sid_text = _later(A, 'ConvertSidToStringSidW', [w.LPVOID, ctypes.POINTER(w.LPWST
 security_info = _later(A, 'GetSecurityInfo', [w.HANDLE, ctypes.c_int, w.DWORD,
                                             ctypes.POINTER(w.LPVOID), w.LPVOID, w.LPVOID,
                                             w.LPVOID, ctypes.POINTER(w.LPVOID)], w.DWORD)
+path_security = _later(A, 'GetNamedSecurityInfoW', [w.LPCWSTR, ctypes.c_int, w.DWORD,
+                                                 ctypes.POINTER(w.LPVOID), w.LPVOID, w.LPVOID,
+                                                 w.LPVOID, ctypes.POINTER(w.LPVOID)], w.DWORD)
 from_sddl = _later(A, 'ConvertStringSecurityDescriptorToSecurityDescriptorW',
                     [w.LPCWSTR, w.DWORD, ctypes.POINTER(w.LPVOID), w.LPVOID], w.BOOL)
 to_sddl = _later(A, 'ConvertSecurityDescriptorToStringSecurityDescriptorW',
@@ -141,6 +145,22 @@ def descriptor(handle, kind=6):
     finally:
         if text:
             local_free(text)
+        local_free(security)
+
+
+def path_owner_sid(path):
+    """The owner SID text of a file or folder; ProcError with GetNamedSecurityInfoW's return code
+    when it cannot be read, 'no owner SID' when it has none."""
+    owner, security = w.LPVOID(), w.LPVOID()
+    rc = path_security(path, 1, 1, ctypes.byref(owner), None, None, None,
+                       ctypes.byref(security))   # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION
+    if rc:
+        raise ProcError('GetNamedSecurityInfoW returned %d' % rc)
+    try:
+        if not owner.value:
+            raise ProcError('no owner SID')
+        return sid_string(owner)
+    finally:
         local_free(security)
 
 

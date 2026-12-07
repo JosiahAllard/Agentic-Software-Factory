@@ -41,7 +41,7 @@ CEILINGS = {
     'jail.py': 325,
     'modes.py': 87,
     'paths.py': 154,
-    'place.py': 404,
+    'place.py': 360,
     'prepush.py': 582,
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 662,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant

@@ -100,9 +100,10 @@ sys.path.insert(0, KIT_ROOT)
 try:
     from kitlib.config import user as kuser                         # noqa: E402
     from kitlib.machinesetup import agenttemp as kagenttemp         # noqa: E402
+    from kitlib.platform.windows import registry as kregistry       # noqa: E402
     KITLIB_ERROR = None
 except ImportError as e:
-    kuser, kagenttemp, KITLIB_ERROR = None, None, e
+    kuser, kagenttemp, kregistry, KITLIB_ERROR = None, None, None, e
 
 KEY = "agent_temp_sweep"
 DEFAULT_MAX_AGE_DAYS = 3
@@ -204,20 +205,12 @@ def registry_user_temp():
     """The user's own temp folder: HKCU\\Environment TEMP, else TMP, %VAR% expanded; None when
     neither is set or the key cannot be read. Never the process environment: the kit's launcher sets
     a session's TEMP to the agents' temp folder."""
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
-            for name in ("TEMP", "TMP"):
-                try:
-                    value, kind = winreg.QueryValueEx(k, name)
-                except OSError:
-                    continue
-                if isinstance(value, str) and value.strip():
-                    if kind == winreg.REG_EXPAND_SZ:
-                        value = winreg.ExpandEnvironmentStrings(value)
-                    return value
-    except (ImportError, OSError):
+    if kuser is None:
         return None
+    for name in ("TEMP", "TMP"):
+        value = kuser.user_env(name)
+        if value and value.strip():
+            return value
     return None
 
 
@@ -230,11 +223,11 @@ def local_temp():
 def env_changed_at():
     """When HKCU\\Environment was last written (epoch seconds), or None when it cannot be read.
     Setting TEMP writes it, so this is never earlier than the TEMP change."""
+    if kregistry is None:
+        return None
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
-            return winreg.QueryInfoKey(k)[2] / 1e7 - 11644473600.0     # 100 ns ticks since 1601
-    except (ImportError, OSError):
+        return kregistry.last_write("HKCU", "Environment") / 1e7 - 11644473600.0     # 100 ns ticks since 1601
+    except OSError:
         return None
 
 

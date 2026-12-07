@@ -5,6 +5,7 @@ import, so a missing piece fails at its first call, naming it.
 The walk runs in a fresh interpreter, so it imports each module from nothing, the way a tool's
 first `import` does, and no module this test run already loaded hides a failure. On Windows it
 shows nothing regressed; on Linux it is the proof the seam exists."""
+import ast
 import json
 import os
 import re
@@ -77,6 +78,30 @@ class EveryModuleImports(unittest.TestCase):
         if missing:
             self.skipTest('this python has no Tk (%s): the walk leaves out what fails for it' % missing)
         self.assertEqual({m: e for m, e in self.result['failed'].items() if TK.search(e)}, {})
+
+
+class Layering(unittest.TestCase):
+    def test_the_platform_layer_imports_nothing_from_config_lock_guard_or_ledger(self):
+        above = ('kitlib.config', 'kitlib.lock', 'kitlib.guard', 'kitlib.ledger')
+        found = []
+        for folder, dirs, files in os.walk(os.path.join(ROOT, 'kitlib', 'platform')):
+            dirs[:] = [d for d in dirs if d != '__pycache__']
+            for name in files:
+                if not name.endswith('.py'):
+                    continue
+                path = os.path.join(folder, name)
+                with open(path, 'rb') as f:
+                    tree = ast.parse(f.read(), path)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        modules = [a.name for a in node.names]
+                    elif isinstance(node, ast.ImportFrom):
+                        modules = [node.module or ''] + ['%s.%s' % (node.module, a.name) for a in node.names]
+                    else:
+                        continue
+                    found.extend('%s: %s' % (os.path.relpath(path, ROOT), m) for m in modules
+                                 if m.startswith(above))
+        self.assertEqual(found, [])
 
 
 if __name__ == '__main__':

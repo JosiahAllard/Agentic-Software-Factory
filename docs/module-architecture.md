@@ -463,6 +463,7 @@ None: no module is open to every other.
 | modulemap | records | build | same layer (services): modulemap's row names records |
 | opt-agenttemp | config | build | entry uses facts |
 | opt-agenttemp | machinesetup | build | entry uses apps |
+| opt-agenttemp | platform | build | entry uses base |
 | opt-agenttemp | proc | build | entry uses base |
 | opt-bridge | host | build | entry uses facts |
 | opt-bridge | kitlib-root | build | entry uses base |
@@ -479,6 +480,7 @@ None: no module is open to every other.
 | opt-procwatch | config | build | entry uses facts |
 | opt-procwatch | platform | build | entry uses base |
 | opt-usage | config | build | entry uses facts |
+| opt-usage | platform | build | entry uses base |
 | ownerfiles | config | build | services uses facts |
 | ownerfiles | content | build | services uses facts |
 | ownerfiles | git | build | services uses facts |

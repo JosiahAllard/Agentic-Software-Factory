@@ -21,13 +21,20 @@ Refused: an account that is not signed in, and (without --recycle) the account t
 already on (--all skips that entry instead), an entry without a stem (--all skips it), --stem
 with --all, --state with --all, a stem that is not a name, and coordinators.json still under its old name (read
 before anything starts). Files are rewritten only after the start succeeds.
+
+  succession(booking, repo, settings, client)
+        the fact a successor's stop of a machine-lock run carries (kitlib.lock.api.end_run;
+        docs/lock-api.md "Who may"): which live session is the current link of the launcher key
+        whose stem the run's booking session `booking` belongs to, in the run's `repo`.
 """
 import re
 
 from kitlib.launcher import accounts as A
+from kitlib.launcher import lookup
 from kitlib.launcher import start as S
 from kitlib.launcher import state as files        # sessions.json and coordinators.json
 from kitlib.launcher.settings import LaunchError
+from kitlib.proc import process
 
 _GEN = re.compile(r'-r(\d+)(\s|$)')
 STEM = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z')
@@ -75,6 +82,53 @@ def record_move(settings, sessions, coordinators, key, entry, target, new, stem=
         coordinators[entry['repo']] = int(target)
         files.write_json(files.path(settings, files.COORDINATORS), coordinators)
     return main
+
+
+CHECKIN_KIND = 'checkin'
+
+
+def succession(booking, repo, settings, client, procs=None):
+    """{name, host, succeeds, repo, key, checkin} or {error}; it never raises.
+
+    The one sessions.json key K whose stem `booking` is of (lookup.of_stem: a1 -> a2 -> a3 and
+    every -r<k> are; a --stem rename is not), whose newest hand-off record on the hub (`client`,
+    GET /handoffs?from=K) is a check-in, whose repo is `repo` (without case: the launcher's own
+    same-repo check), and whose current name is held by exactly one live launched session
+    (lookup.launched; `procs` the process rows, None: listed now). `host` is that session's
+    [pid, ctime]. A check-in authenticates no one: the lock binds the fact to the stopping
+    process's own tree (kitlib.lock.api.authorize)."""
+    try:
+        if not booking or not isinstance(repo, str) or not repo:
+            return {'error': 'the run names no booking session or repo'}
+        keys = [(k, e) for k, e in files.entries(files.read_sessions(settings))
+                if lookup.of_stem(booking, e.get('stem'))]
+        if len(keys) != 1:
+            return {'error': "%s launcher sessions have a stem that %s, the run's booking session, "
+                             "is of (one is needed)" % (len(keys) or 'no', booking)}
+        key, entry = keys[0]
+        if not isinstance(entry.get('repo'), str) or entry['repo'].casefold() != repo.casefold():
+            return {'error': 'launcher session %s is of repo %s, not the run\'s %s'
+                             % (key, entry.get('repo'), repo)}
+        name = entry.get('name')
+        if not isinstance(name, str) or not name:
+            return {'error': 'launcher session %s has no name' % key}
+        items = client.get('/handoffs', query={'from': key}).get('items') or []
+        rec = items[-1] if items and isinstance(items[-1], dict) else None
+        if rec is None or rec.get('kind') != CHECKIN_KIND:
+            return {'error': 'the newest hand-off record of %s is %s, not a check-in'
+                             % (key, rec.get('kind') if rec else 'none')}
+        rows = lookup.find_exact(lookup.launched(lookup.list_processes() if procs is None else procs),
+                                 name)
+        if len(rows) != 1:
+            return {'error': '%s live sessions are named %s (one is needed)' % (len(rows) or 'no', name)}
+        pid = int(rows[0].get('ProcessId'))
+        ctime = process.proc_ctime(pid)
+        if ctime is None:
+            return {'error': 'the creation time of session %s (pid %d) cannot be read' % (name, pid)}
+        return {'name': name, 'host': [pid, int(ctime)], 'succeeds': booking, 'repo': entry['repo'],
+                'key': key, 'checkin': rec.get('id')}
+    except Exception as e:      # noqa: BLE001 - any failure to read is a refusal, said
+        return {'error': 'cannot read the succession: %s: %s' % (type(e).__name__, e)}
 
 
 def handoff(settings, host, session=None, account=None, all_=False, recycle=False, whatif=False, stem=None,

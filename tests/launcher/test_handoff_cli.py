@@ -208,6 +208,28 @@ class Cli(unittest.TestCase):
                     self.assertIn("Unregister-ScheduledTask -TaskName 'Claude coordinators after reboot'", err)
                     self.assertEqual(out, '')
 
+    def test_the_hidden_succession_prints_its_fact_as_json_and_exits_by_it(self):
+        # docs/lock-api.md "A successor's stop": machine_lock.py stop reads this, a person never does.
+        argv = ['succession', '--booking', 'lineage-a1', '--repo', 'repo-a']
+        fact = {'name': 'lineage-a2', 'host': [7, 1.5], 'succeeds': 'lineage-a1', 'repo': 'repo-a',
+                'key': 'lineage', 'checkin': 'h1'}
+        for answer, want in ((fact, 0), ({'error': 'no check-in of lineage'}, 1)):
+            with self.subTest(code=want), mock.patch.object(handoff, 'succession', return_value=answer) as read, \
+                    mock.patch('kitlib.hubclient.client.hub_client'):
+                code, out, _, _ = self.main(argv)
+            self.assertEqual((code, json.loads(out)), (want, answer))
+            self.assertEqual(read.call_args[0][:2], ('lineage-a1', 'repo-a'))
+        with mock.patch('kitlib.hubclient.client.hub_client', side_effect=OSError('no token')):
+            code, out, _, _ = self.main(argv)
+        self.assertEqual((code, json.loads(out)), (1, {'error': 'cannot read the launcher or the hub: '
+                                                                'OSError: no token'}))
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            launch.main(['succession', '--repo', 'repo-a'], FakeHost(self.h.root))
+        self.assertEqual(e.exception.code, 2)
+        text = launch.parser().format_help()
+        self.assertNotIn('succession', text)
+        self.assertIn('{start,', text)
+
     def test_usage_errors_exit_2(self):
         with redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as e:

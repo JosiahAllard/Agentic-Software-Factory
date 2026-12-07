@@ -30,9 +30,9 @@ A re-review reads the revised design itself, not the caller's list of changes. A
 
 Inputs: brief as author got it; approved design; diff range (merge base, tip), worktree; author's touched-test results, logs (no gate before review). No brief: say so, stop.
 
-1. First call: `python <kit>/tools/review_pack.py -C <worktree> <branch>`.
+1. First call: `python <kit>/tools/review_pack.py -C <worktree> <branch>` (tool `review_pack` first; CLI fallback).
 2. **Scope** (`scope`). `git diff --stat <base>...<tip>`: each file outside brief's scope, named fold-ins.
-3. Every hunk, callers, callees (`python <kit>/tools/codemap.py -C <worktree> --symbol NAME [path]`).
+3. Every hunk, callers, callees (`python <kit>/tools/codemap.py -C <worktree> --symbol NAME [path]`; tool `codemap` first; CLI fallback).
 4. **Done-when** (`done-when`). Each record "Done when" item: MET or UNMET, evidence (code path, test); one UNMET = `done-when FAIL`.
 5. **Defects** (`defects`). Brief's ask, only that, per approved design (departure = finding)? Breaking input/state? Swallowed error? Changed interface, wire format, schema, stored data: every reader updated? Weakened check, assertion, test? Inferences marked? Trailer misnames host/model?
 6. **Tests, thin and clean** (`tests`). Fails without change, reaches changed line, ran (logs). No duplicate test or other layer's report; one-value variants: one table; log-text assertions only on consumed token constants; no data copied from source; no test-only public member. Stale tests deleted. Each failure FIX-HERE.

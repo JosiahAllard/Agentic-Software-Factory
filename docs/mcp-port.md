@@ -332,7 +332,7 @@ only parsing and printing.
   line through the owner's hub approval); on Codex, `default_tools_approval_mode = "approve"` for the
   lock and kit read servers (the owner's read-only approval decision); the helper role's read
   brief may use the kit read tools.
-  Left: the skill pointers.
+  Built: the skill pointers in every skill but hub-ops; hub-ops left while the Codex records hold it.
 - **F2 The record writes** (after F1): `kit-records`; the backlog shared operation; owner-level rows
   refused over MCP, tested in both places (the shared function, for an owner session with no guard,
   and `kit-mcp-grant`); the owner and `all` ceilings; the ledger_add lead row; the `via` audit field

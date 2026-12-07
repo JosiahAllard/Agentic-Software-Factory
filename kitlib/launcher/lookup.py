@@ -11,12 +11,12 @@ import re
 
 from kitlib import platform
 from kitlib.host import registry
+from kitlib.host.sessionmark import rc_name, remote_control_name  # the name reader (kitlib.host.sessionmark)
 from kitlib.launcher import state
 from kitlib.launcher.settings import LaunchError
 from kitlib.proc import listing
 
 STORE_DIR = chr(92) + "WindowsApps" + chr(92)
-_RC = re.compile(r"""(?:^|\s)--remote-control(?:\s+|=)(?:"([^"]*)"|'([^']*)'|(\S+))""")
 
 
 def session_images(path=None):
@@ -26,12 +26,6 @@ def session_images(path=None):
     if platform.NAME == 'linux':
         return frozenset(registry.process_names(path))
     return frozenset(registry.union('session_process', path))
-
-
-def remote_control_name(cmd):
-    """The --remote-control value of a session's command line, or None (rc_name uses it too)."""
-    m = _RC.search(cmd or "")
-    return next((g for g in m.groups() if g), None) if m else None
 
 
 def cli_names(path=None):
@@ -149,17 +143,6 @@ def running_coordinators(sessions, procs):
     return sorted(out, key=lambda r: (str(r['repo']), r['key']))
 
 
-_N = re.compile(r"""(?:^|\s)-n\s+(?:"([^"]*)"|'([^']*)'|(\S+))""")
-
-
-def rc_name(cmd):
-    """The session's name: its --remote-control value, else, for a session launched without it
-    (launch.py start --no-remote-control), its -n value; None for neither."""
-    n = remote_control_name(cmd)
-    if n:
-        return n
-    m = _N.search(cmd or '')
-    return next((g for g in m.groups() if g), None) if m else None
 list_processes = listing.list_processes
 
 

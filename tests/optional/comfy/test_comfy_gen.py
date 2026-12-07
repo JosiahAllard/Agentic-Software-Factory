@@ -585,5 +585,21 @@ class SharedSessionApi(unittest.TestCase):
         self.assertTrue(first.startswith("agent/") and first.endswith("ref.png"), first)
 
 
+class SidecarKeys(unittest.TestCase):
+    """The sidecar's elapsed time is `generated_seconds`: it must not overwrite music's clip length."""
+
+    def test_music_seconds_survive_beside_generated_seconds(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        args = mock.Mock(out=tmp)
+        args.name = "bed"
+        with mock.patch.object(G.C, "outputs", return_value=[("9", "audio", {"filename": "x.flac"})]),              mock.patch.object(G.C, "view", return_value=b"data"),              mock.patch.object(G, "SAVED", []):
+            path, = G.save_outputs(args, {}, {"seconds": 60}, G.time.time())
+        with open(path + ".json", encoding="utf-8") as f:
+            side = json.load(f)
+        self.assertEqual(side["seconds"], 60)
+        self.assertIn("generated_seconds", side)
+
+
 if __name__ == "__main__":
     unittest.main()

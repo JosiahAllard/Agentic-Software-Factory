@@ -43,9 +43,7 @@ name, and add what the tool cannot know.
 
 ## Lessons
 
-One file per lesson: the keyword line of README rule 5 (`date | command | model | what for |
-result | lesson`), failures included. When a lesson has held up twice, propose it to the owner
-for BEST_PRACTICES.md, citing the lesson files; only the owner edits that file.
+One file per lesson. Body: README rule 5's keyword line; promotion per README rule 5.
 
 Fall-back: a repo without the data root writes the same line to its `docs/ops/assets.md` and
 copies those lines across when it gets the root. Work in a folder that is not a kit repo ("Lights

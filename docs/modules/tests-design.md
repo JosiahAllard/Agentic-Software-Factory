@@ -21,6 +21,7 @@ Low-level design of `kitlib/pytests`, `kitlib/tooldeps`, `kitlib/ci` and `kitlib
 | `pytests/runner.py`, `child.py` | The parent and the child of the parallel runner for a repository's tools tests |
 | `tooldeps/deps.py`, `childenv.py`, `testcost.py` | Which tests a change can break; the child's environment; per-day cost |
 | `tooldeps/selftree.py`, `selfrun.py`, `selflist.py`, `pool.py`, `pool_worker.py`, `kitrun.py`, `tiers.py` | The kit's own runner: selection, the worker pool, the two passes |
+| `tooldeps/linuxvm.py` | A test run on the reference VM (`tools/linux_vm.py`): the lock booking, the VM started and stopped round it, the sync, run and collect, and the sweep (docs/linux-support-plan.md) |
 | `ci/ratchet.py` | The ratchet |
 | `redfirst/run.py`, `verdict.py` | The red-first run; its pure parts |
 

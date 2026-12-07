@@ -221,6 +221,7 @@ each port, the skills name the tool first. One row per tools/*.py:
 | landed | `kit` (F1) |
 | launch | owner and machine tool, never ported |
 | ledger | read verbs in `kit` (F1); add in `kit-records` (F2) |
+| linux_vm | dev runner, not ported |
 | lock_release_check | owner and machine tool, never ported |
 | machine_lock | already MCP: the `machine-lock` server's read tools; writes stay off MCP (Q3) |
 | machine_paths | check runner, not ported now |

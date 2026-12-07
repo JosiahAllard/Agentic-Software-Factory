@@ -36,7 +36,7 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` wit
 | `fail`, `NOT LANDED: ...` | red gate/refused push; main untouched | send back with failing lines; main stray: `python <kit>/tools/stray_restore.py -C <main checkout>` |
 | `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
 | `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
-| `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
+| `error` | exception/dead process | `land.py --queue` (tool `land_queue` first; CLI fallback) + log; then as `refused` |
 
 ## 4. After a landing
 

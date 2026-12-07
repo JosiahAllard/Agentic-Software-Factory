@@ -10,7 +10,7 @@ Dispatch: analyst (the read type), never a worker type; reads only what the brie
 Short answer or few constraint-fitting options, each checked against carrying code, config, logs; failure reason beside success reason. Chosen option: worker, or docs-writer with skill `specialty-docs`.
 
 1. Inputs: narrow question ("which callers break if this signature changes", not "look at the gate"); settled constraints; reading; rejected options. No constraints: ask caller.
-2. Docs: `python <kit>/tools/doc_index.py -C <worktree> --find <topic>`, one section; never whole index.
+2. Docs: `python <kit>/tools/doc_index.py -C <worktree> --find <topic>` (tool `doc_find` first, entries only; CLI fallback), one section; never whole index.
 3. Seam first: function, tool, config key, registry touched, current behaviour; callers, failure paths, not just happy path; additive or shared logic; reused or removed piece.
 4. Audits: claim, falsifying check, command or path:line, result. Counts say what counted, excluded. Producing mechanism before items: design breeding items is the finding.
 5. Prior art: tool/game, what it does; cite only sources you read. Range, then cut: kinds, not flavours; one-line why per cut.

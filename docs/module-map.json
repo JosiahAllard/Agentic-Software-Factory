@@ -1714,6 +1714,12 @@
   },
   {
    "from": "hosts",
+   "to": "comfymcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "hosts",
    "to": "config",
    "kind": "build",
    "why": "entry uses facts"
@@ -2860,6 +2866,12 @@
   },
   {
    "from": "mcp",
+   "to": "comfymcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "mcp",
    "to": "host",
    "kind": "build",
    "why": "entry uses facts"
@@ -2881,6 +2893,12 @@
    "to": "lockmcp",
    "kind": "build",
    "why": "entry uses apps"
+  },
+  {
+   "from": "mcp",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "entry uses base"
   },
   {
    "from": "modulemap",

@@ -36,22 +36,23 @@ class Agents(unittest.TestCase):
     def test_an_agent_file_reads_back(self):
         files = self.render(ROLE, BETA)
         alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
+        tiers = dict(registry.host('codex').tiers)
         self.assertEqual(alpha, {
             'name': 'kit-alpha', 'description': 'Builds: things. Ask kit-beta first.',
-            'model_reasoning_effort': 'xhigh', 'sandbox_mode': 'read-only',
+            'model': tiers['deep'], 'model_reasoning_effort': 'xhigh', 'sandbox_mode': 'read-only',
             'developer_instructions': 'Read .codex/agent-profile.md and AGENTS.md in .codex/worktrees; "quote" \\ back.\n'
                                       'Trailer <noreply@openai.com>. Run as `python <kit>/hosts/codex/shell/scripts/'
-                                      'launch.py --role kit-beta` on strong-tier; ask by send_message (not available '
+                                      'launch.py --role kit-beta` on ' + tiers['strong'] + '; ask by send_message (not available '
                                       'to a Codex agent: ask the PM), edit with apply_patch, in .codex/ and ~/.codex.\n'})
         beta = files['hosts/codex/shell/agents/kit-beta.toml']
         self.assertIn(b'\r\n', beta, 'the role file\'s line endings')
         beta = tomllib.loads(beta.decode('utf-8'))
         self.assertEqual((beta.get('model'), beta['model_reasoning_effort'], beta['sandbox_mode'],
-                          beta['developer_instructions']), (None, 'high', 'workspace-write', 'body\n'))
+                          beta['developer_instructions']), (tiers['light'], 'high', 'workspace-write', 'body\n'))
 
     def test_a_role_models_entry_beats_the_tier_in_model_and_long_context_token(self):
         """hosts.json's Codex `role_models` names a role's model: its `model` line and its
-        {{long_context_model}}; a role without an entry keeps the account's model."""
+        {{long_context_model}}; a role without an entry keeps its tier's model."""
         real = registry.host
 
         def host(name, path=None):
@@ -64,7 +65,21 @@ class Agents(unittest.TestCase):
         beta = tomllib.loads(files['hosts/codex/shell/agents/kit-beta.toml'].decode('utf-8'))
         self.assertEqual((beta['model'], beta['developer_instructions']), ('gpt-x', 'use gpt-x\n'))
         alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
+        self.assertEqual(alpha['model'], dict(registry.host('codex').tiers)['deep'])
+
+    def test_an_account_default_tier_writes_no_model_line_and_names_the_tier_in_prose(self):
+        real = registry.host
+
+        def host(name, path=None):
+            h = real(name, path)
+            if name != 'codex':
+                return h
+            return dataclasses.replace(h, tiers=tuple((t, cc.ACCOUNT_DEFAULT) for t, _ in h.tiers), role_models=())
+        with mock.patch.object(cc.registry, 'host', host):
+            files = self.render(ROLE, BETA)
+        alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
         self.assertNotIn('model', alpha)
+        self.assertIn(' on strong-tier;', alpha['developer_instructions'])
 
     def test_a_compact_window_is_not_rendered(self):
         # No per-agent compact key is established for Codex (docs/content.md "Codex").
@@ -82,7 +97,9 @@ class Agents(unittest.TestCase):
                 self.assertEqual(got['sandbox_mode'] == 'read-only', role.mode in ('read', 'lander') or role.sandbox == 'read-only')
                 self.assertEqual(got['developer_instructions'],
                                  cc.substitute_body(role, c.role_names()).replace('\r\n', '\n'))
-                self.assertNotIn('model', got, 'every tier is the account default')
+                host = registry.host('codex')
+                model = dict(host.role_models).get(role.name, dict(host.tiers)[role.tier])
+                self.assertEqual(got.get('model'), None if model == cc.ACCOUNT_DEFAULT else model)
                 self.assertNotIn('{{', got['developer_instructions'])
 
     def test_only_the_coordinator_gains_a_lead_paragraph_and_its_own_inventory_tool(self):
@@ -185,7 +202,7 @@ class Tokens(unittest.TestCase):
     def test_the_tiers_are_hosts_json(self):
         self.assertEqual(cc.renderer().tier_models(), dict(registry.host('codex').tiers))
         self.assertEqual(sorted(cc.TIER_EFFORT), sorted(hc.TIERS))
-        self.assertEqual(cc.prose_models()['deep'], 'deep-tier')
+        self.assertEqual(cc.prose_models()['deep'], dict(registry.host('codex').tiers)['deep'])
 
     def test_the_profiles_live_in_codexs_owner_only_folder(self):
         """Both profiles sit in the folder hosts.json's Codex owner_paths lock, as Claude's sit in
@@ -307,8 +324,8 @@ class Manifests(unittest.TestCase):
         for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
             with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
                 claude |= set(json.load(f)['mcpServers'])
-        # less the kit coordinator server: Claude only for now (docs/mcp-port.md "Owner decisions" Q2)
-        self.assertEqual(codex, claude - {'kit-coord'})
+        # less the kit write servers: Claude only for now (docs/mcp-port.md "Owner decisions" Q2, F7)
+        self.assertEqual(codex, claude - {'kit-coord', 'kit-records'})
         self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'comfy', 'kit'})
 
     def test_the_hook_events_must_match_hosts_json(self):

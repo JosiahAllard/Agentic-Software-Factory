@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-pm"
 description = "The project manager, the owner's one session. Run as the MAIN session (`python <kit>/hosts/codex/shell/scripts/launch.py --role kit-pm`), never a subagent."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "low"
 sandbox_mode = "workspace-write"
 developer_instructions = """

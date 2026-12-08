@@ -21,14 +21,14 @@ docs/backlog.md).
   repo_cap(top)     -> the main checkout's `.kit.json` backlog.cap `next` and `pull` share
   repo_resources(top) -> the main checkout's `.kit.json` backlog.resources, {name: capacity}
   repo_shared_paths(top) -> the main checkout's `.kit.json` backlog.shared_paths, [(path, why)]
-  planner(args, ctx) -> the plan `Store.write` runs for `args.verb` (one of WRITES, `retarget` or
-                       `uncite`); Usage for any other verb, raised before a plan exists
-  retarget_dry(args, ctx) -> the Change `retarget` would write, checked as a write would be;
+  planner(req, ctx, environ, tree) -> the plan `Store.write` runs for `req.verb` (one of WRITES,
+                       `retarget` or `uncite`); Usage for any other verb, raised before a plan exists
+  retarget_dry(req, ctx) -> the Change `retarget` would write, checked as a write would be;
                        nothing is published
   uncite_dry(ctx)    -> the same for `uncite` (plan_citations.plan_uncite)
 
-`planner` and `retarget_dry` take an object with tools/backlog.py's argument names (`verb`, `id`,
-`f_<field>`, `old`, `new`...).
+`planner` and `retarget_dry` take a policy.Request (tools/backlog.py's request_of_args, a
+kit-records call's policy.request_of); kitlib.backlog.write runs the plan.
 """
 import os
 
@@ -238,66 +238,63 @@ def checked_cap(cap, where):
     return cap
 
 
-def set_changes(args):
-    return [(key, getattr(args, 'f_' + key)) for key in FIELD_FLAGS
-            if getattr(args, 'f_' + key) is not None]
-
-
-def planner(args, ctx):
-    v = args.verb
+def planner(req, ctx, environ=None, tree=None):
+    """The plan Store.write runs for the policy.Request `req` (one of WRITES, `retarget` or
+    `uncite`). A row the plan finds (a collision with a live pull) is taken when the session's
+    role (policy.may, read from `environ` and `tree`) may take it."""
+    v, rid, w = req.verb, req.id, req.words
     if v == 'add':
-        body = plan_edit.read_body_file(args.body_file) if args.body_file else None
-        return lambda s: plan_edit.plan_add(s, ctx, args.id, args.summary, args.scope, args.effort,
-                                            args.ref, args.reopen, session=ctx.session,
-                                            found_on=args.found_on, why_not_folded=args.why_not_folded,
-                                            body=body, summary_max=plan_edit.SUMMARY_MAX, uses=args.uses)
+        return lambda s: plan_edit.plan_add(s, ctx, rid, w['summary'], w['scope'], w['effort'],
+                                            w['ref'], w['reopen'], session=ctx.session,
+                                            found_on=w['found_on'], why_not_folded=w['why_not_folded'],
+                                            body=w['body'], summary_max=plan_edit.SUMMARY_MAX, uses=w['uses'])
     if v == 'set':
-        body = plan_edit.read_body_file(args.body_file) if args.body_file else None
-        changes = set_changes(args)
+        ch = req.changes
+        changes = [(key, list(vals)) for key, vals in ch.fields]
         # A widening into a live pull is the plan's to find; the role decides whether it may.
-        may_collide = policy.may(plan_edit.WIDEN_ROW)
-        return lambda s: plan_edit.plan_set(s, ctx, args.id, changes, args.unset, body=body,
+        may_collide = policy.may(plan_edit.WIDEN_ROW, environ, tree)
+        return lambda s: plan_edit.plan_set(s, ctx, rid, changes, list(ch.unset), body=w['body'],
                                             role_checked=True, may_collide=may_collide,
-                                            add_scope=args.add_scope, drop_scope=args.drop_scope)
+                                            add_scope=list(ch.add_scope), drop_scope=list(ch.drop_scope))
     if v == 'block':
-        return lambda s: plan_hold.plan_block(s, ctx, args.id, args.on, args.owner_ask,
-                                              reason=args.reason, until=args.until,
+        return lambda s: plan_hold.plan_block(s, ctx, rid, w['on'], w['owner_ask'],
+                                              reason=w['reason'], until=w['until'],
                                               role_checked=True)
     if v == 'retarget':
-        return lambda s: retmod.plan_retarget(s, ctx, args.old, args.new)
+        return lambda s: retmod.plan_retarget(s, ctx, w['old'], w['new'])
     if v == 'uncite':
         return lambda s: plan_citations.plan_uncite(s, ctx)
     if v == 'unblock':
-        return lambda s: plan_hold.plan_unblock(s, ctx, args.id, args.on, args.reason,
+        return lambda s: plan_hold.plan_unblock(s, ctx, rid, w['on'], w['reason'],
                                                 role_checked=True)
     if v == 'pull':
-        may_collide = policy.may('pull-collision')
-        batch = policy.cli_role() == policy.TOPIC
-        return lambda s: pullmod.plan_pull(s, ctx, args.id, args.reason, may_collide,
-                                           args.blocker, batch=batch)
+        may_collide = policy.may('pull-collision', environ, tree)
+        batch = policy.cli_role(environ, tree) == policy.TOPIC
+        return lambda s: pullmod.plan_pull(s, ctx, rid, w['reason'], may_collide,
+                                           w['blocker'], batch=batch)
     if v == 'release':
-        return lambda s: plan_claim.plan_release(s, ctx, args.id, args.reason)
+        return lambda s: plan_claim.plan_release(s, ctx, rid, w['reason'])
     if v == 'close':
-        return lambda s: plan_end.plan_close(s, ctx, args.id, args.reason, role_checked=True)
+        return lambda s: plan_end.plan_close(s, ctx, rid, w['reason'], role_checked=True)
     if v == 'set-status':
-        return lambda s: plan_hold.plan_set_status(s, ctx, args.id, args.status, args.q)
+        return lambda s: plan_hold.plan_set_status(s, ctx, rid, w['status'], w['q'])
     if v == 'unpark':
-        return lambda s: plan_hold.plan_unpark(s, ctx, args.id)
+        return lambda s: plan_hold.plan_unpark(s, ctx, rid)
     if v == 'retire':
-        return lambda s: plan_end.plan_retire(s, ctx, args.id, args.why, role_checked=True)
+        return lambda s: plan_end.plan_retire(s, ctx, rid, w['why'], role_checked=True)
     if v == 'delete':
-        return lambda s: plan_end.plan_delete(s, ctx, args.id, args.why, role_checked=True)
+        return lambda s: plan_end.plan_delete(s, ctx, rid, w['why'], role_checked=True)
     if v == 'clear-review':
-        return lambda s: plan_edit.plan_clear_review(s, ctx, args.id, args.reason)
+        return lambda s: plan_edit.plan_clear_review(s, ctx, rid, w['reason'])
     # The caller's mistake, so Usage (errors.py); raised here, before any plan could run.
     raise Usage('`%s` is not a write verb: `planner` plans %s'
                 % (v, ', '.join(WRITES + ('retarget', 'uncite'))))
 
 
-def retarget_dry(args, ctx):
-    """`retarget` without `--apply`: the change it would write, planned against a fresh read and
-    checked as a write would be; nothing is published."""
-    return _dry(ctx, lambda snap: retmod.plan_retarget(snap, ctx, args.old, args.new))
+def retarget_dry(req, ctx):
+    """`retarget` without `--apply` (the policy.Request `req`): the change it would write,
+    planned against a fresh read and checked as a write would be; nothing is published."""
+    return _dry(ctx, lambda snap: retmod.plan_retarget(snap, ctx, req.words['old'], req.words['new']))
 
 
 def uncite_dry(ctx):

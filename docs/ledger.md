@@ -105,7 +105,7 @@ To commit the ledger, put its folder inside a git work tree whose `.kit.json` na
 
 ## Commit and push
 
-Logic: `kitlib/ledger/vcs.py`.
+Logic: `kitlib/ledger/vcs.py`; the whole `add` sequence (the file the entry goes to, the locks, the checks below, the write, the commit, then the push) is `kitlib/ledger/write.py` `add_entry` (an `Entry`, an optional `Commit`; it returns `Written`), which `tools/ledger.py add` calls and prints. A commit or push that fails after the entry is written raises `Failed`, its warnings kept, and the tool prints `ledger.py: <message>` with exit 1.
 
 `add --commit` commits the file it wrote alone (`git commit -- <file>`). Other staged files stay staged and out of the commit.
 

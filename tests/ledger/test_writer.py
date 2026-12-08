@@ -12,8 +12,7 @@ import unittest
 from unittest import mock
 
 from kitlib import ledger
-from kitlib.ledger import read as ledger_read
-from kitlib.ledger import fmt, write
+from kitlib.ledger import errors, files, fmt, read as ledger_read, vcs, write
 
 # One spelling is one file only where the file system folds case; elsewhere another spelling is another file.
 CASE_FOLDING = os.path.normcase('A') == os.path.normcase('a')
@@ -271,6 +270,58 @@ class AddTest(Base):
             f.write(fmt.template_text())
         self.add()
         self.assertNotIn('\r', self.text())
+
+
+class AddEntryTest(Base):
+    """write.add_entry: the whole `ledger.py add` (file choice, writable, lock, add, commit, push)
+    as one call, which tools/ledger.py and an MCP tool both make; vcs is stubbed here (its own
+    tests run git)."""
+
+    def setUp(self):
+        super().setUp()
+        self.found = files.Files(False, {}, self.path, (os.path.join(self.dir, 'rulings', 'rules'),))
+        self.entry = write.Entry('alpha', 'selected', 'Which?', 'This one', 'Use this one.', 'chat', when=WHEN)
+
+    def test_it_adds_the_entry_and_commits_nothing_without_commit(self):
+        with mock.patch.object(vcs, 'prepare') as prepare:
+            got = write.add_entry(self.found, None, self.entry)
+        self.assertEqual(got, write.Written(rid(1), [], None, None))
+        prepare.assert_not_called()
+        self.assertIn('## %s | %s | alpha | selected\n' % (rid(1), WHEN), self.text())
+
+    def test_a_split_ledger_takes_only_a_configured_repo(self):
+        found = files.Files(True, {'beta': os.path.join(self.dir, 'beta.md')}, None, self.found.rules)
+        with self.assertRaises(write.Usage) as cm:
+            write.add_entry(found, ['beta'], self.entry)
+        self.assertIn("'alpha' is not one of ledger_repos (beta)", str(cm.exception))
+
+    def test_commit_and_push_run_under_the_entry_and_return_the_sha_and_the_push_line(self):
+        commit = write.Commit(push=True, title='T', model='Test Model 1', provider='claude')
+        with mock.patch.object(vcs, 'prepare', return_value='plan') as prepare, \
+                mock.patch.object(vcs, 'commit_entry', return_value='abc1234') as commit_entry, \
+                mock.patch.object(vcs, 'push_branch', return_value='pushed origin/main') as push:
+            got = write.add_entry(self.found, None, self.entry, commit=commit)
+        self.assertEqual(got, write.Written(rid(1), [], 'abc1234', 'pushed origin/main'))
+        prepare.assert_called_once_with(self.path, branch_ok=False, model='Test Model 1', provider='claude', extra=[])
+        commit_entry.assert_called_once_with('plan', rid(1), 'T', 'Use this one.')
+        push.assert_called_once_with('plan', 'the ledger entry %s' % rid(1), 'abc1234')
+
+    def test_a_commit_or_push_that_fails_after_the_write_names_the_entry_and_keeps_its_warnings(self):
+        entry = self.entry._replace(decides='x' * (fmt.DECIDES_NUDGE + 1))
+        for step in ('commit_entry', 'push_branch'):
+            with self.subTest(step=step), \
+                    mock.patch.object(vcs, 'prepare', return_value='plan'), \
+                    mock.patch.object(vcs, 'commit_entry', return_value='abc1234'), \
+                    mock.patch.object(vcs, 'push_branch', return_value='pushed origin/main'), \
+                    mock.patch.object(vcs, step, side_effect=write.Refused('git said no')):
+                with self.assertRaises(errors.Failed) as cm:
+                    write.add_entry(self.found, None, entry, commit=write.Commit(push=True, model='M'))
+                if step == 'commit_entry':      # vcs.push_branch's own text names the entry
+                    got = [i for i, _ in fmt.split_entries(self.text())[1]][-1]
+                    self.assertIn('%s is written but NOT committed' % got, str(cm.exception))
+                self.assertIn('git said no', str(cm.exception))
+                self.assertEqual(len(cm.exception.warnings), 1)
+                self.assertIn('Decides is', cm.exception.warnings[0])
 
 
 class NoItemsWriterTest(Base):

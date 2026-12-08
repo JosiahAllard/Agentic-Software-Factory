@@ -12,10 +12,11 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   Claude in this session: `machine_lock.py --help` was refused by rule role-lock.
 - Codex cannot write the kit's bookkeeping into `.git` (refs/backlog, a linked worktree's git dir)
   from its sandbox.
-- A typed tool call gives the guard structured fields instead. On Codex the server process may run
-  outside the session's sandbox (INFERRED; the canary F0 settles it), so it could make the `.git`
+- A typed tool call gives the guard structured fields instead. On Codex the server process runs
+  outside the session's sandbox (observed: "Observed by the Codex canary"), so it could make the `.git`
   writes. That is also the main new risk. The owner allowed it for typed tools only, once F0
-  confirms it (Q1, decided).
+  confirmed it (Q1, decided); the condition is met: observed by the 2026-12-08 canary run on
+  Windows, Linux not observed.
 
 ## Invariants
 
@@ -60,7 +61,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   - unlisted, or a capability list that cannot be read: the read server and nothing else.
 
   If `policy.unowned` cannot see a Codex ancestor from the server process, an unmarked Codex chat
-  falls back to the owner. That risk is not observed either way; F0 checks it.
+  falls back to the owner. The F0 run saw it find `codex.exe` as the server's direct parent
+  ("Observed by the Codex canary").
 
 ## Servers and tools
 
@@ -99,8 +101,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - **Codex.** The hooks carry no child identity, and children inherit the mark. A marked session cannot
   spawn agents (hosts/codex/adapter/policy.py), so the mark is the caller. Today
   `hosts/codex/shell/mcp.json` forwards only `PM_KIT_ROOT` (`env_vars`), and `PM_KIT_BLENDER` to the
-  blender server, so the Codex servers see no mark and no session name (INFERRED: the Codex hub server's `marked` check is then dead; F0 checks
-  it). An unmarked chat under Codex is unowned, so unlisted, so read server only.
+  blender server, so the Codex servers see no mark and no session name (observed: "Observed by the Codex canary";
+  the Codex hub server's `marked` check is then dead). An unmarked chat under Codex is unowned, so unlisted, so read server only.
 - **The Codex controller work.** On main, `RoleBindings` (hosts/codex/adapter/runtime.py) binds a
   role from native app-server metadata, and `SessionRegistry` (hosts/codex/adapter/session_registry.py)
   admits sessions. The Codex controller-authority work, in flight, keys calls by thread, turn
@@ -127,20 +129,26 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   - (b) a new guard rule, `kit-mcp-grant`, always on (not behind `guard.role_policy`). The `kit` read
     server is open to every caller, as `lock_read_call` is; the capability check covers only the
     three write servers. For those it takes the role as `rolepolicy.role_of` does and refuses a server
-    the role's capabilities do not list. It also refuses any structured records call whose rows
-    `policy.top_only` names. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
+    the role's capabilities do not list. It also refuses a subagent's `kit-records` `backlog_*` call
+    whose params could take a row `policy.top_only` names, sorted without the record
+    (`policy.top_refusal`; docs/guard-rules.md); a main session's call is left to the server. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
     read tools the same way, and applies the same capability check to the write servers.
   - (c) each server hides and refuses the tools above its session ceiling ("Fail closed").
-- **Owner-level rows, refused twice.** The shared records function refuses every row
-  `policy.top_only` names whenever it is called from MCP, the owner included. `policy.check` lets the
-  owner through those rows, so without this an owner session with no guard entry could take one over
-  MCP. The guard rule refuses them too.
+- **Owner-level rows, refused twice.** The shared write (`kitlib.backlog.write.run`, `via='mcp'`)
+  refuses every row `policy.top_only` names, after the real sort with the record read, for every
+  caller over MCP, the owner's own session included: the owner runs `backlog.py`. `policy.check` lets
+  the owner through those rows, so without this an owner session with no guard entry could take one
+  over MCP. The guard rule refuses a subagent's such call before it runs.
 - **The shared operation.** Every port first moves its CLI's check, plan, write and audit sequence into
   one kitlib function with typed parameters, which both the CLI and the tool call. The CLI keeps only
-  argument parsing and printing. The first case is tools/backlog.py: `do_write`'s plan
-  (`policy.check`, then the planner), the `policy.by_design_refusal` call in `main`, and catch-up's
-  `policy.check` move into kitlib/backlog, and `policy.check` stops taking an argparse namespace. The
-  records tool calls that function with the session's role and `via='mcp'`. The owner ruling of
+  argument parsing and printing. The first case is tools/backlog.py: its plan (`policy.check`, then
+  the planner), the store write and the audit step are `kitlib.backlog.write.run(ctx, req, *, via,
+  environ, tree)` over a typed `policy.Request`, with `write.inputs` before the store is opened and
+  `write.catch_up` for catch-up's check and commit; `policy.check` takes the Request, not an argparse
+  namespace. `run` returns `Outcome(lines, change, tip, rows, said)`: `lines` what the CLI prints,
+  `said` the audit step's (NOTE or WARNING, text), or None. The records tool calls it with
+  `via='mcp'`, the server's session and the Server's own environment (`Caller.environ`) for the role
+  check, and appends `said` to its lines; the CLI passes `via='cli'` and this process's environment. The owner ruling of
   2026-12-02 (a subagent is judged as its session, except for owner-level rows) holds (Q7).
 
 ## Shared wiring and results
@@ -158,9 +166,9 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - **Results.** JSON text, and the same object as `structuredContent`. A refusal is
   `{ok: false, error: {code: 'refused', message, instead}}`, carrying the CLI's REFUSED and Instead
   text, so the refusal rule of skill backlog-ops still applies.
-- **Audit.** `kitlib.backlog.audit.FIELDS` (verb, id, role, session, utc, store_sha) gains `via`
-  (`cli` or `mcp`). `audit_check` reads it, reports the MCP share and flags an `mcp` line with no
-  session. The session is `SESSION_NAME_ENV` from the server's environment, never an argument. The
+- **Audit.** `kitlib.backlog.audit.FIELDS` (verb, id, role, session, utc, store_sha, via): `via` is
+  `cli` or `mcp`, a line with none the CLI's. `audit_check` reads it, counts the `via mcp` lines in
+  its header and flags an `mcp` line with no session (SESSIONLESS). The session is `SESSION_NAME_ENV` from the server's environment, never an argument. The
   other writes (verdicts, ledger) carry the same field where they keep an audit.
 - **Long runs.** `mcpwire.serve` handles one message at a time, and on Claude a session and its
   subagents share each server process (INFERRED). A long wait inside a call would block every other
@@ -168,7 +176,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   `land_result` wait at most 10 s, then return `pending` for the caller to poll again. Not the hub's
   55 s `WAIT_MAX_S`: a gate or a landing takes minutes, so a short poll costs little, while a 55 s
   wait would stall a lead's or lander's other kit-land calls. 10 s also stays well under Codex's tool
-  timeout (60 s, INFERRED).
+  timeout (no limit observed at 90 s: "Observed by the Codex canary").
 - **Checkouts in arguments.** Absolute, judged by real path, in a known repository:
 
   | tool | allowed checkout |
@@ -253,13 +261,32 @@ each port, the skills name the tool first. One row per tools/*.py:
 | worktree_remove | `kit-coord` (F3) |
 | worktree_sweep_task | owner and machine tool, never ported |
 
+## Observed by the Codex canary
+
+The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`), run once on 2026-12-08 against
+codex-cli 0.167.0-alpha.4.1 on Windows (`windows.sandbox=unelevated`), with a private provider, a
+throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
+
+- **Sandbox.** A Codex MCP server runs outside the session's sandbox: a shell write outside the
+  writable roots was denied (that control ran in an app-server thread only), while the server's
+  write to the same folder succeeded, from both a `codex exec` launch and two app-server threads.
+- **Environment.** Of `PM_KIT_ROLE`, `PM_KIT_SESSION_NAME` and `PM_KIT_ROOT`, a server sees only
+  those its `env_vars` forwards. The lock server, with the
+  launcher's `env_vars` (`PM_KIT_ROOT` only), saw `PM_KIT_ROOT` and no `PM_KIT_ROLE` or
+  `PM_KIT_SESSION_NAME`; a server forwarding all three saw all three. So with today's mcp.json the
+  Codex servers see no mark and no session name. (The canary set `PM_KIT_SESSION_NAME` in the launch
+  environment; the launcher sets none.)
+- **Process per session.** Two threads of one app server each got their own server process (two
+  pids, both children of the app server).
+- **Tool timeout.** Not 60 s: a 90 s tool call, measured under `codex exec` only, answered after
+  90 s with no cut-off. The real limit, if any, is above 90 s and was not measured; the app-server
+  timeout was not measured.
+- **unowned.** Inside each server, `policy.unowned()` found `codex.exe` as the direct parent (depth
+  0) and `policy.cli_role()` was None, in both scenarios. Only `codex.exe` as the server's direct
+  parent was seen.
+
 ## Not verified
 
-- A Codex MCP server runs outside the session's sandbox (F0).
-- Codex servers see no `PM_KIT_ROLE` or `PM_KIT_SESSION_NAME`, since mcp.json forwards only
-  `PM_KIT_ROOT`, and `PM_KIT_BLENDER` to the blender server (F0).
-- `policy.unowned` finds the Codex ancestor from a Codex server process (F0).
-- One server process per Codex session, and Codex's 60 s tool timeout (F0).
 - A Claude session and its subagents share each plugin server process.
 - A per-server enable in Codex's config, and per-tool grants on either host.
 - Codex reads `default_tools_approval_mode` from a plugin's mcp.json server entry, as it does from
@@ -276,8 +303,9 @@ the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not a
 - **Q1 Codex sandbox reach: decided, typed tools only.** Only the kit's write servers may
   write outside a Codex session's sandbox, one typed tool per operation. Each tool re-checks the
   role, the checkout and the CLI's rules, and records `via: mcp`. Shell commands stay sandboxed. It
-  takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox,
-  which is still INFERRED. The options not taken were widening Codex's writable roots to `.git`, and
+  takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox;
+  the condition is met: observed by the 2026-12-08 canary run on Windows, Linux not observed. The
+  options not taken were widening Codex's writable roots to `.git`, and
   writing only through the controller broker.
 - **Q2 Codex identity for write tools: decided, split.** `kit-records` trusts the launch
   mark, which gives it no more authority than backlog.py has there. `kit-coord` and `kit-land` act
@@ -311,12 +339,16 @@ write and audit live in one kitlib function that the CLI and the tool both call,
 only parsing and printing.
 
 - **F0 The Codex canary** (first; Q1's decision takes effect only once it confirms
-  the servers run outside the sandbox): a canary on Codex that
+  the servers run outside the sandbox, a condition now met: observed by the 2026-12-08 canary run on
+  Windows, Linux not observed): a canary on Codex that
   observes whether an MCP server process is sandboxed; which environment reaches it (`PM_KIT_ROLE`,
   `PM_KIT_SESSION_NAME`, with and without `env_vars`); whether there is one server process per session;
   the tool timeout; and whether `policy.unowned` finds the Codex ancestor from the server process (if
   not, an unmarked chat is judged the owner). Observation only; it changes no host config. Codex area,
   sequenced with the Codex records in flight.
+  Built: the canary (hosts/codex/adapter/mcp_canary.py, its shell script and
+  tests/codex/test_mcp_canary.py, the merge of kit/mcp-codex-canary on 2026-12-07); run once on
+  2026-12-08, codex-cli 0.167.0-alpha.4.1 ("Observed by the Codex canary").
 - **F1 The read tools** (after the comfy work, F6, lands): kitlib/kitmcp on mcpwire's shell (it does not
   touch kitlib/mcpwire); the `kit` server and its entry; the four capabilities and their render; the
   `kit-mcp-grant` guard skeleton; the read tools; skill pointers (not hub-ops while Codex works it);
@@ -342,6 +374,15 @@ only parsing and printing.
   session's; and `rules.is_owner_session` is never true on Codex, so `kit-mcp-grant` judges the
   owner's unmarked Codex chat as `main` and refuses it the write servers until F7 settles Codex's
   owner.
+  Built: the `kit-records` server with 8 tools (`backlog_add`, `_pull`, `_set`, `_block`, `_unblock`,
+  `_release`, `_close`, `_retire`; `backlog_set` takes `priority_by` and `effort` beside `priority`,
+  since a price needs its `priority_by`), Claude only; the shared write `kitlib.backlog.write`
+  (`inputs`, `run`, `catch_up`) and its ledger counterpart `kitlib.ledger.write.add_entry`; the top_only
+  refusal over MCP for every caller and in `kit-mcp-grant` for a subagent; the `via` field and
+  SESSIONLESS; the parity tests (tests/backlog/test_policy.py: the tool's request against the
+  CLI's, and each roles.py row of the 8 verbs). Left for the owner's step: `ledger_add`, the allow
+  rule for the server and the role files' `mcp-kit-records` grants, so today the owner and the
+  `capabilities: all` roles get its tools.
 - **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
   Claude first; on Codex only through the controller registry (Q2), after the Codex

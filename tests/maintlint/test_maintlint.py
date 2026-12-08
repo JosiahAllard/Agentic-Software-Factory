@@ -90,7 +90,8 @@ class BacklogChecks(unittest.TestCase):
                                           'UNAUDITED abc1234 set FOO --why "see private words"',
                                           'UNAUDITED def5678 close BAR', 'UNMAPPED x y',
                                           'UNVERIFIED abc1234 answer: x y (not written by z)',
-                                          'FINDINGS 4']
+                                          'SESSIONLESS 2026 set FOO role=pm session=-',
+                                          'FINDINGS 5']
         got, notes = backlog.audit('r', CMD, run=run)
         self.assertEqual(calls, [(7, False)])
         self.assertEqual([(f.key, f.text) for f in got],
@@ -98,7 +99,9 @@ class BacklogChecks(unittest.TestCase):
                           ('UNMAPPED', '1 audit line(s) in 7 days whose role the role map does'
                                        ' not list'),
                           ('UNVERIFIED', '1 answer line(s) in 7 days the hub did not file or'
-                                         ' does not hold')])
+                                         ' does not hold'),
+                          ('SESSIONLESS', '1 audit line(s) in 7 days written over MCP with no'
+                                          ' session')])
         self.assertIn('backlog_audit', got[0].fix)
         self.assertEqual(notes, ['audit: the log has a bad line'])
         for f in got:

@@ -91,9 +91,11 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
   role never gets a writable sandbox on Codex, whatever its role file says for another host.
-- **Code reviews.** The code review reader is checked against fixtures of the rollout shape every
-  rollout on the build machine had (CLI 0.173.0-alpha.4.1); a later CLI of that shape reads the
-  same. No review has yet gone through an installed client and `verdict.py add`. A High-risk or
+- **Code reviews.** The code review reader is checked against fixtures cut from real CLI
+  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. A CLI 0.174 rollout
+  is refused: its pre-turn opening is not supported yet. An analyst runs its parent's sandbox and
+  approval, whatever its role file says, so a review is read-only only under a read-only parent. No
+  review has yet gone through an installed client and `verdict.py add`. A High-risk or
   strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).

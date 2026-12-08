@@ -253,13 +253,30 @@ each port, the skills name the tool first. One row per tools/*.py:
 | worktree_remove | `kit-coord` (F3) |
 | worktree_sweep_task | owner and machine tool, never ported |
 
+## Observed by the Codex canary
+
+The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`), run once on 2026-12-08 against
+codex-cli 0.167.0-alpha.4.1 on Windows (`windows.sandbox=unelevated`), with a private provider, a
+throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
+
+- **Sandbox.** A Codex MCP server runs outside the session's sandbox: a shell write outside the
+  writable roots was denied, while the server's write to the same folder succeeded, from both a
+  `codex exec` launch and two app-server threads.
+- **Environment.** A server sees only what its `env_vars` forwards. The lock server, with the
+  launcher's `env_vars` (`PM_KIT_ROOT` only), saw `PM_KIT_ROOT` and no `PM_KIT_ROLE` or
+  `PM_KIT_SESSION_NAME`; a server forwarding all three saw all three. So with today's mcp.json the
+  Codex servers see no mark and no session name. (The canary set `PM_KIT_SESSION_NAME` in the launch
+  environment; the launcher sets none.)
+- **Process per session.** Two threads of one app server each got their own server process (two
+  pids, both children of the app server).
+- **Tool timeout.** Not 60 s: a 90 s tool call answered after 90 s with no cut-off. The real limit,
+  if any, is above 90 s and was not measured.
+- **unowned.** Inside each server, `policy.unowned()` found `codex.exe` as the direct parent (depth
+  0) and `policy.cli_role()` was None, in both scenarios. Only `codex.exe` as the server's direct
+  parent was seen.
+
 ## Not verified
 
-- A Codex MCP server runs outside the session's sandbox (F0).
-- Codex servers see no `PM_KIT_ROLE` or `PM_KIT_SESSION_NAME`, since mcp.json forwards only
-  `PM_KIT_ROOT`, and `PM_KIT_BLENDER` to the blender server (F0).
-- `policy.unowned` finds the Codex ancestor from a Codex server process (F0).
-- One server process per Codex session, and Codex's 60 s tool timeout (F0).
 - A Claude session and its subagents share each plugin server process.
 - A per-server enable in Codex's config, and per-tool grants on either host.
 - Codex reads `default_tools_approval_mode` from a plugin's mcp.json server entry, as it does from

@@ -65,7 +65,7 @@ deep-worker runs `fable` on Claude by owner decision, while the consultant keeps
 light `low`, standard `medium`, strong `high`, deep `xhigh` (hosts/codex/adapter/content.py
 `TIER_EFFORT`). The owner names Codex models per tier in hosts.json when they are chosen, and the table follows on the next render.
 On Codex, weak-worker runs the light-tier model at its own effort, high (content/roles/weak-worker.md), as a
-monitored trial (owner ruling Q-2617).
+monitored trial (the owner's pin).
 
 Model choices rest on measured A/B runs: docs/model-ab.md.
 

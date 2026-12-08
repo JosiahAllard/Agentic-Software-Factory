@@ -23,8 +23,8 @@ from .remove_checks import (ARCHIVE, base_commit, checked_out, dirty, dirty_refu
                             git_env, GitReadError, handle, ignored_reason, is_base, is_workstream,
                             kept_reflog, OK, open_ctx, REFUSED, registered_target, registrations,
                             same_name, unmoved)
-from .remove import (branch_slug, clear_disposable, delete_branch, git_remove, local_branch,
-                     report_pulls)
+from .remove import (branch_slug, clear_disposable, delete_at, delete_branch, git_remove,
+                     local_branch, report_pulls)
 
 
 ARCHIVE_REFS = 'refs/tags/' + ARCHIVE      # archive_tags' listing
@@ -133,8 +133,8 @@ def left_after(ctx, path, branch, tag):
 
 
 def drop_branch(ctx, path, branch, tip, tag, keep):
-    """Delete `branch` only while it still holds `tip` and `tag` still holds that tip (`update-ref
-    -d <ref> <old>` is atomic). Never `branch -D`. Returns the exit status."""
+    """Delete `branch` only while it still holds `tip` and `tag` still holds that tip
+    (remove.delete_at: atomic). Never `branch -D`. Returns the exit status."""
     main = ctx.main
     if branch is None:
         ctx.say('branch    none: it was a detached HEAD')
@@ -150,15 +150,12 @@ def drop_branch(ctx, path, branch, tip, tag, keep):
                    'could not be read (%s)' % why, branch))
         left_after(ctx, path, branch, tag)
         return REFUSED
-    rc, _, err = git(main, 'update-ref', '-d', 'refs/heads/' + branch, tip)
+    rc, err = delete_at(main, branch, tip)
     if rc != 0:
         ctx.say('failed    could not delete branch %s (the delete holds it to the tagged %s): %s'
                 % (branch, tip[:10], err or '?'))
         left_after(ctx, path, branch, tag)
         return REFUSED
-    section = 'branch.' + branch
-    if git(main, 'config', '--get-regexp', '^' + re.escape(section) + r'\.')[0] == 0:
-        git(main, 'config', '--remove-section', section)
     ctx.say('deleted   branch %s (was %s); its commits are kept by tag %s' % (branch, tip[:10], tag))
     return OK
 
@@ -325,8 +322,8 @@ def _abandon_landed_dirty(ctx, path, registered_path, slug, branch, tip, name, c
     verb runs first; then the work is saved as a commit on `tip` under the annotated tag
     archive/<slug>, the tree is reset to its HEAD (`reset --hard`, `clean -d`, never -x: build
     output goes with the tree as in the plain verb) only while it still matches the saved commit,
-    and removed; the branch goes with `git branch -d`. A file written between that last match and
-    the reset is lost: the window is narrowed, not closed."""
+    and removed; the branch goes at `tip` (remove.delete_branch). A file written between that
+    last match and the reset is lost: the window is narrowed, not closed."""
     main, s = ctx.main, ctx.s
     nothing = 'nothing was tagged or removed'
     logs = not is_workstream(ctx, path) or not branch
@@ -423,7 +420,7 @@ def _abandon_landed_dirty(ctx, path, registered_path, slug, branch, tip, name, c
     if not git_remove(ctx, path, registered_path):
         ctx.say(kept)
         return REFUSED
-    return delete_branch(ctx, branch, keep_branch)
+    return delete_branch(ctx, branch, keep_branch, tip)
 
 
 def abandon_branch(top, branch, why, cwd=None, today=None, tag=None):

@@ -27,7 +27,7 @@ the PM tool's:
   folder the pieces table puts there, and one that cannot be resolved holds nothing), then links
   or junctions inside.
 
-Exit codes: OK 0; REFUSED 1 (refused, a leftover exists, git failed, or `git branch -d` refused
+Exit codes: OK 0; REFUSED 1 (refused, a leftover exists, git failed, or the branch delete refused
 after the removal); CONFIG 2 (the kit configuration was refused).
 """
 import collections
@@ -304,7 +304,8 @@ def merge_check(ctx, key, registered_path, seen=None):
                 ' landed is unknown; nothing was removed' % (registered_path, e)]
     if seen is not None:
         seen['head'] = head
-    tip = ('refs/heads/' + branch) if branch else head
+    # the HEAD itself: the branch delete (remove.delete_branch) holds the branch to this commit
+    tip = head or (('refs/heads/' + branch) if branch else None)
     name = branch or ('detached HEAD %s' % (head or '?'))
     if not tip:
         return ['refused   %s: git reported no HEAD for it, so whether its work has landed is'

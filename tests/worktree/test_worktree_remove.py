@@ -203,16 +203,19 @@ class Remove(RemoveCase):
         self.assertIn('branch    none: it was a detached HEAD', out)
         self.assertIn('kit/det', self.branches())
 
-    def test_branch_d_refusal_keeps_the_branch_and_is_exit_1(self):
+    def test_a_branch_landed_on_the_remote_goes_with_the_main_checkout_behind(self):
+        """Landed on the remote only: the main checkout's HEAD stays behind, as on a staging
+        landing. `git branch -d` judged that HEAD and kept it; the delete holds to the HEAD the
+        merge check found in origin/main."""
         path = self.workstream('behind')
-        # Land on the remote only: main's own HEAD stays behind, so `git branch -d` refuses.
+        tip = self.git('rev-parse', 'kit/behind')
         self.git('push', '-q', 'origin', 'kit/behind:main')
         self.git('fetch', '-q', 'origin')
         rc, out = self.run_verb('remove', 'behind')
-        self.assertEqual(rc, 1, out)
+        self.assertEqual(rc, 0, out)
         self.assertIn('removed   %s' % path, out)
-        self.assertIn('failed    git branch -d kit/behind', out)
-        self.assertIn('kit/behind', self.branches())
+        self.assertIn('deleted   branch kit/behind (was %s)' % tip[:10], out)
+        self.assertNotIn('kit/behind', self.branches())
 
 
 class RemoveSettings(RemoveCase):
@@ -1188,7 +1191,7 @@ class AbandonBranchRevisionSyntax(RemoveCase):
 
 
 class RemoveBranch(RemoveCase):
-    """`<branch> --branch`: a LANDED local branch with no worktree goes with `git branch -d`."""
+    """`<branch> --branch`: a LANDED local branch with no worktree goes at its landed tip."""
 
     def test_a_landed_branch_is_deleted_and_the_remote_left_alone(self):
         self.orphan('done')
@@ -1197,7 +1200,7 @@ class RemoveBranch(RemoveCase):
         rc, out = self.run_verb('remove_branch', 'kit/done')
         self.assertEqual(rc, 0, out)
         self.assertIn('merged    kit/done is in origin/main', out)
-        self.assertIn('deleted   branch kit/done (Deleted branch kit/done (was ', out)
+        self.assertIn('deleted   branch kit/done (was ', out)
         self.assertNotIn('kit/done', self.branches())
         self.assertIn('kit/done', self.git('ls-remote', '--heads', 'origin'))
 
@@ -1245,17 +1248,17 @@ class RemoveBranch(RemoveCase):
         self.assertIn('nothing   there is no local branch kit/none', out)
         self.assertIn('main', self.branches())
 
-    def test_git_branch_d_refusing_keeps_the_branch(self):
-        """origin/main has it, the main checkout's HEAD does not: `-d` refuses, never -D."""
-        self.orphan('behind')
+    def test_a_branch_in_origin_goes_with_the_main_checkout_behind(self):
+        """origin/main has it, the main checkout's HEAD does not (a staging repo's main
+        checkout): `git branch -d` refused it; origin/main is the landed check."""
+        tip = self.orphan('behind')
         before = self.git('rev-parse', 'main')
         self.land('kit/behind')
         self.git('update-ref', 'refs/heads/main', before)        # temp repo: HEAD behind origin
         rc, out = self.run_verb('remove_branch', 'kit/behind')
-        self.assertEqual(rc, 1, out)
-        self.assertIn('failed    git branch -d kit/behind exited', out)
-        self.assertIn('branch kit/behind is still there; nothing was changed.', out)
-        self.assertIn('kit/behind', self.branches())
+        self.assertEqual(rc, 0, out)
+        self.assertIn('deleted   branch kit/behind (was %s)' % tip[:10], out)
+        self.assertNotIn('kit/behind', self.branches())
 
 
     def test_a_case_variant_of_main_is_the_main_branch(self):
@@ -1308,6 +1311,65 @@ class RemoveBranch(RemoveCase):
         self.assertIn('refused   kit/done: the worktree list could not be read (boom), so whether a'
                       ' worktree holds it is unknown; nothing was deleted', out)
         self.assertIn('kit/done', self.branches())
+
+
+class DeleteBranch(RemoveCase):
+    """remove.delete_branch: the branch goes only at the tip its caller found landed, never while
+    any checkout has it, and a symref branch goes alone; its config section goes with it."""
+
+    def delete(self, branch, tip):
+        ctx, refused = remove_checks.open_ctx(self.repo)
+        self.assertIsNone(refused)
+        code = remove.delete_branch(ctx, branch, False, tip, removed=False)
+        return code, '\n'.join(ctx.out)
+
+    def test_kept_unless_it_is_free_and_at_the_landed_tip(self):
+        with self.subTest('moved off the tip'):
+            tip = self.orphan('moved-on')
+            self.git('update-ref', 'refs/heads/kit/moved-on', self.git('rev-parse', 'main'))
+            code, out = self.delete('kit/moved-on', tip)
+            self.assertEqual(code, remove_checks.REFUSED, out)
+            self.assertIn('the delete holds it to %s, the tip found landed, and git refused it'
+                          % tip[:10], out)
+            self.assertIn('branch kit/moved-on is still there; nothing was changed.', out)
+            self.assertIn('kit/moved-on', self.branches())
+        with self.subTest('checked out in a linked worktree'):
+            path = self.workstream('live-one')
+            code, out = self.delete('kit/live-one', self.git('rev-parse', 'kit/live-one'))
+            self.assertEqual(code, remove_checks.REFUSED, out)
+            self.assertIn('it is checked out at %s' % os.path.normpath(path), out)
+            self.assertIn('kit/live-one', self.branches())
+        with self.subTest('checked out in the main checkout'):
+            tip = self.orphan('mainco')
+            self.git('switch', '-q', 'kit/mainco')
+            try:
+                code, out = self.delete('kit/mainco', tip)
+            finally:
+                self.git('switch', '-q', 'main')
+            self.assertEqual(code, remove_checks.REFUSED, out)
+            self.assertIn('it is checked out at', out)
+            self.assertIn('kit/mainco', self.branches())
+
+    def test_a_symref_branch_goes_alone(self):
+        tip = self.orphan('target')
+        self.git('symbolic-ref', 'refs/heads/kit/alias', 'refs/heads/kit/target')
+        code, out = self.delete('kit/alias', tip)
+        self.assertEqual(code, remove_checks.OK, out)
+        self.assertEqual(self.git('rev-parse', '--verify', '-q', 'refs/heads/kit/alias',
+                                  check=False), '')
+        self.assertEqual(self.git('rev-parse', 'refs/heads/kit/target'), tip)
+
+    def test_its_config_section_goes_with_it(self):
+        tip = self.orphan('tracked-one')
+        self.git('config', 'branch.kit/tracked-one.remote', 'origin')
+        self.git('config', 'branch.kit/tracked-one.merge', 'refs/heads/kit/tracked-one')
+        self.git('config', 'branch.kit/other.remote', 'origin')
+        code, out = self.delete('kit/tracked-one', tip)
+        self.assertEqual(code, remove_checks.OK, out)
+        self.assertEqual(self.git('config', '--get-regexp', r'^branch\.kit/tracked', check=False),
+                         '')
+        self.assertEqual(self.git('config', 'branch.kit/other.remote'), 'origin')
+        self.assertNotIn('kit/tracked-one', self.branches())
 
 
 @real_git('check-ref-format --branch @{-1}: the fake does not resolve @{-N} (no checkout reflog)')

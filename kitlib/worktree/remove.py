@@ -8,14 +8,15 @@ repository `top` is in (the main checkout or any linked worktree) and return Out
 Nothing here prints. Once every check (kitlib.worktree.remove_checks) has passed, the
 `disposable_untracked` files are deleted, the status is read once more (`last_look`, inside
 `git_remove`: every caller gets it), `git worktree remove` runs (never forced, never retried) and
-the branch goes with `git branch -d` (never -D).
+the branch goes at the tip found landed (`delete_branch`, never -D).
 
 `remove_branch` deletes a LANDED local branch that no worktree has checked out and no backlog record
-still pulls, with `git branch -d` (never -D). `prune_orphan` drops the registration of a worktree
+still pulls, the same way. `prune_orphan` drops the registration of a worktree
 whose folder is already gone, keeping its branch, when its admin folder keeps no commit no ref
 reaches.
 """
 import os
+import re
 
 from kitlib.backlog import store as backlog_store
 from kitlib.backlog import store_folder, store_open, store_read
@@ -31,26 +32,54 @@ from .remove_checks import (ARCHIVE, base_commit, dirty, dirty_refusal, exemptio
                             registrations, same_name, unmoved, worktree_entries, worktree_listing)
 
 
-def delete_branch(ctx, branch, keep, removed=True):
-    """After a removal (`removed`) or on its own: `git branch -d`, never -D. Returns the exit
-    status."""
+def delete_at(main, branch, tip):
+    """Delete the local branch `branch` only while it holds `tip`, then its `branch.<name>` config
+    section, as `git branch -d` does: `git update-ref --no-deref -d` is a compare-and-swap, and
+    --no-deref deletes a symref branch itself, never the branch it names. `(rc, err)`: git's exit
+    status and error of the delete."""
+    rc, _, err = git(main, 'update-ref', '--no-deref', '-d', 'refs/heads/' + branch, tip)
+    if rc == 0:
+        section = 'branch.' + branch
+        if git(main, 'config', '--get-regexp', '^' + re.escape(section) + r'\.')[0] == 0:
+            git(main, 'config', '--remove-section', section)
+    return rc, err
+
+
+def delete_branch(ctx, branch, keep, tip, removed=True):
+    """After a removal (`removed`) or on its own: delete `branch` at `tip`, the commit the caller
+    found in the work base (`<remote>/<work_base>`, or the landing's merge). The caller's check is
+    the landed check: `git branch -d` judged the main checkout's HEAD instead, which a staging
+    landing never moves. Refused, nothing changed: no `tip`, the branch checked out in any
+    worktree (the main checkout too), or no longer at `tip` (delete_at). Never -D. Returns the
+    exit status."""
     if branch is None:
         ctx.say('branch    none: it was a detached HEAD')
         return OK
     if keep:
         ctx.say('kept      branch %s (--keep-branch)' % branch)
         return OK
-    rc, out, err = git(ctx.main, 'branch', '-d', branch)
-    if rc == 0:
-        ctx.say('deleted   branch %s (%s)' % (branch, out or 'git branch -d'))
-        return OK
-    ctx.say('failed    git branch -d %s exited %s: %s' % (branch, rc, err or out),
+    why = None
+    if not tip:
+        why = 'the tip found landed is unknown'
+    else:
+        try:
+            holding = sorted(os.path.normpath(p) for p, b in registrations(ctx.main).values()
+                             if same_name(b, branch))
+        except GitReadError as e:
+            holding, why = [], 'the worktree list could not be read (%s)' % e
+        if holding:
+            why = 'it is checked out at %s' % ', '.join(holding)
+    if why is None:
+        rc, err = delete_at(ctx.main, branch, tip)
+        if rc == 0:
+            ctx.say('deleted   branch %s (was %s)' % (branch, tip[:10]))
+            return OK
+        why = ('the delete holds it to %s, the tip found landed, and git refused it (moved since?):'
+               ' %s' % (tip[:10], err or 'exit %s' % rc))
+    ctx.say('failed    branch %s was not deleted: %s' % (branch, why),
             '  kept     branch %s is still there; %s' % (
                 branch, 'the worktree removal above stands and is not undone.' if removed
-                else 'nothing was changed.'),
-            '           `-d` checks the main checkout\'s HEAD, not %s: if that checkout is'
-            % ctx.s['upstream'],
-            '           behind, pull it, then `git branch -d %s`. Never -D.' % branch)
+                else 'nothing was changed.'))
     return REFUSED
 
 
@@ -332,7 +361,8 @@ def git_remove(ctx, path, registered_path):
 
 
 def remove(top, argument, keep_branch=False, cwd=None):
-    """The plain verb: remove a LANDED worktree that nothing holds, then `git branch -d` its branch."""
+    """The plain verb: remove a LANDED worktree that nothing holds, then delete its branch at the
+    HEAD found landed (delete_branch)."""
     ctx, refused = open_ctx(top, cwd)
     if refused:
         return refused
@@ -391,12 +421,13 @@ def _remove(ctx, argument, keep_branch, branch_ok=False):
     registered_path, branch = known[key]
     if not git_remove(ctx, path, registered_path):
         return REFUSED
-    return delete_branch(ctx, None if branch == '(detached)' else branch, keep_branch)
+    return delete_branch(ctx, None if branch == '(detached)' else branch, keep_branch,
+                         seen.get('head'))
 
 
 def remove_branch(top, branch, cwd=None):
-    """`<branch> --branch`: delete a LANDED local branch that has no worktree, with `git branch
-    -d` (never -D). The remote branch is not touched."""
+    """`<branch> --branch`: delete a LANDED local branch that has no worktree, at the tip found
+    landed (delete_branch, never -D). The remote branch is not touched."""
     ctx, refused = open_ctx(top, cwd)
     if refused:
         return refused
@@ -466,7 +497,7 @@ def _remove_branch(ctx, branch):
                 ' deleted. Tell the coordinator, so it is closed or released first.'
                 % (branch, ', '.join(ids)))
         return REFUSED
-    return delete_branch(ctx, branch, False, removed=False)
+    return delete_branch(ctx, branch, False, tip, removed=False)
 
 
 def local_branch(main, name):

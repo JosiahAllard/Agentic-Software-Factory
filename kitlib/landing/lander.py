@@ -149,8 +149,9 @@
                  is a WARNING naming the command to finish it; the landing stands
   12 cleanup     then each landed branch goes (kitlib.landing.cleanup; docs/gate-landing-policy.md "Branch
                  cleanup"): its remote branch, its worktree (kitlib.worktree.remove, never
-                 forced) and its local branch (`git branch -d`). What main does not contain, a
-                 worktree with work in it or in use, and anything git refuses are kept and named;
+                 forced) and its local branch (at the tip found landed, never -D). What main
+                 does not contain, a worktree with work in it or in use, and anything git
+                 refuses are kept and named;
                  an exception or Ctrl+C here is a WARNING naming `land.py --sweep-landed`. The
                  landing stands whatever is kept. --keep-branch (keep_branch) skips it
   13 mirror      once the slot is released too (Lander.run, nothing held): the merge pushed to

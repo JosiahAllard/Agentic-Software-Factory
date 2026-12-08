@@ -21,6 +21,7 @@ plugin and the agent roles (docs/plugin-source.md "Codex").
 | Kit MCP | `shell/mcp/kit_server.py kit` | the kit's read tools (docs/modules/kitmcp-design.md), server `kit`, approved as the lock's (`default_tools_approval_mode`, not verified); `adapter/policy.py` opens exactly those tools to a marked session (`kit_read_call`) |
 | Sessions | `adapter/sessions.py` | read-only app-server reads (`ADAPTER.sessions()`) |
 | Design review reader | `adapter/rollouts.py` | `ADAPTER.agent_review()`, which the guard's `design-first` and `verdict.py add` judge the design review pointer (docs/guard-rules.md `design-first`) with: the thread's rollout under `<CODEX_HOME>/sessions/` (`.jsonl` or `.jsonl.zst`), its kit role from a spawned child's `agent_role` (checked against its spawn record), its final report the last turn's `last_agent_message`. A hand-started session records no role, so its review is refused; so is a rollout that cannot be read (no `compression.zstd`, a partial frame while the thread runs) |
+| Code review reader | `adapter/rollouts.py` | `ADAPTER.agent_code_review()`: one snapshot per reviewer thread, read once, that `verdict.py add` checks the reviewer's model (`agent_models`) and final `Verdict:` line (`agent_verdict`, the shared `kitlib.landing.verdicts.report_verdict`) from (docs/gate-landing-policy.md "Strict paths"). Verified only for the observed shape: one unarchived paginated analyst rollout with no fork, a header of known keys and a non-empty `cli_version`, a finished last turn, and a file that does not change while read. Any other link, fork, header key, unfinished turn or changing file is unverifiable, and an unverifiable review is refused |
 | Runtime broker | `adapter/runtime.py`, `dispatch.py`, `controller.py`, `launcher.py`, `workflow.py` | runs kit tools in a bound native thread's sandbox, every call held as an agent of the bound role with the role policy on; launch, controller and landing execution refuse |
 | Native checks | `shell/scripts/runtime_probe.py`, `command_canary.py`, `permissions_canary.py`, `workflow_canary.py`, `mcp_canary.py` (the MCP server facts, docs/mcp-port.md F0) | run by hand against an installed `codex.exe`; none runs in the gate |
 
@@ -90,7 +91,15 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
 - **Runtime.** The branch's canaries passed on that binary against fixtures; the native local Git
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
-  role never gets a writable sandbox on Codex, whatever its role file says for another host.
+  role the kit launches (`adapter/launcher.py`) never gets a writable sandbox on Codex, whatever its
+  role file says for another host. An analyst spawned inside a Codex session instead inherits that
+  session's sandbox (Code reviews).
+- **Code reviews.** The code review reader is checked against fixtures cut from real CLI
+  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. A CLI 0.174 rollout
+  is refused: its pre-turn opening is not supported yet. An analyst runs its parent's sandbox and
+  approval, whatever its role file says, so a review is read-only only under a read-only parent. No
+  review has yet gone through an installed client and `verdict.py add`. A High-risk or
+  strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
 

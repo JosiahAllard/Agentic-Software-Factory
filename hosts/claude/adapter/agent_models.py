@@ -32,21 +32,12 @@ import os
 import re
 
 from hosts.claude.adapter import claude_host
-from kitlib.landing.verdicts import report_head
+from kitlib.landing.verdicts import report_verdict
 
 AGENT_ID_RE = re.compile(r'^a[0-9a-f]{16}$')
 SKIP = frozenset(['<synthetic>'])     # a turn Claude Code made itself, no model ran
 MAX_MODELS = 2                        # more than one model already says the reviewer was not one
 HANDBACK = 'SubagentHandback'         # the tool a subagent hands its final report back with
-# A report's verdict line starts `Verdict:` at the line start, markdown decoration allowed
-# (`**Verdict:** LAND`, a list dash, backticks: `Verdict: SEND BACK` in code quotes). VERDICT_HEAD_RE
-# finds such a line (kitlib.landing.verdicts.report_head, the rule every report line shares);
-# VERDICT_RE reads its verdict, LAND WITH FOLLOW-UP tried before LAND.
-VERDICT_HEAD_RE = report_head('verdict')
-VERDICT_RE = re.compile(VERDICT_HEAD_RE.pattern + r'[*_`\s]*'
-                        r'(land\s+with\s+follow[- ]?up|land|send\s+back)(?![\w-])', re.IGNORECASE)
-# A verdict word in the text after the verdict read: `Verdict: LAND or SEND BACK` names two.
-OTHER_VERDICT_RE = re.compile(r'(?<![\w-])(land|send\s+back)(?![\w-])', re.IGNORECASE)
 UNREAD = 'unread'                     # verdict(): a transcript was found and cannot be read
 
 
@@ -111,26 +102,6 @@ def file_models(path):
                         break
     except OSError:
         return None
-    return found
-
-
-def report_verdict(text):
-    """The verdict of the last `Verdict:` line of `text` (VERDICT_HEAD_RE), spelled LAND, LAND
-    WITH FOLLOW-UP or SEND BACK whatever its case; None when there is no such line, or the last
-    one names no verdict (VERDICT_RE) or more than one (a verdict word after the one read,
-    OTHER_VERDICT_RE: `Verdict: LAND or SEND BACK`). An earlier line never stands in for the last
-    one: a last line that cannot be read gives None. Pure."""
-    found = None
-    for line in (text or '').splitlines():
-        if not VERDICT_HEAD_RE.match(line):
-            continue
-        m = VERDICT_RE.match(line)
-        if not m or OTHER_VERDICT_RE.search(line, m.end()):
-            found = None
-            continue
-        said = m.group(1).upper()
-        found = ('LAND WITH FOLLOW-UP' if said.startswith('LAND WITH')
-                 else 'SEND BACK' if said.startswith('SEND') else 'LAND')
     return found
 
 

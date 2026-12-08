@@ -6,15 +6,23 @@ temp home: no real config folder is read. add judges the design review the branc
 names from the same planted transcripts (verdicts.design_approval); verdict.py design is removed."""
 import json
 import os
+from pathlib import Path
 import re
+import subprocess
+import sys
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from hosts.claude.adapter import agent_models as AM
+from hosts.codex.adapter.host import ADAPTER as CODEX
 from kitlib.backlog import record as RECORD
+from kitlib.config import pmdata
 from kitlib.host import registry
 from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
+from tests.backlog.helpers import priced
+from tests.codex import test_code_review as native
 from tests.gate.fixtures import GateRepoCase
 from tests.landing import test_verdict_cli as VC
 from tests.home import temp_home
@@ -175,11 +183,137 @@ class ReviewerVerdict(GateRepoCase):
 
     def test_a_host_with_no_reader_skips_the_check(self):
         plant(self.home, RID, handback_turn(report('SEND BACK')))
-        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
-            self.assertIsNone(self.tool.verdict_reader())
+        with mock.patch.object(self.tool._host, 'adapter_module', return_value=SimpleNamespace(ADAPTER=object())):
             code, out, err = self.add()
             self.assertEqual((code, out.strip()), (0, 'QUEUED kit/a %s' % self.tip), err)
-        self.assertIs(self.tool.verdict_reader(), AM.verdict)
+
+    def strict_add(self, **over):
+        args = {'--reviewer-id': native.CHILD, '--reviewer-model': native.MODEL, '--risk': 'Low'}
+        return self.add(**dict(args, **over))
+
+    def open_follow_up(self):
+        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', self.main)
+        pm = self.repo.worktree('pm', branch='pmdata')
+        self.repo.write('.kit.json', json.dumps({'backlog': {'store': 'kit/backlog'}}), root=pm)
+        self.repo.write('kit/backlog/EX-9.md', priced('EX-9', state='open')['EX-9'], root=pm)
+        self.repo.commit('open follow-up', '.kit.json', 'kit/backlog/EX-9.md', cwd=pm)
+
+    def test_strict_conditional_spacing_preserves_the_required_follow_up(self):
+        self.open_follow_up()
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        with mock.patch.dict(os.environ, env):
+            for decision in ('LAND WITH FOLLOW\t  UP', 'LAND  WITH FOLLOW-UP'):
+                native.plant(self.home, native.records(report=report(decision, tip=self.tip)))
+                got = self.strict_add(**{'--verdict': 'LAND WITH FOLLOW-UP', '--follow-up': 'EX-9'})
+                self.assertEqual(got[0], 0, got)
+                queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+                before = queued.read_bytes()
+                got = self.strict_add(**{'--verdict': 'LAND'})
+                self.assertEqual(got[0], 2, got)
+                self.assertIn('said LAND WITH FOLLOW-UP', got[1])
+                self.assertEqual(queued.read_bytes(), before)
+
+    def test_strict_final_report_checks_preserve_queue_bytes(self):
+        good = report('LAND', tip=self.tip)
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        with mock.patch.dict(os.environ, env):
+            native.plant(self.home, native.records(report=good))
+            got = self.strict_add()
+            self.assertEqual(got[0], 0, got)
+            queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+            before = queued.read_bytes()
+            for body in ('Design: APPROVE', 'Research complete.', good + '\nVerdict: undecided',
+                         good + '\nVerdict: LAND or SEND BACK'):
+                with self.subTest(body=body):
+                    native.plant(self.home, native.records(report=body))
+                    self.assertIsNone(V.report_verdict(body))
+                    _, said = V.strict_evidence({'reviewer_id': native.CHILD, 'reviewer': 'kit-analyst',
+                                                 'verdict': 'LAND'}, CODEX.agent_code_review())
+                    self.assertEqual(said[native.CHILD], (True, None, body))
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn('gave no final Verdict:', got[1])
+                    self.assertEqual(queued.read_bytes(), before)
+            for body, reason in [(report('SEND BACK', tip=self.tip), 'said SEND BACK'),
+                                 (report('LAND', tip=self.main), 'does not name the tip'),
+                                 (good.replace(CHECKS, ''), 'no Checks:'),
+                                 (good.replace(CHECKS, 'Checks: tests PASS'), "Checks: line has scope missing, done-when missing"),
+                                 (report('LAND', 'Done-when: UNMET', self.tip), 'UNMET')]:
+                with self.subTest(reason=reason):
+                    native.plant(self.home, native.records(report=body))
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn(reason, got[1])
+                    self.assertEqual(queued.read_bytes(), before)
+
+    def test_strict_decisions_must_agree_exactly_in_both_directions(self):
+        second = '00000000-0000-4000-8000-000000000005'
+        conditional = 'LAND WITH FOLLOW-UP'
+        def put(child, decision):
+            native.plant(self.home, native.records(child=child, report=report(decision, tip=self.tip)), child)
+        env = {'PM_KIT_HOST': 'codex', 'CODEX_HOME': self.home}
+        path = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+        self.open_follow_up()
+        with mock.patch.dict(os.environ, env):
+            put(native.CHILD, conditional)
+            got = self.strict_add()
+            self.assertEqual(got[0], 2, got)
+            self.assertIn('reviewer %s said %s' % (native.CHILD, conditional), got[1])
+            self.assertFalse(path.exists())
+            got = self.strict_add(**{'--verdict': conditional, '--follow-up': 'EX-9'})
+            self.assertEqual(got[0], 0, got)
+            before = path.read_bytes()
+            put(second, 'LAND')
+            ids = native.CHILD + ',' + second
+            for named, decision, follow, reason in [
+                    (ids, 'LAND', None, 'said LAND WITH FOLLOW-UP'),
+                    (ids, conditional, 'EX-9', 'reviewer %s said LAND' % second),
+                    (second, conditional, 'EX-9', 'reviewer %s said LAND' % second),
+                    (native.CHILD, conditional, 'EX-99', 'no open record'),
+                    (native.CHILD, conditional, None, 'follow-up')]:
+                with self.subTest(named=named, decision=decision, follow=follow):
+                    got = self.strict_add(**{'--reviewer-id': named, '--verdict': decision, '--follow-up': follow})
+                    self.assertEqual(got[0], 2, got)
+                    self.assertIn(reason, got[1])
+                    self.assertEqual(path.read_bytes(), before)
+
+    def test_explicit_host_load_failure_cannot_use_absent_reader_policy(self):
+        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}):
+            for target, name, fault in [(self.tool._host, 'adapter_module', ImportError('missing adapter')),
+                                        (CODEX, 'agent_code_review', ImportError('missing reader')),
+                                        (CODEX, 'agent_code_review', registry.RegistryError('missing registry'))]:
+                with self.subTest(name=name, fault=fault), mock.patch.object(target, name, side_effect=fault):
+                    got = self.strict_add()
+                    self.assertEqual(got[0], 1, got)
+                    self.assertIn('NOT DONE:', got[1])
+                    self.assertIn(str(fault), got[1])
+                    self.assertFalse(Path(VE.entry_path(self.repo.common_dir(), 'kit/a')).exists())
+
+    def test_registry_failure_before_eager_import_returns_not_done(self):
+        self.assertEqual(self.add()[0], 0)
+        queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))
+        before = queued.read_bytes()
+        root = Path(__file__).resolve().parents[2]
+        child = """\
+import runpy, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+from kitlib.host import registry
+registry.PATH = sys.argv.pop(1)
+assert not {'verdict', 'tools.verdict', 'kitlib.landing.verdicts', 'kitlib.host.agentname'} & sys.modules.keys()
+entry = str(Path(sys.path[0], 'tools', 'verdict.py'))
+sys.argv[0] = entry
+runpy.run_path(entry, run_name='__main__')
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(root),
+                                 str(Path(self.home, 'missing-registry.json')), *self.add_args(),
+                                 '-C', self.repo.root], cwd=self.home, timeout=30, capture_output=True,
+                                text=True, env=dict(os.environ, PM_KIT_HOST='codex'))
+        self.assertEqual(result.returncode, 1, result)
+        self.assertIn('NOT DONE:', result.stdout)
+        self.assertIn('missing-registry.json', result.stdout)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(queued.read_bytes(), before)
 
     def test_a_transcript_that_cannot_be_read_is_refused(self):
         """Fail closed: a transcript found but unreadable may be the newest, so it is not skipped.
@@ -416,6 +550,34 @@ class SkillIds(unittest.TestCase):
 
 
 class ReadVerdict(unittest.TestCase):
+    def test_spaced_truncated_and_lookalike_decisions_read_the_same_on_both_hosts(self):
+        home = temp_home(self, prefix='kit-verdict-spacing-')
+        conditional = 'LAND WITH FOLLOW-UP'
+        for text, want in (
+                ('Verdict: LAND  WITH FOLLOW-UP', conditional),
+                ('**Verdict:** land\twith\tfolLow up', conditional),
+                ('Verdict: land with  followup', conditional),
+                ('Verdict: `land with follow  up`', conditional),
+                ('Verdict: LAND W\u0130TH FOLLOW-UP', conditional),    # a look-alike never downgrades
+                ('Verdict: LAND WITH', None),
+                ('Verdict: LAND WITH unknown condition', None),
+                ('Verdict: LAND (with follow-up EX-1)', None),
+                ('Verdict: LAND, with follow-up', None),
+                ('Verdict: LAND + follow-up', None),
+                ('Verdict: LAND (two nits)', 'LAND'),
+                ('Verdict: LAND if a test passes', 'LAND'),
+                ('Verdict: send\tback', 'SEND BACK'),
+                ('**Verdict:** `send back` - two defects', 'SEND BACK'),
+                ('Verdict: SEND BAC\u212a', 'SEND BACK'),
+                ('Verdict: SEND', None),
+                ('Verdict: LAND\nVerdict: LAND  WITH FOLLOW-UP or SEND BACK', None),
+                ('Verdict: LAND  WITH FOLLOW-UP\nVerdict: pending', None)):
+            with self.subTest(text=text):
+                native.plant(home, native.records(report=text))
+                self.assertEqual(CODEX.agent_verdict()(native.CHILD, {'CODEX_HOME': home}),
+                                 (True, want, text))
+                self.assertEqual(AM.report_verdict(text), want)
+
     def test_the_last_anchored_line_of_the_final_report(self):
         cases = [
             ('Verdict: LAND', 'LAND'),

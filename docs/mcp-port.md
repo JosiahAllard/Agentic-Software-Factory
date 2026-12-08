@@ -15,7 +15,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - A typed tool call gives the guard structured fields instead. On Codex the server process runs
   outside the session's sandbox (observed: "Observed by the Codex canary"), so it could make the `.git`
   writes. That is also the main new risk. The owner allowed it for typed tools only, once F0
-  confirms it (Q1, decided).
+  confirmed it (Q1, decided); the condition is met: observed by the 2026-12-08 canary run on
+  Windows, Linux not observed.
 
 ## Invariants
 
@@ -261,17 +262,19 @@ codex-cli 0.167.0-alpha.4.1 on Windows (`windows.sandbox=unelevated`), with a pr
 throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
 
 - **Sandbox.** A Codex MCP server runs outside the session's sandbox: a shell write outside the
-  writable roots was denied, while the server's write to the same folder succeeded, from both a
-  `codex exec` launch and two app-server threads.
-- **Environment.** A server sees only what its `env_vars` forwards. The lock server, with the
+  writable roots was denied (that control ran in an app-server thread only), while the server's
+  write to the same folder succeeded, from both a `codex exec` launch and two app-server threads.
+- **Environment.** Of `PM_KIT_ROLE`, `PM_KIT_SESSION_NAME` and `PM_KIT_ROOT`, a server sees only
+  those its `env_vars` forwards. The lock server, with the
   launcher's `env_vars` (`PM_KIT_ROOT` only), saw `PM_KIT_ROOT` and no `PM_KIT_ROLE` or
   `PM_KIT_SESSION_NAME`; a server forwarding all three saw all three. So with today's mcp.json the
   Codex servers see no mark and no session name. (The canary set `PM_KIT_SESSION_NAME` in the launch
   environment; the launcher sets none.)
 - **Process per session.** Two threads of one app server each got their own server process (two
   pids, both children of the app server).
-- **Tool timeout.** Not 60 s: a 90 s tool call answered after 90 s with no cut-off. The real limit,
-  if any, is above 90 s and was not measured.
+- **Tool timeout.** Not 60 s: a 90 s tool call, measured under `codex exec` only, answered after
+  90 s with no cut-off. The real limit, if any, is above 90 s and was not measured; the app-server
+  timeout was not measured.
 - **unowned.** Inside each server, `policy.unowned()` found `codex.exe` as the direct parent (depth
   0) and `policy.cli_role()` was None, in both scenarios. Only `codex.exe` as the server's direct
   parent was seen.
@@ -294,8 +297,9 @@ the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not a
 - **Q1 Codex sandbox reach: decided, typed tools only.** Only the kit's write servers may
   write outside a Codex session's sandbox, one typed tool per operation. Each tool re-checks the
   role, the checkout and the CLI's rules, and records `via: mcp`. Shell commands stay sandboxed. It
-  takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox,
-  which is still INFERRED. The options not taken were widening Codex's writable roots to `.git`, and
+  takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox;
+  the condition is met: observed by the 2026-12-08 canary run on Windows, Linux not observed. The
+  options not taken were widening Codex's writable roots to `.git`, and
   writing only through the controller broker.
 - **Q2 Codex identity for write tools: decided, split.** `kit-records` trusts the launch
   mark, which gives it no more authority than backlog.py has there. `kit-coord` and `kit-land` act
@@ -329,12 +333,16 @@ write and audit live in one kitlib function that the CLI and the tool both call,
 only parsing and printing.
 
 - **F0 The Codex canary** (first; Q1's decision takes effect only once it confirms
-  the servers run outside the sandbox): a canary on Codex that
+  the servers run outside the sandbox, a condition now met: observed by the 2026-12-08 canary run on
+  Windows, Linux not observed): a canary on Codex that
   observes whether an MCP server process is sandboxed; which environment reaches it (`PM_KIT_ROLE`,
   `PM_KIT_SESSION_NAME`, with and without `env_vars`); whether there is one server process per session;
   the tool timeout; and whether `policy.unowned` finds the Codex ancestor from the server process (if
   not, an unmarked chat is judged the owner). Observation only; it changes no host config. Codex area,
   sequenced with the Codex records in flight.
+  Built: the canary (hosts/codex/adapter/mcp_canary.py, its shell script and
+  tests/codex/test_mcp_canary.py, merge e7010f07a); run once on 2026-12-08, codex-cli
+  0.167.0-alpha.4.1 ("Observed by the Codex canary").
 - **F1 The read tools** (after the comfy work, F6, lands): kitlib/kitmcp on mcpwire's shell (it does not
   touch kitlib/mcpwire); the `kit` server and its entry; the four capabilities and their render; the
   `kit-mcp-grant` guard skeleton; the read tools; skill pointers (not hub-ops while Codex works it);

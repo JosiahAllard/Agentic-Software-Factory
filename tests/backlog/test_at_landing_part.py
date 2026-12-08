@@ -45,6 +45,8 @@ def split_shape(repo, wt, catch_up):
 
 
 class PartLanding(StoreLandCase):
+    """The helpers the landing classes below share; no tests of its own (one class of them all
+    neared the 300 s unit timeout)."""
 
     def branch_with(self, message, name='feature', path='a.py'):
         """kit/<name> with one commit, adding `path`, whose message is `message`: its tip."""
@@ -78,6 +80,17 @@ class PartLanding(StoreLandCase):
         self.assertEqual(rec.get('state'), 'open')
         self.assertIsNone(rec.get('pulled_by'))
         self.assertIsNone(rec.get('pulled_at'))
+
+    def main_moves(self):
+        """main moves on the remote by a commit of its own: the ref a branch merges to catch up."""
+        self.repo.write('b.py', 'y = 1\n')
+        self.main = self.repo.commit('main moves\n\n%s\n' % TRAILERS, 'b.py')
+        self.repo.git('push', '-q', 'origin', 'main')
+        return 'main'
+
+
+class PartOfReleases(PartLanding):
+    """Which records a branch's Part-of lines release and which still close."""
 
     def test_a_part_of_line_releases_the_record_its_branch_holds(self):
         self.seed(pulled('FOO'), pulled('QUX', by='kit/other'), priced('BAZ'))
@@ -163,6 +176,10 @@ class PartLanding(StoreLandCase):
         self.assertEqual(self.notes(out), [])
         self.assertEqual(at_landing.part_trailers(self.repo.root, tip, base), ((True, []), None))
 
+
+class ClosesWithPartOf(PartLanding):
+    """An ID a Closes line names closes, whatever Part-of lines name it too."""
+
     def test_an_id_in_closes_and_part_of_is_closed_with_a_note(self):
         self.seed(pulled('FOO'))
         out = self.land(self.branch_with('fix\n\nPart-of: FOO\nCloses: FOO\n%s\n' % TRAILERS))
@@ -199,13 +216,6 @@ class PartLanding(StoreLandCase):
         self.assertIn('was not closed', both[0])
         self.assertNotIn('closed, not released', both[0])
 
-    def main_moves(self):
-        """main moves on the remote by a commit of its own: the ref a branch merges to catch up."""
-        self.repo.write('b.py', 'y = 1\n')
-        self.main = self.repo.commit('main moves\n\n%s\n' % TRAILERS, 'b.py')
-        self.repo.git('push', '-q', 'origin', 'main')
-        return 'main'
-
     def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
         # The split/p3-shadow shape: Part-of, Closes, main merged in, Part-of, Part-of.
         self.seed(pulled('FOO'), priced('BAZ'))
@@ -221,6 +231,11 @@ class PartLanding(StoreLandCase):
         self.assertEqual(len(notes), 1, out.lines)
         self.assertIn(BOTH + 'it was closed, not released', notes[0])
         self.assertEqual(self.warnings(out), [])
+
+
+class PartOfReadRange(PartLanding):
+    """Which commits' Part-of lines a landing reads (per branch, not main's), records held
+    elsewhere, unreadable lines and the close_landed call."""
 
     def test_a_stacked_batch_reads_part_of_only_from_the_branch_that_carries_it(self):
         # kit/other starts at a1, kit/feature's `Part-of: ONE` commit, and lands after it: its

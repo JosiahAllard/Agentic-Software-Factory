@@ -58,9 +58,32 @@ class RepoCoordinators(unittest.TestCase):
         self.assertEqual((key, extras), (None, ['c']))
         self.assertIn('every entry of this repo has "by"', problem)
 
+    def test_a_codex_or_unknown_host_entry_is_never_a_coordinator_switch(self):
+        got = state.repo_coordinators({'kit': agent('kit'), 'kit-codex': dict(agent('kit'), host='codex'),
+                                       'odd': dict(agent('odd'), host='nope')})
+        self.assertEqual([(r, k, p) for r, k, _, _, p in got], [('kit', 'kit', None)])
+
     def test_an_empty_by_is_no_extra(self):
         self.assertIsNone(state.extra_of(agent('r', by='')))
         self.assertEqual(state.extra_of(agent('r', by='main')), 'main')
+
+
+class HostOf(unittest.TestCase):
+    """state.host_of / host_note: an entry's `host` (absent: the default), checked against hosts.json."""
+
+    def test_absent_is_the_default_host_and_codex_is_read(self):
+        from kitlib.host import registry
+        self.assertEqual(state.host_of(agent('r'), 'k'), registry.default())
+        self.assertIsNone(state.host_note(agent('r')))
+        self.assertEqual(state.host_of(dict(agent('r'), host='codex'), 'k'), 'codex')
+        self.assertEqual(state.host_note(dict(agent('r'), host='codex')), 'host codex')
+
+    def test_an_unknown_host_or_a_codex_entry_without_agent_is_refused(self):
+        with self.assertRaisesRegex(state.LaunchError, "sessions.json entry 'k': unknown host 'nope'"):
+            state.host_of(dict(agent('r'), host='nope'), 'k')
+        with self.assertRaisesRegex(state.LaunchError, "entry 'k': a codex entry must be a coordinator"):
+            state.host_of({'repo': 'r', 'agent': False, 'host': 'codex'}, 'k')
+        self.assertEqual(state.host_note(dict(agent('r'), host='nope')), "unknown host 'nope'")
 
 
 if __name__ == '__main__':

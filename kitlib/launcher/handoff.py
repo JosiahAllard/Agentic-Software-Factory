@@ -179,6 +179,13 @@ def handoff(settings, host, session=None, account=None, all_=False, recycle=Fals
         entry = sessions.get(key)
         if not isinstance(entry, dict):
             raise LaunchError("sessions.json has no entry '%s'." % key, out)
+        other = files.host_note(entry)
+        if other:                   # no Claude successor of another host's root
+            if all_:
+                out.append('SKIP %s : %s, not handed off' % (key, other))
+                continue
+            raise LaunchError('%s: a %s session is not handed off (%s); stop it and start it again '
+                              '(launch.py start --session %s).' % (key, entry.get(files.HOST), other, key), out)
         if not entry.get('stem'):
             if all_:
                 out.append('SKIP %s : no stem, so no successor name' % key)

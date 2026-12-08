@@ -1,6 +1,7 @@
 """launch.py: start, hand off and stop the kit's long-running Claude sessions (docs/launcher.md).
 
   launch.py start (--repo NAME | --repo-path DIR | --session KEY) (--account N | --org N) [--home-worktree] [...]
+  launch.py start --host codex (--repo NAME | --repo-path DIR) [--name N] [--model M] [--effort E] [--what-if]
   launch.py deep --repo-path DIR (--brief FILE | --brief-text TEXT) --requester NAME --slug SLUG [--home-worktree]
                  [--predecessor NAME --state FILE] [--checkin FILE] [...]
   launch.py consultant --repo-path DIR [--repo SLUG] [--home-worktree] [--checkin FILE] [...]
@@ -21,6 +22,7 @@ gets a PM_KIT_ROLE mark. Exit codes: 0 done; 1 refused or failed; 2 a stop refus
 usage; 130 Ctrl+C.
 """
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -33,6 +35,7 @@ from kitlib.config.types import ConfigError                       # noqa: E402
 from kitlib.pluginsource import layout                             # noqa: E402
 from kitlib.launcher import accounts, handoff, reboot, sessionsettings, settings as S, start, stop, usage, window  # noqa: E402
 from kitlib.launcher.host import Host                               # noqa: E402
+from kitlib.host import registry                                    # noqa: E402
 
 USAGE = 2
 HOME_HELP = ("deep-worker and consultant sessions only: one whose folder is a main checkout starts in its home worktree "
@@ -95,6 +98,9 @@ def parser():
                    help='start without --remote-control (for measuring its cost; found by -n)')
     s.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
     s.add_argument('--mcp', **MCP_ARG)
+    s.add_argument('--host', choices=registry.names(),
+                   help='the host whose coordinator root starts (default %s); another host refuses the '
+                   'Claude-only flags (docs/launcher.md "Another host")' % start.CLI_HOST)
 
     d = sub.add_parser('deep', help='a deep-worker session')
     d.add_argument('--repo-path', required=True)
@@ -232,6 +238,15 @@ def session_conflicts(a):
             if getattr(a, attr) is not None and getattr(a, attr) is not False]    # --autocompact 0 counts
 
 
+def root_cli(stable):
+    """host name -> its adapter's root_command with the stable kit (Host.root_cli; kitlib imports no
+    host). Read at start time: a host whose adapter will not import fails that start only."""
+    def build(name):
+        import _host
+        return functools.partial(_host.adapter_module(name).ADAPTER.launcher().root_command, kit=stable)
+    return build
+
+
 def session_spec():
     """The sessionsettings.Spec of start.CLI_HOST's renderer, or None when its adapter will not
     import or its renderer lacks session_settings_rel() or mcp_deny_names() (kitlib.host.content
@@ -246,7 +261,6 @@ def session_spec():
     except (ImportError, AttributeError):
         return None
     from kitlib import content as kcontent
-    from kitlib.host import registry
     try:
         packs = {p.name: (registry.pack_plugin_id(p.name), p.mcp) for p in kcontent.load_packs(kitroot.root())}
     except (kcontent.ContentError, KeyError) as e:
@@ -266,13 +280,15 @@ def run(a, settings, host):
                                     'drop %s.' % ', '.join(ignored))
             if a.mcp:
                 raise S.LaunchError('--session starts the entry as recorded; drop --mcp.')
+            if a.host:
+                raise S.LaunchError("--session takes the host from its entry's `host` field; drop --host.")
             return start.start_entry(settings, host, a.session, a.account, a.prompt, a.what_if,
                                      home_worktree=a.home_worktree, permission_mode=a.permission_mode)
         return start.start(settings, host, a.repo, a.repo_path, a.account, a.org, a.prompt, a.brief,
                            name=a.name, predecessor=a.predecessor, no_agent=a.no_agent, agent=a.agent,
                            model=a.model, effort=a.effort, autocompact=a.autocompact, whatif=a.what_if,
                            home_worktree=a.home_worktree, remote_control=not a.no_remote_control,
-                           permission_mode=a.permission_mode, mcp=a.mcp)
+                           permission_mode=a.permission_mode, mcp=a.mcp, cli_host=a.host)
     if a.cmd == 'deep':
         return start.deep(settings, host, a.repo_path, a.requester, a.slug, a.brief, a.brief_text, a.account,
                           a.autocompact, a.model, a.effort, a.force, a.plan, a.brief_dir,
@@ -321,6 +337,7 @@ def main(argv=None, host=None):
     try:
         if fresh:
             host.session_spec = session_spec()
+            host.root_cli = root_cli(layout.default_kit(kitroot.root())[0])
         settings = S.load(host.home)
         lines = run(a, settings, host)
     except stop.Refused as e:

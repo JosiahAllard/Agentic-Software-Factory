@@ -94,14 +94,17 @@ def check_name(name, derived=False):
         raise LaunchError(why % (" (made from the folder's name)" if derived else ''))
 
 
-def script(name, role, folder, command, config_dir=None, agent_temp=None):
+def script(name, role, folder, command, config_dir=None, agent_temp=None, cli_host=None):
     """The window's bash, one statement per line. config_dir None: the default folder
-    (CLAUDE_CONFIG_DIR unset). LaunchError for a name check_name refuses."""
+    (CLAUDE_CONFIG_DIR unset); cli_host: PM_KIT_HOST exported after the name (window.script).
+    LaunchError for a name check_name refuses."""
     if not role:
         raise ValueError('every launched session carries a PM_KIT_ROLE mark')
     check_name(name)
     lines = ["printf '\\033]0;%%s\\007' %s" % q(name), CLEAR_ENV, PERSIST,
              'export %s=%s' % (ROLE_ENV, q(role)), 'export %s=%s' % (NAME_ENV, q(name))]
+    if cli_host:
+        lines.append('export %s=%s' % (window.HOST_ENV, q(cli_host)))
     lines.append('export %s=%s' % (window.CONFIG_ENV, q(config_dir)) if config_dir
                  else 'unset %s' % window.CONFIG_ENV)
     if agent_temp:
@@ -210,17 +213,19 @@ def opened_in(name, terminal=None, in_kit=None):
     return said
 
 
-def open_window(text, name, terminal=None, run=None, popen=None):
-    """Start the window: a detached tmux session named tmux_name(name), or the terminal command.
+def open_window(text, name, terminal=None, run=None, popen=None, cli_host=None):
+    """Start the window: a detached tmux session named tmux_name(name), or the terminal command,
+    each given window.window_environment(cli_host) (the kit's server takes PASS_ENV of it).
     In the kit's server when anchor_check says so; when that server refuses it for anything but a
     name it has, in the default server instead, the reason kept for opened_in. LaunchError when
     tmux already has that session name (nothing started, nothing ended); RuntimeError when tmux
     or the terminal cannot start or tmux reports a failure."""
+    env = window.window_environment(cli_host)
     if terminal:
         popen = popen or spawn.popen
         try:
             popen(list(terminal) + argv(text), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
+                  stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True, env=env)
         except OSError as e:
             raise RuntimeError('opening the window failed: the terminal command %s could not start '
                                '(%s)' % (terminal[0], e))
@@ -230,12 +235,12 @@ def open_window(text, name, terminal=None, run=None, popen=None):
     run = run or spawn.run
     in_kit, why = anchor_check(run)
     try:
-        r = run(tmux_argv(name, text, in_kit), capture_output=True, text=True, timeout=60)
+        r = run(tmux_argv(name, text, in_kit, env), capture_output=True, text=True, timeout=60, env=env)
         err = (r.stderr or '').strip()[:300]
         if in_kit and r.returncode != 0 and 'duplicate session' not in err:
             in_kit, why = False, ("the kit's tmux server refused the window (tmux exit %d: %s)"
                                   % (r.returncode, err))
-            r = run(tmux_argv(name, text), capture_output=True, text=True, timeout=60)
+            r = run(tmux_argv(name, text, env=env), capture_output=True, text=True, timeout=60, env=env)
     except OSError as e:
         raise RuntimeError('opening the window failed: tmux could not start (%s); install tmux or '
                            'set launcher.terminal' % e)

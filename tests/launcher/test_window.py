@@ -1,6 +1,8 @@
 """The window script's order and the call that opens it (kitlib/launcher/window.py)."""
+import os
 import re
 import unittest
+from unittest import mock
 
 from kitlib.launcher import window
 from kitlib.proc import console
@@ -96,6 +98,31 @@ class ScriptOrder(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         self.assertTrue(self.text.endswith('claude --x'))
 
+    # The whole script, word for word: a Claude window's bytes do not change (an extra line fails here).
+    PINNED = [
+        "$Host.UI.RawUI.WindowTitle = 'alpha-coord-a2'",
+        "foreach ($k in [Environment]::GetEnvironmentVariables('User').Keys) { if (@('Path','TEMP','TMP') "
+        "-notcontains $k) { Set-Item -Path ('env:' + $k) -Value ([Environment]::GetEnvironmentVariable($k, "
+        "'User')) } }",
+        "Get-ChildItem Env: | Where-Object { $_.Name -match '^(CLAUDE|ANTHROPIC)' } | ForEach-Object "
+        "{ [Environment]::SetEnvironmentVariable($_.Name, $null, 'Process') }",
+        'Remove-Item Env:MACHINE_LOCK_SCHEDULED -ErrorAction SilentlyContinue',
+        "$env:CLAUDE_CODE_FORCE_SESSION_PERSISTENCE = '1'",
+        "$env:PM_KIT_ROLE = 'coordinator'",
+        "$env:PM_KIT_SESSION_NAME = 'alpha-coord-a2'",
+        "$env:CLAUDE_CONFIG_DIR = '/acct2'",
+        "if (-not (Test-Path '/agent-temp')) { New-Item -ItemType Directory -Force '/agent-temp' | Out-Null }",
+        "$env:AGENT_TEMP = '/agent-temp'", "$env:TEMP = '/agent-temp'", "$env:TMP = '/agent-temp'",
+        "Set-Location '/repos/alpha'", 'claude --x']
+
+    def test_the_claude_script_is_pinned_whole(self):
+        self.assertEqual(self.text, '; '.join(self.PINNED))
+
+    def test_a_cli_host_adds_its_one_line_after_the_name(self):
+        text = window.script('alpha-coord-a2', 'coordinator', '/repos/alpha', 'claude --x',
+                             config_dir='/acct2', agent_temp='/agent-temp', cli_host='codex')
+        self.assertEqual(text, '; '.join(self.PINNED[:7] + ["$env:PM_KIT_HOST = 'codex'"] + self.PINNED[7:]))
+
     def test_the_clear_covers_the_child_session_marker_and_spares_the_kit_marks(self):
         pattern = re.search(r"-match '([^']+)'", window.CLEAR_CLAUDE).group(1)
         for name in ('CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_FORCE_SESSION_PERSISTENCE',
@@ -148,6 +175,24 @@ class OpenWindow(unittest.TestCase):
         self.assertEqual(argv[4], window.runner_script(self.TEXT))
         self.assertEqual((kw['timeout'], kw['capture_output'], kw['errors']), (60, True, 'replace'))
         self.assertEqual(kw['encoding'], console.output_encoding(kw['creationflags']))
+
+    def test_the_window_starts_without_another_hosts_or_the_callers_marks(self):
+        # A Codex root's PM_KIT_HOST and thread id never reach the Claude window it opens; the
+        # lock token and an ordinary variable do (sessionmark.child_environment).
+        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex', 'CODEX_THREAD_ID': 't1',
+                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k'}):
+            run = FakeRun()
+            window.open_window(self.TEXT, run=run)
+            codex = FakeRun()
+            window.open_window(self.TEXT, run=codex, cli_host='codex')
+        (_, kw), = run.calls
+        env = kw['env']
+        self.assertNotIn('PM_KIT_HOST', env)
+        self.assertNotIn('CODEX_THREAD_ID', env)
+        self.assertEqual((env['MACHINE_LOCK_RUN'], env['KEEP_ME']), ('r:1:2', 'k'))
+        (_, kw), = codex.calls
+        self.assertNotIn('PM_KIT_HOST', kw['env'])     # its own script line sets it
+        self.assertEqual(kw['env']['KEEP_ME'], 'k')
 
     def test_a_failed_open_is_a_runtime_error(self):
         with self.assertRaisesRegex(RuntimeError, r'powershell exit 1\): boom'):

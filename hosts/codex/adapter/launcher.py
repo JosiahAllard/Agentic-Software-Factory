@@ -13,6 +13,13 @@ reach its hooks through Codex's native agent definitions yet (README.md, "Not ve
       PM_KIT_HOST=codex. The brief goes on stdin (Windows limits a command line), labelled.
       A write or test role needs an assigned linked worktree in the host's worktree folder
       (kitlib.worktree.hostdirs), a lander the main checkout. No persistent setting is written.
+  root_command(name, prompt, folder, model, effort, kit, codex_exe) -> str
+      The window command of an interactive Codex coordinator root (launch.py start --host codex;
+      kitlib.launcher.start runs it in window.script, which sets PM_KIT_ROLE, PM_KIT_SESSION_NAME
+      and PM_KIT_HOST): the native binary, hooks on, PM_KIT_ROLE=coordinator and PM_KIT_HOST=codex
+      set again for its shell (shell_environment_policy.set, as plan() does), and the prompt after
+      a lead naming the rendered kit-coordinator definition under `kit`. ValueError for a bad effort
+      or no usable binary (naming PM_KIT_CODEX_EXE).
   execute(plan)               refuses
   launch_environment(plan, environ)   the session's environment: kitlib.host.sessionmark.child_environment
                               with the plan's variables
@@ -28,7 +35,7 @@ from kitlib.host import sessionmark
 from kitlib.lockmcp import SERVER_NAME
 
 from hosts.codex.adapter import content as codex_content
-from hosts.codex.adapter.sessions import native_codex
+from hosts.codex.adapter.sessions import EXE_ENV, native_codex
 
 HOST = 'codex'
 # The lock MCP server's name, as the plugin's mcp.json registers it.
@@ -156,6 +163,42 @@ def plan(role, cwd, name, brief, model=None, effort=None, kit=None, classify=Non
         name, role, BRIDGE_ANSWER, body)
     env = {'PM_KIT_ROOT': str(kit), sessionmark.ENV: role, 'PM_KIT_HOST': HOST}
     return LaunchPlan(tuple(argv), str(cwd), env, name, role, prompt)
+
+
+ROOT_ROLE = 'coordinator'
+ROOT_LEAD = ('Session label: %s. You are the kit coordinator (%s): your role is the developer_instructions of '
+             '%s; read it first. ')
+
+
+def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_exe=None):
+    """The window command line of an interactive Codex coordinator root (kitlib.launcher.start with
+    cli_host 'codex'): the native binary (native_codex: PM_KIT_CODEX_EXE, PATH, the desktop app;
+    ValueError when there is none or it is a shim), hooks on and the shell marked as plan() marks a
+    codex exec run, then `prompt` after a lead naming the rendered coordinator definition under the
+    stable `kit`. Quoted for the window's shell (kitlib.launcher.window.q)."""
+    from kitlib.launcher import window
+    from kitlib import platform
+    if effort is not None and effort not in EFFORTS:
+        raise ValueError('invalid reasoning effort %r (known: %s)' % (effort, ', '.join(EFFORTS)))
+    try:
+        exe = window.q(native_codex(codex_exe))
+    except ValueError as e:     # its text names --codex-exe, which launch.py has not
+        raise ValueError('no usable Codex binary (%s); set %s to its absolute path' % (
+            str(e).split(';')[0], EXE_ENV)) from None
+    parts = ['& ' + exe if platform.NAME == 'windows' else exe, '--cd', window.q(folder)]
+    overrides = [('features.hooks', True),
+                 ('shell_environment_policy.set.%s' % sessionmark.ENV, ROOT_ROLE),
+                 ('shell_environment_policy.set.PM_KIT_HOST', HOST)]
+    for key, value in overrides:
+        parts += ['-c', window.q(key + '=' + toml_value(value))]
+    if model:
+        parts += ['--model', window.q(model)]
+    if effort:
+        parts += ['-c', window.q('model_reasoning_effort=' + toml_value(effort))]
+    agent = codex_content.agent_name(ROOT_ROLE)
+    toml = '%s/hosts/codex/shell/agents/%s.toml' % (str(kit or kit_root()).replace('\\', '/').rstrip('/'), agent)
+    parts.append(window.q(ROOT_LEAD % (name, agent, toml) + prompt))
+    return ' '.join(parts)
 
 
 def execute(planned, runner=None):

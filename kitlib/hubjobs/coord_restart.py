@@ -415,8 +415,9 @@ def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=N
 def not_running(sessions, live):
     """[(key, reason)], sorted by key, of each agent entry in `sessions` (a dict whose `agent` is
     true, key not `_`-prefixed) whose name is not in `live` and no session of whose stem is:
-    reason `no name`, `no stem`, `started by <key>` (an extra its coordinator starts, never the
-    job: state.extra_of), `autostart off` or `down` (the job decides on it), in that order of
+    reason `no name`, `no stem`, `host <name>` or `unknown host '<v>'` (state.host_note: another
+    host's root, which this job never starts), `started by <key>` (an extra its coordinator starts,
+    never the job: state.extra_of), `autostart off` or `down` (the job decides on it), in that order of
     test. An entry with no name is never taken as running: its liveness cannot be read."""
     out = []
     for key in sorted(sessions):
@@ -426,9 +427,9 @@ def not_running(sessions, live):
         name, stem = e.get('name'), e.get('stem')
         if name and (name in live or (stem and any(of_stem(n, stem) for n in live))):
             continue
-        by = state.extra_of(e)
+        by, host = state.extra_of(e), state.host_note(e)
         out.append((key, 'no name' if not name else 'no stem' if not stem
-                    else 'started by %s' % by if by
+                    else host if host else 'started by %s' % by if by
                     else 'autostart off' if e.get('autostart') is False else 'down'))
     return out
 

@@ -26,7 +26,8 @@ hands it to kitlib.hookrun.main.dispatch.
   command_host()       None: Codex's CommandHost (runtime.SandboxCommandHost) runs a command as one
                        bound native thread, so it is built for that thread by the runtime broker,
                        not handed out here
-  launcher()           hosts.codex.adapter.launcher: launch plans only; it runs nothing yet
+  launcher()           hosts.codex.adapter.launcher: launch plans (it runs none) and root_command,
+                       the coordinator root's window command (launch.py start --host codex)
   plugin_installer()   None
   plugin_copy(home, environ)   optional (tools/_host.py plugin_copies): the step plugin_refresh
                        --apply runs to install the export into Codex

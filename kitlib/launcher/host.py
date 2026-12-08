@@ -18,6 +18,7 @@ class Host(object):
         self.home = home or kuser.home_dir()
         self.environ = os.environ if environ is None else environ
         self.session_spec = None        # kitlib.launcher.sessionsettings.Spec; tools/launch.py sets it
+        self.root_cli = None            # host name -> that host's root command builder; tools/launch.py sets it
 
     def env(self, name):
         """The process value, then the user's registry value: a process started before the owner
@@ -32,7 +33,7 @@ class Host(object):
 
     def open_window(self, text, **kw):
         """window.open_window: on Linux `kw` carries the session name and launcher.terminal
-        (window.open_args)."""
+        (window.open_args); another host's window, its cli_host."""
         window.open_window(text, **kw)
 
     def git_ignored(self, repo, path):

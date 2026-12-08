@@ -10,13 +10,15 @@
      carrier is no scheduled job, docs/lock-api.md "Who may"), then
      CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1;
   4. PM_KIT_ROLE, the session mark (kitlib.host.sessionmark; role_for), and PM_KIT_SESSION_NAME;
+     a window of another host's CLI (`cli_host`, launch.py start --host) then sets PM_KIT_HOST;
   5. CLAUDE_CONFIG_DIR for the account (removed for the default folder);
   6. AGENT_TEMP set again, and TEMP and TMP pointed at it, when the launcher sees one (a session
      whose guard allows scratch writes only there finds all three);
   7. the start folder (a home worktree with --home-worktree: home.py), then
      `claude ... [--add-dir '<main checkout>'] --permission-mode auto [--settings '<file>'] --remote-control '<name>' -n '<name>' '<prompt>'`.
    An optional `permission_mode` (session_command; None keeps the above) replaces `auto`.
-Every value is single-quoted with quotes doubled. `open_window` starts it minimized and unfocused:
+Every value is single-quoted with quotes doubled. `open_window` starts it minimized and unfocused,
+with the caller's environment scrubbed for the window's host (window_environment):
 `conhost.exe powershell.exe -NoExit -EncodedCommand <base64 UTF-16LE>` through WScript.Shell.Run
 with show flag 7 (SW_SHOWMINNOACTIVE; conhost honours it), so quotes in a prompt survive.
 
@@ -26,16 +28,18 @@ opened_in and open_args give the platform's words for the launcher's lines and o
 arguments.
 """
 import base64
+import os
 import re
 import subprocess
 
 from kitlib import platform
-from kitlib.host import agentname, sessionmark
+from kitlib.host import agentname, registry, sessionmark
 from kitlib.proc.console import output_encoding
 from kitlib.proc.spawn import SCHEDULED_ENV
 
 ROLE_ENV = sessionmark.ENV
 NAME_ENV = 'PM_KIT_SESSION_NAME'
+HOST_ENV = registry.ENV
 # The session kinds and the mark each sets (docs/guard-fallback.md "Session mark").
 COORDINATOR = 'coordinator'
 DEEP_WORKER = 'deep-worker'
@@ -126,17 +130,20 @@ def session_command(name, prompt, agent=None, model=None, effort=None, autocompa
 claude_command = session_command     # the older name, kept for its callers
 
 
-def script(name, role, folder, command, config_dir=None, agent_temp=None):
+def script(name, role, folder, command, config_dir=None, agent_temp=None, cli_host=None):
     """The window's PowerShell, one statement per step, joined by '; '. config_dir None: the
-    default folder (CLAUDE_CONFIG_DIR removed)."""
+    default folder (CLAUDE_CONFIG_DIR removed). cli_host None: the default host's window, no
+    PM_KIT_HOST line; a host's name: that line after PM_KIT_SESSION_NAME."""
     if not role:
         raise ValueError('every launched session carries a PM_KIT_ROLE mark')
     if _linux():
         from kitlib.launcher import linuxwin
-        return linuxwin.script(name, role, folder, command, config_dir, agent_temp)
+        return linuxwin.script(name, role, folder, command, config_dir, agent_temp, cli_host=cli_host)
     lines = ['$Host.UI.RawUI.WindowTitle = %s' % q(name), USER_ENV, CLEAR_CLAUDE,
              CLEAR_SCHEDULED, PERSIST,
              '$env:%s = %s' % (ROLE_ENV, q(role)), '$env:%s = %s' % (NAME_ENV, q(name))]
+    if cli_host:
+        lines.append('$env:%s = %s' % (HOST_ENV, q(cli_host)))
     lines.append('$env:%s = %s' % (CONFIG_ENV, q(config_dir)) if config_dir
                  else 'Remove-Item Env:%s -ErrorAction SilentlyContinue' % CONFIG_ENV)
     if agent_temp:
@@ -170,16 +177,26 @@ def runner_script(text):
         q(window_command(text)), SHOW_MIN_NO_ACTIVE)
 
 
-def open_window(text, run=subprocess.run, name=None, terminal=None):
-    """Start the window. RuntimeError when PowerShell reports a failure. On Linux
-    linuxwin.open_window(text, name, terminal)."""
+def window_environment(cli_host=None):
+    """The environment a window starts with: this process's, scrubbed for the window's host
+    (cli_host None: the default host) by sessionmark.child_environment, the lock token kept. So a
+    window opened from another host's session (a Codex root) gets neither its PM_KIT_HOST nor its
+    session variables; a window of that host sets PM_KIT_HOST in its own script."""
+    return sessionmark.child_environment(os.environ, cli_host, preserve_lock=True)
+
+
+def open_window(text, run=subprocess.run, name=None, terminal=None, cli_host=None):
+    """Start the window, in window_environment(cli_host). RuntimeError when PowerShell reports a
+    failure. On Linux linuxwin.open_window(text, name, terminal[, cli_host])."""
     if _linux():
         from kitlib.launcher import linuxwin
+        if cli_host:
+            return linuxwin.open_window(text, name, terminal, cli_host=cli_host)
         return linuxwin.open_window(text, name, terminal)
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     r = run(['powershell', '-NoProfile', '-NonInteractive', '-Command', runner_script(text)],
             capture_output=True, encoding=output_encoding(flags), errors='replace', timeout=60,
-            creationflags=flags)
+            creationflags=flags, env=window_environment(cli_host))
     if r.returncode != 0:
         raise RuntimeError('opening the window failed (powershell exit %d): %s'
                            % (r.returncode, (r.stderr or '').strip()[:300]))

@@ -181,7 +181,7 @@ def window_text(settings, host, name, role, folder, command, config_dir):
 def start(settings, host, repo=None, repo_path=None, account=None, org=None, prompt=None, brief=None,
           default_prompt=DEFAULT_PROMPT, name=None, predecessor=None, no_agent=False, agent=None,
           model=None, effort=None, autocompact=None, whatif=False, home_worktree=False,
-          remote_control=True, mark=None, permission_mode=None, mcp=()):
+          remote_control=True, mark=None, permission_mode=None, mcp=(), cli_host=None):
     """Open a session's window; the lines it says. The repo folder is --repo-path, or the
     launcher.repos entry for --repo. autocompact None is DEFAULT_AUTOCOMPACT; 0 passes no
     --autocompact (the CLI's own window). home_worktree: an agent session whose folder is a main
@@ -193,7 +193,18 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
     `session_spec` (sessionsettings.Spec; launch.py sets it) starts the session with --settings:
     the rendered file, or with `mcp` (MCP server names) or a pack the main checkout's .kit.json
     turns off (packs_off) a file of this session's own, written only when the window opens and
-    removed when opening it fails."""
+    removed when opening it fails. cli_host None or CLI_HOST: that path; another host's name: that
+    host's coordinator root (_start_root), every Claude-only flag refused first (ROOT_REFUSED)."""
+    if cli_host and cli_host != CLI_HOST:
+        given = dict(account=account, org=org, mcp=mcp, autocompact=autocompact is not None,
+                     remote_control=not remote_control, permission_mode=permission_mode is not None,
+                     agent=agent is not None, no_agent=no_agent, home_worktree=home_worktree)
+        for key, flag, why in ROOT_REFUSED:
+            if given[key]:
+                raise LaunchError('--host %s: drop %s: %s. Nothing was started.'
+                                  % (cli_host, flag, why.format(h=cli_host)))
+        return _start_root(settings, host, cli_host, repo, repo_path, prompt, brief, default_prompt, name,
+                           predecessor, model, effort, whatif)
     if autocompact is None:
         autocompact = DEFAULT_AUTOCOMPACT
     if bool(repo) == bool(repo_path):
@@ -251,6 +262,59 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
     except (OSError, ValueError, LaunchError) as e:
         said = 'pipe not recorded (%s): the hub resolves it at send time' % e
     return out + ([said] if said else [])
+
+
+# the start flags another host's root refuses, checked on the values given (start): (start's argument,
+# the launch.py flag, why, {h} the host); one message, '--host <h>: drop <flag>: <why>. Nothing was started.'
+ROOT_REFUSED = (
+    ('account', '--account', '{h} signs in with its own login, not a launcher account'),
+    ('org', '--org', '{h} signs in with its own login, not a launcher account'),
+    ('mcp', '--mcp', "{h} has no session settings file; its MCP servers are the plugin's"),
+    ('autocompact', '--autocompact', "the launcher passes no compact window to {h}; its own "
+                                     'configuration decides when it compacts'),
+    ('remote_control', '--no-remote-control', '{h} has no Remote Control'),
+    ('permission_mode', '--permission-mode', "these are Claude's permission modes"),
+    ('agent', '--agent', 'a {h} start is the coordinator only'),
+    ('no_agent', '--no-agent', 'a {h} start is the coordinator only'),
+    ('home_worktree', '--home-worktree', 'a coordinator is never given a home worktree'))
+
+
+def _start_root(settings, host, cli_host, repo, repo_path, prompt, brief, default_prompt, name, predecessor,
+                model, effort, whatif):
+    """start for another host's coordinator root: its window (window.script with cli_host: the
+    PM_KIT_HOST line) runs the command host.root_cli(cli_host) builds (tools/launch.py sets it to the
+    host adapter's root_command: kitlib imports no host). No account folder, home worktree,
+    session settings or pipe record; the name defaults to <repo>-coordinator-<host>."""
+    if host.root_cli is None:
+        raise LaunchError('this launcher cannot start a %s session; run tools/launch.py.' % cli_host)
+    _check_common(model, None, None)          # the effort names are the host's (its root_command checks them)
+    role = window.COORDINATOR
+    if bool(repo) == bool(repo_path):
+        raise LaunchError('Give --repo <name in launcher.repos> or --repo-path <folder>, one of them.')
+    folder = repo_path or settings.repo_path(repo)
+    if not os.path.isdir(folder):
+        raise LaunchError('No repo at %s' % folder)
+    if not prompt:
+        prompt = ('Start up now: read your standing brief %s first, then run your start-up routine and '
+                  'begin.' % brief) if brief else default_prompt
+    elif brief:
+        prompt = 'Read your standing brief %s first. ' % brief + prompt
+    if predecessor:
+        prompt = predecessor_text(predecessor, True) + prompt
+    derived = not name
+    name = name or '%s-coordinator-%s' % ((repo or os.path.basename(os.path.normpath(folder))).lower(), cli_host)
+    window.check_name(name, derived)
+    try:
+        command = host.root_cli(cli_host)(name, prompt, folder, model, effort)
+    except ValueError as e:
+        raise LaunchError('--host %s: %s. Nothing was started.' % (cli_host, e)) from None
+    text = window.script(name, role, folder, command, None, host.env('AGENT_TEMP'), cli_host=cli_host)
+    if whatif:
+        return ['Would open a new window running:', window.shown(text)]
+    kw = window.open_args(name, settings)
+    host.open_window(text, cli_host=cli_host, **kw)
+    return ['Started %s (%s, its own login) in %s; no peer pipe on %s.'
+            % (name, cli_host, window.opened_in(name, kw.get('terminal')), cli_host)]
 
 
 def check_home_role(role):
@@ -370,12 +434,19 @@ def start_entry(settings, host, key, account=None, prompt=None, whatif=False, ho
     back; on another account it is <stem>-a<N>. `account` may be a number, 'current' (the account this
     process runs on, else pick-account's) or 'auto' (pick-account's). Refused while any session of its
     stem runs. Once started, the account and name are recorded in sessions.json (and coordinators.json
-    for a repo's main coordinator), as a hand-off records them, so the hub finds the session by them."""
+    for a repo's main coordinator), as a hand-off records them, so the hub finds the session by them.
+    An entry of another host (its `host` field, state.host_of) starts that host's root (start's
+    cli_host): `account` refused, its recorded name kept (else <stem>-<host>), and only the name
+    recorded, in sessions.json alone (coordinators.json holds account numbers; a root has none)."""
     from kitlib.launcher import handoff        # at call time: handoff imports this module
     sessions = state.read_sessions(settings)
     entry = sessions.get(key)
     if not isinstance(entry, dict) or not entry.get('stem'):
         raise LaunchError('sessions.json has no entry %r with a stem.' % key)
+    cli_host = state.host_of(entry, key)
+    if cli_host != CLI_HOST:
+        return _start_root_entry(settings, host, key, entry, cli_host, account, prompt, whatif, home_worktree,
+                                 permission_mode)
     coordinators = state.read_coordinators(settings)   # before anything starts: a refusal here starts nothing
     if lookup.running_stem(host.processes(), entry['stem']):
         raise LaunchError("A session of '%s' (stem %s) is already running; stop it first or use handoff."
@@ -408,6 +479,30 @@ def start_entry(settings, host, key, account=None, prompt=None, whatif=False, ho
         return out + ['sessions.json not recorded: its entry %r is gone' % key]
     handoff.record_move(settings, sessions, coordinators, key, entry, account, args['name'])
     return out + ['Recorded sessions.json %s : account=%s name=%s' % (key, account, args['name'])]
+
+
+def _start_root_entry(settings, host, key, entry, cli_host, account, prompt, whatif, home_worktree,
+                      permission_mode):
+    """start_entry for an entry of another host (start's cli_host): see start_entry."""
+    if prompt is None and entry.get('state'):
+        prompt = ('Start up now: run your start-up routine, read %s, then continue the queue in the state '
+                  'note.' % entry['state'])
+    name = entry.get('name') or '%s-%s' % (entry['stem'], cli_host)
+    out = start(settings, host, repo=entry.get('repo'), account=account, prompt=prompt, brief=entry.get('brief'),
+                name=name, whatif=whatif, home_worktree=home_worktree, permission_mode=permission_mode,
+                cli_host=cli_host)
+    if whatif:
+        return out
+    try:            # read again: a hub job may have written meanwhile
+        sessions = state.read_sessions(settings)
+    except LaunchError as e:    # the window is open: a fault here must not read as a failed launch
+        return out + ['sessions.json not recorded (%s)' % e]
+    entry = sessions.get(key)
+    if not isinstance(entry, dict):
+        return out + ['sessions.json not recorded: its entry %r is gone' % key]
+    entry['name'] = name
+    state.write_json(state.path(settings, state.SESSIONS), sessions)
+    return out + ['Recorded sessions.json %s : name=%s' % (key, name)]
 
 
 def _pick_or(settings, host, account, out, limit=A.HEADROOM_LIMIT):

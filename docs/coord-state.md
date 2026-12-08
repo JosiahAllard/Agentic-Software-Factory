@@ -61,7 +61,7 @@ A landing is the latest `land_submit` of its branch: a new submission replaces t
 | final, did not land | not read | to report |
 | landed | the feed WARNING | to report, with the WARNING's text |
 | landed | a `LANDED` line, no WARNING | landed and on the hub feed |
-| landed | a `LANDED` line, no WARNING, and a `NOTE: <branch> landed ... check Done-when, then close ...` line of its own branch (a record its `Part-of:` lines name that it did not hold pulled) | to report, with the NOTE's text added |
+| landed | a `LANDED` line, no WARNING, and a `NOTE:` or `WARNING: <branch> landed ... check Done-when, then close ...` line of its own branch (a record its `Part-of:` or `Closes:` lines name that it did not hold pulled) | to report, with that line's text added |
 | landed | neither yet | in flight |
 | landed | no output named, or it cannot be read | to report, saying the feed cannot be told |
 

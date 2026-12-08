@@ -20,6 +20,7 @@ from kitlib.backlog.errors import Failure, Refusal, Usage
 from kitlib.config import pmdata
 
 from tests.backlog.helpers import BRANCH, TODAY, StoreCase, messages, priced
+from tests.backlog.test_unblock_restores_pull import NEWCOMER, OTHER, RestoreCase
 from tests.gitfixture import TempRepo, fixture_env
 from tests.home import temp_home
 
@@ -195,6 +196,29 @@ class DesignPull(StoreCase):
                       messages(design=sha))
         self.assertIn('`design_base`: `xyz` is not a commit id - 40 or 64 lower-case hex',
                       messages(design_base='xyz'))
+
+
+class BlockedDesignPull(RestoreCase):
+    """A design pull a `block` stopped comes back from the unblock as a design pull (plan_claim
+    restore_pull reads the STOPPED_DESIGN line plan_block writes): it claims nothing, so a live
+    build pull its scope meets is no warning."""
+
+    def test_an_unblocked_design_pull_comes_back_as_one_and_claims_nothing(self):
+        design = self.tip('main')
+        self.pulled(scope='area/shared/**', design=design)
+        self.advance(NEWCOMER)
+        self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
+                         scope='area/shared/x.py'))
+        self.block()
+        self.assertIsNone(self.get('FOO').get('design'))
+        change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assertEqual(self.get('FOO').get('design'), design)
+        self.assert_nothing_named(change)
+        snap = self.store.load()
+        holding, _dead, _why = omod.in_flight_split(snap, self.repo.root, 'origin')
+        self.assertEqual([r.id for r in omod.claims(holding)], ['BAR'])
+        self.assertEqual(checkmod.check_pull_records(snap).findings, [])
 
 
 class DesignPullsRead(unittest.TestCase):

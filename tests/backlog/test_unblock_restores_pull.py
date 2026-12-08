@@ -474,11 +474,11 @@ class BlockedPull(unittest.TestCase):
         note = 'Stopped on branch kit/x at abcdef1234, branch kept.'
         self.assertEqual(
             plan_claim.blocked_pull('%s\nBlocked on owner (2026-10-01): R-1: why' % note),
-            ('kit/x', 'abcdef1234', None))
+            ('kit/x', 'abcdef1234', None, None))
         self.assertEqual(
             plan_claim.blocked_pull('%s\nBlocked on owner (2026-10-01): R-1: why\n'
                                     'Stopped pull session: kit-a' % note),
-            ('kit/x', 'abcdef1234', 'kit-a'))
+            ('kit/x', 'abcdef1234', 'kit-a', None))
         self.assertIsNone(plan_claim.blocked_pull('%s\nReleased (2026-10-01): why' % note))
         self.assertIsNone(plan_claim.blocked_pull(note))
         self.assertIsNone(plan_claim.blocked_pull('no note'))

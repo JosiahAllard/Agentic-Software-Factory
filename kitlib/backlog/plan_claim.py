@@ -482,13 +482,19 @@ _STOP_ENDED = rmod.HOLD_ENDED
 # (`^...kept.$`) and of the `Blocked on` line never see it.
 STOPPED_SESSION = 'Stopped pull session: %s'
 STOPPED_SESSION_RE = re.compile('^%s$' % re.escape(STOPPED_SESSION).replace('%s', r'(\S+)'))
+# The line plan_block writes next (after any STOPPED_SESSION line) when the pull it stopped was a
+# design pull, so the restore gives back a design pull, which claims nothing (docs/backlog.md
+# "Design pulls"), not a pull of the scope.
+STOPPED_DESIGN = 'Stopped design pull: %s'
+STOPPED_DESIGN_RE = re.compile('^%s$' % re.escape(STOPPED_DESIGN).replace('%s', r'([0-9a-f]{40}|[0-9a-f]{64})'))
 
 
 def blocked_pull(body):
-    """`(branch, tip, session)` of the pull a `block` stopped and nothing has ended since: the
-    latest STOPPED_NOTE is followed straight by plan_block's `Blocked on` line, and no
+    """`(branch, tip, session, design)` of the pull a `block` stopped and nothing has ended since:
+    the latest STOPPED_NOTE is followed straight by plan_block's `Blocked on` line, and no
     `Unblocked (` or `Released (` line comes after it. `session` is the STOPPED_SESSION line's,
-    right after the `Blocked on` line, else None. None otherwise."""
+    right after the `Blocked on` line, else None; `design` the STOPPED_DESIGN line's, right after
+    that, else None. None otherwise."""
     found = list(STOPPED_RE.finditer(body or ''))
     if not found:
         return None
@@ -497,7 +503,10 @@ def blocked_pull(body):
     if not blocked or any(line.startswith(_STOP_ENDED) for line in rest[1:]):
         return None
     session = STOPPED_SESSION_RE.match(rest[1]) if len(rest) > 1 else None
-    return found[-1].group(1), found[-1].group(2), session.group(1) if session else None
+    at = 2 if session else 1
+    design = STOPPED_DESIGN_RE.match(rest[at]) if len(rest) > at else None
+    return found[-1].group(1), found[-1].group(2), session.group(1) if session else None, \
+        design.group(1) if design else None
 
 
 def _git_answer(got, what):
@@ -579,13 +588,15 @@ def restore_pull(snap, ctx, rec):
     first-parent chain: a branch with no commits of its own stops on that chain). Otherwise the
     record opens as before. A scope that now collides with another live pull or folds into one's
     work comes back too: each is a `warning:` line, and the body note names every warning (git's
-    own error for a branch it could not answer for is printed, not written to the body). The
-    lines name the branch's current tip to resume on. `note` is the body line that says which,
-    and ends the stopped pull's wait. A git that cannot say fails (_restore_why_not)."""
+    own error for a branch it could not answer for is printed, not written to the body). A design
+    pull (the stop's STOPPED_DESIGN line) comes back as one, its `design:` again, and claims
+    nothing, so it has no warnings. The lines name the branch's current tip to resume on. `note`
+    is the body line that says which, and ends the stopped pull's wait. A git that cannot say
+    fails (_restore_why_not)."""
     found = blocked_pull(rec.body)
     if found is None:
         return [], [], ''
-    branch, tip, session = found
+    branch, tip, session, design = found
     why = _restore_why_not(snap, ctx, rec, branch, tip)
     if why:
         return [], ['  pull by %s not restored: %s' % (branch, why)], \
@@ -599,8 +610,11 @@ def restore_pull(snap, ctx, rec):
         lines.append('  pulled_session: %s' % session)
     elif session:
         lines.append('  pulled_session %s dropped: not a session name' % session)
+    if design:
+        changes.append(('design', [design]))
+        lines.append('  design:     %s (claims no scope until this branch pulls it again)' % design)
     lines.append('  resume on %s at %s (stopped at %s)' % (branch, head, tip))
-    warnings, errors = _restore_warnings(snap, ctx, rec, branch)
+    warnings, errors = ([], []) if design else _restore_warnings(snap, ctx, rec, branch)
     lines += ['  warning: %s' % w for w in warnings] + errors
     return changes, lines, 'Unblocked (%s): pull by %s restored at %s%s.' % (
         ctx.date(), branch, head, ''.join('; %s' % w for w in warnings))

@@ -174,6 +174,9 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
         if stop and stop[0] and rec.get('pulled_session'):
             # the stopped pull's session, which its restore gives back (claim.restore_pull)
             note += '\n' + claim.STOPPED_SESSION % rec.get('pulled_session')
+        if stop and stop[0] and rec.get('design'):
+            # a design pull's commit, so its restore gives back a design pull (claim.restore_pull)
+            note += '\n' + claim.STOPPED_DESIGN % rec.get('design')
         body = (body or '').rstrip('\n')
         body = (body + '\n\n' if body.strip() else '') + note + '\n'
         lines.append('  reason (in the body): %s' % reason)

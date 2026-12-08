@@ -1,5 +1,5 @@
 """The api's handoffs routes (docs/hub-approvals.md "handoffs/C-NNN"): a session records that it
-checkpointed and stands down, beside its ready reply to the PM; the hub stamps the time, keeps
+checkpointed and stands down, beside its ready reply; the hub stamps the time, keeps
 every record and reads back the newest of each session."""
 import json
 import os

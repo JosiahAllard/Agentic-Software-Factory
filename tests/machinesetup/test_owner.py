@@ -184,7 +184,9 @@ class SharedWrites(OwnerCase):
         self.assertFalse(os.path.exists(ignore))
         self.apply(self.plan(self.ctx(given=OWNER)))
         with open(ignore, encoding='utf-8') as f:
-            self.assertIn('local.json', f.read().split())
+            lines = f.read().split()
+        self.assertIn('local.json', lines)
+        self.assertIn('load-nodes.json', lines)     # the load-node registry (docs/load-nodes.md)
         with open(ignore, 'ab') as f:
             f.write(b'mine\n')
         self.apply(self.plan(self.ctx(given='other@example.invalid')))      # a second write keeps it

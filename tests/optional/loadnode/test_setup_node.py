@@ -176,8 +176,10 @@ class SetupNodeSh(unittest.TestCase):
         self.assertIn('would run: systemctl daemon-reload', out)
 
     def run_script(self, *args, **env):
+        base = dict(os.environ)
+        base.pop('SUDO_USER', None)         # a runner's own sudo must not pick the refusal
         r = subprocess.run([SHELL] + POSIX + [SCRIPT] + list(args), capture_output=True, text=True,
-                           timeout=60, env=dict(os.environ, **env))
+                           timeout=60, env=dict(base, **env))
         return r.returncode, r.stdout + r.stderr
 
     def refused(self, *args, **env):

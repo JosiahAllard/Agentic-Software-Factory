@@ -3,7 +3,7 @@
 ## questions/Q-NNN
 | Field | Written by | Meaning |
 |---|---|---|
-| status | asker, owner, hub | `open`, then `answered` (owner), then `logged` (asker), or `done` (asker: no ruling needed, `questions done`), or `filed` (hub: the answer was filed into the bound record, "Filing the answer"), then `logged` or `done` (its asker), or `done` (hub, with `done_by` `hub`, once its asker had it: "Done by the hub") |
+| status | asker, owner, hub | `open`, then `answered` (owner), then `logged` (asker), or `done` (asker: no ruling needed, `questions done`), or `filed` (hub: the answer was filed into the bound record, "Filing the answer"), then `logged` or `done` (its asker), or `done` (hub, with `done_by` `hub`, once its asker had it: "Done by the hub"), or `done` (hub, with `done_by` `hub-ended`: its record ended while it was open, "A question bound to a record") |
 | repo, from, asked_at | asker | where it came from; `from` is the asker's launcher session key, required, the session its answer goes back to (one an older hub stored with none is nobody's); asked_at is ISO time |
 | title | asker | the question itself |
 | context | asker | everything needed to answer; nothing is assumed from chat |
@@ -13,7 +13,7 @@
 | refs, story | asker | ids it refers to; the story a follow-up question belongs to |
 | answer | owner | `{choice: index or "other", label, note, at, via}` |
 | done_why, done_at | asker, hub | why the answer needed no ruling, and when it was marked done (ISO time); the hub's is `filed into <repo>:<id>` |
-| done_by | hub | `hub` when the hub marked it done ("Done by the hub"), for an audit; null otherwise, and cleared by a re-answer or a promote |
+| done_by | hub | `hub` when the hub marked it done ("Done by the hub"), `hub-ended` when it closed it because its record ended ("A question bound to a record"), for an audit; null otherwise, and cleared by a re-answer or a promote |
 | unfiled_why | asker | why an answer whose filing failed for good was logged or marked done anyway ("Filing the answer") |
 | record | asker | `{repo, id}`: the backlog record the question is about; absent or null on an unbound question |
 | class | asker | `rule`, `machine`, `cross-repo` or `go`: what kind of question one bound to no record is ("A question's class"); absent or null on a bound question |
@@ -87,6 +87,19 @@ record with the reason `ask withdrawn`, and a rebind then parks the new record. 
 logged (`<qid>: record not unparked: <code>`) and swept by the refile job's full pass: at hub start,
 or after a `questions file` call without an id. A question asked with `class` whose `refs` name a pulled record is stored
 with a `refs-pulled-record` warning, field `refs`: ask it with `--record` so the hub parks the record.
+
+When the record ends while the question is still open, the hub closes the question
+(`kitlib.hubsite.apipark` `end_question`, run by the refile job: on its full pass at hub start and every
+`refile.END_CHECK_S`, 300 s). The record view must call the record `completed` (closed, retired or
+deleted): a view that fails, a `not_found` (a missing store ref or a moved store folder reads as one) or an open
+record closes nothing, since a closing cannot be undone. The question becomes `done`, `done_by` `hub-ended`,
+`done_why` `record <how>: <repo>:<id>`, pinned to the version read, so an answer that arrived first stays
+and is filed as below. It is not pending for anyone and takes no new answer or promote. The owner's hub moves its
+card to the done ones, saying `<done_why>, no answer needed`, with no answer box; `questions` lines it `(done by the hub:
+<done_why>)`. Its asker is told once by push, or the record's coordinator when it is not running
+(docs/hub-push.md "Push notifications", `ended`); nothing else tells it. An answer the owner gave
+before the hub saw the end is filed as "Filing the answer" says: `not_found` (the record is completed
+or gone) leaves it `answered`, pushed to its asker as an answer not filed.
 
 An agent's to-do and a file approval bind and park the same way, with the same checks and outcomes,
 but only when they are added (`todos add --record`, `approvals add --record`; MCP `hub_todo_add` and

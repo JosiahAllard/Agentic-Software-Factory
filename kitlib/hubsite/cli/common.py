@@ -67,7 +67,7 @@ def done_note(d):
     by, why = d.get('done_by'), d.get('done_why')
     why = ' '.join(why.split()) if isinstance(why, str) else ''
     if isinstance(by, str) and by.strip():
-        who = 'the hub' if by == 'hub' else by.strip()
+        who = 'the hub' if by in ('hub', 'hub-ended') else by.strip()
         return ' (done by %s%s)' % (who, ': ' + why if why else '')
     return ' (done: %s)' % why if why else ''
 

@@ -175,6 +175,70 @@ class DueTest(Case):
         self.assertEqual(self.tries(qid), tried + 1)
 
 
+class EndedTest(Case):
+    """An open question whose record ended is closed by the job (docs/hub-questions.md "A question
+    bound to a record"): only a record the view calls completed ends it."""
+
+    def end(self, how='closed'):
+        self.v.record = lambda repo, id: {'repo': repo, 'id': id, 'where': 'completed',
+                                          'removed': {'how': how}}
+
+    def test_a_record_that_ended_closes_its_open_question_with_how_it_ended(self):
+        for how in ('closed', 'retired', 'deleted'):
+            with self.subTest(how=how):
+                self.v.__dict__.pop('record', None)     # open again, to bind a new question
+                qid = self.bound()
+                self.end(how)
+                self.job._ended_at = None
+                self.assertEqual(self.run_job(), 'ended 1')
+                d = self.doc(qid)
+                self.assertEqual((d['status'], d['done_by'], d['done_why'], d['via']),
+                                 ('done', api.END_BY, 'record %s: kit:EX-1' % how, refile.VIA))
+                self.assertEqual(self.api.call('GET', api.BASE + '/pending', api.AGENT,
+                                               query={'for': 'kit'})[1]['items'], [])
+
+    def test_a_record_the_hub_cannot_tell_never_ends_its_question(self):
+        qid = self.bound()
+        for seen in (HubError('not_found', 'no such record', 'id'),
+                     HubError('unavailable', 'git timed out', 'views'), RuntimeError('x'),
+                     {'where': 'open'}, 'not a dict'):
+            with self.subTest(seen=seen):
+                def record(repo, id, seen=seen):
+                    if isinstance(seen, Exception):
+                        raise seen
+                    return seen
+                self.v.record = record
+                self.job._ended_at = None
+                self.run_job()
+                self.assertEqual(self.doc(qid)['status'], 'open')
+
+    def test_the_check_runs_on_the_full_pass_then_every_end_check_s(self):
+        qid = self.bound()
+        self.run_job()                                      # the full pass: it is still open
+        self.end()
+        self.later(refile.END_CHECK_S - 1)
+        self.assertIsInstance(self.run_job(), jobs.Skip)
+        self.assertEqual(self.doc(qid)['status'], 'open')
+        self.later(1)
+        self.assertEqual(self.run_job(), 'ended 1')
+        self.assertIsInstance(self.run_job(), jobs.Skip)
+
+    def test_an_answer_that_lands_first_is_filed_and_never_closed_over(self):
+        qid = self.bound()
+        self.end()
+        record, once = self.v.record, [True]
+
+        def racing(repo, id):
+            if once.pop():
+                self.v.record = lambda repo, id: {'repo': repo, 'id': id, 'where': 'open'}
+                self.answer(qid)                            # the owner answers as it is read
+                self.end()
+            return record(repo, id)
+        self.v.record = racing
+        self.run_job()
+        self.assertNotEqual(self.doc(qid)['status'], 'done')
+
+
 class BusyTest(Case):
 
     def test_busy_on_a_repository_leaves_its_other_ids_to_the_next_run(self):

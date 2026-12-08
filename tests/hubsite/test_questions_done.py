@@ -183,6 +183,12 @@ class PushTest(pushfix.PushCase):
 
 
 class CliTest(cli.VerbCase):
+    def test_a_question_the_hub_closed_over_its_ended_record_reads_as_done_by_the_hub(self):
+        from kitlib.hubsite.cli import common
+        self.assertEqual(common.done_note({'done_by': api.END_BY,
+                                           'done_why': 'record closed: kit:EX-1'}),
+                         ' (done by the hub: record closed: kit:EX-1)')
+
     def test_questions_done_marks_an_answered_question_done(self):
         self.assertEqual(self.ask(), ['ASKED Q-1000'])
         self.assertEqual(self.ok('answer', 'Q-1000', '--choice', '0'), ['ANSWERED Q-1000 left'])
@@ -243,6 +249,20 @@ class PageTest(unittest.TestCase):
         self.assertEqual(got["ok"], ["done"])                # the row's chip, as logged has
         self.assertEqual(got["cls"], "q done urgent")
         self.assertEqual(got["link"], ["Q-1 (done)"])
+
+    def test_a_question_closed_over_its_ended_record_says_so_and_needs_no_answer(self):
+        ans = {"choice": 0, "label": "one", "note": "", "at": page.NOW}
+        q = page.LISTS["questions"]["Q-1"]
+        lists = {"questions": {"Q-1": dict(q, status="done", version=3, done_by="hub-ended",
+                                           done_why="record closed: kit:EX-1", done_at=page.NOW)}}
+        got = page.dom("""
+            await start();
+            await click($("#tabs [data-f=logged]"));
+            const card = $("#q-Q-1");
+            return { card: card ? text(card) : null };
+        """, page.snapshot(collections=lists, views={"repos": [{"name": "alpha"}], "backlog": page.BACKLOG}))
+        self.assertIn("record closed: kit:EX-1, no answer needed", got["card"])
+        self.assertNotIn("no ruling needed", got["card"])
 
     def test_an_urgent_done_question_loses_the_urgent_border_as_a_logged_one_does(self):
         self.assertIn(".q.urgent:not(.logged):not(.done)", page.page())

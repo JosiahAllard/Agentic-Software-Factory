@@ -229,8 +229,11 @@ _UTC_TIME = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?
 
 
 def _analyst(meta, rid):
+    # The shape is checked (the closed _HEADER, each row), not the CLI version: a later Codex
+    # writing the same shape verifies; one that changes it is refused on that change.
+    version = meta.get('cli_version')
     if (set(meta) - _HEADER or meta.get('history_mode') != 'paginated'
-            or meta.get('cli_version') != '0.173.0-alpha.4.1'):
+            or not isinstance(version, str) or not version.strip()):
         raise _Ineligible('unsupported rollout header or history')
     if meta.get('id') != rid or _agent_type(meta) != 'analyst':
         raise _Ineligible('session identity or native analyst role does not match')

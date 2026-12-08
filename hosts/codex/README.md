@@ -90,7 +90,9 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
 - **Runtime.** The branch's canaries passed on that binary against fixtures; the native local Git
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
-  role never gets a writable sandbox on Codex, whatever its role file says for another host.
+  role the kit launches (`adapter/launcher.py`) never gets a writable sandbox on Codex, whatever its
+  role file says for another host. An analyst spawned inside a Codex session instead inherits that
+  session's sandbox (Code reviews).
 - **Code reviews.** The code review reader is checked against fixtures cut from real CLI
   0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. A CLI 0.174 rollout
   is refused: its pre-turn opening is not supported yet. An analyst runs its parent's sandbox and

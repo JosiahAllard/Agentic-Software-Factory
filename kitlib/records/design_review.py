@@ -13,6 +13,8 @@ names, formats and readers. git removes them with the worktree.
              a later source write reads no transcript.
 
 GUARD_OWNED: the files no tool call may write (rule design-record, kitlib.guard.rules_edit).
+pointer_of(common, path): whether a path is the POINTER of a checkout of one repository (the write
+jail's pointer rule, rules_edit.design_pointer).
 file_sha256(path): a design file's sha256, or why it has none. Nothing here prints.
 """
 import hashlib
@@ -48,6 +50,18 @@ def pointer_token_why(rid):
     if len(rid.encode('utf-8')) > POINTER_MAX:
         return 'the reviewer id is longer than %d bytes' % POINTER_MAX
     return None
+
+
+def pointer_of(common, path, real=os.path.realpath):
+    """True when `path` is the POINTER of a checkout of the repository whose git common dir is `common`
+    (None: none), each resolved by `real`: in `common` itself (the main checkout's) or in
+    `common`/worktrees/<name> when that folder holds commondir (a linked worktree's git dir)."""
+    if not common:
+        return False
+    common, path = real(common), real(path)
+    gd = os.path.dirname(path)
+    return os.path.basename(path) == POINTER and (gd == common or (
+        os.path.dirname(gd) == os.path.join(common, 'worktrees') and os.path.isfile(os.path.join(gd, 'commondir'))))
 
 
 def write_pointer(git_dir, rid):

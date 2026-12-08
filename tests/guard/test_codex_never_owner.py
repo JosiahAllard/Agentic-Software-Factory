@@ -14,6 +14,7 @@ from hosts.claude.adapter.host import ADAPTER as CLAUDE
 from hosts.codex.adapter import ADAPTER as CODEX
 from kitlib import kitroot, lockmcp
 from kitlib.guard import decide, gaterole, rules
+from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD
 from kitlib.hookrun import main as hookrun
 from kitlib.host import Action, registry
 
@@ -101,6 +102,15 @@ class OwnerOnlyChecksRefuseACodexChat(Base):
 
     def test_a_lock_mcp_owner_tool(self):
         self.refused_on_codex_only(lambda a: self.mcp(a, lockmcp.OWNER_ONLY[0]), 'lock-mcp')
+
+    def test_a_design_review_pointer_write(self):
+        # an unmarked Codex chat is an agent session that may not name a design review (rules_edit.design_pointer)
+        self.w.ctx()                                                    # writes wt's git dir, its pointer included
+        target = os.path.join(self.w.main, '.git', 'worktrees', 'wt', 'kit-design-review')
+        d = self.refused_on_codex_only(lambda a: self.write(a, target), 'write-jail')
+        self.assertEqual(d.verdict, 'allow', d.reason)                   # the owner's unmarked Claude chat
+        d = self.judge(CODEX, self.write(CODEX, target))
+        self.assertEqual(d.instead, DESIGN_FIRST_INSTEAD % W.fwd(os.path.abspath(target)))
 
     def test_the_refusal_says_a_codex_chat_is_never_the_owner(self):
         d = self.judge(CODEX, self.write(CODEX, os.path.join(self.w.wt, '.pm-kit', 'settings.json')))

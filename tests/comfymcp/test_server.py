@@ -218,8 +218,9 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.bookings(), [])
 
     def test_each_entry_finds_comfy_gen(self):
-        """comfy_check's comfy_down with exit 2 comes only from comfy_gen's own check (no ComfyUI at
-        the URL, no install in the scratch APPDATA), so each entry ran the kit's comfy_gen.py."""
+        """comfy_check comes back comfy_down, exit 2, with comfy_gen's own `ComfyUI not reachable`
+        line (no ComfyUI at the URL, no install in the scratch APPDATA): Python's own exit 2 for a
+        script it cannot open has no such line, so each entry ran the kit's comfy_gen.py."""
         for rel in ENTRIES:
             with self.subTest(rel=rel):
                 _, res = serve_entry(rel, dict(self.env, COMFY_URL=_dead_url()), INIT,
@@ -228,6 +229,7 @@ class Runs(unittest.TestCase):
                 payload = res['result']['structuredContent']
                 self.assertTrue(res['result']['isError'])
                 self.assertEqual((payload['error']['code'], payload['exit']), ('comfy_down', 2))
+                self.assertIn('ComfyUI not reachable', payload['stdout'])
         self.assertEqual(self.bookings(), [])
 
     def test_check_down_with_and_without_an_install(self):

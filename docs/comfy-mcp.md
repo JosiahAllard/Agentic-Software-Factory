@@ -68,7 +68,7 @@ The server books nothing itself. comfy_gen does, per generating command: it re-r
 - `stublock.py` stands in for the machine lock (`KIT_MACHINE_LOCK`): it logs each booking and runs the command, refuses, exits a given code, or hangs with a sleeping child standing in for ComfyUI.
 - comfy_gen's state, shared temp and Comfy Desktop folder are scratch folders (`APPDATA`, `LOCALAPPDATA` and the tests' fence, `KIT_HOME_FENCE`).
 - The runs are Windows only, as comfy_gen is (it loads `optional/procwatch/winproc.py`); the argument and result tests run everywhere.
-- Both entry scripts run as child processes: on every platform they list the tools (no comfy_gen runs); on Windows, among the runs with the scratch folders, a `comfy_check` at a dead port comes back `comfy_down` with exit 2, which only comfy_gen's own check gives, so each entry found the script.
+- Both entry scripts run as child processes: on every platform they list the tools (no comfy_gen runs); on Windows, among the runs with the scratch folders, a `comfy_check` at a dead port comes back `comfy_down` with exit 2 and comfy_gen's own `ComfyUI not reachable` line (Python's exit 2 for a script it cannot open has no such line), so each entry found the script.
 
 ## Known limits
 

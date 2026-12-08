@@ -175,6 +175,16 @@ class Writes(Case):
         self.cli('close', 'FOO', '--reason', 'the work is finished')
         self.assertNotEqual(self.tip(), before)
 
+    def test_a_block_with_no_end_gets_the_end_refusal(self):
+        """The server's block meets plan.hold_end_error as the CLI's does, and writes nothing."""
+        server = self.server(PM)
+        self.ok(server, 'backlog_add', id='FOO', **ADD)
+        before = self.tip()
+        err = self.error(server, 'backlog_block', 'usage', id='FOO', on=['owner'], reason='waits on the owner')
+        self.assertIn('`FOO --on owner` needs `--until`', err['message'])
+        self.assertTrue(err['instead'].startswith('`block FOO --on item:<ID>`'), err)
+        self.assertEqual(self.tip(), before)
+
     def test_a_role_check_refusal_is_the_clis(self):
         self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
         err = self.error(self.server({sessionmark.ENV: 'consultant'}), 'backlog_retire', 'refused', id='FOO',

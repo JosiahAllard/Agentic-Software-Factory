@@ -660,5 +660,125 @@ class Start(Base):
         self.assertEqual(self.host.opened, [])
 
 
+class CodexRoot(Base):
+    """start with cli_host 'codex' (launch.py start --host codex): the coordinator root of another host,
+    built by its adapter's root_command (host.root_cli) with a fixed kit and binary."""
+
+    def setUp(self):
+        Base.setUp(self)
+        import functools
+        import shutil
+        import tempfile
+        from hosts.codex.adapter import launcher as codex_launcher
+        d = tempfile.mkdtemp(prefix='codex-exe-')
+        self.addCleanup(shutil.rmtree, d, True)
+        self.exe = os.path.join(d, 'codex.exe')
+        open(self.exe, 'w').close()
+        self.exe = os.path.realpath(self.exe)
+        self.host.environ['AGENT_TEMP'] = '/agent-temp'
+        self.host.root_cli = lambda name: functools.partial(codex_launcher.root_command, kit='C:/kit',
+                                                            codex_exe=self.exe)
+
+    def go(self, **kw):
+        args = dict(repo='alpha', prompt='go', whatif=True, cli_host='codex')
+        args.update(kw)
+        return start.start(self.h.settings, self.host, **args)
+
+    def command(self):
+        q = window.q
+        return ' '.join([
+            ('& ' if not window._linux() else '') + q(self.exe), '--cd', q(self.repo),
+            '-c', q('features.hooks=true'), '-c', q('shell_environment_policy.set.PM_KIT_ROLE="coordinator"'),
+            '-c', q('shell_environment_policy.set.PM_KIT_HOST="codex"'),
+            q('You are the kit coordinator (kit-coordinator): your role '
+              'is the developer_instructions of C:/kit/hosts/codex/shell/agents/kit-coordinator.toml; read it '
+              'first. go')])
+
+    def test_the_windows_what_if_script_is_pinned_whole(self):
+        q = window.q
+        pinned = ["$Host.UI.RawUI.WindowTitle = 'alpha-coordinator-codex'", window.USER_ENV, window.CLEAR_CLAUDE,
+                  window.CLEAR_SCHEDULED, window.PERSIST, "$env:PM_KIT_ROLE = 'coordinator'",
+                  "$env:PM_KIT_SESSION_NAME = 'alpha-coordinator-codex'", "$env:PM_KIT_HOST = 'codex'",
+                  'Remove-Item Env:CLAUDE_CONFIG_DIR -ErrorAction SilentlyContinue',
+                  "if (-not (Test-Path '/agent-temp')) { New-Item -ItemType Directory -Force '/agent-temp' "
+                  "| Out-Null }", "$env:AGENT_TEMP = '/agent-temp'", "$env:TEMP = '/agent-temp'",
+                  "$env:TMP = '/agent-temp'", 'Set-Location %s' % q(self.repo), self.command()]
+        self.assertEqual(self.go(), ['Would open a new window running:',
+                                     '  powershell -NoExit -Command "%s"' % '; '.join(pinned)])
+        self.assertEqual(self.host.opened, [])
+
+    def test_the_linux_what_if_script_is_pinned_whole(self):
+        from kitlib.launcher import linuxwin
+        with mock.patch('kitlib.platform.NAME', 'linux'):
+            q = window.q
+            pinned = ["printf '\\033]0;%s\\007' 'alpha-coordinator-codex'", linuxwin.CLEAR_ENV, linuxwin.PERSIST,
+                      "export PM_KIT_ROLE='coordinator'", "export PM_KIT_SESSION_NAME='alpha-coordinator-codex'",
+                      "export PM_KIT_HOST='codex'", 'unset CLAUDE_CONFIG_DIR', "mkdir -p -- '/agent-temp'",
+                      "export AGENT_TEMP='/agent-temp' TMPDIR='/agent-temp' TEMP='/agent-temp' TMP='/agent-temp'",
+                      'cd -- %s && %s' % (q(self.repo), self.command()), linuxwin.STAY]
+            self.assertEqual(self.go(), ['Would open a new window running:',
+                                         '  %s -c %s' % (linuxwin.SHELL, q('\n'.join(pinned)))])
+
+    def test_a_real_start_opens_one_codex_window_and_records_no_pipe(self):
+        out = self.go(whatif=False, name='kc', model='gpt-5.5', effort='ultra')
+        self.assertEqual(len(self.host.opened), 1)
+        self.assertEqual(self.host.open_kw, [{'cli_host': 'codex'}])
+        self.assertIn("--model 'gpt-5.5' -c 'model_reasoning_effort=\"ultra\"'", self.host.opened[0])
+        self.assertEqual(self.host.piped, [])
+        self.assertIn('no peer pipe on codex', out[-1])
+
+    def test_a_claude_start_passes_no_cli_host(self):
+        start.start(self.h.settings, self.host, repo='alpha', account='1')
+        self.assertEqual(self.host.open_kw, [{}])
+
+    def test_each_claude_only_flag_is_refused_not_ignored(self):
+        for flag, kw in (('--account', {'account': '1'}), ('--org', {'org': '1'}), ('--mcp', {'mcp': ('x',)}),
+                         ('--autocompact', {'autocompact': 0}), ('--autocompact', {'autocompact': 300000}),
+                         ('--no-remote-control', {'remote_control': False}),
+                         ('--permission-mode', {'permission_mode': 'auto'}), ('--agent', {'agent': 'coordinator'}),
+                         ('--no-agent', {'no_agent': True}), ('--home-worktree', {'home_worktree': True})):
+            with self.subTest(flag=flag, kw=kw):
+                with self.assertRaisesRegex(S.LaunchError, '^--host codex: drop %s: .+ Nothing was started.$' % flag):
+                    self.go(whatif=False, **kw)
+        self.assertEqual(self.host.opened, [])
+
+    def test_no_usable_binary_names_the_variable_and_opens_nothing(self):
+        import functools
+        from hosts.codex.adapter import launcher as codex_launcher
+        self.host.root_cli = lambda name: functools.partial(codex_launcher.root_command, kit='C:/kit',
+                                                            codex_exe=self.exe[:-4] + '.cmd')
+        with self.assertRaises(S.LaunchError) as c:
+            self.go(whatif=False)
+        self.assertIn('PM_KIT_CODEX_EXE', str(c.exception))
+        self.assertNotIn('--codex-exe', str(c.exception))
+        self.assertEqual(self.host.opened, [])
+
+    def test_a_launcher_without_root_cli_refuses(self):
+        self.host.root_cli = None
+        with self.assertRaisesRegex(S.LaunchError, 'cannot start a codex session; run tools/launch.py'):
+            self.go()
+
+    def test_start_entry_of_a_codex_entry_records_its_name_only(self):
+        self.h.write_state('sessions.json', {'kc': {'repo': 'alpha', 'agent': True, 'stem': 'alpha-kc',
+                                                    'host': 'codex', 'brief': 'b.md'}})
+        self.h.write_state('coordinators.json', {'alpha': 1})
+        with self.assertRaisesRegex(S.LaunchError, '^--host codex: drop --account'):
+            start.start_entry(self.h.settings, self.host, 'kc', account='2')
+        out = start.start_entry(self.h.settings, self.host, 'kc', prompt='go')
+        self.assertEqual(self.host.open_kw, [{'cli_host': 'codex'}])
+        self.assertIn("$env:PM_KIT_SESSION_NAME = 'alpha-kc-codex'", self.host.opened[0])
+        self.assertIn("Read your standing brief b.md first. go", self.host.opened[0])
+        self.assertIn('Recorded sessions.json kc : name=alpha-kc-codex', out)
+        entry = self.h.read_state('sessions.json')['kc']
+        self.assertEqual((entry.get('name'), 'account' in entry), ('alpha-kc-codex', False))
+        self.assertEqual(self.h.read_state('coordinators.json'), {'alpha': 1})
+
+    def test_start_entry_of_an_unknown_host_is_refused(self):
+        self.h.write_state('sessions.json', {'kx': {'repo': 'alpha', 'agent': True, 'stem': 'x', 'host': 'nope'}})
+        with self.assertRaisesRegex(S.LaunchError, 'unknown host'):
+            start.start_entry(self.h.settings, self.host, 'kx')
+        self.assertEqual(self.host.opened, [])
+
+
 if __name__ == '__main__':
     unittest.main()

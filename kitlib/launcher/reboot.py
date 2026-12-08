@@ -8,7 +8,8 @@ An entry's brief is passed whenever it has one; a failed start, of any kind, is 
 the run goes on to the next entry. The run has no console, so the failures around the entries (no
 signed-in account, sessions.json missing or bad) are logged FAILED too, never raised.
 
-Skipped: a "_" key, an entry without a stem, "autostart": false, an agent entry, and an entry
+Skipped: a "_" key, an entry without a stem, "autostart": false, an entry of another host
+(state.host_note), an agent entry, and an entry
 whose stem is already running under any account or recycle. --test starts only a throwaway
 "autostart-test" session.
 """
@@ -100,6 +101,10 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
             continue
         if 'autostart' in entry and not entry['autostart']:
             log('%s autostart off, skipped' % key)
+            continue
+        other = state.host_note(entry)
+        if other:               # another host's root: launch.py start --session starts it
+            log('%s %s: not started here, skipped' % (key, other))
             continue
         if entry.get('agent'):
             log('%s a coordinator: the hub restarts it (coord-restart), skipped' % key)

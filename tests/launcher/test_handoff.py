@@ -94,6 +94,18 @@ class HandoffState(unittest.TestCase):
         self.assertIn('kind checkin', text)
         self.assertIn('from alpha)', text)
 
+    def test_a_codex_entry_is_never_handed_off(self):
+        # --session refuses it, --all skips it and says so: no Claude successor of a Codex root.
+        self.h.write_state('sessions.json', {'alpha': dict(AGENT), 'kc': dict(AGENT, stem='kc', name='kc-codex',
+                                                                              host='codex')})
+        with self.assertRaisesRegex(LaunchError, 'kc: a codex session is not handed off'):
+            handoff.handoff(self.h.settings, self.host, 'kc', '2')
+        self.assertEqual(self.host.opened, [])
+        out = handoff.handoff(self.h.settings, self.host, all_=True, account='2')
+        self.assertIn('SKIP kc : host codex, not handed off', out)
+        self.assertEqual(len(self.host.opened), 1)
+        self.assertEqual(files.read_sessions(self.h.settings)['kc']['name'], 'kc-codex')
+
     def test_state_with_all_is_refused(self):
         with self.assertRaisesRegex(LaunchError, '--state takes one --session'):
             handoff.handoff(self.h.settings, self.host, all_=True, account='2', state='Z/state-r2.md')

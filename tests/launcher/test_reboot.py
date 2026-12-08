@@ -144,6 +144,17 @@ class HubOwnsCoordinators(unittest.TestCase):
         self.assertTrue(any(line.startswith('started alpha-help-a') for line in out), out)
         self.assertEqual(h.read_state('sessions.json')['lead'], COORD)     # left as it was
 
+    def test_an_entry_of_another_host_is_never_started_here(self):
+        # A Codex entry is never started as a Claude session, `agent` or not (state.host_note).
+        h = Home(self)
+        h.write_state('sessions.json', {'kc': dict(COORD, stem='kc', host='codex'),
+                                        'odd': dict(HELPER, host='codex'), 'helper': dict(HELPER, stem='h2')})
+        host = FakeHost(h.root)
+        out = reboot.run(h.settings, host)
+        self.assertEqual(len(host.opened), 1)
+        self.assertIn('kc host codex: not started here, skipped', out)
+        self.assertIn('odd host codex without agent: not started here, skipped', out)
+
     def test_a_dry_run_says_the_skip_too(self):
         h = Home(self)
         h.write_state('sessions.json', {'lead': dict(COORD)})

@@ -62,6 +62,37 @@ class Linux(unittest.TestCase):
         self.assertEqual(lines[9], 'exec /bin/bash -i')
         self.assertEqual(len(lines), 10)
 
+    def test_a_cli_host_adds_its_one_line_after_the_name(self):
+        cmd = window.claude_command('alpha-coordinator-a1', "it's go", 'pm-kit:coordinator')
+        text = window.script('alpha-coordinator-a1', 'coordinator', "/r/it's", cmd, '/home/u/.claude-a1',
+                             '/t/agent', cli_host='codex')
+        lines = self.text().split('\n')
+        self.assertEqual(text.split('\n'), lines[:5] + ["export PM_KIT_HOST='codex'"] + lines[5:])
+
+    def test_the_window_starts_without_another_hosts_or_the_callers_marks(self):
+        # tmux (both servers) and a terminal get the caller's environment scrubbed
+        # (sessionmark.child_environment): no PM_KIT_HOST nor a Codex thread id, the lock token kept.
+        got = []
+        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex', 'CODEX_THREAD_ID': 't1',
+                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k', 'CLAUDE_X': 'c'}):
+            tmux = FakeTmux()
+            linuxwin.open_window('TEXT', 'n', run=tmux)
+            linuxwin.open_window('TEXT', 'n', terminal=['xterm', '-e'],
+                                 popen=lambda a, **kw: got.append(kw))
+            codex = FakeTmux()
+            linuxwin.open_window('TEXT', 'm', run=codex, cli_host='codex')
+        for env in (tmux.calls[0][1]['env'], got[0]['env'], codex.calls[0][1]['env']):
+            self.assertNotIn('PM_KIT_HOST', env)
+            self.assertEqual((env['MACHINE_LOCK_RUN'], env['KEEP_ME']), ('r:1:2', 'k'))
+        self.assertNotIn('CODEX_THREAD_ID', tmux.calls[0][1]['env'])
+        self.assertEqual(tmux.calls[0][1]['env'].get('CLAUDE_X'), 'c')     # a Claude window keeps its own
+        self.assertNotIn('CLAUDE_X', codex.calls[0][1]['env'])
+
+    def test_window_open_window_hands_a_cli_host_on(self):
+        with mock.patch.object(linuxwin, 'open_window') as got:
+            window.open_window('TEXT', name='n', terminal=None, cli_host='codex')
+        got.assert_called_once_with('TEXT', 'n', None, cli_host='codex')
+
     def test_the_default_folder_unsets_the_config_dir_and_no_temp_sets_none(self):
         text = window.script('n', 'worker', '/r', 'claude', None, None)
         self.assertIn('unset CLAUDE_CONFIG_DIR', text.split('\n'))

@@ -141,6 +141,14 @@ class Stop(unittest.TestCase):
         self.refused("own ancestor", 'x-a1', windowed('x-a1') + [{'Name': 'bash.exe', 'ProcessId': 50,
                                                                   'ParentProcessId': 10}], own_pid=50)
 
+    def test_a_codex_roots_name_is_refused_and_nothing_stopped(self):
+        # launch.py start --host codex names its window, not a claude.exe: stop finds none and refuses
+        codex = [{'Name': 'codex.exe', 'ProcessId': 60, 'ParentProcessId': 61, 'ExecutablePath': 'C:/c/codex.exe',
+                  'CommandLine': "codex.exe --cd C:/r 'You are the kit coordinator. go'"},
+                 {'Name': 'powershell.exe', 'ProcessId': 61, 'ParentProcessId': 1,
+                  'CommandLine': "powershell.exe -NoExit -Command \"PM_KIT_SESSION_NAME alpha-kc-codex\""}]
+        self.refused("no claude.exe with --remote-control exactly 'alpha-kc-codex'", 'alpha-kc-codex', codex)
+
     def break_the_log(self):
         os.rmdir(self.h.state)
         open(self.h.state, 'w').close()                  # the state folder is a file: the log write fails

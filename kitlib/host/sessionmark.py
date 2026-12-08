@@ -19,7 +19,8 @@ before the reserved check: `<plugin>:coordinator` is the coordinator's mark, `<p
   child_environment(environ, host, additions, preserve_lock, registry_path)
         the environment for a new session a process launches (docs/new-host.md "The `hosts.json`
         entry"):
-        `environ` without the session's mark (PM_KIT_ROLE, PM_KIT_SESSION_NAME), without every
+        `environ` without the session's mark (PM_KIT_ROLE, PM_KIT_SESSION_NAME) and its host
+        (PM_KIT_HOST, kitlib.host.registry.ENV: a child that needs it gets it in `additions`), without every
         registered host's session id variable (hosts.json profile session_env), without the
         variables of every host but `host` (profile env_prefixes; host None: every host's), and
         without the lock's nest token (MACHINE_LOCK_*) unless `preserve_lock` (the same session's
@@ -82,7 +83,7 @@ def child_environment(environ, host=None, additions=None, preserve_lock=False, r
     hosts = registry.load(registry_path)
     if host is not None and host not in hosts:
         raise registry.RegistryError('unknown host %r' % (host,))
-    names = {ENV, SESSION_NAME_ENV} | {h.profile.session_env.upper() for h in hosts.values()}
+    names = {ENV, SESSION_NAME_ENV, registry.ENV} | {h.profile.session_env.upper() for h in hosts.values()}
     prefixes = tuple(p for h in hosts.values() if h.name != host for p in h.profile.env_prefixes)
     if not preserve_lock:
         prefixes += (LOCK_PREFIX,)

@@ -322,6 +322,14 @@ class NotRunning(unittest.TestCase):
         self.assertEqual(got, [('kit', 'down'), ('nameless', 'no name'), ('off', 'autostart off'),
                                ('stemless', 'no stem')])
 
+    def test_an_entry_of_another_or_an_unknown_host_is_named_with_its_own_reason(self):
+        # Not `down`: so it stays in the `left down:` note, never read as running or restarted.
+        sessions = {'kit': dict(ENTRY), 'kit-codex': dict(ENTRY, name='kit-coordinator-codex', stem='kc',
+                                                          host='codex'),
+                    'odd': dict(ENTRY, name='odd-a1', stem='odd', host='nope')}
+        self.assertEqual(C.not_running(sessions, set()),
+                         [('kit', 'down'), ('kit-codex', 'host codex'), ('odd', "unknown host 'nope'")])
+
     def test_nothing_not_running_is_an_empty_list(self):
         self.assertEqual(C.not_running({'kit': dict(ENTRY)}, {'kit-coord-a1'}), [])
 

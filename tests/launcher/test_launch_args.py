@@ -81,6 +81,34 @@ class TopicArgs(unittest.TestCase):
         self.assertIn("-n 'topic-ab'", text)
 
 
+class HostArgs(unittest.TestCase):
+    """launch.py start --host: a registry host name; refused beside --session (the entry's own `host`
+    chooses); root_cli builds the named host adapter's root_command with the stable kit."""
+
+    def setUp(self):
+        windows_text(self)
+
+    def test_host_choices_and_session_refusal(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            launch.parser().parse_args(['start', '--repo', 'alpha', '--host', 'nope'])
+        self.assertEqual(e.exception.code, 2)
+        h = Home(self, accounts=('1',))
+        host = FakeHost(h.root)
+        a = launch.parser().parse_args(['start', '--session', 'k', '--host', 'codex'])
+        with self.assertRaisesRegex(launch.S.LaunchError, 'drop --host'):
+            launch.run(a, h.settings, host)
+        a = launch.parser().parse_args(['start', '--repo', 'alpha', '--host', 'codex', '--account', '1'])
+        with self.assertRaisesRegex(launch.S.LaunchError, '^--host codex: drop --account'):
+            launch.run(a, h.settings, host)
+        self.assertEqual(host.opened, [])
+
+    def test_root_cli_is_the_adapters_root_command_on_the_stable_kit(self):
+        from hosts.codex.adapter import launcher as codex_launcher
+        build = launch.root_cli('C:/stable')('codex')
+        self.assertIs(build.func, codex_launcher.root_command)
+        self.assertEqual(build.keywords, {'kit': 'C:/stable'})
+
+
 class HandoffStateWiring(unittest.TestCase):
     def test_run_passes_the_state_file_to_the_successors_first_message(self):
         h = Home(self, accounts=('1', '2'))

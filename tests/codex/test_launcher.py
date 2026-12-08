@@ -172,6 +172,55 @@ class Launcher(unittest.TestCase):
             self.build()
 
 
+class RootCommand(unittest.TestCase):
+    """root_command: the interactive coordinator root a launcher window runs (launch.py start
+    --host codex), marked as plan() marks a codex exec run."""
+
+    def setUp(self):
+        import tempfile
+        from tests.launcher.fakes import windows_text
+        windows_text(self)
+        folder = tempfile.mkdtemp(prefix='rootcmd-')
+        self.addCleanup(__import__('shutil').rmtree, folder, True)
+        self.exe = Path(folder) / 'codex.exe'
+        self.exe.touch()
+
+    def command(self, **kw):
+        from hosts.codex.adapter.launcher import root_command
+        return root_command('alpha-coordinator-codex', 'go now', 'C:/r/alpha', kit='C:/kit',
+                            codex_exe=self.exe, **kw)
+
+    def test_the_words_in_order(self):
+        exe = str(self.exe.resolve())
+        self.assertEqual(self.command(model='gpt-5.5', effort='ultra'), ' '.join([
+            "& '%s'" % exe, "--cd 'C:/r/alpha'", "-c 'features.hooks=true'",
+            "-c 'shell_environment_policy.set.PM_KIT_ROLE=\"coordinator\"'",
+            "-c 'shell_environment_policy.set.PM_KIT_HOST=\"codex\"'",
+            "--model 'gpt-5.5'", "-c 'model_reasoning_effort=\"ultra\"'",
+            "'You are the kit coordinator (kit-coordinator): your "
+            "role is the developer_instructions of C:/kit/hosts/codex/shell/agents/kit-coordinator.toml; "
+            "read it first. go now'"]))
+
+    def test_no_model_or_effort_passes_neither(self):
+        got = self.command()
+        self.assertNotIn('--model', got)
+        self.assertNotIn('model_reasoning_effort', got)
+
+    def test_a_bad_effort_or_a_shim_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'reasoning effort'):
+            self.command(effort='huge')
+        shim = self.exe.with_name('codex.cmd')
+        shim.touch()
+        from hosts.codex.adapter.launcher import root_command
+        with self.assertRaisesRegex(ValueError, 'set PM_KIT_CODEX_EXE') as c:
+            root_command('n', 'p', 'C:/r', kit='C:/kit', codex_exe=shim)
+        self.assertNotIn('--codex-exe', str(c.exception))     # launch.py has no such flag
+
+    def test_the_named_definition_file_is_the_kits(self):
+        self.assertTrue((Path(kitroot.root()) / 'hosts' / 'codex' / 'shell' / 'agents'
+                         / 'kit-coordinator.toml').is_file())
+
+
 @real_git("the main checkout is read from git's worktree list")
 @gitfixture.real_fixture("the fixture's worktree add runs real git")
 class HostWorktreeOnRealGit(unittest.TestCase):

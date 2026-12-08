@@ -219,7 +219,9 @@ class HostAdapter(Protocol):
     command_host()               a CommandHost, or None for a host without one
     content()                    an object whose renderer() is the host's ContentRenderer
                                  (kitlib.host.content: rendered agents, skills, manifests)
-    launcher(), plugin_installer()   None where the host has none
+    launcher(), plugin_installer()   None where the host has none; a launcher with
+                                 root_command(name, prompt, folder, model, effort, kit) builds the
+                                 window command of that host's coordinator root (launch.py start --host)
     push(settings)               optional: the Action Hub's push-notification delivery over the
                                  launcher's settings (kitlib.hubsite.push: deliver, resolve); without
                                  it the hub serves with none (docs/hub-push.md "Push notifications")

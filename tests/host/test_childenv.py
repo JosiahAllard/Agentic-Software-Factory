@@ -56,6 +56,11 @@ class ChildEnvironment(unittest.TestCase):
         self.assertEqual((out['PM_KIT_ROLE'], out['PM_KIT_HOST']), ('worker', 'other'))
         self.assertEqual(self.env, before)
 
+    def test_the_host_mark_is_dropped_and_comes_back_only_as_an_addition(self):
+        self.env.update(pm_kit_host='other')
+        self.assertNotIn('pm_kit_host', self.child(host=self.first, preserve_lock=True))
+        self.assertEqual(self.child(host='other', additions={'PM_KIT_HOST': 'other'})['PM_KIT_HOST'], 'other')
+
     def test_an_unknown_host_is_refused(self):
         with self.assertRaises(registry.RegistryError):
             self.child(host='nope')

@@ -12,8 +12,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   Claude in this session: `machine_lock.py --help` was refused by rule role-lock.
 - Codex cannot write the kit's bookkeeping into `.git` (refs/backlog, a linked worktree's git dir)
   from its sandbox.
-- A typed tool call gives the guard structured fields instead. On Codex the server process may run
-  outside the session's sandbox (INFERRED; the canary F0 settles it), so it could make the `.git`
+- A typed tool call gives the guard structured fields instead. On Codex the server process runs
+  outside the session's sandbox (observed: "Observed by the Codex canary"), so it could make the `.git`
   writes. That is also the main new risk. The owner allowed it for typed tools only, once F0
   confirms it (Q1, decided).
 
@@ -60,7 +60,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   - unlisted, or a capability list that cannot be read: the read server and nothing else.
 
   If `policy.unowned` cannot see a Codex ancestor from the server process, an unmarked Codex chat
-  falls back to the owner. That risk is not observed either way; F0 checks it.
+  falls back to the owner. The F0 run saw it find `codex.exe` as the server's direct parent
+  ("Observed by the Codex canary").
 
 ## Servers and tools
 
@@ -99,8 +100,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - **Codex.** The hooks carry no child identity, and children inherit the mark. A marked session cannot
   spawn agents (hosts/codex/adapter/policy.py), so the mark is the caller. Today
   `hosts/codex/shell/mcp.json` forwards only `PM_KIT_ROOT` (`env_vars`), and `PM_KIT_BLENDER` to the
-  blender server, so the Codex servers see no mark and no session name (INFERRED: the Codex hub server's `marked` check is then dead; F0 checks
-  it). An unmarked chat under Codex is unowned, so unlisted, so read server only.
+  blender server, so the Codex servers see no mark and no session name (observed: "Observed by the Codex canary";
+  the Codex hub server's `marked` check is then dead). An unmarked chat under Codex is unowned, so unlisted, so read server only.
 - **The Codex controller work.** On main, `RoleBindings` (hosts/codex/adapter/runtime.py) binds a
   role from native app-server metadata, and `SessionRegistry` (hosts/codex/adapter/session_registry.py)
   admits sessions. The Codex controller-authority work, in flight, keys calls by thread, turn
@@ -168,7 +169,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   `land_result` wait at most 10 s, then return `pending` for the caller to poll again. Not the hub's
   55 s `WAIT_MAX_S`: a gate or a landing takes minutes, so a short poll costs little, while a 55 s
   wait would stall a lead's or lander's other kit-land calls. 10 s also stays well under Codex's tool
-  timeout (60 s, INFERRED).
+  timeout (no limit observed at 90 s: "Observed by the Codex canary").
 - **Checkouts in arguments.** Absolute, judged by real path, in a known repository:
 
   | tool | allowed checkout |

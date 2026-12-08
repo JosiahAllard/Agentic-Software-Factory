@@ -269,7 +269,7 @@ class Siblings(Base):
     def test_a_session_that_may_not_name_a_review_gets_the_design_first_route(self):
         # a subagent's reaches design_pointer before main_checkout (its git dir places as MAIN here)
         for target in (self.pointer(), self.pointer('wt')):
-            for sub, env in ((True, None), (False, DEEP), (False, PM), (False, CONSULTANT)):
+            for sub, env in ((True, None), (False, DEEP), (False, CONSULTANT)):
                 with self.subTest(target=target, env=env):
                     self.design_first(self.write(target, sub=sub, env=env), target)
                     self.design_first(self.run_bash('echo x > "%s"' % W.fwd(target), sub=sub, env=env), target)

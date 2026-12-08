@@ -1,9 +1,9 @@
 """The PM-repo pointer: the machine-wide registry value that names the PM repository's work tree
-(docs/kit-json.md "The PM repo pointer").
+(docs/kit-json.md "The data repo pointer").
 
 It is `HKLM\\SOFTWARE\\pm-kit`, value `pm_repo`, a REG_SZ, read in the 64-bit registry view
 (KEY_WOW64_64KEY) and straight from the registry, never from the environment. Only an
-administrator can write it (tools/machine_setup.py --pm-repo, docs/machine-setup.md "PM repo
+administrator can write it (tools/machine_setup.py --pm-repo, docs/machine-setup.md "Data repo
 pointer"), so an agent cannot point the kit at another PM repository.
 
 On Linux there is no registry: the value is one line of UTF-8
@@ -118,7 +118,7 @@ def _check(path, classify=None, branch=None):
     if name is None:
         return 'cannot read the branch of %s: %s' % (path, why), None
     if name != record.branch:
-        return ('%s is on %s, not the PM data branch %s: name the PM repository\'s data work tree'
+        return ('%s is on %s, not the PM data branch %s: name the data repo\'s data work tree'
                 % (path, "branch '%s'" % name if name else 'a detached HEAD', record.branch)), None
     return None, record
 

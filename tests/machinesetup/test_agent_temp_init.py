@@ -203,7 +203,7 @@ class Init(T.Base):
         before = self.snapshot()
         code, out = self.run_new(apply=True)
         self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('REFUSED - cannot write agent_temp_sweep to the machine config: no PM repo '
+        self.assertIn('REFUSED - cannot write agent_temp_sweep to the machine config: no data repo '
                       'pointer is set', out)
         self.assertIn('tools/machine_setup.py --pm-repo', out)
         self.assertIn('nothing changed', out)

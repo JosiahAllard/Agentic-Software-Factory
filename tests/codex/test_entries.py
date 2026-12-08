@@ -68,7 +68,7 @@ class Entries(unittest.TestCase):
         from kitlib.guard import refusal_log
         value, _ = pointer.registry()             # the machine's real PM repository, read before any fence
         if not value:
-            self.skipTest('no PM repository pointer on this machine: no real log to protect')
+            self.skipTest('no data repo pointer on this machine: no real log to protect')
         real = refusal_log.log_path(value)
 
         probe = 'fence-probe-%d' % os.getpid()     # names this test's children in any line they write

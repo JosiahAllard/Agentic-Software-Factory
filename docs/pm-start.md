@@ -67,9 +67,9 @@ Every value is checked against the states the hub gives (`?` otherwise), so no s
 reaches the line. The `wait` verb stays for a caller that wants it. Failures, each one line:
 - Nothing listens: `hub: hub server down (nothing listens on port <n>): start it with python
   "<kit>/tools/hub.py" serve`.
-- No PM repository pointer in the machine config, so the hub has no token folder: `hub: no PM repo
-  pointer is set, so the hub has no token folder: set it with tools/machine_setup.py --pm-repo <PM
-  repository> (an elevated owner step)`.
+- No data repo pointer in the machine config, so the hub has no token folder: `hub: no data repo
+  pointer is set, so the hub has no token folder: set it with tools/machine_setup.py --pm-repo <data
+  repo> (an elevated owner step)`.
 - No token file (neither the agent's nor the owner's can be read): `hub: no hub token file is there
   to read: run python "<kit>/tools/hub.py" setup`.
 - `GET /api/v1/health` answered, but not ok: `hub: server did not answer as the hub does (health not ok)`.
@@ -124,11 +124,11 @@ not a step.
 
 ## Hand-off file
 
-The PM keeps one hand-off file in the PM repository and edits it in place, never a dated copy. The check read
+The PM keeps one hand-off file in the data repo and edits it in place, never a dated copy. The check read
 only the file `pm_start.handoff_file` names and prints `read first: <file>`, or `no hand-off file
 <file>: create it ...` when it is not there. When `pm_start.memory_dir` is set and holds any
 `pm-handoff*.md`, one more line says `hand-off notes belong in <file>: merge and delete <those files>`.
-A relative `handoff_file` with no PM repository found (no readable `sessions_file`) is one `could not
+A relative `handoff_file` with no data repo found (no readable `sessions_file`) is one `could not
 check handoff` line.
 
 ## Config
@@ -137,11 +137,11 @@ The machine config (docs/kit-json.md "Machine config keys"), key `pm_start`. Its
 hub (`sessions_file`, `repos`, `repo_paths`; `kitlib.config.pm`, `kitlib.hubsite`,
 `kitlib.hubbacklog`), the reminders job (`reminders_file`), the launcher, and the coordinator start
 (`eng_review`).
-`<home>`, `<pm-repo>` and `<kit>` stand for absolute paths.
+`<home>`, `<data-repo>` and `<kit>` stand for absolute paths.
 
 ```json
 {"pm_start": {
-  "memory_dir": "<repo drive>/Agent-memory/<pm-repo>",
+  "memory_dir": "<repo drive>/Agent-memory/<data-repo>",
   "handoff_file": "HANDOFF.md",
   "reminders_file": "<config-dir>/reminders.json",
   "sessions_file": "<launcher state_dir>/sessions.json",
@@ -149,7 +149,7 @@ hub (`sessions_file`, `repos`, `repo_paths`; `kitlib.config.pm`, `kitlib.hubsite
 }}
 ```
 
-- `handoff_file` (optional): the PM's one hand-off file, default `HANDOFF.md` in the PM repository's
+- `handoff_file` (optional): the PM's one hand-off file, default `HANDOFF.md` in the data repo's
   work tree (the repository holding `sessions_file`); an absolute
   path is used as is. See "Hand-off file".
 - `reminders_file`: `[{"due": "YYYY-MM-DD", "text": "..."}]`. The hub server's reminders job
@@ -172,7 +172,7 @@ hub (`sessions_file`, `repos`, `repo_paths`; `kitlib.config.pm`, `kitlib.hubsite
   a list of non-empty strings prints "could not check eng_review".
 - Optional too: `standing` (strings, each printed as "standing rule:"), `repos` (more repo names
   for the hub's menus) and `repo_paths` ({repo: folder} for the hub's backlog view,
-  `kitlib.hubbacklog` `repo_root`; default the PM repository's sibling folder).
+  `kitlib.hubbacklog` `repo_root`; default the data repo's sibling folder).
 
 ## Hook (settings.json)
 
@@ -181,7 +181,7 @@ in the plugin, which every session loads. Exec form, with `<pythonw>` the interp
 `boot/hook.py claude --settings-entry` prints (docs/guard-hooks.md "Go-live"), starts no shell. `pythonw` has no
 console, so each program the checklist starts is started with a console that has no window: git
 (`kitlib.git.cmd`) and the PowerShell that lists processes (`kitlib/proc/listing.py` `list_processes`) through `kitlib.proc.spawn`, `schtasks` with `CREATE_NO_WINDOW`
-in `kitlib.schedtask.read.task_registered` (docs/daily-full.md "The schedule"). Put it in the PM
+in `kitlib.schedtask.read.task_registered` (docs/daily-full.md "The schedule"). Put it in the data
 repo's `.claude/settings.local.json`, which only that checkout loads. `tools/machine_setup.py`
 otherwise reads the account config folders (`~/.claude`, `~/.claude-*`, `default_config_dirs` in
 `kitlib/launcher/accounts.py`), never a repository's settings, so this file is edited by hand, except that

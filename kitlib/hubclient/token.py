@@ -19,8 +19,8 @@ ROLES = (OWNER, AGENT)
 FOLDER_NAME = 'hub'
 # folder()'s refusal with no PM-repo pointer: the token files live in the PM repository's machine
 # config folder, and only the pointer names that repository
-NO_POINTER = ('no PM repo pointer is set, so the hub has no token folder: set it first, from an '
-              'elevated shell: python tools/machine_setup.py --pm-repo <PM repository> (%s); '
+NO_POINTER = ('no data repo pointer is set, so the hub has no token folder: set it first, from an '
+              'elevated shell: python tools/machine_setup.py --pm-repo <data repo> (%s); '
               'nothing written' % user.POINTER_DOC)
 OWNER_FILE = 'owner.token'
 AGENT_FILE = 'agent.token'

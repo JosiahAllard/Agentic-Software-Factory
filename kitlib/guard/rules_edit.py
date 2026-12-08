@@ -922,7 +922,7 @@ def kit_json(event, ctx, target, role, what):
 
 
 MACHINE_CONFIG = 'machine-config'
-MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the PM repository '
+MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the data repo '
                       'carries (docs/machine-setup.md): its config sets the guard\'s rules for every session on this '
                       'machine and its hub folder holds the hub\'s tokens, so only the owner changes it.')
 

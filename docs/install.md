@@ -1,6 +1,6 @@
 # Installing the kit
 
-Three steps: point the machine at its PM repository, set the machine up once, then work in any repository, with nothing of the kit written into it. Three repositories land through `gate.py land` on the owner's machine: this kit and two others. The zero repo setup cycle below is proven by a test (`tests/zerosetup/test_cycle.py`).
+Three steps: point the machine at its data repo, set the machine up once, then work in any repository, with nothing of the kit written into it. Three repositories land through `gate.py land` on the owner's machine: this kit and two others. The zero repo setup cycle below is proven by a test (`tests/zerosetup/test_cycle.py`).
 
 A repository never holds a copy of the kit or stubs of its tools, and by default nothing else
 either: no `.kit.json`, no ignore lines. Skills, roles and the default profile run every kit tool from the
@@ -27,36 +27,36 @@ A repository that wants its kit settings committed uses the committed setup ("Co
 **Windows: apply the token-leak fix** (optional, recommended). It stops process launches slowing
 down the longer the machine stays up: docs/windows-token-leak.md.
 
-1. **The PM repository and its pointer, first, once per machine.** The machine config lives in
-   the PM repository, never in the home folder: `<PM repo>/.pm-kit/config.json` (the policy keys)
-   and `<PM repo>/.pm-kit/local.json` beside it (the machine-local and personal keys, the owner's
+1. **The data repo and its pointer, first, once per machine.** The machine config lives in
+   the data repo, never in the home folder: `<data repo>/.pm-kit/config.json` (the policy keys)
+   and `<data repo>/.pm-kit/local.json` beside it (the machine-local and personal keys, the owner's
    email among them; `kitlib/config/user.py` `LOCAL_FILE_NAME`). Keep `local.json`, the hub's
    token folder `hub/` and `auto-tasks/` out of commits: the pre-push hook refuses a push that
    holds `local.json` or `hub/` (`kitlib/guard/prepush.py`), but machine setup's first key write
    adds `.pm-kit/.gitignore` when there is none; before any other write, add it with the same
    lines (`kitlib/machinesetup/machineconfig.py` `GITIGNORE`: `local.json`, `hub/`, `auto-tasks/`,
    `managed-settings.json`, `*.bak*`, `*.move-tmp`). The kit finds that folder through one
-   machine-wide registry value, the PM-repo pointer (docs/kit-json.md "The PM repo pointer"), so
+   machine-wide registry value, the data repo pointer (docs/kit-json.md "The data repo pointer"), so
    the pointer comes before anything that reads or writes the machine config.
-   - **The PM repository** can be anywhere, on any drive: the main checkout of a clone of your PM
-     repository, or a new one (`git init -b main <folder>`). The pointer names the top of its
+   - **The data repo** can be anywhere, on any drive: the main checkout of a clone of your data
+     repo, or a new one (`git init -b main <folder>`). The pointer names the top of its
      work tree, never a linked worktree; with PM data on a private branch
      (docs/pm-data-branch.md) it names that branch's work tree instead.
    - **Set the pointer**, from the kit's main checkout. Read the dry run, then run it again with
      `-Apply` from an elevated terminal:
 
      ```
-     powershell -NoProfile -File installer\machine-setup.ps1 -PmRepo <PM repo>
+     powershell -NoProfile -File installer\machine-setup.ps1 -PmRepo <data repo>
      ```
 
      `-PmRepo` passes `--pm-repo` to `tools/machine_setup.py` and is a mode of its own: it takes
      only `-Python` and `-Apply` (exit 2 otherwise). It checks the folder as the reader does, sets
      `HKLM\SOFTWARE\pm-kit` value `pm_repo` and nothing else; `-Apply` is refused when the
-     terminal is not elevated (docs/machine-setup.md "PM repo pointer").
+     terminal is not elevated (docs/machine-setup.md "Data repo pointer").
    - **Until it is set**, every tool that needs the machine config refuses rather than fall back
      to the home folder: the intended state of a new machine, not a fault. `hub.py setup` and
-     `hub.py serve` (token folder `<PM repo>/.pm-kit/hub`, `kitlib/hubclient/token.py` `folder`) exit
-     2 with one line, `machine config: no PM repo pointer is set, so the hub has no token folder:
+     `hub.py serve` (token folder `<data repo>/.pm-kit/hub`, `kitlib/hubclient/token.py` `folder`) exit
+     2 with one line, `machine config: no data repo pointer is set, so the hub has no token folder:
      set it first ...`, and write nothing; machine setup (step 2) refuses to store the owner's
      email and does not ask for it.
 
@@ -64,12 +64,12 @@ down the longer the machine stays up: docs/windows-token-leak.md.
    checkout, in a terminal:
 
    ```
-   powershell -NoProfile -File installer\machine-setup.ps1 [-OwnerEmail <your commit email>] [-PmSettings <PM repo>\.claude\settings.local.json]
+   powershell -NoProfile -File installer\machine-setup.ps1 [-OwnerEmail <your commit email>] [-PmSettings <data repo>\.claude\settings.local.json]
    ```
 
    Read the dry run, then run it again with `-Apply`. It adds the guard's entry to each Claude
    account's `settings.json`, installs the kit plugin per account from the export of the kit's
-   pushed main, stores the owner's email in the PM repository's `.pm-kit/local.json` (`-OwnerEmail`;
+   pushed main, stores the owner's email in the data repo's `.pm-kit/local.json` (`-OwnerEmail`;
    without it the `-Apply` run asks in the console, offering your `git config user.email`, which is
    never stored unconfirmed) and makes the agents' temp folder. It writes nothing into any
    repository but that machine config and the `-PmSettings` file, when you name one. Run it
@@ -285,7 +285,7 @@ entries, each run as `pythonw` on Windows (`/bin/sh` + `python3` on Linux) with 
 (`boot/hook.py claude SessionStart coordinator`, matcher `startup|resume|compact`). The guard
 (`boot/hook.py claude PreToolUse`) stays in each account's settings (or the managed settings file)
 and is never in the plugin (docs/guard-hooks.md "Go-live"); the PM checklist (`boot/hook.py claude
-SessionStart pm`) stays in the PM repo's settings. An account whose settings still run the
+SessionStart pm`) stays in the data repo's settings. An account whose settings still run the
 coordinator hook runs it twice with the plugin: remove the settings entry (`tools/machine_setup.py`
 notes it, docs/machine-setup.md "Settings").
 
@@ -327,8 +327,8 @@ Each repo reaches the kit's tools as `python <kit>/tools/<x>.py -C <checkout>`, 
 - pytests, tool_deps and kitlib.platform.windows.shield: a repo adopts pytests through a gate step; `python_tests` is no gate key (docs/test-tools.md).
 - The kitlib names in any doc, such as `kitlib.platform.windows.shield`, are the surface consumer repos import.
   tests/content/test_doc_kitlib_names.py checks they exist, so a move with no forwarder shows up there first.
-- PM repo: its kit/tools copies of the ported tools are dropped.
-- PM record tools: the PM repo's ledger tool's `check` and `hooks/pre-commit` retire once its callers point at the kit: for the hook set `"ledger": {"pre_commit_check": true}` in its `.kit.json` and its `core.hooksPath` to `<kit>/githooks` (docs/ledger.md "Pre-commit check"). A kit older than this port refuses a `.kit.json` holding a `ledger` section (unknown sections are refused), so add it only once every kit checkout that reads that repo has the port.
+- Data repo: its kit/tools copies of the ported tools are dropped.
+- PM record tools: the data repo's ledger tool's `check` and `hooks/pre-commit` retire once its callers point at the kit: for the hook set `"ledger": {"pre_commit_check": true}` in its `.kit.json` and its `core.hooksPath` to `<kit>/githooks` (docs/ledger.md "Pre-commit check"). A kit older than this port refuses a `.kit.json` holding a `ledger` section (unknown sections are refused), so add it only once every kit checkout that reads that repo has the port.
 - The doc tools (tools/doc_budget.py, doc_index.py, codemap.py; docs/doc-tools.md): a repo's doc settings move from tools/doc_budget.json to `.kit.json` "doc_budget"/"doc_index", and doc_budget.json leaves the default owner paths. A repo needs no gate step for the index listing check; `.kit.json` "doc_index".enabled false skips it.
 
 ## Existing installs: a machine with the old home-folder layout
@@ -339,7 +339,7 @@ the old layout; each is cleared once, after step 1:
 - **An older kit clone:** run machine setup with `-OldKit <that clone>` instead of the default
   mode (docs/machine-setup.md).
 - **A machine config in the home folder** (`~/.pm-kit`): with the pointer set (step 1), move it
-  into the PM repository by hand (docs/kit-json.md "A machine config in the home folder").
+  into the data repo by hand (docs/kit-json.md "A machine config in the home folder").
   Until it is moved, the kit reads neither copy: a leftover home config is refused, naming that
   section
   (`kitlib/config/user.py` `UNMOVED`), the Action Hub's tools included (`kitlib/hubsite/auth.py`

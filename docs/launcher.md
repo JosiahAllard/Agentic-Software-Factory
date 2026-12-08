@@ -25,7 +25,7 @@ The machine config (docs/kit-json.md "Machine config keys"), key `launcher` (che
 
 ```json
 {"launcher": {
-  "state_dir": "<pm repo>/launcher",
+  "state_dir": "<data repo>/launcher",
   "repos": {"app": "<app repo>"},
   "accounts": {"1": ["~/.claude"], "2": ["<second config dir>"]},
   "orgs": {"1": "~/.claude-org1"},
@@ -304,7 +304,7 @@ To clear a bad file by hand, move it out of the folder; the hub can keep running
 
 The old scripts are superseded; this table is the record of where each went.
 
-| PM repo `launcher/` | Kit |
+| Data repo `launcher/` | Kit |
 |---|---|
 | `start-conductor.ps1` | `launch.py start`; `kitlib/launcher/start.py` `start`, `start_entry` |
 | `start-deep.ps1` | `launch.py deep`; `start.py` `deep` |

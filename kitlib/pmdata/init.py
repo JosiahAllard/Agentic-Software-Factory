@@ -426,7 +426,7 @@ def plan(root, path, branch=pmdata.DEFAULT_BRANCH, remote=pmdata.DEFAULT_REMOTE,
     if loc.error:                                # UNMOVED or BAD: never written past
         raise ConfigError(loc.error)
     if loc.state == user.OK:
-        raise ConfigError('the PM repo pointer is set (%s): pm_data is derived from it and its '
+        raise ConfigError('the data repo pointer is set (%s): pm_data is derived from it and its '
                           "repository's kit-pm-data.json record, and init never sets it (%s)"
                           % (loc.pm, user.POINTER_DOC))
     remote_exists, _urls = _check_remote(top, cfg, remote, url)
@@ -471,7 +471,7 @@ def plan(root, path, branch=pmdata.DEFAULT_BRANCH, remote=pmdata.DEFAULT_REMOTE,
 def pointer_line(path):
     """The owner's step that makes `pm_data` for the data worktree `path`: the PM-repo pointer set
     to it (kitlib.machinesetup.pointer; HKLM, so an elevated terminal). init never runs it."""
-    return ('pointer   owner step, in an elevated terminal: %s --pm-repo %s --apply sets the PM '
+    return ('pointer   owner step, in an elevated terminal: %s --pm-repo %s --apply sets the data '
             'repo pointer to the data worktree; pm_data is derived from it (%s)'
             % (kitroot.command('machine_setup'), cpointer.quoted(path), user.POINTER_DOC))
 

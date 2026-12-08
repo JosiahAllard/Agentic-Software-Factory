@@ -51,7 +51,7 @@ class ConfigLineTest(unittest.TestCase):
 
     def test_none(self):
         self.no_pointer()
-        self.assertEqual(self.line(), 'config    none - no PM-repo pointer and no machine config in the '
+        self.assertEqual(self.line(), 'config    none - no data repo pointer and no machine config in the '
                          'home folder: every key has its default')
 
     def test_a_pointer_with_no_file_yet(self):
@@ -67,8 +67,8 @@ class ConfigLineTest(unittest.TestCase):
         self.put({})
         self.put_home({'ledger_path': os.path.join(self.home, SECRET)}, user.DIR_NAME)
         out = self.line()
-        self.assertTrue(out.startswith('config    BROKEN the machine config moved to the PM '
-                                       'repository'), out)
+        self.assertTrue(out.startswith('config    BROKEN the machine config moved to the data '
+                                       'repo'), out)
         left = os.path.join(self.home, user.DIR_NAME, user.FILE_NAME)
         self.assertIn("Remove-Item -LiteralPath '%s'" % left, out)
         self.assertNotIn(SECRET, out)
@@ -81,7 +81,7 @@ class ConfigLineTest(unittest.TestCase):
         self.no_pointer()
         out = self.line()
         self.assertTrue(out.startswith('config    BROKEN the machine config is still in the home folder'), out)
-        self.assertIn('set the PM repo pointer', out)
+        self.assertIn('set the data repo pointer', out)
 
     def test_a_pm_folder_that_is_a_file(self):
         with open(self.folder, 'w', encoding='utf-8') as f:

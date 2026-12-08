@@ -12,7 +12,7 @@ from kitlib.config.types import ConfigError
 class RelativeKeysDescribe(unittest.TestCase):
     def test_the_relative_keys_say_they_take_a_path_relative_to_the_pm_repo(self):
         for key in user.RELATIVE_KEYS:
-            self.assertEqual(user.SCHEMA[key].type.describe(), 'absolute path, or relative to the PM repo', key)
+            self.assertEqual(user.SCHEMA[key].type.describe(), 'absolute path, or relative to the data repo', key)
 
     def test_a_key_that_must_be_absolute_still_says_so(self):
         self.assertEqual(user.SCHEMA['temp_dir'].type.describe(), 'absolute path')
@@ -25,7 +25,7 @@ class MachinePathsWarning(unittest.TestCase):
             names, note = machinepaths.folders('H')
         self.assertEqual(names, machinepaths.DEFAULT_FOLDERS)
         self.assertIn('machine config SHOWN/config.json could not be read', note)
-        self.assertNotIn('<PM repo>', note)
+        self.assertNotIn('<data repo>', note)
 
 
 if __name__ == '__main__':

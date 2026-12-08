@@ -221,7 +221,7 @@ def load(file_path, call=gitcmd.call):
     """The Node list in `file_path` (`<PM repo>/.pm-kit/load-nodes.json`). RegistryError when it
     is missing, unreadable, invalid, or not ignored by git."""
     if not file_path:
-        raise RegistryError('no PM repository: the machine config is not in one, so there is no '
+        raise RegistryError('no data repo: the machine config is not in one, so there is no '
                             '%s (docs/load-nodes.md)' % REL)
     pm_repo = os.path.dirname(os.path.dirname(file_path))
     try:

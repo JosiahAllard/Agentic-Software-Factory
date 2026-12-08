@@ -36,3 +36,12 @@ Read from skill `coordinator-dispatch`, "The brief".
   builder with the critic's top 3 gaps until the verdict is PASS.
 - Round cap: 4 rounds per area. Then the consultant gets the best round, with its scores and open gaps,
   to accept (none running: you decide and note it). The builder's brief carries the cap and the "Visual loop" section of `specialty-tech-art/creative.md` (in `<kit>/content/packs/creative/skills/`).
+- Creative library (`<kit>/knowledge/asset-generation/LIBRARY.md`). The brief names the library
+  folder and the category (library path unknown: skip this block and say so). The builder reads that
+  category's lessons and searches the entries before generating, then adds what it keeps, with
+  entries, and one lesson; a repo with no data root only reads, and follows LIBRARY.md's fall-back.
+- A category improves by the Art team flow above, run per area, with the round cap and the
+  consultant's best-round gate unchanged; the category's final round goes to the owner to judge
+  ("until satisfied"), and its slice record notes "satisfied" and the date. One slice record per
+  category, filed when it starts; order: concept and critique, image, sound, 3D, rigging, tech
+  art, video (the owner may change it).

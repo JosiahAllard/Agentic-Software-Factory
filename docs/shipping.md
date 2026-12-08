@@ -116,8 +116,8 @@ repository's `.kit.json` `packs.creative: false` starts its launched sessions wi
 
 ## Knowledge (`knowledge/asset-generation`)
 
-README, BEST_PRACTICES and MODELS. No session log and no samples: each repository records its
-sessions where its profile's **Art** or **Audio** section says (the template's default:
+README, BEST_PRACTICES, MODELS and LIBRARY. No session log and no samples: each repository records its
+sessions where its profile's **Art** or **Audio** section says (the template's default: the creative library's lessons, LIBRARY.md, else
 `docs/ops/assets.md`), and lessons that hold up go into BEST_PRACTICES.
 
 ## Stays repo-local

@@ -32,7 +32,7 @@
         "agent": false,
         "stem": "research",
         "state": "<research folder>/QUEUE.md",
-        "brief": "<pm repo>/<research brief>.md",
+        "brief": "<data repo>/<research brief>.md",
         "account": 2,
         "name": "research-a2"
     }

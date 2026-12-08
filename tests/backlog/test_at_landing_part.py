@@ -131,8 +131,9 @@ class PartLanding(StoreLandCase):
         self.assertEqual(self.stems(), ['BAR', 'FOO'])
         self.assertEqual(self.get('BAR').get('state'), 'open')      # nothing closes by itself
         self.assertEqual(self.started(out, 'closed'), [], out.lines)
-        notes = [l for l in self.notes(out) if at_landing.CHECK_CLOSE in l]
-        self.assertEqual(len(notes), 1, out.lines)
+        notes = self.notes(out)
+        self.assertEqual(len(notes), 1, out.lines)                  # one NOTE, not also the typo one
+        self.assertIn(at_landing.CHECK_CLOSE, notes[0])
         self.assertIn('BAR', notes[0])
         self.assertNotIn('typo', notes[0])
 
@@ -379,6 +380,15 @@ class PartLandingInThePmDataStore(StoreLandCase):
         self.assertNotIn(' close FOO', warn[0])
         self.assertFalse([l for l in out.lines if l.startswith(('closed ', 'released '))],
                          out.lines)
+
+    def test_an_open_part_of_record_in_the_pm_data_store_gets_that_stores_close_command(self):
+        wt = self.pm_worktree(pulled('FOO'), priced('BAR'))
+        self.repo.commit('seed the PM data store', 'kit/backlog', '.kit.json', cwd=wt)
+        out = self.land_part('BAR')
+        notes = [l for l in out.lines if l.startswith('NOTE') and 'BAR' in l]
+        self.assertEqual(len(notes), 1, out.lines)
+        self.assertIn(at_landing.CHECK_CLOSE, notes[0])
+        self.assertIn('-C "%s" close BAR' % self.pm_root(wt), notes[0])
 
     def test_a_stray_part_of_note_does_not_say_a_refused_release_was_made(self):
         wt = self.pm_worktree(pulled('FOO'))

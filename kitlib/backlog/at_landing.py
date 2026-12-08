@@ -632,12 +632,11 @@ def close_landed(root, cfg, branch, merge, session=SESSION, tip=None, base=None,
                         'above)' if rid in seen.held_back else
                         'it was not released, and it was not closed either (see the lines '
                         'above)'))
-    for rid, state in sorted(seen.part_open.items()):
+    for rid, (state, how) in sorted(seen.part_open.items()):
         if rid not in seen.part_held and rid not in seen.default:
             lines.append('NOTE: %s landed, and a Part-of line of its commits names %s, which is %s '
                          'in the backlog store, not pulled by it, so the landing left it as it is: '
-                         '%s it with: %s' % (branch, rid, state, CHECK_CLOSE, close_command(
-                             root, 'close', rid, '--reason', '"%s"' % landed_reason(merge))))
+                         '%s it with: %s' % (branch, rid, state, CHECK_CLOSE, how))
     stray = [rid for rid in part.ids if rid not in named and rid not in seen.part_held
              and rid not in seen.default and rid not in seen.part_open]
     if stray and seen.read and not seen.unread:
@@ -838,15 +837,16 @@ def _close_in(backend, root, cfg, branch, merge, session, command, named=(), see
         release = held - set(named)
         held = held & set(named)
         seen.part_held.update(rid for rid in part.ids if rid in release)
-        for rid in part.ids:
-            rec = snap.get(rid)
-            if rec is not None and rid not in release and rid not in named:
-                seen.part_open.setdefault(rid, rec.get('state') or '?')
 
     def close_args(rid):
         # An owner-held record's close is `close-held` (kitlib/backlog/roles.py): the printed
         # form is the same, and the role check of whoever runs it decides.
         return ['close', rid, '--reason', '"%s"' % reason]
+
+    for rid in part.ids if part.partial else ():
+        rec = snap.get(rid)
+        if rec is not None and rid not in release and rid not in named:
+            seen.part_open.setdefault(rid, (rec.get('state') or '?', command(*close_args(rid))))
 
     def act_args(act, rid):
         return act.args if act.release else close_args(rid)
@@ -859,10 +859,10 @@ def _close_in(backend, root, cfg, branch, merge, session, command, named=(), see
             continue
         if rec.get('state') != 'pulled':
             lines.append('WARNING: %s landed, and a Closes trailer of its commits names %s, which '
-                         'is %s, not pulled, so it was not closed; %sclose it with: %s'
+                         'is %s, not pulled, so it was not closed; %s it with: %s'
                          % (branch, rid, rec.get('state') or '?',
-                            'it is a live-proof record: once a live run passes, '
-                            if is_live_proof(rec) and rid not in passed else '',
+                            'it is a live-proof record: once a live run passes, close'
+                            if is_live_proof(rec) and rid not in passed else CHECK_CLOSE,
                             command(*close_args(rid))))
             continue
         by_trailer[rid] = rec.get('pulled_by') or '?'

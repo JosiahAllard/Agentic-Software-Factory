@@ -94,16 +94,21 @@ class Groups(Outputs):
     def test_a_check_close_note_of_its_own_branch_needs_action_and_keeps_the_feed_text(self):
         note = 'NOTE: %s landed, and X is open: %s it' % ('b1', CHECK_CLOSE)
         out = self.output('result record: X', note, 'LANDED b1 on main', 'LANDED b2 on main')
+        warned = self.output('result record: X', 'WARNING: b4 landed, and a Closes trailer of its '
+                             'commits names X, which is open: %s it with: y' % CHECK_CLOSE,
+                             'LANDED b4 on main')
         pending = self.output('result record: X', note)
         events = [submitted('b1', output=out, n=0), submitted('b2', output=out, n=1),
-                  submitted('b3', output=pending, n=2)]
-        records = {b: record(b, 'pass') for b in ('b1', 'b2', 'b3')}
+                  submitted('b3', output=pending, n=2),
+                  submitted('b4', output=warned, n=3)]
+        records = {b: record(b, 'pass') for b in ('b1', 'b2', 'b3', 'b4')}
         groups = self.build(events, records)
         said = {i['branch']: (g, i['say']) for g, items in groups.items() for i in items}
         self.assertEqual(said['b1'][0], render.TO_REPORT)
         self.assertIn('on the hub feed', said['b1'][1])
         self.assertIn(CHECK_CLOSE, said['b1'][1])
         self.assertEqual(said['b2'][0], render.LANDED_POSTED)     # a shared output: b1's NOTE
+        self.assertEqual(said['b4'][0], render.TO_REPORT)         # a Closes WARNING too
         self.assertEqual(said['b3'][0], render.IN_FLIGHT)         # no feed word yet: not early
 
     def test_no_record_yet_is_in_flight(self):

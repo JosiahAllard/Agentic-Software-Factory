@@ -39,7 +39,6 @@ import datetime
 import os
 
 from kitlib.coordstate.log import NOTE_HEAD
-from kitlib.landing import CHECK_CLOSE
 
 CAP = 8 * 1024
 SHOWN_DONE = 5
@@ -118,7 +117,7 @@ def judge(item, record, why, block):
     mark counts only on a final record: what was told before the end says nothing of how it
     ended."""
     from kitlib.gate import result
-    from kitlib.landing import submit
+    from kitlib.landing import CHECK_CLOSE, submit
     tip = item.get('tip') or ''
     final = None
     if record is not None and tip and result.at_tip(record, item['branch'], 'land', tip):
@@ -140,7 +139,7 @@ def judge(item, record, why, block):
             if feed == POSTED:
                 group, said = LANDED_POSTED, said + '; on the hub feed'
                 # Its own NOTEs only (a batch shares one output), within outcome_block's lines.
-                mine = 'NOTE: %s landed' % item['branch']
+                mine = tuple('%s: %s landed' % (kind, item['branch']) for kind in ('NOTE', 'WARNING'))
                 own = [x for x in block(item['output']) if x.startswith(mine) and CHECK_CLOSE in x]
                 if own:
                     group, said = TO_REPORT, said + ''.join('; ' + _short(x, 240) for x in own)

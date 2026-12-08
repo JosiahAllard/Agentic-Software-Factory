@@ -15,7 +15,9 @@
           retarget OLD NEW [--apply]                (a moved path; a dry run without --apply)
           uncite [--apply]       (owner ruling and question ids -> words; a dry run without --apply)
           unblock ID [--on M] [--reason T]      (several blockers: --on and --reason)
-          pull ID [--reason T] [--blocker ID]   release ID --reason T
+          pull ID [--reason T] [--blocker ID] [--design]   release ID --reason T
+              (--design: claims no scope until the branch pulls it again; docs/backlog.md
+              "Design pulls")
           close ID --reason T                   retire ID --why T
           delete ID --why T                     clear-review ID --reason T
           set-status ID parked --q Q-nnn        unpark ID
@@ -217,6 +219,8 @@ def build_parser():
     v.add_argument('id')
     v.add_argument('--reason', default=None)
     v.add_argument('--blocker', default=None)
+    v.add_argument('--design', action='store_true',
+                   help='a design pull: no scope or resource until the branch pulls it again')
     v = sub.add_parser('release')
     v.add_argument('id')
     v.add_argument('--reason', required=True)

@@ -267,6 +267,13 @@ def in_flight_split(snap, root, remote, live=None):
     return holding, [r for r in pulled if r not in holding], None
 
 
+def claims(holding):
+    """The pulls of `holding` that claim their scope and resources: every one but a design pull
+    (`design:`, `pull --design`), which claims nothing until its branch pulls it again
+    (docs/backlog.md "Design pulls"). in_flight_split keeps them: a design pull is in flight."""
+    return [r for r in holding if not r.has('design')]
+
+
 # --- requires -------------------------------------------------------------------------------------
 
 def unmet_requires(rec, snap, history, root, main_ref):
@@ -333,9 +340,9 @@ def live_label(rec):
 def resource_load(holding, capacity):
     """`{name: [the live pulls of `holding` using it]}` for every name `capacity` declares. A name
     it does not declare counts nothing (`check` flags it). One git-free pass, so `show` shares it
-    with the offer without computing one."""
+    with the offer without computing one. A design pull uses nothing (claims)."""
     load = {name: [] for name in capacity}
-    for rec in holding:
+    for rec in claims(holding):
         for name in uses(rec):
             if name in load:
                 load[name].append(rec)
@@ -492,8 +499,9 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
     (no stem, or several) reserves as before, its holder named `(liveness unread, so reserved)`.
     `shared` (`.kit.json` "backlog".shared_paths): a scope pair where either member is one of
     them is no collision (scope.members_collide); an offer lists each such pair it met in
-    Offer.shares. Nothing is written."""
+    Offer.shares. A design pull in `holding` takes nothing (claims). Nothing is written."""
     capacity = capacity or {}
+    holding = claims(holding)
     ranks = ranked(snap)
     occupied, occupied_by = [], []      # each member taken, and the record that took it
     for rec in holding:
@@ -1157,6 +1165,29 @@ _OTHER_LIST = re.compile(r'^(?:\+|\d+[.)])(?:\s|$)')     # a `+` bullet or a num
 _FILES_ITEM = re.compile(r'^[-*]\s+(?:`([^`\s]+)`(?:\s+[-\u2014]\s+\S.*)?|([^`\s]+))$')
 
 
+def section_span(body, title):
+    """`(start, end)`: the line indexes (of `body.split('\\n')`) of the first level-2 heading
+    `## <title>` (any letter case, spaces folded) and of the next heading of level 1 or 2 after
+    it, or the line count when none follows; None when there is no such heading. A heading
+    inside a code fence is not one, so a fence inside the section can carry the span past a
+    heading in it: a reader that refuses a fence there (files_section) still sees it."""
+    start, fenced = None, False
+    lines = (body or '').split('\n')
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith(_FENCE):
+            fenced = not fenced
+            continue
+        h = None if fenced else _HEADING.match(s)
+        if not h or len(h.group(1)) > 2:
+            continue
+        if start is not None:
+            return start, i
+        if len(h.group(1)) == 2 and ' '.join((h.group(2) or '').split()).casefold() == title:
+            start = i
+    return None if start is None else (start, len(lines))
+
+
 def files_section(body):
     """`(paths, None)`: the paths the list items (`- ` or `* `) of a record body's `## Files`
     section name, each once, in order; `[]` when there is no such section or it lists nothing
@@ -1167,29 +1198,20 @@ def files_section(body):
     cannot be read, so nothing is narrowed by it: an item of any other shape (a word before
     the backticked path, `- a.py: rewrite`), a path that is not a plain repo path (a glob, a
     backslash, an absolute path), a list item of another shape (a `+` bullet, a numbered item),
-    or a deeper heading or a code fence inside the section."""
-    paths, inside, fenced = [], False, False
-    for line in (body or '').split('\n'):
+    or a deeper heading or a code fence inside the section (section_span gives its extent)."""
+    lines = (body or '').split('\n')
+    span = section_span(body, FILES_HEADING)
+    paths = []
+    for line in lines[span[0] + 1:span[1]] if span else ():
         s = line.strip()
         if s.startswith(_FENCE):
-            if inside:
-                return None, '`## Files` holds a code fence (`%s`)' % s
-            fenced = not fenced
-            continue
-        h = None if fenced else _HEADING.match(s)
-        if h:
-            level = len(h.group(1))
-            if inside and level <= 2:
-                break
-            if inside:
-                return None, '`## Files` holds a subheading (`%s`)' % s
-            inside = level == 2 and ' '.join((h.group(2) or '').split()).casefold() == \
-                FILES_HEADING
-            continue
-        if inside and _OTHER_LIST.match(s):
+            return None, '`## Files` holds a code fence (`%s`)' % s
+        if _HEADING.match(s):
+            return None, '`## Files` holds a subheading (`%s`)' % s
+        if _OTHER_LIST.match(s):
             return None, ('`## Files` item `%s`: only `- ` and `* ` items are read; another '
                           'list shape would leave part of the plan unread' % s)
-        if not inside or not (s[:2] in ('- ', '* ') or s in ('-', '*')):
+        if not (s[:2] in ('- ', '* ') or s in ('-', '*')):
             continue
         m = _FILES_ITEM.match(s)
         if m is None:

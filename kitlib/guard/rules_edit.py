@@ -701,10 +701,16 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
                         'fresh review: write the design file again and report it.')
 
 
+DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source yet. Once the design is approved, '
+                       'claim the scope on this branch: `backlog.py pull %s` (it moves `design:` to `design_base:`; '
+                       'docs/backlog.md "Design pulls"), then write again.')
+
+
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
     `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
-    writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
+    writer is not that reviewer. Otherwise a branch that holds a design pull (opener.design_pulls; none when the store
+    cannot be read) is refused until it claims the scope, and then the host's reader (ctx.agent_review) is asked once and the landing judge
     (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
@@ -723,6 +729,12 @@ def design_first(event, ctx, target, role, what, code=False):
         if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
                 dr.file_sha256(done['file'])[0] == done['sha256']:
             return None
+        from kitlib.backlog import opener
+        held = opener.design_pulls(place.top, branch)[0] or []
+        if held:
+            return refuse('design-first', role, '%s: the branch %s of the worktree %s holds %s as a design pull '
+                          '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
+                          DESIGN_PULL_INSTEAD % held[0])
         from kitlib.landing import verdicts
         design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
                                          sha=dr.file_sha256)

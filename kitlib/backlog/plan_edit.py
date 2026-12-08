@@ -31,6 +31,7 @@ WRITTEN_BY = {
     'preempt': '`pull --reason`', 'preempt_by': '`pull --reason`', 'preempt_at': '`pull --reason`',
     'pulled_at': '`pull`', 'pulled_by': '`pull`',
     'pulled_session': '`pull` (the caller\'s `--session`)',
+    'design': '`pull --design`', 'design_base': '`pull` of the branch\'s own design pull',
     'q': '`set-status parked --q Q-nnn`', 'parked_at': '`set-status parked --q Q-nnn`',
     'review': '`add` from the Action Hub (the library\'s `review=`); a coordinator clears it with '
               '`clear-review ID --reason T`',
@@ -180,29 +181,11 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
 
 def _with_found(body, found):
     """`body` with `found` added at the end of its `## Found` section, or None when it has none.
-    The section is read as offer.files_section reads `## Files`: a level-2 heading in any letter
-    case, running to the next heading of level 1 or 2; a heading inside a code fence is not one."""
-    lines = body.split('\n')
-    start = end = None
-    fenced = False
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s.startswith(omod._FENCE):
-            fenced = not fenced
-            continue
-        h = None if fenced else omod._HEADING.match(s)
-        if not h:
-            continue
-        level = len(h.group(1))
-        if start is not None and level <= 2:
-            end = i
-            break
-        if start is None and level == 2 and \
-                ' '.join((h.group(2) or '').split()).casefold() == 'found':
-            start = i
-    if start is None:
+    The section is offer.section_span's, as offer.files_section reads `## Files`."""
+    span = omod.section_span(body, 'found')
+    if span is None:
         return None
-    end = len(lines) if end is None else end
+    lines, end = body.split('\n'), span[1]
     head = '\n'.join(lines[:end]).rstrip('\n')
     rest = '\n'.join(lines[end:])
     return head + '\n\n' + found + ('\n' + rest + '\n' if rest else '')

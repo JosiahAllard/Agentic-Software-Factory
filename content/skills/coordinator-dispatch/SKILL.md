@@ -8,6 +8,7 @@ description: Use as a coordinator before any dispatch - pulling the record, the 
 ## Before the agent starts
 
 - **Pull at dispatch**, never after: `python <kit>/tools/backlog.py -C <worktree> pull <ID>` (`--session <key>`: session-owned). Finished work on an unpulled record gone from the offer: pre-emption. Unpriced: outside the offer, so `pull <ID> --reason "<why>"` (skill backlog-pricing); builder never prices.
+- **Design first: pull `--design`**: `pull <ID> --design` holds the record but claims no scope or resource, so a broad scope blocks no build while the design is written and reviewed; the guard holds the branch's source writes. Once the design is approved, claim the scope with a plain `pull <ID>` as that branch (`--as <branch>` from the store); a `STALE:` line means main changed the design's scope since it was read: have a design reviewer re-check it (`<kit>/docs/backlog.md` "Design pulls").
 - **Fill free slots from plain `next`**, not `--session` alone: a session `next` offers only that key's records; its NOTE `the N untagged are in plain next` means records it does not offer. Empty session offer is not "nothing startable".
 - **Bundle** same-area open records, still reviewable; never high-risk with unrelated work.
 - **One workstream = one branch = one worktree**: `python <kit>/tools/new_worktree.py -C <repo> <branch>` unless profile differs; dispatch into it, never a host-isolated one.

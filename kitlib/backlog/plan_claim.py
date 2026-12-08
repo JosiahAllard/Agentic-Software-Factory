@@ -5,7 +5,7 @@ restore_pull; docs/backlog.md "Stopping a pull"). kitlib/backlog/plan.py has the
 import re
 
 from kitlib import kitroot
-from kitlib.git import refs
+from kitlib.git import cmd, refs
 
 from . import narrowed as nmod
 from . import offer as omod
@@ -19,7 +19,8 @@ from .store import Change
 
 # --- pull / release -------------------------------------------------------------------------------
 
-def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batch=False):
+def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batch=False,
+              design=False):
     """Take an open record and record the branch. One in `next`'s offer pulls plainly; one
     outside it (an unpriced one among them, unless it blocks priced work: `next` offers that at
     its price) needs `--reason` and records `preempt` and the `displaced` offer, computed
@@ -48,7 +49,12 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     and writes a `narrowed:` line per member given up; when the live pull gives up a member too
     (it has a `## Files`), its record is narrowed in the same store write, which is the
     `pull-collision` row (refused unless `may_collide`; no `--reason` needed, as the offer
-    named it). Takeover never narrows (`_plan_takeover`)."""
+    named it). Takeover never narrows (`_plan_takeover`).
+    `design` (`pull --design`; docs/backlog.md "Design pulls"): a design pull writes `design:`,
+    the code main as fetched, and claims no scope or resource (omod.claims), so no collision,
+    resource or fold check runs and no narrowing is taken; one `next` passed over only on a live
+    pull is in order. Its branch claims the scope with a plain `pull` (claim_design). A plain
+    pull of a record with `design_base:` prints the STALE note (stale_lines)."""
     refuse_machine_paths('--reason', reason)
     rec = require(snap, rid)
     held = rec.get('batch')
@@ -61,6 +67,13 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         if not reason:
             raise Usage('`--reason` was given blank')
     state = rec.get('state')
+    if state == 'pulled' and not design and rec.has('design') and \
+            rec.get('pulled_by') == ctx.current_branch():
+        return claim_design(snap, ctx, rec, reason, may_collide, blocker)
+    if design and state != 'open':
+        raise Usage('`pull %s --design` takes an open record, and it is `state: %s`%s'
+                    % (rid, state, '; its branch claims the scope with a plain `pull %s`' % rid
+                       if rec.has('design') else ''))
     if state == 'pulled':
         return _plan_takeover(snap, ctx, rec, reason, may_collide, blocker)
     if state != 'open':
@@ -88,8 +101,9 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     diffs = []
     offers, passed, holding, also, offer_notes = narrow.current_offer(snap, ctx, branch, seeds,
                                                                       whys, diffs)
-    offered = rec in [o.rec for o in offers] or rec in also
-    split = next((o.split for o in offers if o.rec is rec), None)
+    offered = rec in [o.rec for o in offers] or rec in also or (design and any(
+        p.rec is rec and p.blocker and p.blocker[1] in [r.id for r in holding] for p in passed))
+    split = None if design else next((o.split for o in offers if o.rec is rec), None)
     scopes, others = rec.all('scope'), holding
     if split is not None:
         # what the pull takes is what the narrowing leaves it, clear of each live pull it
@@ -97,11 +111,13 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         against = [p.other for p in split.parts]
         scopes, others = split.keep, [r for r in holding if not any(r is o for o in against)]
     shared = shared_of(ctx)
-    hits = narrow.live_hits(scopes, others, skip=rid, branch=branch, shared=shared)
-    shares = narrow.live_shares(scopes, others, skip=rid, branch=branch, shared=shared)
-    full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
-                                branch=branch)
-    folds, notes = narrow._pull_fold_hits(ctx, scopes, holding, branch, diffs)
+    hits, shares, full, folds, notes = [], [], [], [], []
+    if not design:
+        hits = narrow.live_hits(scopes, others, skip=rid, branch=branch, shared=shared)
+        shares = narrow.live_shares(scopes, others, skip=rid, branch=branch, shared=shared)
+        full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
+                                    branch=branch)
+        folds, notes = narrow._pull_fold_hits(ctx, scopes, holding, branch, diffs)
     # The fold refusal first: `next` passes a folding record over, so "not in the offer" would
     # hide the reason and the override that this one names.
     override = '%s, with `pull %s --reason "<why>"`' % (policy.row_text('pull-collision'), rid)
@@ -139,13 +155,23 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     changes = [('state', ['pulled']), ('pulled_at', [today]), ('pulled_by', [branch]),
                ('pulled_session', pull_session(ctx))]
     subject = 'backlog: pull %s onto %s' % (rid, branch)
+    if design:
+        base, sha = narrow._code_main(ctx)
+        if not sha:
+            raise Failure('the code main `%s` does not resolve here, so the commit the design '
+                          'reads cannot be recorded' % base)
+        changes.append(('design', [sha]))
+        lines.append('  design:     %s (claims no scope until this branch pulls it again)' % sha)
+        subject += ' for its design'
+    elif rec.has('design_base'):
+        lines += stale_lines(ctx, rec.get('design_base'), scopes)
     if offered and not folds:
         changes += [(k, []) for k in rmod.PREEMPT_KEYS]
     else:
         recorded = reason
         if blocker is not None:
             recorded += ' (unblocks %s)' % blocker
-        lines += narrow._collisions(rec, holding, shared)
+        lines += [] if design else narrow._collisions(rec, holding, shared)
         lines += ['warning: %s' % f for f in full + folds]
         offers = [o for o in offers if o.rec is not rec]
         displaced = ['%s rank %s priority %s' % (o.rec.id, o.rank, o.rec.get('priority'))
@@ -165,6 +191,72 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     if hits or full or folds or (split is not None and split.narrows_other()):
         narrow._collision_change(change, 'pull')
     return change
+
+
+def claim_design(snap, ctx, rec, reason, may_collide, blocker):
+    """A plain `pull` of the caller's branch's own design pull (`design:`): it claims the scope
+    and resources, with the collision, resource and fold checks a pull runs (the `pull-collision`
+    row: refused unless `may_collide` and `--reason`, then recorded in `preempt`), moves
+    `design:` to `design_base:` and prints the STALE note (stale_lines)."""
+    rid, branch = rec.id, rec.get('pulled_by')
+    if blocker is not None:
+        raise Usage('`pull %s` claims the scope of this branch\'s design pull, and takes no '
+                    '`--blocker`' % rid)
+    holding, _dead, _why = ctx.in_flight_split(snap)
+    scopes, shared = rec.all('scope'), shared_of(ctx)
+    hits = narrow.live_hits(scopes, holding, skip=rid, branch=branch, shared=shared)
+    full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
+                                branch=branch)
+    folds, notes = narrow._pull_fold_hits(ctx, scopes, holding, branch)
+    override = '%s, with `pull %s --reason "<why>"`' % (policy.row_text('pull-collision'), rid)
+    if folds and (not may_collide or reason is None):
+        raise Refusal(narrow._fold_message(rid, folds, override))
+    if (hits or full) and (not may_collide or reason is None):
+        raise Refusal('`%s` is this branch\'s design pull, and claiming its scope collides with a '
+                      'live pull: %s. Claiming it anyway is %s'
+                      % (rid, '; '.join(hits + full), override))
+    base = rec.get('design')
+    changes = [('design', []), ('design_base', [base])]
+    lines = notes + ['CLAIMED %s - design pull -> build pull on %s' % (rid, branch),
+                     '  design_base: %s' % base]
+    lines += ['  ' + s for s in narrow.live_shares(scopes, holding, skip=rid, branch=branch,
+                                                   shared=shared)]
+    if hits or full or folds:
+        changes += [('preempt', [reason]), ('preempt_by', [branch]),
+                    ('preempt_at', [ctx.date()]), ('displaced', ['-'])]
+        lines += ['warning: %s' % f for f in hits + full + folds]
+        lines.append('  preempt:    %s' % reason)
+    lines += stale_lines(ctx, base, scopes)
+    change = Change({rid: _text(rmod.apply_changes(rec.pairs(), changes), rec.body)},
+                    'backlog: pull %s onto %s, claiming its scope' % (rid, branch), lines)
+    if hits or full or folds:
+        narrow._collision_change(change, 'pull')
+    return change
+
+
+def stale_lines(ctx, base, scopes):
+    """The STALE note, never a refusal (docs/backlog.md "Design pulls"): the paths the code main
+    as fetched changed since `base` (the commit a design read) that meet `scopes`, [] when none
+    did; a NOTE when git cannot tell."""
+    try:
+        _rev, sha = narrow._code_main(ctx)
+    except Failure as exc:
+        sha, why = None, str(exc)
+    if sha:
+        out, why = cmd.run(['diff', '--no-renames', '--name-only', '-z', base, sha, '--'],
+                           ctx.root)
+    if not sha or out is None:
+        return ['NOTE: cannot tell whether main changed the design\'s scope since %s: %s'
+                % (base[:10], why or 'the code main does not resolve')]
+    shared = shared_of(ctx)
+    paths = sorted(set(p for p in out.decode('utf-8', errors='replace').split('\0') if p))
+    changed = [p for p in paths if narrow._change_hits(scopes, {'main': [('main', [p])]}, shared)]
+    if not changed:
+        return []
+    return ['STALE: main changed %s in the design\'s scope since %s; ask a design reviewer to '
+            're-check ## Design' % (', '.join(changed[:10]) + (' and %d more' % (len(changed) - 10)
+                                                              if len(changed) > 10 else ''),
+                                    base[:10])]
 
 
 def _apply_split(split, rec, branch, changes, writes, subject):
@@ -212,7 +304,8 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     wrote them, with the scope-collision warnings a pre-empting pull prints. A takeover whose scope
     collides with a live pull on another branch, or folds into one's diff (`_pull_fold_hits`),
     is the `pull-collision` row, as a pull is: refused unless `may_collide`, and the Change names
-    the row (_collision_change). It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
+    the row (_collision_change); a design pull (`design:`) claims nothing, so it runs none of
+    those checks. It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
     until `clear-review`. A failed git probe
     holds the pull (fail closed). A `pulled_by` that landed on the code main (a `Merge <branch>`
     merge on its first-parent line, committed on or after the `pulled_at` day; one brought in
@@ -230,11 +323,14 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
         raise Refusal('`%s` is a dead pull of this session, and it is marked for review (review: '
                       '%s); a coordinator clears it with `clear-review %s --reason T` before '
                       'anyone takes it over' % (rid, rec.get('review'), rid))
-    hits = narrow.live_hits(rec.all('scope'), holding, skip=rid, branch=ctx.current_branch(),
-                            shared=shared_of(ctx))
-    full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
-                                branch=ctx.current_branch())
-    folds, notes = narrow._pull_fold_hits(ctx, rec.all('scope'), holding, ctx.current_branch())
+    hits, full, folds, notes = [], [], [], []
+    if not rec.has('design'):           # a design pull claims nothing, so nothing collides
+        hits = narrow.live_hits(rec.all('scope'), holding, skip=rid,
+                                branch=ctx.current_branch(), shared=shared_of(ctx))
+        full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
+                                    branch=ctx.current_branch())
+        folds, notes = narrow._pull_fold_hits(ctx, rec.all('scope'), holding,
+                                              ctx.current_branch())
     given = [f for f, v in (('--reason', reason), ('--blocker', blocker)) if v is not None]
     if given:
         raise Usage('`%s` is a dead pull of this session (pulled_by %s has no branch): `pull %s` '
@@ -266,7 +362,8 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     resume = resume_line(rec.body)
     if resume:
         lines.append(resume)
-    lines += narrow._collisions(rec, holding, shared_of(ctx))
+    if not rec.has('design'):
+        lines += narrow._collisions(rec, holding, shared_of(ctx))
     lines += ['warning: %s' % f for f in full + folds]
     change = Change({rid: _text(pairs, rec.body)},
                     'backlog: pull %s onto %s, taking over a dead pull from %s' % (rid, branch, old),

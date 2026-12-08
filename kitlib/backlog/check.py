@@ -115,10 +115,11 @@ def check_pull_records(snap, shared=(), collisions=True):
                                       'pulled` on an unpriced item (`priority: %s`) that blocks '
                                       'no priced work, with no `preempt` record'
                                       % rec.get('priority')))
-    hits = smod.pull_collisions([r.all('scope') for r in subjects], shared) if collisions else {}
-    for i, a in enumerate(subjects):
-        for j in range(i + 1, len(subjects)):
-            b, hit = subjects[j], hits.get((i, j))
+    claimed = omod.claims(subjects)         # a design pull claims no scope
+    hits = smod.pull_collisions([r.all('scope') for r in claimed], shared) if collisions else {}
+    for i, a in enumerate(claimed):
+        for j in range(i + 1, len(claimed)):
+            b, hit = claimed[j], hits.get((i, j))
             if isinstance(hit, smod.UndecidableScope):
                 why = 'the scope comparison could not be decided, so it is a collision: %s' % hit
             else:

@@ -600,9 +600,9 @@ def live_hits(scopes, holding, skip=None, branch=None, shared=()):
     `scopes` with a live pull in `holding`, bar the record id `skip` and any pull by `branch`: one
     branch holding overlapping records is not a collision. A comparison that cannot be decided is
     a hit, never a clearance. A pair either member of which is one of `shared` is no hit
-    (live_shares names it)."""
+    (live_shares names it). A design pull claims no scope (omod.claims), so it is no hit."""
     hits = []
-    for other in holding:
+    for other in omod.claims(holding):
         if other.id == skip or (branch and other.get('pulled_by') == branch):
             continue
         who = '%s (in flight on %s)' % (other.id, other.get('pulled_by') or '?')
@@ -621,7 +621,7 @@ def live_shares(scopes, holding, skip=None, branch=None, shared=()):
     leaves out are left out here too. A comparison that cannot be decided is live_hits' to
     report, so it adds nothing here."""
     out = []
-    for other in holding:
+    for other in omod.claims(holding):
         if other.id == skip or (branch and other.get('pulled_by') == branch):
             continue
         try:
@@ -657,9 +657,10 @@ def widened_members(old, new):
 
 def _collisions(rec, holding, shared=()):
     """A warning line for each in-flight record in `holding` whose scope collides with `rec`'s
-    (or cannot be compared with it); a shared path (`shared`) collides with nothing."""
+    (or cannot be compared with it); a shared path (`shared`) collides with nothing, and a
+    design pull (omod.claims) with nothing."""
     lines = []
-    for other in holding:
+    for other in omod.claims(holding):
         try:
             if smod.scopes_collide(rec.all('scope'), other.all('scope'), shared):
                 lines.append('warning: scope collides with `%s`, in flight on %s'

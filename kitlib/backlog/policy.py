@@ -334,7 +334,7 @@ VERB_FIELDS = {
     'set': ((), ('body',)),
     'block': ((), ('on', 'reason', 'owner_ask', 'until')),
     'unblock': ((), ('on', 'reason')),
-    'pull': ((), ('reason', 'blocker')),
+    'pull': ((), ('reason', 'blocker', 'design')),
     'release': (('reason',), ()),
     'close': (('reason',), ()),
     'clear-review': (('reason',), ()),
@@ -350,7 +350,8 @@ VERB_FIELDS = {
 NO_ID = ('retarget', 'uncite', 'catch-up')
 # The default of a word not given, as tools/backlog.py's parser has it (None for any other).
 WORD_DEFAULTS = {('add', 'scope'): list, ('add', 'uses'): list, ('add', 'reopen'): bool,
-                 ('block', 'on'): list, ('retarget', 'apply'): bool, ('uncite', 'apply'): bool}
+                 ('block', 'on'): list, ('pull', 'design'): bool, ('retarget', 'apply'): bool,
+                 ('uncite', 'apply'): bool}
 # A kit-records backlog_set's own keys beside the verb's words: the pricing fields (to Changes.fields,
 # as `--priority` and the rest) and the scope edits.
 SET_FIELDS = ('priority', 'priority_by', 'effort')
@@ -550,7 +551,7 @@ OPTIONS = {
     'unblock': {'--on': True, '--reason': True},
     'retarget': {'--apply': False},
     'uncite': {'--apply': False},
-    'pull': {'--reason': True, '--blocker': True},
+    'pull': {'--reason': True, '--blocker': True, '--design': False},
     'release': {'--reason': True},
     'close': {'--reason': True},
     'retire': {'--why': True},

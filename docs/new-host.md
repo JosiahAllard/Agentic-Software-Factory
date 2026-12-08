@@ -127,8 +127,9 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   final report. Invalid IDs, missing files and unverifiable evidence stop the queue attempt.
   The reason distinguishes unavailable I/O from an ineligible review. Model and verdict
   projections come from that same snapshot. A new attempt reads fresh evidence.
-  Codex supports the observed paginated fork-none rollout shape (first seen on CLI
-  0.173.0-alpha.4.1). The shape is checked, not the version: the header's key set is
+  Codex supports the observed paginated fork-none rollout shape (fixtures from CLI
+  0.167.0-alpha.4.1; 0.173.0-alpha.4.1 writes the same; a 0.174 rollout, which opens with
+  a pre-turn context, is refused). The shape is checked, not the version: the header's key set is
   closed (a new key, or a fork-lineage key such as `forked_from_id`, is ineligible) and
   `cli_version` need only be present and non-empty.
   The reader requires a single physical file under `sessions/YYYY/MM/DD` and checks

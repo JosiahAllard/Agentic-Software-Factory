@@ -1349,6 +1349,26 @@ class DeleteBranch(RemoveCase):
             self.assertEqual(code, remove_checks.REFUSED, out)
             self.assertIn('it is checked out at', out)
             self.assertIn('kit/mainco', self.branches())
+        for tip in ('', None):
+            with self.subTest('no tip found landed', tip=tip):
+                held = self.orphan('untold-%s' % ('none' if tip is None else 'empty'))
+                name = 'kit/untold-%s' % ('none' if tip is None else 'empty')
+                code, out = self.delete(name, tip)
+                self.assertEqual(code, remove_checks.REFUSED, out)
+                self.assertIn('failed    branch %s was not deleted: the tip found landed is'
+                              ' unknown' % name, out)
+                self.assertIn('branch %s is still there; nothing was changed.' % name, out)
+                self.assertEqual(self.git('rev-parse', name), held)
+        with self.subTest('the worktree list cannot be read'):
+            tip = self.orphan('unread')
+            with mock.patch.object(remove, 'registrations',
+                                   side_effect=remove_checks.GitReadError('boom')):
+                code, out = self.delete('kit/unread', tip)
+            self.assertEqual(code, remove_checks.REFUSED, out)
+            self.assertIn('failed    branch kit/unread was not deleted: the worktree list could not'
+                          ' be read (boom)', out)
+            self.assertIn('branch kit/unread is still there; nothing was changed.', out)
+            self.assertEqual(self.git('rev-parse', 'kit/unread'), tip)
 
     def test_a_symref_branch_goes_alone(self):
         tip = self.orphan('target')

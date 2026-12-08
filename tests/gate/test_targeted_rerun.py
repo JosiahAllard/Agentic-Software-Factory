@@ -5,7 +5,6 @@ only) and the steps it never reached, under one gate slot of the branch, and say
 landing takes a tip with no gate-OK record that lands it on a FLAKE rerun of its latest red run, and never lands
 a tip a test failed on when that test failed twice over the branch's commits, whatever record it
 has. Every missing, unreadable or altered record refuses."""
-import json
 import os
 import re
 import shutil
@@ -19,63 +18,7 @@ from kitlib.backlog import plan_edit
 from kitlib.gate import rerun, runner
 from kitlib.lock import run_end
 from kitlib.records import gate_ok
-from tests.gate import fixtures
-from tests.landing import test_land
-
-BRANCH = test_land.BRANCH
-ID = 'flaky_mod.Case.test_flaky'
-
-# test_flaky fails when the file FLAKY_STATE names says `red`, or says `once` (it then says
-# `done`, so the next run passes), or when the tree it runs in has no MARK (the base, in the
-# test that commits flaky_mod.py on main). FLAKY_STATE saying `import` breaks the module's import.
-# test_flaky hangs in the tree the file FLAKY_HANG names says: `tip` (MARK) or `base` (no MARK).
-FLAKY = '''import os
-import time
-import unittest
-
-
-def state():
-    try:
-        with open(os.environ['FLAKY_STATE'], encoding='utf-8') as f:
-            return f.read().strip()
-    except (KeyError, OSError):
-        return ''
-
-
-def hangs():
-    try:
-        with open(os.environ['FLAKY_HANG'], encoding='utf-8') as f:
-            where = f.read().strip()
-    except (KeyError, OSError):
-        return False
-    return where == ('tip' if os.path.exists('MARK') else 'base')
-
-
-if state() == 'import':
-    raise ImportError('flaky_mod is told not to import')
-
-
-class Case(unittest.TestCase):
-    def test_flaky(self):
-        if hangs():
-            time.sleep(120)
-        now = state()
-        if now == 'once':
-            with open(os.environ['FLAKY_STATE'], 'w', encoding='utf-8') as f:
-                f.write('done')
-        self.assertIn(now, ('', 'done'))
-        self.assertTrue(os.path.exists('MARK'), 'no MARK in this tree')
-
-    def test_steady(self):
-        pass
-'''
-# A step that prints ok and exits 1 when the file AFTER_STATE names exists.
-AFTER = ['{python}', '-c', 'import os, sys; print("ok"); '
-         'p = os.environ.get("AFTER_STATE"); sys.exit(1 if p and os.path.exists(p) else 0)']
-GATE = {'steps': [
-    {'name': 'unit', 'always': True, 'cmd': ['{python}', '-m', 'unittest', '-v', 'flaky_mod'],
-     'pass': '^OK'},
-    {'name': 'after', 'always': True, 'cmd': AFTER, 'pass': '^ok$'}]}
+from tests.gate import rerun_case
 
 # A repository gate's gradle step log, red on one test (2026-10-28), cut down and its worktree
 # path dropped: the class is a simple name, the method a display name, and no passing test shows.
@@ -168,7 +111,7 @@ DOTNET_ID = 'P.Tests.FooTests.TheFlakyOne'
 def report_gate(kind):
     return {'steps': [{'name': kind, 'always': True, 'pass': '^gate_tiers %s: OK' % kind,
                        'cmd': ['{python}', 'fake_runner.py', kind]},
-                      {'name': 'after', 'always': True, 'cmd': AFTER, 'pass': '^ok$'}]}
+                      {'name': 'after', 'always': True, 'cmd': rerun_case.AFTER, 'pass': '^ok$'}]}
 
 
 def unittest_log(*blocks, summary='FAILED (failures=1)', ran=2):
@@ -326,7 +269,7 @@ class AddLine(unittest.TestCase):
         long = 'tests.gate.test_' + 'x' * 70
         classes = [{'cls': '%s.Case%d%s' % (long, n, 'Y' * 80),
                     'ids': ['%s.Case%d.test_%s' % (long, n, 'z' * 50)]} for n in range(5)]
-        add = rerun.add_line(os.getcwd(), BRANCH, 'a' * 40, classes)
+        add = rerun.add_line(os.getcwd(), rerun_case.BRANCH, 'a' * 40, classes)
         summary = re.search(r'--summary "([^"]*)"', add).group(1)
         self.assertLessEqual(len(summary), plan_edit.SUMMARY_MAX, summary)
         self.assertIn('and 4 more', summary)
@@ -338,7 +281,7 @@ class AddLine(unittest.TestCase):
         classes = [{'cls': 'pkg.Foo$Inner', 'scope': 'app/api',
                     'ids': ['pkg.Foo$Inner.it says "no" to `x`']},
                    {'cls': 'tests.gate.test_none.Case', 'ids': ['tests.gate.test_none.Case.t']}]
-        add = rerun.add_line(os.getcwd(), BRANCH, 'a' * 40, classes)
+        add = rerun.add_line(os.getcwd(), rerun_case.BRANCH, 'a' * 40, classes)
         # one quoted --scope a member: backlog.py takes one a flag, and no comma in one
         self.assertIn(' --scope "app/api" --scope "tests" --found-on ', add)
         quoted = re.findall(r'"([^"]*)"', add.split(' add ', 1)[1])
@@ -356,12 +299,12 @@ class AddLine(unittest.TestCase):
                 ('gradle', ' --scope "build.gradle.kts" --scope "settings.gradle.kts" --found-on '),
                 ('dotnet', ' --scope "App.Tests.csproj" --found-on ')):
             with self.subTest(runner):
-                add = rerun.add_line(d, BRANCH, 'a' * 40, [
+                add = rerun.add_line(d, rerun_case.BRANCH, 'a' * 40, [
                     {'cls': 'pkg.FooTest', 'runner': runner, 'scope': '', 'ids': ['pkg.FooTest.t']}])
                 self.assertIn(want, add)
         empty = tempfile.mkdtemp(prefix='kit-rerun-')
         self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
-        add = rerun.add_line(empty, BRANCH, 'a' * 40, [
+        add = rerun.add_line(empty, rerun_case.BRANCH, 'a' * 40, [
             {'cls': 'pkg.FooTest', 'runner': 'gradle', 'scope': '', 'ids': ['pkg.FooTest.t']}])
         self.assertIn(' --scope "none" --found-on ', add)
         self.assertNotIn('"tests"', add)
@@ -411,52 +354,7 @@ class ReportSteps(unittest.TestCase):
             {'dotnet': ''}), ([], ['dotnet: FAIL with no failing test parsed']))
 
 
-class RerunCase(test_land.LandCase):
-    GATE = GATE
-    GATE_TIPS = False       # every tip here is gated, or rerun, by the test itself
-
-    def setUp(self):
-        test_land.LandCase.setUp(self)
-        self.state = os.path.join(self.tmp, 'flaky-state')
-        self.after = os.path.join(self.tmp, 'after-red')
-        self.env['FLAKY_STATE'] = self.state        # the slot's environment (book_kw env)
-        self.env['AFTER_STATE'] = self.after
-
-    def set_state(self, text):
-        with open(self.state, 'w', encoding='utf-8') as f:
-            f.write(text)
-
-    def work(self, state):
-        self.set_state(state)
-        return self.branch('feature', {'flaky_mod.py': FLAKY, 'MARK': 'here\n'})
-
-    def red(self, wt, again=False):
-        """A red `--full` gate; `again` repeats one of the same tree (docs/gate-records.md "An unchanged
-        red tree")."""
-        out = runner.branch_gate(wt, full=True, book_kw=self.book_kw, again=again,
-                                 log_dir=os.path.join(self.tmp, 'own'))
-        self.assertEqual(out.code, G.FAILED, out.lines)
-        return out
-
-    def rerun(self, wt):
-        lines = []
-        out = rerun.rerun_gate(wt, log_dir=os.path.join(self.tmp, 'rerun'), say=lines.append,
-                               book_kw=self.book_kw)
-        out.said = lines
-        return out
-
-    def loaded(self, tip):
-        return rerun.load(self.repo.root, tip)
-
-    def hang(self, where):
-        """From now on test_flaky hangs at the `tip` or at the `base`."""
-        path = os.path.join(self.tmp, 'hang')
-        self.env['FLAKY_HANG'] = path
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(where)
-
-
-class RedRun(RerunCase):
+class RedRun(rerun_case.RerunCase):
     def test_a_red_full_run_records_its_failing_ids_and_the_steps_it_never_reached(self):
         wt, tip = self.work('red')
         out = self.red(wt)
@@ -469,7 +367,7 @@ class RedRun(RerunCase):
         self.assertEqual(red['base'], self.main)
         steps = {s['name']: s for s in red['steps']}
         self.assertEqual(steps['unit']['status'], 'FAIL')
-        self.assertEqual([f['id'] for f in steps['unit']['failures']], [ID])
+        self.assertEqual([f['id'] for f in steps['unit']['failures']], [rerun_case.ID])
         self.assertEqual(steps['unit']['uncovered'], [])
         self.assertEqual(steps['after']['status'], 'NOT RUN')
 
@@ -488,7 +386,7 @@ class RedRun(RerunCase):
         self.assertEqual((len(reds), reruns), (1, []))
         self.assertEqual((reds[0]['config_rev'], reds[0]['full']), (tip, False))
         self.assertEqual([f['id'] for f in {s['name']: s for s in reds[0]['steps']}
-                          ['unit']['failures']], [ID])
+                          ['unit']['failures']], [rerun_case.ID])
 
     def test_a_dirty_tree_writes_no_red_run(self):
         wt, tip = self.work('red')
@@ -508,7 +406,7 @@ class RedRun(RerunCase):
         self.assertEqual(self.book_calls, [])
 
 
-class Stopped(RerunCase):
+class Stopped(rerun_case.RerunCase):
     def ask_stop(self):
         for d in self.store.live_runs():
             run_end.request_stop(self.store, d['id'], 'test')
@@ -552,221 +450,7 @@ class Stopped(RerunCase):
         self.assertEqual(out.code, G.OK, out.lines + out.said)
 
 
-class Flake(RerunCase):
-    def test_a_flake_passes_its_rerun_and_the_tip_lands_on_it(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        n = len(self.book_calls)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.OK, out.lines + out.said)
-        self.assertTrue(out.lines[0].startswith('RERUN FLAKE'), out.lines)
-        add = out.lines[-1].strip()
-        # the id it proposes is FLAKE- and the failing test's class name
-        self.assertIn(' add FLAKE-%s ' % ID.split('.')[-2].upper(), add)
-        self.assertIn('--scope "flaky_mod.py"', add)
-        self.assertIn('--found-on %s' % BRANCH, add)
-        # the summary is a title `backlog.py add` takes; the test id goes in the reason
-        summary = re.search(r'--summary "([^"]*)"', add).group(1)
-        self.assertLessEqual(len(summary), plan_edit.SUMMARY_MAX, summary)
-        self.assertIn(ID, re.search(r'--why-not-folded "([^"]*)"', add).group(1))
-        self.assertIn('report this line to your coordinator', out.lines[-2])
-        # one gate slot of the branch: it counts toward the branch gate budget
-        calls = self.book_calls[n:]
-        self.assertEqual(len(calls), 1, calls)
-        self.assertIs(calls[0]['gate'], True)
-        self.assertEqual(calls[0]['branch'], BRANCH)
-        self.assertEqual(calls[0].get('gate_mode'), 'rerun')
-        reds, reruns = self.loaded(tip)
-        self.assertEqual([r['verdict'] for r in reruns], ['FLAKE'])
-        self.assertEqual(reruns[0]['red'], reds[0]['hash'])
-        self.assertEqual(reruns[0]['classes'][0]['control'], 'absent')
-        self.assertEqual([s['name'] for s in reruns[0]['steps'] if s['name'] != 'windows'],
-                         ['after'])
-        self.assertIsNone(rerun.verify_flake(self.repo.root, tip))
-        self.assertIsNone(rerun.twice_refusal(self.repo.root, tip, self.main))
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.OK, out.lines)
-
-    def test_a_selected_red_run_reruns_its_failed_tests_fresh_and_the_tip_lands_on_it(self):
-        wt, tip = self.work('once')
-        out = runner.branch_gate(wt, book_kw=self.book_kw, log_dir=os.path.join(self.tmp, 'own'))
-        self.assertEqual(out.code, G.FAILED, out.lines)
-        # one red run, of the default mode
-        self.assertEqual([r['full'] for r in self.loaded(tip)[0]], [False])
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.OK, out.lines + out.said)
-        self.assertTrue(out.lines[0].startswith('RERUN FLAKE'), out.lines)
-        reds, reruns = self.loaded(tip)
-        self.assertEqual([(r['verdict'], r['red']) for r in reruns], [('FLAKE', reds[0]['hash'])])
-        self.assertEqual([c['cls'] for c in reruns[0]['classes']], ['flaky_mod.Case'])
-        self.assertIsNone(gate_ok.read(self.repo.root, tip)[0])
-        self.assertIsNone(rerun.verify_flake(self.repo.root, tip))
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.OK, out.lines)
-
-    def test_a_red_run_gets_one_rerun(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.OK)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('rerun already', out.lines[0])
-
-    def test_a_control_red_at_the_base_is_said_and_never_the_verdict(self):
-        self.repo.write('flaky_mod.py', FLAKY)          # on main, with no MARK
-        self.main = self.repo.commit('flaky on main', 'flaky_mod.py')
-        self.repo.git('push', '-q', 'origin', 'main')
-        wt, tip = self.work('once')
-        self.red(wt)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.OK, out.lines + out.said)
-        self.assertTrue(any(line.startswith('also red at base') for line in out.lines),
-                        out.lines)
-        self.assertTrue(any('(also red at base)' in s for s in out.said), out.said)
-        self.assertEqual(self.loaded(tip)[1][0]['classes'][0]['control'], 'red')
-
-    def test_a_control_past_the_time_limit_is_timed_out_not_red(self):
-        self.repo.write('flaky_mod.py', FLAKY)          # on main, with no MARK: it hangs there
-        self.main = self.repo.commit('flaky on main', 'flaky_mod.py')
-        self.repo.git('push', '-q', 'origin', 'main')
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.hang('base')
-        with mock.patch.object(rerun, 'class_timeout', lambda *args: 30):
-            out = self.rerun(wt)
-        self.assertEqual(out.code, G.OK, out.lines + out.said)
-        said = [s for s in out.said if 'control at the base' in s]
-        self.assertEqual(len(said), 1, out.said)
-        self.assertIn(': timed out (still running after 30 s; inconclusive)', said[0])
-        self.assertNotIn('also red at base', '\n'.join(out.lines + out.said))
-        cls = self.loaded(tip)[1][0]['classes'][0]
-        self.assertEqual((cls['tip'], cls['control']), ('pass', rerun.TIMED_OUT_CONTROL))
-        with open(cls['control_log'], encoding='utf-8') as f:
-            self.assertIn(rerun.TIMED_OUT, f.read())
-
-    def test_a_tampered_record_refuses_the_landing(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.OK)
-        folder = rerun.commit_dir(self.repo.root, tip)
-        name = [n for n in os.listdir(folder) if n.startswith('rerun-')][0]
-        path = os.path.join(folder, name)
-        with open(path, encoding='utf-8') as f:
-            rec = json.load(f)
-        rec['classes'][0]['ids'][ID] = 'ok'
-        rec['verdict'] = 'FLAKE'
-        rec['log_dir'] = 'elsewhere'                    # any change breaks the hash
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(rec, f)
-        self.assertIn('does not match its hash', rerun.verify_flake(self.repo.root, tip))
-        self.assertIn('cannot be read', rerun.twice_refusal(self.repo.root, tip, self.main))
-        fixtures.gate_full(self.repo.root, tip)         # even a full gate-OK record
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('%s tip %s does not land' % (BRANCH, tip[:10]), out.lines[0])
-        self.assertEqual(self.main_now(), self.main)
-
-    def test_a_stray_file_in_the_record_folder_refuses(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.OK)
-        with open(os.path.join(rerun.commit_dir(self.repo.root, tip), 'red-1-0000000g.json'),
-                  'w', encoding='utf-8') as f:
-            f.write('{}')
-        self.assertIsNotNone(rerun.verify_flake(self.repo.root, tip))
-        self.assertIsNotNone(rerun.twice_refusal(self.repo.root, tip, self.main))
-
-
-class Real(RerunCase):
-    def assert_never_lands(self, tip):
-        self.assertIsNotNone(rerun.verify_flake(self.repo.root, tip))
-        why = rerun.twice_refusal(self.repo.root, tip, self.main)
-        self.assertIn('%s failed on this tip and failed twice on its branch' % ID, why)
-        fixtures.gate_full(self.repo.root, tip)         # a full gate-OK record does not help
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('%s tip %s does not land' % (BRANCH, tip[:10]), out.lines[0])
-        self.assertIn('failed twice', out.lines[0])
-        self.assertEqual(self.main_now(), self.main)
-        self.assertEqual(self.remote_main(), self.main)
-
-    def test_a_test_that_fails_its_rerun_is_real_and_never_lands(self):
-        wt, tip = self.work('red')
-        self.red(wt)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.FAILED, out.lines)
-        self.assertTrue(out.lines[0].startswith('RERUN REAL'), out.lines)
-        self.assertNotIn('add FLAKE', '\n'.join(out.lines))
-        self.assertEqual([r['verdict'] for r in self.loaded(tip)[1]], ['REAL'])
-        self.assert_never_lands(tip)
-
-    def test_a_tip_class_past_the_time_limit_is_said_timed_out_and_is_real(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.hang('tip')
-        with mock.patch.object(rerun, 'class_timeout', lambda *args: 5):
-            out = self.rerun(wt)
-        self.assertEqual(out.code, G.FAILED, out.lines + out.said)
-        self.assertTrue(out.lines[0].startswith('RERUN REAL'), out.lines)
-        said = [s for s in out.said if 'at the tip' in s]
-        self.assertEqual(len(said), 1, out.said)
-        self.assertTrue(said[0].startswith('TIMED OUT flaky_mod.Case at the tip (still running '
-                                           'after 5 s, so it does not pass);'), said)
-        cls = self.loaded(tip)[1][0]['classes'][0]
-        self.assertEqual(cls['tip'], 'fail')
-        with open(cls['log'], encoding='utf-8') as f:
-            self.assertIn(rerun.TIMED_OUT, f.read())
-
-    def test_two_red_runs_of_one_test_are_real_and_never_land(self):
-        wt, tip = self.work('red')
-        self.red(wt)
-        self.red(wt, again=True)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.FAILED, out.lines)
-        self.assertTrue(out.lines[0].startswith('RERUN REAL: %s failed on this tip' % ID),
-                        out.lines)
-        self.assert_never_lands(tip)
-
-    def test_a_step_the_red_run_never_reached_failing_is_real(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        with open(self.after, 'w', encoding='utf-8') as f:
-            f.write('red')
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.FAILED, out.lines + out.said)
-        self.assertTrue(out.lines[0].startswith('RERUN REAL'), out.lines)
-        # its log names no test: said, and nothing of it is counted
-        self.assertTrue(any(s.startswith('rerun whole, its failing tests cannot be named (after: ')
-                            for s in out.said), out.said)
-        self.assertEqual([c['cls'] for c in self.loaded(tip)[1][0]['classes']], ['flaky_mod.Case'])
-        self.assertIn('said REAL', rerun.verify_flake(self.repo.root, tip))
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('its targeted rerun does not land it', out.lines[0])
-
-    def test_an_uncovered_red_run_is_not_rerun(self):
-        wt, tip = self.work('import')
-        self.red(wt)
-        red = self.loaded(tip)[0][0]
-        self.assertNotEqual(rerun.uncovered_of(red), [])
-        n = len(self.book_calls)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('uncovered', out.lines[0])
-        self.assertEqual(self.book_calls[n:], [])
-        self.assertIn('uncovered', rerun.verify_flake(self.repo.root, tip))
-
-    def test_a_dirty_tree_is_not_rerun(self):
-        wt, tip = self.work('once')
-        self.red(wt)
-        self.repo.write('loose.txt', 'x\n', root=wt)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('not clean', out.lines[0])
-        self.assertEqual(self.loaded(tip)[1], [])
-
-
-class GradleStep(RerunCase):
+class GradleStep(rerun_case.RerunCase):
     """A red gradle step's failing ids come from the JUnit XML it wrote; the rerun runs the step
     whole, in the red run's step order, and judges each id from the XML of that run."""
     GATE = report_gate('gradle')
@@ -796,7 +480,7 @@ class GradleStep(RerunCase):
         self.assertEqual([s['name'] for s in rr['steps'] if s['name'] != 'windows'],
                          ['gradle', 'after'])
         self.assertIsNone(rerun.verify_flake(self.repo.root, tip))
-        out = self.lander(BRANCH, self.main, tip).run()
+        out = self.lander(rerun_case.BRANCH, self.main, tip).run()
         self.assertEqual(out.code, G.OK, out.lines)
 
     def test_a_gradle_test_that_fails_its_rerun_is_real_and_never_lands(self):
@@ -836,7 +520,7 @@ class GradleStep(RerunCase):
         self.assertIn('uncovered', rerun.verify_flake(self.repo.root, tip))
 
 
-class DotnetStep(RerunCase):
+class DotnetStep(rerun_case.RerunCase):
     """A red dotnet step's failing ids come from its `dotnet test` summaries, judged again from the
     summaries of its whole rerun."""
     GATE = report_gate('dotnet')
@@ -877,108 +561,3 @@ class DotnetStep(RerunCase):
         # the add line is the passed red-run class's; a test that failed only here gets none
         self.assertIn(' add FLAKE-%s ' % DOTNET_ID.split('.')[-2].upper(), out.lines[-1])
         self.assertNotIn('BARTESTS', '\n'.join(out.lines))
-
-
-class Branch(RerunCase):
-    """The twice rule counts a test's failures over every commit of the branch since its merge
-    base, for a tip that has a red run of its own; a tip without one (a green gate) lands."""
-
-    def next_commit(self, wt, state):
-        self.set_state(state)
-        self.repo.write('more.txt', 'more\n', root=wt)
-        return self.repo.commit('more work', 'more.txt', cwd=wt)
-
-    def assert_real_on_the_tip(self, wt, tip):
-        n = len(self.book_calls)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.FAILED, out.lines + out.said)
-        self.assertTrue(out.lines[0].startswith(
-            'RERUN REAL: %s failed on this tip and failed twice on its branch' % ID), out.lines)
-        self.assertEqual(self.book_calls[n:], [])       # nothing was rerun or booked
-        fixtures.gate_full(self.repo.root, tip)         # a full gate-OK record does not help
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('%s tip %s does not land' % (BRANCH, tip[:10]), out.lines[0])
-        self.assertIn('failed twice on its branch', out.lines[0])
-        self.assertEqual(self.main_now(), self.main)
-        self.assertEqual(self.remote_main(), self.main)
-
-    def test_a_test_real_on_an_earlier_commit_that_fails_once_on_the_tip_never_lands(self):
-        wt, _ = self.work('red')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.FAILED)  # REAL on the first commit
-        tip = self.next_commit(wt, 'once')              # on the tip it fails once, then passes
-        self.red(wt)
-        self.assert_real_on_the_tip(wt, tip)
-
-    def test_a_flake_on_an_earlier_commit_that_fails_again_on_the_tip_never_lands(self):
-        wt, _ = self.work('once')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.OK)      # FLAKE on the first commit
-        tip = self.next_commit(wt, 'once')
-        self.red(wt)
-        self.assert_real_on_the_tip(wt, tip)
-
-    def test_a_green_full_run_of_a_fix_after_a_real_failure_lands(self):
-        wt, _ = self.work('red')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.FAILED)
-        tip = self.next_commit(wt, 'done')
-        out = runner.branch_gate(wt, full=True, book_kw=self.book_kw,
-                                 log_dir=os.path.join(self.tmp, 'own'))
-        self.assertEqual(out.code, G.OK, out.lines)
-        self.assertEqual(self.loaded(tip), ([], []))
-        self.assertIsNone(rerun.twice_refusal(self.repo.root, tip, self.main))
-        out = self.lander(BRANCH, self.main, tip).run()
-        self.assertEqual(out.code, G.OK, out.lines)
-
-    def test_only_a_test_that_failed_on_the_tip_counts(self):
-        wt, _ = self.work('red')
-        self.red(wt)
-        self.assertEqual(self.rerun(wt).code, G.FAILED)  # ID failed twice on the first commit
-        tip = self.next_commit(wt, 'done')
-        other = {'id': 'other_mod.Case.test_x', 'cls': 'other_mod.Case', 'env': {}}
-        rerun._write(self.repo.root, {'kind': rerun.RED, 'commit': tip, 'steps': [
-            {'name': 'unit', 'status': 'FAIL', 'failures': [other]}]})
-        reds, reruns = self.loaded(tip)
-        self.assertEqual(rerun.branch_twice(self.repo.root, tip, self.main, reds, reruns),
-                         ([], None))
-        self.assertIsNone(rerun.twice_refusal(self.repo.root, tip, self.main))
-        rerun._write(self.repo.root, {'kind': rerun.RED, 'commit': tip, 'steps': [
-            {'name': 'unit', 'status': 'FAIL', 'failures': [dict(other, id=ID)]}]})
-        reds, reruns = self.loaded(tip)
-        self.assertEqual(rerun.branch_twice(self.repo.root, tip, self.main, reds, reruns),
-                         ([ID], None))
-
-    def test_an_unreadable_record_of_an_earlier_commit_refuses(self):
-        wt, first = self.work('once')
-        self.red(wt)
-        tip = self.next_commit(wt, 'red')
-        self.red(wt)
-        with open(os.path.join(rerun.commit_dir(self.repo.root, first), 'red-1-0000000g.json'),
-                  'w', encoding='utf-8') as f:
-            f.write('{}')
-        why = rerun.twice_refusal(self.repo.root, tip, self.main)
-        self.assertIn('the branch commit %s cannot be read' % first[:10], why)
-        out = self.rerun(wt)
-        self.assertEqual(out.code, G.REFUSED, out.lines)
-        self.assertIn('the branch commit %s cannot be read' % first[:10], out.lines[0])
-
-    def test_an_unreadable_branch_record_refuses_a_tip_with_no_failure_of_its_own(self):
-        wt, first = self.work('done')
-        tip = self.next_commit(wt, 'done')
-        rerun._write(self.repo.root, {'kind': rerun.RED, 'commit': tip, 'steps': [
-            {'name': 'unit', 'status': 'FAIL', 'failures': []}]})
-        reds, reruns = self.loaded(tip)
-        self.assertEqual(rerun.failure_counts(reds, reruns), {})
-        self.assertEqual(rerun.branch_twice(self.repo.root, tip, self.main, reds, reruns),
-                         ([], None))
-        os.makedirs(rerun.commit_dir(self.repo.root, first), exist_ok=True)
-        with open(os.path.join(rerun.commit_dir(self.repo.root, first), 'red-1-0000000g.json'),
-                  'w', encoding='utf-8') as f:
-            f.write('{}')
-        ids, why = rerun.branch_twice(self.repo.root, tip, self.main, reds, reruns)
-        self.assertIsNone(ids)
-        self.assertIn('the branch commit %s cannot be read' % first[:10], why)
-        self.assertIn('the branch commit %s cannot be read' % first[:10],
-                      rerun.twice_refusal(self.repo.root, tip, self.main))

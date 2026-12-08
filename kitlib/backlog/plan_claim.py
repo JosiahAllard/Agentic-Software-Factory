@@ -238,6 +238,7 @@ def stale_lines(ctx, base, scopes):
     """The STALE note, never a refusal (docs/backlog.md "Design pulls"): the paths the code main
     as fetched changed since `base` (the commit a design read) that meet `scopes`, [] when none
     did; a NOTE when git cannot tell."""
+    out = why = None
     try:
         _rev, sha = narrow._code_main(ctx)
     except Failure as exc:
@@ -305,7 +306,8 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     collides with a live pull on another branch, or folds into one's diff (`_pull_fold_hits`),
     is the `pull-collision` row, as a pull is: refused unless `may_collide`, and the Change names
     the row (_collision_change); a design pull (`design:`) claims nothing, so it runs none of
-    those checks. It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
+    those checks; a record with `design_base:` prints the STALE note (stale_lines), as any later
+    pull does. It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
     until `clear-review`. A failed git probe
     holds the pull (fail closed). A `pulled_by` that landed on the code main (a `Merge <branch>`
     merge on its first-parent line, committed on or after the `pulled_at` day; one brought in
@@ -364,6 +366,8 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
         lines.append(resume)
     if not rec.has('design'):
         lines += narrow._collisions(rec, holding, shared_of(ctx))
+    if rec.has('design_base'):
+        lines += stale_lines(ctx, rec.get('design_base'), rec.all('scope'))
     lines += ['warning: %s' % f for f in full + folds]
     change = Change({rid: _text(pairs, rec.body)},
                     'backlog: pull %s onto %s, taking over a dead pull from %s' % (rid, branch, old),

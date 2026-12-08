@@ -3,18 +3,29 @@ the design reads, and claims no scope or resource (offer.claims), so it collides
 nothing collides with it. Its branch's plain re-pull claims the scope (plan_claim.claim_design)
 with the checks a pull runs, moves `design:` to `design_base:`, and prints the STALE note when
 main changed the scope since: a note, never a refusal. offer.section_span, the one reading of a
-level-2 section's extent. End to end through Store.write on a no-remote ref store."""
+level-2 section's extent. End to end through Store.write on a no-remote ref store; the guard's
+read of a branch's design pulls (opener.design_pulls) on a real two-store layout."""
+import json
+import os
 import unittest
+from unittest import mock
 
 from kitlib.backlog import check as checkmod
 from kitlib.backlog import offer as omod
+from kitlib.backlog import opener
 from kitlib.backlog import plan as pmod
+from kitlib.backlog import plan_claim
 from kitlib.backlog import policy
-from kitlib.backlog.errors import Refusal, Usage
+from kitlib.backlog.errors import Failure, Refusal, Usage
+from kitlib.config import pmdata
 
 from tests.backlog.helpers import BRANCH, TODAY, StoreCase, messages, priced
+from tests.gitfixture import TempRepo, fixture_env
+from tests.home import temp_home
 
 HOLDER = 'kit/holder'
+GONE = 'kit/gone-branch'
+EARLIER = '2026-10-01'
 
 
 def held(rid='HOLD', scope='kitlib/backlog/**', **over):
@@ -111,6 +122,48 @@ class DesignPull(StoreCase):
         self.assertEqual(self.get('FOO').get('design_base'), base)
         self.assertIn(want, self.verb('pull', 'FOO').lines)
 
+    def test_stale_is_a_note_when_git_cannot_tell(self):
+        """A code main that does not resolve (`_code_main` gives no sha, or fails) or a base git
+        does not hold: a NOTE, never a refusal and never a crash."""
+        note = 'NOTE: cannot tell whether main changed the design\'s scope since aaaaaaaaaa: %s'
+        for kw, why in (({'return_value': ('main', '')}, 'the code main does not resolve'),
+                        ({'side_effect': Failure('no main here')}, 'no main here')):
+            with self.subTest(why=why), mock.patch.object(plan_claim.narrow, '_code_main', **kw):
+                self.assertEqual(plan_claim.stale_lines(self.ctx, 'a' * 40, ['pkg/**']),
+                                 [note % why])
+        self.seed(priced('FOO', scope='pkg/**', design_base='0' * 40))
+        change = self.verb('pull', 'FOO')
+        notes = [l for l in change.lines if l.startswith('NOTE: cannot tell whether main')]
+        self.assertEqual(len(notes), 1, change.lines)
+        self.assertEqual(self.get('FOO').get('state'), 'pulled')
+
+    def dead(self, rid, **over):
+        """A dead pull of this session (no branch by its `pulled_by`): one a takeover takes."""
+        self.store.session = 'kit'
+        return priced(rid, state='pulled', pulled_at=EARLIER, pulled_by=GONE, session='kit',
+                      **over)
+
+    def test_a_takeover_of_a_dead_design_pull_runs_no_collision_check(self):
+        self.seed(held(), self.dead('DES', scope='kitlib/backlog/scope.py', design=self.head()))
+        change = self.verb('pull', 'DES')
+        r = self.get('DES')
+        self.assertEqual((r.get('pulled_by'), r.get('design')), (BRANCH, self.head()))
+        self.assertFalse([l for l in change.lines if 'collides' in l], change.lines)
+        self.took(change, None)
+        with self.assertRaises(Refusal) as cm:        # the claim runs the checks it skipped
+            self.verb('pull', 'DES')
+        self.assertIn('`pull-collision`', str(cm.exception))
+
+    def test_a_takeover_of_a_dead_pull_with_design_base_prints_stale(self):
+        base = self.head()
+        self.repo.write('pkg/a.py', 'x = 1\n')
+        self.repo.commit('main moves', 'pkg/a.py')
+        self.seed(self.dead('DEAD', scope='pkg/**', design_base=base))
+        change = self.verb('pull', 'DEAD')
+        self.assertIn('took over a dead pull from %s' % GONE, '\n'.join(change.lines))
+        self.assertIn('STALE: main changed pkg/a.py in the design\'s scope since %s; ask a '
+                      'design reviewer to re-check ## Design' % base[:10], change.lines)
+
     def test_release_drops_design(self):
         self.seed(priced('FOO', scope='pkg/**'))
         self.verb('pull', 'FOO', design=True)
@@ -142,6 +195,47 @@ class DesignPull(StoreCase):
                       messages(design=sha))
         self.assertIn('`design_base`: `xyz` is not a commit id - 40 or 64 lower-case hex',
                       messages(design_base='xyz'))
+
+
+class DesignPullsRead(unittest.TestCase):
+    """opener.design_pulls, the guard's read: the live store as the PM data worktree names it,
+    from a linked worktree's root (store_live.live_store_root), no fetch."""
+    STORE, BRANCH = 'kit/backlog', 'kit/x'
+
+    def setUp(self):
+        patch = mock.patch.dict(os.environ, fixture_env(), clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        temp_home(self)
+        self.repo = TempRepo(bare_remote=True)
+        self.addCleanup(self.repo.cleanup)
+        main = self.repo.head()
+        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', main)
+        pm = self.repo.worktree('pm', branch='pmdata')
+        self.repo.write('.kit.json', json.dumps({'backlog': {'store': self.STORE}}) + '\n',
+                        root=pm)
+        paths = ['.kit.json']
+        mine = {'state': 'pulled', 'pulled_at': TODAY, 'pulled_by': self.BRANCH}
+        for rid, fields in (('DES', dict(mine, design=main)),
+                            ('OTHER', dict(mine, pulled_by='kit/other', design=main)),
+                            ('BUILD', dict(mine, design_base=main)),
+                            ('OPEN', {})):
+            self.repo.write(self.STORE + '/%s.md' % rid, priced(rid, **fields)[rid], root=pm)
+            paths.append(self.STORE + '/%s.md' % rid)
+        self.repo.commit('the live store', *paths, cwd=pm)
+        self.wt = self.repo.worktree('x', branch=self.BRANCH)
+
+    def test_only_the_branchs_own_design_pulls_are_read(self):
+        self.assertEqual(opener.design_pulls(self.wt, self.BRANCH), (['DES'], None))
+        self.assertEqual(opener.design_pulls(self.wt, 'kit/other'), (['OTHER'], None))
+        self.assertEqual(opener.design_pulls(self.wt, 'kit/none'), ([], None))
+        self.assertEqual(opener.design_pulls(self.repo.root, self.BRANCH), (['DES'], None))
+
+    def test_a_store_that_cannot_be_read_gives_why(self):
+        with mock.patch.object(pmdata, 'read', side_effect=pmdata.PmDataError('bad json')):
+            got, why = opener.design_pulls(self.wt, self.BRANCH)
+        self.assertIsNone(got)
+        self.assertIn('bad json', why)
 
 
 class SectionSpan(unittest.TestCase):

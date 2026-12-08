@@ -254,7 +254,7 @@ class ReviewerVerdict(GateRepoCase):
                       out)
         self.assertIn('and the Verdict: line', out)
         plant(self.home, RID, handback_turn(report('LAND', tip=self.tip).replace(', copies PASS', '')))
-        self.assertIn("the reviewer %s's Checks: line lacks copies" % RID, self.assert_refused())
+        self.assertIn("the reviewer %s's Checks: line has copies missing" % RID, self.assert_refused())
 
     def test_a_plain_land_over_an_unmet_done_when_is_refused(self):
         unmet = 'Done-when: EX-1 (c) UNMET - no test names it'

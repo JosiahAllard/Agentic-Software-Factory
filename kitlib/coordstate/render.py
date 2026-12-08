@@ -39,6 +39,7 @@ import datetime
 import os
 
 from kitlib.coordstate.log import NOTE_HEAD
+from kitlib.landing import CHECK_CLOSE
 
 CAP = 8 * 1024
 SHOWN_DONE = 5
@@ -138,6 +139,11 @@ def judge(item, record, why, block):
             feed = feed_state(block(item['output'])) if item.get('output') else UNKNOWN
             if feed == POSTED:
                 group, said = LANDED_POSTED, said + '; on the hub feed'
+                # Its own NOTEs only (a batch shares one output), within outcome_block's lines.
+                mine = 'NOTE: %s landed' % item['branch']
+                own = [x for x in block(item['output']) if x.startswith(mine) and CHECK_CLOSE in x]
+                if own:
+                    group, said = TO_REPORT, said + ''.join('; ' + _short(x, 240) for x in own)
             elif feed == PENDING:
                 group, said = IN_FLIGHT, said + '; the feed post is not said yet'
             elif feed == UNKNOWN:

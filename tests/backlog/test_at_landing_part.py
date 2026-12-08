@@ -125,6 +125,17 @@ class PartLanding(StoreLandCase):
         self.assertIn('it released FOO', notes[0])     # what the landing did, by name
         self.assertEqual(self.warnings(out), [])
 
+    def test_a_part_of_id_the_branch_never_pulled_is_surfaced_to_close(self):
+        self.seed(pulled('FOO'), priced('BAR'))
+        out = self.land(self.branch_with('fix\n\nPart-of: BAR\n%s\n' % TRAILERS))
+        self.assertEqual(self.stems(), ['BAR', 'FOO'])
+        self.assertEqual(self.get('BAR').get('state'), 'open')      # nothing closes by itself
+        self.assertEqual(self.started(out, 'closed'), [], out.lines)
+        notes = [l for l in self.notes(out) if at_landing.CHECK_CLOSE in l]
+        self.assertEqual(len(notes), 1, out.lines)
+        self.assertIn('BAR', notes[0])
+        self.assertNotIn('typo', notes[0])
+
     def test_a_part_of_value_with_no_plain_id_still_releases(self):
         self.seed(pulled('FOO'))
         tip = self.branch_with('fix\n\nPart-of: #12\n%s\n' % TRAILERS)

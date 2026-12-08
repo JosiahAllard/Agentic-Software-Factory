@@ -201,6 +201,9 @@ CLOSES_KEY = 'Closes:'
 # The line that makes a landing one part of a record (close_landed): the branch then closes only
 # what its Closes lines name and releases every other record it holds pulled.
 PART_KEY = 'Part-of:'
+# What a NOTE says of a record the landing left open that its commits name: the landing never
+# closes it; kitlib.coordstate.render looks for this phrase (re-exported by kitlib.landing).
+CHECK_CLOSE = 'check Done-when, then close'
 
 
 def trailer_values(message, key):
@@ -231,8 +234,13 @@ def _branch_commits(root, tip, base):
     outside that range; or `(None, why)`. No pathspec, --first-parent or --no-merges: each would
     rewrite %P. The format's separators are %x1f and %x00 (a NUL cannot go into an argument);
     its newline terminator starts each chunk after the first, and the last chunk is only that."""
-    out, why = cmd.run_text(['log', '--format=%H %P%x1f%B%x00', tip, '--not', base, '--'], root,
-                            strip=False)
+    return _log_commits(root, [tip, '--not', base, '--'])
+
+
+def _log_commits(root, args):
+    """`([(sha, parents, message)], None)` of `git log <args>` in `_branch_commits`' format, or
+    `(None, why)`."""
+    out, why = cmd.run_text(['log', '--format=%H %P%x1f%B%x00'] + args, root, strip=False)
     if out is None:
         return None, why
     commits = []
@@ -254,6 +262,27 @@ def _branch_values(root, tip, base, key):
     for _sha, _parents, message in commits:
         values.extend(trailer_values(message, key))
     return values, None
+
+
+PART_CHUNK = 40         # ids per `git log`, so `next --all` stays under the command-line limit
+
+
+def part_landed(ctx, ids):
+    """`{id: sha}`: for each of `ids` that a `Part-of:` line of a commit on the code main (as last
+    fetched: refs.default_base) names, the newest such commit. A scan of the main's whole history
+    (`--grep`), PART_CHUNK ids per git call; {} when main or git cannot be read: a mark only."""
+    ids = list(ids)
+    base = refs.default_base(ctx.root, ctx.code_remote, ctx.code_main)[0] if ids else None
+    found = {}
+    for i in range(0, len(ids) if base else 0, PART_CHUNK):
+        chunk = ids[i:i + PART_CHUNK]
+        commits, _why = _log_commits(ctx.root, [
+            base, '-E', '--grep=^Part-of:.*(%s)' % '|'.join(re.escape(r) for r in chunk), '--'])
+        for sha, _parents, message in commits or ():
+            for rid in closes_ids(trailer_values(message, PART_KEY)):
+                if rid in chunk:
+                    found.setdefault(rid, sha)
+    return found
 
 
 def closes_trailers(root, tip, base):
@@ -486,6 +515,7 @@ class _Seen(object):
 
     def __init__(self):
         self.held, self.part_held, self.read, self.unread = set(), set(), 0, False
+        self.part_open = {}     # Part-of id -> its state, in a store, not the branch's, no Closes
         self.closed, self.released, self.unreleased = set(), [], []
         self.held_back = set()
         self.default, self.live = {}, []
@@ -602,8 +632,14 @@ def close_landed(root, cfg, branch, merge, session=SESSION, tip=None, base=None,
                         'above)' if rid in seen.held_back else
                         'it was not released, and it was not closed either (see the lines '
                         'above)'))
-    stray = [rid for rid in part.ids
-             if rid not in named and rid not in seen.part_held and rid not in seen.default]
+    for rid, state in sorted(seen.part_open.items()):
+        if rid not in seen.part_held and rid not in seen.default:
+            lines.append('NOTE: %s landed, and a Part-of line of its commits names %s, which is %s '
+                         'in the backlog store, not pulled by it, so the landing left it as it is: '
+                         '%s it with: %s' % (branch, rid, state, CHECK_CLOSE, close_command(
+                             root, 'close', rid, '--reason', '"%s"' % landed_reason(merge))))
+    stray = [rid for rid in part.ids if rid not in named and rid not in seen.part_held
+             and rid not in seen.default and rid not in seen.part_open]
     if stray and seen.read and not seen.unread:
         did = []
         if seen.released:
@@ -802,6 +838,10 @@ def _close_in(backend, root, cfg, branch, merge, session, command, named=(), see
         release = held - set(named)
         held = held & set(named)
         seen.part_held.update(rid for rid in part.ids if rid in release)
+        for rid in part.ids:
+            rec = snap.get(rid)
+            if rec is not None and rid not in release and rid not in named:
+                seen.part_open.setdefault(rid, rec.get('state') or '?')
 
     def close_args(rid):
         # An owner-held record's close is `close-held` (kitlib/backlog/roles.py): the printed

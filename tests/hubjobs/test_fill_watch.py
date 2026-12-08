@@ -1225,7 +1225,11 @@ class AutoPullSteps(unittest.TestCase):
 
         def create(main, branch):
             self.made.append((main, branch))
-            return new.Outcome(self.create_code.get(branch, new.OK), ['said'])
+            code = self.create_code.get(branch, new.OK)
+            if code == new.REFUSED:         # a landing's line leads, as inflight.settle's do
+                return new.Outcome(code, ['landing   done after 3s',
+                                          'refused   archive/%s @ abc holds abandoned work' % branch])
+            return new.Outcome(code, ['said'])
 
         def pull(root, rid, branch, sessions, liveness):
             self.asked.append((root, rid, branch, sessions, liveness))
@@ -1282,7 +1286,7 @@ class AutoPullSteps(unittest.TestCase):
         from kitlib.worktree import new
         self.create_code = {'game/fill-ex-a': new.REFUSED}
         got = self.run_pull(['EX-A', 'EX-B'], 1)
-        self.assertEqual(got, ([('EX-B', 'game/fill-ex-b')], [('EX-A', 'worktree')]))
+        self.assertEqual(got, ([('EX-B', 'game/fill-ex-b')], [('EX-A', 'worktree: refused   archive/game/fill-ex-a @ abc holds abandoned work')]))
         self.assertEqual([a[1] for a in self.asked], ['EX-B'])
         self.assertEqual(self.removed, [])
 

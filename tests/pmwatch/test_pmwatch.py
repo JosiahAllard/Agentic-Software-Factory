@@ -117,6 +117,15 @@ class AlertEvents(unittest.TestCase):
         self.assertEqual(W.alert_events(set(), self.d)[0],
                          ["BGFAIL run r-7 repo=kit x", "BGFAIL run r-8 x"])
 
+    def test_an_overrun_alert_is_an_overrun_line_once(self):
+        # kitlib.lock.stale.overrun's file: <run id>-overrun.json, `alert` "overrun".
+        self.put("r-5-overrun", None, raw=json.dumps({
+            "id": "r-5", "alert": "overrun", "repo": "game",
+            "reason": "held 116 min, past 90 min", "stop": "machine_lock.py stop r-5"}))
+        ev, seen = W.alert_events(set(), self.d)
+        self.assertEqual(ev, ["OVERRUN run r-5 repo=game held 116 min, past 90 min"])
+        self.assertEqual(W.alert_events(set(seen), self.d), ([], ["r-5-overrun.json"]))
+
     def test_session_repos_leaves_out_coordinators_and_notes(self):
         path = os.path.join(self.d, "sessions.json")
         with open(path, "w", encoding="utf-8") as f:

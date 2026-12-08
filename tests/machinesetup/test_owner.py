@@ -227,8 +227,8 @@ class Hosts(unittest.TestCase):
         self.assertEqual(calls, ['ctx'])
         self.assertEqual(plan.changes, [])
         self.assertEqual(plan.notes['plugin'], [
-            'codex: not installed. Machine setup installs no plugin for this host yet: its files are '
-            'review templates, not installed (hosts/codex/README.md)'])
+            'codex: not installed. Machine setup installs no plugin for this host yet: its README says '
+            'how it is installed (hosts/codex/README.md)'])
 
 
 class Prompt(unittest.TestCase):

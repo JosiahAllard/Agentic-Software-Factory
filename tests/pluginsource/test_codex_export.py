@@ -2,7 +2,8 @@
 at .codex-plugin/plugin.json, stamped; write_marketplace writes Codex's marketplace beside Claude's;
 hosts.codex.adapter.plugin_install installs the export by `codex plugin add` (a stand-in runs it),
 pm-kit, then the hooks plugin pm-kit-hooks only when Codex does not hold its bytes, so a new kit
-version asks no new hook trust; and refresh's prune keeps the export Codex's cache was installed from. Temp folders and a fake
+version asks no new hook trust; the kit-<role>.toml roles follow pm-kit into <CODEX_HOME>\\agents; and
+refresh's prune keeps the export Codex's cache was installed from. Temp folders and a fake
 codex.exe only: no real ~/.codex is read and no codex runs."""
 import datetime
 import json
@@ -12,8 +13,10 @@ import tempfile
 import unittest
 from unittest import mock
 
+from hosts.codex.adapter import content
 from hosts.codex.adapter import plugin_copy as codex
 from hosts.codex.adapter import plugin_install as pi
+from kitlib import platform as kitplatform
 from kitlib.pluginsource import (
     layout as plugin_layout, export as plugin_export, state as plugin_state, prune as plugin_prune,
     refresh as plugin_refresh)
@@ -641,6 +644,255 @@ class RefreshTest(Base):
         self.assertEqual(calls, [[os.path.realpath(exe), 'plugin', 'add', 'pm-kit@pm-kit']])
         self.assertIn('codex: FAILED: codex plugin add pm-kit@pm-kit exited 1: stand-in', self.text())
         self.assertTrue(os.path.isfile(os.path.join(self.k.root, sha[:12], '.codex-plugin', 'plugin.json')))
+
+    def test_a_kit_update_puts_the_current_roles_where_codex_loads_them(self):
+        roles = {content.CodexContent.role_path(r): role_file(r) for r in ('a', 'b')}
+        sha = self.push(dict(roles, **{'hosts/codex/shell/plugin.json': CODEX_MANIFEST}))
+        home = os.path.join(self.k.base, 'codex-home')
+        write(os.path.join(home, 'config.toml'), "[marketplaces.pm-kit]\nsource = '%s'\n\n"
+              "[plugins.\"pm-kit@pm-kit\"]\nenabled = true\n" % self.k.root)
+        write(os.path.join(home, 'agents', 'worker.toml'), 'name = "worker"\n')      # not the kit's
+        exe = os.path.join(self.k.base, 'codex.exe')
+        write(exe, 'x\n')
+        export = os.path.join(self.k.root, sha[:12])
+
+        def add(argv, env):       # codex plugin add: Codex copies the export's version into its cache
+            if argv[-1] != pi.KEY:
+                return Done(1, b'', b'stand-in')
+            version = pi.manifest_version(export)
+            write(os.path.join(env['CODEX_HOME'], 'plugins', 'cache', 'pm-kit', 'pm-kit', version,
+                               plugin_layout.MARKER), '{"sha": "%s"}\n' % sha)
+            return Done(0)
+        for name, value in (('_run', add), ('codex_running', lambda: False)):
+            patcher = mock.patch.object(pi, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        f = self.k.folders('.claude')
+        self.k.seed_migrated(f)
+        runner = accounts.Runner(self.k.home, claude='claude.cmd', run_proc=FakeProc())
+        step = codex.Step(environ={'CODEX_HOME': home, 'PM_KIT_CODEX_EXE': exe, 'PATH': ''})
+        code = plugin_refresh.refresh(self.k.kit, self.s, f, self.lines.append, apply=True, runner=runner, now=NOW,
+                                      own=(1234, 99), alive=lambda pid, ctime: False, copies=[step],
+                                      in_use=lambda: plugin_prune.InUse(['x'], set(), []))
+        self.assertEqual(code, 0, self.lines)
+        self.assertEqual(sorted(os.listdir(os.path.join(home, 'agents'))), ['kit-a.toml', 'kit-b.toml', 'worker.toml'],
+                         self.lines)
+        self.assertEqual({r: read(os.path.join(home, 'agents', 'kit-%s.toml' % r)) for r in ('a', 'b')},
+                         {r: role_file(r) for r in ('a', 'b')}, self.lines)
+        self.assertEqual(read(os.path.join(home, 'agents', 'worker.toml')), 'name = "worker"\n')
+        self.assertIn('codex: agent roles: wrote 2, removed 0 in %s' % os.path.join(home, 'agents'), self.text())
+
+
+def role_file(role, body='x'):
+    """A rendered role file's text: the renderer's generated-file line first."""
+    return '# %s\nname = "kit-%s"\ndeveloper_instructions = "%s"\n' % (
+        content.banner(content.role_source(role)), role, body)
+
+
+class AgentsTest(InstallCase):
+    """The kit-<role>.toml roles follow pm-kit into <CODEX_HOME>\\agents (plugin_install.install_agents,
+    run by the step when pm-kit is current or added); a file that is not the kit's is never touched."""
+
+    def setUp(self):
+        super().setUp()
+        pi.marketplace(self.export, lambda line: None, apply=True)
+        self.cache('1.0.0-main.2')                 # pm-kit current: no add needed
+        self.hooks_cache()
+        for r in ('a', 'b'):
+            write(os.path.join(self.export, *content.CodexContent.role_path(r).split('/')), role_file(r))
+        self.agents = os.path.join(self.home, 'agents')
+
+    def step(self, apply=True, **env):
+        codex.Step(environ=dict(self.env, CODEX_HOME=self.home, **env))(self.export, self.lines.append, apply)
+
+    def role(self, name):
+        return read(os.path.join(self.agents, name))
+
+    def test_apply_writes_each_role_removes_a_retired_one_and_leaves_the_rest(self):
+        write(os.path.join(self.agents, 'worker.toml'), 'name = "worker"\n')
+        write(os.path.join(self.agents, 'kit-old.toml'), role_file('old'))
+        write(os.path.join(self.agents, 'kit-mine.toml'), 'name = "kit-mine"\n')
+        write(os.path.join(self.agents, 'kit-b.toml'), role_file('b', 'stale'))
+        self.step()
+        self.assertEqual((self.role('kit-a.toml'), self.role('kit-b.toml')), (role_file('a'), role_file('b')))
+        self.assertEqual(sorted(os.listdir(self.agents)), ['kit-a.toml', 'kit-b.toml', 'kit-mine.toml', 'worker.toml'])
+        self.assertEqual(self.role('worker.toml'), 'name = "worker"\n')
+        self.assertEqual(self.role('kit-mine.toml'), 'name = "kit-mine"\n')
+        self.assertIn("codex: %s is not the kit's" % os.path.join(self.agents, 'kit-mine.toml'), self.text())
+        self.assertIn('codex: agent roles: wrote 2, removed 1 in %s' % self.agents, self.text())
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_role_file_that_is_not_the_kits_is_left_as_it_is(self):
+        write(os.path.join(self.agents, 'kit-a.toml'), 'name = "kit-a"\n')
+        self.step()
+        self.assertEqual(self.role('kit-a.toml'), 'name = "kit-a"\n')
+        self.assertIn("codex: %s is not the kit's" % os.path.join(self.agents, 'kit-a.toml'), self.text())
+
+    def test_current_roles_are_a_line_and_no_write(self):
+        self.step()
+        self.lines[:] = []
+        self.step()
+        self.assertIn('codex: agent roles current (%s)' % self.agents, self.text())
+        self.assertNotIn('wrote', self.text())
+
+    def test_a_dry_run_names_the_writes_and_writes_nothing(self):
+        self.step(apply=False)
+        self.assertFalse(os.path.exists(self.agents))
+        self.assertIn('codex: would write agent roles a, b and remove none in %s' % self.agents, self.text())
+
+    def test_an_export_with_no_role_file_writes_and_removes_nothing(self):
+        gitfixture.rmtree(os.path.join(self.export, *content.AGENTS_REL.split('/')))
+        write(os.path.join(self.agents, 'kit-x.toml'), role_file('x'))
+        self.step()
+        self.assertEqual(os.listdir(self.agents), ['kit-x.toml'])
+        self.assertEqual(self.role('kit-x.toml'), role_file('x'))
+        self.assertIn('has no hosts/codex/shell/agents/kit-*.toml: agent roles left as they are', self.text())
+
+    def test_a_deferred_pm_kit_add_writes_no_roles(self):
+        gitfixture.rmtree(os.path.join(self.home, 'plugins', 'cache', 'pm-kit', 'pm-kit'))
+        with mock.patch.object(pi, 'codex_running', lambda: True):
+            self.step()
+        self.assertIn(pi.DEFERRED, self.lines)
+        self.assertFalse(os.path.exists(self.agents))
+
+    def test_pm_kit_current_while_codex_runs_writes_the_roles_whatever_the_hooks_add_did(self):
+        gitfixture.rmtree(os.path.join(self.home, 'plugins', 'cache', 'pm-kit', 'pm-kit-hooks'))
+        with mock.patch.object(pi, 'codex_running', lambda: True):
+            self.step()
+        self.assertIn(pi.DEFERRED, self.lines)                   # the pm-kit-hooks add
+        self.assertEqual(self.role('kit-a.toml'), role_file('a'))
+
+    def test_a_marked_session_writes_no_roles(self):
+        self.step(PM_KIT_ROLE='pm')
+        self.assertFalse(os.path.exists(self.agents))
+
+    def test_a_junction_for_the_agents_folder_is_refused_and_sets_no_flag(self):
+        elsewhere = os.path.join(self.base, 'elsewhere')
+        os.makedirs(elsewhere)
+        link(elsewhere, self.agents)
+        self.step()
+        self.assertEqual(os.listdir(elsewhere), [])
+        self.assertIn('codex: FAILED: agent roles not written to %s' % self.agents, self.text())
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_file_where_the_agents_folder_goes_is_failed_and_sets_no_flag(self):
+        write(self.agents, 'a file\n')
+        self.step()
+        self.assertIn('codex: FAILED: agent roles not written to %s' % self.agents, self.text())
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def held(self, platform_name):
+        """A step whose first os.replace onto a role file is refused (PermissionError), on `platform_name`."""
+        real = os.replace
+        calls = []
+
+        def replace(src, dst, *a, **kw):
+            if os.path.dirname(str(dst)) == self.agents:
+                calls.append(dst)
+                if len(calls) == 1:
+                    raise PermissionError(13, 'in use', dst)
+            return real(src, dst, *a, **kw)
+        with mock.patch.object(pi.os, 'replace', replace), mock.patch.object(kitplatform, 'NAME', platform_name):
+            self.step()
+        return calls
+
+    def test_on_windows_a_role_file_still_held_is_a_deferral_and_the_next_role_is_written(self):
+        self.held('windows')
+        held = os.path.join(self.agents, 'kit-a.toml')
+        self.assertFalse(os.path.exists(held))
+        self.assertFalse(os.path.exists(held + '.tmp'))           # the .tmp goes when replace fails
+        self.assertEqual(self.role('kit-b.toml'), role_file('b'))
+        flag = plugin_state.pending(self.root)['codex']
+        self.assertTrue(flag.startswith('codex: deferred: agent role files held open or denied: %s' % held), flag)
+        self.assertIn(flag, self.lines)
+
+    def test_on_windows_a_retired_role_still_held_is_a_deferral_naming_it(self):
+        old = os.path.join(self.agents, 'kit-old.toml')
+        write(old, role_file('old'))
+
+        real = os.remove
+
+        def remove(path, *a, **kw):
+            if str(path) == old:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(pi.os, 'remove', remove), mock.patch.object(kitplatform, 'NAME', 'windows'):
+            self.step()
+        self.assertEqual(self.role('kit-old.toml'), role_file('old'))
+        self.assertEqual(self.role('kit-a.toml'), role_file('a'))
+        flag = plugin_state.pending(self.root)['codex']
+        self.assertTrue(flag.startswith('codex: deferred: agent role files held open or denied: %s' % old), flag)
+
+    def test_a_retired_role_gone_before_its_remove_counts_as_removed(self):
+        old = os.path.join(self.agents, 'kit-old.toml')
+        write(old, role_file('old'))
+        real = os.remove
+
+        def remove(path, *a, **kw):
+            if str(path) == old:
+                real(path)
+                raise FileNotFoundError(2, 'gone', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(pi.os, 'remove', remove):
+            self.step()
+        self.assertIn('codex: agent roles: wrote 2, removed 1 in %s' % self.agents, self.text())
+        self.assertNotIn('FAILED', self.text())
+
+    def test_a_permission_error_opening_the_tmp_is_failed_and_sets_no_flag(self):
+        real = os.open
+
+        def refuse(path, *a, **kw):
+            if str(path).endswith('.tmp'):
+                raise PermissionError(13, 'denied', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(os, 'open', refuse), mock.patch.object(kitplatform, 'NAME', 'windows'):
+            self.step()
+        for r in ('a', 'b'):
+            self.assertIn('codex: FAILED: agent role %s not written' % os.path.join(self.agents, 'kit-%s.toml' % r),
+                          self.text())
+        self.assertEqual(os.listdir(self.agents), [])
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_link_at_a_role_file_is_refused_and_the_next_role_is_written(self):
+        elsewhere = os.path.join(self.base, 'elsewhere')
+        os.makedirs(elsewhere)
+        os.makedirs(self.agents)
+        link(elsewhere, os.path.join(self.agents, 'kit-a.toml'))
+        self.step()
+        self.assertEqual(os.listdir(elsewhere), [])
+        self.assertIn('codex: FAILED: agent role %s not read: a link' % os.path.join(self.agents, 'kit-a.toml'),
+                      self.text())
+        self.assertEqual(self.role('kit-b.toml'), role_file('b'))
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_tmp_name_taken_by_a_file_link_is_never_written_through(self):
+        theirs = os.path.join(self.base, 'theirs.toml')
+        write(theirs, 'theirs\n')
+        os.makedirs(self.agents)
+        try:
+            os.symlink(theirs, os.path.join(self.agents, 'kit-a.toml.tmp'))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest('cannot make a file symlink here: %s' % e)
+        self.step()
+        self.assertEqual(read(theirs), 'theirs\n')
+        self.assertEqual(self.role('kit-a.toml'), role_file('a'))
+
+    def test_a_file_named_a_role_in_another_case_is_left_as_it_is(self):
+        mine = os.path.join(self.agents, 'Kit-a.toml')
+        write(mine, 'name = "mine"\n')
+        if not os.path.exists(os.path.join(self.agents, 'kit-a.toml')):
+            self.skipTest('this file system tells names apart by case')
+        self.step()
+        self.assertEqual(sorted(os.listdir(self.agents)), ['Kit-a.toml', 'kit-b.toml'])
+        self.assertEqual(read(mine), 'name = "mine"\n')
+        self.assertIn("codex: %s is there in another case" % os.path.join(self.agents, 'kit-a.toml'), self.text())
+
+    def test_on_linux_a_permission_error_is_failed_and_sets_no_flag(self):
+        self.held('linux')
+        self.assertIn('codex: FAILED: agent role %s not written' % os.path.join(self.agents, 'kit-a.toml'),
+                      self.text())
+        self.assertEqual(self.role('kit-b.toml'), role_file('b'))
+        self.assertEqual(plugin_state.pending(self.root), {})
 
 
 if __name__ == '__main__':

@@ -1,10 +1,11 @@
 # Codex host
 
 Codex's slot in the multi-host kit (docs/new-host.md): the Codex
-companion plugin's behaviour on the host contract. **Nothing here is installed or activated on any
-machine, and live parity with the default host is not verified.** The package passes the conformance
-suite on payloads in the branch's recorded shapes; no installed Codex client has run it. Every
-rendered agent file says so in its header comment.
+companion plugin's behaviour on the host contract. **Live parity with the default host is not
+verified.** The package passes the conformance suite on payloads in the branch's recorded shapes; no
+installed Codex client has run it. Once the owner has installed the plugin, each kit version reaches
+Codex through `plugin_refresh.py --apply` (by hand or the hub's refresh job): the plugin, its hooks
+plugin and the agent roles (docs/plugin-source.md "Codex").
 
 ## What is here
 
@@ -13,7 +14,7 @@ rendered agent file says so in its header comment.
 | Registry entry | `hosts.json` `codex` | Windows and Linux; hooks PreToolUse, SessionStart, PostCompact, SubagentStart; no ask; no subagent identity in hooks; MCP; skills; TOML agents |
 | Hook entry | the plugin `pm-kit-hooks` (`shell/hooks-plugin/`, fixed bytes, not rendered): its stub `pm_kit_hook.py` runs `boot/hook.py codex <event>`, the kit's one entry, from the `pm-kit` export Codex installed beside it (docs/plugin-source.md "Codex hooks plugin") | no call passes before boot (`fast_path: none`: a Codex chat is never the owner, so even a tool `hosts.json` `hook.guarded_tools` leaves out goes to the guard); every PreToolUse goes through `kitlib.hookrun.main` (`ADAPTER.DEADLINE`, 7 s for the whole call, boot included) with Codex's parse, screen and render; a start event adds the kit header (and a coordinator's start checks, `ADAPTER.start_text`) |
 | Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools, `apply_patch` through the shell, calls the guard cannot fully judge (no named shell, cmd.exe, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused |
-| Agents | `shell/agents/kit-<role>.toml` | every role, rendered from `content/` (`python tools/render_content.py`), each agent file opening with the generated-file line; the skills are not copied: Codex loads `content/skills/` and each `content/packs/<pack>/skills/` from the export; the guard refuses a hand edit (docs/guard-jail-roles.md "Generated files"); review templates, not installed |
+| Agents | `shell/agents/kit-<role>.toml` | every role, rendered from `content/` (`python tools/render_content.py`), each agent file opening with the generated-file line; the skills are not copied: Codex loads `content/skills/` and each `content/packs/<pack>/skills/` from the export; the guard refuses a hand edit (docs/guard-jail-roles.md "Generated files"); a plugin cannot carry them, so the Codex refresh step copies them into `<CODEX_HOME>\agents` when `pm-kit` is current or added, and removes a retired role it wrote, never touching another file there (`adapter/plugin_install.py` `install_agents`) |
 | Manifests | `shell/plugin.json`, `shell/mcp.json`; the hooks plugin's `shell/hooks-plugin/hooks/hooks.json` | `plugin.json` and `mcp.json` rendered from `kit.json`; the plugin export places `shell/plugin.json` at `.codex-plugin/plugin.json`, stamped, and its paths (`./content/skills/`, each pack's `./content/packs/<pack>/skills/` that holds a skill, `mcp.json`) are from the export folder's root (docs/plugin-source.md "Codex"); it names no hooks. The hooks plugin is written by hand and pinned, held equal to the renderer's `hooks()` (tests/pluginsource/test_codex_hooks.py) |
 | Lock MCP | `shell/mcp/lock_server.py` | the lock's read tools, server `machine-lock`, run without an approval prompt (`default_tools_approval_mode = "approve"`, in mcp.json and the launcher's override; not verified from mcp.json, docs/mcp-port.md "Not verified"); the lock server has no write tools on any host (docs/lock-mcp.md "No write tools"), and `adapter/lock.py` lists and answers nothing else |
 | Hub MCP | `shell/mcp/hub_server.py` | the hub's tools (docs/hub-mcp.md), server `hub`; a marked session is refused them by `adapter/policy.py` |
@@ -98,7 +99,7 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
 - **Agent spawning and messaging are refused in marked sessions.** The launcher can plan a launch,
   and managed launcher, controller and landing execution stay disabled. The rendered coordinator
   guidance applies where the host exposes and permits native collaboration with its own kit workers.
-- `python <kit>/tools/plugin_refresh.py --apply`, from the owner's session, installs the export into Codex with `codex plugin add pm-kit@pm-kit`, then `codex plugin add pm-kit-hooks@pm-kit` when Codex does not hold its bytes, once config.toml names the export's `pm-kit` marketplace; it prints the switch steps while it names only the old `pm-kit-local` copy. That old copy is no longer refreshed (`adapter/plugin_copy.py`, the step `ADAPTER.plugin_copy` hands it; docs/plugin-source.md "Host plugin copies"). The owner trusts the four `pm-kit-hooks` hooks once; a new kit version asks nothing, and only a change to the hooks plugin's bytes asks again.
+- `python <kit>/tools/plugin_refresh.py --apply`, from the owner's session, installs the export into Codex with `codex plugin add pm-kit@pm-kit`, then `codex plugin add pm-kit-hooks@pm-kit` when Codex does not hold its bytes, once config.toml names the export's `pm-kit` marketplace; it prints the switch steps while it names only the old `pm-kit-local` copy. That old copy is no longer refreshed (`adapter/plugin_copy.py`, the step `ADAPTER.plugin_copy` hands it; docs/plugin-source.md "Host plugin copies"). The same run then writes the `kit-<role>.toml` agent roles into `<CODEX_HOME>\agents`; a role file Codex holds open is deferred like an add. Not verified: whether a running Codex loads a new role before it restarts. The owner trusts the four `pm-kit-hooks` hooks once; a new kit version asks nothing, and only a change to the hooks plugin's bytes asks again.
 - A main checkout with no `.kit.json` lets a force push to main through, as the shared guard does
   on every host today (baseline behaviour, not this host's). The runtime broker refuses every call
   while a `.kit.json` exists but does not load (`host-runtime-error`).

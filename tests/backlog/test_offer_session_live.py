@@ -119,8 +119,8 @@ class SessionLive(unittest.TestCase):
         # same scope, the successor -a3 running.
         s = snap(priced('A', priority='1', scope='tools/**', session='x-coordinator-a1'),
                  priced('B', priority='2', scope='tools/pieces.json'))
-        stems = {'retribution': 'x-coordinator'}
-        for session in ('x-coordinator-a3', 'retribution'):
+        stems = {'lane': 'x-coordinator'}
+        for session in ('x-coordinator-a3', 'lane'):
             with self.subTest(session=session):
                 live = liveness(stems, names=['x-coordinator-a3'])
                 ids, _passed = offer(s, live, session=session)
@@ -136,7 +136,7 @@ class SessionLive(unittest.TestCase):
     def test_a_full_name_reserves_nothing_once_no_session_of_its_stem_runs(self):
         s = snap(priced('A', priority='1', scope='tools/**', session='x-coordinator-a1'),
                  priced('B', priority='2', scope='tools/pieces.json'))
-        live = liveness({'retribution': 'x-coordinator'}, names=['other-a1'])
+        live = liveness({'lane': 'x-coordinator'}, names=['other-a1'])
         ids, passed = offer(s, live, session=None)
         self.assertEqual((ids, passed), (['B'], {}))
         self.assertEqual(omod.idle_lines(live), ['NOTE: A (session x-coordinator-a1 not running) '

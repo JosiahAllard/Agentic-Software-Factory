@@ -252,7 +252,7 @@ class Siblings(Base):
         self.assertEqual(d.instead, DESIGN_FIRST_INSTEAD % W.fwd(os.path.abspath(target)))
 
     def test_a_coordinator_writes_a_pointer_of_any_checkout_of_its_repository(self):
-        # GUARD-WRITE-JAIL-CWD-DRIFT: from a linked worktree (a drifted cwd), not only from the main checkout
+        # a coordinator whose cd moved its folder into a linked worktree, not only one in the main checkout
         main_ptr = os.path.join(self.w.main, '.git', dr.POINTER)
         for target in (self.pointer(), self.pointer('wt'), main_ptr):
             for cwd in (self.w.wt, self.w.sib, self.w.main):

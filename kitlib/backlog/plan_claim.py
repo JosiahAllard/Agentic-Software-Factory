@@ -72,7 +72,7 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     if rec.get('priority') == rmod.RETIRED_PRIORITY:
         # a leftover owner hold: pricing it would lift the hold, so name the hold, not a price
         raise Refusal('`%s` is `priority: -1`, a retired owner hold, never pulled or priced away: '
-                      'the owner or the PM moves it to an owner hold, %s'
+                      'the owner moves it to an owner hold, %s'
                       % (rid, rmod.OWNER_HOLD_FORM % {'hub': kitroot.command('hub'), 'id': rid}))
     if blocker is not None:
         other = snap.get(blocker)

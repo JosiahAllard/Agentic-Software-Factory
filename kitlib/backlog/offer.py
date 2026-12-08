@@ -1025,8 +1025,8 @@ def restore_lines(snap, session, history):
 
 def releasable_line(rec, rank, member, why, reason):
     """`next`'s RELEASABLE line: what is met, and the `unblock` that ends the hold. An `owner`
-    member is the PM's or the owner's to clear (the unblock-owner row)."""
-    who = "the PM's (unblock-owner): " if member == 'owner' else ''
+    member is the owner's to clear (the unblock-owner row)."""
+    who = "the owner's (unblock-owner): " if member == 'owner' else ''
     return 'RELEASABLE %s (rank %s): %s -> %s`unblock %s --on %s --reason "%s"`' % (
         rec.id, rank, why, who, rec.id, member, reason)
 

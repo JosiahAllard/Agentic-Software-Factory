@@ -20,7 +20,7 @@ def ref_delete_hint(ctx, gc, top, cwd, short, longs, pos, cleanup=False):
     shares its refs, so neither a worktree nor the lander carries a ref delete to main: a branch
     goes with git branch -d, which refuses an unmerged one; a stray ref (stray_ref) is shown, and
     a coordinator deletes it in its own repository (`cleanup`: the session is one); any other ref
-    is shown, and the PM deletes it; a guarded main is never offered to branch -d. Both run in
+    is shown, and the owner deletes it; a guarded main is never offered to branch -d. Both run in
     the session's own worktree of this main checkout when it has one. None too for a ref
     git_shared_ref lets any session delete (scratch_ref): only where it runs is wrong, and
     git_in_worktree says so."""
@@ -45,7 +45,7 @@ def ref_delete_hint(ctx, gc, top, cwd, short, longs, pos, cleanup=False):
         return ('%s A ref outside refs/heads, refs/tags, refs/stash and refs/backlog is a coordinator\'s '
                 'to delete: %s. To show it:' %
                 (shared, who), 'git -C %s show-ref %s' % (at, name))
-    return ('%s A ref other than a branch is the PM\'s to delete; to show it:' % shared,
+    return ('%s A ref other than a branch is the owner\'s to delete; to show it:' % shared,
             'git -C %s show-ref %s' % (at, name or '<ref>'))
 
 
@@ -123,11 +123,6 @@ def main_names(ctx, where):
     if cfg is not None:
         names.update(str(b).lower() for b in _guarded_mains(cfg) if b)
     return names
-
-
-def shared_ref_held(event, ctx):
-    """True for a session git_shared_ref holds: an agent session (agent_session) but the PM's."""
-    return agent_session(event, ctx) and str(session_mark(event, ctx) or '').lower() != 'pm'
 
 
 def _in_temp(ctx, path):
@@ -261,7 +256,7 @@ SHARED_REFS = 'every worktree of this repository shares its refs, so a change ma
 SHARED_REF_ALLOWED = 'An agent session writes refs/tmp/<name> (its scratch space), the per-worktree refs ' \
                      '(refs/bisect/, refs/worktree/, refs/rewritten/, <NAME>_HEAD) and, in its own worktree, HEAD ' \
                      'and the branch checked out there; a coordinator deletes a ref outside refs/heads, refs/tags, ' \
-                     'refs/stash and refs/backlog in its own repository; any other ref is the PM\'s.'
+                     'refs/stash and refs/backlog in its own repository; any other ref is the owner\'s.'
 
 
 def _shared_scene(ctx, gc, cwd):
@@ -281,7 +276,7 @@ def _shared_scene(ctx, gc, cwd):
 
 
 def git_shared_ref(event, ctx, cmd, gc, cwd, role):
-    """`git update-ref` by a held session (shared_ref_held), from any checkout: every worktree of a
+    """`git update-ref` by an agent session (agent_session), from any checkout: every worktree of a
     repository shares its refs, so a worktree reaches main as surely as the main checkout. It may
     write scratch_ref names, and in a linked worktree its HEAD and the branch checked out there
     (never a guarded main); it deletes only scratch_ref names, and a coordinator's main session
@@ -290,7 +285,7 @@ def git_shared_ref(event, ctx, cmd, gc, cwd, role):
     it. A scratch repository (_scratch_repo: in a temp root, no
     link out of its git directory) is not judged. Neither the PM data worktree nor, while the
     guard cannot tell it (ctx.pm_data_error), any linked worktree gets the HEAD allowance."""
-    if not shared_ref_held(event, ctx):
+    if not agent_session(event, ctx):
         return None
     text = bare(cmd)
     short, longs, pos = _opts('update-ref', gc.rest)
@@ -1006,12 +1001,12 @@ def _judge_refs(event, ctx, cmd, gc, cwd, role, refs, unread):
     """git-shared-ref for a git form other than update-ref: `refs` [(ref, delete, what, instead)]
     the refs it writes or deletes (`what` a phrase for the refusal, None for "writes/deletes
     <ref>"; `instead` (sentence, command with <at> and maybe <temp>, the temp folder), None for show-ref), `unread` why the guard
-    cannot tell them (None when it can). As git_shared_ref: only a held session
-    (shared_ref_held), not in a scratch repository (_scratch_repo), each ref by _ref_ok; no form
+    cannot tell them (None when it can). As git_shared_ref: only an agent session
+    (agent_session), not in a scratch repository (_scratch_repo), each ref by _ref_ok; no form
     here writes through HEAD. A fetch, pull or `remote update|prune` on config the guard does not
     read (_injected_config) is refused whatever refs it names."""
     injected = _injected_config(gc)
-    if (not refs and not unread and not injected) or not shared_ref_held(event, ctx):
+    if (not refs and not unread and not injected) or not agent_session(event, ctx):
         return None
     place, _top, at, where = _shared_scene(ctx, gc, cwd)
     if _scratch_repo(ctx, place):
@@ -1046,7 +1041,7 @@ def _judge_refs(event, ctx, cmd, gc, cwd, role, refs, unread):
 def git_shared_ref_forms(event, ctx, cmd, gc, cwd, role):
     """git-shared-ref for the forms REF_FORM_READERS reads (SHARED_REF_FORMS, branch and worktree),
     each given the Place git runs in (None when the text does not name it)."""
-    if not shared_ref_held(event, ctx):
+    if not agent_session(event, ctx):
         return None
     place = ctx.place(gc.dir) if gc.dir and not gc.unknown and not gc.blind else None
     refs, unread = REF_FORM_READERS[gc.sub](gc, place)
@@ -1127,7 +1122,7 @@ def git_shared_push(event, ctx, cmd, gc, cwd, role):
     delete; a refspec with no `:` is a no-op. --all, --mirror, --branches, --tags, --prune, no
     refspec, a computed refspec, or a repository the guard cannot tell with a refspec that writes,
     are unread."""
-    if not shared_ref_held(event, ctx):
+    if not agent_session(event, ctx):
         return None
     short, longs, pos = _opts('push', gc.rest)
     remote = (pos[0].text, computed_word(pos[0])) if pos else _long_value('push', gc.rest, 'repo')

@@ -326,7 +326,7 @@ def shared_of(ctx):
 
 def refuse_top(rid, verb, rows):
     """A write planned without the role check (`role_checked` false: a library caller, not
-    tools/backlog.py or an owner route) refuses when it takes a row only the owner and the PM may
+    tools/backlog.py or an owner route) refuses when it takes a row only the owner may
     take (policy.top_only of sort's `rows`): the role check decides those, not the plan."""
     top = policy.top_only(rows)
     if top:

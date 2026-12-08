@@ -17,7 +17,7 @@ from .plan import (_text, branch_name_error, live_client_end_error, reason_error
 from .store import Change
 from .store_read import id_refusal
 
-RULED_PRICE_BY = ('owner', 'pm')
+RULED_PRICE_BY = ('owner',)
 ADD_BODY = ('## Why this is here\n\nRecorded by `backlog.py add`. Unprioritised on purpose: '
             'prioritising it is a separate act by somebody not mid-discovery.\n')
 # The longest `--summary` the CLI's `add` takes: the summary is the record's title, one line a
@@ -363,7 +363,7 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
              may_collide=False, add_scope=(), drop_scope=()):
     """Edit fields and/or the body. `changes` is `[(key, [values])]`.
 
-    - Who may move an owner's or the PM's price, or clear the owner from `blocked_on`, is the
+    - Who may move an owner's price, or clear the owner from `blocked_on`, is the
       role check's (kitlib/backlog/roles.py: set-price-owner, unblock-owner). `role_checked`
       says the caller ran it (opener for tools/backlog.py, the hub's owner routes); without it
       such a write refuses (refuse_top).
@@ -378,7 +378,7 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
       by `set-status parked` and `unpark`.
     - `priority_ruling`, `hold_ruling`, `resume` and `priority_per` (UNWRITTEN) are never
       written; `unset` of
-      one clears it. Clearing `resume` is the owner's and the PM's (policy.OWNER_CLEARS, the
+      one clears it. Clearing `resume` is the owner's alone (policy.OWNER_CLEARS, the
       `set-price-owner` row), so without the role check it refuses (refuse_top).
     - On a pulled record, `scope` members no old member covers (widened_members) that collide
       with a live pull, or overlap a path another live pull's branch changed (the fold-in guard,
@@ -464,7 +464,7 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
     new_by = dict(changes).get('priority_by', [None])[0]
     if 'priority' in keys and rmod.is_owner_held(rec) and new_by not in RULED_PRICE_BY:
         raise Refusal('`%s` is owner-held (%s), so its priority changes only with `--priority-by '
-                      'owner|pm`' % (rid, rmod.owner_hold_label(rec)))
+                      'owner`' % (rid, rmod.owner_hold_label(rec)))
 
     moved = [k for k in rmod.PRIORITY_KEYS if rec.all(k) != get(k)]
     priced = [k for k in moved if k != 'priority_ruling']

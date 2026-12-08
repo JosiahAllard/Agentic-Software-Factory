@@ -46,7 +46,7 @@ def _claim_subject(verb, rid, reason, flag):
 def refuse_unchecked_end(rec, verb, role_checked):
     """`close`, `retire` and `delete` of an owner-held record (`close-held`), and `retire` or
     `delete` of one the owner priced (`priority_by: owner`, `retire-priced`), are the owner's
-    and the PM's (kitlib/backlog/roles.py): without `role_checked` (a landing's close, a library caller) the
+    alone (kitlib/backlog/roles.py): without `role_checked` (a landing's close, a library caller) the
     write refuses (refuse_top)."""
     if not role_checked:
         refuse_top(rec.id, verb, policy.sort(verb, {}, rec))
@@ -70,7 +70,7 @@ def plan_close(snap, ctx, rid, reason, role_checked=False):
 
 def plan_retire(snap, ctx, rid, why, role_checked=False):
     """The work should not be done: delete the record. An owner-held or owner-priced record is
-    the owner's and the PM's (refuse_unchecked_end). A pull whose branch is live refuses, as
+    the owner's alone (refuse_unchecked_end). A pull whose branch is live refuses, as
     `delete` does (`_refuse_live_pulls`); a dead pull goes with the record."""
     rec = require(snap, rid)
     subject = _claim_subject('retires', rid, why, '--why')

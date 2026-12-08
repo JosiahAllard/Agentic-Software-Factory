@@ -141,7 +141,7 @@ class TheOwnerTests(Base):
 
     def test_the_ledgers_wider_refusals_bind_an_unmarked_codex_chat(self):
         self.assertTrue(rules.ledger_wide_binds(self.act(), self.ctx(CODEX)))
-        self.assertFalse(rules.ledger_wide_binds(self.act(), self.ctx(CODEX, 'pm')))
+        self.assertTrue(rules.ledger_wide_binds(self.act(), self.ctx(CODEX, 'pm')))
         self.assertFalse(rules.ledger_wide_binds(self.act(), self.ctx(CLAUDE)))
 
     def test_gate_allow_is_not_the_codex_chats(self):

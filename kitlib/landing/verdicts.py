@@ -412,10 +412,12 @@ def design_of(text):
 
 
 def branch_block(text, branch):
-    """The blocks of a design review's report `text` for `branch`, each block's text: a `Branch: <b>`
-    line (its value without markdown decoration and backticks) opens one, which runs to the next such
-    line or the end; text before the first is in none. Only a value that is exactly `branch`, case
-    included, counts: [] when there is none, two or more when the report repeats it. Pure."""
+    """The blocks of a design review's report `text` for `branch`, each block's text. A report with
+    one `Branch: <b>` line (its value without markdown decoration and backticks) is that line's block
+    whole, so its lines may come in any order (`Design-file:` above `Branch:`). In a report with two
+    or more, each opens a block that runs to the next such line or the end; text before the first is
+    in none. Only a value that is exactly `branch`, case included, counts: [] when there is none, two
+    or more when the report repeats it. Pure."""
     blocks = []
     for line in (text or '').splitlines():
         head = BRANCH_HEAD.match(line)
@@ -425,6 +427,8 @@ def branch_block(text, branch):
             blocks.append((value.strip(' \t*`'), []))
         if blocks:
             blocks[-1][1].append(line)
+    if len(blocks) == 1:
+        return [text] if blocks[0][0] == branch else []
     return ['\n'.join(lines) for value, lines in blocks if value == branch]
 
 
@@ -444,7 +448,8 @@ def design_go(rid, said, branch, writer=None, sha=None):
     is not an agent id, `(False, None, None)` for no transcript, `(True, type, None)` for one that
     cannot be read (c), else `(True, type, report)`. The agent's bare type must be DESIGN_REVIEWER
     (d) and the id not `writer`'s, the agent asking to write (e). The report must hold exactly one
-    block for `branch` (f: branch_block; another block's lines never count) whose `Design:` line
+    block for `branch` (f: branch_block; a report with one `Branch:` line is its block whole, in
+    any order; in one with more, another block's lines never count) whose `Design:` line
     is APPROVE (g), whose `Checks:` line gives every DESIGN_CHECKS id PASS (h: FAIL, N/A or a
     missing id blocks) and whose `Design-file:` line's hash is what `sha(path)` gives now (i:
     records.design_review.file_sha256's `(hex, why)`); with `sha` None, (i) is not checked (verdict.py
@@ -482,7 +487,8 @@ def design_go(rid, said, branch, writer=None, sha=None):
     if sha is None:
         return design, None
     if design is None:
-        return None, 'the design review %s has no Design-file: <absolute path> sha256:<hex> line' % rid
+        return None, ('the design review %s\'s Branch: %s block has no Design-file: <absolute path> '
+                      'sha256:<hex> line' % (rid, branch))
     now, why = sha(design[0])
     if why:
         return None, 'the design file %s it reviewed (sha256:%s): %s' % (design[0], design[1], why)

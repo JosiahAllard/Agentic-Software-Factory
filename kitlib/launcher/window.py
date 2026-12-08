@@ -12,10 +12,9 @@
   4. PM_KIT_ROLE, the session mark (kitlib.host.sessionmark; role_for), and PM_KIT_SESSION_NAME;
   5. CLAUDE_CONFIG_DIR for the account (removed for the default folder);
   6. AGENT_TEMP set again, and TEMP and TMP pointed at it, when the launcher sees one (a session
-     whose guard allows scratch writes only there finds all three; the PM resume too);
+     whose guard allows scratch writes only there finds all three);
   7. the start folder (a home worktree with --home-worktree: home.py), then
-     `claude ... [--add-dir '<main checkout>'] --permission-mode auto [--settings '<file>'] --remote-control '<name>' -n '<name>' '<prompt>'`
-     (a resume: `claude --resume '<id>' [--fork-session] [--agent ...] --remote-control ...`).
+     `claude ... [--add-dir '<main checkout>'] --permission-mode auto [--settings '<file>'] --remote-control '<name>' -n '<name>' '<prompt>'`.
    An optional `permission_mode` (session_command; None keeps the above) replaces `auto`.
 Every value is single-quoted with quotes doubled. `open_window` starts it minimized and unfocused:
 `conhost.exe powershell.exe -NoExit -EncodedCommand <base64 UTF-16LE>` through WScript.Shell.Run
@@ -32,6 +31,7 @@ import subprocess
 
 from kitlib import platform
 from kitlib.host import agentname, sessionmark
+from kitlib.proc.console import output_encoding
 from kitlib.proc.spawn import SCHEDULED_ENV
 
 ROLE_ENV = sessionmark.ENV
@@ -95,22 +95,18 @@ def q(text):
     return "'" + ''.join(c * 2 if c in QUOTES else c for c in str(text)) + "'"
 
 
-def session_command(name, prompt, agent=None, model=None, effort=None, autocompact=None, resume=None,
-                    add_dir=None, remote_control=True, fork=False, permission_mode=None, settings=None):
-    """`permission_mode` None: today's mode for the session (`auto` for a fresh start, none for a
-    resume); a value from PERMISSION_MODES replaces it (ValueError otherwise).
+def session_command(name, prompt, agent=None, model=None, effort=None, autocompact=None,
+                    add_dir=None, remote_control=True, permission_mode=None, settings=None):
+    """`permission_mode` None: `auto`; a value from PERMISSION_MODES replaces it (ValueError
+    otherwise).
     `add_dir`: a folder the session's file tools may also use (`--add-dir`; a home worktree's main checkout, docs/launcher.md "The home worktree"). `remote_control` False drops only the
-    `--remote-control <name>` pair (a measurement; lookup finds the session by `-n`). `fork` with
-    `resume`: `--fork-session`, the resumed conversation under a new session id (pm-relaunch).
+    `--remote-control <name>` pair (a measurement; lookup finds the session by `-n`).
     `settings`: the session's settings file (`--settings`, kitlib.launcher.sessionsettings), after
     the permission mode and before --remote-control, where unlisted._command reads it."""
     if permission_mode is not None and permission_mode not in PERMISSION_MODES:
         raise ValueError('unknown permission mode %r (known: %s)'
                          % (permission_mode, ', '.join(PERMISSION_MODES)))
     parts = ['claude']
-    if resume:
-        parts += ['--resume', q(resume)]
-        parts += ['--fork-session'] if fork else []
     if agent:
         parts += ['--agent', agent]
     if model:
@@ -121,10 +117,7 @@ def session_command(name, prompt, agent=None, model=None, effort=None, autocompa
         parts += ['--autocompact', str(int(autocompact))]
     if add_dir:
         parts += ['--add-dir', q(add_dir)]
-    if permission_mode is not None:
-        parts += ['--permission-mode', permission_mode]
-    elif not resume:
-        parts += ['--permission-mode', 'auto']
+    parts += ['--permission-mode', 'auto' if permission_mode is None else permission_mode]
     if settings:
         parts += ['--settings', q(settings)]
     parts += ['--remote-control', q(name)] if remote_control else []
@@ -184,9 +177,10 @@ def open_window(text, run=subprocess.run, name=None, terminal=None):
     if _linux():
         from kitlib.launcher import linuxwin
         return linuxwin.open_window(text, name, terminal)
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     r = run(['powershell', '-NoProfile', '-NonInteractive', '-Command', runner_script(text)],
-            capture_output=True, text=True, timeout=60,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            capture_output=True, encoding=output_encoding(flags), errors='replace', timeout=60,
+            creationflags=flags)
     if r.returncode != 0:
         raise RuntimeError('opening the window failed (powershell exit %d): %s'
                            % (r.returncode, (r.stderr or '').strip()[:300]))

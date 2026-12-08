@@ -20,15 +20,16 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 | Path | Holds |
 |---|---|
 | `hubvalidate/` | Field tables and checks, `pagecheck`, `todosteps`, the API's constants |
-| `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
+| `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `scrub` (a URL's user and password taken out of a text), `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
 | `hubsite/store.py`, `schema.py`, `storecheck.py`, `gitsync.py` | The store and its sync |
 | `hubsite/api*.py` | The verbs as functions over the store, one file per family (ask, to-dos, approvals, pages, posts, log, lock, schedules, settings, skills, read) |
 | `hubsite/httpd.py`, `auth.py`, `access.py`, `tunnel.py` | The listeners and who a request is |
 | `hubsite/serve*.py`, `control.py`, `selfrestart.py`, `autostart.py` | The server wired from its parts, split by responsibility; stop, restart, the sign-in task |
+| `hubsite/web/` | The page, static files served as they are (`httpd.static_file`), no build step: `index.html` (head, the one `<style>`, markup, then the script tags), `hub.css` (tokens and shell rules), and twelve classic scripts loaded in this order and sharing one global scope: `hub-core.js` (state, routes, transport, `el`, render, draw), `hub-info.js` (Usage, Notices, Agents, Landings, Skills, Parked, Inbox), `hub-pure.js` (the pure functions between the `pm-pure` markers), `hub-work.js` (edit cards, To-dos, Backlog lists, story card), `hub-record.js` (the record page, Questions, Approvals list, More, Settings), `hub-list.js` (list and detail rows, Automatic tasks), `hub-findings.js`, `hub-home.js` (Home, the machine strip), `hub-schedule.js`, `hub-cards.js` (approval and question cards), `hub-docs.js` (Docs, the reader and its policy), `hub-main.js` (section pick, keys, add form, the read and watch loop). Each file stays under the size line (`tests/modulemap/test_size_line.py`) |
 | `hubsite/hublog.py` | The hub log (`hub.log` in the token folder: error, note and slow lines) and the size-capped append that it and push's undelivered file share |
 | `hubsite/push.py`, `jobs.py`, `derived.py`, `backlog.py`, `recordwrite.py`, `lockdoor.py`, `repoweb.py`, `skilledits.py` | Push, the job runner, views read from other tools' files, the backlog views and writes, the lock door |
 | `hubsite/cli/` | The work of each `tools/hub.py` verb, which takes the tool's `out` as its one writer: `common` (what the verbs share), `usage` (the verbs' names, their usage examples and the checks of option values), `server` (serve, status, open, unpair, stop, restart), `task` (the sign-in task or Linux job, in words), `setup` (setup, validate), `asks` (questions to wait), `pages` (pages, skill-edit), `approvals`; the tool's parser is `tools/_hub_args.py` |
-| `hubjobs/` | One job per file: fill watch, coordinator restart, usage crossover, session watch, store commits, store upkeep, reminders, unblock conditions, plugin refresh; `_crossover_decide.py` holds the usage crossover's decisions, a `_` part that makers() skips |
+| `hubjobs/` | One job per file: fill watch, coordinator restart, usage crossover, session watch, store commits, store upkeep, reminders, unblock conditions, plugin refresh; `_crossover_decide.py` holds the usage crossover's decisions and `_memory_recycle.py` the coordinator restart's memory recycle, `_` parts that makers() skips |
 | `hubbacklog/` | The Current backlog and Completed tabs |
 | `hubmcp/` | The hub's API as MCP tools: the agent's reads and writes only |
 | `autotasks/` | `due`, `tick` |
@@ -39,7 +40,7 @@ The hub store, in the PM-data worktree: one writer (the server) under the store'
 
 ## Errors
 
-`hubclient.errors`: `NotRunning`, `ServeError`, `Refused`. A caller that cannot reach the hub says so and carries on; no kit tool blocks on the hub except the ones whose job is to wait. `HubError` inside the server becomes the API's error body.
+`hubclient.errors`: `NotRunning`, `ServeError`, `Refused`, `TokenFileError`. A caller that cannot reach the hub says so and carries on; no kit tool blocks on the hub except the ones whose job is to wait. `HubError` inside the server becomes the API's error body.
 
 ## Adding to it
 

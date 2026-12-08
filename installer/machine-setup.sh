@@ -8,7 +8,7 @@
 #   sudo sh installer/machine-setup.sh --pm-repo PATH [--apply]
 #   sudo sh installer/machine-setup.sh --delegation [--apply]
 #
-# --pm-repo sets the PM-repo pointer, /etc/pm-kit/pointer, the first step on a new box (declining
+# --pm-repo sets the data repo pointer, /etc/pm-kit/pointer, the first step on a new box (declining
 # sudo, the dry run gives the line that writes the user's own pointer file instead). --delegation is
 # the one root step that gives strong containment (S1): the systemd drop-in that delegates the
 # cgroup controllers to every user's manager, and /etc/pm-kit/kit-user, the box's one kit user (the
@@ -53,8 +53,8 @@ while [ "$n" -gt 0 ]; do
             [ "$n" -gt 0 ] || usage '--python needs a value'
             python=$1; shift; n=$((n - 1)) ;;
         --pm-repo)
-            [ "$n" -gt 0 ] || usage '--pm-repo needs the PM repository folder'
-            [ -n "$(printf '%s' "$1" | tr -d ' \t')" ] || usage '--pm-repo needs the PM repository folder, not an empty value'
+            [ "$n" -gt 0 ] || usage '--pm-repo needs the data repo folder'
+            [ -n "$(printf '%s' "$1" | tr -d ' \t')" ] || usage '--pm-repo needs the data repo folder, not an empty value'
             [ -z "$mode" ] || usage "give --pm-repo or --delegation, not both"
             mode=--pm-repo pm_repo=$1; shift; n=$((n - 1)) ;;
         --delegation)

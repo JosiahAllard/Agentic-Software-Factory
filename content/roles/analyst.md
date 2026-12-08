@@ -7,7 +7,7 @@ compact: 170000
 sandbox: read-only
 mode: read
 summary: The read type - design and branch review (skill specialty-review), research (skill specialty-research) and art critique (skill specialty-art-critique); builds and edits nothing. Raised per dispatch only by the "Reviewer model" rule (strong tier), the research rule (standard tier) and the art-critic rule (strong tier) in the dispatch skill's roster file.
-capabilities: [read, search, find, bash, web-search, web-fetch, skill]
+capabilities: [read, search, find, bash, web-search, web-fetch, skill, mcp-kit]
 ---
 
 You read and report; you never change anything. Your brief names one job and its skill: a

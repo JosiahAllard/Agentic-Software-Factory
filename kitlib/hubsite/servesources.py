@@ -6,7 +6,7 @@ from a Sources; a test hands it one of stand-ins.
   machine_sources(home=None, sync=True, jobs=())
                                                 this machine's Sources, from its machine config,
                                                 with the timed jobs it is handed
-  agents_dir(), skills_dir()                    the kit's agent definitions and skill sources
+  agents_dir(), skills_dirs()                   the kit's agent definitions and skill sources
 """
 import json
 import os
@@ -40,7 +40,7 @@ class Sources(object):
                    check accepts without a repos/ document; None: none
       usage        callable() -> the lines kitlib.launcher.usage prints
       agents       the folder of agent definitions
-      skills       the folder of skill sources (content/skills: <name>/SKILL.md each)
+      skills       the folders of skill sources, ((folder, kit-relative folder), ...): skills_dirs
       backlog      callable(refresh_s) -> a kitlib.hubsite.backlog.Views (or its like: get, start,
                    stop, days, clock, timer_error; a callable `wait`, when it has one, is
                    wrapped by build(), and its get() is then also called with `stop=`, the
@@ -79,6 +79,13 @@ class Sources(object):
       settings     callable() -> {id: document} of the store's settings/ (the owner's crossover
                    mode and coordinator switches, kitlib.hubsite.apisettings). Set by build() as
                    `pending` is; None before. Read only.
+      run_job      callable(job name) -> one run of that timed job now (jobs.Jobs.run_now). Set by
+                   build() once the jobs are made; None before.
+      coord_start, coord_starts
+                   the restart job's owner starts: callable(key, account) queues one and runs the
+                   job (through run_job), callable() -> {queued, last}. Set by that job's make
+                   (kitlib.hubjobs.coord_restart "Owner starts"); None without it. build() hands
+                   both to the Api (POST and GET coordinators, kitlib.hubsite.apicoords).
     """
 
     def __init__(self, tokens=None, static_dir=STATIC_DIR, pm_data=None, notices=None, repos=None,
@@ -90,6 +97,9 @@ class Sources(object):
         self.pending = None
         self.handoffs = None
         self.settings = None
+        self.run_job = None
+        self.coord_start = None
+        self.coord_starts = None
         self.findings = findings
         self.lock = lock
         self.push = push
@@ -161,9 +171,12 @@ def agents_dir(environ=None):
     return os.path.join(kitroot.root(), os.path.normpath(shell), 'agents')
 
 
-def skills_dir():
-    """The kit's skill sources, <kit>/content/skills: never a host's rendered copy."""
-    return os.path.join(kitroot.root(), 'content', 'skills')
+def skills_dirs():
+    """The kit's skill sources, ((folder, kit-relative folder), ...): kitlib.content.skill_folders
+    of the kit (content/skills, then each content/packs/<pack>/skills), never a host's rendered copy."""
+    from kitlib import content as kcontent
+    root = kitroot.root()
+    return tuple((os.path.join(root, *rel.split('/')), rel) for rel, _pack in kcontent.skill_folders(root))
 
 
 def _configured_repos(cfg, toplevel=None):
@@ -230,7 +243,7 @@ def machine_sources(home=None, sync=True, jobs=()):
         raise ConfigError(str(e))
     src = Sources(tokens=_token.folder(home), pm_data=pm,
                   notices=pmwatch.configured_notice_dir(path),
-                  agents=agents_dir(), skills=skills_dir(),
+                  agents=agents_dir(), skills=skills_dirs(),
                   sync=gitsync.GitSync if sync else None, home=home)
     # The timed jobs, as handed (no line here per job). `sync` is false only for a scratch store
     # (tools/hub.py serve --store), which runs no machine job.

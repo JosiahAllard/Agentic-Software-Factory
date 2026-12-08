@@ -66,7 +66,7 @@ The kit's push_block skips its gate-OK check for the store ref and for any non-m
 ## Open
 
 - Per repository, a switch to a ref or branch store lands as one normal branch that deletes `docs/backlog`, sets `.kit.json` `backlog.store` and updates hooks, after every in-flight records branch is landed or ported. Old record history stays in main's git log. A record not written since its store's switch ages from that commit (docs/backlog.md `stale`).
-- The PM repo is switched (store `kit/backlog`, in use). Two other repos are still `store: ref`, the same two whose `.kit.json` `backlog.py` refuses: they use the older kit's spellings, refused on purpose (tests/config/test_load.py `test_the_old_hook_and_owner_spellings_refuse`), and each makes the key move on its switch-over branch (new spellings: docs/kit-json.md and docs/doc-tools.md). Until a repo's remote has a store, the landing close writes nothing and the ancestry check passes; the check still asks the remote (`ls-remote`) and refuses the landing when it cannot.
+- The data repo is switched (store `kit/backlog`, in use). Two other repos are still `store: ref`, the same two whose `.kit.json` `backlog.py` refuses: they use the older kit's spellings, refused on purpose (tests/config/test_load.py `test_the_old_hook_and_owner_spellings_refuse`), and each makes the key move on its switch-over branch (new spellings: docs/kit-json.md and docs/doc-tools.md). Until a repo's remote has a store, the landing close writes nothing and the ancestry check passes; the check still asks the remote (`ls-remote`) and refuses the landing when it cannot.
 
 ## Hub filing
 

@@ -14,18 +14,18 @@ from unittest import mock
 
 from .helpers import (OWNER, REPO, StoreCase, agent, claude_of, clean_env, under_agent_host,
                       unopenable)
+from tests.platforms import windows_only
 
-if os.name == "nt":
-    import kitlib.platform
-    from kitlib.lock import api
-    from kitlib.lock import game
-    from kitlib.lock import holds as hl
-    from kitlib.lock import layout as lay
-    from kitlib.lock import run as rm
-    from kitlib.lock import status as st
-    from kitlib.lock import store as st_mod
-    from kitlib.lock.store import iso, utc_now
-    from kitlib.proc import process
+import kitlib.platform
+from kitlib.lock import api
+from kitlib.lock import game
+from kitlib.lock import holds as hl
+from kitlib.lock import layout as lay
+from kitlib.lock import run as rm
+from kitlib.lock import status as st
+from kitlib.lock import store as st_mod
+from kitlib.lock.store import iso, utc_now
+from kitlib.proc import process
 
 # Ids as the lock makes them (store.ID_RE): the record reads take nothing else (they name files).
 R_LIVE, R_NONE, R_A, R_B = ("r-20261006T120000Z-%s" % x for x in ("aaaaaa", "000000", "a1a1a1", "b1b1b1"))
@@ -739,6 +739,87 @@ class EndRun(ApiCase):
                       api.authorize(agent("sess-B"), "end_run", rec))
         self.assertIsNone(api.authorize(agent("sess-B"), "end_run", rec, self.store.settings))
 
+    # A successor's stop (docs/lock-api.md "Who may"): the run's repo label and the launcher
+    # key's repo differ only in case.
+    GATE_REPO = "Repo-A"
+
+    def booked_by_a1(self):
+        """R_A, booked by session sess-a1 (sess-A's host) in GATE_REPO."""
+        return self.live_record(R_A, session="sess-A", ancestors=[claude_of("sess-A")],
+                                hosts=[claude_of("sess-A")], repo=self.GATE_REPO,
+                                session_name="sess-a1")
+
+    def successor(self, name="sess-a3"):
+        """sess-B as a successor's session: its outermost agent host and that host's name."""
+        return dict(agent("sess-B"), session_host=claude_of("sess-B"), session_name=name)
+
+    def fact(self, **fields):
+        """What kitlib.launcher.handoff.succession gives for sess-B as sess-a3."""
+        f = {"name": "sess-a3", "host": claude_of("sess-B"),
+             "succeeds": "sess-a1", "repo": "repo-a",
+             "key": "lineage", "checkin": "H-12"}
+        f.update(fields)
+        return f
+
+    def test_a_successor_ends_a_run_its_predecessor_booked(self):
+        # authorize refused every agent here before (owns() is false; no successor grant): red.
+        self.booked_by_a1()
+        r = self.ok(api.end_run(self.successor(), R_A, self.store, succession=self.fact()))
+        self.assertEqual(r, {"id": R_A, "requested": True, "successor": True})
+        stop = self.stop_file(R_A)
+        self.assertEqual((stop["by"], stop["session"]), ("test-agent", "sess-B"))
+        self.assertTrue(stop["why"].startswith(api.SUCCESSOR + ":"), stop["why"])
+        self.assertEqual(stop["why"], (
+            "successor stop: session sess-a3 (agent host pid %d) succeeds "
+            "sess-a1, which booked it; key lineage, check-in H-12" % claude_of("sess-B")[0]))
+
+    def test_without_a_succession_the_successor_is_refused(self):
+        self.booked_by_a1()
+        e = self.err(api.end_run(self.successor(), R_A, self.store), "forbidden")
+        self.assertIn("belongs to another session", e["message"])
+        self.assertNotIn("not a successor stop", e["message"])
+        self.assertIsNone(self.stop_file(R_A))
+
+    def test_each_successor_refusal_says_which_check_failed(self):
+        cases = (
+            ("another repo", {}, self.fact(repo="repo-b"), "the run is of repo"),
+            ("the fact's own error", {}, {"error": "the newest hand-off record of lineage is "
+                                                   "handoff, not a check-in"}, "not a check-in"),
+            ("a copied name on another host", {}, self.fact(host=claude_of("sess-C")),
+             "is not the launcher's live session"),
+            ("the host's name is not the fact's", {"session_name": "sess-a2"},
+             self.fact(), "your session is named sess-a2, not sess-a3"),
+            ("the fact succeeds another booking", {}, self.fact(succeeds="sess-a0"),
+             "but the run was booked by sess-a1"),
+            ("an outermost host with no name", {"session_name": None}, self.fact(),
+             "has no session name"),
+            ("no fact at all", {}, "not a dict", "no succession was read"))
+        for label, actor, fact, want in cases:
+            with self.subTest(label):
+                self.booked_by_a1()
+                e = self.err(api.end_run(dict(self.successor(), **actor), R_A, self.store,
+                                         succession=fact), "forbidden")
+                self.assertIn("; not a successor stop: ", e["message"])
+                self.assertIn(want, e["message"])
+                self.assertIsNone(self.stop_file(R_A))
+
+    def test_a_run_with_no_booking_session_name_stays_the_owners(self):
+        # Booked before this change, or with no agent host surely live (hosts []).
+        self.live_record(R_A, session="sess-A", ancestors=[claude_of("sess-A")], hosts=[],
+                         repo=self.GATE_REPO)
+        e = self.err(api.end_run(self.successor(), R_A, self.store, succession=self.fact()),
+                     "forbidden")
+        self.assertIn("records no booking session name", e["message"])
+        self.assertIsNone(self.stop_file(R_A))
+
+    def test_a_succession_changes_nothing_for_the_owner_or_the_runs_own_session(self):
+        self.booked_by_a1()
+        bad = {"error": "unread"}
+        self.assertEqual(self.ok(api.end_run(agent("sess-A"), R_A, self.store, succession=bad)),
+                         {"id": R_A, "requested": True})
+        self.assertNotIn("why", self.stop_file(R_A))
+
+    @windows_only("unopenable opens the file with kernel32 CreateFileW through ctypes.WinDLL, sharing nothing")
     def test_a_live_record_that_stays_unreadable_is_a_store_error_never_no_run(self):
         self.live_record(R_A)
         with unopenable(self.store.path("active", R_A + ".json")):
@@ -855,6 +936,7 @@ class LiveRecords(ApiCase):
 
     entry = MoveToTop.entry
 
+    @windows_only("the Linux branch of store.run_dead (kitlib/lock/store.py) needs the run flock free, and this test holds the run mutex")
     def test_live_runs_and_waiting_entries_on_their_keys(self):
         self.live_record(R_LIVE, branch="kit/slug", role="agent", layout="t24 cpu 12",
                          tree="a" * 40, session="s-1")
@@ -988,6 +1070,7 @@ FORGED = "\n".join([
 class Caller(StoreCase):
     """Who is asking comes from the process tree, never from the caller."""
 
+    @windows_only("the exe name Claude.exe is matched with the Windows .exe suffix and case folding")
     def test_the_nearest_agent_host_is_found_by_exe_name(self):
         chain = [(1, 11), (2, 22), (3, 33)]
         self.assertEqual(st_mod.chain_host(chain, {1: "python.exe", 2: "Claude.exe",
@@ -995,6 +1078,7 @@ class Caller(StoreCase):
         self.assertEqual(st_mod.chain_host(chain, {1: "node.exe"}), [1, 11])
         self.assertIsNone(st_mod.chain_host(chain, {1: "pwsh.exe", 2: "explorer.exe"}))
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_an_agent_host_above_makes_an_agent_whatever_the_environment(self):
         code, out, err = under_agent_host(self.tmp, [sys.executable, "-c", (
             "import json, sys; sys.path.insert(0, sys.argv[1]); "
@@ -1006,6 +1090,7 @@ class Caller(StoreCase):
         self.assertNotIn("claude", me)             # the legacy key is read, never written
         self.assertIsNone(me["session"])           # the environment was stripped
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_a_forged_role_force_or_session_counts_for_nothing_on_the_machines_store(self):
         script = os.path.join(self.tmp, "forged.py")
         with open(script, "w", encoding="utf-8") as f:

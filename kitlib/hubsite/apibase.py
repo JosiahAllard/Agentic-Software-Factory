@@ -264,15 +264,15 @@ def _agent_from(text):
     return name
 
 
-def _session_from(api, who, what, also=()):
+def _session_from(api, who, what):
     """who, a `from` that names a session: a launcher session key, read now
-    (Api.read_session_keys), or one of `also` (a route's own extra keys: a hand-off's `pm`); a
-    blank one, or any other, is `invalid`, field from, naming the known keys, never the file.
+    (Api.read_session_keys); a blank one, or any other, is `invalid`, field from, naming the known
+    keys, never the file.
     `what` names the document in the refusal (`a question`)."""
     if not who:
         raise _invalid('from is required: %s comes from your launcher session key' % what, 'from')
     keys, why = api.read_session_keys()
-    keys = set(keys) | set(also)
+    keys = set(keys)
     if who not in keys:
         unread = ('; the launcher\'s session keys could not be read (%s), so none is known'
                   % why) if why else ''
@@ -319,3 +319,5 @@ class ApiConfig(object):
     coordinators: object = None
     coordinator_entries: object = None
     pm_folder: object = None
+    processes: object = None
+    launcher_accounts: object = None

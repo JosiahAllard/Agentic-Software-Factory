@@ -18,6 +18,10 @@ class DownEntries(unittest.TestCase):
         self.assertEqual([k for k, _ in lookup.down_entries({'k': {'name': 'k-a1'}}, {'k-a1-r2', 'K-A1'})],
                          ['k'])
 
+    def test_an_extra_is_its_coordinators_to_start(self):
+        sessions = {'main': {'name': 'main-a1'}, 'trainer': {'name': 'trainer-a1', 'agent': True, 'by': 'main'}}
+        self.assertEqual([k for k, _ in lookup.down_entries(sessions, set())], ['main'])
+
 
 if __name__ == '__main__':
     unittest.main()

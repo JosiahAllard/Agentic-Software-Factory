@@ -28,11 +28,15 @@ from kitlib.host import registry
 from kitlib.hubclient.errors import ServeError
 from kitlib.launcher import window
 from kitlib.proc import spawn
+from kitlib.proc.console import output_encoding
 from kitlib.schedtask import pythonw as pythonw_mod
 
 TASK_NAME = 'PM kit hub server'
 VERB = 'serve'
 TASK_TIMEOUT_S = 60     # one PowerShell call that reads the task's state or starts it
+NO_TASK = 'no-task'             # a restart's outcome: there is no task, nothing was started
+DISABLED = 'disabled'           # the task is disabled: nothing was started
+HAND_STARTED = 'hand-started'   # the server stopped was not the task's: nothing was started
 POWERSHELL = ['powershell', '-NoProfile', '-NonInteractive', '-Command']
 ABSENT = 'Absent'       # what task_state's script prints when there is no such task
 LINUX_JOB = 'hub'                # pm-kit-hub.service
@@ -136,7 +140,7 @@ def install(hub_py, python=None, whatif=False, run=None, isfile=os.path.isfile):
     if why:
         raise AutostartError('; '.join(why) + '; nothing registered')
     r = run(['powershell', '-NoProfile', '-NonInteractive', '-Command', text], capture_output=True,
-            text=True, timeout=120)
+            encoding=output_encoding(0), errors='replace', timeout=120)
     if r.returncode != 0:
         raise AutostartError('registering the task failed (powershell exit %d): %s'
                              % (r.returncode, (r.stderr or '').strip()[:300]))
@@ -150,7 +154,8 @@ def _powershell(script, what, run):
     cannot be run, runs out of TASK_TIMEOUT_S or exits other than 0."""
     run = run or spawn.run
     try:
-        r = run(POWERSHELL + [script], capture_output=True, text=True, timeout=TASK_TIMEOUT_S)
+        r = run(POWERSHELL + [script], capture_output=True, encoding=output_encoding(0),
+                errors='replace', timeout=TASK_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         raise AutostartError('%s: powershell timed out after %d s' % (what, TASK_TIMEOUT_S))
     except OSError as e:

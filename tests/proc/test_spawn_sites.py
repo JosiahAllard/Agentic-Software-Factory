@@ -41,6 +41,12 @@ starts a console child with no window choice and no kitlib import. Each one is f
 (RULE_HOMES: the console calls in kitlib/platform/windows/console.py, the WMI start in
 kitlib/lock/detach.py, the lock tool's detach path) or has a HAZARD_EXEMPT row, counted and
 reasoned the same way as EXEMPT.
+
+A third rule (ConsoleOutput) reads the same files as the first: no run of a Windows console tool
+(spawnscan.CONSOLE_TOOLS: PowerShell, schtasks, icacls) asks for text with no encoding=. Such a
+tool writes its pipe in a console code page and text=True alone reads the locale's: a non-ASCII
+character comes back wrong, or the reader thread dies and the output is None
+(kitlib.platform.windows.console.output_encoding gives PowerShell's; schtasks and icacls write 'oem').
 """
 import os
 import unittest
@@ -48,7 +54,7 @@ import unittest
 from kitlib import machinepaths
 from tests import gitfixture
 from tests.proc import windowscan
-from tests.proc.spawnscan import SPAWNERS, scan_source
+from tests.proc.spawnscan import SPAWNERS, locale_decoded, scan_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SKIP_DIRS = ('tests', '.claude')        # folders of the kit's own files that are not read
@@ -249,6 +255,9 @@ HAZARD_EXEMPT = {
      'DETACHED_PROCESS'): (2, FLAG_PASSES),
     ('tests/proc/test_console.py', 'WrapperTest.test_the_first_bare_start_ensures_once',
      'CREATE_NEW_CONSOLE'): (2, FLAG_PASSES),
+    ('tests/proc/test_console.py', 'OutputEncodingTest', 'CREATE_NEW_CONSOLE'): (
+        1, 'a row of the output_encoding table: the flag is an argument to a codec choice and '
+           'starts nothing'),
     ('tests/proc/test_console.py', 'alloc_exported', 'AllocConsoleWithOptions'): (
         1, 'asks whether kernel32 exports the function, to skip a test where it does not; it '
            'never calls it'),
@@ -518,6 +527,35 @@ class Sites(unittest.TestCase):
         mine = sorted(f[1:3] for f in self.found if f[0] == 'kitlib/proc/spawn.py')
         self.assertEqual(mine, [('call', 'subprocess.call'), ('popen', 'subprocess.Popen'),
                                 ('run', 'subprocess.run')])
+
+
+CONSOLE_FIXTURE = '''\
+PS = ['powershell', '-Command']
+run(['powershell', '-Command', s], capture_output=True, text=True)
+run(PS + [s], universal_newlines=True)
+run(['SCHTASKS.EXE', '/Query'], text=True)
+run(['icacls', p], capture_output=True, encoding='oem', errors='replace')
+run(['git', 'status'], text=True)
+run(['powershell', '-Command', s], capture_output=True)
+'''
+
+
+class ConsoleOutput(unittest.TestCase):
+    """No console-tool run in the kit decodes its output by text=True alone."""
+
+    def test_the_reader_finds_text_alone_and_passes_an_encoding_or_bytes(self):
+        self.assertEqual(locale_decoded(CONSOLE_FIXTURE, 'm.py'),
+                         [('m.py', 2, 'powershell'), ('m.py', 3, 'powershell'),
+                          ('m.py', 4, 'schtasks')])
+
+    def test_no_console_tool_output_is_read_in_the_locale_code_page(self):
+        found = []
+        for rel in python_files(ROOT):
+            with open(os.path.join(ROOT, rel), encoding='utf-8-sig') as f:
+                found.extend(locale_decoded(f.read(), rel))
+        self.assertEqual(['%s:%d  %s' % f for f in found], [],
+                         'pass encoding=output_encoding(flags) (PowerShell) or encoding=\'oem\' '
+                         '(schtasks, icacls), with errors=\'replace\'')
 
 
 # One of each hazard, for HazardFixture. Each line's comment is the label it must be reported as.

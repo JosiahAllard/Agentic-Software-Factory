@@ -27,7 +27,7 @@
   listener. `backlog timer: not running` means the backlog timer has stopped: GET snapshot then
   answers the last held backlog (the backlog view unavailable before the first read) and reads no
   git itself; GET health says it as `backlog_timer_running` (`false`; `null` with no backlog source).
-- **The hub log.** `hub.py serve` writes `hub.log` in the token folder (`<PM repo>/.pm-kit/hub/`,
+- **The hub log.** `hub.py serve` writes `hub.log` in the token folder (`<data repo>/.pm-kit/hub/`,
   `kitlib.hubsite.hublog`), beside `self-restart.log`; the autostart task has no console, so this file
   is where its lines are. The token folder is guarded, so only the owner can read the log, not an
   agent. Each line is `<UTC ISO time> <LEVEL> <text>`, one line each (a newline in the
@@ -80,7 +80,7 @@
      once it has started, it logs the same line with the restarter's pid (`...; restarter pid <pid>
      ...`).
 
-  The restarter's output goes to `<PM repo>/.pm-kit/hub/self-restart.log`, beside the token
+  The restarter's output goes to `<data repo>/.pm-kit/hub/self-restart.log`, beside the token
   files (`hub.py setup` prints that folder; git-ignored), overwritten by each attempt. Read it when
   a restart left no hub. A failed self-check or a restarter that cannot be started keeps the old
   server and shows the warning below; that code is never tried again by that server, so a broken
@@ -98,7 +98,7 @@
   banner (`#codeerr`), a `hub: WARN` line in the PM session-start checklist (docs/pm-start.md), and, once the
   server will not restart itself onto the new code, the `hub stale-code` job event (pushed to nobody), once
   per process (docs/hub-push.md "Timed jobs"). `hub.py status` prints it as
-  its `code:` line. `web/index.html` is read from disk per request (`httpd.static_file`), so a
+  its `code:` line. `web/` (`index.html`, `hub.css` and the `hub-*.js` scripts) is read from disk per request (`httpd.static_file`), so a
   page-only change needs no restart. Known limits: a restarter that stops the server and then cannot
   start the task, or whose new server never answers, leaves no hub (`self-restart.log` says why; start
   it with `hub.py restart`, or as that log says). The self-check proves the new code builds and answers

@@ -790,6 +790,21 @@ class BlenderMcp(Base):
         from kitlib import blendermcp
         self.assertLessEqual(set(rolepolicy.BLENDER_WRITES), set(blendermcp.TOOL_NAMES))
 
+    def test_comfy_generating_tools_are_refused_to_the_no_edit_roles(self):
+        for role in ('reviewer', 'test-runner', 'lander'):
+            with self.subTest(role=role):
+                d = self.denied(self.mcp('comfy_image', role, server='comfy'), 'role-blender')
+                self.assertIn('comfy_image', d.reason)
+                self.assertIn('comfy_check', d.reason)
+
+    def test_comfy_check_passes_and_a_write_role_generates(self):
+        self.allowed(self.mcp('comfy_check', 'reviewer', server='comfy'))
+        self.allowed(self.mcp('comfy_template', 'senior-worker', server='comfy'))
+
+    def test_the_comfy_names_are_the_servers(self):
+        from kitlib import comfymcp
+        self.assertEqual(rolepolicy.COMFY_WRITES, comfymcp.WRITE_TOOLS)
+
 
 class Switch(unittest.TestCase):
     """guard.role_policy is the one switch: off (false or unset), no mode holds any role."""
@@ -812,6 +827,87 @@ class Switch(unittest.TestCase):
         w = W.World(kit=kit(on='yes'))
         self.addCleanup(w.cleanup)
         self.assertIsNone(w.ctx().config(w.wt))
+
+
+class KitGrant(unittest.TestCase):
+    """kit-mcp-grant (rolepolicy.kit_grant), always on, with guard.role_policy off: a kit write
+    server's tool only for a role whose role file lists that server's capability, or is
+    `capabilities: all`; the kit read server for every caller; every server for the owner's own
+    session. The role is the agent_role the Claude adapter hands the guard (one `pm-kit:` dropped)."""
+    caps = {'coordinator': '[read, mcp-kit]', 'worker': '[read, edit, mcp-kit]', 'analyst': '[read, mcp-kit]',
+            'recorder': '[read, mcp-kit, mcp-kit-records]', 'pm': 'all'}
+
+    def setUp(self):
+        self.w = W.World(kit=kit({}, on=False))
+        self.addCleanup(self.w.cleanup)
+        folder = os.path.join(self.w.kit_dir, 'content', 'roles')
+        os.makedirs(folder)
+        for name, caps in self.caps.items():
+            with open(os.path.join(folder, name + '.md'), 'wb') as f:
+                f.write(('---\nname: %s\ndescription: A test role.\ntier: light\nsandbox: workspace-write\n'
+                         'capabilities: %s\n---\nbody\n' % (name, caps)).encode())
+
+    def mcp(self, server, name, role=None, profile=None):
+        from kitlib.host import agentname
+        fmt = (profile or self.w.ctx().host_profile()).mcp_tool_format
+        return Action('mcp', tool=fmt.format(plugin='pm-kit', server=server, tool=name), cwd=self.w.wt,
+                      agent='a1' if role else None, agent_role=agentname.bare('pm-kit:' + role) if role else None)
+
+    def verdict(self, action, **kw):
+        d = decide(action, self.w.ctx(**kw))
+        return d.verdict, d.rule or None
+
+    def test_a_role_that_does_not_list_a_write_server_is_refused(self):
+        for role in ('coordinator', 'worker', 'analyst', 'no-such-role'):
+            for server, cap in (('kit-records', 'mcp-kit-records'), ('kit-coord', 'mcp-kit-coord'),
+                                ('kit-land', 'mcp-kit-land')):
+                with self.subTest(role=role, server=server):
+                    a = self.mcp(server, 'records_set', role)
+                    self.assertEqual(rolepolicy.mode(a, self.w.ctx()), (None, None))   # not the role policy
+                    d = decide(a, self.w.ctx())
+                    self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
+                    self.assertIn(cap, d.reason)
+                    self.assertIn('Instead: ', d.reason)
+                    self.assertTrue(d.reason.endswith('[kit guard: rule=kit-mcp-grant role=subagent]'), d.reason)
+
+    def test_a_role_that_lists_the_server_calls_it(self):
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'records_set', 'recorder')), ('allow', None))
+        self.assertEqual(self.verdict(self.mcp('kit-coord', 'coord_note', 'recorder')), ('deny', 'kit-mcp-grant'))
+        for server in ('kit-records', 'kit-coord', 'kit-land'):
+            with self.subTest(server=server):
+                self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm')), ('allow', None))   # capabilities: all
+
+    def test_the_read_server_and_other_servers_are_open_to_every_caller(self):
+        for role in ('coordinator', 'analyst', 'no-such-role', None):
+            for server in ('kit', 'github'):
+                with self.subTest(role=role, server=server):
+                    a = self.mcp(server, 'doc_index', role)
+                    self.assertIsNone(rolepolicy.kit_grant(a, self.w.ctx(environ={context.ROLE_ENV: 'plain'})))
+                    self.assertEqual(self.verdict(a), ('allow', None))
+
+    def test_the_owners_own_session_calls_every_server(self):
+        for server in ('kit-records', 'kit-coord', 'kit-land'):
+            with self.subTest(server=server):
+                self.assertEqual(self.verdict(self.mcp(server, 'x'), environ={}), ('allow', None))
+        # a marked main session is held by its mark; an unlisted mark is `main`, which lists nothing
+        a = self.mcp('kit-records', 'records_set')
+        self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
+        self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'coordinator'}), ('deny', 'kit-mcp-grant'))
+        self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'plain'}), ('deny', 'kit-mcp-grant'))
+
+    def test_codex_names_and_its_unmarked_chat(self):
+        """Codex's names (mcp__<server>__<tool>); its unmarked chat is never the owner, so it is
+        `main` and refused the write servers (docs/mcp-port.md F2)."""
+        from hosts.codex.adapter import ADAPTER as CODEX
+        a = self.mcp('kit-records', 'records_set', profile=CODEX.profile)
+        self.assertEqual(a.tool, 'mcp__kit-records__records_set')
+        for environ, want in (({context.ROLE_ENV: 'recorder'}, ('allow', None)),
+                              ({context.ROLE_ENV: 'coordinator'}, ('deny', 'kit-mcp-grant')),
+                              ({}, ('deny', 'kit-mcp-grant'))):
+            with self.subTest(environ=environ):
+                self.assertEqual(self.verdict(a, environ=environ, profile=CODEX.profile), want)
+        read = self.mcp('kit', 'doc_index', profile=CODEX.profile)
+        self.assertEqual(self.verdict(read, environ={}, profile=CODEX.profile), ('allow', None))
 
 
 class RoleFiles(Base):

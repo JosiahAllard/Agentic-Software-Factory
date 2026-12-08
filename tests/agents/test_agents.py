@@ -3,6 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
+from kitlib import content as kcontent
 from kitlib.host import registry
 from tests.shipped import scan
 
@@ -194,7 +195,8 @@ class AgentFilesTest(unittest.TestCase):
         that role has a file, and the line names no retired role."""
         root = AGENTS.parents[3]
         roles = {p.stem for p in (root / "content" / "roles").glob("*.md")}
-        skills = sorted((root / "content" / "skills").glob("specialty-*/SKILL.md"))
+        skills = sorted(p for rel, _pack in kcontent.skill_folders(str(root))
+                        for p in (root / rel).glob("specialty-*/SKILL.md"))
         self.assertTrue(skills)
         for p in skills:
             with self.subTest(skill=p.parent.name):
@@ -205,12 +207,13 @@ class AgentFilesTest(unittest.TestCase):
                     self.assertIsNone(re.search(r"(?<![\w-])%s(?![\w-])" % name, lines[0]), name)
 
     def test_helper_is_light_and_has_no_shell(self):
-        """The helper runs on the light tier's model with read and edit tools only: no shell, so it
-        cannot commit, gate, land, pull or run a kit tool, and no dispatch."""
+        """The helper runs on the light tier's model with read and edit tools, and the kit read
+        server's tools (mcp-kit, every role file), only: no shell, so it cannot commit, gate, land,
+        pull or run a kit tool, and no dispatch."""
         fm = frontmatter((AGENTS / "helper.md").read_text(encoding="utf-8"))
         self.assertEqual(fm.get("model"), "haiku")
         self.assertEqual([t.strip() for t in fm.get("tools", "").split(",")],
-                         ["Read", "Edit", "Write", "Grep", "Glob"])
+                         ["Read", "Edit", "Write", "Grep", "Glob", "mcp__plugin_pm-kit_kit__*"])
 
     def test_builders_get_the_owners_tool_set(self):
         """The owner's builder tool set: no dispatch, PowerShell, Artifact,
@@ -266,7 +269,10 @@ class AgentFilesTest(unittest.TestCase):
     def test_agent_naming_a_skill_can_load_skills(self):
         # An explicit `tools:` list without Skill stops the agent invoking any skill (also on the
         # main thread under `claude --agent`), so a body that says to use one is unreachable.
-        skills = [d.name for d in (AGENTS.parents[3] / "content" / "skills").iterdir() if d.is_dir()]
+        root = AGENTS.parents[3]
+        skills = [d.name for rel, _pack in kcontent.skill_folders(str(root))
+                  for d in (root / rel).iterdir() if d.is_dir()]
+        self.assertIn("specialty-sound", skills)    # a pack's folder is read too
         for p in AGENTS.glob("*.md"):
             text = p.read_text(encoding="utf-8")
             tools = frontmatter(text).get("tools")

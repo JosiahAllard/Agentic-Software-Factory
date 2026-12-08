@@ -18,16 +18,15 @@ from unittest import mock
 
 from .helpers import OWNER, StoreCase, clean_env
 
-if os.name == "nt":
-    from kitlib.lock import api, notice, stale
-    from kitlib.lock import holds as hl
-    from kitlib.lock import run as rm
-    from kitlib.lock import run_end
-    from kitlib.lock import run_held
-    from kitlib.lock import status as st
-    from kitlib.lock import store as store_mod
-    from kitlib.lock.store import iso, utc_now
-    from kitlib.proc import process
+from kitlib.lock import api, notice, stale
+from kitlib.lock import holds as hl
+from kitlib.lock import run as rm
+from kitlib.lock import run_end
+from kitlib.lock import run_held
+from kitlib.lock import status as st
+from kitlib.lock import store as store_mod
+from kitlib.lock.store import iso, utc_now
+from kitlib.proc import process
 
 RID = "r-20261031T000000Z-57a1e0"
 GUIDE_S = 1800                  # warn_s; expect_s 600 is less, so the guide is warn_s
@@ -355,6 +354,23 @@ class Recorded(Base):
             r = rm.Run(self.store, self.layout(), "kit", "t", "engine-test", None, [], "waiting",
                        detached=True, env=env)
         self.assertIn([p.pid, ct], r.rec["hosts"])
+
+    def test_a_run_records_its_booking_session_name_from_its_hosts_alone(self):
+        # The successor's stop reads it (docs/lock-api.md "Who may"); a run with no surely-live
+        # host records none and stays owner-only.
+        seen = []
+
+        def named(pairs):
+            seen.append(pairs)
+            return pairs[0], "sess-a1"
+        for hosts, want in (([[20, 200]], "sess-a1"), ([], None)):
+            with self.subTest(hosts=hosts), mock.patch.object(rm, "booking_hosts", lambda a: hosts), \
+                    mock.patch.object(rm, "session_host", named):
+                seen.clear()
+                r = rm.Run(self.store, self.layout(), "kit", "t", "engine-test", None, [], "waiting",
+                           env=clean_env())
+                self.assertEqual(r.rec["session_name"], want)
+                self.assertEqual(seen, [hosts] if hosts else [])
 
     def test_book_records_the_kinds_guide(self):
         self.confine(1)

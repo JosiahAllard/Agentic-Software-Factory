@@ -60,10 +60,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from kitlib import ledger                                          # noqa: E402
-from kitlib.config import user                                     # noqa: E402
-from kitlib.config.types import ConfigError                        # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
-from kitlib.ledger import audit, files, fmt, rulebook, vcs, write  # noqa: E402
+from kitlib.ledger import audit, files, fmt, rulebook, vcs, views, write  # noqa: E402
 from kitlib.ledger.errors import Failed, Refused, Usage            # noqa: E402
 
 
@@ -328,27 +326,13 @@ def do_retire(a, found, repos):
 
 def do_rules(a, found):
     """Print the rulebooks `a` names; 1 when none exist or no rule matches."""
-    if bool(a.repo) == bool(a.all):
-        raise Usage('rules needs --repo FOLDER or --all')
-    books, errs = rulebook.load(found.rules)
-    for e in errs:
-        sys.stderr.write('ledger.py: %s\n' % e)
-    if not books:
-        return fail('no rulebooks in %s' % ', '.join(found.rules))
-    if a.all:
-        views = [(b, set()) for b in books.values()]
-    else:
-        views = rulebook.view(books, a.repo)
-        if rulebook.for_repo(books, a.repo) is None:
-            sys.stderr.write('ledger.py: no rulebook for %r (shared rules only); its Repos line is '
-                             'the mapping\n' % a.repo)
-    shown = 0
-    for book, over in views:
-        out, n = rulebook.lines(book, over, a.sources, a.topic)
-        shown += n
-        for line in out:
-            print(line)
-    return 0 if shown or not a.topic else 1
+    lines, warnings, code = views.rules_lines(found, repo=a.repo, every=a.all, sources=a.sources,
+                                              topic=a.topic)
+    for w in warnings:
+        sys.stderr.write('ledger.py: %s\n' % w)
+    for line in lines:
+        print(line)
+    return code
 
 
 def do_check(a, found, repos):
@@ -361,12 +345,9 @@ def do_check(a, found, repos):
 
 def run(a, p, found, repos):
     if a.cmd == 'list':
-        texts, why = files.read_views(found, a.repo)
-        if texts is None:
-            return fail(why)
         try:
-            lines = [line for text in texts for line in ledger.list_rulings(text, a.prov, a.since, a.repo)]
-        except ValueError as e:
+            lines = views.list_lines(found, repo=a.repo, prov=a.prov, since=a.since)
+        except views.FilterUsage as e:
             p.error(str(e))
         for line in lines:
             print(line)
@@ -384,11 +365,7 @@ def run(a, p, found, repos):
     if a.cmd == 'retire':
         return do_retire(a, found, repos)
     if a.cmd == 'show':
-        path = files.path_of(found, a.id) if found.split else found.frozen
-        block = write.show(write.read_text(path), a.id) if path else None
-        if block is None:
-            return fail('not found: %s' % a.id)
-        print(block)
+        print(views.show_block(found, a.id))
         return 0
     if a.cmd == 'grep':
         if not found.split:
@@ -408,14 +385,8 @@ def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
     try:
-        cfg = user.user_config()
-    except ConfigError as e:
-        return fail(str(e))
-    try:
-        found = files.of_config(cfg, a.checkout or os.getcwd())
-        if found is None:
-            return fail('no ledger_path or ledger_dir in %s' % user.display())
-        return run(a, p, found, cfg['ledger_repos'])
+        found, repos = views.ledger_files(a.checkout or os.getcwd())
+        return run(a, p, found, repos)
     except Usage as e:
         p.print_usage(sys.stderr)
         sys.stderr.write('USAGE: %s\n' % e)
@@ -424,6 +395,8 @@ def main(argv=None):
         sys.stderr.write('REFUSED: %s\n' % e)
         return 1
     except Failed as e:
+        for w in e.warnings:
+            sys.stderr.write('ledger.py: %s\n' % w)
         return fail(str(e))
 
 

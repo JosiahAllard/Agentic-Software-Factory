@@ -10,7 +10,7 @@ import os
 from ctypes import wintypes
 
 import kitlib.platform
-from . import cpu, win32
+from . import console, cpu, win32
 from .win32 import K32, FILETIME
 
 PROCESS_TERMINATE = win32.PROCESS_TERMINATE
@@ -301,6 +301,19 @@ def memory_counters(h):
     return m if K32.K32GetProcessMemoryInfo(h, ctypes.byref(m), m.cb) else None
 
 
+def private_bytes(pid):
+    """The private memory in bytes of pid: its commit charge, PrivateUsage. None when it is gone
+    or cannot be read. Query access only."""
+    h = open_process(pid)
+    if not h:
+        return None
+    try:
+        m = memory_counters(h)
+        return int(m.PrivateUsage) if m else None
+    finally:
+        K32.CloseHandle(h)
+
+
 def process_working_set(h):
     """(peak, now) working set in bytes of the process behind handle h, or (0, 0)."""
     m = memory_counters(h)
@@ -457,10 +470,15 @@ _PS = ("Get-CimInstance Win32_Process | Select-Object Name,CommandLine,Executabl
 def process_rows(timeout, run):
     """All processes as dicts with Name, CommandLine, ExecutablePath, ProcessId, ParentProcessId,
     Created (ISO 8601), from PowerShell Get-CimInstance run by `run` (subprocess.run's signature).
-    subprocess.TimeoutExpired after `timeout` seconds; RuntimeError when PowerShell exits non-zero."""
+    subprocess.TimeoutExpired after `timeout` seconds; RuntimeError when PowerShell exits non-zero;
+    json.JSONDecodeError when its stdout is malformed JSON."""
     r = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS],
-            capture_output=True, text=True, timeout=timeout)
+            capture_output=True, encoding=console.output_encoding(0), errors="replace",
+            timeout=timeout)
     if r.returncode != 0:
         raise RuntimeError("powershell exit %d: %s" % (r.returncode, r.stderr.strip()[:200]))
-    data = json.loads(r.stdout or "[]")
+    try:
+        data = json.loads(r.stdout or "[]")
+    except json.JSONDecodeError as e:
+        raise json.JSONDecodeError("Windows process JSON", e.doc, e.pos) from None
     return [data] if isinstance(data, dict) else data

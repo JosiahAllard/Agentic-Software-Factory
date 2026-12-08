@@ -37,7 +37,8 @@ The body is neutral prose. Values that differ by host are tokens, `{{name}}`, `{
 tables. A role file keeps its own line endings, and the body is copied byte for byte apart from its
 tokens.
 
-A skill is a folder, `content/skills/<name>/`, whose files every host ships unchanged.
+A skill is a folder, `content/skills/<name>/` (a pack's: `content/packs/<pack>/skills/<name>/`),
+whose files every host ships unchanged.
 
 `banner(source)` is the line every rendered file a comment can go in opens with: the repo-relative
 file it is generated from, and the command
@@ -72,8 +73,14 @@ CAPABILITIES = (
     'read', 'edit', 'write', 'search', 'find', 'bash', 'powershell', 'worktree', 'enter-worktree', 'artifact',
     'dispatch', 'message', 'list-agents', 'stop-task', 'monitor', 'tool-search', 'skill',
     'ask-owner', 'cron-create', 'cron-list', 'cron-delete', 'web-search', 'web-fetch',
-    'mcp-blender', 'mcp-suno',
+    'mcp-blender', 'mcp-suno', 'mcp-kit', 'mcp-kit-records', 'mcp-kit-coord', 'mcp-kit-land',
 )
+# The kit's own MCP servers (docs/mcp-port.md "Servers and tools") and the capability that grants
+# each: `kit` (the read tools) is open to every caller; WRITE_SERVERS are the others, each given
+# only to a role whose capabilities list it. kitlib.kitmcp.SERVERS holds the ones built.
+KIT_SERVERS = {'kit': 'mcp-kit', 'kit-records': 'mcp-kit-records', 'kit-coord': 'mcp-kit-coord',
+               'kit-land': 'mcp-kit-land'}
+WRITE_SERVERS = tuple(s for s in KIT_SERVERS if s != 'kit')
 # The tokens a body or description may hold (docs/content.md "Tokens"). Three take an argument
 # (ARG_TOKENS): `{{agent:<role>}}` the name the host dispatches a role by, `{{model:<tier>}}` the
 # host's model for a tier (TIERS) and `{{tool:<capability>}}` the host's tool for a capability
@@ -140,9 +147,21 @@ class Skill:
 
 
 @dataclasses.dataclass(frozen=True)
+class Pack:
+    name: str
+    skills: tuple                # skill names: its content/packs/<pack>/skills/ folders, sorted
+    mcp: tuple                   # MCP server names, as content/packs.json lists them
+
+
+@dataclasses.dataclass(frozen=True)
 class Content:
     roles: tuple                 # Role, sorted by name
     skills: tuple                # Skill, sorted by name
+    packs: tuple = ()            # Pack, sorted by name (content/packs.json; docs/content.md "Packs")
+
+    def pack_servers(self):
+        """The names of the MCP servers some pack holds."""
+        return frozenset(m for p in self.packs for m in p.mcp)
 
     def role(self, name):
         for r in self.roles:

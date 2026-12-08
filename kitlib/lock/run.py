@@ -40,8 +40,8 @@ from kitlib.lock import layout as lay
 from kitlib.lock import queue as qm
 from kitlib.lock import notice
 from kitlib.lock.store import (EXIT_HOLD, EXIT_REQUIRE, EXIT_USAGE, LockError, Store, booking_hosts,
-                               caller, iso, new_id, parse_iso, read_record, remove, session_of,
-                               tree_role, utc_now, write_json)
+                               caller, iso, new_id, parse_iso, read_record, remove, session_host,
+                               session_of, tree_role, utc_now, write_json)
 from kitlib.platform.linux import process as procfs
 from kitlib.proc import bash, process
 from kitlib.proc.spawn import SCHEDULED_ENV
@@ -271,12 +271,15 @@ class Run:
         self.store = store
         ancestors = run_ancestors(detached, env)
         role = run_role(detached, env)
+        hosts = booking_hosts(ancestors)
         self.rec = {"id": rid or new_id("r"), "state": state, "repo": repo, "slug": slug,
                     "kind": kind, "note": note, "pid": os.getpid(), "ctime": process.own_ctime(),
                     "since": iso(), "cmd": [str(c) for c in cmd or ()][:20],
                     "detached": bool(detached), "holding": [], "slots": {}, "cores": [],
                     "gpus": [], "shares": {}, "session": session_of(env),
-                    "ancestors": ancestors, "hosts": booking_hosts(ancestors), "role": role,
+                    "ancestors": ancestors, "hosts": hosts, "role": role,
+                    # the booking session's name, for a successor's stop (api.end_run)
+                    "session_name": session_host(hosts)[1] if hosts else None,
                     "scheduled": scheduled(role, detached, env), "layout": lay.slot_key(L)}
         if kitlib.platform.NAME == "linux":
             self.rec["pidns"] = procfs.pidns()  # its pid is this namespace's (store.record_state)

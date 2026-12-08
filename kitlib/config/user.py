@@ -27,6 +27,8 @@ import stat
 import kitlib.platform
 from kitlib import kitroot
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import paths as windows_paths
+from kitlib.platform.windows import registry
 from kitlib.proc import console
 
 from .types import ConfigError, Email, Enum, Field, ListOf, MapOf, Obj, Regex, Str, T, is_note, parse_json
@@ -68,6 +70,13 @@ def agent_temp(get=os.environ.get, home=None):
     return get('AGENT_TEMP') or get('TEMP') or (home if home is not None else os.path.expanduser('~'))
 
 
+def agent_temp_value():
+    """The AGENT_TEMP value, a string, or None when it is set nowhere: this process's environment,
+    else the user environment read from the registry (user_env: a variable machine_setup.py set
+    after this process started)."""
+    return os.environ.get('AGENT_TEMP') or user_env('AGENT_TEMP')
+
+
 class AbsPath(Str):
     def __init__(self):
         Str.__init__(self, what='an absolute path')
@@ -85,7 +94,7 @@ class PmRepoPath(AbsPath):
     """A RELATIVE_KEYS path: absolute, or written relative to the PM repository (resolved on read)."""
 
     def describe(self):
-        return 'absolute path, or relative to the PM repo'
+        return 'absolute path, or relative to the data repo'
 
 
 class Owned(T):
@@ -157,7 +166,6 @@ SCHEMA = {
     'ledger_dir': Field(PmRepoPath(), None, 'the rulings ledger folder: one file `<ledger_dir>/<repo>.md` per `ledger_repos` name, which it needs, unless the repo checkout holds its own `rulings/` (docs/ledger.md "Files"); set here only; older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'ledger_repos': Field(ListOf(Str(pattern=r'[a-z0-9][a-z0-9-]*', what='a lower-case repo name')), None, 'the repos `ledger.py add --repo` writes; `pm` is the machine-wide one; a repository\'s name is its folder name lower-cased with `_` as `-` (`My_Tools-Repo` is `my-tools-repo`); with `ledger_dir`, each name once, and never `all`, `standing` or the frozen file\'s name; without it, the one-file ledger\'s repo columns besides `all`, and unset: any lower-case name (docs/ledger.md)'),
     'ledger_path': Field(PmRepoPath(), None, 'the one-file rulings ledger (R-nnnn ids); set here only; once `ledger_dir` is set it is frozen: read, never written; removed one release after the split'),
-    'pending_path': Field(PmRepoPath(), None, "the owner's pending-steps file tools/pending.py edits (docs/pending.md)"),
     'scrub_patterns': Field(ListOf(Regex()), None, "case-insensitive patterns for the install's own names (repositories, owner, accounts) that the shipped-text tests and tests/scrub/test_generic.py also refuse"),
     'guard_mcp_prefix': Field(Str(), None, 'the lock MCP tool-name prefix the guard denies owner-only tools under; unset: the kit default (docs/guard-fallback.md "Lock MCP")'),
     'guard_mcp_tools': Field(ListOf(Str()), None, 'more full tool names the guard treats as the lock MCP\'s owner-only tools, as a PreToolUse payload names them (docs/guard-fallback.md "Lock MCP")'),
@@ -166,7 +174,7 @@ SCHEMA = {
     'guard_rules': Field(MapOf(Enum('deny', 'warn', 'off'), what='rule'), None, 'the guard\'s rule modes, {rule: deny|warn|off}, over the kit defaults (kitlib.guard.modes.DEFAULTS); set here only, never in .kit.json (docs/guard-core.md "Rule modes"); older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'pm_data': Field(Owned('kitlib.config.pmdata'), None, 'the worktree of the PM data branch: {path, branch, remote} (docs/pm-data-branch.md "Layout")'),
     'hub': Field(Owned('kitlib.hubclient.settings'), None, 'the Action Hub site settings: port, tunnel_port, store, commit_every_s, push (unset: on only when store is unset and pm_data is set), backlog_refresh_s, access: {team, aud, emails}; unset: every default, and the site still runs; older kit copies reject the key; set it only after every folder runs a kit that knows it'),
-    'pm_start': Field(Owned('kitlib.pmstart'), None, 'the PM session-start checklist settings (docs/pm-start.md "Config")'),
+    'pm_start': Field(Owned('kitlib.config.pm'), None, 'the data repo settings the coordinator start, the hub and its jobs read: repos, repo_paths, sessions_file, reminders_file, eng_review and the like (docs/pm-start.md "Config")'),
     'coordinator_start': Field(Owned('kitlib.coordinatorstart'), None, 'the coordinator session-start settings'),
     'pm_watch': Field(Owned('kitlib.pmwatch'), None, "the hub session-watch job's settings (docs/session-watch.md)"),
     'launcher': Field(Owned('kitlib.launcher'), None, 'the session launcher settings: state folder, repos, account folders (docs/launcher.md "Settings")'),
@@ -179,7 +187,7 @@ SCHEMA = {
 }
 
 # Which of the PM repository's two files holds each key (docs/kit-json.md "Machine config keys").
-POLICY_KEYS = ('ledger_path', 'ledger_dir', 'ledger_repos', 'pending_path',
+POLICY_KEYS = ('ledger_path', 'ledger_dir', 'ledger_repos',
                'guard_rules', 'guard_mark_roots', 'guard_agent_marks',
                'guard_mcp_tools', 'guard_mcp_prefix', 'pm_start', 'coordinator_start', 'pm_watch',
                'machine_lock', 'temp_dir', 'agent_temp_sweep',
@@ -188,15 +196,15 @@ LOCAL_KEYS = ('owner_email', 'scrub_patterns', 'launcher', 'hub', 'dev_drive')
 # Never in the PM repository's files: a ConfigError there (`pm_data` is derived: locate).
 DROPPED_KEYS = ('pm_data',)
 # POLICY_KEYS paths that may be written relative to the PM repository (resolved).
-RELATIVE_KEYS = ('ledger_dir', 'ledger_path', 'pending_path')
+RELATIVE_KEYS = ('ledger_dir', 'ledger_path')
 
 
 class HomeFenced(BaseException):
     """home_dir() resolved a real home folder in a fenced process (the kit's tests and their
     children): one fence_home() fenced, or one whose environment carries FENCE_ENV. The machine
     lock raises it too, for a use of the machine's lock store there (kitlib.lock.store.fence). A
-    BaseException, so the `except Exception` that isolates a check (pmstart's "could not check"
-    lines, pmwatch's third failure) cannot turn the refusal into a line a test may miss."""
+    BaseException, so the `except Exception` that isolates a check (a session start's "could not
+    check" lines, pmwatch's third failure) cannot turn the refusal into a line a test may miss."""
 
 
 FENCE_MESSAGE = ('home lookup refused under the kit\'s tests: it resolved the real home folder; '
@@ -238,40 +246,13 @@ def _real_key(path):
         return _home_key(path)
 
 
-def _windows_profile():
-    """The user's profile folder as Windows reports it (SHGetKnownFolderPath, FOLDERID_Profile);
-    OSError when it does not. kitlib.lock.store.profile_dir is the same lookup."""
-    import ctypes
-    from ctypes import wintypes
-
-    class GUID(ctypes.Structure):
-        _fields_ = [('d1', wintypes.DWORD), ('d2', wintypes.WORD), ('d3', wintypes.WORD),
-                    ('d4', ctypes.c_ubyte * 8)]
-    folder = GUID(0x5E6C858F, 0x0E22, 0x4760,
-                  (ctypes.c_ubyte * 8)(0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73))
-    get = ctypes.WinDLL('shell32').SHGetKnownFolderPath
-    get.argtypes = [ctypes.POINTER(GUID), wintypes.DWORD, wintypes.HANDLE,
-                    ctypes.POINTER(ctypes.c_wchar_p)]
-    get.restype = ctypes.c_long
-    free = ctypes.WinDLL('ole32').CoTaskMemFree
-    free.argtypes = [ctypes.c_void_p]
-    path = ctypes.c_wchar_p()
-    hr = get(ctypes.byref(folder), 0, None, ctypes.byref(path))
-    try:
-        if hr != 0 or not path.value:
-            raise OSError('SHGetKnownFolderPath(FOLDERID_Profile) failed: 0x%08X' % (hr & 0xFFFFFFFF))
-        return path.value
-    finally:
-        free(path)
-
-
 def _system_profile():
-    """The user's profile folder as the system reports it: Windows's (_windows_profile), or on
+    """The user's profile folder as the system reports it: Windows's (kitlib.platform.windows.paths.profile), or on
     Linux the password database's (kitlib.platform.linux.paths.profile). OSError when it does
     not answer."""
     if kitlib.platform.NAME == 'linux':
         return linux_paths.profile()
-    return _windows_profile()
+    return windows_paths.profile()
 
 
 def _profile():
@@ -436,20 +417,34 @@ def _drive(path):
     return os.path.normcase(os.path.splitdrive(os.path.abspath(path))[0])
 
 
-def _user_env(name):
+def user_env(name):
     """The user environment value `name` (HKCU\\Environment) as Windows stores it for new
-    processes, REG_EXPAND_SZ expanded; None when unset, empty, not a string or unreadable."""
+    processes, REG_EXPAND_SZ expanded; None off Windows, and when unset, empty, not a string or
+    unreadable."""
+    if kitlib.platform.NAME != 'windows':
+        return None
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as key:
-            value, kind = winreg.QueryValueEx(key, name)
+        value, kind = registry.read_value('HKCU', 'Environment', name)
         if not isinstance(value, str) or not value:
             return None
-        if kind == winreg.REG_EXPAND_SZ:
-            value = winreg.ExpandEnvironmentStrings(value)
+        if kind == registry.REG_EXPAND_SZ:
+            value = registry.expand(value)
         return value or None
-    except (ImportError, OSError):
+    except OSError:
         return None
+
+
+def machine_string(hive, key, name):
+    """`(value, expandable)` of the string value `name` of `key` under `hive` ('HKLM' or 'HKCU',
+    the 64-bit view), or None when there is none, it is not a string or the platform has no
+    registry. Reads whatever the process is; the fence is the caller's (delegations.run)."""
+    try:
+        value, kind = registry.read_value(hive, key, name, wow64=True)
+    except OSError:
+        return None
+    if kind not in (registry.REG_SZ, registry.REG_EXPAND_SZ) or not isinstance(value, str):
+        return None
+    return value, kind == registry.REG_EXPAND_SZ
 
 
 def _norm(path):
@@ -474,7 +469,7 @@ def _sessions(sweep, reg):
     if isinstance(d, str) and os.path.isabs(d):
         found.append(d)
     if reg is None and not fenced():
-        reg = _user_env
+        reg = user_env
     for name in SESSION_VARS if reg is not None else ():
         v = reg(name)
         if isinstance(v, str) and os.path.isabs(v):
@@ -721,10 +716,10 @@ def _leftover(h):
 
 
 MOVE_DOC = 'docs/kit-json.md "A machine config in the home folder"'
-POINTER_DOC = 'docs/machine-setup.md "PM repo pointer"'
+POINTER_DOC = 'docs/machine-setup.md "Data repo pointer"'
 # LEFTOVER's error: (the PM repository's policy file, the home file, the home file with each '
 # doubled for PowerShell's single-quoted string, MOVE_DOC).
-LEFTOVER_WHY = ("the machine config moved to the PM repository (%s); a copy is still in the home "
+LEFTOVER_WHY = ("the machine config moved to the data repo (%s); a copy is still in the home "
                 "folder (%s) and the kit stops until it is gone: remove it (Remove-Item -LiteralPath "
                 "'%s'), %s")
 
@@ -744,17 +739,17 @@ def locate(home=None, ptr=None):
 
     def unmoved(leftover, pm_file):
         if pm_file:
-            why = ('the machine config is still in the home folder (%s) and the PM repository has '
+            why = ('the machine config is still in the home folder (%s) and the data repo has '
                    'none (%s): move it there (%s)' % (leftover, pm_file, MOVE_DOC))
         else:
             why = ('the machine config is still in the home folder (%s), and the kit reads it from '
-                   'the PM repository now: set the PM repo pointer (tools/machine_setup.py '
-                   '--pm-repo, %s), then move it into the PM repository (%s)'
+                   'the data repo now: set the data repo pointer (tools/machine_setup.py '
+                   '--pm-repo, %s), then move it into the data repo (%s)'
                    % (leftover, POINTER_DOC, MOVE_DOC))
         return make(UNMOVED, leftover, why, leftover=leftover)
 
     if p.state == BAD_POINTER:
-        return make(BAD, home_file, 'the PM repo pointer cannot be used, so the machine config '
+        return make(BAD, home_file, 'the data repo pointer cannot be used, so the machine config '
                     'cannot be read: %s (%s)' % (p.error, POINTER_DOC))
     if p.state != OK_POINTER:
         leftover, why = _leftover(h)
@@ -837,7 +832,7 @@ def config_file(home=None):
 def readable_file(home=None):
     """The machine config's policy file a reader opens (locate()): the PM repository's
     config.json for OK, the known-absent home file for NONE. ConfigError when the config cannot
-    be read (UNMOVED, LEFTOVER, BAD): a reader that opens the file itself (pmstart, pmwatch,
+    be read (UNMOVED, LEFTOVER, BAD): a reader that opens the file itself (kitlib.config.pm, pmwatch,
     ...) must not take a file it cannot use for an absent one."""
     loc = locate(home)
     if loc.error:
@@ -870,14 +865,14 @@ def writable_file(home=None, key=None):
         if key in DROPPED_KEYS:
             raise ConfigError(_dropped(key, loc.folder))
         return loc.local if key in LOCAL_KEYS else loc.path
-    raise ConfigError('no PM repo pointer is set, so the machine config has no file to write%s '
-                      'to: set the pointer first (tools/machine_setup.py --pm-repo <PM repository>, '
+    raise ConfigError('no data repo pointer is set, so the machine config has no file to write%s '
+                      'to: set the pointer first (tools/machine_setup.py --pm-repo <data repo>, '
                       'an elevated owner step, %s)' % (' ' + key if key else '', POINTER_DOC))
 
 
 def _dropped(key, where):
     if key == 'pm_data':
-        return ("%s: pm_data is derived from the PM repo pointer and its repository's "
+        return ("%s: pm_data is derived from the data repo pointer and its repository's "
                 "kit-pm-data.json record; the machine config never holds it" % where)
     return '%s: %s is a key the move drops (%s); nothing reads it here' % (where, key, MOVE_DOC)
 

@@ -26,7 +26,7 @@ Brief names the job. **Records**: place settled facts; never investigate, design
 
 ## Mechanics, both jobs
 
-1. Profile topic: `python <kit>/tools/doc_index.py -C <worktree> --find <topic>`, the one section named.
+1. Profile topic: `python <kit>/tools/doc_index.py -C <worktree> --find <topic>` (tool `doc_find` first, entries only; CLI fallback), the one section named.
 2. Worktree (`--find worktree`; code's tool unless a docs-only one named).
 3. Touched doc checks, not `gate.py`, before review; announced measurement window: skip, report "checks skipped: measurement window".
 4. Commit by path: `python <kit>/tools/commit.py -C <worktree> -m "<subject>" --model "<model name>" <path> ...`.

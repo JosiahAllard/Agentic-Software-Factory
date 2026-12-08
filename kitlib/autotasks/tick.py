@@ -93,18 +93,18 @@ def argv(name, kit, main=None, python=None):
     return out + list(task.args)
 
 
-NO_POINTER = ('no PM repo pointer is set, so the auto-tasks state has no folder: set it '
+NO_POINTER = ('no data repo pointer is set, so the auto-tasks state has no folder: set it '
               '(tools/machine_setup.py --pm-repo, %s)' % kuser.POINTER_DOC)
 # home_problem's lines: (the old folder, the new one, each with every ' doubled for PowerShell's
 # single-quoted string).
-HOME_MOVE = ("the auto-tasks state moved to the PM repository (%s); it is still in the home folder "
+HOME_MOVE = ("the auto-tasks state moved to the data repo (%s); it is still in the home folder "
              "(%s) and the tick starts nothing until it is moved: move it (Copy-Item -LiteralPath "
              "'%s' -Destination '%s' -Recurse, then, once the copy is there, Remove-Item -LiteralPath "
              "'%s' -Recurse)")
-HOME_BOTH = ("the auto-tasks state is in the PM repository (%s) and an old copy is still in the home "
+HOME_BOTH = ("the auto-tasks state is in the data repo (%s) and an old copy is still in the home "
              "folder (%s); the tick starts nothing until it is gone: check it, then remove it "
              "(Remove-Item -LiteralPath '%s' -Recurse)")
-HOME_NO_FOLDER = ("the auto-tasks state moved to the PM repository's machine config folder (%s), "
+HOME_NO_FOLDER = ("the auto-tasks state moved to the data repo's machine config folder (%s), "
                   "which is not there yet; the state is still in the home folder (%s) and the tick "
                   "starts nothing until it is moved: make that folder first (move the machine config "
                   "into it, %s), then the tick names the move")

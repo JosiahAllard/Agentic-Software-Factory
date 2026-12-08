@@ -3,7 +3,7 @@ the machine config folder"): with a good PM-repo pointer, a config.json still in
 beside the PM repository's is LEFTOVER (kitlib.config.user.locate), an error naming its remove
 command for every reader, never a warning beside a config that is read. The preflight `config`
 line (kitlib.preflight.configline) says BROKEN, and the session-start lines
-(kitlib.pmstart.configcheck) name the remove command and, for the auto-tasks state still in the
+(kitlib.coordinatorstart.configcheck) name the remove command and, for the auto-tasks state still in the
 home folder (kitlib.autotasks.tick), its move command. Every case runs on a temp home and a fenced
 temp PM repository."""
 import os
@@ -13,9 +13,9 @@ from kitlib.config import ConfigError, pointer
 from kitlib.config import user as kuser
 from kitlib.git.cmd import Result
 from kitlib.preflight import configline
-from kitlib.pmstart import configcheck
+from kitlib.coordinatorstart import configcheck
 from tests import home as khome
-from tests import pmstart as tpm
+from tests import coordinatorstart as tpm
 
 
 def fake_git(status=''):
@@ -57,7 +57,7 @@ class LocateTest(Case):
         self.assertEqual((loc.state, loc.path, loc.folder, loc.leftover),
                          (kuser.LEFTOVER, self.pm_file, self.folder, left))
         self.assertEqual(loc.error, kuser.LEFTOVER_WHY % (self.pm_file, left, left, kuser.MOVE_DOC))
-        self.assertIn('moved to the PM repository', loc.error)
+        self.assertIn('moved to the data repo', loc.error)
         self.assertIn("Remove-Item -LiteralPath '%s'" % left, loc.error)
 
     def test_every_reader_fails_with_the_leftover_error_and_none_reads_the_pm_file(self):

@@ -23,77 +23,144 @@ from .kit import discover, host_prefixes, load_kit
 from .runtime import KitToolBroker, RoleBindings, RuntimeAppServer, SandboxCommandHost, tool_definition
 
 
+def sse_body(items):
+    """A private provider's streamed answer: each output item done, then the completed response."""
+    events = [{'type': 'response.output_item.done', 'output_index': index, 'item': item}
+              for index, item in enumerate(items)]
+    events.append({'type': 'response.completed', 'response': {'id': 'pmkit_canary',
+                  'status': 'completed', 'output': items,
+                  'usage': {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}}})
+    return ''.join('data: ' + json.dumps(event) + '\n\n' for event in events).encode()
+
+
+def tool_routes(tools):
+    """[(namespace or None, name, spec)] of a provider request's tools, namespaces opened: two
+    namespaces may each hold a tool of the same name."""
+    routes = []
+    def inspect(specs, namespace=None):
+        for spec in specs:
+            if not isinstance(spec, dict):
+                continue
+            if spec.get('type') == 'namespace':
+                inspect(spec.get('tools', []), spec.get('name'))
+            elif isinstance(spec.get('name'), str):
+                routes.append((namespace, spec['name'], spec))
+    inspect(tools)
+    return routes
+
+
+def provider_overrides(port, model):
+    """The --config overrides that point a native session at the private provider on `port`."""
+    return {'model_provider': 'pmkit_private', 'model': model,
+            'model_providers.pmkit_private.name': 'Private credential-free canary',
+            'model_providers.pmkit_private.base_url': 'http://127.0.0.1:%d/v1' % port,
+            'model_providers.pmkit_private.wire_api': 'responses',
+            'model_providers.pmkit_private.requires_openai_auth': False,
+            'model_providers.pmkit_private.supports_websockets': False,
+            'model_providers.pmkit_private.request_max_retries': 0,
+            'model_providers.pmkit_private.stream_max_retries': 0,
+            'features.enable_request_compression': False}
+
+
+def start_provider(handler):
+    """A private provider serving `handler` on 127.0.0.1, any free port, in a daemon thread."""
+    provider = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    provider.lock, provider.error = threading.Lock(), None
+    provider.serving = threading.Thread(target=lambda: provider.serve_forever(poll_interval=.1), daemon=True)
+    provider.serving.start()
+    return provider
+
+
+def close_provider(provider):
+    provider.shutdown()
+    provider.server_close()
+    provider.serving.join(timeout=1)
+
+
+def linked_worktree(main, env):
+    """A public fake repository at `main` (one empty commit) and its linked worktree in the host
+    folder, <main>/.codex/worktrees/probe, which is returned."""
+    from kitlib.git import cmd
+    for args in (['init', '-q', '--initial-branch=main'],
+                 ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.invalid',
+                  'commit', '-q', '--allow-empty', '-m', 'private fixture']):
+        result = cmd.call(args, str(main), env=env)
+        if result.rc != 0:
+            raise RuntimeError('private Git fixture could not be created')
+    worktree = main / '.codex' / 'worktrees' / 'probe'
+    result = cmd.call(['worktree', 'add', '-q', '-b', 'codex/probe', str(worktree)], str(main), env=env)
+    if result.rc != 0:
+        raise RuntimeError('private linked worktree could not be created')
+    return worktree
+
+
+def answer_request(handler, respond):
+    """One private-provider POST on `handler`: bound the connection, check the size, the absent
+    credentials and encoding and the path, read the JSON, then write `respond(request)`'s output
+    items as a 200 event stream. Any error is kept in server.error and answered 400."""
+    try:
+        handler.connection.settimeout(5)
+        size = int(handler.headers.get('Content-Length', '0'))
+        if (not 0 < size <= 8 * 1024 * 1024 or handler.headers.get('Authorization')
+                or handler.headers.get('Content-Encoding')):
+            raise ValueError('unexpected private-provider request')
+        if handler.path != '/v1/responses':
+            raise ValueError('unexpected endpoint')
+        body = sse_body(respond(json.loads(handler.rfile.read(size))))
+        handler.send_response(200)
+        handler.send_header('Content-Type', 'text/event-stream')
+        handler.send_header('Content-Length', str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+    except Exception as error:
+        handler.server.error = '%s: %s' % (type(error).__name__, error)
+        handler.send_error(400, 'private canary stopped')
+
+
 def _handler():
     class Provider(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
 
         def do_POST(self):
-            try:
-                self.connection.settimeout(5)
-                size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 8 * 1024 * 1024 or self.headers.get('Authorization') or self.headers.get('Content-Encoding'):
-                    raise ValueError('unexpected private-provider request')
-                if self.path != '/v1/responses':
-                    raise ValueError('unexpected endpoint')
-                request = json.loads(self.rfile.read(size))
-                model = request.get('model')
-                routes = {}
-                declarations = {}
-                def inspect(specs, namespace=None):
-                    for spec in specs:
-                        if not isinstance(spec, dict):
-                            continue
-                        if spec.get('type') == 'namespace':
-                            inspect(spec.get('tools', []), spec.get('name'))
-                        elif isinstance(spec.get('name'), str):
-                            routes[spec['name']] = namespace
-                            declarations[spec['name']] = spec
-                inspect(request.get('tools', []))
-                def names(specs):
-                    return [name for spec in specs if isinstance(spec, dict) for name in
-                            (names(spec.get('tools', [])) if spec.get('type') == 'namespace' else [spec.get('name', spec.get('type'))])]
-                with self.server.lock:
-                    count = self.server.counts.get(model, 0)
-                    self.server.counts[model] = count + 1
-                    self.server.inventories[model] = names(request.get('tools', []))
-                    if model == 'pmkit-root-probe':
-                        self.server.spawn_specs = [s for s in request.get('tools', []) if s.get('name') == 'spawn_agent']
-                    for item in request.get('input', []):
-                        if isinstance(item, dict) and item.get('type') in {'function_call_output', 'custom_tool_call_output'}:
-                            self.server.tool_outputs.append(item.get('output'))
-                if model not in {'pmkit-root-probe', 'pmkit-child-probe'} or count > 3:
-                    raise ValueError('unexpected model or extra diagnostic turn')
-                if count == 0:
-                    if model == 'pmkit-root-probe' and self.server.child_role is not None:
-                        name, args = 'spawn_agent', {'agent_type': self.server.child_role,
-                                                    'message': 'Run the private kit read once, then finish.'}
-                        parameters = declarations.get(name, {}).get('parameters', {})
-                        if 'task_name' in parameters.get('properties', {}):
-                            args['task_name'] = 'private_probe'
-                    else:
-                        name, args = 'pmkit_run', {'tool': 'worktree_paths', 'args': ['.']}
-                    output = [{'type': 'function_call', 'id': 'pmkit_' + model,
-                               'call_id': 'pmkit_' + model, 'name': name, 'arguments': json.dumps(args)}]
-                    if routes.get(name) is not None:
-                        output[0]['namespace'] = routes[name]
+            answer_request(self, self.respond)
+
+        def respond(self, request):
+            model = request.get('model')
+            found = tool_routes(request.get('tools', []))
+            routes = {name: namespace for namespace, name, _spec in found}
+            declarations = {name: spec for _namespace, name, spec in found}
+            def names(specs):
+                return [name for spec in specs if isinstance(spec, dict) for name in
+                        (names(spec.get('tools', [])) if spec.get('type') == 'namespace' else [spec.get('name', spec.get('type'))])]
+            with self.server.lock:
+                count = self.server.counts.get(model, 0)
+                self.server.counts[model] = count + 1
+                self.server.inventories[model] = names(request.get('tools', []))
+                if model == 'pmkit-root-probe':
+                    self.server.spawn_specs = [s for s in request.get('tools', []) if s.get('name') == 'spawn_agent']
+                for item in request.get('input', []):
+                    if isinstance(item, dict) and item.get('type') in {'function_call_output', 'custom_tool_call_output'}:
+                        self.server.tool_outputs.append(item.get('output'))
+            if model not in {'pmkit-root-probe', 'pmkit-child-probe'} or count > 3:
+                raise ValueError('unexpected model or extra diagnostic turn')
+            if count == 0:
+                if model == 'pmkit-root-probe' and self.server.child_role is not None:
+                    name, args = 'spawn_agent', {'agent_type': self.server.child_role,
+                                                'message': 'Run the private kit read once, then finish.'}
+                    parameters = declarations.get(name, {}).get('parameters', {})
+                    if 'task_name' in parameters.get('properties', {}):
+                        args['task_name'] = 'private_probe'
                 else:
-                    output = [{'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
-                               'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}]
-                events = [{'type': 'response.output_item.done', 'output_index': index, 'item': item}
-                          for index, item in enumerate(output)]
-                events.append({'type': 'response.completed', 'response': {'id': 'pmkit_canary',
-                              'status': 'completed', 'output': output,
-                              'usage': {'input_tokens': 0, 'output_tokens': 0, 'total_tokens': 0}}})
-                body = ''.join('data: ' + json.dumps(event) + '\n\n' for event in events).encode()
-                self.send_response(200)
-                self.send_header('Content-Type', 'text/event-stream')
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            except Exception as error:
-                self.server.error = '%s: %s' % (type(error).__name__, error)
-                self.send_error(400, 'private canary stopped')
+                    name, args = 'pmkit_run', {'tool': 'worktree_paths', 'args': ['.']}
+                output = [{'type': 'function_call', 'id': 'pmkit_' + model,
+                           'call_id': 'pmkit_' + model, 'name': name, 'arguments': json.dumps(args)}]
+                if routes.get(name) is not None:
+                    output[0]['namespace'] = routes[name]
+            else:
+                output = [{'type': 'message', 'id': 'pmkit_done', 'role': 'assistant',
+                           'content': [{'type': 'output_text', 'text': 'Private canary finished.'}]}]
+            return output
     return Provider
 
 
@@ -115,7 +182,6 @@ def _write_probe(host, cwd, marker, writing):
 
 def _scenario(exe, scratch, repositories, parent_role, child_role, profile, permissions_id=':read-only', expected_refusal=False):
     load_kit(profile)
-    from kitlib.git import cmd
     base = scratch / (('direct-' + str(parent_role)) if child_role is None else child_role + permissions_id.replace(':', '-'))
     base.mkdir()
     main, home = repositories / base.name, base / 'home'
@@ -129,16 +195,7 @@ def _scenario(exe, scratch, repositories, parent_role, child_role, profile, perm
     env.update(CODEX_HOME=str(home), USERPROFILE=str(home), HOME=str(home),
                PM_KIT_ROOT=str(profile.kit_root), PYTHONDONTWRITEBYTECODE='1',
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull, NO_PROXY='127.0.0.1,localhost')
-    for args in (['init', '-q', '--initial-branch=main'],
-                 ['-c', 'user.name=Probe', '-c', 'user.email=probe@example.invalid',
-                  'commit', '-q', '--allow-empty', '-m', 'private fixture']):
-        result = cmd.call(args, str(main), env=env)
-        if result.rc != 0:
-            raise RuntimeError('private Git fixture could not be created')
-    worktree = main / '.codex' / 'worktrees' / 'probe'
-    result = cmd.call(['worktree', 'add', '-q', '-b', 'codex/probe', str(worktree)], str(main), env=env)
-    if result.rc != 0:
-        raise RuntimeError('private linked worktree could not be created')
+    worktree = linked_worktree(main, env)
     agents = home / 'agents'
     agents.mkdir()
     if child_role is not None:
@@ -148,25 +205,16 @@ def _scenario(exe, scratch, repositories, parent_role, child_role, profile, perm
             'default_permissions=' + json.dumps(':read-only' if child_role == 'kit-analyst' else ':workspace') + '\n'
             'developer_instructions="Invoke pmkit_run with tool worktree_paths and args containing one dot once, then finish."\n',
             encoding='utf-8', newline='\n')
-    provider = ThreadingHTTPServer(('127.0.0.1', 0), _handler())
-    provider.child_role, provider.counts, provider.lock, provider.error = child_role, {}, threading.Lock(), None
+    provider = start_provider(_handler())
+    provider.child_role, provider.counts = child_role, {}
     provider.inventories = {}
     provider.spawn_specs, provider.tool_outputs = [], []
-    serving = threading.Thread(target=lambda: provider.serve_forever(poll_interval=.1), daemon=True)
-    serving.start()
-    overrides = {'model_provider': 'pmkit_private', 'model': 'pmkit-root-probe',
-                 'model_providers.pmkit_private.name': 'Private credential-free command canary',
-                 'model_providers.pmkit_private.base_url': 'http://127.0.0.1:%d/v1' % provider.server_port,
-                 'model_providers.pmkit_private.wire_api': 'responses',
-                 'model_providers.pmkit_private.requires_openai_auth': False,
-                 'model_providers.pmkit_private.supports_websockets': False,
-                 'model_providers.pmkit_private.request_max_retries': 0,
-                 'model_providers.pmkit_private.stream_max_retries': 0,
-                 'features.enable_request_compression': False, 'features.shell_tool': False,
+    overrides = dict(provider_overrides(provider.server_port, 'pmkit-root-probe'), **{
+                 'features.shell_tool': False,
                  'features.multi_agent_v2': True, 'features.multi_agent_v2_dynamic_tools': True,
                  'features.hooks': False, 'features.apps': False, 'features.plugins': False,
                  'windows.sandbox': 'unelevated',
-                 'web_search': 'disabled'}
+                 'web_search': 'disabled'})
     profile_lines = ['default_permissions="pmkit_read_probe"', '']
     for name, parent, access in (('pmkit_read_probe', ':read-only', 'read'),
                                  ('pmkit_write_probe', ':workspace', 'write')):
@@ -245,9 +293,7 @@ def _scenario(exe, scratch, repositories, parent_role, child_role, profile, perm
                     'kit_command': 'worktree_paths', 'exit_code': 0, 'inference': False,
                     'hooks_verified': False, 'write_probe': write_probe}
     finally:
-        provider.shutdown()
-        provider.server_close()
-        serving.join(timeout=1)
+        close_provider(provider)
 
 
 def _remove_fixtures(repositories, destination):

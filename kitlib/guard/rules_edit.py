@@ -204,8 +204,9 @@ def _short_path(path):
     """GetShortPathNameW of `path`, or None when it does not resolve (a missing path)."""
     try:
         import ctypes
+        from kitlib.platform import dll
         buf = ctypes.create_unicode_buffer(1024)
-        n = ctypes.WinDLL('kernel32').GetShortPathNameW(path, buf, len(buf))
+        n = dll.windll('kernel32').GetShortPathNameW(path, buf, len(buf))
     except (ImportError, OSError, AttributeError, ValueError):
         return None
     return buf.value if 0 < n < len(buf) else None
@@ -702,8 +703,7 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
 
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
-    `design-first`): the old approval (design_review.read_old) naming the branch passes; so does the pass record
-    (design_review.read_pass) when it holds the pointer's reviewer, the branch and the design file's hash now and the
+    `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
     writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
     (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
@@ -719,8 +719,6 @@ def design_first(event, ctx, target, role, what, code=False):
     from kitlib.records import design_review as dr
     branch, git_dir, writer = ctx._head_branch(target)[0], place.git_dir, getattr(event, 'agent', None)
     if branch:
-        if dr.read_old(git_dir) == branch:
-            return None
         rid, done = dr.read_pointer(git_dir), dr.read_pass(git_dir)
         if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
                 dr.file_sha256(done['file'])[0] == done['sha256']:
@@ -805,7 +803,7 @@ def _git_dir_item(target, names):
 
 def design_record(event, ctx, target, role, what):
     """Any session's literal write of a design record the guard owns (records.design_review.GUARD_OWNED:
-    the pass record design-first writes itself, the old approval nothing writes now) in a git dir
+    the pass record design-first writes itself) in a git dir
     (_git_dir_item), the owner's own included: a forged one would let source writes through with no
     review read. The pointer, kit-design-review, is not one of them (docs/guard-rules.md
     `design-record`)."""
@@ -816,10 +814,10 @@ def design_record(event, ctx, target, role, what):
     if gitdir is None:
         return None
     return refuse('design-record', role, '%s: %s is the design record %s, which only the guard\'s design-first '
-                  'writes (kit-design-pass) or nothing writes now (kit-design.json); one written by hand '
+                  'writes (kit-design-pass); one written by hand '
                   'would let source writes through with no design review read. To name a design review, write '
                   'the design reviewer\'s agent id, alone, to the file this command names; the guard writes %s '
-                  'itself, and %s is no longer written:' % (what, fwd(target), name, dr.PASS_FILE, dr.OLD_FILE),
+                  'itself:' % (what, fwd(target), name, dr.PASS_FILE),
                   'git --git-dir "%s" rev-parse --git-path %s' % (fwd(gitdir), dr.POINTER))
 
 
@@ -913,7 +911,7 @@ def kit_json(event, ctx, target, role, what):
 
 
 MACHINE_CONFIG = 'machine-config'
-MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the PM repository '
+MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the data repo '
                       'carries (docs/machine-setup.md): its config sets the guard\'s rules for every session on this '
                       'machine and its hub folder holds the hub\'s tokens, so only the owner changes it.')
 

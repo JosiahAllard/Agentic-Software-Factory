@@ -178,7 +178,7 @@ class Place(Base):
             self.schedules = [sched()]
             code, lines = self.go()
         self.assertEqual((code, self.started), (T.EXIT_FAILED, []))
-        self.assertIn('no PM repo pointer', lines[0])
+        self.assertIn('no data repo pointer', lines[0])
         self.assertIn('nothing started', lines[0])
         self.assertFalse(os.path.lexists(os.path.join(self.home, '.pm-kit')))
 
@@ -258,7 +258,7 @@ class Place(Base):
                     UNIGNORED(self.pm)
 
 
-@real_git('git check-ignore on the PM repo: the fake lacks check-ignore')
+@real_git('git check-ignore on the data repo: the fake lacks check-ignore')
 class Ignored(unittest.TestCase):
     def setUp(self):
         self.repo = gitfixture.TempRepo(branch='main')
@@ -365,7 +365,11 @@ class Tick(Base):
     def test_no_console_python_on_linux_runs_this_interpreter(self):
         self.schedules = [sched()]
         self.seed({'worktree-sweep-demo': {'at': '2026-10-20T09:01:00', 'what': 'started'}})
+        # The feigned Linux reaches no further than the interpreter choice: the tick's own lock
+        # is the running OS's, so it is stood in for (the lock's cases are the other tests').
         with mock.patch.object(T.spawn, 'console_python', return_value=None), \
+                mock.patch.object(T.TreeLock, 'acquire', lambda self: self), \
+                mock.patch.object(T.TreeLock, 'release', lambda self: None), \
                 mock.patch.object(T.platform, 'NAME', 'linux'):
             code, lines = T.tick(home=self.home, kit=self.kit, now=NOW, fetch=lambda: self.schedules,
                                  start=self.start, repos=lambda: [('demo', MAIN, 'demo')])

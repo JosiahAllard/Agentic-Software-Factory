@@ -15,8 +15,7 @@ it was and is proved with the existing Windows suite.
 ## Open slices
 
 15. **Peer messaging.** Peer messaging is built: `hosts/claude/adapter/peer.py` writes to Claude
-    Code's Linux Unix socket through `kitlib/platform/linux/unixsock.py`, and `pm-relaunch` and
-    `pm-crossover` run on Linux (docs/launcher.md "PM relaunch"). The bridge (`optional/bridge/`)
+    Code's Linux Unix socket through `kitlib/platform/linux/unixsock.py`. The bridge (`optional/bridge/`)
     stays Windows only, by the owner's decision: the hub reaches Linux agents through peer
     messaging. Still open: the live proof with Claude Code on a Linux machine, and
     `kitlib/machinesetup/procwatch.py`. Risk High (networking).
@@ -32,10 +31,11 @@ it was and is proved with the existing Windows suite.
 
 ## Other open work
 
-- The TCP connection table and build-daemon sparing: `kitlib/proc/tcp.py` reads the listeners on
-  Linux from /proc/net/tcp and tcp6, but the connection table (`GetExtendedTcpTable`) and
-  `kitlib/proc/daemons.py` are Windows only, so on Linux the end-of-run check (`daemons.find` in
-  `kitlib/lock/run_end.py` and `run_held.py`) only warns and kills the tree. In no slice.
+- Build-daemon sparing on Linux: `kitlib/proc/tcp.py` reads the listeners and the established
+  connections from /proc/net/tcp and tcp6, a connection's owners from the socket inodes in
+  /proc/<pid>/fd (`kitlib/platform/linux/tcp.py`), so `kitlib/proc/daemons.py` judges a daemon
+  there as on Windows. Left to check: the end-of-run check (`daemons.find` in
+  `kitlib/lock/run_end.py` and `run_held.py`) on a Linux run. In no slice.
 - The allowlist in `tests/platform/test_no_os_checks.py` of files that still read `os.name` or
   `sys.platform` themselves only shrinks.
 - The end-to-end landing tests skip on Linux (some carry `windows_only`), so a landing has not run
@@ -80,30 +80,48 @@ runner delegates cgroups to the runner user (slice 17).
 
 The reference VM is the Hyper-V guest `kit-linux-ref` on the owner's machine: Ubuntu, 4 vCPUs,
 user `kitvm`, reached by ssh with the key `~/.ssh/kit-linux-ref_ed25519` and its host key pinned
-under the alias `kit-linux-ref`. Starting or stopping it is the PM's call; a worker that finds it
-off, or ssh refusing the key, stops and reports. Its address changes at each boot, so read it from
-its adapter (PowerShell; ssh's BatchMode makes a missing key fail at once rather than prompt):
+under the alias `kit-linux-ref`. One command runs a test step on it, from the Windows host:
 
 ```
-$m = (Get-VMNetworkAdapter -VMName kit-linux-ref).MacAddress -replace '(..)(?!$)', '$1-'
-$ip = (Get-NetNeighbor -LinkLayerAddress $m | ? AddressFamily -eq IPv4).IPAddress
-$o = @('-o','HostKeyAlias=kit-linux-ref','-o','StrictHostKeyChecking=yes','-o','BatchMode=yes',
-       '-i',"$env:USERPROFILE\.ssh\kit-linux-ref_ed25519")
-$vm = $o + "kitvm@$ip"
+python <kit>/tools/linux_vm.py run -C <worktree> --repo <repo> --slug <slug> [--rev <rev>] -- python3 -m unittest -v <module>[.<Class>] ... > <scratch>\<log> 2>&1
 ```
 
-1. Sync a commit, never the working tree, to a folder of its own (`<name>`: your slug):
-   `git -C <worktree> archive --format=tar -o <scratch>\<name>.tar <rev>`;
-   `scp @o <scratch>\<name>.tar "kitvm@${ip}:kit-runs/"`;
-   `ssh @vm "cd ~/kit-runs && rm -rf <name> && mkdir <name> && tar -xf <name>.tar -C <name> && rm <name>.tar"`.
-2. Run named tests under the host's machine lock. The VM is outside the lock's view; its 4 vCPUs
-   are two of the host's cpu slots, so the run is `test`, and the resource keeps two VM
-   runs from sharing the VM:
-   `python <kit>/tools/machine_lock.py run --repo <repo> --slug <slug> --kind test --resource vm:kit-linux-ref -- ssh @vm "cd ~/kit-runs/<name> && python3 -m unittest -v <module>[.<Class>] ..." > <scratch>\<log> 2>&1`
-   (in PowerShell, `@vm` splats; write the ssh options out in Git Bash). The containment tier the
-   tests saw: `python3 -c "from kitlib.platform.linux import contain; print(contain.probe().text)"`
-   in the same folder.
-3. Collect: the host log is the run's whole output; read it when the run ends. Then
-   `ssh @vm "rm -rf ~/kit-runs/<name>; systemctl --user list-units --all --no-legend 'pmkit-*'; pgrep -u kitvm -af python3"`
-   removes the folder and shows any unit or process a test left behind (report one, never
-   leave it running).
+What it does, in order (`kitlib/tooldeps/linuxvm.py`):
+
+1. Books the host's machine lock: kind `test` (the VM's 4 vCPUs are two of the host's cpu slots;
+   the VM is outside the lock's view) and the resource `vm:kit-linux-ref`, which keeps two VM runs
+   apart. It waits up to 60 min for the slot.
+2. Starts the VM if it is off (Start-VM), and records that the kit started it: the marker
+   `vm/kit-linux-ref.json` in the lock store (docs/lock-api.md). A VM that is running is used as
+   it is. Saved, Paused or any other state is refused: resume it or shut it down first. Then it
+   waits up to 180 s for ssh to answer. The address changes at each boot, so it is read from the
+   VM's adapter (its MAC address in the host's neighbor table); every address found is tried.
+   ssh's BatchMode makes a missing key fail at once rather than prompt, and a refused key or host
+   key fails the run at once.
+3. Syncs a commit, never the working tree: `<rev>` (default HEAD) through
+   `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own.
+4. Runs the command there over ssh. Each word after `--` is one word on the VM; put shell syntax
+   in `bash -c '...'`. Then the containment tier the tests saw:
+   `python3 -c "from kitlib.platform.linux import contain; print(contain.probe().text)"`.
+   The output is the run's whole output; read the log when the run ends.
+5. Collects: removes `~/kit-runs/<slug>`, then lists any `pmkit-*` user unit and any `kitvm`
+   python3 process. Each one is a `LEFT BEHIND:` line: report it, never leave it running.
+6. Ends the VM, whatever happened (pass, fail, ssh not ready, an error, Ctrl+C, a lock stop):
+   only when the kit started it (the marker matches the VM's boot) and no other run holds or
+   waits for `vm:kit-linux-ref`. The stop is a guest shutdown (Stop-VM) for up to 120 s, then
+   a power cut (Stop-VM -TurnOff) with the line `the guest did not shut down within 120 s:
+   turned off`. A VM the owner started by hand is left running. Then the slot is released.
+
+Exit codes: the command's own (the last line is `linux_vm: the command exited N`); 1 when the
+machine lock stopped the run; 2 usage; 3 when the VM could not be used and nothing ran (one
+`REFUSED:` or `FAILED:` line: not on Windows, Hyper-V refused, for instance the user is not in
+Hyper-V Administrators, Get-VM or Start-VM gave no answer in 30 s, a state other than Off or
+Running, no ssh in 180 s or ssh refusing the key, the marker not written, the sync failed, the VM
+lock not had in time); 4 for the machine lock's own 1 or 2; the lock's 6, 8 (`REFUSED: the machine
+lock gave vm:kit-linux-ref no slot within 60 min ...`), 10, 11 and 12 as they are. An ssh that
+drops mid-command exits 255, which reads as the command's code.
+
+A run that died leaves the VM on: the next run's end stops it, or the hub's `linux-vm-sweep` job
+(every 15 min, docs/hub-push.md "Timed jobs") runs `linux_vm.py sweep`, which stops it when the
+kit started it and no run holds the resource. Every power change is made under the VM lock
+`vm/kit-linux-ref.lock` in the lock store, so a sweep and a run never change the VM together.

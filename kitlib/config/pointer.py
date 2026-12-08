@@ -1,9 +1,9 @@
 """The PM-repo pointer: the machine-wide registry value that names the PM repository's work tree
-(docs/kit-json.md "The PM repo pointer").
+(docs/kit-json.md "The data repo pointer").
 
 It is `HKLM\\SOFTWARE\\pm-kit`, value `pm_repo`, a REG_SZ, read in the 64-bit registry view
 (KEY_WOW64_64KEY) and straight from the registry, never from the environment. Only an
-administrator can write it (tools/machine_setup.py --pm-repo, docs/machine-setup.md "PM repo
+administrator can write it (tools/machine_setup.py --pm-repo, docs/machine-setup.md "Data repo
 pointer"), so an agent cannot point the kit at another PM repository.
 
 On Linux there is no registry: the value is one line of UTF-8
@@ -34,6 +34,7 @@ from kitlib.config import user
 from kitlib.git import cmd as gitcmd
 from kitlib.git import refs, repo
 from kitlib.platform.linux import paths as linux_paths
+from kitlib.platform.windows import registry as registry_io
 
 KEY_PATH = r'SOFTWARE\pm-kit'
 KEY_NAME = r'HKLM' + '\\' + KEY_PATH
@@ -46,11 +47,6 @@ OK, NONE, BAD = 'OK', 'NONE', 'BAD'
 # read); `error` why it is BAD, else None; `record` the kitlib.config.pmdata Record in its repository's
 # common dir for OK, None when it has none.
 Pointer = collections.namedtuple('Pointer', 'state path error record', defaults=(None,))
-
-
-def _winreg():
-    import winreg
-    return winreg
 
 
 def read_raw():
@@ -68,18 +64,14 @@ def registry():
     if kitlib.platform.NAME == 'linux':
         return linux_paths.read_pointer()
     try:
-        winreg = _winreg()
-    except ImportError:
+        value, kind = registry_io.read_value('HKLM', KEY_PATH, VALUE, wow64=True)
+    except kitlib.platform.PlatformUnsupported:
         return None, 'no registry on this platform'
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, KEY_PATH, 0,
-                            winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
-            value, kind = winreg.QueryValueEx(k, VALUE)
     except FileNotFoundError:
         return None, None
     except OSError as e:
         return None, 'cannot read %s %s: %s' % (KEY_NAME, VALUE, e)
-    if kind != winreg.REG_SZ:
+    if kind != registry_io.REG_SZ:
         return None, '%s %s is not a REG_SZ (type %s)' % (KEY_NAME, VALUE, kind)
     if not isinstance(value, str) or not value.strip():
         return None, '%s %s is empty' % (KEY_NAME, VALUE)
@@ -126,7 +118,7 @@ def _check(path, classify=None, branch=None):
     if name is None:
         return 'cannot read the branch of %s: %s' % (path, why), None
     if name != record.branch:
-        return ('%s is on %s, not the PM data branch %s: name the PM repository\'s data work tree'
+        return ('%s is on %s, not the PM data branch %s: name the data repo\'s data work tree'
                 % (path, "branch '%s'" % name if name else 'a detached HEAD', record.branch)), None
     return None, record
 

@@ -133,7 +133,7 @@ class Survey(OwnerCase):
         plan = self.plan(self.ctx(given=OWNER))
         self.assertEqual(plan.changes, [])
         self.assertEqual(len(plan.refusals), 1, plan.lines())
-        self.assertIn('cannot write owner_email to the machine config: no PM repo pointer is set',
+        self.assertIn('cannot write owner_email to the machine config: no data repo pointer is set',
                       plan.refusals[0])
         self.assertIn('tools/machine_setup.py --pm-repo', plan.refusals[0])
         self.assertFalse(owner.needs_prompt(self.ctx(found=OWNER)))    # nothing to store it in: no question
@@ -197,7 +197,7 @@ class SharedWrites(OwnerCase):
         for key in (owner.KEY, agenttemp.KEY):
             snap, why = machineconfig.snapshot(ctx, key)
             self.assertIsNone(snap, key)
-            self.assertIn('no PM repo pointer is set', why)
+            self.assertIn('no data repo pointer is set', why)
             self.assertIn('tools/machine_setup.py --pm-repo', why)
         self.assertFalse(os.path.exists(os.path.join(self.home, kuser.DIR_NAME)))
 

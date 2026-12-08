@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kitlib import coordinatorstart, pmstart, pmwatch
+from kitlib import coordinatorstart, pmwatch
 from kitlib.config import ConfigError, user
 from kitlib.config import pm as pmconfig
 from tests.home import machine_config, pm_repo
@@ -127,7 +127,7 @@ class LocateTest(_Home):
                 self.put(path, {'ledger_path': self.ledger})
                 loc = user.locate(self.home)
                 self.assertEqual((loc.state, loc.path, loc.leftover), (user.UNMOVED, path, path))
-                self.assertIn('set the PM repo pointer', loc.error)
+                self.assertIn('set the data repo pointer', loc.error)
                 self.assertIn(user.MOVE_DOC, loc.error)
                 with self.assertRaises(ConfigError):
                     user.ledger_path(self.home)
@@ -153,7 +153,7 @@ class LocateTest(_Home):
     def test_a_home_file_beside_the_pm_repositorys_is_a_leftover_and_an_error(self):
         self.pointed()
         self.put(self.pm_file, {'ledger_path': self.ledger})
-        self.put(self.new, {'ledger_path': self.other_ledger, 'pending_path': self.other_ledger})
+        self.put(self.new, {'ledger_path': self.other_ledger, 'ledger_dir': self.other_ledger})
         loc = user.locate(self.home)
         self.assertEqual((loc.state, loc.leftover), (user.LEFTOVER, self.new))
         self.assertIn(self.new, loc.error)
@@ -215,7 +215,7 @@ class WritableTest(_Home):
         for key in (None, 'owner_email', 'agent_temp_sweep'):
             with self.assertRaises(ConfigError, msg=key) as cm:
                 user.writable_file(self.home, key)
-            self.assertIn('no PM repo pointer is set', str(cm.exception))
+            self.assertIn('no data repo pointer is set', str(cm.exception))
             self.assertIn('tools/machine_setup.py --pm-repo', str(cm.exception))
         self.assertFalse(os.path.exists(self.new))
 
@@ -255,7 +255,7 @@ class ReadersTest(_Home):
         body = dict(READER_KEYS, machine_lock={'notice': {'dir': self.home}},
                     agent_temp_sweep={'dir': self.home})
         self.put(self.new, body)
-        cases = (('home file, no pointer', self.new_dir), ('home file, empty PM repository', self.new_dir),
+        cases = (('home file, no pointer', self.new_dir), ('home file, empty data repo', self.new_dir),
                  ('PM folder is a file', None), ('PM config is a folder', None))
         for bad, named in cases:
             with self.subTest(bad):
@@ -269,7 +269,7 @@ class ReadersTest(_Home):
                 self.assertIn(user.locate(self.home).state, (user.UNMOVED, user.BAD))
                 with self.env():
                     for name, read, error in (
-                            ('pmstart', pmconfig.load_config, ConfigError),
+                            ('pm_start config', pmconfig.load_config, ConfigError),
                             ('coordinatorstart', coordinatorstart.load_config, ConfigError),
                             ('pmwatch', pmwatch.load_config, ConfigError),
                             ('pmwatch notice dir', pmwatch.configured_notice_dir, ConfigError),

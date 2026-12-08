@@ -587,7 +587,7 @@ class Setup(object):
                     % (os.path.join(c.kit, 'templates', 'stacks', '<stack>', *STACK_GATE.split('/')),
                        STACK_GATE, STACK_GATE),
                     '     or write gate.steps in .kit.json (docs/kit-json.md)']
-        out.append('  4. core.hooksPath (the kit\'s pre-push hook): the first worktree or PM start sets it '
+        out.append('  4. core.hooksPath (the kit\'s pre-push hook): the first worktree sets it '
                    'locally when none is set (docs/new-worktree.md "First-use prep"); by hand: git -C "%s" '
                    'config core.hooksPath "%s"' % (self.target, os.path.join(c.kit, 'githooks')))
         if not self.remote_url:

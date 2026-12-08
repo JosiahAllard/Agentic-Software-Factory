@@ -67,8 +67,8 @@ Eight writes, by the owner's decision. Each answers `{ok, result}` plus the view
 Never stored; read from their sources (`kitlib.hubsite.derived`, `kitlib.hubsite.backlog`):
 - backlog and completed: each repository's backlog store (`.kit.json` backlog.store), every open record
   and every record closed in the last 90 days, fetched every `hub.backlog_refresh_s`. Parked is the
-  backlog items whose state is parked. A repository's folder is `pm_start.repo_paths[name]`, else the PM
-  repository's sibling. `GET /api/v1/snapshot` (the page's load) answers these two from what the reads so
+  backlog items whose state is parked. A repository's folder is `pm_start.repo_paths[name]`, else the data
+  repo's sibling. `GET /api/v1/snapshot` (the page's load) answers these two from what the reads so
   far left (the timer's rounds and the routes' reads), however old, and starts no git, whether or not the
   timer runs. A repository no read has reached shows with error "not read yet"; before any read the
   snapshot lists the view in `unavailable` as `NotReadYet`, which the page shows as "The backlog view is
@@ -78,8 +78,10 @@ Never stored; read from their sources (`kitlib.hubsite.derived`, `kitlib.hubsite
 - usage: `launch.py usage` (docs/launcher.md "Usage").
 - agents: the rendered agent definitions of the host the server runs for (`<host shell>/agents`,
   `servesources.agents_dir`).
-- skills: the kit's skill sources, `<kit>/content/skills/<name>/SKILL.md` (`servesources.skills_dir`): each one's
-  name (the folder's) and description (its front matter). `GET /api/v1/skills` and the snapshot carry
+- skills: the kit's skill sources, `<kit>/content/skills/<name>/SKILL.md` and each pack's
+  `<kit>/content/packs/<pack>/skills/<name>/SKILL.md` (`servesources.skills_dirs`, from
+  `kitlib.content` `skill_folders`): each one's name (the folder's), description (its front matter) and
+  `source` (its kit-relative path); a name in two folders is the first folder's. `GET /api/v1/skills` and the snapshot carry
   just those; `GET /api/v1/skills/<name>` gives one skill's body, the name checked against the listed folders
   (an unknown or malformed name is a 404 or 400). Never a host's rendered copy.
 - findings: the maintenance lint's last result of each repo, never in the snapshot
@@ -132,7 +134,7 @@ caller.
   from the hub's checkout (a folder store outside a linked worktree), is `store`: the owner sees the
   store's text, an agent or the tunnel the fixed phrase.
 
-On the page (the record page block in `kitlib/hubsite/web/index.html`), a backlog row's detail in Open,
+On the page (the record page block in `kitlib/hubsite/web/hub-record.js`), a backlog row's detail in Open,
 Parked or Completed opens the record (Edit fields, Edit body, Retire or Open the record), and Back to the
 backlog returns. The record shows its id, repository and where it is (`open` or `completed`), then four
 sections:

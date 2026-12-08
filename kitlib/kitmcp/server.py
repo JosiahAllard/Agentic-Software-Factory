@@ -1,0 +1,152 @@
+"""The one Server over a kit tool module (docs/modules/kitmcp-design.md; docs/mcp-port.md "Shared
+wiring and results"): JSON-RPC 2.0 over stdio through kitlib.mcpwire, one tool module per server.
+
+A tool module holds:
+  TOOLS          {name: (description, input schema)}
+  READ_ONLY      True when no tool of the module writes (the tools' readOnlyHint)
+  INSTRUCTIONS   the server's initialize instructions
+  t_<name>(args, session) -> payload    one handler per tool, raising ToolError to refuse
+
+Server(name, module=None, environ=None) reads the session name once, at start, from
+kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands it to every handler:
+no tool takes a `session`, `role` or `branch` argument (docs/mcp-port.md "Invariants").
+
+Results (docs/mcp-port.md "Results"):
+  ok       result(code, lines): {ok: true, code: the CLI's exit code, lines: its output}
+  error    {ok: false, error: {code, message, field, instead}}, isError true. ToolError's own codes
+           ('invalid', 'usage', 'refused', 'bad-checkout' ...), refusal(exc) for a kitlib
+           refusal, 'internal' for an exception nothing maps. `instead` is '' when the source
+           gives none. call never raises.
+
+refusal(exc) -> ToolError or None    a kitlib refusal as its error code (message before
+                                      "Instead:", instead after it)
+checkout(args, field)                 the checkout argument: absolute, real path, a git work tree;
+                                      its top level
+"""
+import os
+import traceback
+
+from kitlib import mcpwire
+from kitlib.host import sessionmark
+from kitlib.mcpwire import ToolError
+
+SERVER_VERSION = '0.1.0'
+PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')    # newest first
+UNKNOWN_TOOL = 'unknown_tool'
+
+
+def split_instead(text):
+    """(message, instead) of a refusal's text: the text before `Instead:` and the text after it
+    ('' when it has none), each stripped."""
+    head, _, tail = str(text).partition('Instead:')
+    return head.strip(), tail.strip()
+
+
+def tool_error(code, text, field=None):
+    """A ToolError whose error carries `instead`, split out of `text` (split_instead)."""
+    message, instead = split_instead(text)
+    e = ToolError(code, message, field)
+    e.error['instead'] = instead
+    return e
+
+
+def refusal(exc):
+    """The ToolError a kitlib refusal maps to, or None when `exc` is none of them (an internal
+    error). backlog Usage 'usage', NotFound 'not-found', Failure 'failed', any other Refusal
+    'refused'; ledger Usage 'usage', Refused 'refused', Failed 'failed' (its warnings before its
+    text); offer.PartitionError 'partition'; kitlib.config ConfigError 'refused' ("kit
+    configuration: ..."); modulemap MapError 'failed' ("NOT CHECKED: ..."). backlog Ended is no
+    refusal: its handler reports it as an ok result."""
+    from kitlib.backlog import errors as berr
+    from kitlib.backlog import offer as omod
+    from kitlib.config import ConfigError
+    from kitlib.ledger import errors as lerr
+    from kitlib.modulemap import MapError
+    if isinstance(exc, berr.Refusal):
+        code = ('usage' if isinstance(exc, berr.Usage) else 'not-found' if isinstance(exc, berr.NotFound)
+                else 'failed' if isinstance(exc, berr.Failure) else 'refused')
+        return tool_error(code, exc)
+    if isinstance(exc, lerr.Usage):
+        return tool_error('usage', exc)
+    if isinstance(exc, lerr.Refused):
+        return tool_error('refused', exc)
+    if isinstance(exc, lerr.Failed):
+        return tool_error('failed', '; '.join(list(exc.warnings) + [str(exc)]))
+    if isinstance(exc, omod.PartitionError):
+        return tool_error('partition', 'the partition does not add up: %s' % exc)
+    if isinstance(exc, ConfigError):
+        return tool_error('refused', 'kit configuration: %s' % exc)
+    if isinstance(exc, MapError):
+        return tool_error('failed', 'NOT CHECKED: %s' % exc)
+    return None
+
+
+def checkout(args, field='checkout'):
+    """The top level of the git work tree args[field] names: an absolute path, judged by its real
+    path; else ToolError('bad-checkout', ..., field). F1's whole known-repository check
+    (design decision 1: read tools; no known_repos lookup)."""
+    from kitlib.git import repo
+    path = args.get(field)
+    if not isinstance(path, str) or not path.strip() or not os.path.isabs(path):
+        raise ToolError('bad-checkout', '%s must be an absolute path to a checkout' % field, field)
+    top, why = repo.toplevel(os.path.realpath(path))
+    if top is None:
+        raise ToolError('bad-checkout', why, field)
+    return top
+
+
+def result(code, lines, **more):
+    """The ok payload: the CLI's exit code and its lines (and any `more` keys)."""
+    return dict({'ok': True, 'code': code, 'lines': list(lines)}, **more)
+
+
+def _error(error):
+    """The error payload of a ToolError's dict, `instead` always present."""
+    return {'ok': False, 'error': dict({'instead': ''}, **error)}
+
+
+class Server:
+    """The tools of one kit server: `name` a kitlib.kitmcp.SERVERS name, `module` its tool module
+    (default: that server's), `environ` where the session name is read once (default os.environ)."""
+
+    def __init__(self, name, module=None, environ=None):
+        from kitlib import kitmcp
+        self.name = name
+        self.tools = module if module is not None else kitmcp.tool_module(name)
+        env = os.environ if environ is None else environ
+        self.session = env.get(sessionmark.SESSION_NAME_ENV) or None
+        self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
+                     'instructions': self.tools.INSTRUCTIONS}
+
+    def tool_list(self):
+        read_only = bool(self.tools.READ_ONLY)
+        return [{'name': n, 'description': d, 'inputSchema': s,
+                 'annotations': {'readOnlyHint': read_only, 'destructiveHint': False}}
+                for n, (d, s) in self.tools.TOOLS.items()]
+
+    def known(self, name):
+        return isinstance(name, str) and name in self.tools.TOOLS
+
+    def call(self, name, args):
+        """(payload, is_error) for one tool call. Never raises."""
+        if not self.known(name):
+            return _error({'code': UNKNOWN_TOOL, 'message': 'unknown tool %s' % (name,),
+                           'field': 'name'}), True
+        try:
+            a = mcpwire.check_args(self.tools.TOOLS[name][1], args if args is not None else {})
+            return getattr(self.tools, 't_' + name)(a, self.session), False
+        except ToolError as e:
+            return _error(e.error), True
+        except Exception as e:        # a kitlib refusal, or a bug that must not take the server down
+            mapped = refusal(e)
+            if mapped is not None:
+                return _error(mapped.error), True
+            return _error({'code': 'internal', 'message': '%s: %s' % (type(e).__name__, e),
+                           'field': None, 'trace': traceback.format_exc(limit=5)}), True
+
+    def handle(self, msg):
+        """One JSON-RPC message (or a batch list) -> the response, or None for notifications."""
+        return mcpwire.dispatch(self, msg, self.info)
+
+
+serve = mcpwire.serve

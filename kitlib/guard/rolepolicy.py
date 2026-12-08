@@ -2,9 +2,11 @@
 ARCHITECTURE.md "Roles"). Lifted from the Codex branch's guard_adapter and kit_adapter, with no host
 in it.
 
-Off unless the repository opts in: the main checkout's .kit.json `guard.role_policy` is true. With it
-off no role is held, whatever mode a role file or the roles table names, so every call is judged
-exactly as before. With it on, a role is held to its mode: `roles.<role>.mode` in that .kit.json
+One rule here is always on, whatever the switch below: kit-mcp-grant (kit_grant), a kit write
+server's tools only for a role whose role file lists that server (docs/mcp-port.md "Grants and the
+shared operation"). Every other rule is off unless the repository opts in: the main checkout's
+.kit.json `guard.role_policy` is true. With it off no role is held to a mode, whatever mode a role
+file or the roles table names, so every other call is judged exactly as before. With it on, a role is held to its mode: `roles.<role>.mode` in that .kit.json
 (a key under the role's old or new name too, kitlib.content.names_of), else the `mode` of its
 role file, `<kit>/content/roles/<role>.md` under the kit root the guard runs from (Ctx.kit;
 kitlib.content.role_mode, which reads an old name such as opus-worker as its new one). A role with neither, or whose role files are missing or unreadable, is judged as before.
@@ -26,7 +28,14 @@ the owner's is `main`, held to the mode `main` is given.
   file). A shell write to one stays refused: the jail's roots are folders, not globs.
 
   screen(action, ctx)   (check's Decision, context's Ctx): what rules.decide runs once the shared
-                        rules allow the call (a call they refuse never reaches the policy)
+                        rules allow the call (a call they refuse never reaches the policy);
+                        kit_grant's refusal first, switch or not
+  kit_grant(action, ctx)  kit-mcp-grant: an MCP call under a kit write server's prefix
+                  (kitlib.host.content.WRITE_SERVERS; rules.host_mcp_prefix) by a role that does not
+                  list its capability (KIT_SERVERS; kitlib.content.role_lists: or `capabilities:
+                  all`), the role as role_of reads it over the role files; `main` lists nothing. The
+                  owner's own session, the `kit` read server and every other server pass. By prefix
+                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
@@ -46,9 +55,9 @@ the owner's is `main`, held to the mode `main` is given.
                   name the shell or code builds at run time: the rule catches mistakes, not an
                   adversary. A lock MCP tool (lock_mcp_tool) whose verb (MCP_VERBS) is outside the
                   mode's verbs, or that the lock server does not have, is refused too
-    role-blender  a Blender bridge tool that runs Python or writes a file (BLENDER_WRITES:
-                  blender_exec, blender_render; blender_mcp_tool) called by a read, test or lander
-                  role, under the bridge's server name or any other (docs/blender-mcp.md)
+    role-blender  a Blender or ComfyUI tool that runs Python or writes files (BLENDER_WRITES,
+                  COMFY_WRITES; blender_mcp_tool) called by a read, test or lander role, under
+                  any server name (docs/blender-mcp.md, docs/comfy-mcp.md)
   context(action, ctx)  the Ctx the shared rules then use: for a read, test or lander role, a view
                   whose .kit.json guard.data_roots also hold, read-only, every host's owner paths
                   (hosts.json profile owner_paths) in the session's checkout, and for a read or test
@@ -69,7 +78,7 @@ import re
 from kitlib.host import agentname
 from kitlib import config as kconfig
 from kitlib import content as kcontent
-from kitlib.host.content import MODES
+from kitlib.host.content import KIT_SERVERS, MODES, WRITE_SERVERS
 from kitlib.git import repo
 
 from . import commands as cm
@@ -92,8 +101,8 @@ RULES = (
     ('role-shell', MODES, 'no interactive interpreter: a shell, cmd, PowerShell or python is given '
                           'the script or command to run'),
     ('role-lock', MODES, 'the machine lock only through its mode\'s verbs, and never with --force'),
-    ('role-blender', NO_EDIT, 'no blender_exec or blender_render: they run Python and write files as '
-                              'the session\'s user'),
+    ('role-blender', NO_EDIT, 'no blender_exec, blender_render or ComfyUI generating tool: they run '
+                              'Python or write files as the session\'s user'),
     ('write-jail', READ_ONLY_CHECKOUT, 'its checkout is read-only to the shell'),
     ('write-jail', OWNER_PATHS_READ_ONLY, 'every host\'s owner paths in its checkout are read-only'),
 )
@@ -115,9 +124,10 @@ MCP_VERBS = {'lock_snapshot': ('status',), 'lock_wait_change': ('status',), 'loc
              'lock_hold_edit': ('hold', 'edit'), 'lock_hold_end': ('hold', 'end'),
              'lock_set_game_mode': ('game', 'on'), 'lock_set_games': ('game', 'set'),
              'lock_set_division': ('division', 'set'), 'lock_end_run': ('stop',)}
-# The Blender bridge's tools (kitlib.blendermcp.TOOL_NAMES) that run any Python in a Blender or write
-# a file anywhere: refused to a role that edits nothing (rule role-blender).
+# The MCP tools that run any Python or write files (kitlib.blendermcp.TOOL_NAMES, kitlib.comfymcp.WRITE_TOOLS,
+# named so the guard imports neither): refused to a role that edits nothing (rule role-blender).
 BLENDER_WRITES = ('blender_exec', 'blender_render')
+COMFY_WRITES = tuple('comfy_' + n for n in ('image', 'edit', 'rembg', 'upscale', 'to3d', 'music', 'template'))
 REAL_NOT_FORCE = ('--for',)   # a lock CLI option of its own (hold edit, window_args), not --force cut short
 STDIN_OPS = ('<', '<<', '<<<')
 # What an interpreter's own options say (shell_gap): it runs a script or command and ends, it reads
@@ -150,8 +160,9 @@ def enabled(cfg):
 
 
 def mode(action, ctx):
-    """(role, mode) of the Action, mode None when the policy is off for it: an action no rule
-    here judges (only edits, shell calls, the lock's MCP tools and BLENDER_WRITES are), the owner's own session
+    """(role, mode) of the Action, mode None when the switched policy is off for it (kit_grant is not
+    read here: it is on for every call): an action no mode rule
+    judges (only edits, shell calls, the lock's MCP tools and blender_mcp_tool's are), the owner's own session
     (rules.is_owner_session), a session outside any checkout's .kit.json, a .kit.json
     that does not turn the policy on, or a role with no mode in the roles table or its role file."""
     if action is None or action.kind not in ('edit', 'shell', 'mcp'):
@@ -187,11 +198,10 @@ def check(action, ctx):
     if action.kind == 'mcp':
         blender = blender_mcp_tool(action, ctx)
         if blender is not None:
-            if m not in NO_EDIT:
-                return None
-            return _deny('role-blender', tag, 'The Blender tool %s runs Python or writes a file as the session\'s '
-                         'user, and the %s role (mode %s) edits nothing: report what to render or run to '
-                         'your caller. To look at the scene:' % (blender, role, m), 'blender_inspect')
+            return _deny('role-blender', tag, 'The tool %s runs Python or writes files as the session\'s user, and the '
+                         '%s role (mode %s) edits nothing: report what to render, run or generate to your caller. To '
+                         'look first:' % (blender, role, m), 'comfy_check' if blender in COMFY_WRITES
+                         else 'blender_inspect') if m in NO_EDIT else None
         name = lock_mcp_tool(action, ctx)
         said = MCP_VERBS.get(name)
         if said is not None and verb_allowed(list(said), LOCK_VERBS[m]):
@@ -512,14 +522,34 @@ def lock_mcp_tool(action, ctx):
 
 
 def blender_mcp_tool(action, ctx):
-    """The Blender bridge tool in BLENDER_WRITES an MCP Action calls, or None: the tool's name after
-    the host's separator (rules.host_mcp_separator), under the bridge's server name or any other."""
+    """The tool in BLENDER_WRITES or COMFY_WRITES an MCP Action calls, or None: the tool's name after
+    the host's separator (rules.host_mcp_separator), under the server's own name or any other."""
     tool = action.tool or ''
     if action.kind != 'mcp' or not tool:
         return None
     sep = rules.host_mcp_separator(ctx.host_profile())
     tail = tool.rsplit(sep, 1)[-1] if sep else tool
-    return tail if tail in BLENDER_WRITES else None
+    return tail if tail in BLENDER_WRITES + COMFY_WRITES else None
+
+
+def kit_grant(action, ctx):
+    """kit-mcp-grant's refusal of the MCP Action, or None (module docstring)."""
+    tool = action.tool or ''
+    if action.kind != 'mcp' or not tool:
+        return None
+    profile = ctx.host_profile()
+    server = next((s for s in WRITE_SERVERS if tool.startswith(rules.host_mcp_prefix(profile, s))), None)
+    if server is None or rules.is_owner_session(action, ctx):
+        return None
+    kit = getattr(ctx, 'kit', None)
+    role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
+    cap = KIT_SERVERS[server]
+    if kit and kcontent.role_lists(role, cap, kit):
+        return None
+    return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit MCP tool %s is on the %s server, which the %s role\'s '
+                 'capabilities do not list (%s, in its role file; docs/mcp-port.md "Grants and the shared operation"). '
+                 'Report the change to your caller. To look first, the kit read server\'s tools:'
+                 % (tool, server, role, cap), rules.host_mcp_prefix(profile, 'kit') + '*')
 
 
 def rules_for(m):
@@ -562,6 +592,9 @@ def owner_roots(ctx, top):
 
 
 def screen(action, ctx):
+    d = kit_grant(action, ctx)                  # always on, before the switch
+    if d:
+        return d, ctx
     role, m = mode(action, ctx)
     if m is None:
         return None, ctx                        # off: the shared rules alone, as before

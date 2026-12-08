@@ -7,9 +7,8 @@ import unittest
 from .helpers import StoreCase
 from .test_layout import no_cores_answer, no_gpu_answer
 
-if os.name == "nt":
-    from kitlib.lock import layout as lay
-    from kitlib.lock import status as st
+from kitlib.lock import layout as lay
+from kitlib.lock import status as st
 
 
 class PendingReason(StoreCase):

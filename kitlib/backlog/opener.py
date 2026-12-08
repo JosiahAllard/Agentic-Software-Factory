@@ -9,6 +9,11 @@ docs/backlog.md).
                        store's repository (NO_PROBES: none), its `cap` repo_cap's; from a linked
                        worktree naming no store, the PM data worktree's live store
                        (store_live.worktree_live_store)
+  open_for(root, *, fetch, session, branch, probes) -> the same Context for any verb, after
+                       policy.by_design_refusal(session), with its session_live set
+  load_for_read(ctx, verb) -> (snapshot, note) for a read verb (`check`: check.load_for_check,
+                       whose note may be set; any other: Store.load, note None); Refusal when
+                       store_live.empty_default_refusal refuses the empty default store
   follow_up_states(root, ids, branch, tip, base) -> ({id: (state, open, closes)}, why) from the
                        live store (no fetch); `closes`: the landing of `branch` closes it
   pulled_rows(root) -> ([(id, pulled_by, pulled_session, pulled_at)], why) of the live store's
@@ -32,6 +37,7 @@ from kitlib.config.types import is_note
 from kitlib.git import repo as gitrepo
 
 from . import landable
+from . import offer as omod
 from . import plan as pmod
 from . import plan_citations, plan_claim, plan_edit, plan_end, plan_hold
 from . import policy
@@ -93,6 +99,31 @@ def open_store(root, fetch=True, session=None, branch=None, *, probes):
                        resources=lambda: repo_resources(top, worktrees=listing),
                        shared=lambda: repo_shared_paths(top, worktrees=listing))
     return ctx
+
+
+def open_for(root, *, fetch, session, branch, probes):
+    """The plan.Context every verb works on: `session` checked first (only the owner's own
+    shell may name a by-design writer: policy.by_design_refusal), then open_store; `next` and
+    `pull` read another session's record as reserving only while it runs (read lazily)."""
+    policy.by_design_refusal(session)
+    ctx = open_store(root, fetch=fetch, session=session, branch=branch, probes=probes)
+    ctx.session_live = omod.SessionLiveness()
+    return ctx
+
+
+def load_for_read(ctx, verb):
+    """(snapshot, note) a read verb works on; Refusal when the empty default store is refused
+    (store_live.empty_default_refusal). kitlib.backlog.check is imported only for `check`."""
+    note = None
+    if verb == 'check':
+        from . import check as checkmod
+        snap, note = checkmod.load_for_check(ctx.store)
+    else:
+        snap = ctx.store.load()
+    why = store_live.empty_default_refusal(ctx.root, snap, verb)
+    if why:
+        raise Refusal(why)
+    return snap, note
 
 
 def follow_up_states(root, ids, branch, tip, base):

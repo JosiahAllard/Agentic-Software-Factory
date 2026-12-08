@@ -51,14 +51,14 @@ filed into, so its asker checks the class fits when it logs it or marks it done.
 by an edit while it is open (`questions edit --record REPO:ID`, `--no-record` or a null `record` to unbind
 it). The hub reads the record then, through the record view the record page uses
 (`kitlib.hubsite.backlog` `Views.record`: the configured repositories only, read now with no fetch), and
-stores `repo` as the configured name. The kit's own records are bound under the PM repository's folder
+stores `repo` as the configured name. The kit's own records are bound under the data repo's folder
 name, as the hub names every configured repository (`<pm-folder>:<ID>`); `pm:<ID>` and `kit:<ID>` are
 refused `not_found`. Each of these is refused, field `record`, and nothing is written (`_bound`):
 - `invalid`: a `record` that is not exactly `{repo, id}` with two non-blank strings, a name that can be
   no repository or record id, a record that is completed (closed, retired or taken out of the store), or
   one in a repository whose `.kit.json` names no `"backlog".store` (the record view's `writable` false):
   its answer could never be filed (`no_store`), so it is asked unbound;
-- `not_found`: a repo the hub has not configured, or an id that repo's backlog does not have (the refusal names another repo key whose backlog holds the id, e.g. a kit record is keyed on the PM repo's folder name);
+- `not_found`: a repo the hub has not configured, or an id that repo's backlog does not have (the refusal names another repo key whose backlog holds the id, e.g. a kit record is keyed on the data repo's folder name);
 - `unavailable`: a record the hub cannot check (a server with no backlog views, no checkout of the repo
   on this machine, a store that cannot be read). It fails closed: a binding nobody checked is never
   stored. Ask again, or ask unbound.

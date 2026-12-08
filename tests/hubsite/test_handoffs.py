@@ -58,10 +58,10 @@ class WriteTest(Case):
         self.assertRegex(doc['at'], r'^2026-01-02T03:04:\d\d\+00:00$')
         self.assertEqual(schema.check('handoffs', doc), [])
 
-    def test_the_pm_key_is_known_and_each_kind_is_taken(self):
+    def test_each_kind_is_taken(self):
         for kind in hubvalidate.HANDOFF_KINDS:
             with self.subTest(kind=kind):
-                self.assertEqual(self.post(who='pm', kind=kind)[0], 200)
+                self.assertEqual(self.post(who='kit-2', kind=kind)[0], 200)
         self.assertEqual(hubvalidate.HANDOFF_KINDS, ('handoff', 'restart', 'stop', 'checkin'))
 
     def test_the_id_prefix_is_its_own(self):
@@ -95,9 +95,10 @@ class WriteTest(Case):
         self.assertEqual(status, 400)
         said = obj['error']['message']
         self.assertIn('a hand-off record comes from a launcher session key', said)
-        self.assertIn('kit-1, kit-2, pm', said)
+        self.assertIn('known: kit-1, kit-2)', said)
+        self.assertEqual(self.post(who='pm')[0], 400)        # `pm` is no key of its own any more
 
-    def test_unreadable_session_keys_leave_only_the_pm_known(self):
+    def test_unreadable_session_keys_leave_none_known_and_pm_is_refused(self):
         def unreadable():
             raise OSError('sessions.json: ' + STATE)
         self.api = api.Api(self.store, clock=self.clock, session_keys=unreadable)
@@ -105,7 +106,9 @@ class WriteTest(Case):
         self.assertEqual((status, obj['error']['field']), (400, 'from'))
         self.assertIn('could not be read (OSError)', obj['error']['message'])
         self.assertNotIn('sessions.json', obj['error']['message'])
-        self.assertEqual(self.post(who='pm')[0], 200)
+        status, obj = self.post(who='pm')
+        self.assertEqual((status, obj['error']['field']), (400, 'from'))
+        self.assertIn('(known: none)', obj['error']['message'])
 
     def test_the_owner_cannot_write_one(self):
         self.assertEqual(self.post(role=OWNER)[0], 403)

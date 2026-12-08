@@ -69,7 +69,7 @@ CSS_FUNCTIONS = ('image-set(', '-webkit-image-set(', 'image(', 'src(')  # each c
 TEXT_ATTRS = ('title', 'alt')               # read only as text; so are aria-* (_text_attr)
 STYLE_NEVER = ('<', '&')                    # in a style element's text (module docstring)
 MEDIA_TAGS = ('video', 'audio', 'source')
-MEDIA_SRC_ALLOWED = ('data:',)              # url prefixes of the frame's media-src (index.html DOC_CSP)
+MEDIA_SRC_ALLOWED = ('data:',)              # url prefixes of the frame's media-src (hub-docs.js DOC_CSP)
 
 _SURROGATE = re.compile('[\ud800-\udfff]')
 _URL = re.compile(r'url\(\s*([\'"]?)(.*?)\1\s*\)', re.I | re.S)

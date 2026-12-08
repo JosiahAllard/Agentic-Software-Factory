@@ -40,6 +40,7 @@ from kitlib import platform
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.config import ConfigError
 from kitlib.git import repo as gitrepo
+from kitlib.platform.windows.registry import REG_SZ, REG_EXPAND_SZ
 
 from . import worktreesweep
 
@@ -47,7 +48,6 @@ FOLDER = 'bin'
 FILE_NAME = 'kit.cmd'
 TOOL = os.path.join('tools', 'kit.py')
 MARK = 'rem pm-kit: the kit command'
-REG_SZ, REG_EXPAND_SZ = 1, 2                        # winreg's value types
 PATH_KEY = 'HKCU\\Environment Path'
 LINUX_FILE = ('.local', 'bin', 'kit')                 # under the home folder
 MARK_SH = '# pm-kit: the kit command'

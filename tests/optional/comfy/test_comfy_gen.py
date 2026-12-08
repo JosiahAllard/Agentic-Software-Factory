@@ -222,10 +222,21 @@ class AgentOutputDir(unittest.TestCase):
 
     def test_no_agent_temp_anywhere_gives_none(self):
         env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
-        fake_winreg = mock.MagicMock()
-        fake_winreg.OpenKey.side_effect = OSError("no key")
         with mock.patch.dict(os.environ, env, clear=True), \
-             mock.patch.dict(sys.modules, {"winreg": fake_winreg}):
+             mock.patch.object(G.kuser, "user_env", lambda name: None):
+            self.assertIsNone(G._agent_output_dir())
+
+    def test_the_user_environment_gives_agent_temp_when_the_process_has_none(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
+        asked = []
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(G.kuser, "user_env", lambda name: asked.append(name) or self.tmp):
+            path = G._agent_output_dir()
+        self.assertEqual((asked, path), (["AGENT_TEMP"], os.path.join(self.tmp, "comfy")))
+
+    def test_without_the_kit_library_the_user_environment_is_not_asked(self):
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_TEMP"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(G, "kuser", None):
             self.assertIsNone(G._agent_output_dir())
 
 
@@ -583,6 +594,22 @@ class SharedSessionApi(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(first, same)        # the same image gets the same name
         self.assertTrue(first.startswith("agent/") and first.endswith("ref.png"), first)
+
+
+class SidecarKeys(unittest.TestCase):
+    """The sidecar's elapsed time is `generated_seconds`: it must not overwrite music's clip length."""
+
+    def test_music_seconds_survive_beside_generated_seconds(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        args = mock.Mock(out=tmp)
+        args.name = "bed"
+        with mock.patch.object(G.C, "outputs", return_value=[("9", "audio", {"filename": "x.flac"})]),              mock.patch.object(G.C, "view", return_value=b"data"),              mock.patch.object(G, "SAVED", []):
+            path, = G.save_outputs(args, {}, {"seconds": 60}, G.time.time())
+        with open(path + ".json", encoding="utf-8") as f:
+            side = json.load(f)
+        self.assertEqual(side["seconds"], 60)
+        self.assertIn("generated_seconds", side)
 
 
 if __name__ == "__main__":

@@ -9,8 +9,8 @@ Caller: coordinator (deep-worker: requester; topic: PM).
 
 ## Flow
 
-1. **Start**: `python <kit>/tools/preflight.py -C <worktree>`; whole brief; profile: brief's sections + **Branches and worktrees**, **Build and test**, **Shared resources that must be serialised** (none: `<kit>/content/default-profile.md` + README). Gap: ask. Engineering question: `consultant-<repo>`.
-2. **Read the design**: profile **Review** design doc (else `ARCHITECTURE.md`, README), area section; code to change (`codemap.py --symbol NAME [path]`). None: say so.
+1. **Start**: `python <kit>/tools/preflight.py -C <worktree>` (tool `preflight` first; CLI fallback); whole brief; profile: brief's sections + **Branches and worktrees**, **Build and test**, **Shared resources that must be serialised** (none: `<kit>/content/default-profile.md` + README). Gap: ask. Engineering question: `consultant-<repo>`.
+2. **Read the design**: profile **Review** design doc (else `ARCHITECTURE.md`, README), area section; code to change (`codemap.py --symbol NAME [path]`; tool `codemap` first; CLI fallback). None: say so.
 3. **Design**, ≤15 lines: home + design section; contract (in, out, errors); deletes; tests; files; split/new class (never small, never set by docs): parts, one job each, deps, size. `python <kit>/tools/backlog.py -C <worktree> set <ID> --scope <path> [--scope <path>]` (only a record your branch pulled; every word literal: no `$VAR`, `$PWD`, arrays; skill backlog-ops). Write the design to the file the brief names; report its path and sha256. Stop, report; build on approval. Until your coordinator points the guard at an approving review (kit-design-review), the guard refuses source writes in your worktree; tests and docs pass (`<kit>/docs/guard-rules.md` `design-first`). Brief has approved design (home, contract, files; split/new class: parts too): build.
 4. **Build**: approved design only. Misfit, or cause unclear after one try: stop, report.
 5. **Test**: touched tests (Tests).
@@ -21,7 +21,7 @@ Caller: coordinator (deep-worker: requester; topic: PM).
 ## Design rules
 
 1. Fit: design's home; reshape it in design. No new layer, wrapper, flag, layering grant, parallel path. No home: ask.
-2. Reuse first: search (`codemap.py`, `doc_index.py --tools`, test-support, data files); extend. Copy = defect.
+2. Reuse first: search (`codemap.py`, `doc_index.py --tools`, test-support, data files; tools `codemap`, `doc_tools`, `doc_find` first, CLI fallback); extend. Copy = defect.
 3. Root cause: mechanism + disproving observation. One fix, one function, all cases. "Observed" vs "expect".
 4. Observed only: no unrequested option, config, hook, seam, abstraction, test-only member, speculative hardening. Least machinery, not fewest lines.
 5. No god classes: file/class past profile size line (**Review**; default ~1,500 non-test lines), or your change takes it past: split in design first; profile may exempt files sized by a fixed surface. Split moves: parts sum ~whole, no cycles, no new static or global mutable state, one job each. Constructor new or gaining a parameter: ≤8, else config object.
@@ -37,7 +37,7 @@ Caller: coordinator (deep-worker: requester; topic: PM).
 - **Delete stale tests**; commit names what covers it now.
 - Red first: `python <kit>/tools/redfirst.py -C <worktree> --tests FILE[::FILTER]` (`<kit>/docs/redfirst.md`); never revert tracked files. Name the observable absent without your change.
 - Building: touched tests only, selector's diff pick, without smoke (kit: `python <kit>/tools/kit_tests.py -C <worktree> --select`); with no selector: the test files the change edits. Outside the lock queue; not a gate. Filtered (`gradlew test --tests`, `dotnet test --filter`) sent to lock: `--kind quick-test --expect <estimate>` (skill machine-lock-run step 4); `full suite: ...`: machine lock.
-- Gate: once, after review, when asked: `python <kit>/tools/gate.py -C <worktree>` to a log; read it (`<kit>/docs/gate-run.md` "The final gate"; waiting: `<kit>/docs/gate-records.md` "Waiting on a gate: who arms what"; own gate: no Monitor). ≤5 runs, then ask. Red: one `python <kit>/tools/gate.py -C <worktree> --rerun` (counts toward the 5); FLAKE: lands, report its `backlog.py add` line; REAL/twice: fix, never lands. Base moved: skill branch-sync.
+- Gate: once, after review, when asked: `python <kit>/tools/gate.py -C <worktree>` to a log; read it (`<kit>/docs/gate-run.md` "The final gate"; waiting: `<kit>/docs/gate-records.md` "Waiting on a gate: who arms what"; own gate: no Monitor). Red: one `python <kit>/tools/gate.py -C <worktree> --rerun`; any further gate run needs the coordinator's word; FLAKE: lands, report its `backlog.py add` line; REAL/twice: fix, never lands. Base moved: skill branch-sync.
 
 ## Commit
 

@@ -13,12 +13,18 @@ themselves: `timers` lists the pending ones and `fireTimers()` runs them, so a t
 without waiting for it.
 """
 import json
+import os
 import re
 
 from kitlib.proc import spawn       # node is started with no console window of its own
 
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "kitlib", "hubsite", "web")
+SCRIPT_TAG = re.compile(r'<script src="(hub-[a-z]+\.js)"></script>')
+
+# The page's globals are the browser's: its scripts run at the global level, so the stand-in's own names live in one
+# block, which keeps them from clashing with the page's top-level const and let.
 DOM = r"""
-"use strict";
+"use strict"; {
 const realImmediate = setImmediate;
 const created = [], sinks = [], timers = [], calls = [], waits = [], lockWaits = [];
 let timerId = 0;
@@ -230,30 +236,58 @@ HARNESS = r"""
   build(MARKUP);
   created.length = 0;                     // from here on, every element is one the script made
   process.on("unhandledRejection", e => { console.error("unhandled", e); process.exit(1); });
-  const start = async () => { require("vm").runInThisContext(SCRIPT, { filename: "index.html" }); await settle(); };
+  // The first start runs each file as a global script, as the browser does. A reload in the same run cannot clear the
+  // global scope, so it runs the files again as one function's body: a fresh scope with the same sharing.
+  let started = false;
+  const start = async () => {
+    const vm = require("vm");
+    if (!started) for (const [name, source] of SCRIPTS) vm.runInThisContext(source, { filename: name });
+    else vm.runInThisContext("(function(){\n" + SCRIPTS.map(f => f[1]).join("") + "})();", { filename: "reload" });
+    started = true; await settle();
+  };
   const out = await (async () => { BODY })();
   console.log(JSON.stringify(out === undefined ? null : out));
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
+}
 """
 
 
-def parts(text):
-    """(markup inside the body, script) of the page's text."""
-    m = re.search(r"<body>(.*?)<script>\r?\n(.*?)</script>", text, re.S)
-    assert m, "the page has no body followed by one script"
-    return m.group(1), m.group(2)
+def page_files():
+    """(index.html's text, [(name, source)] of its script tags in order), read from the page's folder."""
+    with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
+        index = f.read()
+    files = []
+    for name in SCRIPT_TAG.findall(index):
+        with open(os.path.join(WEB, name), encoding="utf-8", newline="") as f:
+            files.append((name, f.read()))
+    return index, files
 
 
-def run(node, page_text, body, snap, hash=""):
+def page_text():
+    """The page as one text: index.html with each script tag replaced by its file, in one <script>."""
+    index, files = page_files()
+    body = "".join(source for _, source in files)
+    return re.sub("(?:%s\n)+" % SCRIPT_TAG.pattern, lambda _: "<script>\n" + body + "</script>\n", index)
+
+
+def parts():
+    """(markup inside the body, [(name, source)] the page's scripts)."""
+    index, files = page_files()
+    m = re.search(r"<body>(.*?)<script src=", index, re.S)
+    assert m, "the page has no body followed by its scripts"
+    return m.group(1), files
+
+
+def run(node, body, snap, hash=""):
     """Run `body` against the page under node and return what it returns.
 
-    `body` calls `await start()` when the server is scripted the way the test wants; the page's script
-    runs then, and the first read is over when it returns.
+    `body` calls `await start()` when the server is scripted the way the test wants; the page's scripts
+    run then, in order, and the first read is over when it returns.
     """
-    markup, script = parts(page_text)
-    src = "%s\nconst MARKUP = %s, SCRIPT = %s, OPTS = %s;\n%s" % (
-        DOM, json.dumps(markup), json.dumps(script), json.dumps({"snap": snap, "hash": hash, "lockSplit": snap is not None}),
+    markup, files = parts()
+    src = "%s\nconst MARKUP = %s, SCRIPTS = %s, OPTS = %s;\n%s" % (
+        DOM, json.dumps(markup), json.dumps(files), json.dumps({"snap": snap, "hash": hash, "lockSplit": snap is not None}),
         HARNESS.replace("BODY", body))
     out = spawn.run([node, "-"], input=src, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr[-4000:]

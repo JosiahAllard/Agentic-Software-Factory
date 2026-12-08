@@ -21,11 +21,11 @@ from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, kit_too
 
 # ---------------------------------------------------------------- lock MCP
 
-def host_mcp_prefix(profile):
-    """The lock MCP's tool-name prefix on the host `profile` (kitlib.host.HostProfile) describes:
-    its mcp_tool_format with the kit's plugin and the lock server's name filled in and the tool
-    left off. INFERRED for Claude Code, not observed: the kit has no installed plugin yet."""
-    return profile.mcp_tool_format.format(plugin=registry.PLUGIN_NAME, server=lockmcp_names.SERVER_NAME, tool='')
+def host_mcp_prefix(profile, server=lockmcp_names.SERVER_NAME):
+    """The kit MCP server `server`'s tool-name prefix (the lock's by default) on the host `profile`
+    (kitlib.host.HostProfile) describes: its mcp_tool_format with the kit's plugin and `server` filled
+    in and the tool left off. INFERRED for Claude Code, not observed: the kit has no installed plugin yet."""
+    return profile.mcp_tool_format.format(plugin=registry.PLUGIN_NAME, server=server, tool='')
 
 
 def host_mcp_separator(profile):

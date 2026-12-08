@@ -7,10 +7,10 @@
 - `instance.py` opens, calls, watches and closes the Blenders.
 - `server.py` holds the tools.
 
-The names the manifests read (`SERVER_NAME`, `TOOL_NAMES`, the ports, the lock kind) are in `kitlib/blendermcp/__init__.py`, which imports nothing. The stdio JSON-RPC loop is `kitlib/mcpwire`, shared with the lock and hub servers.
+The names the manifests read (`SERVER_NAME`, `TOOL_NAMES`, the ports, the lock kind) are in `kitlib/blendermcp/__init__.py`, which imports nothing. The stdio JSON-RPC loop, the argument check and the MCP methods are `kitlib/mcpwire`, shared by every kit MCP server.
 
 - **Transport:** JSON-RPC 2.0, one message per line on stdin and stdout. It answers `initialize` (protocol 2025-06-18, 2025-03-26 or 2024-11-05), `ping`, `tools/list` and `tools/call`.
-- **Plugin:** `.claude-plugin/plugin.json` names it `blender`, rendered from `hosts/claude/adapter/content.py` `MCP_SERVERS`. A Claude session shows its tools as `mcp__plugin_pm-kit_blender__<tool>`. Codex's plugin carries it as server `blender` (`hosts/codex/shell/mcp/blender_server.py`), but Codex refuses its calls ("Known limits").
+- **Plugin:** it is in the creative pack (docs/content.md "Packs"), so the pack's own plugin `pm-kit-creative` names it `blender` in `hosts/claude/shell/packs/creative/.claude-plugin/plugin.json`, rendered from `hosts/claude/adapter/content.py` `MCP_SERVERS` and `PACK_SERVER_PLUGIN`. A Claude session shows its tools as `mcp__plugin_pm-kit-creative_blender__<tool>`, and only where that plugin is on: a repository whose `.kit.json` turns the pack off starts its launched sessions without it (docs/launcher.md "Session settings"). Codex's plugin carries it as server `blender` (`hosts/codex/shell/mcp/blender_server.py`), but Codex refuses its calls ("Known limits").
 - **What it is for:** looking at and checking a scene while you work on it: inspect it, try a change, render it and read the PNG. A deliverable 3D asset is still built by a headless Blender Python script that the repository keeps and reruns (skill specialty-3d-assets). Work done only through `blender_exec` is lost when the Blender ends, and nobody can review or rebuild it.
 
 ## Setup
@@ -108,15 +108,16 @@ The names the manifests read (`SERVER_NAME`, `TOOL_NAMES`, the ports, the lock k
 Claude asks before each MCP tool call unless the tool is allowed. These are the lines for the owner's managed settings, under `permissions.allow`. The kit does not write them (the owner adds them):
 
 ```
-"mcp__plugin_pm-kit_blender__blender_open",
-"mcp__plugin_pm-kit_blender__blender_list",
-"mcp__plugin_pm-kit_blender__blender_inspect",
-"mcp__plugin_pm-kit_blender__blender_render",
-"mcp__plugin_pm-kit_blender__blender_exec",
-"mcp__plugin_pm-kit_blender__blender_close"
+"mcp__plugin_pm-kit-creative_blender__blender_open",
+"mcp__plugin_pm-kit-creative_blender__blender_list",
+"mcp__plugin_pm-kit-creative_blender__blender_inspect",
+"mcp__plugin_pm-kit-creative_blender__blender_render",
+"mcp__plugin_pm-kit-creative_blender__blender_exec",
+"mcp__plugin_pm-kit-creative_blender__blender_close"
 ```
 
-- **Launched sessions start without it.** Every session `launch.py` starts denies `mcp__plugin_pm-kit_blender` (docs/launcher.md "Session settings"), and a deny beats these allow lines. `launch.py <verb> ... --mcp blender` turns it on for that session and its agents.
+- **Launched sessions start without it.** Every session `launch.py` starts denies `mcp__plugin_pm-kit-creative_blender` (docs/launcher.md "Session settings"), and a deny beats these allow lines. `launch.py <verb> ... --mcp blender` turns it on for that session and its agents, except in a repository whose `.kit.json` turns the creative pack off, where it is refused.
+- **The server exists only where the pack is on.** With the `pm-kit-creative` plugin off (the launcher's pack-off file, or the owner's own `enabledPlugins` false) the server never starts, so these lines allow nothing. An allow line written for the old core name `mcp__plugin_pm-kit_blender__<tool>` allows nothing either: rename it.
 - **`blender_exec` is a shell.** It runs arbitrary Python inside a Blender, in the agent's worktree, as the user who runs the session. The Python can read, write or delete any file that user can, and start any program.
 - **The guard sees the call, not the Python.** No kit guard rule judges what the Python does: not the write jail, the git rules or the lock rules. For an edit role, allowing `blender_exec` gives that role a shell.
 - **One role rule.** Rule `role-blender` (docs/guard-jail-roles.md "Role policy") refuses `blender_exec` and `blender_render` to every role that edits nothing (`read`, `test`, `lander`) wherever the repository turns the role policy on. `blender_render` is refused because its `path` can write a PNG anywhere.

@@ -69,7 +69,7 @@ def line(home=None):
     if loc.error:
         return PREFIX + 'BROKEN %s' % loc.error
     if loc.state == user.NONE:
-        return PREFIX + ('none - no PM-repo pointer and no machine config in the home folder: every '
+        return PREFIX + ('none - no data repo pointer and no machine config in the home folder: every '
                          'key has its default')
     names = [os.path.basename(f) for f in (loc.path, loc.local) if os.path.isfile(f)]
     try:
@@ -95,7 +95,7 @@ def pointer_line():
     if p.state == pointer.OK:
         return POINTER_PREFIX + p.path.replace('\\', '/')
     if p.state == pointer.NONE:
-        return POINTER_PREFIX + ('none - no PM-repo pointer (%s); an administrator sets it with '
-                                 'machine_setup.py --pm-repo (docs/machine-setup.md "PM repo pointer")'
+        return POINTER_PREFIX + ('none - no data repo pointer (%s); an administrator sets it with '
+                                 'machine_setup.py --pm-repo (docs/machine-setup.md "Data repo pointer")'
                                  % pointer.where())
     return POINTER_PREFIX + 'BROKEN %s: %s' % (pointer.where(), p.error)

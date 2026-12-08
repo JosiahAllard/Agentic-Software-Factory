@@ -18,7 +18,7 @@ Client.wait() answers with `timed_out` true. The errors are kitlib.hubclient.err
 
 hub_client(port)  a Client of the token folder, with HUB_SITE_TIMEOUT_S per call, after a look
                   that a token file is there: NoHubPointer with no PM-repo pointer, NoHubToken
-                  when neither token file is (the session starts' quick ask, kitlib.pmstart)
+                  when neither token file is (the session starts' quick ask)
 
 Client(port, tokens, via=localask.VIA_CLI)
   get(path, role, query), post(path, role, body)   one call; `path` is below hubvalidate.BASE
@@ -59,7 +59,7 @@ WAIT_MARGIN_S = 10              # the socket waits this much longer than the ser
 NO_ANSWER_TURNS = 3             # unanswered polls in a row (NoAnswer) that end a wait
 RETRY_PAUSE_S = 1.0             # a wait asks a hub that is down or closing again after this
 RESTART_WAIT_S = 600            # a hub down or closing this long in a row ends a wait: a restart
-                                # is a stop (control.DEFAULT_TIMEOUT_S, 300) and a start
+                                # is a stop (localask.STOP_TIMEOUT_S, 300) and a start
 STORE_DOWN = 'store'            # the refusal code of a hub whose store is not available
 HUB_SITE_TIMEOUT_S = 1.5        # seconds each ask of hub_client's Client waits (a session start's
                                 # check asks three times at most)

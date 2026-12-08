@@ -10,11 +10,11 @@ import sys
 
 from kitlib import hubvalidate
 from kitlib.hubclient import localask
-from kitlib.hubsite.cli import server, task, usage
+from kitlib.hubsite.cli import task, usage
 from kitlib.ownerfiles import approvals
 
 # the stop and restart timeouts the help names: the cli's own imports of them
-control, hub_autostart = server.control, task.hub_autostart
+hub_autostart = task.hub_autostart
 
 
 class Parser(argparse.ArgumentParser):
@@ -382,11 +382,11 @@ def parser():
                                    'owner)')):
         r = sub.add_parser(name, help=what)
         r.add_argument('--port', type=_port(1), help='the port (default: hub.port)')
-        r.add_argument('--timeout', type=_seconds, default=control.DEFAULT_TIMEOUT_S, metavar='S',
+        r.add_argument('--timeout', type=_seconds, default=localask.STOP_TIMEOUT_S, metavar='S',
                        help='give up after about this many seconds, ending nothing (default: '
                             '%d); a request in flight may run past it by up to %d s, a read of '
                             "the task's state by up to %d s"
-                            % (control.DEFAULT_TIMEOUT_S, localask.ASK_TIMEOUT_S,
+                            % (localask.STOP_TIMEOUT_S, localask.ASK_TIMEOUT_S,
                                hub_autostart.TASK_TIMEOUT_S))
     _client_verbs(sub)
     return p

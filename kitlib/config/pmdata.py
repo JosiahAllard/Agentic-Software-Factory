@@ -155,7 +155,7 @@ def machine_settings(home=None, location=None):
     loc = location or user.locate(home)
     if loc.error:
         raise ConfigError(loc.error)
-    return check_settings(getattr(loc, 'pm_data', None), 'the PM repository %s' % getattr(loc, 'pm', None))
+    return check_settings(getattr(loc, 'pm_data', None), 'the data repo %s' % getattr(loc, 'pm', None))
 
 
 def check_settings(cfg, where):

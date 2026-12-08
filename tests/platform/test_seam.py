@@ -28,20 +28,21 @@ class Backends(unittest.TestCase):
         self.assertEqual(sorted(names), sorted(api.NAMES))
         self.assertEqual(len(set(names)), len(names))
 
-    @windows_only('the Windows backend binds its own process and cpu functions')
-    def test_the_windows_backend_is_todays_kitlib_proc_functions(self):
-        from kitlib.platform.windows import cpu, process
+    @windows_only('the Windows backend binds its own process, cpu, filelock and system functions')
+    def test_the_windows_backend_binds_its_own_modules_functions(self):
+        from kitlib.platform.windows import cpu, filelock, process, system
         windows = importlib.import_module('kitlib.platform.windows')
         for name in api.NAMES:
             with self.subTest(name=name):
-                today = getattr(process, name, None) or getattr(cpu, name)
+                today = (getattr(process, name, None) or getattr(cpu, name, None)
+                         or getattr(filelock, name, None) or getattr(system, name))
                 self.assertIs(getattr(windows, name), today)
         self.assertEqual(sorted(windows.__all__), sorted(api.NAMES))
 
     def test_the_linux_hardware_primitives_are_the_readers(self):
         linux = importlib.import_module('kitlib.platform.linux')
         hardware = importlib.import_module('kitlib.platform.linux.hardware')
-        self.assertEqual(sorted(linux.BUILT), ['affinity', 'hardware', 'process'])
+        self.assertEqual(sorted(linux.BUILT), ['affinity', 'files', 'hardware', 'process', 'system'])
         for name in api.HARDWARE:
             with self.subTest(name=name):
                 self.assertIs(getattr(linux, name), getattr(hardware, name))

@@ -50,12 +50,11 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 
 - **Agents** (`hosts/claude/shell/agents/`): the agent definitions; docs/ROSTER.md says which model and
   effort each runs at and what it is for.
-- **Skills** (`content/skills/<name>/SKILL.md`, the plugin's skills folder itself, never copied:
+- **Skills** (`content/skills/<name>/SKILL.md`, the manifest's `skills` folder itself, never copied:
   docs/content.md): backlog-ops, backlog-pricing, branch-review, branch-sync, builder,
   coordinator-dispatch, flaky-test-triage, hub-ops, ledger-ops, land-branch (uses
   `tools/land.py`), machine-lock-run, mutation-testing, session-handoff,
-  shell-and-worktree-traps, specialty-3d-assets, specialty-rigging,
-  specialty-tech-art, specialty-sound, specialty-review, specialty-research, specialty-docs, specialty-art-critique,
+  shell-and-worktree-traps, specialty-review, specialty-research, specialty-docs,
   topic-session.
   branch-review and coordinator-dispatch hold the
   coordinator's procedure, loaded only when needed. Skills name kit tools by path
@@ -63,6 +62,15 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
   (`REPO_FILES` in `tests/skills/test_skills.py`).
 - **Lock MCP server** (`mcp/lock_server.py`, docs/lock-mcp.md).
 - **Hub MCP server** (`mcp/hub_server.py`, docs/hub-mcp.md).
+
+## The creative pack plugin (`hosts/claude/shell/packs/creative/.claude-plugin/plugin.json`)
+
+`pm-kit-creative`, installed from the same export and marketplace (docs/content.md "Packs"); a
+repository's `.kit.json` `packs.creative: false` starts its launched sessions without it.
+
+- **Skills** (placed under the pack root by the export, from `content/packs/creative/skills/`): specialty-3d-assets,
+  specialty-art-critique, specialty-rigging, specialty-sound, specialty-tech-art.
+- **Blender MCP server** (`mcp/blender_server.py`, docs/blender-mcp.md).
 
 ## Stack templates (`templates/`)
 
@@ -108,8 +116,8 @@ than the baseline fails, a file with no baseline fails on its first hit, and few
 
 ## Knowledge (`knowledge/asset-generation`)
 
-README, BEST_PRACTICES and MODELS. No session log and no samples: each repository records its
-sessions where its profile's **Art** or **Audio** section says (the template's default:
+README, BEST_PRACTICES, MODELS and LIBRARY. No session log and no samples: each repository records its
+sessions where its profile's **Art** or **Audio** section says (the template's default: the creative library's lessons, LIBRARY.md, else
 `docs/ops/assets.md`), and lessons that hold up go into BEST_PRACTICES.
 
 ## Stays repo-local

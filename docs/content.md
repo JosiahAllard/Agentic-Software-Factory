@@ -6,8 +6,11 @@ a test fails when they differ from what the renderer writes now (tests/content/t
 `RealContentTest`).
 
 - `content/roles/<name>.md`: one role. Front matter, then a neutral body.
-- `content/skills/<name>/`: one skill folder, shipped byte for byte on every host. Claude's plugin
-  loads it from there, and so does Codex's, from the export (see "Codex").
+- `content/skills/<name>/`: one core skill folder, shipped byte for byte on every host. Claude's
+  plugin loads it from there, and so does Codex's, from the export (see "Codex").
+- `content/packs/<pack>/skills/<name>/`: one skill folder of pack `<pack>` ("Packs"), shipped byte
+  for byte the same way: Claude's pack plugin loads it where the export places it, and Codex's
+  plugin from the folder itself.
 - `content/default-profile.md`: the agent profile every role reads when a repository has none
   (docs/agent-profile.md). Not rendered: it holds no tokens and names no host
   (tests/content/test_default_profile.py).
@@ -86,7 +89,7 @@ shown.
 
 ### Specialty skills
 
-A task specialty is a skill a generic agent loads because its brief names it. The agent type sets model, effort and permissions; the skill sets know-how. That adds specialties without adding agent types. The skills are `content/skills/specialty-<name>/SKILL.md`, with long material in companion files; the `specialty-` prefix keeps them apart from a coordinator skill such as `branch-review` and from a retired type name.
+A task specialty is a skill a generic agent loads because its brief names it. The agent type sets model, effort and permissions; the skill sets know-how. That adds specialties without adding agent types. The skills are `content/skills/specialty-<name>/SKILL.md` (a creative one in the creative pack's `content/packs/creative/skills/`), with long material in companion files; the `specialty-` prefix keeps them apart from a coordinator skill such as `branch-review` and from a retired type name.
 
 | skill | brief names | keeps from the role it replaced |
 |---|---|---|
@@ -111,6 +114,15 @@ Each SKILL.md opens with a "Dispatch" line: the minimum worker tier (never weak-
 - **Downstream repos** (owner work, not checkable from here): replace the keys reviewer, researcher, records, spec-writer, tech-artist, asset-smith and sound-smith in `.kit.json` `doc_index.roles` with `analyst` and `docs-writer` (`doc_index.py --role <name>` exits 2 on an unknown role), and the lines naming a retired type in the agent and coordinator profiles with the new names. A repo with no art or audio says "specialty skills not used" in its coordinator profile.
 
 Tests: tests/skills `test_skills_are_host_neutral`; tests/content/test_skill_commands.py checks that every kit tool command a skill or role shows is written `python <kit>/tools/<name>.py`, exists, shows `-C` when the tool's parser defines it, and that the parser defines each flag shown. A repo's `.claude/agents/<same name>` overriding a kit agent is resolved by Claude Code alone; the kit only models the rule (tests/agents/test_override.py).
+
+## Packs
+
+A pack is content a repository can turn off: skills and MCP servers that ship as a Claude plugin of their own beside the core `pm-kit`, so a launched session in a repository that does not use them starts without their descriptions and tools. `content/packs.json` names each pack and its MCP servers: `{"<pack>": {"mcp": [MCP server]}}` (`kitlib.content` `parse_packs`, `load_packs`; `PACKS_REL`). A pack's skills are the folders of `content/packs/<pack>/skills/` (`PACK_SKILLS_REL`); every skill in `content/skills/` is core. Today there is one pack, `creative`: the five creative specialty skills (specialty-3d-assets, specialty-art-critique, specialty-rigging, specialty-sound, specialty-tech-art) and the servers `blender` and `suno`. One check reads the layout, `skill_layout` (paths and the packs file's bytes, so the plugin export runs it on a git tree too): a server in two packs, a `content/packs/<pack>/` folder the file does not name, a skill name in two folders, a skill folder with no `SKILL.md`, an unknown key (the old `skills` list among them), a file not of that shape or a bad name refuses the load (exit 2 from the renderer). `skill_of(path)` names the skill and pack a kit path is in, and `skill_folders(root)` lists the folders, core first: every reader that walks the skills (the hub, machine setup's links, the agent view, the tests) takes them from there. Roles are not in a pack: the worker roles keep their `mcp-blender` and `mcp-suno` capabilities, which grant nothing where the server is off.
+
+- **Plugin.** Each pack's plugin is `kitlib.host.registry` `PACK_PLUGINS` (`creative`: `pm-kit-creative`, installed as `pm-kit-creative@pm-kit` from the same marketplace; `plugin_ids`, `pack_plugin_id`). Claude's renderer writes its manifest at `hosts/claude/shell/packs/<pack>/.claude-plugin/plugin.json` (and the platform files, see "Manifests"): the kit's version, `"skills": ["./skills/"]`, and each pack server the kit's plugin runs (`PACK_SERVER_PLUGIN`: `blender`, whose tools become `mcp__plugin_pm-kit-creative_blender__<tool>`), its script reached as `${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/<server>_server.py`. `suno` is the owner's user-scope server and stays out of every manifest; the pack lists it so the launcher can refuse `--mcp suno` where the pack is off. A pack server PACK_SERVER_PLUGIN gives another plugin than its pack's, or a pack with no plugin, refuses the render.
+- **Placement.** The pack's skills stay in `content/packs/<pack>/skills/` in the checkout; the plugin export copies them under the pack root (docs/plugin-source.md "Layout"), since a plugin's `skills` cannot reach above its root. The core manifest names `./content/skills/`, which holds no pack skill, so none loads twice. Codex has one plugin and no per-repository switch: its manifest names `./content/skills/` and each pack's folder.
+- **Turning it off.** A repository's `.kit.json` `packs.creative: false` (docs/kit-json.md) starts its launched sessions with `enabledPlugins` `pm-kit-creative@pm-kit` false (docs/launcher.md "Session settings"). The PM and sessions the owner starts by hand keep it.
+- **Core does not depend on a pack.** No core skill file cites a pack skill's folder, and no `tools/` or `kitlib/` file names one, except `coordinator-dispatch/creative.md`, the brief block for creative work (tests/content/test_packs.py `core_cites`).
 
 ## Tokens
 
@@ -152,7 +164,7 @@ runs on its parent's window unless that is larger, when it runs on the agent's; 
 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` environment variable still beats both. The managed settings set no window, so a subagent with no `compact` is expected to take the window of the session that launched it (the launcher passes `--autocompact`: launcher.md). So a 170000 agent under a
 200000 coordinator would compact at 170000, and under a 150000 session at 150000.
 Known limit: that inheritance is read from the CLI's agent-file schema text ("only lowers the window the subagent would otherwise inherit"), and the Claude Code docs do not state it; it is unproven live. It would show as a worker, strong-worker or senior-worker under a launched coordinator running well past 200000 before it compacts. The fix then is a per-role `compact` for those three roles, the owner's decision. It owns that folder. It copies no skill: the
-plugin manifest's `skills` is `./content/skills/`,
+plugin manifest's `skills` names `./content/skills/` (a pack's skills are its own plugin's: "Packs"),
 and `hosts/claude/shell/skills/`, the copy it wrote before, is a retired folder: a file there is stale.
 
 An agent body gets no `${CLAUDE_PLUGIN_ROOT}` substitution, so a role names the kit's folder
@@ -171,10 +183,10 @@ account's model runs; docs/ROSTER.md), `model_reasoning_effort` (the role's `eff
 as a TOML multi-line string. A Codex agent file has no tool list, so `capabilities` and `cache` are not
 rendered; nor is `compact`, because no per-agent compact key in a Codex agent file has been established
 (no Codex install here to check). It owns the agents folder alone: Codex loads the skills from
-`./content/skills/` in the export, so none is copied. Its `retired()` names `hosts/codex/shell/skills`
+`./content/skills/` and each `./content/packs/<pack>/skills/` in the export, so none is copied. Its `retired()` names `hosts/codex/shell/skills`
 and `hosts/codex/shell/boot`, the folders the old hand-made copy needed, and `hosts/codex/shell/hooks`,
 where the hooks were rendered before the hooks plugin, so a file left in any is stale. Its
-manifests are `hosts/codex/shell/plugin.json` (the name and version; `./content/skills/` and `mcp.json` named from the export root, where the export places it as `.codex-plugin/plugin.json`, docs/plugin-source.md "Layout"; no hooks)
+manifests are `hosts/codex/shell/plugin.json` (the name and version; the skill folders, `./content/skills/` then each pack's that holds a skill (`plugin_skills`), and `mcp.json` named from the export root, where the export places it as `.codex-plugin/plugin.json`, docs/plugin-source.md "Layout"; no hooks)
 and `hosts/codex/shell/mcp.json` (the read-only lock server, the hub server and the Blender server). The hooks are the
 fixed-bytes plugin `pm-kit-hooks` in `hosts/codex/shell/hooks-plugin`, written by hand and never
 rendered, since Codex asks for trust again when its bytes change (docs/plugin-source.md "Codex hooks
@@ -192,11 +204,11 @@ A renderer with `manifests(kit, content)` also writes its host's plugin files, `
 `kitlib.content.load_kit` of `kit.json` (`{"name", "version"}`: a lowercase name and an `N.N.N`
 version, nothing else). Claude's are each JSON with indent 2 and a final newline:
 
-- `.claude-plugin/plugin.json`: the name and version, every agent file, the skills folder
-  (`./content/skills/`), the
-  hooks file and the MCP servers of `MCP_SERVERS`: `machine-lock`
-  (`python ${CLAUDE_PLUGIN_ROOT}/mcp/lock_server.py`), `hub` (`mcp/hub_server.py`, docs/hub-mcp.md) and
-  `blender` (`mcp/blender_server.py`, docs/blender-mcp.md).
+- `.claude-plugin/plugin.json`: the name and version, every agent file, the core skills' folder
+  (`./content/skills/`: "Packs"), the
+  hooks file and the MCP servers of `MCP_SERVERS` no pack holds: `machine-lock`
+  (`python ${CLAUDE_PLUGIN_ROOT}/mcp/lock_server.py`), `hub` (`mcp/hub_server.py`, docs/hub-mcp.md)
+  and `kit` (`mcp/kit_server.py kit`, docs/modules/kitmcp-design.md).
   It stays at the kit root because the plugin root is the whole kit: the hooks and the MCP servers
   run kitlib and tools beside them, and an installed plugin reaches only files under its root.
   The export (docs/plugin-source.md) stamps its version as `<version>-main.<count>`. That is the
@@ -204,8 +216,13 @@ version, nothing else). Claude's are each JSON with indent 2 and a final newline
   hosts.json gives the host, is the same manifest with each MCP server run by that platform's
   interpreter (`kitlib.hookrun.main.mcp_interpreter`: `python3` on Linux, where stock Ubuntu has no
   `python`). Codex's `mcp.json` gets an `mcp.<platform>.json` the same way.
-- `.claude-plugin/marketplace.json`: the checkout as a local marketplace of that one plugin
-  (`"source": "./"`), the version as `metadata.version`.
+- `hosts/claude/shell/packs/<pack>/.claude-plugin/plugin.json` and its `plugin.<platform>.json`: each
+  pack's plugin ("Packs"): `pm-kit-<pack>`, the kit's version, `./skills/` and its servers, `blender`
+  (`mcp/blender_server.py`, docs/blender-mcp.md) for `creative`. The export stamps it and places the
+  skills ("Packs").
+- `.claude-plugin/marketplace.json`: the checkout as a local marketplace of the core plugin alone
+  (`"source": "./"`; a checkout install has no pack, docs/install.md), the version as
+  `metadata.version`. The export's own marketplace lists the packs too.
 - `hosts/claude/shell/hooks/hooks.json`: the plugin's hooks (`HOOKS` in the renderer), each running
   the kit's one hook entry, `${CLAUDE_PLUGIN_ROOT}/boot/hook.py claude <event> [<part>]`. Each command
   line comes from `kitlib.hookrun.main.manifest_command`, the interpreter by name for one platform
@@ -234,7 +251,7 @@ hosts.json carry none (plugin.json's description says it is rendered); neither d
 copies (skills, `boot/`), which must stay their source's bytes. The line is part of the render, so
 the drift check covers it.
 
-Claude's renderer also writes `hosts/claude/shell/session-settings.json`, the `--settings` file every launched session starts with (docs/launcher.md "Session settings"): its deny list is `SESSION_CUT` in `hosts/claude/adapter/content.py`, less the tools the roles' `capabilities` name, and its other keys are `SESSION_KEYS` there, so its sources are that file and `content/roles/`.
+Claude's renderer also writes `hosts/claude/shell/session-settings.json`, the `--settings` file every launched session starts with (docs/launcher.md "Session settings"): its deny list is `SESSION_CUT` in `hosts/claude/adapter/content.py`, less the tools the roles' `capabilities` name, and its other keys are `SESSION_KEYS` there, so its sources are that file and `content/roles/`. The pack manifests' sources are `content/packs.json`, `kit.json` and that file.
 
 The guard refuses a hand edit of a rendered file in a kit checkout, in any session, and names its
 source and the render command (rule `generated-file`, docs/guard-jail-roles.md "Generated files").
@@ -317,7 +334,7 @@ Sections 1-7, what the agent is given, in the order it gets it:
    the role runs (the plain hook, then each named part, labelled), the same call `boot/hook.py`
    makes, so the view is what the hooks write. For the PM and the coordinator that runs their start
    checks. A host without `start_text` is shown as not known, never guessed.
-6. **Skills**: `content/skills`, where the host has skills, and a note when the role's tool list
+6. **Skills**: `content/skills` and each pack's skill folder, where the host has skills, and a note when the role's tool list
    leaves out the host's skill tool.
 7. **Repo profile**: the `profile_path` token (and `coordinator_profile_path` when the role's body
    names it) if the repository has it, else none; for `profile_path`, none names the kit's

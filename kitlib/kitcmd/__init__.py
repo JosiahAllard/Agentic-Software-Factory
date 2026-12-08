@@ -50,7 +50,8 @@ SELF = 'kit'                         # this command's own tool name, never run t
 # the kit has no command for yet is left out.
 SHARED = (
     'backlog', 'checkout_guard', 'codemap', 'commit', 'coord_state', 'daily_full', 'doc_budget',
-    'doc_index', 'forbidden', 'gate', 'land', 'landed', 'ledger', 'machine_paths', 'module_map',
+    'doc_index', 'forbidden', 'gate', 'land', 'landed', 'ledger', 'linux_vm', 'machine_paths',
+    'module_map',
     'new_worktree',
     'pieces', 'preflight', 'promote', 'pytests', 'quality_scorecard', 'redfirst', 'review_pack',
     'stack_skill',
@@ -64,13 +65,13 @@ KIT_ONLY = (
     'agent_roster', 'agent_temp_init', 'agent_view', 'auto_tasks', 'allow_rules', 'backlog_audit',
     'maint_lint', 'branch_overlap', 'delegated', 'hub', 'kit',
     'kit_tests', 'launch', 'lock_release_check', 'machine_lock', 'machine_setup', 'no_window',
-    'pending', 'pm_data', 'plugin_refresh', 'render_content', 'worktree_sweep_task',
+    'pm_data', 'plugin_refresh', 'render_content', 'worktree_sweep_task',
     'stray_restore', 'ci_ratchet', 'node', 'account_inventory',
 )
 
 REFRESH_FIX = 'refresh the plugin export (tools/plugin_refresh.py --apply; docs/plugin-source.md)'
-CONFIG_FIX = ('fix the machine config (tools/machine_setup.py --pm-repo sets the PM repo pointer; '
-              'docs/machine-setup.md "PM repo pointer")')
+CONFIG_FIX = ('fix the machine config (tools/machine_setup.py --pm-repo sets the data repo pointer; '
+              'docs/machine-setup.md "Data repo pointer")')
 
 _MAIN_GUARD = re.compile(r'''^if\s+__name__\s*==\s*['"]__main__['"]\s*:''', re.M)
 

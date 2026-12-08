@@ -2,12 +2,16 @@
 tests/hubsite/test_package.py share: a helper, not a test module, so importing it runs no tests.
 
   scan_source(text, rel)    [(rel, function, what, line)] for one module's source
+  locale_decoded(text, rel) [(rel, line, tool)] of console-tool runs decoded by text=True alone
 
 What it finds and what it cannot see: tests/proc/test_spawn_sites.py, its docstring.
 """
 import ast
 
 SPAWNERS = ('run', 'Popen', 'call', 'check_call', 'check_output', 'getoutput', 'getstatusoutput')
+# Windows console tools whose pipe output is in a console code page, never the locale's
+# (kitlib.platform.windows.console.output_encoding)
+CONSOLE_TOOLS = ('powershell', 'schtasks', 'icacls')
 OS_STARTS = ('system', 'startfile', 'popen')
 ASYNC_STARTS = ('create_subprocess_exec', 'create_subprocess_shell')
 POOLS = ('ProcessPoolExecutor',)
@@ -99,3 +103,35 @@ def scan_source(text, rel):
                     scan.os_names.add(a.asname or 'os')
     scan.visit(tree)
     return [(rel, func, what, line) for func, what, line in scan.found]
+
+
+def _tool(node, lists):
+    """The CONSOLE_TOOLS name an argv expression starts with, or None: a list literal, a name
+    bound to one at module level (`lists`), or either with more added (`POWERSHELL + [script]`)."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _tool(node.left, lists)
+    if isinstance(node, ast.Name):
+        node = lists.get(node.id)
+    if isinstance(node, ast.List) and node.elts and isinstance(node.elts[0], ast.Constant):
+        first = str(node.elts[0].value).lower()
+        first = first[:-4] if first.endswith('.exe') else first
+        return first if first in CONSOLE_TOOLS else None
+    return None
+
+
+def locale_decoded(text, rel):
+    """[(rel, line, tool)] of every call, through any name, whose argv starts with one of
+    CONSOLE_TOOLS and that asks for text (text= or universal_newlines=) with no encoding=: such
+    output is read in the locale code page, which these tools never write."""
+    tree = ast.parse(text, rel)
+    lists = {t.id: n.value for n in tree.body if isinstance(n, ast.Assign)
+             for t in n.targets if isinstance(t, ast.Name)}
+    found = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and node.args):
+            continue
+        tool = _tool(node.args[0], lists)
+        kws = {k.arg for k in node.keywords}
+        if tool and kws & {'text', 'universal_newlines'} and 'encoding' not in kws:
+            found.append((rel, node.lineno, tool))
+    return found

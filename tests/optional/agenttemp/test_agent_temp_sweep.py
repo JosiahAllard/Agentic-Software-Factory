@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 from tests.platforms import windows_only
@@ -621,6 +622,40 @@ def started(*pairs):
     """A fake process lister: (Name, start time) pairs, each with a command line naming no session."""
     return lambda: [{'Name': n, 'CommandLine': n, 'ProcessId': 100 + i, 'Created': c}
                     for i, (n, c) in enumerate(pairs)]
+
+
+class RegistryReads(unittest.TestCase):
+    """registry_user_temp and env_changed_at read the user environment through kitlib."""
+
+    def user(self, values):
+        return mock.patch.object(S, 'kuser', types.SimpleNamespace(user_env=values.get))
+
+    def test_temp_wins_and_a_blank_temp_falls_to_tmp(self):
+        with self.user({'TEMP': r'C:\t', 'TMP': r'C:\m'}):
+            self.assertEqual(S.registry_user_temp(), r'C:\t')
+        with self.user({'TEMP': '  ', 'TMP': r'C:\m'}):
+            self.assertEqual(S.registry_user_temp(), r'C:\m')
+        with self.user({}):
+            self.assertIsNone(S.registry_user_temp())
+
+    def test_without_kitlib_there_is_no_user_temp_and_no_change_time(self):
+        with mock.patch.object(S, 'kuser', None), mock.patch.object(S, 'kregistry', None):
+            self.assertIsNone(S.registry_user_temp())
+            self.assertIsNone(S.env_changed_at())
+
+    def test_the_change_time_is_the_key_filetime_in_epoch_seconds(self):
+        ticks = (1_700_000_000 + 11644473600) * 10_000_000      # 2023-11-14 in 100 ns since 1601
+        asked = []
+        fake = types.SimpleNamespace(last_write=lambda hive, key: asked.append((hive, key)) or ticks)
+        with mock.patch.object(S, 'kregistry', fake):
+            self.assertAlmostEqual(S.env_changed_at(), 1_700_000_000.0, places=3)
+        self.assertEqual(asked, [('HKCU', 'Environment')])
+
+    def test_an_unreadable_key_has_no_change_time(self):
+        def gone(hive, key):
+            raise FileNotFoundError(2, 'gone')
+        with mock.patch.object(S, 'kregistry', types.SimpleNamespace(last_write=gone)):
+            self.assertIsNone(S.env_changed_at())
 
 
 @windows_only('the sweep and its tests are Windows only')

@@ -34,8 +34,9 @@ Ctx gathers it behind one object so tests hand the rules a fake machine: every r
                      under `home`); None when there is no checkout or it does not load
                      (config_error(path) says why)
   lock_held()        (True, None) only when MACHINE_LOCK_RUN names a run nest_check accepts:
-                     the named wrapper is an ancestor of this process, alive, and holding. The
-                     variable alone is never proof.
+                     the named wrapper is an ancestor of this process, alive, and holding, or
+                     (Linux) this process's pid namespace is listed in the run's jobns and the
+                     run lock is held. The variable alone is never proof.
   gate_ok(root, sha) kitlib.records.gate_ok.verify_record: the record must name a config_rev in
                      sha's history and hash the gate config that commit holds; a record's .git
                      copy counts only when there is no record folder (no dev_drive;
@@ -104,7 +105,7 @@ import json
 import os
 
 from kitlib import config as kconfig
-from kitlib import kitroot, platform
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.host import sessionmark
 from kitlib.config import pointer as kpointer
@@ -142,8 +143,6 @@ def _default_lock_held(environ, store):
     value = environ.get('MACHINE_LOCK_RUN')
     if not value:
         return False, 'MACHINE_LOCK_RUN is not set: this session runs under no lock'
-    if platform.NAME != 'windows':
-        return False, 'the machine lock is Windows only'
     try:
         from kitlib.lock import run as lockrun
         from kitlib.lock.store import Store

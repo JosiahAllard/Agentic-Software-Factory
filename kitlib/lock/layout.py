@@ -38,8 +38,10 @@ from ctypes import wintypes
 
 import kitlib.platform
 from kitlib.lock import kinds
+from kitlib.platform import dll
 from kitlib.platform.linux import hardware as linux_hw
 from kitlib.proc import process
+from kitlib.proc.console import output_encoding
 from kitlib.platform.windows import cpu
 
 POOLS = ("cpu", "gpu")
@@ -88,7 +90,7 @@ def dxgi_adapters():
     """[{name, vendor_id, device_id, vram_mb, shared_mb, luid, software}] of every adapter DXGI
     lists, in its order (the one driving the main display first). Raises OSError."""
     try:
-        create = ctypes.WinDLL("dxgi").CreateDXGIFactory1
+        create = dll.windll("dxgi").CreateDXGIFactory1
     except (OSError, AttributeError) as e:
         raise OSError("dxgi: %s" % e)
     create.restype = ctypes.c_long
@@ -151,9 +153,10 @@ def parse_cim(text):
 
 def cim_adapters():
     try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", CIM_PS],
-                           capture_output=True, text=True, timeout=60,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           capture_output=True, encoding=output_encoding(flags),
+                           errors="replace", timeout=60, creationflags=flags)
     except (OSError, subprocess.SubprocessError) as e:
         raise OSError("Win32_VideoController: %s" % e)
     if r.returncode:

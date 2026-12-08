@@ -12,8 +12,8 @@ One git repository holds the public kit and one user's private PM data (rulings 
 | PM data | a linked worktree of the same repository, branch `pmdata`, at a path the user picks (often the old PM folder) |
 | Private remote | any other remote name; default `private`; only `pmdata` is ever pushed there |
 | Record of the split | `<git common dir>/kit-pm-data.json`: `{"branch": "pmdata", "remote": "private", "root": "<sha of the data branch's root commit>"}` |
-| Machine config | The machine config's `pm_data`: `{"path": "<abs>", "branch": "pmdata", "remote": "private"}` (`Owned('kitlib.config.pmdata')`), derived and never written: the PM repo pointer (docs/machine-setup.md "PM repo pointer") set to the data worktree gives `path`, and that repository's record `branch` and `remote` (`kitlib.config.user.locate`, `kitlib.config.pmdata.machine_settings`) |
-| Machine config files | `.pm-kit/config.json` in the data worktree, tracked (the policy keys), and `local.json` beside it, git-ignored (`kitlib.config.user.LOCAL_KEYS`), read through the PM repo pointer (docs/kit-json.md "Machine config keys"); the session start says when `config.json` is not committed by the owner or has changes ("Moving the machine config folder") |
+| Machine config | The machine config's `pm_data`: `{"path": "<abs>", "branch": "pmdata", "remote": "private"}` (`Owned('kitlib.config.pmdata')`), derived and never written: the data repo pointer (docs/machine-setup.md "Data repo pointer") set to the data worktree gives `path`, and that repository's record `branch` and `remote` (`kitlib.config.user.locate`, `kitlib.config.pmdata.machine_settings`) |
+| Machine config files | `.pm-kit/config.json` in the data worktree, tracked (the policy keys), and `local.json` beside it, git-ignored (`kitlib.config.user.LOCAL_KEYS`), read through the data repo pointer (docs/kit-json.md "Machine config keys"); the session start says when `config.json` is not committed by the owner or has changes ("Moving the machine config folder") |
 | Hub store | `hub/<collection>/<doc_id>.json` in the data worktree: one folder per hub collection, one JSON file per document; written by the hub server (`tools/hub.py serve`) and committed and pushed to the data branch by its own git sync (`kitlib.hubsite.gitsync`; `hub.py status` prints it as the `git:` line). The data worktree's `.kit.json` needs the machine-path allow entry `{"glob": "hub/*", "line": ".", "why": "hub documents are the owner's own text"}` under `machine_paths.allow`, for a store folder `hub`; it is an allow-list, not a scrub. |
 
 The root commit is recorded when the branch is made, so the guard still knows it if the branch is renamed or deleted. The branch is called `pmdata`, not `pm`, so `pm/<slug>` work branches keep working (git refuses `refs/heads/pm/x` while `refs/heads/pm` exists; `pmdata/<slug>` would collide the same way, so no work branch uses that prefix). `init` refuses the name `pm`.
@@ -27,7 +27,7 @@ The data worktree's `.kit.json` (on `pmdata`) sets `repo.main_branch: "pmdata"` 
 3. `git worktree add <path> pmdata`, then `git worktree lock --reason "PM data"` so `git worktree prune` and the sweep (`sweep_skip` skips a locked worktree) never take it.
 4. Branch config, set with explicit `git config` calls: `branch.pmdata.remote`, `branch.pmdata.pushRemote` and `branch.pmdata.merge=refs/heads/pmdata`. Set `push.default=simple` in the repository config if unset. Set nothing under `remote.<public>.*` (no `push` line: it would change bare pushes of other branches).
 5. If a private URL was given: `git remote add <name> <url>` with git's default fetch refspec, then `git push <name> refs/heads/pmdata:refs/heads/pmdata`.
-6. Write `kit-pm-data.json`; print the one line the user adds to `.kit.json` of the data worktree if it has none, and, last, the owner's step that makes `pm_data`: `tools/machine_setup.py --pm-repo "<path>" --apply` in an elevated terminal, which sets the PM repo pointer to the data worktree (`kitlib.pmdata.init.pointer_line`). Init writes no machine config, and refuses, `--adopt` too, while a pointer is set (`pm_data` is derived from it) or the machine config cannot be read.
+6. Write `kit-pm-data.json`; print the one line the user adds to `.kit.json` of the data worktree if it has none, and, last, the owner's step that makes `pm_data`: `tools/machine_setup.py --pm-repo "<path>" --apply` in an elevated terminal, which sets the data repo pointer to the data worktree (`kitlib.pmdata.init.pointer_line`). Init writes no machine config, and refuses, `--adopt` too, while a pointer is set (`pm_data` is derived from it) or the machine config cannot be read.
 
 Built as `tools/pm_data.py init --path <dir> [--branch] [--remote] [--url] [--adopt]` over `kitlib/pmdata/init.py`, whose docstring is the detail. Every check runs before the first write, so a refusal (exit 1) changes nothing. Where it goes beyond the steps above: the empty tree is written by `git write-tree` of an empty index (the same id as the literal); `kit-pm-data.json` is written right after the branch, before anything is pushed; the private url is compared with the url and pushurl of every other remote, in every form it reaches (every matching `url.<base>.insteadOf` and `pushInsteadOf` rule applied; host/path for https, ssh and `host:path`; a path for `file://`, a UNC path for `file://server/share`), and a public remote with no url refuses; the name `pm`, a name with `/`, the prefix of an existing branch and a case twin of one are refused, names compared without case; a new branch is refused when the private remote (a remote-tracking ref, or `git ls-remote` when the remote answers) already has one; `--adopt` takes a branch with one root that no main-branch history holds, refuses a recorded root that differs, and refuses a `.kit.json` on the branch whose `repo.main_branch` or `repo.remote` is not the data branch and private remote or whose `backlog.store` is `ref`, the default included. Exit 3 means all was made locally and the push failed; the lines say how to recover, and, when the private remote already holds a different data branch, list the steps for the owner to run (the tool runs none): unlock and remove the data worktree, delete the local branch and `kit-pm-data.json`, fetch the remote's branch, then `init --adopt`, all before the pointer step the lines end with (exit 3 and Ctrl+C during the push end with it too); exit 4 means it stopped part-way and `--adopt` finishes it, and an unexpected error in the writes or the push is caught the same way (exit 4 once a write started, else exit 1 with its text); exit 5 means an error escaped `kitlib.pmdata.init` (`tools/pm_data.py` prints "crashed: <type>: <message>"; what was made is not known, and `init --adopt` checks it); 130 is Ctrl+C, with the lines made so far.
 
@@ -55,15 +55,25 @@ The private remote is judged by the URL git hands the hook (its second argument)
 - `kitlib.git.repo.classify` calls the data worktree LINKED, which would let a subagent edit PM data and read the kit's `.kit.json` for it. So the configured `pm_data.path` is a MAIN-like place: the main-checkout rules (subagent edits, `checkout`, `reset --hard`, `clean`, `stash`, bulk add) apply to it, and its config is its own `.kit.json` (an exception to "a worktree's own `.kit.json` is never read": only this one path, which agents cannot edit).
 - `core.hooksPath` is one setting for the whole repository, so the kit's `githooks/` runs for the data worktree too. A repository-local `hooks/pre-commit` there (for example the ledger check) would never run. The opt-in `githooks/pre-commit` has a ledger-staged condition: it runs `tools/ledger.py check --base HEAD` only when the commit changes a configured ledger file or a rulebook, and nothing else (docs/ledger.md "Pre-commit check").
 
-## Session start: keep the kit current
+## The kit checkout
 
-A check in `kitlib/pmstart` `checklist`, `kit_sync`, runs when `pm_data` is set. Like the other checks it returns lines and never raises (a failure becomes "could not check kit_sync: reason").
+The hub's `machine-check` job checks, when `pm_data` is set, that the kit checkout is current
+(`kitlib/hubjobs/machine_check.py` `kit_currency`; docs/hub-push.md "Machine check"). It is check
+only: no fetch and no merge, since the lander fast-forwards local `main` at each landing and a
+landing's push updates `refs/remotes/origin/main`.
 
-1. The kit checkout is `kitlib.git.repo.main_checkout_toplevel(<pm_data.path>)`. Not on `main`, a merge in progress (`refs.merge_in_progress`), not clean (`refs.is_clean`) or the landing lock held (`kitlib.records.landing`): print one line saying which, and stop.
-2. `git fetch origin refs/heads/main:refs/remotes/origin/main` (the public remote, explicit refspec, `kitlib.git.cmd` network timeout of 3 seconds; the hook's other checks are unaffected). Offline or timed out: print "kit not updated: <why>", stop.
-3. Already contains `origin/main`: print nothing. Local main is a fast-forward behind: `git merge --ff-only refs/remotes/origin/main`, print "kit updated to <short sha>". Diverged: print "kit main has diverged from origin/main; not merged".
+1. The kit checkout is `kitlib.git.repo.main_checkout_toplevel(<pm_data.path>)`. None found: one
+   line saying so.
+2. The landing lock held (`kitlib.records.landing`): no line, so a landing in progress is never
+   called dirty or diverged.
+3. Not on `main`, a merge in progress (`refs.merge_in_progress`), a cherry-pick, revert, rebase or
+   am in progress (git's own marker files), or not clean (`refs.is_clean`): one line saying which.
+4. Local `main` contains `refs/remotes/origin/main`: no line. Behind: "kit main is behind
+   origin/main ...: the next landing fast-forwards it". Diverged: "kit main has diverged from
+   origin/main ...".
 
-It never rebases, resets or forces, and never touches the data worktree. The hook runs outside the guard (it is the hook's own process), so the main-checkout rule on `merge` does not apply to it.
+A git read that fails is one `could not check kit_currency: ...` line. It never touches the data
+worktree.
 
 ## Other users
 
@@ -78,14 +88,18 @@ A clone of the public remote has `main` only. `installer/new-repo.ps1 -PmData <p
 | Offline at session start | warns; every other check still prints |
 | Private remote missing or unreachable | `init` keeps the local branch and says the push was not done; ledger `--push` raises its usual "not pushed" refusal |
 | Private remote URL equals the public URL | `init` refuses |
-| `pmdata` branch deleted or renamed | the recorded root still guards; `pm_data.py init --adopt` re-links a branch, but only while no PM-repo pointer is set (init refuses while one is) |
-| Data worktree folder deleted | `git worktree prune` is blocked by the lock, and `pm_data.py init` refuses, since the PM-repo pointer names a folder that is gone (BAD). The owner re-adds it from the PM repository's main checkout, one git command at a time: `worktree unlock <path>`, `worktree remove <path>`, `worktree add <path> <data branch>`, `worktree lock --reason "PM data" <path>` (init's own steps; checked with git 2.55). Until then the guard cannot place `pm_data.path` to read the record, so on a machine whose config names `pm_data` it denies every push and send-pack from a repository without a record, in every session but the owner's own (rule `git-push-pmdata`, `rules.data_copy`, fail closed); the refusal names those git steps |
+| `pmdata` branch deleted or renamed | the recorded root still guards; `pm_data.py init --adopt` re-links a branch, but only while no data repo pointer is set (init refuses while one is) |
+| Data worktree folder deleted | `git worktree prune` is blocked by the lock, and `pm_data.py init` refuses, since the data repo pointer names a folder that is gone (BAD). The owner re-adds it from the data repo's main checkout, one git command at a time: `worktree unlock <path>`, `worktree remove <path>`, `worktree add <path> <data branch>`, `worktree lock --reason "PM data" <path>` (init's own steps; checked with git 2.55). Until then the guard cannot place `pm_data.path` to read the record, so on a machine whose config names `pm_data` it denies every push and send-pack from a repository without a record, in every session but the owner's own (rule `git-push-pmdata`, `rules.data_copy`, fail closed); the refusal names those git steps |
 | Pre-push runs with `--no-verify`, or `git send-pack` | not caught by the hook; the guard rule `git-push-pmdata` denies both in every session but the owner's own |
 | `git http-push`, a remote helper by hand, or a git alias for a hook-skipping push | the guard rule `git-push-pmdata` denies it in every session but the owner's own |
 | A remote repointed (`git remote set-url`, `git config remote.*`/`url.*`/`include.*`, `--edit`) | the guard rule `git-remote-rewrite` denies it in every session but the owner's own; an edit of the config file itself is not seen (docs/guard-fallback.md "Known limits") |
 | Data copied into a repository without a record (`git clone` of this repository, a fetch of `pmdata`, a bundle) and pushed from there | that repository has no record and no kit hook (`core.hooksPath` is set per repository), so the leak stage never runs. Not caught (the guard catches honest mistakes, not evasion): the guard no longer looks for the recorded root commit or a shallow repository, so the guard rule `git-push-pmdata` denies such a push only while the machine record cannot be read (`rules.data_copy`, fail closed). Also not caught: data files copied as plain files and committed afresh (new commits without the root, as for a copy edited by hand above) |
 | A contaminated branch reaches `main` | `ancestry_refusal` before the merge, then the pre-push root check |
 | `git gc` / shallow clones of the data worktree's repo | out of scope; the root commit must stay reachable from `pmdata` |
+
+## Archive
+
+The owner kept one private data branch (2026-12-04). The owner's pending-steps file and the retired PM notes sit under `archive/` (`archive/owner/`, `archive/docs/`); nothing reads them. Live and in place: `docs/refusals.md`, `docs/machine-lock.md`, `maint-lint/` (the weekly maint-lint schedule for this repo writes it, so the repo's own entry in `launcher.repos` stays), `reviews/`, and the PM's `HANDOFF.md`. The `pm` ledger is a closed history log, kept in `ledger_repos`; its standing rules live in the shared rulebook.
 
 ## Tasks
 

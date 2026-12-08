@@ -311,7 +311,7 @@ class Triggers(Fixture):
 
     def test_a_standing_trigger_is_refused(self):
         self.refused('standing triggers are not run yet', trigger='after-landing')
-        self.refused('standing triggers are not run yet', trigger='standing:pm-start-checklist')
+        self.refused('standing triggers are not run yet', trigger='standing:anything')
 
     def test_something_else_is_refused(self):
         self.refused('is not a trigger', trigger='D-001')
@@ -573,12 +573,6 @@ class UseOnce(Fixture):
         self.refused('is not one of ledger_repos', trigger=self.rid, cfg=cfg)
 
 
-def check_line(pre):
-    """The checklist-line check as drun.with_checklist assembles it, over the real checklist."""
-    from kitlib import pmstart
-    return drun.with_checklist(lambda cfg: pmstart.checklist(cfg, check_only=True))['checklist-line'](pre)
-
-
 class Preconditions(Fixture):
 
     def setUp(self):
@@ -602,49 +596,15 @@ class Preconditions(Fixture):
         self.assertEqual(len(self.spawn.calls), 1)
 
     def test_a_check_that_fails_is_refused_before_the_claim(self):
-        self.refused('does not hold: no', op=self.op({'kind': 'checklist-line', 'text': 'x'}),
-                     trigger=self.rid, checks={'checklist-line': lambda pre: 'no'})
+        self.refused('does not hold: no', op=self.op({'kind': 'file-exists', 'path': 'x'}),
+                     trigger=self.rid, checks={'file-exists': lambda pre: 'no'})
         self.assertNotIn('delegated', self.text())
 
-    def test_a_checklist_line_without_a_handed_in_checklist_is_refused(self):
-        self.refused('no check of kind', op=self.op({'kind': 'checklist-line', 'text': 'x'}),
-                     trigger=self.rid)
+    def test_a_kind_with_no_check_handed_in_is_refused(self):
+        self.refused('no check of kind', op=self.op({'kind': 'branch-landed', 'repo_path': 'Q:/x',
+                                                     'branch': 'b'}),
+                     trigger=self.rid, checks={'file-exists': drun.file_exists})
         self.assertNotIn('delegated', self.text())
-
-    def test_a_checklist_line_is_read_from_the_pm_start_checklist(self):
-        text = 'PM session start checklist:\n- hub key: kit\n- could not check cap: kit x'
-        with mock.patch('kitlib.config.pm.load_config', return_value={}), \
-                mock.patch('kitlib.pmstart.checklist', return_value=text):
-            self.assertIsNone(check_line({'kind': 'checklist-line', 'text': 'hub key'}))
-            self.assertIn('no PM start checklist line',
-                          check_line({'kind': 'checklist-line', 'text': 'cap: kit'}))
-
-    def test_a_checklist_line_check_changes_no_state(self):
-        stamp = os.path.join(self.dir, 'pm-start-last.json')
-        with open(stamp, 'w') as f:
-            f.write('{"at": "2026-01-01T00:00:00+00:00"}')
-
-        def hub_site(stamp=None, **kw):
-            if stamp is not None:
-                with open(stamp() if callable(stamp) else stamp, 'w') as f:
-                    f.write('{"at": "2026-02-02T00:00:00+00:00"}')
-            return ['hub key: demo']
-
-        quiet = dict.fromkeys(
-            ('standing', 'eng_review', 'handoff', 'reminders', 'liveness', 'plugin_current',
-             'plugin_enabled', 'memory', 'allow_rules', 'repo_prep', 'agent_temp_lines', 'cdrive_lines',
-             'worktree_sweep_lines', 'rulebook_lines', 'pm_data_settings'), lambda *a, **k: [])
-        with open(stamp) as f:
-            before = f.read()
-        with mock.patch('kitlib.config.pm.load_config', return_value={}), mock.patch('kitlib.proc.listing.list_processes', return_value=[]), mock.patch.multiple('kitlib.pmstart', **quiet),                 mock.patch('kitlib.pmstart._user_config', return_value={}),                 mock.patch('kitlib.pmstart.hub_site', hub_site),                 mock.patch('kitlib.pmstart.filed_stamp_file', return_value=stamp),                 mock.patch('kitlib.pmstart.kit_sync', return_value=['synced']) as sync,                 mock.patch('kitlib.pmstart.configcheck.lines', return_value=[]),                 mock.patch('kitlib.pmstart.consoletasks.check', return_value=[]),                 mock.patch('kitlib.pmstart.fglock.check', return_value=[]):
-            self.assertIsNone(check_line({'kind': 'checklist-line', 'text': 'hub key'}))
-            sync.assert_not_called()
-            with open(stamp) as f:
-                self.assertEqual(f.read(), before)
-
-    def test_no_pm_start_config_is_refused(self):
-        with mock.patch('kitlib.config.pm.load_config', return_value=None):
-            self.assertIn('no pm_start config', check_line({'text': 'x'}))
 
 
 class BranchLanded(unittest.TestCase):
@@ -854,6 +814,23 @@ class HubApproval(Fixture):
         self.assertEqual(self.spawn.calls, [], 'a refused run started a program')
         self.assertFalse(os.path.exists(self.ledger), 'a refused run wrote the ledger')
         return str(cm.exception)
+
+    def in_repo(self):
+        """A cfg whose repo `repo` keeps its log and rulebook in its own checkout (a real git repo)."""
+        repo = gitfixture.TempRepo()
+        self.addCleanup(repo.cleanup)
+        book = os.path.join(repo.root, 'rulings', 'rules', 'repo.md')
+        os.makedirs(os.path.dirname(book))
+        with open(book, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write('# Repo rules\nRepos: repo\n')
+        self.own_log = os.path.join(repo.root, 'rulings', 'repo.md')
+        return dict(self.cfg, ledger_repos=['repo', 'pm'], launcher={'repos': {'Repo': repo.root}})
+
+    def test_a_run_for_a_repo_with_its_own_rulings_is_refused_before_anything_is_spent(self):
+        cfg = self.in_repo()
+        self.refused_approval('written only in a linked worktree', op=self.op(repo='repo'), cfg=cfg)
+        self.assertEqual(self.events, [])
+        self.assertFalse(os.path.exists(self.own_log), 'the main checkout was written')
 
     def test_the_run_is_verified_checked_consumed_claimed_then_started(self):
         real = lwrite.add
@@ -1186,6 +1163,7 @@ class Request(Fixture):
     """request: the owner is asked on the hub only for a run the runner could take."""
 
     op = HubApproval.op
+    in_repo = HubApproval.in_repo
 
     def ask(self, hub='default', pairs=None, **kw):
         op = kw.pop('op', None) or self.op(what='copy the build out')
@@ -1232,6 +1210,13 @@ class Request(Fixture):
         cfg = dict(self.cfg)
         del cfg['dev_drive']
         self.refused_request('sets no dev_drive', cfg=cfg)
+        self.assertEqual(self.hub_r.calls, [])
+
+    def test_a_request_the_run_would_refuse_is_never_asked(self):
+        self.refused_request('written only in a linked worktree', op=self.op(repo='repo'),
+                             cfg=self.in_repo())
+        self.refused_request('no ledger_dir or ledger_path', cfg=dict(self.cfg, ledger_dir=None))
+        self.refused_request('is not one of ledger_repos', op=self.op(repo='other'))
         self.assertEqual(self.hub_r.calls, [])
 
     def test_no_hub_is_refused(self):

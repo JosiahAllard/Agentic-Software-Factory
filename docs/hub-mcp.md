@@ -1,6 +1,6 @@
 # Hub MCP server
 
-`mcp/hub_server.py` serves the Action Hub (docs/action-hub.md) as a stdio MCP server. Each tool is one HTTP call to the hub server on this machine through `kitlib.hubclient.client.Client`, on the loopback address only: the hub's own checks (roles, fields, versions) are the ones that hold, and this process never opens the hub store. The logic is `kitlib/hubmcp/server.py`; the owner-only names the guard reads are `kitlib.hubvalidate.OWNER_ONLY` (re-exported by `kitlib/hubmcp/__init__.py`). The stdio JSON-RPC loop and response shapes (`ok`, `err`, `serve`) are `kitlib/mcpwire`, shared with the lock server. In `tools/list`, `destructiveHint` is true for a tool that changes an existing document (a non-GET with an `{id}` in its path, or one of `server.REPLACES`: `hub_page_publish`, which can publish over a page) and false for one that only adds; `readOnlyHint` is true for the GET tools.
+`mcp/hub_server.py` serves the Action Hub (docs/action-hub.md) as a stdio MCP server. Each tool is one HTTP call to the hub server on this machine through `kitlib.hubclient.client.Client`, on the loopback address only: the hub's own checks (roles, fields, versions) are the ones that hold, and this process never opens the hub store. The logic is `kitlib/hubmcp/server.py`; the owner-only names the guard reads are `kitlib.hubvalidate.OWNER_ONLY` (re-exported by `kitlib/hubmcp/__init__.py`). The stdio JSON-RPC loop, the argument check and the MCP methods (`serve`, `check_args`, `dispatch`) are `kitlib/mcpwire`, shared by every kit MCP server; `Server.known` admits the owner-only names so `tools/call` answers them with `not_available` or `forbidden`. In `tools/list`, `destructiveHint` is true for a tool that changes an existing document (a non-GET with an `{id}` in its path, or one of `server.REPLACES`: `hub_page_publish`, which can publish over a page) and false for one that only adds; `readOnlyHint` is true for the GET tools.
 
 - **Transport:** JSON-RPC 2.0, one message per line on stdin and stdout, on the standard library, in the shape of the lock MCP server (docs/lock-mcp.md). It answers `initialize` (protocol 2025-06-18, 2025-03-26 or 2024-11-05), `ping`, `tools/list` and `tools/call`.
 - **Plugin:** `.claude-plugin/plugin.json` names it `hub` (`kitlib.hubmcp.SERVER_NAME`), rendered from `hosts/claude/adapter/content.py` `MCP_SERVERS`. A client shows its tools as `mcp__plugin_pm-kit_hub__<tool>`. Codex's plugin carries it as server `hub` (`hosts/codex/shell/mcp/hub_server.py`); `hosts/codex/adapter/policy.py` refuses its tools to a marked Codex session.
@@ -75,7 +75,7 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 `hub_handoff_ready` records a session's hand-off beside its ready reply to the PM (skill
 session-handoff), as `tools/hub.py handoffs add` does (docs/hub-approvals.md "handoffs/C-NNN"): `kind`
 is the reply's word, or `checkin` from a successor that has read its note and taken over,
-`state_path` its state note path and `from` the session's own launcher key (`pm` for the PM), which
+`state_path` its state note path and `from` the session's own launcher key, which
 the hub checks as a question's `from`. The hub stamps the time; `GET /handoffs` reads each session's
 newest record.
 
@@ -120,7 +120,7 @@ and `hub_inbox_post` is a name in printable ASCII (`api._agent_from`).
 question that is neither answered nor filed, a logged one included.
 
 The `record` of `hub_ask` and `hub_question_edit` is `{repo, id}`, both required: the backlog
-record the question is about (the kit's own records are bound under the PM repository's folder name, `<pm-folder>:<ID>`); `null` on `hub_question_edit`
+record the question is about (the kit's own records are bound under the data repo's folder name, `<pm-folder>:<ID>`); `null` on `hub_question_edit`
 unbinds it. A `record` that is no object is refused before any call (`invalid`, field `record`);
 the hub then reads the record and refuses what it cannot bind, failing closed when it cannot read
 it (docs/hub-questions.md "A question bound to a record").
@@ -167,7 +167,7 @@ The edit command is one Windows PowerShell 5.1 `& { ... }` block (`todosteps` mo
 `todosteps.check` refuses an agent's to-do whose own text (title, detail, `commands`, `run` steps; never an `edit` step's `old` or `new`), on an agent's add and edit and never on the owner's text, does any of these, as `invalid` naming the field:
 
 - a command runs plain Notepad (Notepad++ is not matched): give an `open` step;
-- the text asks the owner to open a file and change it by hand ("open X and apply the edits", "make the following changes"): give `edit` steps;
+- the text asks the owner to open a file and change it by hand ("open X and apply the edits", "make the following changes"; a mention under a negation in its clause, "must not ... to make the change", is not refused): give `edit` steps;
 - a command is coordinator work, judged per segment between `&&`, `||`, `;`, `|` and newlines: `git worktree add`/`remove`/`move`/`prune`, `gate.py`, `land.py`, `new_worktree.py`, `worktree_remove.py`, `sync_base.py`, a branch or tag delete, `update-ref -d` or `--stdin`, and a push that deletes, forces, mirrors or prunes. A worktree, branch, tag or ref delete's refusal names `worktree_remove.py <slug> --abandon "<why>"`; a ref delete's also says the coordinator deletes a ref outside `refs/heads`, `refs/tags`, `refs/stash` and `refs/backlog` itself, in its own repository (docs/guard-rules.md "Rules", `git-shared-ref`).
 
 The five kit tools (`gate.py`, `land.py`, `new_worktree.py`, `worktree_remove.py`, `sync_base.py`) are matched outside quoted strings: the text inside a `'...'` or `"..."` string is ignored, except a quoted string whose content ends in a tool's file name (a path with spaces included) and a shell wrapper's payload (`cmd /c`, `powershell -Command`, `bash -c`, `iex`, every string of a `Start-Process -ArgumentList` list), which count as a run. The other rows still match words.

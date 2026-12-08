@@ -118,6 +118,12 @@ class EXPLICIT_ACCESS_W(ctypes.Structure):
                 ("grfInheritance", DW), ("Trustee", TRUSTEE_W)]
 
 
+class OVERLAPPED(ctypes.Structure):
+    """The byte offset of LockFileEx and UnlockFileEx (filelock); no event, never asynchronous."""
+    _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p),
+                ("Offset", DW), ("OffsetHigh", DW), ("hEvent", H)]
+
+
 class SECURITY_ATTRIBUTES(ctypes.Structure):
     _fields_ = [("nLength", DW), ("lpSecurityDescriptor", wintypes.LPVOID),
                 ("bInheritHandle", BOOL)]
@@ -202,7 +208,11 @@ K32_PROTOTYPES = {_n: (_r, _a) for _n, _r, _a in (
                                              wintypes.LPVOID)),
         ("DeleteProcThreadAttributeList", None, (wintypes.LPVOID,)),
         ("CompareStringOrdinal", ctypes.c_int, (wintypes.LPCWSTR, ctypes.c_int, wintypes.LPCWSTR,
-                                                ctypes.c_int, BOOL)))}
+                                                ctypes.c_int, BOOL)),
+        ("LockFileEx", BOOL, (H, DW, DW, DW, DW, ctypes.POINTER(OVERLAPPED))),
+        ("UnlockFileEx", BOOL, (H, DW, DW, DW, ctypes.POINTER(OVERLAPPED))),
+        ("GetFinalPathNameByHandleW", DW, (H, wintypes.LPWSTR, DW, DW)),
+        ("GetTickCount64", ctypes.c_ulonglong, ()))}
 K32 = LazyDLL("kernel32", K32_PROTOTYPES, use_last_error=True)
 
 NTDLL = LazyDLL("ntdll", {

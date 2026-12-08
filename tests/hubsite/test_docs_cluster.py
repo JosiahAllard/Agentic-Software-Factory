@@ -1,4 +1,4 @@
-"""The Docs section's cluster map (kitlib/hubsite/web/index.html renderDocs): a treemap above the cards that shows the
+"""The Docs section's cluster map (kitlib/hubsite/web/hub-docs.js renderDocs): a treemap above the cards that shows the
 selected tree node's children (repos, then kinds, then months), kept in sync with the tree. Run against the stand-in
 DOM of tests/hubsite/pagedom.py."""
 import unittest

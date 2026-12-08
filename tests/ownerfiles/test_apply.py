@@ -12,12 +12,15 @@ from unittest import mock
 
 from kitlib import config as kconfig
 from kitlib.hubsite.api import AGENT, BASE, OWNER
+from kitlib.modulemap import check as mapcheck
+from kitlib.modulemap.load import ModuleMap
 from kitlib.ownerfiles import apply as consumer
 from kitlib.ownerfiles import approvals as ap
 from kitlib.ownerfiles import request as rq
 from kitlib.ownerfiles import rules as oc
 from tests.gitfixture import TempRepo
 from tests.home import temp_home
+from tests.modulemap._fixtures import MAP
 from tests.realgit import real_git
 from tests.ownerfiles.test_approvals_add import KEY, NOW, OTHER, URL, Hub, own
 
@@ -456,6 +459,146 @@ for _cls, _rows in ((Rows, ROWS), (RealRows, REAL_ROWS)):
     for _row in _rows:
         setattr(_cls, 'test_' + _row[0], _row_test(_row))
 del _cls, _rows, _row     # a module-level TestCase name is loaded as a test class
+
+
+MAP_REL, PAGE_REL = 'docs/module-map.json', 'docs/module-architecture.md'
+EDGE = {'edges': [{'from': 'brain', 'to': 'node', 'kind': 'build', 'why': 'the planner drives'}]}
+
+
+def _map_text(extra=None):
+    return json.dumps(dict(MAP, **(extra or {})), indent=1, sort_keys=True) + '\n'
+
+
+class _MapPage(unittest.TestCase):
+    """A checkout whose committed `.kit.json` locks the module map (and itself) and names the map
+    and its architecture page ("modules"), both committed, and a linked worktree on kit/w: an
+    approval changing the map gets the page it gives in a commit of the hub's after it."""
+
+    def setUp(self):
+        temp_home(self)
+        self.repo = TempRepo()
+        self.addCleanup(self.repo.cleanup)
+        self.repo.git('remote', 'add', 'origin', URL)
+        self.repo.write('.kit.json', json.dumps(self.config()))
+        self.repo.write(MAP_REL, _map_text())
+        self.repo.write(PAGE_REL, self.page(_map_text()))
+        self.head = self.repo.commit('map and page', '.kit.json', MAP_REL, PAGE_REL)
+        self.wt = self.repo.worktree('w')
+        self.hub = Hub(self, self.repo.root)
+
+    @staticmethod
+    def config(page=PAGE_REL):
+        return {'owner': {'paths': ['.kit.json', MAP_REL]},
+                'modules': {'map': MAP_REL, 'page': page}}
+
+    def page(self, map_text):
+        return mapcheck.render_page(self.repo.root, ModuleMap(json.loads(map_text)),
+                                    os.path.join(self.repo.root, *MAP_REL.split('/')))
+
+    def files(self):
+        return [{'path': MAP_REL, 'base_blob': ap.blob_id(_map_text()),
+                 'content': _map_text(EDGE)}]
+
+    def signed(self, head=None):
+        doc = ap.new_doc(URL, 'Map edge', head or self.tip(), self.files(), WHEN, branch=BRANCH)
+        doc.update(ap.decide_fields(KEY, DID, doc, ap.APPROVE, WHEN))
+        return doc
+
+    def tip(self):
+        return self.repo.git('rev-parse', 'refs/heads/' + BRANCH)
+
+    def read(self, path):
+        with open(os.path.join(self.wt, *path.split('/')), 'rb') as f:
+            return f.read()
+
+    def commit_wt(self, path, text):
+        full = os.path.join(self.wt, *path.split('/'))
+        with open(full, 'wb') as f:
+            f.write(text.encode('utf-8'))
+        return self.repo.commit('work on ' + path, path, cwd=self.wt)
+
+    def state(self):
+        return (self.tip(), self.repo.git('-C', self.wt, 'status', '--porcelain'),
+                self.repo.git('-C', self.wt, 'diff', '--cached', '--name-only'),
+                self.read(MAP_REL), self.read(PAGE_REL), self.read('.kit.json'))
+
+    def refused(self, doc, cause, checks=()):
+        before = self.state()
+        done, why = consumer.apply(self.wt, BRANCH, DID, doc, KEY, WHEN, checks=checks)
+        self.assertIsNone(done)
+        self.assertIn(cause, why)
+        self.assertEqual(self.state(), before)
+
+    def request(self):
+        status, obj = self.hub.api.call('POST', BASE + '/approvals', AGENT, {
+            'repo': URL, 'title': 'Map edge', 'head': self.head, 'branch': BRANCH,
+            'files': self.files()}, None)
+        self.assertEqual(status, 200, obj)
+        return obj['id']
+
+
+class MapPage(_MapPage):
+
+    def test_the_hub_commits_the_page_of_the_approved_map_after_it(self):
+        did = self.request()
+        self.hub.decide(did)
+        doc, tip = self.hub.approvals()[did], self.tip()
+        self.assertEqual(doc['status'], ap.CONSUMED)
+        self.assertEqual(self.repo.git('rev-parse', tip + '^'), doc['commit'])
+        self.assertEqual(self.repo.git('rev-parse', doc['commit'] + '^'), self.head)
+        self.assertEqual(self.repo.git('diff', '--name-only', self.head, doc['commit']), MAP_REL)
+        self.assertEqual(self.repo.git('diff', '--name-only', doc['commit'], tip), PAGE_REL)
+        page = self.page(_map_text(EDGE))
+        self.assertEqual(self.read(PAGE_REL), page.encode('utf-8'))
+        self.assertEqual(self.repo.git('show', '%s:%s' % (tip, PAGE_REL)), page.rstrip('\n'))
+        self.assertEqual(self.repo.git('-C', self.wt, 'status', '--porcelain'), '')
+        bad, why = oc.violations(self.wt, kconfig.load(self.wt).owner_rules(), tip, (self.head,),
+                                 approvals=oc.HubApprovals(client=self.hub.client))
+        self.assertEqual((bad, why), ([], None))
+
+    def test_a_page_head_holds_already_is_no_commit(self):
+        held = self.commit_wt(PAGE_REL, self.page(_map_text(EDGE)))
+        done, why = consumer.apply(self.wt, BRANCH, DID, self.signed(), KEY, WHEN)
+        self.assertIsNotNone(done, why)
+        self.assertEqual((done.tip, self.tip()), (done.commit, done.commit))
+        self.assertEqual(self.repo.git('rev-parse', done.commit + '^'), held)
+
+    def test_a_page_at_an_owner_only_path_refuses(self):
+        self.commit_wt('.kit.json', json.dumps(self.config(page='.kit.json')))
+        self.refused(self.signed(), 'owner-file rules')
+
+    def test_a_map_that_does_not_load_refuses(self):
+        doc = ap.new_doc(URL, 'Map', self.tip(), [{'path': MAP_REL, 'base_blob':
+                                                   ap.blob_id(_map_text()), 'content': '{}\n'}],
+                         WHEN, branch=BRANCH)
+        doc.update(ap.decide_fields(KEY, DID, doc, ap.APPROVE, WHEN))
+        self.refused(doc, 'the approved module map does not load')
+
+    def test_a_probe_refusing_the_page_refuses(self):
+        held = lambda root, paths: 'held: %s' % paths[0] if PAGE_REL in paths else None  # noqa: E731
+        self.refused(self.signed(), 'held: %s' % PAGE_REL, checks=(held,))
+
+    def test_a_consume_that_fails_puts_back_both_commits(self):
+        did = self.request()
+        with mock.patch.object(ap, 'consume_fields', side_effect=RuntimeError('store down')):
+            status, obj = self.hub.api.call('POST', BASE + '/approvals/%s/decide' % did, OWNER,
+                                            {'decision': 'approve', 'if_version': 1}, None,
+                                            strong=True)
+        self.assertNotEqual(status, 200, obj)
+        self.assertIn('the commit was put back', str(obj))
+        self.assertEqual(self.tip(), self.head)
+        self.assertEqual((self.read(MAP_REL), self.read(PAGE_REL)),
+                         (_map_text().encode('utf-8'), self.page(_map_text()).encode('utf-8')))
+        self.assertEqual(self.repo.git('-C', self.wt, 'status', '--porcelain'), '')
+
+
+@real_git('symbolic links: the fake has none')
+class MapPageLink(_MapPage):
+
+    def test_a_page_through_a_link_out_of_the_work_tree_refuses(self):
+        self.commit_wt('.kit.json', json.dumps(self.config(page='docs/out/page.md')))
+        _symlink('docs/out', outside=True)(self)
+        self.refused(self.signed(), 'reached through a link out of the work tree')
 
 
 class Where(unittest.TestCase):

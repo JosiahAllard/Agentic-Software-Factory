@@ -670,7 +670,11 @@ headed "Reply to bridge operation: ..." and carrying the full reply text.
     the reviewer treats it as untrusted.
 - **Live attempt 2, continued, 2026-10-26: reply recorded, not readable; step 3 refused.**
   - The reply needed the owner's own approval in the Codex chat. Codex auto-review rejects a reply
-    that only tool content instructs. After the owner wrote "Yes, send pong with bridge_reply for
+    that only tool content instructs. The fix (the owner's decision): the Codex launch plan
+    (`hosts/codex/adapter/launcher.py` `plan()`) puts a standing line in the chat's first prompt
+    telling it to answer a bridge message with `bridge_reply`; the auto-review stays on. Codex
+    launch (`execute`) is off today, and an unattended reply is untested live. A chat the owner
+    opens needs that line typed into it (`BRIDGE_ANSWER` in that file). After the owner wrote "Yes, send pong with bridge_reply for
     operation ..." in that chat, its `bridge_reply(..., "pong")` returned `reply-received` (Codex
     rollout).
   - `bridge_events`: `queued`, `dispatching`, `unknown`, `reply-received`. `bridge_receipt`:

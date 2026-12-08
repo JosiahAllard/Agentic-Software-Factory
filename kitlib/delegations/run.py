@@ -25,8 +25,7 @@ the new approval's id. Run in this order:
      (one another such entry supersedes does not count) is its order (hub_entry). An owner
      ledger id: a live owner entry, written in the last MAX_AGE, whose Decides
      is the run line.
-  5. the preconditions: file-exists, branch-landed; checklist-line only when the caller hands in
-     the checklist (with_checklist).
+  5. the preconditions: file-exists, branch-landed.
   6. the claim, under the runner lock and the ledger write lock: no live runner entry (Source
      `under <anchor>: D-nnn <trigger>`) has this anchor or this trigger, the repo is accepted and
      the existing ledger with the new entry validates; a hub approval is then
@@ -243,19 +242,7 @@ def read_registry(hive, key, name):
     (kitlib.config.user.fenced) the registry is not read: None."""
     if kuser.fenced():
         return None
-    try:
-        import winreg
-    except ImportError:
-        return None
-    root = winreg.HKEY_LOCAL_MACHINE if hive == 'HKLM' else winreg.HKEY_CURRENT_USER
-    try:
-        with winreg.OpenKey(root, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
-            value, kind = winreg.QueryValueEx(k, name)
-    except OSError:
-        return None
-    if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str):
-        return None
-    return value, kind == winreg.REG_EXPAND_SZ
+    return kuser.machine_string(hive, key, name)
 
 
 def _named(name, read, depth):
@@ -374,13 +361,18 @@ def child_env(environ, system):
 
 def target(found, repo):
     """`(repo column, path, split)` of the file the run's entry goes in. `*` is `pm` in a split
-    ledger and `all` in the one-file ledger."""
+    ledger and `all` in the one-file ledger. RunRefused for a repo's own rulings file (it is written
+    only on a worktree branch that lands: lfiles.writable, judged from the file's own folder)."""
     if found.split:
         col = 'pm' if repo == '*' else repo
         path = found.repos.get(col)
         if path is None:
             raise RunRefused('repo %r is not one of ledger_repos (%s): the run has no ledger file'
                              % (col, ', '.join(found.repos)))
+        try:
+            lfiles.writable(found, os.path.dirname(os.path.abspath(path)), [path])
+        except LedgerRefused as e:
+            raise RunRefused('the run cannot be logged: %s' % e)
         return col, path, True
     if not found.frozen:
         raise RunRefused('no ledger file to log the run in')
@@ -631,31 +623,7 @@ def branch_landed(pre):
     return None
 
 
-def checklist_line(pre, checklist):
-    """None when a line of the PM start checklist that is not a failed check holds the text.
-    `checklist(cfg)` is the entry point's: the checklist text, read without changing any state."""
-    from kitlib.config import ConfigError
-    from kitlib.config import pm as pmconfig
-    text = pre.get('text') or ''
-    try:
-        cfg = pmconfig.load_config()
-    except ConfigError as e:
-        return 'cannot read the PM start config: %s' % e
-    if cfg is None:
-        return 'no pm_start config: the PM start checklist cannot be read'
-    for ln in checklist(cfg).split('\n'):
-        if ln.startswith('- ') and not ln[2:].startswith('could not check') and text in ln:
-            return None
-    return 'no PM start checklist line holds %r' % text
-
-
-# No 'checklist-line' here: it needs the PM start checklist, which the entry point hands in.
 CHECKS = {'file-exists': file_exists, 'branch-landed': branch_landed}
-
-
-def with_checklist(checklist):
-    """CHECKS plus the checklist-line check, reading the checklist text with `checklist(cfg)`."""
-    return dict(CHECKS, **{'checklist-line': lambda pre: checklist_line(pre, checklist)})
 
 
 def preconditions(pres, checks):
@@ -744,6 +712,10 @@ def request(op, pairs, cfg, hub, title, reason=None, environ=None, kit_root=KIT_
     argv, _ = filled(op, values, kit_root)
     program(argv[0], path_dirs(registry_env(registry)))
     approval_scope(op, 'a request', values, argv[1:], cfg, kit_root, home, environ)
+    found = lfiles.of_config(cfg)
+    if found is None:
+        raise RunRefused('no ledger_dir or ledger_path in the machine config: a run is logged first')
+    target(found, op.repo)
     if hub is None:
         raise RunRefused('no hub to ask on')
     try:
@@ -762,7 +734,7 @@ def run(op, pairs, trigger, cfg, hub=None, now=None, spawn=procspawn.run, checks
     """Run the Operation `op` with the arguments `pairs` [(name, value)] on `trigger`; the module
     docstring gives the order. `cfg`: the machine config (kitlib.config.user.user_config). `hub`:
     a kitlib.hubclient.client.Client for a question trigger or a hub approval. `spawn`, `checks`
-    (the precondition checks by kind, default CHECKS: no checklist-line, see with_checklist),
+    (the precondition checks by kind, default CHECKS),
     `environ` (the caller's), `registry` (read_registry's stand-in), `now` (aware UTC), `pause`
     (called between the use-once scan and the ledger add), `home` (the home folder place.check
     reads, default the user's) and `make_cwd` (makes an approval run's empty working folder) are

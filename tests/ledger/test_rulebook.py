@@ -349,6 +349,21 @@ class CliTest(Base):
         self.assertEqual(r.returncode, 1)
         self.assertIn('no rulebooks', r.stderr)
 
+    def test_a_book_that_will_not_load_is_named_before_no_rulebooks(self):
+        """The load error rides on Failed's warnings and is written first, as it always was."""
+        os.remove(os.path.join(self.dir, 'rules', 'all.md'))
+        with open(os.path.join(self.dir, 'rules', 'kit.md'), 'wb') as f:
+            f.write(b'# Kit rules\n\xff\xfe not UTF-8\n')
+        r = self.run_tool('rules', '--all')
+        self.assertEqual(r.returncode, 1, r.stderr)
+        lines = r.stderr.splitlines()
+        load = [i for i, line in enumerate(lines) if 'kit.md is not UTF-8' in line]
+        none = [i for i, line in enumerate(lines) if line.startswith('ledger.py: no rulebooks in ')]
+        self.assertEqual((len(load), len(none)), (1, 1), r.stderr)
+        self.assertTrue(lines[load[0]].startswith('ledger.py: '), r.stderr)
+        self.assertLess(load[0], none[0], r.stderr)
+        self.assertEqual(r.stdout, '')
+
     def test_check_passes_with_notes(self):
         r = self.run_tool('check', '--base', 'HEAD')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

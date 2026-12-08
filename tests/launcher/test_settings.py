@@ -36,14 +36,10 @@ class Check(unittest.TestCase):
                 self.assertIn('launcher.coordinator_agent must be an agent name',
                               '\n'.join(S.check({'coordinator_agent': bad})))
 
-    def test_pm_resume_beside_desktop_is_a_bool_key(self):
-        self.assertEqual(S.check({'pm_resume_beside_desktop': True}), [])
-        self.assertEqual(S.check({'pm_resume_beside_desktop': False}), [])
-        for bad in ('true', 1, 0, []):
-            self.assertIn('launcher.pm_resume_beside_desktop must be true or false',
-                          '\n'.join(S.check({'pm_resume_beside_desktop': bad})))
-        self.assertTrue(S.Settings({'pm_resume_beside_desktop': True}, '/h').pm_resume_beside_desktop)
-        self.assertFalse(S.Settings({}, '/h').pm_resume_beside_desktop)
+    def test_the_retired_pm_resume_beside_desktop_is_accepted_and_ignored(self):
+        for value in (True, False, 'yes', 1):
+            self.assertEqual(S.check({'pm_resume_beside_desktop': value}), [], value)
+            self.assertFalse(hasattr(S.Settings({'pm_resume_beside_desktop': value}, '/h'), 'pm_resume_beside_desktop'))
 
     def test_usage_crossover_takes_its_three_values_and_defaults_to_notify(self):
         for good in ('notify', 'normal', 'full'):
@@ -53,6 +49,15 @@ class Check(unittest.TestCase):
             self.assertIn('launcher.usage_crossover must be one of notify, normal, full',
                           '\n'.join(S.check({'usage_crossover': bad})), bad)
         self.assertEqual(S.Settings({}, '/h').usage_crossover, 'notify')
+
+    def test_memory_recycle_mb_takes_a_positive_whole_number_and_defaults_to_1024(self):
+        self.assertEqual(S.check({'memory_recycle_mb': 2048}), [])
+        self.assertEqual(S.Settings({'memory_recycle_mb': 2048}, '/h').memory_recycle_mb, 2048)
+        for bad in (0, -1, 1.5, '1024', True):
+            with self.subTest(bad):
+                self.assertIn('launcher.memory_recycle_mb must be a positive whole number',
+                              '\n'.join(S.check({'memory_recycle_mb': bad})))
+        self.assertEqual(S.Settings({}, '/h').memory_recycle_mb, 1024)
 
     def test_a_bad_object_raises_a_config_error(self):
         with self.assertRaises(ConfigError):

@@ -1,7 +1,7 @@
 # Action Hub: skill edits and pages
 
 ## skill_edits/E-NNN
-The owner's new text for one kit skill's source, `content/skills/<name>/SKILL.md`, which an agent
+The owner's new text for one kit skill's source, `content/skills/<name>/SKILL.md` (a pack's skill: `content/packs/<pack>/skills/<name>/SKILL.md`), which an agent
 commits: the hub writes no repository. Only the source is edited; the rendered copies come from
 `tools/commit.py` on the commit (docs/content.md). `E` is the store's id prefix for it
 (`kitlib.hubvalidate.REF_COLLECTIONS`); an `E-` id is not a ref, and a page id holding one is refused
@@ -55,9 +55,10 @@ The routes ("Skill edits" in the `kitlib/hubsite/apiskills.py` docstring):
   main in the kit checkout (`_kit_blob`), and its `source_blob` is then main's blob (the served blob when
   the server cannot read main).
 - Done: the blob must be the git blob of the edit's text as UTF-8, else `invalid` (field `blob`). The
-  server also reads the blob of the source on `branch` in this machine's kit checkout with `git
-  rev-parse` (a read; `kitlib.hubsite.serverepos._kit_blob`) and refuses a branch it cannot read or whose
-  blob differs (field `branch`), so an agent cannot mark committed a text it never wrote.
+  server also reads the blob of the source on `branch` in this machine's kit checkout with one `git
+  ls-tree -r <branch> -- content/skills content/packs` (a read; `kitlib.hubsite.serverepos._kit_blob`,
+  `skilledits.source_in_tree`: the skill's `SKILL.md` in whichever skill folder holds it, none when two
+  do) and refuses a branch it cannot read or whose blob differs (field `branch`, naming the path it read), so an agent cannot mark committed a text it never wrote.
 - Pending and push: a submitted edit is a pending item of kind `skill_edit` with no `from`: it is for the
   kit's coordinator (`Api.kit_session_key`: the sessions.json key of the agent session on the kit
   repository, else the repository's configured name when none matches)
@@ -66,11 +67,12 @@ The routes ("Skill edits" in the `kitlib/hubsite/apiskills.py` docstring):
 
 Worker steps (skill hub-ops "Skill edits"):
 1. `hub.py skill-edit show E-<n> --out <F>` writes the owner's text byte for byte; note its version.
-2. In a worktree from main, read `git rev-parse main:content/skills/<name>/SKILL.md`. When it is not the
+2. In a worktree from main, read `git rev-parse main:<source>`, `<source>` being the skill's
+   `content/skills/<name>/SKILL.md`, or `content/packs/<pack>/skills/<name>/SKILL.md` for a pack's. When it is not the
    edit's base blob, stop: `hub.py skill-edit fail E-<n> --why "the skill changed on main" --at main
    --checkout <worktree> --if-version V` marks it superseded for the owner.
 3. Copy F over the source and commit it with `tools/commit.py -C <worktree> -m "Skill <name>: owner
-   edit" -b "Text by the owner, hub edit E-<n>" --model "<model name>" content/skills/<name>/SKILL.md`,
+   edit" -b "Text by the owner, hub edit E-<n>" --model "<model name>" <source>`,
    which renders the copies.
 4. `hub.py skill-edit done E-<n> --branch <branch> --checkout <worktree> --if-version V`. The branch
    lands as any other.
@@ -135,7 +137,7 @@ The body is agent-written html. The page draws it nowhere but in the reader's on
 with a `sandbox` attribute that grants nothing (no scripts, forms, same-origin, popups or navigation of
 the hub page) and given the body through `srcdoc` behind a meta policy, `default-src 'none'; style-src
 'unsafe-inline'; img-src data:; media-src data:; form-action 'none'; base-uri 'none'` (`DOC_CSP` in
-`kitlib/hubsite/web/index.html`). The policy blocks what the body loads by itself: images and video or
+`kitlib/hubsite/web/hub-docs.js`). The policy blocks what the body loads by itself: images and video or
 audio other than `data:`, CSS files, fonts, scripts, frames and form posts. A diagram therefore shows only as an inline
 `<svg>` or a `data:` image. Links are not blocked: a link clicked inside the reader moves the frame itself
 to that address, where the policy no longer applies (the sandbox still blocks scripts and forms there).

@@ -85,6 +85,30 @@ class Agents(unittest.TestCase):
                 self.assertNotIn('model', got, 'every tier is the account default')
                 self.assertNotIn('{{', got['developer_instructions'])
 
+    def test_only_the_coordinator_gains_a_lead_paragraph_and_its_own_inventory_tool(self):
+        """The Codex coordinator's instructions are one leading paragraph, then its body with only the
+        lines naming the list-agents tool changed; every other role is the plain substitution."""
+        c = kcontent.load(ROOT)
+        before = dict(cc.TOOLS)
+        listed = cc.TOOLS['list-agents']
+        for role in c.roles:
+            with self.subTest(role=role.name):
+                plain = hc.substitute(role.body, cc.role_tokens(role), cc.agent_name, c.role_names(), role.name,
+                                      models=cc.prose_models(), tools=cc.TOOLS).removeprefix(role.newline)
+                text = cc.substitute_body(role, c.role_names())
+                if role.name != 'coordinator':
+                    self.assertEqual(text, plain)
+                    continue
+                lead, rest = text.split(role.newline * 2, 1)
+                self.assertNotIn('\n', lead)
+                self.assertNotIn('{{', lead)
+                self.assertIn(listed, plain)
+                self.assertNotIn(listed, rest)
+                old, new = plain.split(role.newline), rest.split(role.newline)
+                self.assertEqual(len(old), len(new))
+                self.assertEqual([a for a, b in zip(old, new) if a != b], [a for a in old if listed in a])
+        self.assertEqual(cc.TOOLS, before)
+
     def test_the_test_runner_works_in_its_given_worktree_and_never_creates_one(self):
         c = kcontent.load(ROOT)
         text = cc.renderer().render(c)['hosts/codex/shell/agents/kit-test-runner.toml'].decode('utf-8')
@@ -194,6 +218,15 @@ class Tokens(unittest.TestCase):
 
 
 class Manifests(unittest.TestCase):
+    def test_the_skills_list_names_each_pack_folder_that_holds_a_skill(self):
+        """content/skills/, then each pack's content/packs/<pack>/skills/ by name; a pack with no
+        skill (an mcp-only pack) has no folder to name."""
+        c = kcontent.load(ROOT)
+        packs = (hc.Pack('zeta', ('z-skill',), ()), hc.Pack('alpha', ('a-skill',), ('blender',)),
+                 hc.Pack('empty', (), ('suno',)))
+        got = cc.plugin_skills(dataclasses.replace(c, packs=tuple(sorted(packs, key=lambda p: p.name))))
+        self.assertEqual(got, ['./content/skills/', './content/packs/alpha/skills/', './content/packs/zeta/skills/'])
+
     def test_the_plugin_files(self):
         kit = kcontent.load_kit(ROOT)
         files = cc.renderer().manifests(kit, kcontent.load(ROOT))
@@ -203,19 +236,23 @@ class Manifests(unittest.TestCase):
         # root, the export (no $schema and no extensions: the live Codex refuses that form).
         # No hooks: they are the separate plugin pm-kit-hooks (hosts/codex/shell/hooks-plugin).
         self.assertEqual(sorted(plugin), ['description', 'mcpServers', 'name', 'skills', 'version'])
-        self.assertEqual(plugin['skills'], './content/skills/')
+        # Codex loads every pack (no per-repository switch): the core folder, then each pack's.
+        self.assertEqual(plugin['skills'], ['./content/skills/', './content/packs/creative/skills/'])
         self.assertEqual(plugin['mcpServers'], './hosts/codex/shell/mcp.json')
-        for key in ('skills', 'mcpServers'):
-            self.assertTrue(os.path.exists(os.path.join(ROOT, *plugin[key][2:].strip('/').split('/'))), key)
+        for rel in plugin['skills'] + [plugin['mcpServers']]:
+            self.assertTrue(os.path.exists(os.path.join(ROOT, *rel[2:].strip('/').split('/'))), rel)
         # Codex starts a plugin's MCP server in its cache copy and expands no ${PLUGIN_ROOT}.
         servers = json.loads(files[cc.MCP_REL])
         self.assertEqual(sorted(servers), ['mcpServers'])
-        for name, script in (('machine-lock', 'lock_server.py'), ('hub', 'hub_server.py'),
-                             ('blender', 'blender_server.py')):
+        for name, script, more in (('machine-lock', 'lock_server.py', []), ('hub', 'hub_server.py', []),
+                                   ('blender', 'blender_server.py', []), ('kit', 'kit_server.py', ['kit'])):
             server = servers['mcpServers'][name]
-            self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script])
+            self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')
             self.assertTrue(os.path.isfile(os.path.join(ROOT, *server['args'][0].split('/'))))
+        # The owner's decision: only the read-only servers run without a prompt under approval policy never.
+        approval = {name: server.get('default_tools_approval_mode') for name, server in servers['mcpServers'].items()}
+        self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None})
         self.assertFalse([p for p in files if '/hooks' in p[len(cc.SHELL_REL):]], 'no hooks file is rendered')
         hooks = cc.renderer().hooks()['hooks']
         self.assertEqual(sorted(hooks), sorted(registry.host('codex').capabilities.hook_events))
@@ -246,7 +283,7 @@ class Manifests(unittest.TestCase):
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         windows = json.loads(files[cc.MCP_REL])
         linux = json.loads(files['hosts/codex/shell/mcp.linux.json'])
-        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'machine-lock'])
+        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'kit', 'machine-lock'])
         for name, server in windows['mcpServers'].items():
             self.assertEqual(server['command'], 'python')
             self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
@@ -264,10 +301,12 @@ class Manifests(unittest.TestCase):
     def test_claude_and_codex_list_the_same_mcp_servers(self):
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         codex = set(json.loads(files[cc.MCP_REL])['mcpServers'])
-        with open(os.path.join(ROOT, '.claude-plugin', 'plugin.json'), encoding='utf-8') as f:
-            claude = set(json.load(f)['mcpServers'])
+        claude = set()      # Claude's core plugin and its pack plugins together (Codex has no packs)
+        for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
+            with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
+                claude |= set(json.load(f)['mcpServers'])
         self.assertEqual(codex, claude)
-        self.assertEqual(codex, {'machine-lock', 'hub', 'blender'})
+        self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'kit'})
 
     def test_the_hook_events_must_match_hosts_json(self):
         r = cc.renderer()

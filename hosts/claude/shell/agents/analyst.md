@@ -2,7 +2,7 @@
 # Generated from content/roles/analyst.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: analyst
 description: "Read-only analyst: reviews a design or a branch against its brief, researches a question, or critiques one round of art. Never edits, builds, tests or lands."
-tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Skill
+tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Skill, mcp__plugin_pm-kit_kit__*
 model: haiku
 effort: high
 autoCompactWindow: 170000

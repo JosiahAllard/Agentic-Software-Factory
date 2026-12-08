@@ -157,6 +157,29 @@ def old_cache(config_dir, version):
 UPDATE_STEPS = (['plugin', 'marketplace', 'update', registry.PLUGIN_NAME], ['plugin', 'update', registry.PLUGIN_ID])
 
 
+def pack_steps(folder, ids):
+    """The claude steps after the core's that keep each pack plugin of `ids` (registry.plugin_ids,
+    those the export's marketplace lists) in account folder `folder`: `plugin update <id>` when its
+    install record has the plugin, else `plugin install <id> -s user`; none when its settings.json
+    turns the plugin off (an install writes it true, overriding the owner's false; docs/plugin-source.md
+    "Packs")."""
+    from kitlib.launcher import accounts
+    steps = []
+    for pid in ids:
+        if accounts.installed_path(folder, pid) is not None:
+            steps.append(['plugin', 'update', pid])
+        elif not accounts.plugin_turned_off(folder, pid):
+            steps.append(['plugin', 'install', pid, '-s', 'user'])
+    return tuple(steps)
+
+
+def pack_ids(root):
+    """The pack plugin ids (registry.plugin_ids past the core) the marketplace of export root `root`
+    lists: an export of a kit without a pack has none to install."""
+    listed = plugin_layout.marketplace_plugins(root)
+    return [pid for pid in registry.plugin_ids()[1:] if pid.split('@')[0] in listed]
+
+
 def migrate_steps(root):
     return (['plugin', 'marketplace', 'remove', registry.PLUGIN_NAME], ['plugin', 'marketplace', 'add', root],
             ['plugin', 'install', registry.PLUGIN_ID, '-s', 'user'])
@@ -170,6 +193,7 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
             alive=None, in_use=None, copies=None):
     """One refresh (tools/plugin_refresh.py). `folders` are the account folders to run in (all of
     them, or those --folder named); `runner` is kitlib.launcher.accounts.Runner (or a test's);
+    Each folder's claude steps are the core's and then its pack_steps.
     `in_use` is the prune's reader of what is in use (prune; None: the 7-day rule), with what each
     copy step's in_use() names added (with_hosts). `copies` are
     the hosts' plugin-copy steps (tools/_host.py plugin_copies), each run as step(export folder,
@@ -193,11 +217,15 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
     fresh = bool(exported and exported.get('sha') == sha and plugin_layout.current_folder(root) == name
                  and state and state.get('sha') == sha)
     refused = [] if migrate else [f for f in folders if not plugin_state.migrated(state, f)]
+    # a fresh export's marketplace is the one the folders run against; a new export lists the packs
+    # of the kit that writes it
+    ids = pack_ids(root) if fresh else list(registry.plugin_ids()[1:])
     if migrate:
         todo = list(folders)
     else:
         todo = [f for f in folders if f not in refused
-                and not (fresh and plugin_state._record(state, f).get('rc') == 0)]
+                and not (fresh and plugin_state._record(state, f).get('rc') == 0
+                         and not any(st[1] == 'install' for st in pack_steps(f, ids)))]
     steps = migrate_steps(root) if migrate else UPDATE_STEPS
     out('kit %s/%s: %s' % (s.remote, plugin_layout.MAIN, sha[:12]))
     for f in refused:
@@ -220,7 +248,7 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
                 'scheduled task or pin lease names, and those replaced less than %d day ago (%d days '
                 'when what is in use cannot be read whole)' % (plugin_prune.KEEP, plugin_prune.IN_USE_YOUNG_DAYS, plugin_prune.YOUNG_DAYS))
         for f in todo:
-            for st in steps:
+            for st in steps + pack_steps(f, ids):
                 out('  %s: claude %s' % (f, ' '.join(st)))
         if not todo:
             out('  no account folder to run claude in')
@@ -341,9 +369,10 @@ def _apply(kit, s, sha, state, fresh, todo, steps, migrate, folders, runner, out
         out('REFUSED: claude is not on PATH: the export is made, no account folder was refreshed')
         return 1
     code = 0
+    ids = pack_ids(root)
     for f in todo:
         rc, cmd_line, text = 0, None, ''
-        for st in steps:
+        for st in steps + pack_steps(f, ids):
             rc, text = runner.run(st, f)
             cmd_line = ' '.join(st)
             if rc != 0 and not (migrate and st[:3] == ['plugin', 'marketplace', 'remove']):

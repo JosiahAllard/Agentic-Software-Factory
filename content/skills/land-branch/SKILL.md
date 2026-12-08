@@ -22,12 +22,12 @@ Main checkout; one bare background call; flags before `--submit`:
 
 - `--reviewed-by`: verdict's `reviewer_id` (Medium+: analyst's; never your own session). Batch: `--expect-tip` + `--reviewed-by` per branch, same order; miscount: USAGE + `Instead:`; no verdict: REFUSED.
 - Prints `REVIEW` lines, `SUBMITTED ... wait: ...` (missing: report), `RESULT`, JSON per branch; exit = landing's. Wait for host exit notice; no poll, sleep, Monitor (`<kit>/docs/gate-landing.md` "Submitting a landing", "Waiting in the same call").
-- Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue`.
+- Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue` (tool `land_queue` first; CLI fallback).
 - **Batches.** Queued submissions fold up to `"landing".batch_max` (default 5; 1: off); `FOLDED: ...`; may reorder. Profile **Landing** allows: several verdicts, same-tests or nested-tests branches only (`<kit>/docs/gate-landing.md` "Batch"); all or nothing. Strict, `.kit.json` branches: alone (`land.py --check-strict`).
 
 ## 3. Read the RESULT
 
-Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
+Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`. `pass` with `(pushed and verified on ...)` or `(already on ...)`: no re-check. Other verdicts: confirm main untouched, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
 
 | Verdict | Means | Do |
 |---|---|---|
@@ -36,9 +36,7 @@ Last line: `RESULT <verdict> land <branch> at <tip>: <line> (<log>)`.
 | `fail`, `NOT LANDED: ...` | red gate/refused push; main untouched | send back with failing lines; main stray: `python <kit>/tools/stray_restore.py -C <main checkout>` |
 | `refused`, `busy`, `not-run`, `usage` | line says why | fix; a hub to-do only if owner must act |
 | `stuck`, `STUCK: ...` | lock held for owner | hub to-do (skill hub-ops step 3) with the lines verbatim in `--detail`, `left:` too; do nothing else |
-| `error` | exception/dead process | `land.py --queue` + log; then as `refused` |
-
-Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>`; `git merge-base --is-ancestor <tip> origin/<main>`.
+| `error` | exception/dead process | `land.py --queue` (tool `land_queue` first; CLI fallback) + log; then as `refused` |
 
 ## 4. After a landing
 
@@ -47,11 +45,11 @@ Whatever the verdict, verify separately, read-only: `git ls-remote origin <main>
 - Cleanup: `land.py` removes branch, worktree, remote branch. `kept` lines, push verified: repo command (`--find cleanup`), else `python <kit>/tools/worktree_remove.py -C <main checkout> <worktree>`. "Filename too long"/"Permission denied": leave, report. Absolute paths only.
 - Test pinning files outside its module: map in gate selector (`--find gate`), else next landing reds.
 - Red promotion (hub `promote-red`) or daily run: fix first; fix landed: `<kit>/tools/promote.py -C <main checkout> --fixed <sha>`; one failed fix: `--hunt` (daily: `daily_full.py --bisect`); `<kit>/docs/modules/staging-design.md` "Culprit and revert". Hub `promote-machine-red`: fix the machine or tool, not the tree (no `--fixed`, no `--hunt`).
-- New session: `land.py --queue`, record land results (skill session-handoff); never resubmit queued.
+- New session: `land.py --queue` (tool `land_queue` first; CLI fallback), record land results (skill session-handoff); never resubmit queued.
 
 ## Lander
 
-Optional: sections 2-3 + verify for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
+Optional: sections 2-3 for its branch/batch; section 4 is coordinator's (lander reports open records, `kept` lines). Not landed: report; coordinator re-queues.
 - Inputs (missing: say so, stop): branch; reviewed full sha; verdict (LAND; LAND WITH FOLLOW-UP + where recorded; GO); extra gate + resources.
 - Main checkout, main branch, `git status` clean; never inside the worktree being removed.
 - Docs touched both sides: merged lines = main's + branch net (`git diff --numstat <merge-base> <branch> -- <path>`) ±1, else stop, report.

@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from .helpers import REPO, StoreCase, clean_env, under_agent_host
+from tests.platforms import windows_only
 
 TOOL = os.path.join(REPO, "tools", "machine_lock.py")
 
@@ -199,6 +200,90 @@ class Cli(CliBase):
     def test_stop_of_no_run(self):
         self.assertEqual(self.call("stop", "r-20261006T120000Z-abcdef")[0], 1)
 
+    def test_stop_reads_a_succession_only_for_another_sessions_run_with_a_booking_name(self):
+        # docs/lock-api.md "Who may", "A successor's stop": the second ask carries the fact, and
+        # its refusal says which check failed.
+        rid = "r-20261006T120000Z-a1a1a1"
+        for name, asked in (("sess-a1", 1), (None, 0)):
+            with self.subTest(session_name=name):
+                self.live_record(rid, role="agent", session="sess-A", ancestors=[[900001, 1]],
+                                 hosts=[[900001, 1]], session_name=name)
+                read = mock.Mock(return_value={"error": "no check-in of lineage"})
+                with mock.patch.object(self.tool, "succession_of", read):
+                    code, _, err = self.call("stop", rid, agent=True)
+                self.assertEqual(code, 2, err)
+                self.assertIn("belongs to another session", err)
+                self.assertEqual(read.call_count, asked)
+                if asked:
+                    self.assertEqual(read.call_args[0][0]["session_name"], name)
+                    self.assertIn("; not a successor stop: no check-in of lineage", err)
+                self.assertFalse(os.path.exists(self.store.path("active", rid + ".stop")))
+
+    def test_a_successor_stop_asks_again_and_is_granted(self):
+        # The second ask with a matching fact ends the run as a successor stop. The test store's
+        # actor carries its outermost host and name (api.end_run reads them only on a real store).
+        from kitlib.lock import api
+        rid = "r-20261006T120000Z-a1a1a2"
+        self.live_record(rid, role="agent", session="sess-A", ancestors=[[900001, 1]],
+                         hosts=[[900001, 1]], session_name="sess-a1")
+        fact = {"name": "sess-a2", "host": [700001, 5], "succeeds": "sess-a1",
+                "repo": "kit", "key": "lineage", "checkin": "h1"}
+        real_actor, real_record, asked = self.tool.actor, api.run_record, []
+
+        def successor(a, store):
+            return dict(real_actor(a, store), session_host=[700001, 5], session_name="sess-a2")
+
+        def record(r, store):           # the first read is the record; after the ask, the run has ended
+            asked.append(r)
+            return real_record(r, store) if len(asked) == 1 else {"live": False}
+
+        with mock.patch.object(self.tool, "actor", successor), \
+                mock.patch.object(self.tool, "succession_of", return_value=fact) as read, \
+                mock.patch.object(self.tool.api, "run_record", record):
+            code, out, err = self.call("stop", rid, agent=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(read.call_count, 1)
+        self.assertIn("run %s was booked by sess-a1; you succeed it, so it is asked to stop "
+                      "as a successor stop" % rid, out)
+        with open(self.store.path("active", rid + ".stop"), encoding="utf-8") as f:
+            why = json.load(f)["why"]
+        self.assertTrue(why.startswith(api.SUCCESSOR), why)
+        self.assertIn("succeeds sess-a1", why)
+
+    def test_succession_of_reads_launch_py_and_fails_closed(self):
+        # The fact comes from `launch.py succession` beside this tool; its last non-empty stdout
+        # line is the fact, so a stray warning line first does not refuse every stop.
+        import subprocess
+        fact = {"name": "sess-a2", "host": [7, 1.5], "succeeds": "sess-a1",
+                "repo": "kit", "key": "lineage", "checkin": "h1"}
+        rec = {"session_name": "sess-a1", "repo": "kit"}
+
+        def child(code=0, stdout="", stderr="", raises=None):
+            done = mock.Mock(returncode=code, stdout=stdout, stderr=stderr)
+            return mock.patch.object(self.tool.spawn, "run",
+                                     side_effect=raises, return_value=done)
+
+        with child(stdout="DeprecationWarning: x\n%s\n\n" % json.dumps(fact)) as run:
+            self.assertEqual(self.tool.succession_of(rec), fact)
+        argv = run.call_args[0][0]
+        self.assertEqual(argv[1], os.path.join(os.path.dirname(os.path.abspath(TOOL)), "launch.py"))
+        self.assertEqual(argv[2:], ["succession", "--booking", "sess-a1", "--repo", "kit"])
+        self.assertEqual(run.call_args[1]["timeout"], self.tool.SUCCESSION_TIMEOUT_S)
+        for kw, want in (
+                (dict(code=1, stdout='{"error": "no check-in of lineage"}\n'), "no check-in of lineage"),
+                (dict(raises=subprocess.TimeoutExpired("launch.py", 30)), "timed out after 30 s"),
+                (dict(raises=OSError("no python")), "cannot start launch.py succession: OSError"),
+                (dict(stdout="not json\n"), "exited 0 with no fact"),
+                (dict(stdout="[1]\n"), "exited 0 with no fact"),
+                (dict(stdout='%s\nwarning after\n' % json.dumps(fact)), "exited 0 with no fact"),
+                (dict(code=1, stdout=json.dumps(fact), stderr="Traceback\nKeyError: x\n"),
+                 "exited 1 with no fact: KeyError: x"),
+                (dict(code=0, stdout='{"error": "e"}'), "exited 0 with no fact")):
+            with self.subTest(kw=kw), child(**kw):
+                got = self.tool.succession_of(rec)
+            self.assertEqual(list(got), ["error"])
+            self.assertIn(want, got["error"])
+
     def test_owner_holds_and_agents_cannot_make_them(self):
         self.assertEqual(self.call("hold", "half", "--for", "1h", agent=True)[0], 2)
         self.assertEqual(self.call("hold", "half", owner=True)[0], 2)          # no window
@@ -303,6 +388,7 @@ class Cli(CliBase):
         self.assertIsNone(self.store.read("queue.json"))
         self.assertFalse(os.path.isdir(self.store.path("ended")))
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_division_is_refused_under_an_agent_host_with_a_stripped_environment(self):
         # The old CLI made any caller without CLAUDE_CODE_SESSION_ID / CLAUDE_PID the
         # owner: this exited 0 there.
@@ -376,6 +462,7 @@ class Cli(CliBase):
         self.assertIn("division written; it applies once nothing is live or queued",
                       out.splitlines()[0])
 
+    @windows_only("under_agent_host copies cmd.exe from the SystemRoot variable")
     def test_top_is_the_owners(self):
         rid = "r-20261006T120000Z-abcdef"
         code, _, err = self.call("top", rid, agent=True)
@@ -502,7 +589,7 @@ class LoadNodes(CliBase):
                       ("--resource", "vm:x")):
             with self.subTest(extra=extra), self.node_run(5), self.ssh(no_ssh):
                 code, _, err = self.run_on("--registry", self.file, *extra,
-                                           cmd=["python", "-c", "import sys; sys.exit(3)"])
+                                           cmd=[sys.executable, "-c", "import sys; sys.exit(3)"])
                 self.assertEqual(code, 3, err)
                 self.assertNotIn("load node", err)
         self.assertEqual(self.node_runs, [])

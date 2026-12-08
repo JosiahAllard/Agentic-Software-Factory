@@ -255,5 +255,48 @@ class LauncherRole(unittest.TestCase):
         self.assertEqual(self.role(table, [(PWSH, 400), (CARRIER, 300)]), 'owner')
 
 
+class SessionHost(unittest.TestCase):
+    """store.session_host: the outermost agent host among a chain and that host's own name, the
+    identity a successor's stop is read by (docs/lock-api.md "Who may"). The listing and command
+    lines are stand-ins, so it runs on either platform."""
+
+    OUTER, INNER = [HOST, 200], [CARRIER, 300]
+
+    def read(self, pairs, lines, listed=None):
+        listed = listed or {HOST: 'claude.exe', CARRIER: 'claude.exe', SHELL: 'bash.exe'}
+        snap = [(pid, 1, name) for pid, name in listed.items()]
+        with mock.patch.object(store.process, 'snapshot', lambda: snap), \
+                mock.patch.object(store.process, 'command_line', lambda pid, ctime: lines[(pid, ctime)]), \
+                mock.patch.object(store, 'agent_hosts', lambda *a: frozenset({'claude.exe'})):
+            return store.session_host(pairs)
+
+    def test_the_outermost_host_names_the_session(self):
+        lines = {(HOST, 200): 'claude --remote-control sess-a3',
+                 (CARRIER, 300): 'claude -n nested'}
+        got = self.read([[SHELL, 400], self.INNER, self.OUTER], lines)
+        self.assertEqual(got, (self.OUTER, 'sess-a3'))
+
+    def test_an_unnamed_outer_host_names_nothing_though_a_nested_one_is_named(self):
+        # A nested `claude -n <K's name>` must not stand in for its unnamed session.
+        lines = {(HOST, 200): 'claude', (CARRIER, 300): 'claude -n sess-a3'}
+        self.assertEqual(self.read([self.INNER, self.OUTER], lines), (self.OUTER, None))
+
+    def test_an_unreadable_command_line_names_nothing(self):
+        self.assertEqual(self.read([self.OUTER], {(HOST, 200): None}), (self.OUTER, None))
+
+        def gone(pid, ctime):
+            raise OSError('gone')
+        with mock.patch.object(store.process, 'snapshot', lambda: [(HOST, 1, 'claude.exe')]), \
+                mock.patch.object(store.process, 'command_line', gone), \
+                mock.patch.object(store, 'agent_hosts', lambda *a: frozenset({'claude.exe'})):
+            self.assertEqual(store.session_host([self.OUTER]), (None, None))
+
+    def test_no_agent_host_or_no_listing_is_none(self):
+        self.assertEqual(self.read([[SHELL, 400]], {}), (None, None))
+        self.assertEqual(self.read(None, {}), (None, None))
+        with mock.patch.object(store.process, 'snapshot', mock.Mock(side_effect=OSError('no listing'))):
+            self.assertEqual(store.session_host([self.OUTER]), (None, None))
+
+
 if __name__ == '__main__':
     unittest.main()

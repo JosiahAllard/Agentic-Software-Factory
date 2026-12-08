@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 from tests.platforms import windows_only
@@ -42,6 +43,42 @@ def status(path, five, week, updated, five_reset="2026-10-04T15:00:00.0000000+00
          "seven_day": {"used_percentage": week, "resets_at": "2026-10-08T00:00:00.0000000+00:00"}}
     with open(path, "w", encoding="utf-8") as f:
         json.dump(d, f)
+
+
+class ParentAlive(unittest.TestCase):
+    def kit(self, name, alive=None):
+        return mock.patch.object(W, '_kit_platform', lambda: types.SimpleNamespace(NAME=name, alive=alive))
+
+    def test_windows_asks_the_platform_with_the_start_time(self):
+        asked = []
+        with self.kit('windows', lambda pid, ctime: asked.append((pid, ctime)) or False):
+            self.assertFalse(W.parent_alive(7, 99))
+        self.assertEqual(asked, [(7, 99)])
+
+    def test_windows_with_no_start_time_is_gone(self):
+        with self.kit('windows', lambda pid, ctime: self.fail('asked')):
+            self.assertFalse(W.parent_alive(7, None))
+
+    def test_elsewhere_the_parent_is_the_pid_getppid_gives(self):
+        with self.kit('linux'), mock.patch.object(os, 'getppid', return_value=7):
+            self.assertTrue(W.parent_alive(7))
+            self.assertFalse(W.parent_alive(8))
+
+    def test_no_kit_library_is_gone(self):
+        with mock.patch.object(W, '_kit_platform', lambda: None):
+            self.assertFalse(W.parent_alive(os.getppid()))
+
+    def test_the_watcher_stops_at_start_with_no_kit_or_no_start_time(self):
+        no_ctime = types.SimpleNamespace(NAME='windows', proc_ctime=lambda p: None)
+        for kit in (None, no_ctime):
+            with self.subTest(kit=kit), mock.patch.object(W, '_kit_platform', lambda k=kit: k), \
+                    mock.patch.object(W.time, 'sleep', lambda s: self.fail('polled')), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                W.main(['--config-dir', tempfile.gettempdir()])
+            self.assertEqual(out.getvalue(), '')
+
+    def test_the_real_kit_platform_is_found(self):
+        self.assertIn(W._kit_platform().NAME, ('windows', 'linux'))
 
 
 class Bands(unittest.TestCase):

@@ -8,7 +8,7 @@ plan inside the native sandbox).
       the lander with the coordinator's verdict and full hashes, --expect-main optional;
       `land.py --queue` and `gate.py wait-result` are reads, with any -C), when an argument names
       an owner flag, a checkout other than cwd or an abbreviated option, or a lock verb an agent
-      does not run. A commit, a sync or a ledger or pending write needs an explicit --model, the actual
+      does not run. A commit, a sync or a ledger write needs an explicit --model, the actual
       model id (Codex's attribution has no fallback: hosts.json). The host is not inserted: the
       run's environment carries PM_KIT_HOST=codex (a ledger call's own --repo and --prov pass through), which every shared tool reads; a --host or
       --provider naming another host is refused.
@@ -27,7 +27,7 @@ from .kit import HOST, catalog, child_environment, current_role, discover, load_
 TOOLS = frozenset(("preflight", "backlog", "gate", "land", "landed", "review_pack",
                    "machine_lock", "worktree_paths", "new_worktree", "worktree_remove",
                    "worktree_sweep_task", "lock_release_check", "commit", "sync_base", "ledger",
-                   "pending", "doc_budget", "doc_index", "codemap", "pieces",
+                   "doc_budget", "doc_index", "codemap", "pieces",
                    "forbidden", "trailers", "machine_paths", "checkout_guard",
                    "agent_roster", "pytests", "tool_deps", "redfirst", "daily_full"))
 READ_TOOLS = {"preflight", "landed", "review_pack", "worktree_paths", "lock_release_check",
@@ -144,14 +144,11 @@ def _workflow(tool, args, role, review_verdict, cwd=None):
             raise ValueError("read-only role cannot launch or stop jobs")
     if tool == "ledger" and (not args or args[0] not in READ_LEDGER) and role != "pm":
         raise ValueError("only the PM workflow records supplied rulings")
-    if tool == "pending" and args != ("list",) and role != "pm":
-        raise ValueError("only the PM workflow changes the owner's pending steps")
     if mode in {"read", "lander", "test"}:
         reading = tool in READ_TOOLS or (tool == "backlog" and _backlog_verb(args) in READ_BACKLOG) or \
                   (tool == "ledger" and bool(args) and args[0] in READ_LEDGER) or \
                   (tool == "machine_lock" and bool(args) and args[0] in {"status", "stats"}) or \
                   land_read
-        reading = reading or (tool == "pending" and args == ("list",))
         testing = mode == "test" and (tool in {"pytests", "redfirst"} or
                   (tool == "gate" and not landing) or
                   (tool == "machine_lock" and bool(args) and args[0] in {"run", "background", "stop"}))
@@ -208,19 +205,19 @@ def _host_flags(args, tool=None):
 
 
 def _provider_args(tool, args):
-    if tool in {"ledger", "pending"}:
+    if tool == "ledger":
         for arg in args:
             key = arg.split("=", 1)[0]
             if key.startswith("--") and key != "--" and any(
                     flag.startswith(key) and flag != key for flag in ("--commit", "--push")):
                 raise ValueError("use full ledger --commit/--push option names")
-    committing_ledger = tool in {"ledger", "pending"} and any(a in {"--commit", "--push"} for a in args)
+    committing_ledger = tool == "ledger" and any(a in {"--commit", "--push"} for a in args)
     _host_flags(args, tool)
     if tool not in {"commit", "sync_base"} and not committing_ledger:
         return args
     trailer(_flag(args, "--model"))  # the explicit active model; never an inherited identity
     if committing_ledger:
-        verbs = COMMIT_LEDGER if tool == "ledger" else {"add", "edit", "done"}
+        verbs = COMMIT_LEDGER
         if not args or args[0] not in verbs:
             raise ValueError("commit/push dispatch requires a documented write verb and full option names")
     return args

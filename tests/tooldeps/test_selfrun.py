@@ -66,7 +66,6 @@ class Jobs(unittest.TestCase):
         self.assertEqual(n, selfrun.FALLBACK_JOBS)
         self.assertIn('not a processor mask', why)
 
-    @windows_only('the lock is Windows only')
     def test_the_variable_is_the_one_the_lock_sets(self):
         from kitlib.lock import giveback
         from kitlib.lock import run_held
@@ -431,6 +430,11 @@ class WorkFolder(unittest.TestCase):
                              os.path.normcase(selfrun.work_parent(KIT)), t)
             self.assertTrue(os.path.basename(os.path.dirname(t)).startswith('kit-tests-'), t)
 
+    def test_every_temp_variable_tempfile_reads_names_the_units_folder(self):
+        # tempfile.gettempdir reads TMPDIR first: the invoker's (Git Bash sets one) must not win.
+        env = selfrun.unit_env({'TMPDIR': 'host', 'TEMP': 'host', 'TMP': 'host', 'A': 'b'}, 'unit')
+        self.assertEqual(env, {'TMPDIR': 'unit', 'TEMP': 'unit', 'TMP': 'unit', 'A': 'b'})
+
     def test_a_drive_root_that_cannot_be_used_falls_back_with_a_note(self):
         real = os.makedirs
 
@@ -561,18 +565,24 @@ class T(unittest.TestCase):
     def test_own_temp(self):
         here = tempfile.gettempdir()
         self.assertEqual(os.path.normcase(here), os.path.normcase(os.environ['TEMP']))
+        self.assertEqual(os.environ['TMPDIR'], os.environ['TEMP'])
+        self.assertEqual(os.environ['TMP'], os.environ['TEMP'])
         with open(os.path.join(os.environ['PROBE_OUT'], '%s.txt' % __name__.split('.')[-1]),
                   'w') as fh:
             fh.write(here)
 '''
 
 PID_PROBE = '''import os
+import tempfile
 import time
 import unittest
 
 
 class T(unittest.TestCase):
     def test_pid(self):
+        self.assertEqual(os.path.normcase(tempfile.gettempdir()), os.path.normcase(os.environ['TEMP']))
+        self.assertEqual(os.environ['TMPDIR'], os.environ['TEMP'])
+        self.assertEqual(os.environ['TMP'], os.environ['TEMP'])
         with open(os.path.join(os.environ['PROBE_OUT'], __name__ + '.pid'), 'w') as fh:
             fh.write('%d %s' % (os.getpid(), os.environ['TEMP']))
 '''
@@ -650,6 +660,7 @@ class RealUnits(TempHomeCase):
         super().setUp()         # TempHomeCase: the run folder (user.make_temp); units inherit it
         self.root = tempfile.mkdtemp(prefix='kit-selfrun-')
         self.addCleanup(rmtree, self.root)
+        self.competing = tempfile.mkdtemp(dir=self.root)
         write(self.root, {'tests/__init__.py': '', 'tests/p/__init__.py': ''})
 
     def test_each_unit_gets_its_own_temp_folder(self):
@@ -659,7 +670,8 @@ class RealUnits(TempHomeCase):
             mods.append('tests.p.test_%d' % n)
         probe_out = os.path.join(self.root, 'out')
         os.makedirs(probe_out)
-        env = dict(os.environ, PROBE_OUT=probe_out)
+        # A decoy TMPDIR, as an invoking Git Bash sets one: each unit's own folder still wins.
+        env = dict(os.environ, PROBE_OUT=probe_out, TMPDIR=self.competing)
         out = io.StringIO()
         rc, summary = selfrun.run(mods, self.root, 3, out=out, environ=env, timeout=120)
         self.assertEqual(rc, 0, out.getvalue())
@@ -679,7 +691,7 @@ class RealUnits(TempHomeCase):
             mods.append('tests.p.test_%d' % i)
         probe_out = os.path.join(self.root, 'out')
         os.makedirs(probe_out, exist_ok=True)
-        return mods, dict(os.environ, PROBE_OUT=probe_out)
+        return mods, dict(os.environ, PROBE_OUT=probe_out, TMPDIR=self.competing)
 
     def probes(self):
         """{module: (pid, TEMP)} of the PID_PROBE units that ran."""

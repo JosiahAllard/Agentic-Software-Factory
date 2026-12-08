@@ -212,7 +212,7 @@ class BadStateTest(_Case):
         try:
             relative = os.path.relpath(self.pm)
         except ValueError:
-            self.skipTest('the PM repository is on another drive than the current folder')
+            self.skipTest('the data repo is on another drive than the current folder')
         bad = self.ctx().config_location()
         c = self.ctx(location=lambda: bad, pointer=lambda: relative)
         u = c.user()
@@ -279,7 +279,7 @@ class UnreadTest(_Case):
         try:
             relative = os.path.relpath(self.pm)
         except ValueError:
-            self.skipTest('the PM repository is on another drive than the current folder')
+            self.skipTest('the data repo is on another drive than the current folder')
         bad = super().ctx().config_location()
         self.assertEqual(bad.state, kuser.BAD)
         for role in self.ROLES:

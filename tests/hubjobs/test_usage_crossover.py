@@ -14,7 +14,6 @@ from kitlib.hubjobs import _crossover_decide as D
 from kitlib.hubjobs import coord_restart as C
 from kitlib.hubjobs import usage_crossover as U
 from kitlib.hubsite import jobs, push
-from kitlib.hubclient.push import PM_KEY
 from kitlib.launcher import settings as lsettings
 from kitlib.launcher import start as lstart
 from kitlib.launcher import unlisted as UL
@@ -226,10 +225,6 @@ class Stall(unittest.TestCase):
         d = decide(stall=STALL, quiet=60, accounts=self.QUIET, mode='full')
         self.assertEqual((d.action, d.target, d.word), (D.STOP_STALLED, '2', 'stalled'))
 
-    def test_normal_holds_and_tells_the_pm(self):
-        d = decide(stall=STALL, quiet=60, accounts=self.QUIET)
-        self.assertEqual((d.action, d.word), (D.HOLD, 'stalled'))
-
     def test_normal_with_a_fresh_reading_at_99_still_never_asks_a_stalled_session(self):
         d = decide(stall=STALL, quiet=600, accounts=ACCOUNTS)       # account 1 at 99%, fresh
         self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'stalled', 'kit'))
@@ -360,33 +355,6 @@ class Target(unittest.TestCase):
         self.assertEqual(d.target, '3')
 
 
-PM_NAME, PM_PID, PM_SID = 'pm-session', 40, 'pm-sid-1'
-
-
-def pm_live(name=PM_NAME, pid=PM_PID):
-    return D.PmLive(name, pid, CREATED, '1')
-
-
-def decide_pm(pms=None, cross=None, stall=None, quiet=None, accounts=ACCOUNTS, newest=None, starts=None,
-              running=None, landed=None, mode='normal', now=NOW, note_at=None, cleared=None, asks=None,
-              points=None, recorded=None, names=()):
-    pms = [pm_live()] if pms is None else pms
-    recorded = D.Recorded(PM_SID, None, 1) if recorded is None else recorded
-    return D.decide_pm(list(pms), cross, stall, quiet, accounts, newest, starts or {},
-                       {'1': 1} if running is None else running, landed or {}, mode, now, note_at=note_at,
-                       cleared=cleared, asks=asks, points=points, recorded=recorded, names=set(names))
-
-
-def pm_crossing(phase, **fields):
-    c = {'phase': phase, 'phase_at': NOW - 60, 'asked_at': NOW - 120, 'account': '1', 'target': '2',
-         'old_name': PM_NAME, 'old_pid': PM_PID, 'old_created': CREATED, 'old_sid': PM_SID,
-         'high_c': 5, 'delivered': True}
-    if phase == D.STARTING:
-        c['new_name'] = 'pm-a2'
-    c.update(fields)
-    return c
-
-
 def rising(start, end, minutes):
     """Week readings rising from `start` to `end` over `minutes`, the last a minute old."""
     return [[NOW - 60 - minutes * 60, start], [NOW - 60 - minutes * 30, (start + end) / 2.0], [NOW - 60, end]]
@@ -412,207 +380,23 @@ class BurnEta(unittest.TestCase):
         self.assertEqual(D.burn_eta([[NOW - 3600, 50], [NOW - 1800, 99]], NOW), 0.0)
 
 
-class PmDecide(unittest.TestCase):
-    def test_a_fresh_reading_at_99_asks_the_pm_for_a_checkpoint(self):
-        d = decide_pm()
-        self.assertEqual((d.action, d.target, d.word, d.detail), (D.ASK, '2', 'crossing', 'pm:a2'))
-
-    def test_the_early_trigger_needs_95_and_a_burn_rate_that_reaches_100_inside_the_lead(self):
-        fast = decide_pm(accounts={'1': on(97), '2': on(20)}, points=rising(90, 97, 30))
-        self.assertEqual((fast.action, fast.word), (D.ASK, 'crossing'))
-        self.assertIn('at its burn rate', fast.note)
-        self.assertEqual(decide_pm(accounts={'1': on(94), '2': on(20)}, points=rising(80, 94, 30)).action,
-                         D.HOLD)
-        self.assertEqual(decide_pm(accounts={'1': on(97), '2': on(20)}, points=rising(96, 97, 30)).action,
-                         D.HOLD)
-        self.assertEqual(decide_pm(accounts={'1': on(97), '2': on(20)}).action, D.HOLD)
-        stale = {'1': on(97, age=2 * 3600), '2': on(20)}
-        self.assertEqual(decide_pm(accounts=stale, points=rising(90, 97, 30)).action, D.HOLD)
-
-    def test_tier_one_only_else_no_room(self):
-        d = decide_pm(accounts={'1': HOT, '2': on(96), '3': on(97)})
-        self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'no-room', 'pm'))
-        self.assertEqual(D.pick_target({'1': HOT, '2': on(96)}, {'1'}, {}, {}, NOW, tier2=False), None)
-
-    def test_no_room_for_the_pm_names_an_account_it_cannot_read(self):
-        d = decide_pm(accounts={'1': HOT, '2': on(96), '3': on(20, age=7200)}, running={'1': 1, '3': 1})
-        self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'no-room', 'pm:unknown:a3'))
-        self.assertEqual(D.pick_target({'1': HOT, '2': on(96)}, {'1'}, {}, {}, NOW)[0], '2')
-
-    def test_notify_says_what_it_would_do(self):
-        d = decide_pm(mode='notify')
-        self.assertEqual((d.action, d.word, d.detail), (D.WOULD, 'would-cross', 'pm:a2'))
-
-    def test_a_stall_is_pushed_on_normal_and_started_with_no_ask_on_full(self):
-        quiet = dict(stall=('1', NOW + 2 * DAY), quiet=600, accounts={'1': on(20), '2': on(20), '3': on(10)})
-        d = decide_pm(**quiet)
-        self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'stalled', 'pm'))
-        d = decide_pm(mode='full', **quiet)
-        self.assertEqual((d.action, d.word, d.detail), (D.START, 'stalled', 'pm:a2'))
-
-    def test_no_session_id_or_account_recorded_holds_as_pm_limit(self):
-        for rec in (D.Recorded(None, None, 1), D.Recorded('<PM session id>', None, 1),
-                    D.Recorded('pm-sid-1', None, None)):
-            d = decide_pm(recorded=rec)
-            self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'pm-limit', 'pm'), rec)
-
-    def test_no_or_several_pm_processes_hold(self):
-        self.assertEqual(decide_pm(pms=()).action, D.HOLD)
-        d = decide_pm(pms=(pm_live(), pm_live('pm-x', 41)))
-        self.assertEqual((d.action, d.word), (D.HOLD, None))
-
-    def test_a_crossing_cleared_this_week_is_not_asked_again(self):
-        d = decide_pm(cleared={'account': '1', 'reset': NOW + 2 * DAY})
-        self.assertEqual(d.action, D.HOLD)
-
-    def test_asks_and_starts_have_their_caps(self):
-        d = decide_pm(asks=[NOW - 60] * D.ASK_CAP)
-        self.assertEqual((d.action, d.word, d.mark), (D.HOLD, 'cross-failed', 'ask-cap'))
-        d = decide_pm(starts={D.PM_DOC: [NOW - 60] * D.KEY_CAP})
-        self.assertEqual((d.action, d.word, d.mark), (D.HOLD, 'cross-failed', 'cap'))
-
-
-class PmLogins(unittest.TestCase):
-    def test_the_pm_crosses_for_a_login_ending_within_hours(self):
-        d = decide_pm(accounts={'1': ending(20, 7200), '2': on(20)})
-        self.assertEqual((d.action, d.target, d.fields), (D.ASK, '2', {'login_end': NOW + 7200}))
-        d = decide_pm(accounts={'1': ending(20, 7200), '2': ending(20, 3600)})
-        self.assertEqual((d.action, d.word, d.detail), (D.HOLD, 'no-room', 'pm:signin:a2:login:a1'))
-
-    def test_the_pm_signed_in_again_clears_its_login_crossing(self):
-        d = decide_pm(cross=pm_crossing(D.ASKED, login_end=NOW + 7200), accounts={'1': ending(20, 30 * DAY),
-                                                                                  '2': on(20)})
-        self.assertEqual((d.action, d.word), (D.CLEAR, 'cross-cleared'))
-
-
 class CheckpointTexts(unittest.TestCase):
     def test_a_login_crossing_says_its_login_end_for_the_week(self):
-        for text in (U.CHECKPOINT, U.PM_CHECKPOINT, U.DEEP_CHECKPOINT, U.CONSULTANT_CHECKPOINT):
+        for text in (U.CHECKPOINT, U.DEEP_CHECKPOINT, U.CONSULTANT_CHECKPOINT):
             self.assertIn(U.NEAR, text)
         said = U.checkpoint_text('kit', '2', NOW + 7200)
         self.assertIn("this session's account's login ends %s" % D.when(NOW + 7200), said)
         self.assertNotIn(U.NEAR, said)
         self.assertIn(U.NEAR, U.checkpoint_text('kit', '2'))
-        self.assertNotIn(U.NEAR, U.pm_checkpoint_text('2', NOW + 7200))
         c = ucrossing(D.ASKED, login_end=NOW + 7200, state_path='Z:/s.md', ready='Z:/r')
         self.assertNotIn(U.NEAR, U.unlisted_checkpoint_text(c, '2'))
 
-
-class PmPhases(unittest.TestCase):
-    def test_asked_waits_then_a_newer_ready_record_moves_on_with_its_path(self):
-        self.assertEqual(decide_pm(cross=pm_crossing(D.ASKED)).action, D.HOLD)
-        d = decide_pm(cross=pm_crossing(D.ASKED), newest=record(6, 'handoff'))
-        self.assertEqual((d.action, d.phase, d.fields), (D.ADVANCE, D.READY, {'state_path': 'Z:/note-6.md'}))
-
-    def test_asked_not_delivered_asks_again(self):
-        d = decide_pm(cross=pm_crossing(D.ASKED, delivered=False))
-        self.assertEqual((d.action, d.word), (D.ASK, None))
-
-    def test_asked_and_stalled_on_full_goes_to_ready_stalled(self):
-        d = decide_pm(cross=pm_crossing(D.ASKED), stall=('1', NOW + 2 * DAY), quiet=600, mode='full')
-        self.assertEqual((d.action, d.phase, d.fields), (D.ADVANCE, D.READY, {'stalled': True}))
-
-    def test_ready_starts_once_settled_and_a_stalled_one_at_once(self):
-        c = pm_crossing(D.READY, state_path='Z:/note-6.md')
-        self.assertEqual(decide_pm(cross=c, note_at=NOW - 200, quiet=600).action, D.HOLD)
-        d = decide_pm(cross=c, note_at=NOW - 30, quiet=600)
-        self.assertEqual((d.action, d.target), (D.START, '2'))
-        d = decide_pm(cross=pm_crossing(D.READY, stalled=True))
-        self.assertEqual((d.action, d.target), (D.START, '2'))
-        d = decide_pm(cross=pm_crossing(D.READY, stalled=True), accounts={'1': HOT, '2': on(96)})
-        self.assertEqual((d.action, d.word, d.detail, d.remember), (D.CLEAR, 'no-room', 'pm', False))
-
-    def test_ready_holds_quietly_when_only_the_last_start_there_leaves_no_room(self):
-        c = pm_crossing(D.READY, state_path='Z:/note-6.md')
-        ready = dict(cross=c, note_at=NOW - 30, quiet=600, running={'1': 1})
-        old = D.WAIT_READY_S + 120          # read before the starts below: they block it
-        d = decide_pm(accounts={'1': HOT, '2': on(20, age=old)}, landed={'2': NOW - D.WAIT_READY_S + 1}, **ready)
-        self.assertEqual((d.action, d.word, d.target), (D.HOLD, None, None))
-        self.assertEqual(d.note, 'waiting for a reading of account 2 since the last start there')
-        d = decide_pm(accounts={'1': HOT, '2': on(20, age=old)}, landed={'2': NOW - D.WAIT_READY_S}, **ready)
-        self.assertEqual((d.action, d.word, d.detail), (D.CLEAR, 'no-room', 'pm:unknown:a2'))
-        # several blocked: the newest start among them bounds it, the probe's pick names the note
-        two = {'1': HOT, '2': on(20, age=old), '3': on(20, age=old, week_in=3 * DAY)}
-        d = decide_pm(accounts=two, landed={'2': NOW - D.WAIT_READY_S - 60, '3': NOW - 60}, **ready)
-        self.assertEqual((d.action, d.note), (D.HOLD, 'waiting for a reading of account 2 since the last start there'))
-
-    def test_ready_still_clears_on_no_room_the_probe_cannot_fill_either(self):
-        # account 2 under 95% but stale with a live session on it; the last start on 3, at 96%
-        accounts = {'1': HOT, '2': on(20, age=7200), '3': on(96)}
-        d = decide_pm(cross=pm_crossing(D.READY, state_path='Z:/note-6.md'), note_at=NOW - 30, quiet=600,
-                      accounts=accounts, running={'1': 1, '2': 1}, landed={'3': NOW - 30})
-        self.assertEqual((d.action, d.word, d.detail), (D.CLEAR, 'no-room', 'pm:unknown:a2.a3'))
-
-    def test_starting_is_done_once_coordinators_json_names_the_new_pm_on_the_target(self):
-        c = pm_crossing(D.STARTING)
-        d = decide_pm(cross=c, recorded=D.Recorded('pm-sid-2', 'pm-a2', 2), names={'pm-a2', 'pm-session'})
-        self.assertEqual((d.action, d.word, d.detail), (D.CLEAR, 'crossed', 'pm-a2'))
-
-    def test_coordinators_json_moved_by_someone_else_clears_it(self):
-        for phase in (D.ASKED, D.READY, D.STARTING):
-            d = decide_pm(cross=pm_crossing(phase), recorded=D.Recorded('pm-sid-9', 'pm-other', 3))
-            self.assertEqual((d.action, d.word, d.detail), (D.CLEAR, 'cross-cleared', 'pm'), phase)
-
-    def test_a_new_pm_up_and_not_named_fails_and_is_remembered(self):
-        d = decide_pm(cross=pm_crossing(D.STARTING), names={'pm-a2', 'pm-session'})
-        self.assertEqual((d.action, d.word, d.remember), (D.CLEAR, 'cross-failed', True))
-        self.assertEqual(d.fields, {'account': '1', 'reset': NOW + 2 * DAY})
-
-    def test_starting_backs_off_to_ready_with_no_new_pm_in_five_minutes(self):
-        self.assertEqual(decide_pm(cross=pm_crossing(D.STARTING)).action, D.HOLD)
-        d = decide_pm(cross=pm_crossing(D.STARTING, phase_at=NOW - D.START_WAIT_S - 1))
-        self.assertEqual((d.action, d.phase), (D.ADVANCE, D.READY))
-
-    def test_notify_drops_an_asked_or_ready_crossing(self):
-        d = decide_pm(cross=pm_crossing(D.READY), mode='notify')
-        self.assertEqual((d.action, d.word), (D.CLEAR, 'cross-cleared'))
-
-    def test_the_pm_key_is_the_hubs_pm_key(self):
-        self.assertEqual(U.PM_FROM, PM_KEY)
-
-    def test_ready_clears_on_a_week_reset_unless_still_stalled(self):
-        reset = {'1': on(20), '2': on(20)}
-        for c in (pm_crossing(D.READY, state_path='Z:/note-6.md'), pm_crossing(D.READY, stalled=True)):
-            d = decide_pm(cross=c, accounts=reset)
-            self.assertEqual((d.action, d.word, d.detail), (D.CLEAR, 'cross-cleared', 'pm'), c)
-        d = decide_pm(cross=pm_crossing(D.READY, stalled=True), accounts=reset,
-                      stall=('1', NOW + 2 * DAY), quiet=600, mode='full')
-        self.assertEqual((d.action, d.target), (D.START, '2'))
-
-    def test_ready_with_no_room_then_a_week_reset_clears_and_is_asked_again_once_there_is_room(self):
-        full = {'1': HOT, '2': on(96)}
-        d = decide_pm(cross=pm_crossing(D.READY, state_path='Z:/note-6.md'), accounts=full,
-                      note_at=NOW - 30, quiet=600)
-        self.assertEqual((d.action, d.word, d.detail, d.remember), (D.CLEAR, 'no-room', 'pm', False))
-        self.assertEqual((decide_pm(accounts=full).action, decide_pm(accounts=full).word), (D.HOLD, 'no-room'))
-        self.assertEqual(decide_pm().action, D.ASK)
-        d = decide_pm(cross=pm_crossing(D.READY, state_path='Z:/note-6.md'),
-                      accounts={'1': on(20), '2': on(96)}, note_at=NOW - 30, quiet=600)
-        self.assertEqual((d.action, d.word), (D.CLEAR, 'cross-cleared'))
-
-    def test_every_way_a_pm_crossing_ends_short_names_the_pm_and_is_no_push(self):
-        moved = D.Recorded('pm-sid-9', 'pm-other', 3)
-        ends = {
-            'asked, the week reset': decide_pm(cross=pm_crossing(D.ASKED), accounts={'1': on(20), '2': on(20)}),
-            'asked, coordinators.json moved': decide_pm(cross=pm_crossing(D.ASKED), recorded=moved),
-            'ready, coordinators.json moved': decide_pm(cross=pm_crossing(D.READY), recorded=moved),
-            'ready, the week reset': decide_pm(cross=pm_crossing(D.READY), accounts={'1': on(20), '2': on(20)}),
-            'ready, the start cap': decide_pm(cross=pm_crossing(D.READY, stalled=True),
-                                              starts={D.PM_DOC: [NOW - 60] * D.KEY_CAP}),
-            'ready, no room': decide_pm(cross=pm_crossing(D.READY, stalled=True),
-                                        accounts={'1': HOT, '2': on(96)}),
-            'ready, the PM ended': decide_pm(cross=pm_crossing(D.READY), pms=()),
-            'starting, up and not named': decide_pm(cross=pm_crossing(D.STARTING), names={'pm-a2'}),
-            'asked, stalled on normal': decide_pm(cross=pm_crossing(D.ASKED), stall=('1', NOW + 2 * DAY),
-                                                  quiet=600),
-            'notify': decide_pm(cross=pm_crossing(D.READY), mode='notify'),
-            'no crossing, no room': decide_pm(accounts={'1': HOT, '2': on(96)}),
-            'no crossing, the ask cap': decide_pm(asks=[NOW - 60] * D.ASK_CAP),
-        }
-        for why, d in ends.items():
-            self.assertEqual(d.detail, 'pm', why)
-            self.assertNotIn(d.word, push.JOB_EACH, why)    # hub health shows it: no push
-        self.assertIn('resume your normal work', U.pm_checkpoint_text('2'))
+    def test_the_checkpoint_names_the_hub_record_and_no_ready_reply(self):
+        said = U.checkpoint_text('kit', '2')
+        self.assertIn('hub_handoff_ready (kind handoff, from kit)', said)
+        self.assertIn('`hub.py handoffs add --kind handoff --state <path> --from kit`', said)
+        self.assertNotIn('reply ready', said)
+        self.assertNotIn('the PM', said)
 
 
 class Asked(unittest.TestCase):
@@ -671,7 +455,7 @@ class Asked(unittest.TestCase):
         d = self.step(mode='full', stall=STALL, quiet=600)
         self.assertEqual((d.action, d.phase, d.fields), (D.ADVANCE, D.STALL_STOP, {'stalled': True}))
 
-    def test_a_stall_on_normal_is_left_to_the_pm_as_stalled(self):
+    def test_a_stall_on_normal_is_cleared_as_stalled_for_the_owner(self):
         d = self.step(stall=STALL, quiet=600)
         self.assertEqual((d.action, d.word, d.detail, d.remember), (D.CLEAR, 'stalled', 'kit', False))
 
@@ -1023,7 +807,7 @@ class Words(unittest.TestCase):
         # each shows in hub health `jobs.usage-crossover`; none names one repository's record,
         # so the push worker sends none (docs/hub-push.md "Push notifications")
         for word in ('crossing', 'would-cross', 'crossed', 'cross-cleared', 'cross-failed', 'stalled',
-                     'no-ready', 'no-checkin', 'no-room', 'pm-limit', 'unmanaged'):
+                     'no-ready', 'no-checkin', 'no-room', 'unmanaged'):
             self.assertNotIn(word, push.JOB_EACH)
 
 
@@ -1270,6 +1054,7 @@ class Job(JobBase):
         self.run_job()
         self.assertEqual(self.ctx.events, [('crossed', NEW.name)])
         self.assertIsNone(self.crossing())
+        self.assertEqual({name for name, _ in self.sent}, {OLD.name})     # no message to the PM
 
     def test_a_ready_record_on_a_note_older_than_the_ask_never_starts(self):
         self.run_job()
@@ -1458,7 +1243,7 @@ class Job(JobBase):
     def test_the_hubs_normal_mode_leaves_a_stall_local_json_crosses(self):
         result = self.through_the_hub('full', 'normal')
         self.assertEqual(self.calls, [])
-        self.assertIn('stalled, left to the PM', str(getattr(result, 'note', result)))
+        self.assertIn('stalled, held for the owner', str(getattr(result, 'note', result)))
 
     def test_a_stall_with_a_successor_up_names_it_to_the_stop(self):
         self.mode = 'full'
@@ -1549,48 +1334,52 @@ class Job(JobBase):
         self.assertIn('zed: left for the next run (the hub is closing)', text)
         self.assertNotIn('zed', self.doc()['crossings'])
 
-    def four_over(self, target_room):
-        """Three coordinators and the PM on account 1 at 99%; `target_room`: the accounts at 20%."""
+    def three_over(self, target_room):
+        """Three coordinators on account 1 at 99%; `target_room`: the accounts at 20%."""
         self.write('sessions.json', {k: dict(ENTRY, repo=k, stem='%s-coord' % k, name='%s-coord-a1' % k)
                                      for k in ('kit', 'yak', 'zed')})
-        self.write('coordinators.json', {'pm_session_id': 'pm-sid-1', 'pm_account': 1, 'pm_folder': self.tmp})
         self.usage = {n: reading(20 if n in target_room else 99) for n in ('1', '2', '3')}
         self.live = [D.Live('%s-coord-a1' % k, 30 + i, CREATED) for i, k in enumerate(('kit', 'yak', 'zed'))]
-        self.live.append(D.Live('pm-session', 40, CREATED))
 
-    def test_three_coordinators_and_the_pm_over_the_limit_are_all_asked_in_one_run(self):
-        self.four_over({'2'})
+    def test_three_coordinators_over_the_limit_are_all_asked_in_one_run(self):
+        self.three_over({'2'})
         self.run_job()
-        self.assertEqual(sorted(name for name, _ in self.sent), ['kit-coord-a1', 'pm', 'yak-coord-a1', 'zed-coord-a1'])
-        self.assertEqual(sorted(self.ctx.events), [('crossing', 'kit:a2'), ('crossing', 'pm:a2'),
-                                                   ('crossing', 'yak:a2'), ('crossing', 'zed:a2')])
-        self.assertEqual(sorted(self.doc()['asks']), ['_pm', 'kit', 'yak', 'zed'])
-        # all four ready in one run, one account with room: the PM starts first; the rest wait
+        self.assertEqual(sorted(name for name, _ in self.sent), ['kit-coord-a1', 'yak-coord-a1', 'zed-coord-a1'])
+        self.assertEqual(sorted(self.ctx.events), [('crossing', 'kit:a2'), ('crossing', 'yak:a2'),
+                                                   ('crossing', 'zed:a2')])
+        self.assertEqual(sorted(self.doc()['asks']), ['kit', 'yak', 'zed'])
+        # all three ready in one run, one account with room: the first starts; the rest wait
         # for that account's next reading, with nothing pushed and their crossings as they were
-        self.newest = {k: self.note(i, NOW + 30) for i, k in enumerate(('kit', 'yak', 'zed', 'pm'), 7)}
+        self.newest = {k: self.note(i, NOW + 30) for i, k in enumerate(('kit', 'yak', 'zed'), 7)}
         for live in self.live:
             self.host.written[live.name] = NOW + 120
         self.now += 300
         before = self.doc()['crossings']
         self.run_job()
-        self.assertEqual([c[:3] for c in self.calls], [['pm-crossover', '--account', '2']])
+        self.assertEqual([c[:5] for c in self.calls], [['handoff', '--session', 'kit', '--account', '2']])
         self.assertEqual(self.ctx.events, [])
         crossings = self.doc()['crossings']
-        self.assertEqual(crossings[D.PM_DOC]['phase'], D.STARTING)
-        for key in ('kit', 'yak', 'zed'):
+        for key in ('yak', 'zed'):
             moved = dict(phase=D.READY, phase_at=NOW + 300, state_path=self.newest[key]['state_path'])
             self.assertEqual(crossings[key], dict(before[key], **moved), key)     # the target stays 2
-        self.assertEqual(self.doc()['starts'], {D.PM_DOC: [NOW + 300]})
-        # the next run, account 2 not read again: the three hold quietly, no `no-room` pushed
+        self.assertEqual(self.doc()['starts'], {'kit': [NOW + 300]})
+        # the next run, account 2 not read again: the two hold quietly, no `no-room` pushed
         self.now += 60
         self.run_job()
-        self.assertEqual((self.ctx.events, len(self.calls), len(self.sent)), ([], 1, 4))
+        self.assertEqual((self.ctx.events, len(self.calls), len(self.sent)), ([], 1, 3))
         notes = [l for l in self.log_text().splitlines() if 'waiting for a reading of account 2' in l]
-        self.assertEqual(len(notes), 3)
+        self.assertEqual(len(notes), 2)
+
+    def test_the_week_readings_are_kept_for_the_burn_rate(self):
+        self.usage = {'1': reading(50), '2': reading(20)}
+        self.run_job()
+        self.usage['1'] = dict(reading(51), updated_at=iso(NOW))
+        self.run_job()
+        self.run_job()
+        self.assertEqual(self.doc()['weeks']['1'], [[NOW - 60, 50], [NOW, 51]])
 
     def test_each_start_is_stamped_at_its_own_step_and_the_second_takes_the_account_left(self):
-        self.four_over({'2', '3'})
-        self.write('coordinators.json', {})
+        self.three_over({'2', '3'})
         self.live = self.live[:2]
         self.run_job()
         self.newest = {k: self.note(i, NOW + 30) for i, k in enumerate(('kit', 'yak'), 7)}
@@ -1711,48 +1500,6 @@ class Notifying(JobBase):
 
 
 class Others(JobBase):
-    def test_a_launched_pm_with_no_session_id_recorded_is_not_moved_and_gets_one_push(self):
-        self.write('sessions.json', {'pm': {'stem': 'pm-session', 'name': 'pm-session', 'state': 'x.md'}})
-        self.write('coordinators.json', {'pm_account': 1})
-        self.live = [D.Live('pm-session', 40, CREATED)]
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('pm-limit', 'pm')])
-        self.run_job()
-        self.assertEqual(self.ctx.events, [])
-        self.assertEqual(self.sent, [])
-
-    def test_a_pm_by_session_id_or_name_is_skipped(self):
-        self.write('sessions.json', {'kit': dict(ENTRY)})
-        self.resume = {OLD.name: 'pm-sid-9'}            # the PM's id as its --resume value
-        self.write('coordinators.json', {'pm_session_id': 'pm-sid-9'})
-        self.run_job()
-        self.assertEqual(self.sent, [])
-        self.write('coordinators.json', {'pm_name': OLD.name})
-        self.run_job()
-        self.assertEqual(self.sent, [])
-
-    def test_a_placeholder_pm_session_id_matches_nothing(self):
-        self.write('coordinators.json', {'pm_session_id': '<kit-coord'})
-        self.run_job()
-        self.assertEqual(len(self.sent), 1)
-
-    def test_a_stalled_pm_with_no_session_id_recorded_is_pushed_pm_limit(self):
-        self.usage['1'] = reading(20)
-        self.write('sessions.json', {})
-        self.live = [D.Live('pm-session', 40, CREATED)]
-        self.stall('pm-session', 40, '1')
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('pm-limit', 'pm')])
-
-    def test_a_pm_that_is_no_launched_session_gets_one_push_a_window(self):
-        self.write('sessions.json', {})
-        self.write('coordinators.json', {'pm_session_id': 'desktop-sid', 'pm_account': 1})
-        self.live = []
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('pm-limit', 'pm')])
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.sent, self.calls), ([], [], []))
-
     def test_a_session_with_no_entry_is_pushed_and_left_alone(self):
         self.write('sessions.json', {})
         self.live = [D.Live('stray-a1', 50, CREATED)]
@@ -1770,206 +1517,6 @@ class Others(JobBase):
         self.usage['1']['seven_day'] = {'used_percentage': 99, 'resets_at': iso(self.now + 2 * DAY)}
         self.run_job()
         self.assertEqual(self.ctx.events, [('unmanaged', 'stray-a1:no-window')])
-
-
-class PmJob(JobBase):
-    """The launched PM recorded in coordinators.json, on account 1 at 99% of its week."""
-
-    def setUp(self):
-        super().setUp()
-        self.write('sessions.json', {})
-        self.coords = {'pm_session_id': 'pm-sid-1', 'pm_account': 1, 'pm_folder': self.tmp}
-        self.write('coordinators.json', self.coords)
-        self.pm = D.Live('pm-session', 40, CREATED)
-        self.live = [self.pm]
-
-    def crossed(self):
-        """The first runs to the start, then launch.py pm-crossover's write."""
-        self.run_job()
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.host.written['pm-session'] = NOW + 120
-        self.now += 300
-        self.run_job()
-        self.write('coordinators.json', dict(self.coords, pm_session_id='pm-sid-2', pm_name='pm-a2',
-                                             pm_account=2))
-        self.new = D.Live('pm-a2', 41, CREATED)
-        self.live = [self.pm, self.new]
-        self.now += 300
-
-    def test_the_pm_is_asked_then_started_fresh_on_the_target_then_recorded_as_crossed(self):
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('crossing', 'pm:a2')])
-        self.assertEqual(len(self.sent), 1)
-        self.assertEqual(self.sent[0][0], 'pm')
-        self.assertIn('HANDOFF.md', self.sent[0][1])
-        self.assertIn('from pm', self.sent[0][1])
-        self.assertEqual(self.calls, [])
-        c = self.crossing(D.PM_DOC)
-        self.assertEqual((c['phase'], c['old_sid'], c['target'], c['old_pid']), (D.ASKED, 'pm-sid-1', '2', 40))
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.host.written['pm-session'] = NOW + 120
-        self.now += 300
-        self.run_job()
-        self.assertEqual(self.calls, [['pm-crossover', '--account', '2', '--name', 'pm-a2', '--state',
-                                       self.newest['pm']['state_path']]])
-        self.assertEqual(self.saved_at_child['crossings'][D.PM_DOC]['phase'], D.STARTING)
-        self.assertEqual(self.saved_at_child['starts'], {D.PM_DOC: [NOW + 300]})
-        self.write('coordinators.json', dict(self.coords, pm_session_id='pm-sid-2', pm_name='pm-a2',
-                                             pm_account=2))
-        self.live = [self.pm, D.Live('pm-a2', 41, CREATED)]
-        self.now += 300
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('crossed', 'pm-a2')])
-        self.assertIsNone(self.crossing(D.PM_DOC))
-        self.assertEqual(self.doc()['pm_old'], {'name': 'pm-session', 'pid': 40, 'created': CREATED})
-        self.now += 300
-        self.run_job()
-        self.assertEqual((self.ctx.events, len(self.sent), len(self.calls)), ([], 1, 1))
-
-    def test_a_pm_resumed_under_a_new_name_starts_its_successor_once_its_transcript_is_quiet(self):
-        proj = os.path.join(self.tmp, 'projects', 'Z--pm')
-        os.makedirs(proj)
-        path = os.path.join(proj, 'pm-sid-1.jsonl')
-        with open(path, 'w', encoding='utf-8') as f:      # first launched as pm-a1, resumed as pm-session
-            for title in ('pm-a1', None, 'pm-session'):
-                rec = {'type': 'custom-title', 'customTitle': title} if title else {'type': 'user'}
-                f.write(json.dumps(rec) + '\n')
-        self.host.newest_finder = lambda: H.newest_finder([os.path.dirname(proj)])
-        self.run_job()
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.now += 300
-        os.utime(path, (self.now - 600,) * 2)
-        self.run_job()
-        self.assertEqual(self.calls, [['pm-crossover', '--account', '2', '--name', 'pm-a2', '--state',
-                                       self.newest['pm']['state_path']]])
-
-    def test_the_old_pm_is_never_pushed_unmanaged_and_its_mark_goes_when_it_ends(self):
-        self.crossed()
-        self.run_job()
-        self.now += 300
-        self.run_job()
-        self.assertEqual(self.ctx.events, [])
-        self.live = [self.new]
-        self.now += 300
-        self.run_job()
-        self.assertNotIn('pm_old', self.doc())
-
-    def test_no_room_on_tier_one_pushes_once_and_starts_nothing(self):
-        self.usage = {'1': reading(99), '2': reading(96), '3': reading(97)}
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('no-room', 'pm')])
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.sent, self.calls), ([], [], []))
-
-    def test_no_room_once_ready_clears_the_crossing_and_the_pm_is_asked_again_once_there_is_room(self):
-        self.run_job()
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.host.written['pm-session'] = NOW + 120
-        self.usage = {'1': reading(99), '2': reading(96), '3': reading(97)}
-        self.now += 300
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.calls), ([('no-room', 'pm')], []))
-        self.assertIsNone(self.crossing(D.PM_DOC))
-        self.assertNotIn(D.PM_DOC, self.doc()['cleared'])
-        self.now += 300
-        self.run_job()
-        self.assertEqual((self.ctx.events, len(self.sent)), ([], 1))
-        self.usage['2'] = dict(reading(20), updated_at=iso(self.now))
-        self.now += 300
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('crossing', 'pm:a2')])
-        self.assertEqual(len(self.sent), 2)
-        self.assertEqual(self.crossing(D.PM_DOC)['phase'], D.ASKED)
-
-    def test_no_room_once_ready_naming_an_unknown_account_is_pushed_once_across_the_next_trigger(self):
-        self.run_job()
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.host.written['pm-session'] = NOW + 120
-        self.usage = {'1': reading(99), '2': reading(96), '3': None}
-        self.now += 300
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.calls), ([('no-room', 'pm:unknown:a3')], []))
-        self.assertIsNone(self.crossing(D.PM_DOC))
-        self.now += 300
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.calls), ([], []))
-
-    def test_notify_runs_pm_crossover_what_if_and_changes_nothing(self):
-        self.mode = 'notify'
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('would-cross', 'pm:a2')])
-        self.assertEqual(self.calls, [['pm-crossover', '--account', '2', '--name', 'pm-a2', '--what-if']])
-        self.assertEqual((self.sent, self.doc()['crossings']), ([], {}))
-
-    def test_a_stall_on_full_starts_at_once_with_no_ask_and_no_state_file(self):
-        self.mode = 'full'
-        self.usage['1'] = reading(20)
-        self.stall('pm-session', 40, '1')
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('stalled', 'pm:a2')])
-        self.assertEqual(self.sent, [])
-        self.assertEqual(self.calls, [['pm-crossover', '--account', '2', '--name', 'pm-a2']])
-        self.assertTrue(self.crossing(D.PM_DOC)['stalled'])
-
-    def test_asked_to_ready_to_stalled_ready_starts_in_the_same_run(self):
-        self.mode = 'full'
-        self.run_job()
-        self.assertEqual(self.crossing(D.PM_DOC)['phase'], D.ASKED)
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.stall('pm-session', 40, '1')
-        self.now += 300
-        self.run_job()      # two state changes, then the start: no run lost between them
-        self.assertEqual([c[0] for c in self.calls], ['pm-crossover'])
-        c = self.saved_at_child['crossings'][D.PM_DOC]
-        self.assertEqual((c['phase'], c['stalled']), (D.STARTING, True))
-
-    def test_ready_with_no_reading_since_the_last_start_on_the_one_free_account_holds(self):
-        rec = self.note(6, NOW - 30)
-        self.host.written['pm-session'] = NOW - 600
-        c = pm_crossing(D.READY, state_path=rec['state_path'])
-        self.write(U.STATE_FILE, {'crossings': {D.PM_DOC: c}, 'landed': {'2': NOW - 30}})
-        self.newest = {'pm': rec}
-        self.usage = {'1': reading(99), '2': reading(20), '3': reading(96)}
-        self.run_job()
-        self.assertEqual((self.calls, self.sent, self.ctx.events), ([], [], []))
-        self.assertEqual(self.crossing(D.PM_DOC), c)
-        self.assertEqual(self.doc().get('asks', {}), {})
-
-    def test_a_stall_on_normal_is_pushed_and_left(self):
-        self.usage['1'] = reading(20)
-        self.stall('pm-session', 40, '1')
-        self.run_job()
-        self.assertEqual((self.ctx.events, self.sent, self.calls), ([('stalled', 'pm')], [], []))
-
-    def test_an_unconfirmed_start_fails_the_run_and_a_new_pm_up_and_not_named_is_cross_failed(self):
-        self.run_job()
-        self.newest = {'pm': self.note(7, NOW + 30)}
-        self.host.written['pm-session'] = NOW + 120
-        self.now += 300
-        self.code = 1
-        with self.assertRaises(U.StepFailed):
-            self.run_job()
-        self.assertEqual(self.crossing(D.PM_DOC)['phase'], D.STARTING)
-        self.live = [self.pm, D.Live('pm-a2', 41, CREATED)]
-        self.now += 300
-        self.run_job()
-        self.assertEqual(self.ctx.events, [('cross-failed', 'pm')])
-        self.assertIsNone(self.crossing(D.PM_DOC))
-        self.assertEqual(self.doc()['cleared'][D.PM_DOC]['account'], '1')
-
-    def test_the_new_name_steps_past_a_taken_one(self):
-        self.write('sessions.json', {'kit': dict(ENTRY, account=2, name='pm-a2')})
-        self.mode = 'notify'
-        self.run_job()
-        self.assertEqual(self.calls[0][:5], ['pm-crossover', '--account', '2', '--name', 'pm-a2-2'])
-
-    def test_the_week_readings_are_kept_for_the_burn_rate(self):
-        self.usage = {'1': reading(50), '2': reading(20)}
-        self.run_job()
-        self.usage['1'] = dict(reading(51), updated_at=iso(NOW))
-        self.run_job()
-        self.run_job()
-        self.assertEqual(self.doc()['weeks']['1'], [[NOW - 60, 50], [NOW, 51]])
 
 
 class SuccStopJob(JobBase):
@@ -2222,6 +1769,7 @@ class Claims(JobBase):
         self.assertEqual(U.claims(self.load(), NOW), {'kit'})
         self.put(crossing(D.STARTED, phase_at=NOW - U.CLAIM_TTL_S))
         self.assertEqual(U.claims(self.load(), NOW), set())
+        self.assertEqual(set(U.open_crossings(self.load())), {'kit'})      # open at any age
 
     def test_no_file_claims_nothing(self):
         self.assertEqual(U.claims(self.load(), NOW), set())
@@ -2231,6 +1779,8 @@ class Claims(JobBase):
             f.write('nope')
         with self.assertRaises(LaunchError):
             U.claims(self.load(), NOW)
+        with self.assertRaises(LaunchError):
+            U.open_crossings(self.load())
 
 
 class Make(JobBase):
@@ -2258,24 +1808,29 @@ class Make(JobBase):
         self.assertLess(U.FIRST_S, C.FIRST_S)
 
     def test_a_written_or_uncertain_try_counts_as_delivered_and_no_other(self):
+        """For both jobs that deliver (coord_restart.deliverer, shared), with the push worker read at
+        each call: the hub sets it after the jobs are made."""
         class Delivery(object):
             state = None
 
             def deliver(inner, name, text):
                 inner.to = name
                 return push.Sent(inner.state, name, None, False)
-        s = self.sources()
-        s.push = Delivery()
-        with mock.patch.object(lsettings, 'load', lambda home=None: self.load()), \
-                mock.patch.object(U.session_watch, 'host_module', return_value=self.host):
-            job = U.make(s)
-        for state, delivered in ((push.WRITTEN, True), (push.UNCERTAIN, True), (push.NOT_WRITTEN, False),
-                                 (push.NO_SESSION, False)):
-            s.push.state = state
-            self.assertEqual(job.run.deliver(OLD.name, 'x'), delivered, state)
-        self.assertEqual(s.push.to, OLD.name)
-        s.push = None
-        self.assertFalse(job.run.deliver(OLD.name, 'x'))
+        for maker, of in ((U.make, lambda job: job.run.deliver), (C.make, lambda job: job.run.hub.deliver)):
+            with self.subTest(job=maker.__module__):
+                s = self.sources()
+                with mock.patch.object(lsettings, 'load', lambda home=None: self.load()), \
+                        mock.patch.object(U.session_watch, 'host_module', return_value=self.host):
+                    deliver = of(maker(s))
+                self.assertFalse(deliver(OLD.name, 'x'), 'no push worker yet')
+                s.push = Delivery()
+                for state, delivered in ((push.WRITTEN, True), (push.UNCERTAIN, True),
+                                         (push.NOT_WRITTEN, False), (push.NO_SESSION, False)):
+                    s.push.state = state
+                    self.assertEqual(deliver(OLD.name, 'x'), delivered, state)
+                self.assertEqual(s.push.to, OLD.name)
+                s.push = None
+                self.assertFalse(deliver(OLD.name, 'x'))
 
     def test_no_push_worker_delivers_nothing_and_a_hub_with_no_read_skips(self):
         s = self.sources()

@@ -143,6 +143,20 @@ class Pushes(Base):
         self.assertIn('BGFAIL run r1', note)
         self.assertIn('BGFAIL run r2', note)
 
+    def test_an_overrun_alert_is_one_overrun_push_to_its_repo_once(self):
+        j = self.job()
+        j(self.ctx())
+        with open(os.path.join(self.alerts, 'r9-overrun.json'), 'w', encoding='utf-8') as f:
+            json.dump({'id': 'r9', 'alert': 'overrun', 'repo': 'kit',
+                       'reason': 'held 116 min, past 90 min'}, f)
+        self.now += 60
+        note = j(self.ctx())
+        self.assertEqual(self.pushed, [('overrun', 'kit:r9')])
+        self.assertIn('OVERRUN run r9 repo=kit held 116 min', note)
+        self.now += 60
+        j(self.ctx())
+        self.assertEqual(self.pushed, [('overrun', 'kit:r9')])
+
     def test_note_keeps_only_the_last_recent_max(self):
         j = self.job()
         j(self.ctx())
@@ -166,9 +180,11 @@ class Pushes(Base):
     def test_pushes_of_routes_by_repo_and_sends_the_rest_as_one(self):
         repos = {'w': 'kit'}
         lines = ['IDLE w 25m since x', 'STOPPED nobody at x', 'BGFAIL run r1 repo=kit exit 1',
-                 'BGFAIL run r2 exit 1', 'LIMIT w account 1 stalled', 'REMOTE w link lost']
+                 'BGFAIL run r2 exit 1', 'LIMIT w account 1 stalled', 'REMOTE w link lost',
+                 'OVERRUN run r3 repo=kit held 116 min']
         self.assertEqual(SW.pushes_of(lines, repos),
-                         [('idle', 'kit:w'), ('bgfail', 'kit:r1'), ('events', '2')])
+                         [('idle', 'kit:w'), ('bgfail', 'kit:r1'), ('overrun', 'kit:r3'),
+                          ('events', '2')])
         self.assertEqual(SW.pushes_of(lines[4:5], repos), [('limit', 'w')])
         self.assertEqual(SW.pushes_of(lines[1:2], repos), [])
 

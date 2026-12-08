@@ -1708,6 +1708,22 @@ class JobPushTest(PushCase):
         for text in self.jobs_sent():
             self.assertNotIn('<', text)
 
+    def test_an_overrun_is_one_push_to_the_repos_coordinator_naming_the_stop(self):
+        self.push.states['kit'] = push.NO_SESSION      # kept and retried, as bgfail
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.send_jobs()
+        self.push.states['kit'] = push.WRITTEN
+        self.t += push.SCHEDULE_S[0]
+        self.worker.send_jobs()
+        sent = self.jobs_sent()
+        self.assertEqual([t.splitlines()[0] for t in sent], [
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:1',
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:2'])
+        self.assertEqual({r for r, _ in self.push.calls}, {'kit'})
+        self.assertIn('`python <kit>/tools/machine_lock.py stop <run id>`', sent[-1])
+        self.assertIn('nothing was stopped', sent[-1])
+
     def test_idle_and_stopped_go_to_a_live_coordinator_or_are_dropped_at_once(self):
         self.push = ResolvingPush({'kit'})
         self.worker = self.make()

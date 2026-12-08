@@ -121,7 +121,7 @@ Jobs (the hub's timed jobs, kitlib.hubsite.jobs): job_event(name, event, detail=
 thread, owes one `job <name> <event> detail:<detail>` push when the event is one of JOB_EACH
 (each names one record, branch, session or run of one repository: owed once per detail):
 `unblocked`, `promote-revert`, `promote-red` and `promote-machine-red` go to the coordinator of
-the configured repository the detail's first field names (_coordinator_named). The session-watch job's `bgfail` (`<repo>:<run id>`) goes the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
+the configured repository the detail's first field names (_coordinator_named). The session-watch job's `bgfail` and `overrun` (`<repo>:<run id>`) go the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
 (LIVE_ONLY: _job_to takes the first live key of Api.named_keys, and with none live, or a host
 whose delivery object has no key-resolving `resolve`, the push is dropped at once, logged, never
 retried: stale news). Any other event, and one whose repository has no coordinator, is pushed
@@ -212,6 +212,13 @@ JOB_EACH = {
             'bgfail': 'A background lock run of your repository failed; detail names the '
                       'repository and the run id. Its alert file in the lock store says why '
                       '(`machine_lock.py status`). Fix the cause and run it again.',
+            'overrun': 'A lock run of your repository has held its slots past its overdue '
+                       'bar (at least twice its guide), and other runs may be waiting on them; '
+                       'detail is <repo>:<run id>. Check its output (`python '
+                       '<kit>/tools/machine_lock.py status <run id>` shows the run). If it is '
+                       'not making progress, end it with `python <kit>/tools/machine_lock.py '
+                       'stop <run id>`. A refusal means it is another session\'s run: ask that '
+                       'session or the owner. Told once per run; nothing was stopped.',
             'unblocked': 'A hub timed job cleared a hold whose `until` condition was met: the '
                          'record named in detail (<repo>:<ID>) is unblocked; `backlog.py show '
                          '<ID>` gives the commit. No reply is needed.',

@@ -24,13 +24,23 @@ run's wrapper then ends its own tree as for any stop (Slot.wait), so nothing her
 a process. The lock-window notice folder gets a stale notice (notice.stale). A wrapper that never
 looks at its stop file (it is hung itself) is not escalated: its slots stay held until it dies,
 when the dead-run reap frees them.
+
+The same pass has a second job, the overrun notice (overrun): a live held run it did not ask to
+stop, past its overdue bar (overdue: max(sessionless_stop_scale x guide, guide + stale_min_s)),
+with no stop request and not the owner's own unscheduled run, gets one alert,
+alerts/<run id>-overrun.json (`alert` OVERRUN), which the hub's session watch pushes to its repo's
+coordinator (kitlib.pmwatch alert_events). The trigger is time alone: a hung run's job can keep
+using CPU, and the lock keeps no log of a foreground run's output. It never stops the run: that
+is its coordinator's call. The alert is written only when none is there (create_json), so once
+per run; an OSError on it skips that alert only, never a stale stop.
 """
 import os
 
 from kitlib.lock import notice
-from kitlib.lock.store import hosts_gone, parse_iso, read_record, utc_now
+from kitlib.lock.store import create_json, hosts_gone, iso, parse_iso, read_record, utc_now
 
 BY = "lock"
+OVERRUN = "overrun"     # an overrun alert's `alert` (kitlib.pmwatch alert_events reads it)
 # Whether a detached run (machine_lock.py run --detach, land.py --submit) can be stale. Owner
 # decision: they are included, taken as any run (True); False would never take one.
 INCLUDE_DETACHED = True
@@ -125,8 +135,10 @@ def _records(store):
 def reap(store, stop):
     """Asks every stale run to stop: stop(store, id, BY, None, why=reason, exclusive=True)
     (run.request_stop, which writes only when no stop request is there), says so and writes the
-    stale notice. Returns the ids it asked. A pass whose "reap" mutex is held elsewhere does
-    nothing; an OSError on one record skips that record. Never raises an OSError."""
+    stale notice; then writes the overrun alert of each run it did not ask (overrun). Returns
+    the ids it asked. A pass whose "reap" mutex is held elsewhere does nothing; an OSError on one
+    record skips that record's stop, and one on its alert that alert only. Never raises an
+    OSError."""
     asked = []
     try:
         with store.lock("reap", 0):
@@ -134,11 +146,38 @@ def reap(store, stop):
                 try:
                     if _reap_one(store, stop, rec):
                         asked.append(rec["id"])
+                        continue
                 except OSError:
-                    continue
+                    pass
+                try:
+                    overrun(store, rec)
+                except OSError:
+                    pass
     except OSError:
         pass
     return asked
+
+
+def overrun(store, rec):
+    """Writes live run record rec's overrun alert (module docstring) when it is due and none is
+    there; True when written. OSError when it cannot be."""
+    rid = rec["id"]
+    if rec.get("role") == "owner" and not rec.get("scheduled"):
+        return False
+    late, why = overdue(rec, store.settings)
+    path = store.path("alerts", rid + "-overrun.json")
+    if not late or os.path.exists(path) or os.path.exists(store.path("active", rid + ".stop")):
+        return False
+    if not store.run_live(rec):
+        return False
+    stop = "machine_lock.py stop %s" % rid
+    if not create_json(path, {"id": rid, "alert": OVERRUN, "repo": rec.get("repo"),
+                              "slug": rec.get("slug"), "kind": rec.get("kind"), "reason": why,
+                              "stop": stop, "at": iso()}):
+        return False
+    store.say("run %s (%s/%s, %s) is overdue: %s; its repo's coordinator is told, and `%s` "
+              "ends it" % (rid, rec.get("repo"), rec.get("slug"), rec.get("kind"), why, stop))
+    return True
 
 
 def _reap_one(store, stop, rec):

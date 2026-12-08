@@ -146,8 +146,9 @@ def merge_usage(prev, cur):
 
 
 def alert_events(seen, alerts_dir):
-    """(events, seen now): one BGFAIL per alert file not in seen. An unreadable file (mid-write)
-    is left unseen for the next poll; names no longer in the folder drop out of seen."""
+    """(events, seen now): one event per alert file not in seen: OVERRUN for a lock run past its
+    overdue bar (`alert` "overrun", kitlib.lock.stale.overrun), else BGFAIL. An unreadable file
+    (mid-write) is left unseen for the next poll; names no longer in the folder drop out of seen."""
     try:
         names = sorted(n for n in os.listdir(alerts_dir) if n.endswith(".json"))
     except FileNotFoundError:
@@ -165,7 +166,8 @@ def alert_events(seen, alerts_dir):
         reason = " ".join(str(a.get("reason") or a.get("how") or "failed").split())
         repo = a.get("repo")
         where = " repo=%s" % repo if isinstance(repo, str) and repo and " " not in repo else ""
-        ev.append("BGFAIL run %s%s %s" % (a.get("id") or n[:-5], where, reason))
+        word = "OVERRUN" if a.get("alert") == "overrun" else "BGFAIL"
+        ev.append("%s run %s%s %s" % (word, a.get("id") or n[:-5], where, reason))
         now.append(n)
     return ev, now
 

@@ -166,7 +166,7 @@ class AgentSessions(unittest.TestCase):
     def test_a_plugin_prefixed_mark_is_held_as_the_bare_mark(self):
         # docs/guard-fallback.md "Agent names": without the strip these sessions would pass as unheld marks
         for check in (self.kill, self.edit_state):
-            for mark in (P + 'deep-worker', P + 'coordinator', P.upper() + 'DEEP-WORKER', P + 'consultant'):
+            for mark in (P + 'deep-worker', P + 'coordinator', P.upper() + 'Deep-Worker', P + 'consultant'):
                 with self.subTest(check.__name__, mark=mark):
                     self.assertEqual(check({context.ROLE_ENV: mark}).verdict, 'deny')
             with self.subTest(check.__name__, mark='plain'):
@@ -204,7 +204,7 @@ class AgentSessions(unittest.TestCase):
 
     def test_marks_compare_case_ignored(self):
         self.assertEqual(self.kill({context.ROLE_ENV: 'Coordinator'}).rule, 'kill-by-name')
-        self.assertEqual(self.kill({context.ROLE_ENV: 'DEEP-WORKER'}).rule, 'kill-by-name')
+        self.assertEqual(self.kill({context.ROLE_ENV: 'Deep-Worker'}).rule, 'kill-by-name')
         self.w.user_config({'guard_agent_marks': ['Plain']})
         self.assertEqual(self.kill(PLAIN).rule, 'kill-by-name')
         self.assertIsNone(self.kill({context.ROLE_ENV: 'Coordinator'}))

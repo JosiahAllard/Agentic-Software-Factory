@@ -127,15 +127,18 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   final report. Invalid IDs, missing files and unverifiable evidence stop the queue attempt.
   The reason distinguishes unavailable I/O from an ineligible review. Model and verdict
   projections come from that same snapshot. A new attempt reads fresh evidence.
-  Codex supports the observed paginated fork-none rollout from CLI 0.173.0-alpha.4.1.
+  Codex supports the observed paginated fork-none rollout shape (first seen on CLI
+  0.173.0-alpha.4.1). The shape is checked, not the version: the header's key set is
+  closed (a new key, or a fork-lineage key such as `forked_from_id`, is ineligible) and
+  `cli_version` need only be present and non-empty.
   The reader requires a single physical file under `sessions/YYYY/MM/DD` and checks
   its identity and directory entries again after reading. Linked evidence is ineligible.
   Each native envelope must carry a valid UTC timestamp and its expected ordinal.
   Its sole child header must identify a spawned kit analyst. All turns require read-only
   managed permissions, restricted network and never approval. The latest final answer
-  belongs to the child's thread and turn and matches its completion. On the final
-  `Verdict:` line an affirmative decision stands alone, with optional Markdown decoration
-  and spaces or tabs between words. A projected history,
+  belongs to the child's thread and turn and matches its completion. Its final `Verdict:`
+  line is read by the one shared parser, `kitlib.landing.verdicts.report_verdict`, as on
+  Claude. A projected history,
   unsupported shape, incomplete turn or changing file cannot verify a code review.
 - `agent_models()` (optional): the subagent model reader `tools/verdict.py add` checks
   `--reviewer-model` with, a function from a reviewer id to the sorted models that subagent's

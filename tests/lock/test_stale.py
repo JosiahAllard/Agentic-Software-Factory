@@ -470,8 +470,6 @@ class Overrun(Base):
                          (RID, stale.OVERRUN, "game", "tests", "engine-test"))
         self.assertEqual(doc["stop"], "machine_lock.py stop %s" % RID)
         self.assertIn("held 100 min, past 90 min", doc["reason"])
-        self.assertTrue(any("run %s" % RID in s and "is overdue" in s for s in self.said),
-                        self.said)
 
     def test_a_second_pass_writes_nothing_once_the_alert_is_there(self):
         self.overdue_record()

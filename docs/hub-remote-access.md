@@ -379,6 +379,11 @@ role `lock-write` (`kitlib.hubsite.api.LOCK_WRITE`): the owner on the PC's liste
 the tunnel only the strong owner. An owner that is not strong on the tunnel listener gets 403
 `forbidden`, field `role`.
 
+The owner's other writes are of role `owner`, and the owner logged in through Access reaches them
+all: answering a question, marking a to-do done, the settings, and starting a coordinator from the
+Settings page (POST `/api/v1/coordinators/start`, docs/hub-records.md "Coordinators"). A start's
+output is shown through the tunnel with each absolute path cut to its last part.
+
 ## Checked against Cloudflare's documentation
 
 Steps 3 to 6 follow developers.cloudflare.com (downloads, create a remotely-managed tunnel,

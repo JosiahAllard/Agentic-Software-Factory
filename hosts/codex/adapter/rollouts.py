@@ -48,14 +48,21 @@ def codex_home(environ=None, home=None):
     return plugin_copy.codex_home(None if env.get('CODEX_HOME') else home, env)
 
 
-def rollouts(thread_id, environ=None, home=None, *, strict=False):
-    """Matching active paths. Strict discovery includes the physical directory and file stamps."""
-    base = codex_home(environ, home)
-    root = os.path.join(os.path.realpath(base) if strict else base, 'sessions')
+def rollouts(thread_id, environ=None, home=None):
+    """Every rollout file named for `thread_id` (a thread id) under the Codex home's sessions/."""
+    root = os.path.join(codex_home(environ, home), 'sessions')
+    return sorted(p for ext in (PLAIN, ZST)
+                  for p in glob.glob(os.path.join(root, '*', '*', '*', 'rollout-*-%s%s' % (thread_id, ext))))
+
+
+def _physical_rollouts(thread_id, environ=None, home=None):
+    """The code-review lookup: each rollout named for `thread_id` under the real sessions/ folder,
+    as (path, parent folder identities, file stamp). Only physical folders are walked and a match
+    must be one physical file (_Ineligible otherwise); a folder I/O error raises, where glob would
+    hide it as absence."""
+    root = os.path.join(os.path.realpath(codex_home(environ, home)), 'sessions')
     names = ['rollout-*-%s%s' % (thread_id, ext) for ext in (PLAIN, ZST)]
-    if not strict:
-        return sorted(p for name in names for p in glob.glob(os.path.join(root, '*', '*', '*', name)))
-    # glob suppresses directory I/O errors. A strict lookup must distinguish these from absence.
+
     def walk(folder, folder_stat, depth, parents):
         # A sibling rollout can change directory times without replacing the directory.
         parents += ((folder_stat.st_dev, folder_stat.st_ino),)
@@ -363,7 +370,7 @@ def agent_code_review(agent_id, environ=None, home=None):
     if not THREAD_ID_RE.fullmatch(rid):
         return CodeReview('invalid', 'invalid native thread ID')
     try:
-        found = rollouts(rid, environ, home, strict=True)
+        found = _physical_rollouts(rid, environ, home)
         if not found:
             return CodeReview('missing', 'no unarchived rollout')
         if len(found) != 1:
@@ -380,7 +387,7 @@ def agent_code_review(agent_id, environ=None, home=None):
                 raise _Ineligible('rollout replaced before reading')
             result = _code_scan(stream, rid)
             if (_identity(os.fstat(raw.fileno())) != _identity(opened)
-                    or rollouts(rid, environ, home, strict=True) != found):
+                    or _physical_rollouts(rid, environ, home) != found):
                 raise _Ineligible('rollout changed while reading')
         return result
     except _Ineligible as exc:

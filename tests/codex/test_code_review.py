@@ -212,7 +212,7 @@ class CodeReview(unittest.TestCase):
 
     def test_replaced_date_directory_with_the_same_rollout_is_unverifiable(self):
         path = plant(self.home, records())
-        discover = rollouts.rollouts
+        discover = rollouts._physical_rollouts
 
         def replace_after_discovery(*args, **kwargs):
             found = discover(*args, **kwargs)
@@ -223,7 +223,7 @@ class CodeReview(unittest.TestCase):
             return found
 
         moved = path.parent.with_name('retired')
-        with mock.patch.object(rollouts, 'rollouts', side_effect=replace_after_discovery):
+        with mock.patch.object(rollouts, '_physical_rollouts', side_effect=replace_after_discovery):
             self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')
 
     def test_unrelated_rollout_created_during_read_preserves_the_review(self):

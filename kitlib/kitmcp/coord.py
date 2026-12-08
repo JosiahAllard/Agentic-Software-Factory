@@ -120,7 +120,6 @@ def t_worktree_remove(args, caller):
 def t_design_review_publish(args, caller):
     from kitlib.git import repo
     from kitlib.landing import verdicts
-    from kitlib.records import verdict_entry as ve
     top = checkout(args)
     place = repo.classify(top)
     if place.kind != repo.LINKED:
@@ -132,7 +131,7 @@ def t_design_review_publish(args, caller):
     _slug(main, top, 'checkout')
     try:
         lines = verdicts.publish_design(top, args['reviewer'], caller.review)
-    except ve.VerdictError as e:
+    except verdicts.ve.VerdictError as e:      # records' error, as verdicts raises it
         raise tool_error('refused', '%s. Instead: send the design back to its reviewer, or have it '
                          'reviewed again' % e)
     return result(0, lines)

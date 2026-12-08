@@ -211,7 +211,7 @@
   // (docs/hub-records.md "settings/<setting>"), one switch per repo, and the coordinators running now with a start per
   // repo (docs/hub-records.md "Coordinators"). They are not in the snapshot: GET /settings and GET /coordinators read
   // them each time the section is shown and after each save or start. POST /settings, the owner's route, sets one,
-  // pinned to the version read; POST /coordinators/start (the local owner's) queues a start; a refusal (conflict:
+  // pinned to the version read; POST /coordinators/start (the owner's) queues a start; a refusal (conflict:
   // changed meanwhile; invalid; forbidden) is said under the control it came from, and the section reads again.
   const MODES = ["notify", "normal", "full"];
   const SWITCH_TEXT = { on: "On", off: "Off", default: "Default (restarts after a crash or a wake only)" };

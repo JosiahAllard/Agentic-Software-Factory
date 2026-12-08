@@ -18,7 +18,12 @@
                                    `codex plugin add pm-kit-hooks@pm-kit` when hooks_current is False;
                                    deferred (DEFERRED, the export root's codex pending flag) while
                                    Codex runs or an add is denied (os error 5); an apply clears the
-                                   flag first, so only a deferral in this run leaves it
+                                   flag first, so only a deferral in this run leaves it. True when
+                                   pm-kit is current or added in this run (a dry run: past the
+                                   refusals), whatever the pm-kit-hooks add did
+  install_agents(export, home, out, apply)
+                                   the export's kit-<role>.toml roles into <home>\\agents, the folder
+                                   Codex loads custom agents from (a plugin cannot carry them)
   clear_deferral(export, out)      clear the export root's codex pending flag (plugin_copy.Step, on apply)
   codex_running()                  whether a process named codex.exe (Windows) or codex (Linux) runs
   switch_lines(home, root)         the owner's hand steps from the hand-made pm-kit-local copy to the export
@@ -42,6 +47,12 @@ retries the refresh while it is set, and the session start names it. Every apply
 before it decides (plugin_copy.Step, and install itself), so any ending but a deferral in this run
 (current, installed, a FAILED line, a refusal, no Codex set up) leaves none; a marked session's
 skip leaves it as it is, since that run decides nothing.
+The agent roles (install_agents) follow pm-kit: plugin_copy.Step runs it only when install returns
+True. A role file is the kit's when its first line is the renderer's generated-file line
+(content.banner of content.role_source); others are never written or removed. On Windows, a
+PermissionError that kitlib.fs.replace's replace() or remove() still gets after its wait (Codex or
+a scanner holding a role file) is a deferral, which sets the pending flag; every other OSError,
+and any on Linux, is a FAILED line and sets none, since the hub retries a pending flag for ever.
 """
 import json
 import os
@@ -70,6 +81,8 @@ PENDING_LABEL = 'codex'              # the export root's pending flag (kitlib.pl
 DEFERRED = 'codex: deferred: Codex is running; close it and run plugin_refresh.py --apply'
 _DENIED = '(os error 5)'             # what codex plugin add says when a running Codex holds the cache
 _SAID_TAIL = 200                     # characters of codex's own output a denied add keeps
+AGENTS_DIR = 'agents'                # <CODEX_HOME>\agents: Codex's own custom agents (install_agents)
+AGENT_SUFFIX = '.toml'
 
 
 class Missing(Exception):
@@ -353,39 +366,43 @@ def install(export, home, config, out, apply=False, environ=None, run=None, runn
     root (the folder holding `export`) and the cache does not hold the export's version; then
     install_hooks, unless that add failed. `run` (argv, env) -> CompletedProcess: the tests'
     stand-in for running codex.exe; `running` () -> bool: theirs for codex_running. An apply clears
-    the pending flag first; a deferred add sets it again (_add)."""
+    the pending flag first; a deferred add sets it again (_add).
+    True when pm-kit is current, or was added in this run (a dry run: when it got past the
+    refusals), whatever install_hooks then did: a pm-kit-hooks add that is deferred or fails has
+    its own line (and a deferral its flag), and the roles still follow the pm-kit Codex holds.
+    False on a refusal, and when the pm-kit add is deferred or fails."""
     root = os.path.dirname(os.path.abspath(export))
     if apply:
         clear_deferral(export, out)
     source = export_source(config)
     if source is None:
         out('codex: refused, nothing installed: config.toml gives [marketplaces.%s] no local source folder' % MARKET)
-        return
+        return False
     if not _same(source, root):
         out("codex: refused, nothing installed: config.toml's [marketplaces.%s] is %s, not the plugin export "
             'root %s' % (MARKET, source, root))
-        return
+        return False
     version = manifest_version(export)
     if version is None:
         out('codex: the export %s has no %s with a version yet: nothing to install' % (export, '/'.join(MANIFEST)))
-        return
+        return False
     plugins = config.get('plugins') if isinstance(config.get('plugins'), dict) else {}
     try:
         have = cache_versions(home)
     except OSError as e:
         out('codex: refused, nothing installed: cannot list %s: %s' % (cache_dir(home), e))
-        return
+        return False
     if isinstance(plugins.get(KEY), dict) and have == [version]:
         out('codex: pm-kit %s is installed from the export: current' % version)
         install_hooks(export, home, config, out, apply, environ, run, running)
-        return
+        return True
     was = ', '.join(have) or 'none'
     if not apply:
         out('codex: would run %s: the cache holds %s, the export is %s' % (hand_command(home), was, version))
         install_hooks(export, home, config, out, apply, environ, run, running)
-        return
+        return True
     if not _add(KEY, home, out, environ, run, running, export):
-        return
+        return False
     try:
         now = cache_versions(home)
     except OSError as e:
@@ -393,10 +410,11 @@ def install(export, home, config, out, apply=False, environ=None, run=None, runn
         out('codex: cannot list %s after the install: %s' % (cache_dir(home), e))
     if version not in now:
         out('codex: FAILED: codex plugin add exited 0 but the cache holds %s, not %s' % (', '.join(now) or 'none', version))
-        return
+        return False
     # The hooks are pm-kit-hooks', which this version does not change: no new trust.
     out('codex: installed pm-kit %s from %s (was %s); a running Codex loads it at its next start' % (version, export, was))
     install_hooks(export, home, config, out, apply, environ, run, running)
+    return True
 
 
 def install_hooks(export, home, config, out, apply=False, environ=None, run=None, running=None):
@@ -440,3 +458,150 @@ def install_hooks(export, home, config, out, apply=False, environ=None, run=None
         out('codex: %s changed: Codex shows its four hooks as modified and asks the owner once more to trust '
             'them at its next start' % HOOKS_PLUGIN)
     return True
+
+
+def _role_of(name):
+    """The role whose agent file name (content.agent_name, then .toml) is `name`, else None."""
+    from hosts.codex.adapter import content
+    prefix = content.agent_name('')
+    if name.startswith(prefix) and name.endswith(AGENT_SUFFIX) and len(name) > len(prefix) + len(AGENT_SUFFIX):
+        return name[len(prefix):-len(AGENT_SUFFIX)]
+    return None
+
+
+def _kits(path, role):
+    """True when the file `path` is the kit's agent file for `role`: its first line is '# ' and the
+    renderer's generated-file line (content.banner of content.role_source), compared up to the
+    source and its colon, so a later render command does not orphan an older copy. OSError when it
+    cannot be read."""
+    from hosts.codex.adapter import content
+    source = content.role_source(role)
+    line = content.banner(source)
+    head = '# ' + line[:line.index(source) + len(source) + 1]
+    with open(path, 'rb') as fh:
+        return fh.readline().decode('utf-8', errors='replace').startswith(head)
+
+
+def _held(e):
+    """Whether `e`, from kitlib.fs.replace's replace() or remove() after their wait, is a file held
+    open (Windows only: a PermissionError there is a sharing refusal; on Linux it is the mode)."""
+    from kitlib import platform
+    return isinstance(e, PermissionError) and platform.NAME == 'windows'
+
+
+def _drop(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def install_agents(export, home, out, apply=False):
+    """Put the export's agent roles, content.CodexContent.role_path of each (AGENTS_REL/kit-<role>.toml),
+    into <home>\\agents, the folder Codex loads custom agents from: a plugin cannot carry them
+    (docs/plugin-source.md "Codex"). A role missing there, or there as the kit's (_kits) with other
+    bytes, is written byte for byte (a .tmp beside it, then kitlib.fs.replace.replace; the .tmp is
+    removed when that fails); the kit's file of a role the export no longer has is removed
+    (kitlib.fs.replace.remove). A file not named kit-<role>.toml is never read; a kit-<role>.toml
+    that is not the kit's is a line and is left as it is. An export with no role file writes and
+    removes nothing. A link on the way is refused. The dry run names the changes.
+    Each file's error is its own line and the rest go on. A file still held after replace's or
+    remove's wait (_held) is a deferral (_defer: one line naming each, the pending flag set);
+    every other error is a FAILED line and sets no flag: the hub retries a pending flag for ever."""
+    from hosts.codex.adapter import content
+    from kitlib.fs import replace as fsreplace
+    from kitlib.pluginsource.layout import _is_link
+    src = os.path.join(export, *content.AGENTS_REL.split('/'))
+    try:
+        roles = sorted(r for r in map(_role_of, os.listdir(src)) if r)
+    except FileNotFoundError:
+        roles = []
+    except OSError as e:
+        out('codex: FAILED: cannot list %s (%s): agent roles left as they are' % (src, e))
+        return
+    if not roles:
+        out('codex: the export %s has no %s/%s*%s: agent roles left as they are'
+            % (export, content.AGENTS_REL, content.agent_name(''), AGENT_SUFFIX))
+        return
+    target = os.path.join(home, AGENTS_DIR)
+    path = lambda role: os.path.join(target, content.agent_name(role) + AGENT_SUFFIX)   # noqa: E731
+    try:
+        if os.path.lexists(target) and _is_link(target):
+            raise OSError('%s is a link: never followed' % target)
+        want = {}
+        for role in roles:
+            with open(os.path.join(export, *content.CodexContent.role_path(role).split('/')), 'rb') as fh:
+                want[role] = fh.read()
+        there = sorted(r for r in map(_role_of, os.listdir(target)) if r) if os.path.isdir(target) else []
+    except OSError as e:
+        out('codex: FAILED: agent roles not written to %s: %s' % (target, e))
+        return
+    writes, removes, failed = [r for r in roles if r not in there], [], []
+    for role in there:
+        try:
+            if _is_link(path(role)):
+                raise OSError('a link: never followed')
+            if not _kits(path(role), role):
+                out("codex: %s is not the kit's (no generated-file line): left as it is" % path(role))
+                continue
+            with open(path(role), 'rb') as fh:
+                same = fh.read() == want.get(role)
+        except OSError as e:
+            failed.append('codex: FAILED: agent role %s not read: %s' % (path(role), e))
+            continue
+        if role not in want:
+            removes.append(role)
+        elif not same:
+            writes.append(role)
+    writes.sort()
+    if not apply:
+        if writes or removes:
+            out('codex: would write agent roles %s and remove %s in %s'
+                % (', '.join(writes) or 'none', ', '.join(removes) or 'none', target))
+        elif not failed:
+            out('codex: agent roles current (%s)' % target)
+        for line in failed:
+            out(line)
+        return
+    try:
+        os.makedirs(target, exist_ok=True)
+    except OSError as e:
+        out('codex: FAILED: agent roles not written to %s: %s' % (target, e))
+        return
+    held, wrote, removed = [], 0, 0
+    for role in writes:
+        tmp = path(role) + '.tmp'
+        try:
+            with open(tmp, 'wb') as fh:
+                fh.write(want[role])
+        except OSError as e:
+            _drop(tmp)
+            failed.append('codex: FAILED: agent role %s not written: %s' % (path(role), e))
+            continue
+        try:
+            fsreplace.replace(tmp, path(role))
+            wrote += 1
+        except OSError as e:
+            _drop(tmp)
+            if _held(e):
+                held.append('%s (%s)' % (path(role), e))
+            else:
+                failed.append('codex: FAILED: agent role %s not written: %s' % (path(role), e))
+    for role in removes:
+        try:
+            fsreplace.remove(path(role))
+            removed += 1
+        except OSError as e:
+            if _held(e):
+                held.append('%s (%s)' % (path(role), e))
+            else:
+                failed.append('codex: FAILED: retired agent role %s not removed: %s' % (path(role), e))
+    if wrote or removed:
+        out('codex: agent roles: wrote %d, removed %d in %s; Codex reads them when it starts' % (wrote, removed, target))
+    elif not failed and not held:
+        out('codex: agent roles current (%s)' % target)
+    for line in failed:
+        out(line)
+    if held:
+        _defer(export, out, 'codex: deferred: agent role files held open: %s; close Codex, or fix the cause, and run '
+                            'plugin_refresh.py --apply' % '; '.join(held))

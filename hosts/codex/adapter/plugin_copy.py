@@ -5,7 +5,9 @@ export folder and never names this host.
 
   Step(home, environ)              the step kitlib.pluginsource.refresh.refresh runs: step(export, out, apply);
                                    an install from the export (plugin_install: pm-kit, then the
-                                   hooks plugin pm-kit-hooks) when config.toml names
+                                   hooks plugin pm-kit-hooks, then, when pm-kit is current or
+                                   added, the kit-<role>.toml agent roles into <home>\\agents)
+                                   when config.toml names
                                    the marketplace pm-kit; the owner's switch steps when it names only
                                    the old hand-made pm-kit-local copy, which is no longer refreshed
   codex_home(home, environ)        <home>\\.codex when --home names one, else CODEX_HOME, else the
@@ -14,8 +16,9 @@ export folder and never names this host.
 A marked session (kitlib.host.sessionmark) installs nothing: the install is the owner's. Every problem is
 a line, never an exit code: the rest of the refresh decides that. An apply that is not a marked
 session's clears the export root's codex pending flag first (plugin_install.clear_deferral), so
-whatever ends the step, only a deferral in this run leaves the flag; a marked session's skip leaves
-it as it is.
+whatever ends the step, only a deferral in this run leaves the flag (an add held off, or, on
+Windows, an agent role file still held open after kitlib.fs.replace's wait); a lasting error is a
+FAILED line and leaves none. A marked session's skip leaves it as it is.
 """
 import os
 
@@ -79,7 +82,9 @@ class Step(object):
         root = os.path.dirname(os.path.abspath(export))
         markets = plugin_install.markets(config)
         if plugin_install.MARKET in markets:
-            plugin_install.install(export, self.home, config, out, apply=apply, environ=self.environ)
+            if plugin_install.install(export, self.home, config, out, apply=apply, environ=self.environ):
+                # the roles follow the pm-kit Codex holds (a plugin cannot carry them)
+                plugin_install.install_agents(export, self.home, out, apply)
             if MARKET in markets:
                 out('codex: config.toml also names the hand-made %s copy: Codex loads both, so every pm-kit hook '
                     'runs twice; remove it, with CODEX_HOME=%s: codex plugin remove %s, then codex plugin '

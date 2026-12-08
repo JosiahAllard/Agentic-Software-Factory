@@ -4,10 +4,11 @@ docs/modules/kitmcp-design.md).
 A thin entry point (ARCHITECTURE.md, Layers): it serves kitlib.kitmcp.server.Server for the server
 its one argument names, a kitlib.kitmcp.SERVERS name (`kit`, the read tools; `kit-coord`, the
 coordinator's). A name that is not built, or none, is refused on stderr with exit 2. The plugin
-manifest (.claude-plugin/plugin.json) starts it once per server. It is Claude's entry, so it hands
-the server Claude's design review reader (review(): the adapter hosts.json names,
-ADAPTER.agent_review(); kitlib never imports a host) and its own host name (HOST), so the
-coordinator tools' worktree folder never follows PM_KIT_HOST. It boots the kit before importing kitlib (boot/kitboot.py: the source
+manifest (.claude-plugin/plugin.json) starts it once per server. It hands the server the design
+review reader of hosts.json's default host, whose plugin this is (review(): the adapter hosts.json
+names, ADAPTER.agent_review(); kitlib never imports a host), and no host name: the coordinator
+tools then use the default host's worktree folder (kitlib.kitmcp.coord._host), never PM_KIT_HOST.
+It boots the kit before importing kitlib (boot/kitboot.py: the source
 checkout, or the pinned release, verified), and exits on a kit that fails that check.
 """
 import os
@@ -20,15 +21,12 @@ kitboot.boot()                                                       # the kit, 
 from kitlib import kitmcp                                           # noqa: E402
 from kitlib.kitmcp.server import Server, serve                      # noqa: E402
 
-HOST = 'claude'     # the plugin manifest that starts this entry is Claude's
-
-
 def review():
-    """Claude's design review reader: its adapter, as hosts.json names it (tools/_host.py's way),
-    ADAPTER.agent_review()."""
+    """The default host's design review reader: its adapter, as hosts.json names it
+    (tools/_host.py's way), ADAPTER.agent_review()."""
     import importlib
     from kitlib.host import registry
-    return importlib.import_module(registry.host(HOST).adapter).ADAPTER.agent_review()
+    return importlib.import_module(registry.host(registry.default()).adapter).ADAPTER.agent_review()
 
 
 def main(argv):
@@ -36,7 +34,7 @@ def main(argv):
         sys.stderr.write('kit_server.py: name one built kit MCP server (%s); got %s\n'
                          % (', '.join(sorted(kitmcp.SERVERS)), ' '.join(argv) or 'none'))
         return 2
-    server = Server(argv[0], review=review(), host=HOST)
+    server = Server(argv[0], review=review())
     rfile, wfile = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr             # a stray print must not corrupt the protocol stream
     serve(server, rfile, wfile)

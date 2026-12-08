@@ -16,7 +16,7 @@ kitboot.boot()                                                       # the kit, 
 from kitlib import kitmcp                                           # noqa: E402
 from kitlib.kitmcp.server import Server, serve                      # noqa: E402
 
-ON_CODEX = ('kit',)     # the SERVERS names Codex serves: the write servers are Claude only for now (Q2)
+ON_CODEX = ('kit',)     # the SERVERS names Codex serves: the write servers are not served here yet (Q2)
 
 
 def main(argv):
@@ -24,7 +24,7 @@ def main(argv):
     if len(argv) != 1 or argv[0] not in built:
         sys.stderr.write('kit_server.py: name one built kit MCP server (%s); got %s%s\n'
                          % (', '.join(built), ' '.join(argv) or 'none',
-                            ' (Claude only for now: docs/mcp-port.md "Owner decisions" Q2)'
+                            ' (not served on Codex yet: docs/mcp-port.md "Owner decisions" Q2)'
                             if argv and argv[0] in kitmcp.SERVERS else ''))
         return 2
     server = Server(argv[0])

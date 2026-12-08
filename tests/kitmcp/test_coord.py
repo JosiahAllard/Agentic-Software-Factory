@@ -42,7 +42,7 @@ class Case(unittest.TestCase):
         self.fx = gitfixture.TempRepo(branch='main', bare_remote=True)
         self.addCleanup(self.fx.cleanup)
         self.main = os.path.realpath(self.fx.root)
-        self.server = srv.Server('kit-coord', environ=COORD, host='claude')       # as the Claude entry
+        self.server = srv.Server('kit-coord', environ=COORD)       # as the plugin entry starts it: no host
 
     def call(self, name, server=None, **args):
         args.setdefault('checkout', self.main)
@@ -241,7 +241,7 @@ class HostFromTheEntry(Case):
         os.environ['PM_KIT_HOST'] = 'codex'
 
     def test_a_codex_tree_is_refused_and_kept_and_new_trees_go_in_the_claude_folder(self):
-        for server in (self.server, srv.Server('kit-coord', environ=COORD)):
+        for server in (self.server, srv.Server('kit-coord', environ=COORD, host='claude')):
             with self.subTest(host=server.caller.host):
                 codex = self.tree('.codex', 'worktrees', 'cx-%s' % server.caller.host)
                 err = self.error('worktree_remove', 'refused', server=server, target=codex)
@@ -277,7 +277,7 @@ class Entries(unittest.TestCase):
                 r = self.run_entry(os.path.join(REPO, 'hosts', 'codex', 'shell', 'mcp', 'kit_server.py'), name)
                 self.assertEqual(r.returncode, 2, r.stdout)
                 self.assertEqual(r.stdout, '')
-        self.assertIn('Claude only', self.run_entry(
+        self.assertIn('not served on Codex yet', self.run_entry(
             os.path.join(REPO, 'hosts', 'codex', 'shell', 'mcp', 'kit_server.py'), 'kit-coord').stderr)
 
 

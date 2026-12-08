@@ -198,8 +198,8 @@ class FiresTest(PushCase):
     def test_a_stand_in_is_found_by_the_configured_name_or_label_its_repo_gives(self):
         # the item's repo is a launcher label; the coordinator is keyed otherwise (Api.named_keys)
         self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
-                           schedule_repos=lambda: [('apm', '', 'Agentic-Project_Manager-Kit')],
-                           coordinators=lambda: {'kitc': 'Agentic-Project_Manager-Kit'},
+                           schedule_repos=lambda: [('apm', '', 'Some-Repo')],
+                           coordinators=lambda: {'kitc': 'Some-Repo'},
                            pm_folder=lambda: '')
         self.push = ResolvingPush({'kitc'})
         self.worker = self.make()

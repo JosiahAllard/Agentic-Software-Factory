@@ -16,6 +16,7 @@ PARENT = '00000000-0000-4000-8000-000000000002'
 TURN = '00000000-0000-4000-8000-000000000003'
 MODEL = 'gpt-6.2-astra'
 NEXT = '00000000-0000-4000-8000-000000000004'
+DELETE = object()      # a case value: remove the key instead of setting it
 
 
 def records(child=CHILD, turn=TURN, model=MODEL, report='Verdict: LAND'):
@@ -83,8 +84,9 @@ class CodeReview(unittest.TestCase):
             (0, 'source.subagent.thread_spawn.agent_role', 'reviewer'),
             (0, 'source.subagent.thread_spawn.parent_thread_id', CHILD),
             (0, 'parent_thread_id', CHILD), (0, 'parent_thread_id', 'alias'),
-            (0, 'history_mode', 'other'), (0, 'cli_version', 'future'),
-            (0, 'forked_from_id', PARENT), (0, 'projection_ordinal', None),
+            (0, 'history_mode', 'other'), (0, 'cli_version', DELETE), (0, 'cli_version', ''),
+            (0, 'cli_version', 7), (0, 'forked_from_id', PARENT),
+            (0, 'subagent_history_start_ordinal', 0), (0, 'projection_ordinal', None),
             (2, 'turn_id', NEXT), (2, 'model', ''), (2, 'effort', ''),
             (2, 'approval_policy', 'on-request'), (2, 'sandbox_policy.type', 'workspace-write'),
             (2, 'permission_profile.network', 'enabled'),
@@ -100,8 +102,16 @@ class CodeReview(unittest.TestCase):
                 keys = key.split('.')
                 for part in keys[:-1]:
                     target = target[part]
-                target[keys[-1]] = value
+                if value is DELETE:
+                    del target[keys[-1]]
+                else:
+                    target[keys[-1]] = value
                 self.assertEqual(self.read(changed).status, 'unverifiable')
+
+    def test_a_later_cli_version_of_the_same_shape_verifies(self):
+        rows = records()
+        rows[0]['payload']['cli_version'] = '0.180.0'
+        self.assertEqual(self.read(rows).status, 'verified')
 
     def test_lifecycle_evidence_is_unique_complete_and_top_level(self):
         rows = records()

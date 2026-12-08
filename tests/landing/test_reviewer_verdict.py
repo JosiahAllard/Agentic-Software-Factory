@@ -552,29 +552,33 @@ class SkillIds(unittest.TestCase):
 
 
 class ReadVerdict(unittest.TestCase):
-    def test_strict_projection_and_legacy_decisions_for_spaced_verdicts(self):
+    def test_spaced_truncated_and_lookalike_decisions_read_the_same_on_both_hosts(self):
         home = temp_home(self, prefix='kit-verdict-spacing-')
         conditional = 'LAND WITH FOLLOW-UP'
-        for text, strict, legacy in (
-                ('Verdict: LAND  WITH FOLLOW-UP', conditional, 'LAND'),
-                ('**Verdict:** land\twith\tfolLow up', conditional, 'LAND'),
-                ('Verdict: land with  followup', conditional, conditional),
-                ('Verdict: `land with follow  up`', conditional, 'LAND'),
-                ('Verdict: LAND W\u0130TH FOLLOW-UP', None, 'LAND'),
-                ('Verdict: LAND WITH', None, 'LAND'),
-                ('Verdict: LAND WITH unknown condition', None, 'LAND'),
-                ('Verdict: LAND if a test passes', None, 'LAND'),
-                ('Verdict: send\tback', 'SEND BACK', 'SEND BACK'),
-                ('**Verdict:** `send back` - two defects', 'SEND BACK', 'SEND BACK'),
-                ('Verdict: SEND BAC\u212a', None, 'SEND BACK'),
-                ('Verdict: SEND', None, None),
-                ('Verdict: LAND\nVerdict: LAND  WITH FOLLOW-UP or SEND BACK', None, None),
-                ('Verdict: LAND  WITH FOLLOW-UP\nVerdict: pending', None, None)):
+        for text, want in (
+                ('Verdict: LAND  WITH FOLLOW-UP', conditional),
+                ('**Verdict:** land\twith\tfolLow up', conditional),
+                ('Verdict: land with  followup', conditional),
+                ('Verdict: `land with follow  up`', conditional),
+                ('Verdict: LAND W\u0130TH FOLLOW-UP', conditional),    # a look-alike never downgrades
+                ('Verdict: LAND WITH', None),
+                ('Verdict: LAND WITH unknown condition', None),
+                ('Verdict: LAND (with follow-up KIT-X)', None),
+                ('Verdict: LAND, with follow-up', None),
+                ('Verdict: LAND + follow-up', None),
+                ('Verdict: LAND (two nits)', 'LAND'),
+                ('Verdict: LAND if a test passes', 'LAND'),
+                ('Verdict: send\tback', 'SEND BACK'),
+                ('**Verdict:** `send back` - two defects', 'SEND BACK'),
+                ('Verdict: SEND BAC\u212a', 'SEND BACK'),
+                ('Verdict: SEND', None),
+                ('Verdict: LAND\nVerdict: LAND  WITH FOLLOW-UP or SEND BACK', None),
+                ('Verdict: LAND  WITH FOLLOW-UP\nVerdict: pending', None)):
             with self.subTest(text=text):
                 native.plant(home, native.records(report=text))
                 self.assertEqual(CODEX.agent_verdict()(native.CHILD, {'CODEX_HOME': home}),
-                                 (True, strict, text))
-                self.assertEqual(AM.report_verdict(text), legacy)
+                                 (True, want, text))
+                self.assertEqual(AM.report_verdict(text), want)
 
     def test_the_last_anchored_line_of_the_final_report(self):
         cases = [

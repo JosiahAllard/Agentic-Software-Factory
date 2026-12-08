@@ -61,12 +61,13 @@ A landing is the latest `land_submit` of its branch: a new submission replaces t
 | final, did not land | not read | to report |
 | landed | the feed WARNING | to report, with the WARNING's text |
 | landed | a `LANDED` line, no WARNING | landed and on the hub feed |
+| landed | a `LANDED` line, no WARNING, and a `NOTE:` or `WARNING: <branch> landed ... check Done-when, then close ...` line of its own branch (a record its `Part-of:` or `Closes:` lines name that it did not hold pulled) | to report, with that line's text added |
 | landed | neither yet | in flight |
 | landed | no output named, or it cannot be read | to report, saying the feed cannot be told |
 
 The result record says nothing of the hub feed. `Lander.post_landing` says its `WARNING: the landing of <branch> was not posted to the hub feed (<why>); the landing stands` (docs/gate-landing.md "Landing feed") in the landing's own output, the `<stem>.<run_id>.land.log` of docs/gate-landing.md "Submitting a landing", after the last `result record:` line and before the `LANDED` line, which is what `outcome_block` returns. A successful post says nothing, so "on the hub feed" is read from a `LANDED` line with no WARNING. In the moments between the final record and the post, the output has neither.
 
-A `reported` mark counts only on a final record at the tip. A landing in flight stays in flight, so a failed landing cannot fall into the trimmed Reported section on a mark made before it failed.
+The NOTE is looked for in the outcome lines `outcome_block` returns (the last 60): one pushed out of them is not seen, and the landing stays on the hub feed section. A `reported` mark counts only on a final record at the tip. A landing in flight stays in flight, so a failed landing cannot fall into the trimmed Reported section on a mark made before it failed.
 
 A landing whose process died leaves a `running` record. `show` and `reported` finish it `error` as `gate.py wait-result` does (`result.finish_dead`, when `result.running_state` says `dead`), so it is to report, and `reported` marks it. A `running` record whose process cannot be told (no pid) stays in flight.
 

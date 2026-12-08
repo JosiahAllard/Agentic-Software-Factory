@@ -142,7 +142,12 @@ owner's), and an answer route that files in its own call (below) carries it, to 
 `filing`. A retry that fails the same way (the code and phrase `filing` already has) writes nothing and
 keeps the first `at`, so it moves no version an asker's `--if-version` holds. A mark (step 3, or
 `filing`) whose pin no longer holds writes nothing: the question was answered again, logged or marked
-done meanwhile, and the call that moved it does its own filing.
+done meanwhile, and the call that moved it does its own filing. A failed filing is pushed to the
+asker, naming `not filed into <repo>:<id> (<code>)`, even when it picked the answer up while it was
+being filed (docs/hub-push.md "Push notifications", "Who hears"): a final code tells it to handle the
+answer as unbound (`questions done <id> --unfiled "<why>" --why "<what you did>" --from <key> --if-version N`, or
+log it `--unfiled`); a code to retry tells
+it the hub files it again.
 
 The hub's refile job (`kitlib.hubsite.refile`, job `refile`, every 30 s, its first run 5 s after
 start, docs/hub-push.md "Push notifications", timed jobs) files again. Its first run is the full pass: every answered, bound question

@@ -1,6 +1,5 @@
 {
-    "_note": "Copy to <launcher.state_dir>/coordinators.json (machine state, not in git). The account each repo's main coordinator is on (keyed by repo; handoff keeps it current), and pm_session_id, the PM session launch.py stop refuses to stop. docs/launcher.md 'State files'.",
+    "_note": "Copy to <launcher.state_dir>/coordinators.json (machine state, not in git). The account each repo's main coordinator is on (keyed by repo; handoff keeps it current). docs/launcher.md 'State files'.",
     "app": 1,
-    "kit": 1,
-    "pm_session_id": "<PM session id: the .jsonl name under <account folder>/projects/*/>"
+    "kit": 1
 }

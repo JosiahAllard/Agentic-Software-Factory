@@ -21,7 +21,7 @@ class ReadOnlyServer(Server):
     def call(self, name, args):
         if name not in READ_TOOLS:
             return {'ok': False, 'error': {'code': 'forbidden', 'field': 'name',
-                                           'message': 'This server lists lock reads only; ask the PM for a '
+                                           'message': 'This server lists lock reads only; ask your caller for a '
                                                       'lock change.'}}, True
         return super().call(name, args)
 

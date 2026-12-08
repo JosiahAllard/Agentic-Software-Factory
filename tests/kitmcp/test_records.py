@@ -27,7 +27,8 @@ from tests.home import machine_config
 BACKLOG = inproc.load_tool('backlog')
 NAMES = ['backlog_add', 'backlog_pull', 'backlog_set', 'backlog_block', 'backlog_unblock', 'backlog_release',
          'backlog_close', 'backlog_retire']
-PM = {sessionmark.ENV: 'pm', sessionmark.SESSION_NAME_ENV: 'kit-pm'}
+OWNER = {sessionmark.SESSION_NAME_ENV: 'kit-owner'}         # the owner's own session: no mark, a name
+DEEP = {sessionmark.ENV: 'deep-worker'}
 ADD = {'summary': 'a thing to do', 'scope': ['tools/x.py'], 'found_on': 'none', 'why_not_folded': ADD_WHY}
 
 
@@ -95,7 +96,7 @@ class Case(unittest.TestCase):
 
 class Ceiling(Case):
     def test_the_owner_and_a_capabilities_all_role_get_the_eight_tools(self):
-        for mark in ({}, PM, {sessionmark.ENV: 'consultant'}):
+        for mark in ({}, OWNER, DEEP, {sessionmark.ENV: 'consultant'}):
             with self.subTest(mark=mark):
                 listed = self.server(mark).tool_list()
                 self.assertEqual([t['name'] for t in listed], NAMES)
@@ -105,7 +106,8 @@ class Ceiling(Case):
                     self.assertEqual(t['inputSchema']['required'][:2], ['checkout', 'id'])
 
     def test_an_unlisted_or_unmarked_host_session_gets_none_and_every_call_is_refused(self):
-        for mark in ({sessionmark.ENV: 'senior-worker'}, {sessionmark.ENV: 'no-such-role'}):
+        for mark in ({sessionmark.ENV: 'senior-worker'}, {sessionmark.ENV: 'no-such-role'},
+                     {sessionmark.ENV: 'pm'}):          # pm: the retired PM role is unlisted
             with self.subTest(mark=mark):
                 server = self.server(mark)
                 self.assertEqual(server.tool_list(), [])
@@ -128,37 +130,37 @@ class Ceiling(Case):
 
 class Writes(Case):
     def test_add_and_set_as_a_role_run_as_the_cli_with_the_servers_session_and_audit_via_mcp(self):
-        server = self.server(PM)
+        server = self.server(OWNER)
         lines = self.ok(server, 'backlog_add', id='FOO', **ADD)
         self.assertTrue(any(l.startswith('WROTE ') for l in lines), lines)
-        lines = self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='pm', effort='s',
+        lines = self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='owner', effort='s',
                         add_scope=['tools/y.py'], body='more words')
         self.assertTrue(any(l.startswith('WROTE ') for l in lines), lines)
         shown = '\n'.join(self.record('FOO'))
         self.assertIn('priority: 2', shown)
-        self.assertIn('priority_by: pm', shown)
+        self.assertIn('priority_by: owner', shown)
         self.assertIn('effort: s', shown)
         self.assertIn('scope: tools/y.py', shown)
         self.assertIn('more words', shown)
         self.assertEqual([(x['verb'], x['id'], x['role'], x['session'], x['via'], x['store_sha'])
-                          for x in self.lines()], [('set', 'FOO', 'pm', 'kit-pm', 'mcp', self.tip())])
+                          for x in self.lines()], [('set', 'FOO', 'owner', 'kit-owner', 'mcp', self.tip())])
 
     def test_a_pull_is_owned_by_the_servers_session(self):
         """pulled_session is the server's PM_KIT_SESSION_NAME (Caller.session): a subagent's call runs
         in its session's server, so its pull carries the parent session's name."""
-        server = self.server(PM)
+        server = self.server(OWNER)
         self.ok(server, 'backlog_add', id='FOO', **ADD)
         self.repo.git('checkout', '-q', '-b', 'kit/foo')        # the checkout's own branch is the pull's
         self.ok(server, 'backlog_pull', id='FOO', reason='the next thing to build')
         shown = [l.strip() for l in self.record('FOO')]
         self.assertIn('pulled_by: kit/foo', shown)
-        self.assertIn('pulled_session: kit-pm', shown)
+        self.assertIn('pulled_session: kit-owner', shown)
 
     def test_a_write_that_changes_nothing_says_so(self):
-        server = self.server(PM)
+        server = self.server(OWNER)
         self.ok(server, 'backlog_add', id='FOO', **ADD)
-        self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='pm', effort='s')
-        self.assertEqual(self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='pm', effort='s')[-1],
+        self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='agent', effort='s')
+        self.assertEqual(self.ok(server, 'backlog_set', id='FOO', priority=2, priority_by='agent', effort='s')[-1],
                          'nothing changed; nothing was written')
 
     def test_an_owner_row_is_refused_for_the_owner_too_and_the_cli_takes_it(self):
@@ -177,7 +179,7 @@ class Writes(Case):
 
     def test_a_block_with_no_end_gets_the_end_refusal(self):
         """The server's block meets plan.hold_end_error as the CLI's does, and writes nothing."""
-        server = self.server(PM)
+        server = self.server(OWNER)
         self.ok(server, 'backlog_add', id='FOO', **ADD)
         before = self.tip()
         err = self.error(server, 'backlog_block', 'usage', id='FOO', on=['owner'], reason='waits on the owner')
@@ -194,7 +196,7 @@ class Writes(Case):
 
 class Errors(Case):
     def test_each_error_kind(self):
-        server = self.server(PM)
+        server = self.server(OWNER)
         self.assertEqual(self.error(server, 'backlog_close', 'invalid', id='FOO')['field'], 'reason')
         self.assertEqual(self.error(server, 'backlog_close', 'invalid', id='FOO', reason='r', as_='x')['field'], 'as_')
         self.assertEqual(self.error(server, 'backlog_add', 'invalid', id='FOO', **dict(ADD, scope=[1]))['field'], 'scope')

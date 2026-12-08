@@ -46,7 +46,7 @@ stays as it was while it is claimed ("Saved state").
 A store or a cap that cannot be read is a note in the job's health, never a failure. A run is a
 skip with a note, never a failure, when sessions.json or the usage crossover's state cannot be
 read (a LaunchError) or the process listing times out or fails (a RuntimeError or an OSError).
-So none of them, however long it lasts, makes the hub push `job fill-watch failing` to the PM.
+So none of them, however long it lasts, counts toward the job's `job fill-watch failing` event.
 
 ## The nudge
 
@@ -64,7 +64,7 @@ to holds the hub cannot see (a hold given only in a message, a checkpoint the hu
 of). A hold set with `launch.py fill-hold` sends no nudge at all ("Fill hold and usage").
 
 At most 5 ids are shown, then `+N more`. It carries record ids, counts and the kit's own
-stand-down codes, never free text. Nothing goes to the PM.
+stand-down codes, never free text.
 
 One push per change: the job keeps what it last told each coordinator (free, startable ids and
 stand-down reason) and pushes again only when one of them differs. A coordinator with no free
@@ -85,7 +85,7 @@ key:
     20 minutes run from the nudge that names the slot. A nudge for new ids alone keeps it.
 - `in_flight`: the in-flight count last read.
 - `pulled`, once set: the `since` of the episode the hub auto-pulled for ("Auto-pull").
-- `pm`: an older hub's mark of the episode it told the PM of, read and left alone.
+- `pm`: an older hub's mark of an episode, read and left alone.
 
 A key is dropped when its coordinator is forgotten (above). Its entry stays as it was while its
 store cannot be read, while the usage crossover claims it, and when a hub stop ends the run before
@@ -97,8 +97,8 @@ A file that is not a JSON object (a crash's NUL bytes, not JSON, another JSON ty
 `kitlib.fs.quarantine.read_json`) and read as absent, and that run's note starts by naming where it
 went. It is the same as removing the file: every live coordinator is nudged once more and each
 `since` starts again. A JSON object whose entries are not that shape, or a file that cannot be
-read or moved, fails the run before anything is sent or written: the runner pushes `job
-fill-watch failing` to the PM at the third failure. Such a file is never read as empty. To
+read or moved, fails the run before anything is sent or written: the runner raises `job
+fill-watch failing` at the third failure (in hub health, pushed to nobody). Such a file is never read as empty. To
 recover, fix the entry the failure names or remove the file.
 
 ## Stand-down
@@ -154,7 +154,7 @@ coordinator's told state is dropped, so when it ends the episode starts afresh: 
 auto-pull 20 minutes later. Its waits pairs are kept, so a pair already pushed is not pushed
 again.
 
-- A fill hold: `hold machine` or `hold repo`. The PM sets it with
+- A fill hold: `hold machine` or `hold repo`. A coordinator or the owner sets it with
   `python <kit>/tools/launch.py fill-hold --repo NAME --reason TEXT [--until ISO]` (`--machine` in
   place of `--repo` for every repository; NAME is a `launcher.repos` name and covers every
   coordinator of that repository), ends it with `fill-hold --repo NAME --clear` (or
@@ -165,12 +165,12 @@ again.
   or holds another shape is `unread` (fails closed: the nudge and the waits notices go on, the
   nudge names `unread`, nothing is pulled). `fill-hold` then refuses to list, set or clear one
   hold; `fill-hold --machine --clear` is the way out: it removes the file and every hold in it,
-  and the PM sets again the holds it still wants.
+  and whoever set them sets again the holds still wanted.
 - Usage: `usage all>=95%` while every signed-in account in `launcher.accounts` has its week
   (`accounts.week_rows`, the rule of docs/launcher.md "Usage") at or over `fill_watch.USAGE_LIMIT`,
   which is `accounts.HEADROOM_LIMIT` (95), the line launches refuse at and the usage crossover's
   target limit; no key sets it. One account under it keeps the watch going: the work can move
-  there (the PM's hand-off). Each account counts at its newest reading, however stale (owner,
+  there (a hand-off). Each account counts at its newest reading, however stale (owner,
   2026-11-06): usage never falls until the reset, whose time the reading holds, and a reset passed
   counts 0%. Only an account with no reading (or no week in it) is unknown, and it counts as
   headroom, as `launch.py pick-account` counts it (owner: fail open); no signed-in account, or

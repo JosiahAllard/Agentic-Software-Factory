@@ -71,7 +71,7 @@ def lock_mcp(event, ctx, tool, role):
     who = unowned_name(ctx) if unowned_chat(event, ctx) else ctx.session_role(event)
     what ='%s changes the machine lock and is the owner\'s alone (ARCHITECTURE.md "Guard rules").' % name
     status = 'python %s status' % lock_tool(ctx)
-    return refuse('lock-mcp', role, what + ' This session is %s. Ask the owner (through the PM) to make the change; '
+    return refuse('lock-mcp', role, what + ' This session is %s. Ask the owner to make the change; '
                   'the read tools (lock_snapshot, lock_run, lock_hold) stay open. To see the lock state:' % who, status)
 
 

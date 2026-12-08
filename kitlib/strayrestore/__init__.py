@@ -10,7 +10,7 @@ the blob at the same path in the tip of a local branch (refs/heads/*) or a remot
                            folder, matched again from the moved bytes, and only then discarded
                            (restored to HEAD, or deleted when untracked). One log line per restore.
   why_not(mark, tree)   -> why a session with this mark may not run it, or None (unmarked and the
-                           owner's, pm, coordinator, lander may).
+                           owner's, coordinator, lander may).
   allowed(mark, tree)   -> why_not is None.
 
 Nothing here prints, parses arguments or exits.
@@ -32,7 +32,7 @@ UNDELETE = 'UNDELETE'       # deleted in the work tree only ( D): HEAD's file is
 LEAVE = 'LEAVE'             # not proven lossless: never touched
 
 ACTIONS = {DELETE: 'deleted', RESTORE: 'restored', UNDELETE: 'undeleted'}
-ROLES = ('pm', 'coordinator', 'lander')
+ROLES = ('coordinator', 'lander')
 REF_PREFIXES = ('refs/heads/', 'refs/remotes/')
 FILE_MODES = ('100644', '100755')
 UNMERGED = ('DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU')
@@ -57,8 +57,8 @@ def _after_check(full):
 def why_not(mark, tree=None):
     """Why a session with this mark may not run it, or None. Unmarked is the owner's, unless a
     host whose chats are never the owner runs above it or the process tree cannot be read
-    (kitlib.host.registry.unowned_caller; `tree` stands in for this process's ancestors); the pm,
-    coordinator and lander marks may."""
+    (kitlib.host.registry.unowned_caller; `tree` stands in for this process's ancestors); the
+    coordinator and lander marks may (the retired pm mark may not)."""
     if mark is None:
         from kitlib.host import registry
         why = registry.unowned_caller(tree)

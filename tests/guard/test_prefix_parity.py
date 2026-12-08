@@ -134,7 +134,7 @@ class Twins(unittest.TestCase):
                     self.assertEqual(twin(prefixed), twin(bare))
 
     def test_a_main_session_by_either_mark(self):
-        for mark in ('coordinator', 'pm', 'deep-worker', 'consultant', 'plain', 'owner', 'Coordinator'):
+        for mark in ('coordinator', 'deep-worker', 'consultant', 'plain', 'owner', 'Coordinator'):
             for tool, data, cwd in self.rows:
                 with self.subTest(mark, tool=tool, data=data):
                     bare = decide(event(tool, data, cwd), self.w.ctx(environ={context.ROLE_ENV: mark}))

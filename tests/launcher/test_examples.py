@@ -59,7 +59,7 @@ class ExamplesTest(unittest.TestCase):
         self._copy(SESSIONS_EXAMPLE, state.SESSIONS)
         self._copy(COORDINATORS_EXAMPLE, state.COORDINATORS)
         coordinators = state.read_coordinators(self.settings)
-        self.assertIn("pm_session_id", coordinators)
+        self.assertNotIn("pm_session_id", coordinators)
         repos = {e["repo"] for _, e in state.entries(state.read_sessions(self.settings)) if e["agent"]}
         for repo in repos:
             self.assertIn(repo, coordinators)

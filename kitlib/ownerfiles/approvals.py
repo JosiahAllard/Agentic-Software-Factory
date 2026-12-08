@@ -105,7 +105,7 @@ The document (collection `approvals`, ids A-<n>):
   created_at  ISO time with offset
   decision, decided_at, sig      once decided (sig on an approval only)
   commit, consumed_at            once consumed
-  superseded  {by, from, at}     once the PM or the repository's coordinator marked a decided,
+  superseded  {by, from, at}     once the repository's coordinator marked a decided,
                                  unconsumed approval superseded by approval `by` (A-<n>) or a
                                  commit `by` on main (supersede_fields); the stored status and
                                  the decision stay, and status_at reads SUPERSEDED; not covered
@@ -192,7 +192,7 @@ PENDING_OP_TTL_S = 24 * 3600    # an op request not decided within 24 hours is e
 APPROVAL_LIFE_S = 30 * 86400    # a file approval, used or not, holds 30 days (or until spent)
 APPROVED_TTL_S = 24 * 3600      # an op approval lasts 24 hours
 DENIAL_PENDING_S = 24 * 3600    # a denial stays pending owner input this long after decided_at
-                                # (kitlib.hubsite.store.approval_decided; the PM's ruling)
+                                # (kitlib.hubsite.store.approval_decided; the owner's ruling)
 TRAILER = 'Owner-Approval'      # the trailer that carries one (kitlib.ownerfiles.rules)
 
 PENDING, APPROVED, DENIED = 'pending', 'approved', 'denied'

@@ -41,4 +41,4 @@ A new session kind: a role file, a launcher verb if it starts differently, a sta
 
 ## Reference
 
-docs/launcher.md, docs/pm-start.md, docs/session-watch.md, docs/pm-first-run.md, docs/coord-state.md, docs/preflight.md ("Agent start block").
+docs/launcher.md, docs/pm-start.md, docs/session-watch.md, docs/coord-state.md, docs/preflight.md ("Agent start block").

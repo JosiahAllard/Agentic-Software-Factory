@@ -1704,7 +1704,7 @@ class WriteCase(VerbCase):
                                  str(doc['version'])), ['LOGGED Q-1000'])
 
     def test_questions_since_lists_the_ones_written_at_or_after_it(self):
-        # the PM-start digest's command (docs/pm-start.md "Filed answers")
+        # `questions --since`: the questions written at or after a time
         self.ask()
         written = self.direct('/questions')['items'][0]['updated_at']
         self.assertEqual(self.ok('questions', '--since', written),

@@ -4,7 +4,7 @@
   RemindersJob(path, ...)       its run(ctx): one look at the reminders file
 
 Every EVERY_S the job reads the reminders file (pm_start.reminders_file: [{"due": "YYYY-MM-DD",
-"text": "..."}], the file the PM start checklist reads) and takes the entries due today or
+"text": "..."}], the owner's reminders file) and takes the entries due today or
 earlier. Its health note is the due count and the first one's text (the job's "show"). The
 reminders not raised before get one `due` job event, pushed to nobody (detail: how many
 are new). kitlib.hubsite.jobs allows only a token as detail, so the text is not in the push, and
@@ -18,7 +18,7 @@ nothing when the hub has no push worker, and a restart drops pushes still owed),
 note, which shows the due count and the first text on every run, is the lasting record. A crash
 between the hand-over and the state write repeats a push. A key whose reminder left the file is
 dropped. A state file that cannot be read counts as empty.
-The job never edits the reminders file: removing a reminder is the PM's call.
+The job never edits the reminders file: removing a reminder is the owner's call.
 
 A malformed entry (not an object, no text, a due that is not a date) is skipped and does not
 stop the others; the run then raises, naming how many were skipped, so health shows it. While

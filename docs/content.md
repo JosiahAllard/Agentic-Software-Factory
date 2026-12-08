@@ -73,7 +73,7 @@ a numbered checklist, one line per step with its
 command, a "Never" list, then "Details:" pointers. It names a role bare (the analyst role), the
 kit's folder as `<kit>` (`<kit>/docs/gate.md`), and an edit as "your file-edit tool"; commits go
 through `python <kit>/tools/commit.py -C <worktree>`, which takes the host from `PM_KIT_HOST`. The
-coordinator, PM and worker role files say what a bare role name and `<kit>` are on their host.
+coordinator and worker role files say what a bare role name and `<kit>` are on their host.
 
 A repository holds no stubs of the kit's tools: every command a skill, role or the
 default profile shows is `python <kit>/tools/<name>.py`, with `-C <worktree>` (or `<repo>`,
@@ -121,7 +121,7 @@ A pack is content a repository can turn off: skills and MCP servers that ship as
 
 - **Plugin.** Each pack's plugin is `kitlib.host.registry` `PACK_PLUGINS` (`creative`: `pm-kit-creative`, installed as `pm-kit-creative@pm-kit` from the same marketplace; `plugin_ids`, `pack_plugin_id`). Claude's renderer writes its manifest at `hosts/claude/shell/packs/<pack>/.claude-plugin/plugin.json` (and the platform files, see "Manifests"): the kit's version, `"skills": ["./skills/"]`, and each pack server the kit's plugin runs (`PACK_SERVER_PLUGIN`: `blender` and `comfy`, whose tools become `mcp__plugin_pm-kit-creative_<server>__<tool>`), its script reached as `${CLAUDE_PLUGIN_ROOT}/../../../../../mcp/<server>_server.py`. `suno` is the owner's user-scope server and stays out of every manifest; the pack lists it so the launcher can refuse `--mcp suno` where the pack is off. A pack server PACK_SERVER_PLUGIN gives another plugin than its pack's, or a pack with no plugin, refuses the render.
 - **Placement.** The pack's skills stay in `content/packs/<pack>/skills/` in the checkout; the plugin export copies them under the pack root (docs/plugin-source.md "Layout"), since a plugin's `skills` cannot reach above its root. The core manifest names `./content/skills/`, which holds no pack skill, so none loads twice. Codex has one plugin and no per-repository switch: its manifest names `./content/skills/` and each pack's folder.
-- **Turning it off.** A repository's `.kit.json` `packs.creative: false` (docs/kit-json.md) starts its launched sessions with `enabledPlugins` `pm-kit-creative@pm-kit` false (docs/launcher.md "Session settings"). The PM and sessions the owner starts by hand keep it.
+- **Turning it off.** A repository's `.kit.json` `packs.creative: false` (docs/kit-json.md) starts its launched sessions with `enabledPlugins` `pm-kit-creative@pm-kit` false (docs/launcher.md "Session settings"). Sessions the owner starts by hand keep it.
 - **Core does not depend on a pack.** No core skill file cites a pack skill's folder, and no `tools/` or `kitlib/` file names one, except `coordinator-dispatch/creative.md`, the brief block for creative work (tests/content/test_packs.py `core_cites`).
 
 ## Tokens
@@ -332,7 +332,7 @@ Sections 1-7, what the agent is given, in the order it gets it:
 5. **At start**: what the start hooks add past the header for a session marked with the role
    (`PM_KIT_ROLE`) in the repository: the adapter's `start_text` for each part `start_parts` says
    the role runs (the plain hook, then each named part, labelled), the same call `boot/hook.py`
-   makes, so the view is what the hooks write. For the PM and the coordinator that runs their start
+   makes, so the view is what the hooks write. For the coordinator that runs its start
    checks. A host without `start_text` is shown as not known, never guessed.
 6. **Skills**: `content/skills` and each pack's skill folder, where the host has skills, and a note when the role's tool list
    leaves out the host's skill tool.

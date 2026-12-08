@@ -1151,7 +1151,7 @@ class ComputedCheckoutReads(Base):
 
     # (label, role, environ): two subagents and two marked main sessions
     SESSIONS = (('senior-worker', 'senior-worker', {}), ('reviewer', 'reviewer', {}),
-                ('pm', None, {context.ROLE_ENV: 'pm'}), ('coordinator', None, {context.ROLE_ENV: 'coordinator'}))
+                ('coordinator', None, {context.ROLE_ENV: 'coordinator'}), ('deep-worker', None, {context.ROLE_ENV: 'deep-worker'}))
 
     def each(self, rows, check):
         for shell, text in rows:

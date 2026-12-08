@@ -122,18 +122,18 @@ def screen(action, environ):
     refusal = getattr(action, 'refusal', '')
     if refusal:
         return _deny('host-shell', 'A Codex agent session runs only calls the kit guard can judge, and %s.' % refusal,
-                     'run it as one plain command in PowerShell or Git Bash, or return it to the PM', action)
+                     'run it as one plain command in PowerShell or Git Bash, or return it to your caller', action)
     d = role_edit(action, mark)
     if d is not None:
         return d
     if action.kind == 'other' and action.tool not in ALLOWED_TOOLS:
         return _deny('host-tool', '%s is not a tool the kit has reviewed for a Codex agent session: no guard '
                      'rule can see what it does.' % (action.tool or 'This tool'),
-                     'return the operation to the PM, who can do it or add the tool to the kit\'s review', action)
+                     'return the operation to your caller, who can do it or have the kit review the tool', action)
     if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)):
         return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only the '
                      'machine lock\'s and the kit server\'s read tools here.' % action.tool,
-                     'use those read tools, or return the operation to the PM', action)
+                     'use those read tools, or return the operation to your caller', action)
     if action.kind == 'shell':
         found = patch_in_shell(action)
         if found:

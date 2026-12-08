@@ -16,12 +16,11 @@ from .world import bash, event, ps
 
 OWNER = ({}, False)
 SUB = ({}, True)
-PM = ({context.ROLE_ENV: 'pm'}, False)
 COORDINATOR = ({context.ROLE_ENV: 'coordinator'}, False)
 WORKER = ({context.ROLE_ENV: 'worker'}, False)
 PLAIN = ({context.ROLE_ENV: 'plain'}, False)
 ODD = ({context.ROLE_ENV: 'no-such-role'}, False)
-AGENTS = (SUB, COORDINATOR, WORKER, PLAIN, ODD, PM)
+AGENTS = (SUB, COORDINATOR, WORKER, PLAIN, ODD)
 FREE = (OWNER,)
 
 
@@ -70,7 +69,7 @@ class OutsideGit(Base):
     def test_the_binding_default_is_agent_sessions(self):
         ev = lambda environ, sub: action(event('Bash', {'command': 'x'}, self.w.wt, sub=sub))
         for (environ, sub), binds in ((SUB, True), (COORDINATOR, True), (WORKER, True), (PLAIN, True),
-                                      (ODD, True), (PM, True), (OWNER, False)):
+                                      (ODD, True), (OWNER, False)):
             with self.subTest(environ=environ, sub=sub):
                 self.assertIs(bool(rules.ledger_wide_binds(ev(environ, sub), self.w.ctx(environ=environ))), binds)
         self.refused(lambda sub: bash('rm -r rulings', self.pm, sub), 'rm -r rulings')
@@ -185,7 +184,7 @@ class OutsideGit(Base):
     def test_the_pm_tool_run_in_the_folder_is_a_stand_in(self):
         tool = W.fwd(os.path.join(self.w.kit_dir, 'tools', 'ledger.py'))
         self.not_ledger(lambda sub: bash('python "%s" conflicts --repo kit --topic t --key k --text r' % tool,
-                                         self.folder, sub), 'ledger.py', sessions=(PM,))
+                                         self.folder, sub), 'ledger.py', sessions=(COORDINATOR,))
 
 
 class SplitLedger(Base):

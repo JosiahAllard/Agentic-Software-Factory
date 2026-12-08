@@ -1,6 +1,6 @@
 """Read-only startup checks reusable by session-host adapters.
 
-Reuse the coordinator check functions (and the machine config check for a PM mark), without invoking Claude process discovery,
+Reuse the coordinator check functions (and the machine config check), without invoking Claude process discovery,
 automatic kit updates, a watcher, or any installation/scheduling operation.
 """
 import datetime
@@ -66,38 +66,35 @@ def shared_checks(role, cwd, repo_name=None, state_note=None, now=None,
     `machine_config`: the machine config the coordinator's ledger line reads (default
     kitlib.config.user.user_config(), read only for a coordinator with a repo_name; one that
     cannot be read gives the rulebook line's "unknown" row, and any other error reading it is a 'could not check ledger' row).
-    `config_lines`: the machine config check, right after the standing lines for a coordinator and
-    alone for a pm mark, which has no checklist of its own any more (default
-    kitlib.coordinatorstart.configcheck.lines)."""
-    if role not in {'pm', 'coordinator'}:
+    `config_lines`: the machine config check, right after the standing lines (default
+    kitlib.coordinatorstart.configcheck.lines). Only a coordinator gets checks: the retired pm mark
+    gets none."""
+    if role != 'coordinator':
         return ()
     now = now or datetime.datetime.now().astimezone()
     rows, checks = [], []
     config_check = ('machine_config', config_lines or configcheck.lines)
-    if role == 'pm':
-        checks.append(config_check)
-    else:
-        cfg = coordinator_config if coordinator_config is not None else _config(coordinatorstart.load_config, 'coordinator', rows)
-        checks += [('standing', lambda: coordinatorstart.context(cfg, live=False).splitlines()),
-                   config_check]
-        if repo_name:
-            checks.append(('cap', lambda: coordinatorstart.cap(cfg, repo_name, now.date())))
-            checks.append(('ledger', lambda: coordinatorstart.ledger_lines(
-                machine_config if machine_config is not None else _quiet(kuser.user_config), repo_name)))
-        if state_note:
-            note = os.path.realpath(state_note)
-            root = os.path.realpath(cwd)
-            from kitlib.git import repo
-            place = repo.classify(cwd)
-            main = repo.main_checkout_toplevel(cwd, place)
-            if main:
-                root = os.path.realpath(main)
-            try:
-                inside = os.path.commonpath((note, root)) == root
-            except ValueError:
-                inside = False
-            if not os.path.isabs(state_note) or inside:
-                rows.append('state note must be an absolute path outside the checkout')
+    cfg = coordinator_config if coordinator_config is not None else _config(coordinatorstart.load_config, 'coordinator', rows)
+    checks += [('standing', lambda: coordinatorstart.context(cfg, live=False).splitlines()),
+               config_check]
+    if repo_name:
+        checks.append(('cap', lambda: coordinatorstart.cap(cfg, repo_name, now.date())))
+        checks.append(('ledger', lambda: coordinatorstart.ledger_lines(
+            machine_config if machine_config is not None else _quiet(kuser.user_config), repo_name)))
+    if state_note:
+        note = os.path.realpath(state_note)
+        root = os.path.realpath(cwd)
+        from kitlib.git import repo
+        place = repo.classify(cwd)
+        main = repo.main_checkout_toplevel(cwd, place)
+        if main:
+            root = os.path.realpath(main)
+        try:
+            inside = os.path.commonpath((note, root)) == root
+        except ValueError:
+            inside = False
+        if not os.path.isabs(state_note) or inside:
+            rows.append('state note must be an absolute path outside the checkout')
     if lock_reader is not None:
         checks.append(('machine', lambda: machine_lines(lock_reader())))
     else:

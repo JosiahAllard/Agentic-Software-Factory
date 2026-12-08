@@ -304,7 +304,7 @@
     pickDetail(at);
   }
 
-  // Inbox: the PM's answers to questions the owner asks in a note (on a question, to-do or story).
+  // Inbox: the agents' answers to questions the owner asks in a note (on a question, to-do or story).
   function goInbox(ref){
     const m = state.inbox.filter(x => x.ref === ref);
     state.section = "inbox"; if (m.length) state.ifilter = m.some(x => !x.read) ? "unread" : "read"; state.repo = ""; $("#repo").value = "";
@@ -322,7 +322,7 @@
       .sort((a,b) => String(b.at||"").localeCompare(String(a.at||"")));
     if (!rows.length) {
       const msg = state.ifilter === "unread"
-        ? ["No unread answers", "Ask the PM anything in a question's note; its answer lands here."]
+        ? ["No unread answers", "Ask anything in a question's note; the answer lands here."]
         : ["Nothing read yet", "Answers you mark read move here."];
       show([], el("div", {class:"empty"}, el("strong", {text: ready ? msg[0] : NOT_READY}), ready ? msg[1] : NOT_READY_WHY));
       return;
@@ -336,7 +336,7 @@
       const head = el("div", {class:"meta"},
         el("span", {class:"id", text: m.id}),
         m.repo ? el("span", {class:"chip", text: m.repo}) : null,
-        el("span", {text: "from " + (m.from || "PM")}),
+        el("span", {text: "from " + (m.from || "an agent")}),
         m.at ? el("span", {text: when(m.at)}) : null);
       const parts = [head];
       if (m.title) parts.push(el("h2", {text: m.title}));

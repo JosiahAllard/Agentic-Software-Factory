@@ -3941,7 +3941,7 @@ class FileViews(BindViews):
 
 class FilingTest(ApiCase):
     """An answer to a question bound to a record is filed into the record (record_answer) and
-    the question marked `filed`; a failure leaves it `answered`, with `filing`, for the PM; a
+    the question marked `filed`; a failure leaves it `answered`, with `filing`, for its asker; a
     crash anywhere is mended by POST questions/file (docs/hub-questions.md "A question bound to a
     record")."""
 
@@ -4653,7 +4653,7 @@ class AnswerStoreTest(trw.Case):
 
 class AnswerNoStoreTest(trw.Case):
     """An answer bound to a record of a repository whose .kit.json names no backlog store: the
-    implicit store is refused as `no_store`, which the filing leaves to the PM."""
+    implicit store is refused as `no_store`, which the filing leaves to its asker."""
 
     def setUp(self):
         trw.Case.setUp(self)        # not named(): the implicit default store

@@ -62,7 +62,7 @@ WARNING line last in "lines" (condition_met's "unblocked" true). The
 implicit `ref` store (no "backlog".store in `.kit.json`) is refused as `store` before any write,
 since its refusal names the PM data worktree's path; answer refuses it as `no_store` instead, a
 code the hub's filing alone reads (kitlib.hubsite.api file_answer, which leaves that answer to
-the PM). Anything else is raised as it is.
+its asker). Anything else is raised as it is.
 """
 import hashlib
 

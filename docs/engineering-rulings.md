@@ -25,7 +25,7 @@ The asker keeps working: an engineering question never parks an item for long.
 3. Send it back to the coordinator instead when unsure, when the change is hard to reverse, or when it crosses repos.
 
 ## How the owner keeps oversight
-- **Review flags:** the owner names an item, area or record prefix ("review designs: EX-API-*"). The PM keeps the list in config `eng_review`. Matching questions go to the hub instead of being decided, by the consultant or the PM.
+- **Review flags:** the owner names an item, area or record prefix ("review designs: EX-API-*"). The owner keeps the list in config `eng_review`. Matching questions go to the hub instead of being decided, by the consultant or the coordinator.
 
 ## Kit pieces
 - **Coordinator standing line:** `kitlib.coordinatorstart.ENG_LINE` carries the filing format, the consultant as recipient, and the owner-only list. The coordinator's start adds it only when `coordinator_start.eng_filing` is `true` in the machine config; absent or any other value adds nothing.

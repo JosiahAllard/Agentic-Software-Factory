@@ -2,8 +2,8 @@
 (kitlib/backlog/roles.py) the caller's role check decides, never a cited id. Past `unset` every
 argument is a keyword, so the old sixth positional ruling slot is a TypeError and nothing is
 written. Re-pricing an owner-priced record (set-price-owner) is refused until the role check ran;
-a priority-1/pm price, role checked, is written with no `priority_ruling` and no `Ruling:` line in
-the store commit. The ruling id is made up and built at
+a priority-1/owner price, role checked, is written with no `priority_ruling` and no `Ruling:` line in
+the store commit. A new `pm` price, the retired PM role's, is refused. The ruling id is made up and built at
 run time, so no ruling id is written here."""
 import unittest
 
@@ -13,7 +13,7 @@ from kitlib.backlog.errors import Refusal, Usage
 from tests.backlog.helpers import StoreCase, priced, rec
 
 RULING = 'R-' + '9001'        # made up; never a real ruling
-PM_ONE = [('priority', ['1']), ('priority_by', ['pm'])]
+OWNER_ONE = [('priority', ['1']), ('priority_by', ['owner'])]
 
 
 class NoRuling(StoreCase):
@@ -26,14 +26,14 @@ class NoRuling(StoreCase):
         self.seed(rec('FOO'))
         before = self.get('FOO').text
         with self.assertRaises(TypeError):
-            self.verb('set', 'FOO', PM_ONE, (), RULING, role_checked=True)
+            self.verb('set', 'FOO', OWNER_ONE, (), RULING, role_checked=True)
         self.assertEqual(self.get('FOO').text, before)
         self.assertIsNone(self.get('FOO').get('priority_ruling'))
 
     def test_a_ruling_keyword_is_no_parameter(self):
         self.seed(rec('FOO'))
         with self.assertRaises(TypeError):
-            self.verb('set', 'FOO', PM_ONE, ruling=RULING)
+            self.verb('set', 'FOO', OWNER_ONE, ruling=RULING)
         self.assertEqual(self.get('FOO').get('priority'), '-')
 
     def test_without_the_role_check_repricing_an_owner_priced_record_is_refused(self):
@@ -47,15 +47,27 @@ class NoRuling(StoreCase):
         foo = self.get('FOO')
         self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('3', 'owner'))
 
-    def test_role_checked_a_pm_price_of_one_is_written_with_no_ruling(self):
+    def test_role_checked_an_owner_price_of_one_is_written_with_no_ruling(self):
         self.seed(rec('FOO'))
-        change = self.verb('set', 'FOO', PM_ONE, (), role_checked=True)
+        change = self.verb('set', 'FOO', OWNER_ONE, (), role_checked=True)
         foo = self.get('FOO')
-        self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('1', 'pm'))
+        self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('1', 'owner'))
         self.assertIsNone(foo.get('priority_ruling'))
         self.assertIsNone(change.ruling)
         self.assertEqual(change.subject, 'backlog: set FOO')
         self.assertNotIn('Ruling:', self.store_message())
+
+    def test_a_new_pm_price_is_refused_and_nothing_is_written(self):
+        # the PM role is retired: an old record's `priority_by: pm` still reads, a new one is refused
+        self.seed(rec('FOO'))
+        before = self.get('FOO').text
+        for changes in ([('priority', ['1']), ('priority_by', ['pm'])], [('priority_by', ['pm'])]):
+            with self.subTest(changes):
+                with self.assertRaises(Usage) as cm:
+                    self.verb('set', 'FOO', changes, (), role_checked=True)
+                self.assertIn('`--priority-by pm` is retired', str(cm.exception))
+                self.assertIn('Instead: `--priority-by owner`', str(cm.exception))
+                self.assertEqual(self.get('FOO').text, before)
 
     def test_the_hub_owner_route_shape_passes_the_body_by_keyword(self):
         # kitlib/hubsite/recordwrite.py: plan_set(s, ctx, rid, changes, unset, body=body, ...)

@@ -37,7 +37,7 @@ METADATA_METHODS = frozenset({'thread/read', 'thread/list', 'thread/loaded/list'
                             'permissionProfile/list', 'configRequirements/read', 'config/read'})
 CONTROLLER_METHODS = METADATA_METHODS | {'thread/start', 'thread/resume', 'turn/start',
                                        'turn/interrupt', 'command/exec'}
-SESSION_ONLY = frozenset({'pm', 'coordinator', 'deep-worker', 'consultant', 'lander'})
+SESSION_ONLY = frozenset({'coordinator', 'deep-worker', 'consultant', 'lander'})
 IDENTIFIER = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z')
 
 
@@ -157,7 +157,7 @@ def evaluate_bound(event, binding, ctx=None, profile=None, environ=None):
     except Exception as error:
         _log(None, None, environ)
         return _deny('The Codex kit broker cannot clear this call (%s: %s). Report the event and error to '
-                     'the PM. [kit guard: rule=host-runtime-error role=subagent]' % (type(error).__name__, error))
+                     'your caller. [kit guard: rule=host-runtime-error role=subagent]' % (type(error).__name__, error))
 
 
 def _log(decision, action, environ):
@@ -279,7 +279,7 @@ class RoleBindings:
             role = _role(thread.get('agentRole'))
             if role in SESSION_ONLY:
                 raise ValueError('this kit role requires its own controller session')
-            if owner.role not in {None, 'pm', 'coordinator'} and catalog()[role]['mode'] != 'read':
+            if owner.role not in {None, 'coordinator'} and catalog()[role]['mode'] != 'read':
                 raise ValueError('worker children may only take read-only kit roles')
             if thread.get('sessionId') != owner.session or _key(thread.get('cwd')) != _key(owner.cwd):
                 raise ValueError('native child escaped its bound session/checkout')

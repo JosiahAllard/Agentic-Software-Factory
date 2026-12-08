@@ -94,8 +94,8 @@ session. A complete fresh runtime inventory is required to rule out duplicates.
         role = binding.role
         if role is not None and role not in catalog():
             raise ValueError('unknown registered kit role')
-        if role in {'pm', 'coordinator'} and binding.parent is not None:
-            raise ValueError('PM/coordinator registration requires a controller root')
+        if role == 'coordinator' and binding.parent is not None:
+            raise ValueError('coordinator registration requires a controller root')
         if role == 'coordinator':
             from kitlib.git import repo
             place = self.classify(binding.cwd)

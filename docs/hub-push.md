@@ -64,12 +64,9 @@ store's git push (the `push` setting).
     asker while it is live, until it picks it up; else the coordinator of the record's repository or of
     the question's repo (each through the coordinator keys an approval's push uses, `Api.coordinator_keys`,
     then as it is) while one is live, sent once; else the asker all the same (it also reads it at
-    its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM, on the
+    its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM (a role since retired), on the
     assumption that a live session would find the answer by itself; live coordinators did not, and owner
-    answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH). The PM start's digest still counts the answers
-    filed since the last start that are still `filed`, and those the hub marked done (`done_by` `hub`,
-    named apart; docs/pm-start.md "Filed answers"); a logged one, or one its asker marked done, drops
-    out.
+    answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH).
 
   The phase a question goes through while it is being filed is skipped: a filed answer is judged against
   the question as it was before the answer (a first answer or a re-answer). An answer that is a standing
@@ -285,8 +282,8 @@ tests/hubsite/test_page.py (the note beside a to-do's note box).
 
 The timed job `machine-check` (`kitlib/hubjobs/machine_check.py`, every 900 s) checks this
 machine's set-up, read only, and says what it found in its health block's `note` (GET /health
-`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). These checks were the PM session-start
-checklist's until it was retired; the hub runs them now for every session kind. Each run reads the
+`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). The hub runs these checks for every session kind, and
+the coordinator start shows the note when it is not `ok`. Each run reads the
 machine config of the hub's home.
 
 - The note starts with `ok` exactly when every check passed: `ok (<n> checks)`. Otherwise it is

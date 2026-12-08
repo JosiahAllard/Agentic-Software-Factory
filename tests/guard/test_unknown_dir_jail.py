@@ -54,7 +54,7 @@ class Base(unittest.TestCase):
 
 class JailedMainSession(Base):
     def test_refused_from_a_worktree_and_from_main(self):
-        for mark in ('coordinator', 'pm'):
+        for mark in ('coordinator', 'deep-worker'):
             for where, cwd in self.places():
                 for form, text in self.rows():
                     with self.subTest(mark=mark, where=where, text=text):
@@ -76,7 +76,7 @@ class JailedMainSession(Base):
 
     def test_other_moves_it_cannot_follow(self):
         rows = [('ps', t) for t in PS_MOVES] + [('bash', t) for t in BASH_MOVES]
-        for mark in ('coordinator', 'pm'):
+        for mark in ('coordinator', 'deep-worker'):
             for where, cwd in self.places():
                 for form, text in rows:
                     with self.subTest(mark=mark, where=where, text=text):
@@ -85,7 +85,7 @@ class JailedMainSession(Base):
                         self.assertEqual((d.verdict, d.rule), ('deny', rules.UNPLACED), d.reason)
 
     def test_a_computed_start_process_directory(self):
-        for mark in ('coordinator', 'pm'):
+        for mark in ('coordinator', 'deep-worker'):
             for where, cwd in self.places():
                 for text in SP_FORMS:
                     with self.subTest(mark=mark, where=where, text=text):

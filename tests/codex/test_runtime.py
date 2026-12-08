@@ -389,7 +389,7 @@ class BoundGuard(unittest.TestCase):
         """A root binding is a marked session, judged as an agent of its mark (hookrun.UNIDENTIFIED):
         the backlog's role check is the tool's own, run under the bound mark, so a coordinator root
         may claim its item. A child meets backlog-role as a subagent on Claude does: only the rows
-        only the owner or the PM may take are refused, whatever its role (owner ruling 2026-12-02)."""
+        only the owner may take are refused, whatever its role (owner ruling 2026-12-02)."""
         pull = '--session s --as kit/x pull X-1'
         self.assertIsNone(self.backlog('coordinator', pull))
         self.assertIsNone(self.backlog('coordinator', pull, child=True))

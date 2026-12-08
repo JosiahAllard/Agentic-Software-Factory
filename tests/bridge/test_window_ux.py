@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from optional.bridge.core.owner import PARTLY_DONE,OwnerControls
+from optional.bridge.core.owner import OwnerControls
 from optional.bridge.core.pairing import PairingError,PairingStore
 from optional.bridge.ui import window as ui
 from tests.bridge import test_owner  # the module, so its tests are not collected twice
@@ -218,21 +218,11 @@ class RestartTests(unittest.TestCase):
 
     def test_only_a_refusal_before_any_write_says_nothing_was_changed(self):
         self.assertIn('Nothing was changed',ui.refusal(PairingError('route-capacity')))
-        for error in (RuntimeError('boom'),PairingError('some-later-failure'),PairingError(PARTLY_DONE)):
+        for error in (RuntimeError('boom'),PairingError('some-later-failure')):
             line=ui.refusal(error)
             self.assertNotIn('Nothing was changed',line)
             self.assertNotIn('chats changed',line)
             self.assertIn('Click Refresh to see what is connected now',line)
-        # A Stop whose PM-route cleanup fails after the owner's row was written: partly done.
-        self.owner.change(self.a.reference,self.b.reference,enabled=True,bidirectional=False)
-        class FailingPm:
-            def stop(self,*args,**kwargs): raise RuntimeError('pm log unavailable')
-        self.owner.pm=FailingPm()
-        with self.assertRaises(PairingError) as raised:
-            self.owner.change(self.a.reference,self.b.reference,enabled=False,bidirectional=False)
-        self.assertEqual(raised.exception.code,PARTLY_DONE)
-        with self.assertRaises(PairingError): self.pairs.require_selected(self.a,self.b)  # it is stopped
-        self.assertIn('The connection is stopped',ui.refusal(raised.exception))
 
 
 class RealWindowTests(unittest.TestCase):

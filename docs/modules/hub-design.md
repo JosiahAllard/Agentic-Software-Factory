@@ -4,7 +4,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 
 ## Contract
 
-- **One hub server per machine** (`tools/hub.py serve`) holds what waits on the owner: questions, to-dos, approvals, story intake, the PM's inbox, published pages, the landing feed, and the lock section.
+- **One hub server per machine** (`tools/hub.py serve`) holds what waits on the owner: questions, to-dos, approvals, story intake, the owner's inbox, published pages, the landing feed, and the lock section.
 - **Two listeners.** The local one tells callers apart by token and role. The tunnel listener is the only remote door, and its only gate is the access token check: a token it refuses is not the owner.
 - **Owner writes are the owner's.** Answering, marking done, approving, sending and deleting are not agent tools; the guard refuses an agent the hub's secrets and its owner verbs.
 - **The split.** `hubvalidate` is the data's shapes: field tables, constants, the page check, to-do steps; pure, no I/O. `hubclient` is everything another package needs to talk to the server: settings, the token, the client, its errors, the push result words, the stale-code notice. `hubsite` is the server. Nothing below the apps layer imports `hubsite`.

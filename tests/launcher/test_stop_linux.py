@@ -121,8 +121,6 @@ class Linux(unittest.TestCase):
         two = [claude(10, 'x-a1', 20), claude(11, 'x-a1', 21), TMUX]
         with self.assertRaisesRegex(stop.Refused, "2 claude match 'x-a1'"):
             stop.plan(two, 'x-a1')
-        with self.assertRaisesRegex(stop.Refused, 'PM session'):
-            stop.plan([claude(10, 'x', 20)], 'pm-session')
 
     def test_lookup_takes_the_claude_hosts_linux_images_only(self):
         procs = [claude(1, 'a', 0), claude(2, 'b', 0, image='node'), claude(3, 'c', 0, image='bash'),

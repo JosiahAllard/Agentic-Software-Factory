@@ -30,9 +30,6 @@ from kitlib.ledger import rulebook
 from kitlib.launcher import home, lookup, pipes, sessionsettings, state, window
 from kitlib.launcher.settings import LaunchError
 
-# the PM's live name in the desktop app; PM_REF names it
-PM_DESKTOP_NAME = 'Project Manager'
-PM_REF = "the PM (ListAgents shows its session as '%s' in the desktop app)" % PM_DESKTOP_NAME
 DEFAULT_PROMPT = ('Start up now: run your start-up routine, read your state note (in the '
                   '<repo slug>-coordinator subfolder of the agent temp folder, AGENT_TEMP else TEMP, as '
                   'state-<your session name>.md), then continue the queue in the state note.')
@@ -51,7 +48,6 @@ AUTOCOMPACT = (100000, 1000000)  # the CLI's range for --autocompact
 SLUG = re.compile(r'^[a-z0-9][a-z0-9-]{1,40}\Z')
 DEFAULT_AUTOCOMPACT = 200000   # a coordinator, another agent or a plain session; deep and consultant set their own
 DEEP_AUTOCOMPACT = 500000
-PM_AUTOCOMPACT = 200000        # every route that starts the PM passes it: the managed settings hold no window
 CONSULTANT_AUTOCOMPACT = (100000, 500000)
 CONSULTANT_DEFAULT_AUTOCOMPACT = 350000
 # a sessions.json entry of that agent, bare or with the kit plugin's prefix (kitlib.host.agentname)
@@ -75,15 +71,15 @@ CONSULTANT_NOTES = 'notes.md'
 NOTES_DEFAULT = None             # --notes-path left out: consultant_notes_path
 OLD_NOTES = os.path.join('docs', 'ops', 'consultant-notes.local.md')   # the default before; copied, never deleted
 DIGEST = os.path.join('docs', 'conventions-digest.md')
-# The first messages of a deep-worker and a consultant, filled by name (%(pm)s is PM_REF, which
-# start() names live). kitlib.launcher.unlisted reads a running session's launch back from them (the
-# hub's usage crossover of a session with no sessions.json entry), so a change here is a change there.
+# The first messages of a deep-worker and a consultant, filled by name. kitlib.launcher.unlisted reads a
+# running session's launch back from them (the hub's usage crossover of a session with no sessions.json
+# entry), so a change here is a change there.
 DEEP_PROMPT = ("You are %(name)s, a deep-worker session started for the session named '%(requester)s'. Read your brief "
                "%(brief)s first and work only from it. Before changing anything, make your own git worktree and "
                "branch with the repo's worktree tool (EnterWorktree if it has none); never edit the main checkout, "
                "and never merge, land or push. When the work is done, or you are blocked on something only the "
                "requester can settle, SendMessage your report to '%(requester)s' (ListAgents finds it; if it is "
-               "gone, send it to %(pm)s), then stay idle: the requester or the PM closes this window.")
+               "gone, send it to this repository's coordinator), then stay idle: the requester closes this window.")
 # a deep-worker moved to another account (launch.py deep --predecessor): it carries on in its predecessor's worktree
 DEEP_SUCCESSOR_PROMPT = (
     "You are %(name)s, a deep-worker session started for the session named '%(requester)s', succeeding "
@@ -92,8 +88,8 @@ DEEP_SUCCESSOR_PROMPT = (
     "with git worktree list and start from its last commit), then your brief %(brief)s, and work only from them. "
     "Carry on in its worktree and on its branch; make no new worktree, never edit the main checkout, and never "
     "merge, land or push. When the work is done, or you are blocked on something only the requester can settle, "
-    "SendMessage your report to '%(requester)s' (ListAgents finds it; if it is gone, send it to %(pm)s), then "
-    "stay idle: the requester or the PM closes this window.")
+    "SendMessage your report to '%(requester)s' (ListAgents finds it; if it is gone, send it to this "
+    "repository's coordinator), then stay idle: the requester closes this window.")
 # the span of CONSULTANT_PROMPT every version shares (launcher.unlisted reads a consultant by it)
 CONSULTANT_HEAD = (
     "You are %(name)s, a consultant session for the repository at %(repo_path)s. Read its conventions digest "
@@ -126,7 +122,7 @@ def consultant_repo(folder):
 
 
 def cli(*args):
-    """A launch.py command line for the owner or the PM to run."""
+    """A launch.py command line for the owner or a coordinator to run."""
     kit = kitroot.root()
     return 'python "%s" %s' % (os.path.join(kit, 'tools', 'launch.py'), ' '.join(args))
 
@@ -350,14 +346,9 @@ def packs_off(host, packs, folder):
 
 def _session_settings(host, mcp, name, out, role=None, folder=None):
     """(the --settings file, the JSON start writes there or None) for a session `name` in `folder`:
-    none for a PM (`role` window.PM: it keeps every tool; `mcp` is
-    refused), when the host has no session_spec (a refusal when `mcp` asks for servers) or the
+    none when the host has no session_spec (a refusal when `mcp` asks for servers) or the
     rendered file is missing (said in `out`). A pack the main checkout turns off (packs_off) gives
     the session a file of its own with that pack's plugin off."""
-    if role == window.PM:
-        if mcp:
-            raise LaunchError('--mcp is not for the PM: it starts with no session settings, so every MCP server is on.')
-        return None, None
     spec = host.session_spec
     if spec is None:
         if mcp:
@@ -505,7 +496,7 @@ def deep(settings, host, repo_path, requester, slug, brief=None, brief_text=None
     if brief_text:
         brief_dir = brief_dir or os.path.join(agent_temp(host), 'deep-briefs')
         brief_path = os.path.join(brief_dir, '%s-%s.md' % (name, host.now().strftime('%Y%m%dT%H%M%S')))
-    fields = dict(name=name, requester=requester, brief=brief_path, predecessor=predecessor, state=state, pm=PM_REF)
+    fields = dict(name=name, requester=requester, brief=brief_path, predecessor=predecessor, state=state)
     prompt = (DEEP_SUCCESSOR_PROMPT if predecessor else DEEP_PROMPT) % fields
     if checkin:
         prompt += CHECKIN_NOTE % checkin
@@ -571,10 +562,10 @@ def topic(settings, host, worktree, slug, brief, account='auto', model=None, eff
               "--session when the records carry no session:). Create no records: backlog.py add is refused for "
               "this session; tell the owner what you found, and the owner files it or asks a coordinator to. "
               "Never edit the main checkout, and never merge, land or push. When the owner says the work is done, "
-              "run the touched tests and SendMessage %s the branch, the tip, the touched-test results "
-              "and the records it covers; no gate runs before review, the coordinator asks for the one "
-              "final gate on the reviewed tip and lands it."
-              % (name, worktree, brief_path, PM_REF))
+              "run the touched tests and SendMessage the coordinator your brief names the branch, the tip, "
+              "the touched-test results and the records it covers; no gate runs before review, the "
+              "coordinator asks for the one final gate on the reviewed tip and lands it."
+              % (name, worktree, brief_path))
     out += start(settings, host, repo_path=worktree, account=acct, name=name, no_agent=True, model=model,
                  effort=effort, autocompact=autocompact, prompt=prompt, whatif=plan, mark=window.TOPIC,
                  permission_mode=permission_mode, mcp=mcp)

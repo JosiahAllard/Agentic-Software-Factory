@@ -62,7 +62,7 @@ The routes ("Skill edits" in the `kitlib/hubsite/apiskills.py` docstring):
 - Pending and push: a submitted edit is a pending item of kind `skill_edit` with no `from`: it is for the
   kit's coordinator (`Api.kit_session_key`: the sessions.json key of the agent session on the kit
   repository, else the repository's configured name when none matches)
-  while that session can be reached, else the PM's. Its push (`submitted`) goes to that key and the PM;
+  whether or not that session can be reached now. Its push (`submitted`) goes to that key;
   done, fail or withdraw acknowledges it.
 
 Worker steps (skill hub-ops "Skill edits"):

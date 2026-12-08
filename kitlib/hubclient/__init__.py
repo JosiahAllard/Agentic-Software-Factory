@@ -7,6 +7,6 @@
   errors      what a call raises (ServeError, NotRunning, NoAnswer, Refused, NoHubToken,
               NoHubPointer)
   client      the client (Client, hub_client, exit_code, part)
-  push        the words of a push notification (Sent, WRITTEN, UNCERTAIN, PM_KEY, field)
+  push        the words of a push notification (Sent, WRITTEN, UNCERTAIN, field)
   codestale   whether the running server's code is older than the checkout's (notice, text)
 """

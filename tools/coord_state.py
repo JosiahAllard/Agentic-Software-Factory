@@ -19,8 +19,8 @@
       a `COMPACTED` line on stderr; a compaction that cannot run is a `NOT COMPACTED` line there
       and the note stands.
   coord_state.py reported BRANCH [--tip SHA] [-C DIR]
-      mark BRANCH's latest submitted landing (only when its tip starts with SHA) as told to the
-      PM, once its land record is final. Prints `MARKED <branch>`; `NOT FOUND` (exit 1) when the
+      mark BRANCH's latest submitted landing (only when its tip starts with SHA) as reported,
+      once its land record is final. Prints `MARKED <branch>`; `NOT FOUND` (exit 1) when the
       log has no such landing, `NOT MARKED` (exit 1) when it has not ended.
 
 The session is PM_KIT_SESSION_NAME, which the kit launcher sets. -C: a path in the repository

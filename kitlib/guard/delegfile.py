@@ -66,7 +66,7 @@ from . import shell as sh
 RULE = 'owner-delegations'
 WHY = ('the owner\'s delegation list says which owner operations an agent may run for the owner '
        '(docs/delegations.md), so only the owner changes it.')
-ASK = 'Ask the owner (through the PM) to change it. To read it:'
+ASK = 'Ask the owner to change it. To read it:'
 
 # code that names the list (or the loader's path function)
 NAME_RE = re.compile(r'(?i)owner-delegations|delegations_file')

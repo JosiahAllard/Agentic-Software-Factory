@@ -170,7 +170,7 @@ class Refusal(unittest.TestCase):
     def test_the_tool_session_role_is_its_mark_and_unmarked_is_the_owner(self):
         self.assertEqual(policy.cli_role({}), 'owner')
         self.assertEqual(policy.cli_role({'PM_KIT_ROLE': 'coordinator'}), 'coordinator')
-        self.assertEqual(policy.cli_role({'PM_KIT_ROLE': 'pm-kit:pm'}), 'pm')
+        self.assertIsNone(policy.cli_role({'PM_KIT_ROLE': 'pm-kit:pm'}))   # the retired PM role: unlisted
         self.assertIsNone(policy.cli_role({'PM_KIT_ROLE': 'plain'}))
         self.assertIsNone(policy.cli_role({'PM_KIT_ROLE': 'owner'}))      # marked-owner: unlisted
 
@@ -361,12 +361,12 @@ class CliRole(unittest.TestCase):
 
     def test_catch_up_apply_is_for_the_leads_and_the_plain_listing_for_everyone(self):
         self.seed()
-        for mark in ('worker', 'deep-worker', 'plain'):
+        for mark in ('worker', 'deep-worker', 'plain', 'pm'):
             out = self.refused(mark, 'catch-up', '--apply', 'FOO.md')
             self.assertIn('`catch-up` (risk medium)', out)
             _, out = self.run_tool(mark, 'catch-up')
             self.assertNotIn('REFUSED', out)
-        for mark in ('coordinator', 'pm', None):
+        for mark in ('coordinator', None):
             _, out = self.run_tool(mark, 'catch-up', '--apply', 'FOO.md')
             self.assertNotIn('the backlog action', out)            # past the role check
             _, out = self.run_tool(mark, 'catch-up')

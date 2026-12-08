@@ -495,7 +495,7 @@ def hub_order(op, qid, line, hub, texts, now):
                          'in the ledger first, then it runs; log it first: `hub.py questions log '
                          '%s --if-version V`' % (qid, qid))
     if q is None:
-        raise RunRefused('%s is not a logged hub question: the owner answers it, the PM logs the '
+        raise RunRefused('%s is not a logged hub question: the owner answers it, its coordinator logs the '
                          'answer in the ledger and on the hub, then it runs' % qid)
     ans = q.get('answer') if isinstance(q.get('answer'), dict) else {}
     choice = ans.get('choice')

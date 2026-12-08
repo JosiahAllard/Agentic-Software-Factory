@@ -82,7 +82,7 @@ class Base(unittest.TestCase):
 
 class Sections(Base):
     def test_every_section_given_first_then_held(self):
-        for name in ('worker', 'pm', 'consultant', 'analyst'):
+        for name in ('worker', 'coordinator', 'consultant', 'analyst'):
             with self.subTest(role=name):
                 got = [s.title for s in self.view(name, brief=True)]
                 self.assertEqual(len(got), len(TITLES))
@@ -118,7 +118,7 @@ class RoleFile(Base):
         self.assertIn('writes no %s' % RENDERER.role_path('worker'), got)
 
     def test_a_session_role_says_it_is_never_dispatched(self):
-        self.assertIn('run: session', self.text(self.view('pm', brief=True), 'Role file'))
+        self.assertIn('run: session', self.text(self.view('coordinator', brief=True), 'Role file'))
         self.assertNotIn('run: session', self.text(self.view('worker', brief=True), 'Role file'))
 
 
@@ -151,11 +151,11 @@ class Start(Base):
         self.assertNotIn(header.text(KIT), self.text(self.view('worker', brief=True), 'Kit header'))
 
     def test_the_start_text_past_the_header_for_a_session_marked_with_the_role(self):
-        got = self.view('pm', environ={'OTHER': '1'})
-        self.assertEqual(self.section(got, 'At start').lines, [agentview.block('checks for pm')])
+        got = self.view('coordinator', environ={'OTHER': '1'})
+        self.assertEqual(self.section(got, 'At start').lines, [agentview.block('checks for coordinator')])
         self.assertIn('SessionStart', self.section(got, 'Kit header').title)
         self.assertEqual(self.calls, [('SessionStart', {'cwd': os.path.abspath(self.repo)},
-                                       {'OTHER': '1', 'PM_KIT_ROLE': 'pm'})])
+                                       {'OTHER': '1', 'PM_KIT_ROLE': 'coordinator'})])
 
     def test_a_dispatched_role_is_asked_at_subagent_start(self):
         self.view('worker')
@@ -203,18 +203,18 @@ class Start(Base):
         self.assertEqual(self.section(got, 'At start').lines, ['nothing'])
 
     def test_brief_runs_no_checks(self):
-        self.assertIn('run without --brief', self.text(self.view('pm', brief=True), 'At start'))
+        self.assertIn('run without --brief', self.text(self.view('coordinator', brief=True), 'At start'))
         self.assertEqual(self.calls, [])
 
     def test_each_part_the_role_runs_is_asked_as_the_hook_asks_it(self):
-        parts = lambda event, role: (None, 'empty') + (('pm',) if role == 'pm' else ())
-        got = self.view('pm', start_parts=parts)
+        parts = lambda event, role: (None, 'empty') + (('coordinator',) if role == 'coordinator' else ())
+        got = self.view('coordinator', start_parts=parts)
         self.assertEqual(self.section(got, 'At start').lines,
-                         [agentview.block('checks for pm'), 'part empty: nothing', 'part pm:',
-                          agentview.block('part pm for pm')])
-        self.assertEqual([c[3:] for c in self.calls], [(), ('empty',), ('pm',)])
+                         [agentview.block('checks for coordinator'), 'part empty: nothing', 'part coordinator:',
+                          agentview.block('part coordinator for coordinator')])
+        self.assertEqual([c[3:] for c in self.calls], [(), ('empty',), ('coordinator',)])
         self.calls[:] = []
-        self.view('coordinator', start_parts=parts)
+        self.view('consultant', start_parts=parts)
         self.assertEqual([c[3:] for c in self.calls], [(), ('empty',)])
 
     def test_a_failing_part_is_a_line(self):
@@ -222,16 +222,16 @@ class Start(Base):
             if part:
                 raise ValueError('no part')
             return header.text(kit)
-        got = self.view('pm', start_text=boom, start_parts=lambda event, role: (None, 'x'))
+        got = self.view('coordinator', start_text=boom, start_parts=lambda event, role: (None, 'x'))
         self.assertEqual(self.section(got, 'At start').lines, ['part x: could not make it: ValueError: no part'])
 
     def test_a_host_with_no_start_text_is_not_guessed(self):
-        self.assertIn('not known', self.text(self.view('pm', start_text=None), 'At start'))
+        self.assertIn('not known', self.text(self.view('coordinator', start_text=None), 'At start'))
 
     def test_a_failing_start_text_is_a_line(self):
         def boom(*a):
             raise OSError('no disk')
-        self.assertIn('could not make it: OSError: no disk', self.text(self.view('pm', start_text=boom), 'At start'))
+        self.assertIn('could not make it: OSError: no disk', self.text(self.view('coordinator', start_text=boom), 'At start'))
 
 
 class GivenAndHeld(Base):

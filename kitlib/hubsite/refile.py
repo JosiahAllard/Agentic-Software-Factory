@@ -14,7 +14,7 @@ open bound ask not parked yet is parked (api.park_item: a question, a to-do, an 
 the lines of asks gone or bound elsewhere are dropped (api._sweep_asks). Each later run does only
 what is due:
   - a question whose filing failed with a code to retry (apipark.PARK_RETRY: store, busy,
-    unavailable, internal); a final code (api.FINAL_FILING) is the PM's and never retried;
+    unavailable, internal); a final code (api.FINAL_FILING) is left to the asker and never retried;
   - an answered bound question with no `filing` and no `filed_at` whose answer is SWEEP_S old:
     its filing off the answer's request never marked it (a crash, a thread that raised);
   - an ask still asking whose park failed with a code to retry.

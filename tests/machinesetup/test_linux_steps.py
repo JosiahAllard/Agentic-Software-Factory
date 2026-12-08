@@ -102,8 +102,7 @@ class Links(unittest.TestCase):
 
 class SettingsHooks(unittest.TestCase):
     """The settings step reads a Linux hook's absolute paths and python3: an account settings file
-    that already has the guard's entry gets no second one, and the PM SessionStart hook it wrote is
-    its own on the next run (not a foreign checklist to refuse)."""
+    that already has the guard's entry gets no second one."""
 
     KIT, HOME = '/opt/pm kit', '/home/<user>'
     SCRIPT = '/opt/pm kit/boot/hook.py'
@@ -116,16 +115,6 @@ class SettingsHooks(unittest.TestCase):
         ctx = SimpleNamespace(kit=self.KIT, home=self.HOME, managed_data=None)
         with LINUX:
             self.assertFalse(settings._wants_guard(Plan(), self.HOME + '/.claude/settings.json', data, ctx))
-
-    def test_the_pm_hook_reads_as_the_kit_entry_and_its_words(self):
-        want = (common.norm(self.SCRIPT), ('claude', 'SessionStart', 'pm'))
-        with LINUX:
-            for interp in ('/usr/bin/python3', 'python3', '/usr/bin/python3.12', '/usr/bin/python'):
-                with self.subTest(interp=interp):
-                    self.assertEqual(settings._signature(self.hook('SessionStart', 'pm', interp=interp), self.HOME),
-                                     want)
-            self.assertEqual(settings.expand('~/.claude/x.py', self.HOME),
-                             os.path.normpath(self.HOME + '/.claude/x.py'))
 
     def test_a_guard_entry_written_without_on_failure_gets_it(self):
         """A Linux account whose guard entry predates onFailure (matched by path alone, so no second

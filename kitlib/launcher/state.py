@@ -7,9 +7,8 @@
                    that agent, false a plain session. by names the key of the coordinator that
                    starts this entry itself (an extra coordinator of its repo, such as a trainer
                    session): the hub never lists it as a switch nor starts it (repo_coordinators).
-  coordinators.json {repo: account, pm_session_id, pm_name?}: the account each repo's main
-                   coordinator is on; pm_session_id and pm_name are for stop's PM refusal
-                   (kitlib.launcher.stop).
+  coordinators.json {repo: account}: the account each repo's main coordinator is on. An old
+                   file's pm_session_id and pm_name (the retired PM role) are read by nothing.
   pipes.json       {name: {pid, session_id, pipe, proc_start, entrypoint, recorded_at}}: the peer
                    pipe each launched session was seen on (kitlib.launcher.pipes); a hint, never
                    a token.

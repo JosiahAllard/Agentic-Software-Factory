@@ -17,7 +17,6 @@ from hosts.codex.adapter import content
 from hosts.codex.adapter import plugin_copy as codex
 from hosts.codex.adapter import plugin_install as pi
 from kitlib import platform as kitplatform
-from kitlib.fs import replace as fsreplace
 from kitlib.pluginsource import (
     layout as plugin_layout, export as plugin_export, state as plugin_state, prune as plugin_prune,
     refresh as plugin_refresh)
@@ -783,16 +782,17 @@ class AgentsTest(InstallCase):
         self.assertEqual(plugin_state.pending(self.root), {})
 
     def held(self, platform_name):
-        """A step whose first replace() is still refused after its wait (PermissionError), on `platform_name`."""
-        real = fsreplace.replace
+        """A step whose first os.replace onto a role file is refused (PermissionError), on `platform_name`."""
+        real = os.replace
         calls = []
 
-        def replace(src, dst, wait=None, pause=None):
-            calls.append(dst)
-            if len(calls) == 1:
-                raise PermissionError(13, 'in use', dst)
-            return real(src, dst, wait=0)
-        with mock.patch.object(fsreplace, 'replace', replace), mock.patch.object(kitplatform, 'NAME', platform_name):
+        def replace(src, dst, *a, **kw):
+            if os.path.dirname(str(dst)) == self.agents:
+                calls.append(dst)
+                if len(calls) == 1:
+                    raise PermissionError(13, 'in use', dst)
+            return real(src, dst, *a, **kw)
+        with mock.patch.object(pi.os, 'replace', replace), mock.patch.object(kitplatform, 'NAME', platform_name):
             self.step()
         return calls
 
@@ -810,14 +810,33 @@ class AgentsTest(InstallCase):
         old = os.path.join(self.agents, 'kit-old.toml')
         write(old, role_file('old'))
 
-        def remove(path, wait=None, pause=None):
-            raise PermissionError(13, 'in use', path)
-        with mock.patch.object(fsreplace, 'remove', remove), mock.patch.object(kitplatform, 'NAME', 'windows'):
+        real = os.remove
+
+        def remove(path, *a, **kw):
+            if str(path) == old:
+                raise PermissionError(13, 'in use', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(pi.os, 'remove', remove), mock.patch.object(kitplatform, 'NAME', 'windows'):
             self.step()
         self.assertEqual(self.role('kit-old.toml'), role_file('old'))
         self.assertEqual(self.role('kit-a.toml'), role_file('a'))
         flag = plugin_state.pending(self.root)['codex']
         self.assertTrue(flag.startswith('codex: deferred: agent role files held open or denied: %s' % old), flag)
+
+    def test_a_retired_role_gone_before_its_remove_counts_as_removed(self):
+        old = os.path.join(self.agents, 'kit-old.toml')
+        write(old, role_file('old'))
+        real = os.remove
+
+        def remove(path, *a, **kw):
+            if str(path) == old:
+                real(path)
+                raise FileNotFoundError(2, 'gone', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(pi.os, 'remove', remove):
+            self.step()
+        self.assertIn('codex: agent roles: wrote 2, removed 1 in %s' % self.agents, self.text())
+        self.assertNotIn('FAILED', self.text())
 
     def test_a_permission_error_opening_the_tmp_is_failed_and_sets_no_flag(self):
         real = os.open

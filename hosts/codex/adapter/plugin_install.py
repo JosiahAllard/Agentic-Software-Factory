@@ -50,8 +50,9 @@ skip leaves it as it is, since that run decides nothing.
 The agent roles (install_agents) follow pm-kit: plugin_copy.Step runs it only when install returns
 True. A role file is the kit's when its first line is the renderer's generated-file line
 (content.banner of content.role_source); others are never written or removed. On Windows, a
-PermissionError that kitlib.fs.replace's replace() or remove() still gets after its wait (Codex or
-a scanner holding a role file) is a deferral, which sets the pending flag; every other OSError,
+PermissionError from os.replace or os.remove of a role file (Codex or a scanner holding it) is a
+deferral, which sets the pending flag: the hub's retry of the flag is the wait (the module map
+gives hosts no edge to kitlib.fs and its waiting replace); every other OSError,
 and any on Linux, is a FAILED line and sets none, since the hub retries a pending flag for ever.
 """
 import json
@@ -483,8 +484,8 @@ def _kits(path, role):
 
 
 def _held(e):
-    """Whether `e`, from kitlib.fs.replace's replace() or remove() after their wait, is a file held
-    open (Windows only: a PermissionError there is a sharing refusal; on Linux it is the mode)."""
+    """Whether `e`, from os.replace or os.remove of a role file, is a file held open (Windows
+    only: a PermissionError there is a sharing refusal; on Linux it is the mode)."""
     from kitlib import platform
     return isinstance(e, PermissionError) and platform.NAME == 'windows'
 
@@ -500,19 +501,18 @@ def install_agents(export, home, out, apply=False):
     """Put the export's agent roles, content.CodexContent.role_path of each (AGENTS_REL/kit-<role>.toml),
     into <home>\\agents, the folder Codex loads custom agents from: a plugin cannot carry them
     (docs/plugin-source.md "Codex"). A role missing there, or there as the kit's (_kits) with other
-    bytes, is written byte for byte (a .tmp beside it, made new with O_EXCL, then
-    kitlib.fs.replace.replace; the .tmp is removed when that fails); the kit's file of a role the
-    export no longer has is removed (kitlib.fs.replace.remove). A file not named kit-<role>.toml
+    bytes, is written byte for byte (a .tmp beside it, made new with O_EXCL, then os.replace;
+    the .tmp is removed when that fails); the kit's file of a role the export no longer has is
+    removed (os.remove; a file already gone counts as removed). A file not named kit-<role>.toml
     is never read; a kit-<role>.toml that is not the kit's, or a name there only in another case
     (Kit-a.toml: Windows ignores case), is a line and is left as it is. An export with no role
     file writes and removes nothing. A link on the way is refused. The dry run names the changes.
-    Each file's error is its own line and the rest go on. A file replace or remove is still
-    refused after its wait (_held) is a deferral (_defer: one line naming each file and its error,
-    the pending flag set): Windows does not tell a held file from a read-only one or an access
+    Each file's error is its own line and the rest go on. A file os.replace or os.remove is
+    refused as held (_held) is a deferral (_defer: one line naming each file and its error, the
+    pending flag set; the hub's retry of the flag is the wait): Windows does not tell a held file from a read-only one or an access
     deny, so those defer on every run until the owner fixes the file the line names. Every other
     error is a FAILED line and sets no flag: the hub retries a pending flag for ever."""
     from hosts.codex.adapter import content
-    from kitlib.fs import replace as fsreplace
     from kitlib.pluginsource.layout import _is_link
     src = os.path.join(export, *content.AGENTS_REL.split('/'))
     try:
@@ -591,7 +591,7 @@ def install_agents(export, home, out, apply=False):
             failed.append('codex: FAILED: agent role %s not written: %s' % (path(role), e))
             continue
         try:
-            fsreplace.replace(tmp, path(role))
+            os.replace(tmp, path(role))
             wrote += 1
         except OSError as e:
             _drop(tmp)
@@ -601,8 +601,10 @@ def install_agents(export, home, out, apply=False):
                 failed.append('codex: FAILED: agent role %s not written: %s' % (path(role), e))
     for role in removes:
         try:
-            fsreplace.remove(path(role))
+            os.remove(path(role))
             removed += 1
+        except FileNotFoundError:
+            removed += 1                    # already gone: what the remove was for
         except OSError as e:
             if _held(e):
                 held.append('%s (%s)' % (path(role), e))

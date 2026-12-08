@@ -17,7 +17,7 @@ A marked session (kitlib.host.sessionmark) installs nothing: the install is the 
 a line, never an exit code: the rest of the refresh decides that. An apply that is not a marked
 session's clears the export root's codex pending flag first (plugin_install.clear_deferral), so
 whatever ends the step, only a deferral in this run leaves the flag (an add held off, or, on
-Windows, an agent role file still held open after kitlib.fs.replace's wait); a lasting error is a
+Windows, an agent role file held open); a lasting error is a
 FAILED line and leaves none. A marked session's skip leaves it as it is.
 """
 import os

@@ -35,7 +35,10 @@ the owner's is `main`, held to the mode `main` is given.
                   list its capability (KIT_SERVERS; kitlib.content.role_lists: or `capabilities:
                   all`), the role as role_of reads it over the role files; `main` lists nothing. The
                   owner's own session, the `kit` read server and every other server pass. By prefix
-                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is
+                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is.
+                  A subagent's kit-records backlog_<verb> call whose rows hold one only the owner
+                  may take (kitlib.backlog.policy.top_refusal over its params) is refused first,
+                  whatever its role: the server refuses it too, for every caller
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
@@ -541,6 +544,10 @@ def kit_grant(action, ctx):
     server = next((s for s in WRITE_SERVERS if tool.startswith(rules.host_mcp_prefix(profile, s))), None)
     if server is None or rules.is_owner_session(action, ctx):
         return None
+    top = _top_only(action, server, tool[len(rules.host_mcp_prefix(profile, server)):])
+    if top:
+        return _deny('kit-mcp-grant', rules.tag_role(action), top, 'Report the change to your caller: the owner '
+                     'runs it in their own shell.')
     kit = getattr(ctx, 'kit', None)
     role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
     cap = KIT_SERVERS[server]
@@ -550,6 +557,24 @@ def kit_grant(action, ctx):
                  'capabilities do not list (%s, in its role file; docs/mcp-port.md "Grants and the shared operation"). '
                  'Report the change to your caller. To look first, the kit read server\'s tools:'
                  % (tool, server, role, cap), rules.host_mcp_prefix(profile, 'kit') + '*')
+
+
+def _top_only(action, server, tail):
+    """The top_only refusal text of a subagent's kit-records `backlog_<verb>` call (its params read
+    as the server reads them, kitlib.backlog.policy.request_of), or None: another server or tool, a
+    main session, no params or params the server would refuse as a usage error."""
+    if server != 'kit-records' or not rules.subagent(action) or not tail.startswith('backlog_'):
+        return None
+    params = getattr(action, 'params', None)
+    if not isinstance(params, dict):
+        return None
+    from kitlib.backlog import policy
+    from kitlib.backlog.errors import Usage
+    verb = tail[len('backlog_'):]
+    try:
+        return policy.top_refusal(verb, policy.given_of(policy.request_of(verb, params)))
+    except (Usage, TypeError, ValueError, AttributeError):
+        return None
 
 
 def rules_for(m):

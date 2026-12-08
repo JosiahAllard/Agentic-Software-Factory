@@ -45,11 +45,13 @@ class Pieces(unittest.TestCase):
             with self.subTest(rows):
                 self.assertFalse(audit.audited(rows))
 
-    def test_the_entry_has_the_six_fields_in_order(self):
+    def test_the_entry_has_the_seven_fields_in_order(self):
         e = audit.entry('close', 'X-1', 'owner', 's1', 'abc123', WHEN)
         self.assertEqual(list(e), list(audit.FIELDS))
         self.assertEqual(e, {'verb': 'close', 'id': 'X-1', 'role': 'owner', 'session': 's1',
-                             'utc': '2026-10-20T13:05:06Z', 'store_sha': 'abc123'})
+                             'utc': '2026-10-20T13:05:06Z', 'store_sha': 'abc123', 'via': 'cli'})
+        self.assertEqual(audit.entry('close', 'X-1', 'owner', 's1', 'abc123', WHEN, audit.MCP)['via'],
+                         'mcp')
 
     def test_a_missing_value_is_a_dash(self):
         e = audit.entry('retarget', None, None, '', None, WHEN)
@@ -132,8 +134,8 @@ class Tool(unittest.TestCase):
         self.assertEqual(len(self.lines()), 1)
         line = self.lines()[0]
         self.assertEqual(list(line), list(audit.FIELDS))
-        self.assertEqual((line['verb'], line['id'], line['role'], line['session'], line['store_sha']),
-                         ('close', 'FOO', 'owner', '-', self.tip()))
+        self.assertEqual((line['verb'], line['id'], line['role'], line['session'], line['store_sha'],
+                          line['via']), ('close', 'FOO', 'owner', '-', self.tip(), 'cli'))
         self.assertRegex(line['utc'], UTC)
         with open(self.log, encoding='utf-8') as fh:
             self.assertNotIn('secret reason', fh.read())
@@ -276,6 +278,23 @@ class Check(unittest.TestCase):
         self.assertEqual(kinds(r), ['UNMAPPED', 'UNMAPPED'])
         self.assertIn('role=-', r.findings[0].text)
         self.assertIn('role=no-such-role', r.findings[1].text)
+
+    def test_an_mcp_line_with_no_session_is_a_finding_and_mcp_lines_are_counted(self):
+        def line(session, via=None, utc='2026-10-20T13:05:06Z'):
+            fields = {'verb': 'close', 'id': 'X', 'role': 'owner', 'session': session,
+                      'utc': utc, 'store_sha': 'f' * 40}
+            if via:
+                fields['via'] = via
+            return (1, fields)
+        self.add()
+        since = WHEN.timestamp() - 60
+        r = self.report([line('-', 'mcp'), line('kit-a', 'mcp'), line('-', 'cli'), line('-'),
+                         line('-', 'mcp', utc='2026-10-19T13:05:06Z')], since=since)
+        self.assertEqual(kinds(r), ['MCP-NO-SESSION'])
+        self.assertIn('session=-', r.findings[0].text)
+        self.assertEqual(r.via_mcp, 3)                  # the line before the window is still read
+        self.assertIn('(0 without a store sha, 3 via mcp)',
+                      audit_check.report_lines(r, 1)[0])
 
     def test_a_change_before_the_window_is_not_read(self):
         self.add()

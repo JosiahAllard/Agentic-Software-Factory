@@ -22,7 +22,8 @@
                                           run lists them, --apply commits the paths it names)
 
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.backlog, prints and exits.
-Every write first meets the session's role (kitlib.backlog.policy: the session mark, unmarked is
+A write's arguments become a policy.Request (request_of_args) that kitlib.backlog.write runs, as
+the kit-records MCP server's tools do. Every write first meets the session's role (kitlib.backlog.policy: the session mark, unmarked is
 the owner unless a Codex chat is above it, against kitlib/backlog/roles.py; docs/backlog.md
 "Roles"): a row it may not take is
 REFUSED before the write plans. A published write of a MEDIUM or HIGH row appends its line to the
@@ -49,9 +50,11 @@ from kitlib.backlog import record as rmod                           # noqa: E402
 from kitlib.backlog import stale as stalemod                        # noqa: E402
 from kitlib.backlog import store_folder
 from kitlib.backlog import views                                    # noqa: E402
-from kitlib.backlog.errors import Failure, IndexStale, Refusal, Usage  # noqa: E402
+from kitlib.backlog import write                                    # noqa: E402
+from kitlib.backlog.errors import Failure, Refusal, Usage            # noqa: E402
 from kitlib.backlog.opener import (FIELD_FLAGS, WRITES, load_for_read, open_for,  # noqa: E402
-                                   planner, retarget_dry, uncite_dry)
+                                   retarget_dry, uncite_dry)
+from kitlib.backlog.plan_edit import read_body_file                 # noqa: E402
 from kitlib.coordstate import log as coordlog                       # noqa: E402
 from kitlib.worktree import quiet as wquiet                         # noqa: E402
 
@@ -67,19 +70,23 @@ def wait_line(store):
                               % (holder, store.lock_wait))
 
 
-def audit_line(verb, rid, rows, tip, session):
-    """After a published write: its audit line (kitlib.backlog.audit), and on standard error the
-    note or warning when there is none. Never a refusal: the write stands, so any failure here,
-    one after_write does not catch too, is a warning and the exit code is the write's."""
-    try:
-        from kitlib.backlog import audit        # a write's; the read verbs never load it
-        said = audit.after_write(verb, rid, rows, tip, session)
-    except Exception as exc:                    # noqa: BLE001 - the write is published; say, never fail it
-        said = ('WARNING', 'the write stands, but its audit line was not written: %s: %s'
-                % (type(exc).__name__, ' '.join(str(exc).split())))
-    if said:
-        sys.stderr.write('%s: %s\n' % said)
-        sys.stderr.flush()
+def request_of_args(args):
+    """The policy.Request a write's parsed arguments make: each of the verb's words
+    (policy.VERB_FIELDS) from its argument, `--body-file` read into the `body` word
+    (plan_edit.read_body_file: Usage when it cannot be read), and for `set` its `--<field>`,
+    `--unset`, `--add-scope` and `--drop-scope` as policy.Changes."""
+    words = {}
+    for name in policy.verb_words(args.verb):
+        if name == 'body':
+            words[name] = read_body_file(args.body_file) if args.body_file else None
+        else:
+            words[name] = getattr(args, name)
+    changes = None
+    if args.verb == 'set':
+        changes = policy.Changes([(key, getattr(args, 'f_' + key)) for key in FIELD_FLAGS
+                                  if getattr(args, 'f_' + key) is not None],
+                                 list(args.unset), list(args.add_scope), list(args.drop_scope))
+    return policy.request(args.verb, getattr(args, 'id', None), changes, **words)
 
 
 # One correct command per verb, printed under a usage error. Each one parses and passes the verb's
@@ -297,39 +304,17 @@ def do_landable(args, ctx, snap, backend):
 
 # --- writes ---------------------------------------------------------------------------------------
 
-def index_stale(exc):
-    """The WARNING line for a write that is committed with the worktree's index left stale
-    (errors.IndexStale): the write stands, so the verb still reports it and exits 0."""
-    say('WARNING: %s' % ' '.join(str(exc).split()))
-
-
-def do_write(args, ctx, store):
-    made, rows = [], []
-
-    def plan(snap):                              # the change, kept for an IndexStale report
-        rows[:] = policy.check(args, ctx, snap)  # the session's role may take it (roles.py)
-        made[:] = [planner(args, ctx)(snap)]
-        return made[0]
-    stale = None
-    try:
-        change, tip = store.write(plan)
-    except IndexStale as exc:                    # committed: report it as written
-        stale, change, tip = exc, made[0], exc.commit
-    for line in change.lines:
+def do_write(args, req, ctx):
+    """A write (kitlib.backlog.write.run): its lines, then on standard error the audit step's note
+    or warning (the write stands: the exit code is the write's), then the coordinator's log."""
+    out = write.run(ctx, req, via=write.CLI)
+    for line in out.lines:
         say(line)
-    if not change.writes:
-        say('nothing changed; nothing was written')
+    if not out.change.writes:
         return 0
-    if stale is not None and not tip:
-        say('WROTE %s -> HEAD already held it' % store.backend.describe())
-    else:
-        say('WROTE %s -> %s' % (store.backend.describe(), tip[:10] if tip else 'the worktree'))
-    say('  %s' % change.subject)
-    if stale is not None:
-        index_stale(stale)
-    # the row a plan found (a collision with a live pull, plan_narrow._collision_change) is audited too
-    rows.extend(r for r in getattr(change, 'rows', ()) if r not in rows)
-    audit_line(args.verb, getattr(args, 'id', None), rows, tip, args.session)
+    if out.said:
+        sys.stderr.write('%s: %s\n' % out.said)
+        sys.stderr.flush()
     coordlog.note_backlog(args.verb, getattr(args, 'id', None), getattr(args, 'branch', None))
     return 0
 
@@ -344,20 +329,16 @@ def do_dry(change):
     return 0
 
 
-def do_catch_up(args, store):
+def do_catch_up(args, req, ctx):
     """`catch-up`: each uncommitted path in the folder store as `<kind>  <path>`, then the counts;
-    with `--apply PATH...` commit the named record paths (kitlib.backlog.store_folder.catch_up)."""
-    backend = store.backend
-    if args.apply is not None:
-        stale = None
-        try:
-            tip = store_folder.catch_up(backend, args.apply, store.session)
-        except IndexStale as exc:                # committed: report it as caught up
-            stale, tip = exc, exc.commit
+    with `--apply PATH...` commit the named record paths (kitlib.backlog.write.catch_up)."""
+    backend = ctx.store.backend
+    if req is not None:
+        tip, stale = write.catch_up(ctx, req)
         say('CAUGHT UP %d record path(s) in %s -> %s'
             % (len(set(args.apply)), backend.describe(), tip[:10] if tip else 'nothing to commit'))
         if stale is not None:
-            index_stale(stale)
+            say(write.index_stale_line(stale))
         return 0
     if not isinstance(backend, store_folder.MainBackend):
         raise Usage('`catch-up` is for a folder store; %s commits its own writes'
@@ -383,10 +364,11 @@ def do_catch_up(args, store):
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
-        if args.verb == 'block':
-            err = rmod.block_citation_error(args.on, args.reason, args.owner_ask)
-            if err:
-                raise Usage(err)
+        writes = args.verb in WRITES or (args.verb in ('retarget', 'uncite') and args.apply) or \
+            (args.verb == 'catch-up' and args.apply is not None)
+        req = request_of_args(args) if writes or args.verb == 'retarget' else None
+        if writes:
+            write.inputs(req)                    # before the store is opened (and fetched)
         root = os.path.abspath(args.root or os.getcwd())
         # The worktree's probes: a block, set-status parked or release here may stop another
         # branch's pull, which asks whether that branch is live or quiet.
@@ -394,16 +376,14 @@ def main(argv=None):
                        probes=wquiet.PROBES)
         store = ctx.store
         store.on_wait = wait_line(store)
-        if args.verb in WRITES or (args.verb in ('retarget', 'uncite') and args.apply):
-            return do_write(args, ctx, store)
+        if args.verb == 'catch-up':
+            return do_catch_up(args, req, ctx)
+        if writes:
+            return do_write(args, req, ctx)
         if args.verb == 'retarget':
-            return do_dry(retarget_dry(args, ctx))
+            return do_dry(retarget_dry(req, ctx))
         if args.verb == 'uncite':
             return do_dry(uncite_dry(ctx))
-        if args.verb == 'catch-up':
-            if args.apply is not None:
-                policy.check(args, ctx, None)    # the commit takes the `catch-up` row (roles.py)
-            return do_catch_up(args, store)
         snap, note = load_for_read(ctx, args.verb)
         if note:
             say('NOTE: %s' % note)

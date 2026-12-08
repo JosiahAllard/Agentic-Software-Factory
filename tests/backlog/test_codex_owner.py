@@ -6,7 +6,6 @@ tree or hosts.json cannot be read (fail closed). The owner's own shell and the d
 unmarked chat stay the owner. Each test hands in the process tree, so none depends on the host
 the suite runs under."""
 import unittest
-from types import SimpleNamespace
 
 from kitlib.backlog import audit_check, policy, roles
 from kitlib.backlog.errors import Refusal
@@ -63,7 +62,7 @@ class CliRole(unittest.TestCase):
         self.assertIsNone(policy.cli_role({'PM_KIT_ROLE': 'owner'}, tree=CLAUDE_TREE))   # marked-owner: unlisted
 
     def test_an_owner_row_is_refused_and_the_refusal_says_why(self):
-        args = SimpleNamespace(verb='retire', id='EX-1')
+        args = policy.request('retire', 'EX-1', why='no longer wanted')
         with self.assertRaises(Refusal) as cm:
             policy.check(args, None, None, {}, tree=CODEX_TREE)
         self.assertIn('codex.exe', str(cm.exception))

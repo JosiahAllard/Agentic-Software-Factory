@@ -302,6 +302,68 @@ def _books_or_refuse(folder, book, texts):
         raise Refused('the rulebook change is refused; nothing was written:\n  %s' % '\n  '.join(errs))
 
 
+# The whole `ledger.py add` (and rule-drop, rule-set) as one call, for the CLI and an MCP tool alike.
+# Entry: the log entry's fields (when None: now). Commit: commit the log file (and the rulebook a rule
+# change writes) after the write; push: then push the branch. provider: the host for the trailer.
+Entry = collections.namedtuple('Entry', 'repo prov q a decides source supersedes when', defaults=('-', None))
+Commit = collections.namedtuple('Commit', 'push title branch_ok model provider', defaults=(False, None, False, None, None))
+Written = collections.namedtuple('Written', 'id warnings sha pushed')
+
+
+def entry_file(found, repo):
+    """`(path, others)`: the log file an entry for `repo` goes in (kitlib.ledger.files `Files`), and
+    the other files' texts."""
+    from . import files
+    if not found.split:
+        return found.frozen, ()
+    path = found.repos.get(repo)
+    if path is None:
+        raise Usage(split_repo_problem('', repo, list(found.repos)))
+    others, whys = files.others(found, path)
+    if whys:
+        raise Refused('cannot read the other ledger files, where `under <id>` may point: %s' % '; '.join(whys))
+    return path, others
+
+
+def add_entry(found, repos, entry, *, here=None, rule=None, commit=None):
+    """Add `entry` (with `rule`, its rulebook change too) and, with `commit`, commit the log file and
+    that rulebook in one commit, then with commit.push push the branch: Written(id, warnings, the
+    short sha or None, the push line or None). `here`: the checkout acted in, which a repo's own
+    rulings files must be a linked worktree of (files.writable; None: such a file is refused).
+    One write lock over prepare, add and commit (docs/ledger.md "Write lock"): no other writer's
+    entry lands between this add and its commit; with a rule, the rulebook's lock too, so no other
+    log's writer changes the book before this commit. The push waits for no one. Usage and Refused
+    before the write; a commit or push that fails after it raises Failed naming the entry, with the
+    add's warnings."""
+    from . import files, vcs        # vcs imports this module
+    from .errors import Failed
+    path, others = entry_file(found, entry.repo)
+    book = rule_target(found.rules, entry.repo, rule.book)[1] if rule is not None else None
+    files.writable(found, here, [path] + ([book] if book else []), commit is not None)
+    plan, sha, pushed = None, None, None
+    with locked(path), contextlib.ExitStack() as stack:
+        book = rule_target(found.rules, entry.repo, rule.book)[1] if rule is not None else None
+        if book is not None:
+            stack.enter_context(locked(book))
+        if commit is not None:
+            plan = vcs.prepare(path, branch_ok=commit.branch_ok, model=commit.model, provider=commit.provider,
+                               extra=[book] if book is not None else [])
+        got = add(path, entry.repo, entry.prov, entry.q, entry.a, entry.decides, entry.source,
+                  entry.supersedes, when=entry.when, repos=repos, split=found.split, others=others, rule=rule)
+        if plan is not None:
+            try:
+                sha = vcs.commit_entry(plan, got.id, commit.title, entry.decides)
+            except Refused as e:
+                raise Failed('the ledger entry %s is written but NOT committed: %s' % (got.id, e),
+                             warnings=got.warnings) from None
+    if plan is not None and commit.push:
+        try:
+            pushed = vcs.push_branch(plan, 'the ledger entry %s' % got.id, sha)
+        except Refused as e:
+            raise Failed(str(e), warnings=got.warnings) from None
+    return Written(got.id, got.warnings, sha, pushed)
+
+
 def retire(path, rid, cls, why, by=None, ruling=None, repos=None, split=False, others=()):
     """Turn entry `rid` into its tombstone in place and return the id. `ruling` names the live
     entry whose Decides orders this retirement; its mention of `rid` is the order, so it does not

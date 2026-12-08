@@ -12,8 +12,11 @@ store.
   find_lines(ctx, snap, out, text)         `find`
   list_lines(ctx, snap, out, *, orphans=False, blocked=False, on=None, needs_priority=False,
              status=None, area=None)       `list`
+  narrow_close(ctx, recs)                  `list --blocked`'s "narrow and close?" marks
   releasable_holds, narrow_lines: the offer's helpers next_lines uses
 """
+import datetime
+
 from . import at_landing
 from . import find as findmod
 from . import offer as omod
@@ -158,6 +161,31 @@ def narrow_lines(ctx, passed, holding, own):
     return omod.narrowings(passed, holding, changes, unknown, dirty)
 
 
+NARROW_DAYS = 7         # a hold older than this, with Part-of work landed, is a narrow-and-close candidate
+
+
+def narrow_close(ctx, recs):
+    """`{id: mark}` for each held record of `recs` whose hold is more than NARROW_DAYS old (the
+    oldest date of its `Blocked on` notes, rmod.hold_note, against today) and that has a `Part-of:`
+    commit on the code main (at_landing.part_landed, asked only of the old ones). No note or a
+    date that is no calendar day: no age, no mark."""
+    today = datetime.date.fromisoformat(ctx.date())
+    since = {}
+    for r in recs:
+        days = []
+        for m in r.all('blocked_on'):
+            note = rmod.hold_note(r, m)
+            try:
+                days.append(datetime.date.fromisoformat(note.date)) if note else None
+            except ValueError:
+                pass
+        if days and (today - min(days)).days > NARROW_DAYS:
+            since[r.id] = min(days)
+    parts = at_landing.part_landed(ctx, list(since))
+    return {rid: '  [narrow and close?: Part-of landed %s, held since %s]' % (
+        parts[rid][:10], since[rid]) for rid in since if rid in parts}
+
+
 def show_lines(ctx, snap, out, rid):
     """`show`: NotFound or Ended (pmod.require_shown) for an id the store does not hold."""
     rec = pmod.require_shown(snap, ctx, rid)
@@ -223,10 +251,11 @@ def list_lines(ctx, snap, out, *, orphans=False, blocked=False, on=None, needs_p
     else:
         recs = sorted(recs, key=lambda r: (str(ranks.get(r.id, 10 ** 6)).zfill(7), r.id))
     out('')
+    marks = narrow_close(ctx, recs) if blocked else {}
     for r in recs:
         line = row(r, ranks)
         if blocked:
-            line += '  [%s]' % ', '.join(r.all('blocked_on'))
+            line += '  [%s]' % ', '.join(r.all('blocked_on')) + marks.get(r.id, '')
         if r.get('state') == 'parked':
             days = rmod.parked_days(r, ctx.date())
             age = '?' if days is None else '%dd' % days

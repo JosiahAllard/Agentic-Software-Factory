@@ -226,6 +226,24 @@ class Readers(object):
             return None
         return len(offer.resource_load(holding, capacity)[name]) < capacity[name]
 
+    def branch_landed(self, name):
+        """True when branch `name`'s landing merge is on the code main's first-parent history (the
+        `<code_remote>/<code_main>` of the store at `at`, as last fetched: also in the PM data
+        worktree, where the code lands on the main checkout's), False when it is not, None when
+        no store is being read or git cannot say. The store is opened once per `at`."""
+        from kitlib.backlog import opener, plan_narrow
+        if self.scope is None:
+            return None
+        read = self._read
+        try:
+            if 'ctx' not in read:
+                read['ctx'] = opener.open_store(self.scope[0], fetch=False, probes=opener.NO_PROBES)
+            ctx = read['ctx']
+            sha = plan_narrow._code_main(ctx)[1]
+            return plan_narrow.landing_merge(ctx.root, ctx.code_main, name, rev=sha) is not None
+        except Exception:               # noqa: BLE001 - not told: the condition waits
+            return None
+
     def _doc(self, coll, doc_id):
         if not self.hub_store:
             return None

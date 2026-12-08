@@ -10,6 +10,7 @@ from kitlib import kitroot, machinepaths
 from . import conditions as condmod
 from . import offer as omod
 from . import plan_claim as claim
+from . import plan_narrow as narrow
 from . import policy
 from . import record as rmod
 from .errors import Failure, Refusal, Usage
@@ -90,6 +91,14 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
                 'not the form `resource:<name> free` (<name>: lowercase letters, digits, `-`)'
             if why:
                 raise Usage('refused `--until %s`: %s' % (until, why))
+        cond = condmod.parse(until)
+        if cond is not None and cond.kind == 'branch':
+            # a branch that already landed is a reused name, never the slice this hold waits on
+            merge = narrow.landing_merge(ctx.root, ctx.code_main, cond.target,
+                                         rev=narrow._code_main(ctx)[1])
+            if merge:
+                raise Usage('refused `--until %s`: `%s` already landed (%s); name the branch of '
+                            'the slice still to land' % (until, cond.target, merge))
         if members[0] == 'owner' and not role_checked and not policy.lead_until(until):
             refuse_top(rid, 'block', ['unblock-owner'])
         if members[0] == 'owner' and _hand_owner_hold(rec) and \

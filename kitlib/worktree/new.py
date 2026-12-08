@@ -246,7 +246,9 @@ def create(root, branch, existing=False, base=None, wait=True, say=None, sleep=t
     flight (None: they lead the Outcome's lines); `sleep` and `clock` are time's, for tests.
     `host` is a hosts.json name whose folder the worktree goes in (kitlib.worktree.hostdirs); None
     is "repo".worktrees_dir, as before hosts. `prep(main, folders)` is the first-use repo prep
-    (None: kitlib.worktree.prep.run) run once the worktree is made; its lines follow the worktree line."""
+    (None: kitlib.worktree.prep.run) run once the worktree is made; its lines follow the worktree line.
+    A NEW branch is refused (`_archived`) when an archive tag of its name holds work the pushed base
+    lacks, unless `base` is a full hash."""
     main = gitrepo.main_checkout_toplevel(root)
     if main is None:
         return Outcome(REFUSED, ['refused: %s is not in a git checkout whose main checkout git can '
@@ -440,7 +442,8 @@ def _archived(main, cfg, branch, slug, pushed):
     """Refusal lines when an archive tag (abandon's, under the folder slug or the branch's tail)
     holds a commit the pushed base `pushed` does not reach: work abandoned under this name, which
     a fresh branch would start without. A tag or ref git gives no answer for refuses too. None
-    when no such tag."""
+    when no such tag. (A work landed by squash is not in the base: its tag refuses until `--base`
+    is given a full hash.)"""
     from kitlib.worktree import remove, remove_abandon, remove_checks
     templates = remove_checks.templates(cfg.section(remove_checks.TOOL).get('branch_template'))
     tags, why = remove_abandon.archive_tags(

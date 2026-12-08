@@ -482,6 +482,20 @@ class AnAbandonedNameIsNotStartedFresh(WorktreeCase):
         self.assertEqual(got.code, 0, got.lines)
         self.assertEqual(self.git('rev-parse', 'fix/gone')[1], tip)
 
+    def test_an_unreadable_tag_listing_commit_or_ancestry_refuses(self):
+        self.abandoned('archive/gone')
+        listing = ('kitlib.worktree.remove_abandon.git', lambda *a, **k: (1, '', 'boom'))
+        garbled = ('kitlib.worktree.remove_abandon.git', lambda *a, **k: (0, 'nonsense', ''))
+        no_commit = ('kitlib.git.refs.resolve', lambda *a, **k: (None, 'unread'))
+        no_answer = ('kitlib.git.refs.is_ancestor', lambda *a, **k: (None, 'unread'))
+        for what, (target, fake) in (('listing', listing), ('line', garbled),
+                                     ('commit', no_commit), ('ancestry', no_answer)):
+            with self.subTest(what), mock.patch(target, fake):
+                got = new.create(self.repo, 'fix/gone')
+                self.assertEqual(got.code, 1, got.lines)
+                self.assertIn('archive', got.lines[0])    # this check refused, not another
+                self.assertFalse(new.branch_exists(self.repo, 'fix/gone'))
+
     def test_a_tag_the_pushed_base_has_is_no_reason_to_refuse(self):
         self.git('tag', '-a', '-m', 'abandoned: test', 'archive/gone', self.BASE)
         self.assertEqual(new.create(self.repo, 'fix/gone').code, 0)

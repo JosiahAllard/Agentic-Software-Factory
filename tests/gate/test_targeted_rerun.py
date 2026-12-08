@@ -871,7 +871,7 @@ class DotnetStep(RerunCase):
         self.assertIn('failed in this rerun, not in its red run: Q.Tests.BarTests.TheOtherOne',
                       out.lines)
         # the add line is the passed red-run class's; a test that failed only here gets none
-        self.assertIn(' add FLAKE-FOOTESTS ', out.lines[-1])
+        self.assertIn(' add FLAKE-%s ' % DOTNET_ID.split('.')[-2].upper(), out.lines[-1])
         self.assertNotIn('BARTESTS', '\n'.join(out.lines))
 
 

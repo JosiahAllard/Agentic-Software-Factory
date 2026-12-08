@@ -15,7 +15,7 @@ store's git push (the `push` setting).
   that fails to start leaves the server serving (`push notifications did not start: ...`).
 - What fires: a question answered (or answered again; `answered`: not bound to a record, its filing
   failed, or filed with no `filed_as`), a bound question's answer filed into its record (`filed`, nothing
-  while the filing is under way), an answer already given made a standing rule (`standing`, to its asker:
+  while the filing is under way), a bound question the hub closed because its record ended (`ended`, once, below), an answer already given made a standing rule (`standing`, to its asker:
   docs/hub-questions.md "A standing rule"), a to-do done (or done again), a done to-do reopened, a story
   the owner submitted (`submitted`, to the coordinator of the repository it names), a skill edit the owner submitted
   (`submitted`), an approval the owner approved or denied (`decided`), a file approval the hub applied, committed on its branch (`applied`, in place of `decided` when the approve applied it), an approved one the hub tried and could not apply, once per try (`unapplied`, its `apply.at`; docs/hub-approvals.md "Applying"), and an approval still approved and not
@@ -29,7 +29,7 @@ store's git push (the `push` setting).
   drops what was still owed and sends nothing.
 - Who hears: the item's `from` alone. An item with none, or the owner's own, is pushed to nobody: it
   stays on the owner's hub until it is handled. The item waits for its key (owner, 2026-12-02), but
-  the push of an answer (`answered`) or a done mark (`done`) whose creator is not running goes once
+  the push of an answer (`answered`), an ended record (`ended`) or a done mark (`done`) whose creator is not running goes once
   to a stand-in: the first live coordinator of the record's repository, then of the item's repo
   (`push.py` `_live_session`: `Api.named_keys`, then `Api.coordinator_keys`, then the name), with
   the entry's `coordinator` flag (Q-2626, owner, 2026-12-08). Its text is for information only
@@ -85,6 +85,18 @@ store's git push (the `push` setting).
   <repo>:<id>: the record stays as it was (still parked or blocked if it was), so do not take it up as
   freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a coordinator,
   `hub view <id>` with no ack needed (it names the asker that is not running).
+- **An ended record** (`ended`): the hub's refile job (docs/hub-questions.md "A question bound to a
+  record") closes an open bound question whose record is completed (closed, retired or deleted): status
+  `done`, `done_by` `hub-ended`. Its asker is told once, naming the record and how it ended (`Record
+  <repo>:<id> ended (closed) with this question still open: ... no answer is coming. Stop waiting on
+  it: hub view <id>`), or, when the asker is not running, the first live coordinator of the record's
+  repository or the question's repo, for information (`push.py` `_live_session`, the stand-in rule of
+  "Who hears"); with nobody live it goes to the asker all the same. Only a written try acknowledges
+  it. This push is the only way the asker learns of it: a done question is not pending, so it is not
+  read at the asker's next start. An undelivered one is retried on the usual schedule until it gives up
+  (24 hours); `hub view <id>` shows the question after that. An answer the owner gave before the hub
+  saw the record end is not touched: it fails to file (`not_found`) and goes as an `answered` push
+  naming the failure.
 - Until when: each recipient is sent each item until it is acknowledged. The asking session acknowledges
   by picking the item up (`pending --for` or `wait --pending --for` hands it over), or by `todos ack`,
   `questions log` or `questions done`; once the asker of a filed answer has it (its pick-up, or its

@@ -22,6 +22,9 @@ fires, so a pm_ack, which leaves them alone, never does):
   filed       a question's answer filed into its record, with `filed_as` (Filed answers below);
               while it is being filed (`filing` phase) nothing fires
   standing    an answer already given made a standing rule (the owner's promote): to its asker
+  ended       a question the hub closed because its record ended (api.END_BY, refile job): to its
+              asker alone, or its repository's live coordinator when it is not running, once;
+              the asker finds it nowhere else (a done question is not pending)
   done        a to-do marked done or done again
   reopened    a done to-do back to open: informational, acknowledged by the first written
   decided     an approval the owner approved or denied (store.approval_decided)
@@ -36,7 +39,7 @@ fires, so a pm_ack, which leaves them alone, never does):
               repository it names; a skill edit the owner submitted: to the kit's coordinator
               (Api.kit_session_key)
 Recipients: the item's `from` (a launcher key, or a to-do's free name) alone, but for an answer
-(`answered`) or a done mark (`done`) whose creator is not running: that goes once, for its
+(`answered`), an ended record (`ended`) or a done mark (`done`) whose creator is not running: that goes once, for its
 information, to the first live coordinator of the record's repository, then of the item's repo
 (_live_session's walk), and the item stays its creator's (Q-2626, owner, 2026-12-08); with none
 live, to its creator all the same. An item with none,
@@ -196,7 +199,8 @@ import time
 from kitlib import pmwatch
 from kitlib.fs import atomic, quarantine
 from kitlib.hubclient.push import NO_SESSION, NOT_WRITTEN, UNCERTAIN, WRITTEN, Sent, field
-from kitlib.hubsite.api import FINAL_FILING, HUB_DONE_BY, OWNER_FROM, sessions_once
+from kitlib.hubsite.api import (END_BY, FINAL_FILING, HUB_DONE_BY, OWNER_FROM, ended_how,
+                                sessions_once)
 from kitlib.hubsite import hublog, store
 from kitlib.hubsite.store import HubError
 
@@ -270,7 +274,7 @@ COLLECTIONS = {'questions': 'question', 'todos': 'todo', 'approvals': 'approval'
                'stories': 'story', 'skill_edits': 'skill_edit'}
 ANSWERED = ('answered', 'filed')          # a question's statuses that hold an unread answer
 FILED_AS = ('pulled', 'freed', 'held')    # what a filed answer did to its record (api._filed_as)
-EVENTS = ('answered', 'filed', 'standing', 'done', 'reopened', 'decided', 'expiring',
+EVENTS = ('answered', 'filed', 'standing', 'ended', 'done', 'reopened', 'decided', 'expiring',
           'applied', 'unapplied', 'submitted')
 EXPIRING_LEAD_S = 4 * 3600                  # before expires_at: an approved one's reminder
 WATCHER_POLL_S = 30                         # between session-watch status reads on the thread
@@ -301,9 +305,11 @@ def question_phase(doc):
     """A question's status as the push reads it: `filing` for an answer to a question bound to
     a record that is not filed yet and did not fail (nothing fires: the filing decides who
     hears it), `filed` for one filed with a known `filed_as`, `answered` for one filed with
-    none (filed before that field, or its record unreadable: pushed as any answer), else its
-    status."""
+    none (filed before that field, or its record unreadable: pushed as any answer), `ended` for
+    one the hub closed because its record ended (api.END_BY), else its status."""
     status = doc.get('status')
+    if status == 'done' and doc.get('done_by') == END_BY:
+        return 'ended'
     if status == 'filed':
         return 'filed' if doc.get('filed_as') in FILED_AS else 'answered'
     if status == 'answered' and isinstance(doc.get('record'), dict) and doc.get('filing') is None:
@@ -376,8 +382,10 @@ def trigger(kind, doc, old, now=None):
     status = doc.get('status')
     if kind == 'question':
         phase = question_phase(doc)
-        if phase not in ('answered', 'filed'):
+        if phase not in ('answered', 'filed', 'ended'):
             return None
+        if phase == 'ended':
+            return 'ended'
         fp = fingerprint(kind, doc)
         if (isinstance(doc.get('standing'), dict) and old is not None
                 and (list(old[:3]) == fp[:3]
@@ -423,6 +431,12 @@ def _question_guidance(doc_id, event, recipient, entry):
         else:
             said.append('Read it: hub pending --for %s (or hub view %s). Picking it up '
                         'acknowledges this push.' % (recipient, doc_id))
+    elif event == 'ended':
+        said.append('Record %s ended (%s) with this question still open: the owner will not be '
+                    'asked it and no answer is coming. Stop waiting on it: hub view %s.'
+                    % (record, field(entry.get('how')), doc_id))
+        if _stand_in(recipient, entry):
+            said.append(_stand_in_line('asked', doc_id, entry))
     elif event == 'answered':
         filing = entry.get('filing')
         if filing:
@@ -831,7 +845,7 @@ class PushWorker(object):
             self._drop(key)
             return
         stand_in = None
-        if (kind, event) in (('question', 'answered'), ('todo', 'done')):
+        if (kind, event) in (('question', 'answered'), ('question', 'ended'), ('todo', 'done')):
             # its creator while it is live, else its repository's live coordinator, told once
             # (Q-2626, owner, 2026-12-08); with neither, its creator all the same
             live = self._live_session(doc, to, keys_only=True)
@@ -849,7 +863,8 @@ class PushWorker(object):
             # else it picked this answer or done mark up already
             recipients[stand_in or to] = {
                 'attempt': 0, 'next_at': now, 'last': None,
-                'once': event == 'reopened' or held or kind == 'approval' or bool(stand_in)}
+                'once': event in ('reopened', 'ended') or held or kind == 'approval'
+                        or bool(stand_in)}
         entry = {'kind': kind, 'id': doc_id, 'event': event, 'fingerprint': fp,
                  'status': doc.get('status'),
                  'repo': doc.get('repo') if isinstance(doc.get('repo'), str) else '',
@@ -860,6 +875,10 @@ class PushWorker(object):
             record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
             entry['filing'] = filing
             entry['record'] = '%s:%s' % (record.get('repo') or '', record.get('id') or '')
+        if event == 'ended':
+            record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
+            entry['record'] = '%s:%s' % (record.get('repo') or '', record.get('id') or '')
+            entry['how'] = ended_how(doc)
         if kind == 'question' and isinstance(doc.get('standing'), dict):
             entry['standing'] = True    # its asker is told to log it (guidance)
         self._outbox[key] = entry
@@ -1146,7 +1165,7 @@ class PushWorker(object):
         the one this round's events, _tick or a reset left in _fps."""
         if doc is None or self._fps.get(key) != entry['fingerprint']:
             return True
-        if entry['event'] == 'reopened' or entry['kind'] == 'approval':
+        if entry['event'] in ('reopened', 'ended') or entry['kind'] == 'approval':
             return False                # only a written try acknowledges it
         kind = entry['kind']
         if kind in ('story', 'skill_edit'):

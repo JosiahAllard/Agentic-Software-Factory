@@ -149,6 +149,9 @@
         parts.push(el("div", {class:"act"}, go, st));
       }
       if (reanswerable(d)) parts.push(el("div", {class:"act"}, el("button", {class:"link", type:"button", text:"Change answer", onclick: () => { state.editing.add(d.id); render(); }})));
+    } else if (d.status === "done" && d.done_by === "hub-ended") {
+      // The hub closed it because its record ended: nothing waits on an answer, so none is asked for.
+      parts.push(el("div", {class:"ans"}, el("div", {class:"status", text: (d.done_why || "its record ended") + ", no answer needed"})));
     }
     return el("article", {class: "q " + d.status + (d.urgent ? " urgent" : ""), id: "q-" + d.id}, ...parts);
   }

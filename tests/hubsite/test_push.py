@@ -1130,6 +1130,53 @@ class FiledPushCase(PushCase):
         self.ok('POST', '/questions/%s/log' % qid, AGENT, {'if_version': version})
 
 
+class EndedPushTest(FiledPushCase):
+    """A question the hub closed because its record ended (api.END_BY): its asker hears it once,
+    through the push alone, or the record's coordinator when the asker is not running."""
+
+    def end(self, qid, how='closed'):
+        version = self.store.get('questions', qid)['version']
+        self.store.update('questions', qid, {
+            'status': 'done', 'done_by': api.END_BY, 'done_why': 'record %s: kit:EX-1' % how,
+            'done_at': self.ticks(), 'via': 'hub-refile'}, if_version=version)
+
+    def test_an_ended_question_goes_once_to_its_asker_naming_the_record_and_how(self):
+        self.bind('open', live={'zeta'})
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid, 'retired')
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
+        text = self.push.to('zeta')[0]
+        self.assertIn('[hub push] question %s done' % qid, text)
+        self.assertIn('kit:EX-1 ended (retired)', text)
+        self.assertIn('no answer is coming', text)
+        self.later(3 * 3600)
+        self.assertEqual(self.attempts('zeta'), [1], 'told once, written')
+        self.assertEqual(self.worker._outbox, {})
+
+    def test_an_ended_question_of_an_asker_not_running_goes_once_to_the_records_coordinator(self):
+        self.bind('open', live={'kit'})
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid)
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+        text = self.push.to('kit')[0]
+        self.assertIn('asked by zeta, which is not running', text)
+        self.assertIn('kit:EX-1 ended (closed)', text)
+        self.later(3 * 3600)
+        self.assertEqual(self.attempts('kit'), [1])
+
+    def test_with_nobody_live_it_is_the_askers_all_the_same(self):
+        self.bind('open', live=())
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid)
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
+
+
 class FiledRecipientsTest(FiledPushCase):
 
     def test_an_answer_filed_into_a_pulled_record_goes_to_its_asker_alone(self):

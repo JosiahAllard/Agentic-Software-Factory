@@ -190,7 +190,7 @@ from .apibase import (  # noqa: F401 - re-exported: callers and tests read these
 from .apipark import (  # noqa: F401 - re-exported: callers and tests read these off api
     ASKS, _PARK_SAYS, PARK_SAYS, PARK_RETRY, _UNPARK_FAILED, UNPARK_FAILED, _parks, _ask_coll,
     _until, _park_says, _asking, park_item, unpark_item, _park_now, _park_failed, _parked,
-    _later_said, _sweep_asks, _unpark_now)
+    _later_said, _sweep_asks, _unpark_now, END_BY, ended_how, end_question, _read_record)
 from .apipages import (  # noqa: F401 - re-exported: callers and tests read these off api
     pages_list, pages_publish, _pages_write, PAGE_PLACE_FIELDS, pages_place, pages_get,
     pages_delete)
@@ -926,11 +926,8 @@ def _record_state(api, record):
     """The `state:` of the open record `record` ({repo, id}) read now through the `record`
     view ('open' when it has no state line), or None when it cannot be told: no view, a view
     that raised, no fields, or a completed record."""
-    try:
-        got = api._view('record')(record.get('repo'), record.get('id'))
-    except Exception:               # noqa: BLE001 - a view is another module's code
-        return None
-    if not isinstance(got, dict) or got.get('where') != 'open':
+    got = _read_record(api, record)
+    if got is None or got.get('where') != 'open':
         return None
     fields = got.get('fields')
     if not isinstance(fields, list):

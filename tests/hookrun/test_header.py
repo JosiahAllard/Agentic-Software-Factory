@@ -50,7 +50,8 @@ class HeaderText(unittest.TestCase):
         text = header.text('C:/k', user={'dev_drive': ROOT})
         self.assertIn('\n'.join(header.RULES), text)
         for rule in ('personal details', 'drive root', 'One write per shell call', 'start time matches',
-                     '`REFUSED:` on substance is final', 'never a report file'):
+                     '`REFUSED:` on substance is final', 'never retry, reword or route it round',
+                     'skill backlog-ops, "Refusals"', 'never a report file'):
             self.assertEqual(text.count(rule), 1, rule)
 
     def test_the_warning_and_the_guard_agree_on_whether_the_bound_is_on(self):

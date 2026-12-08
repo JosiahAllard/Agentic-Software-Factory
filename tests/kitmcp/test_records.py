@@ -47,9 +47,10 @@ class Case(unittest.TestCase):
 
     def server(self, mark=None):
         """The server as the plugin entry starts it in a session whose environment is the fixture's
-        and `mark`: the role check reads this process's environment, as the server's does."""
+        and `mark`. This process's own environment is the fixture's without the mark: the role
+        check must read the Server's (Caller.environ), never os.environ."""
         env = dict(self.env, **(mark or {}))
-        patch = mock.patch.dict(os.environ, env, clear=True)
+        patch = mock.patch.dict(os.environ, self.env, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
         return srv.Server('kit-records', environ=env)
@@ -141,6 +142,17 @@ class Writes(Case):
         self.assertIn('more words', shown)
         self.assertEqual([(x['verb'], x['id'], x['role'], x['session'], x['via'], x['store_sha'])
                           for x in self.lines()], [('set', 'FOO', 'pm', 'kit-pm', 'mcp', self.tip())])
+
+    def test_a_pull_is_owned_by_the_servers_session(self):
+        """pulled_session is the server's PM_KIT_SESSION_NAME (Caller.session): a subagent's call runs
+        in its session's server, so its pull carries the parent session's name."""
+        server = self.server(PM)
+        self.ok(server, 'backlog_add', id='FOO', **ADD)
+        self.repo.git('checkout', '-q', '-b', 'kit/foo')        # the checkout's own branch is the pull's
+        self.ok(server, 'backlog_pull', id='FOO', reason='the next thing to build')
+        shown = [l.strip() for l in self.record('FOO')]
+        self.assertIn('pulled_by: kit/foo', shown)
+        self.assertIn('pulled_session: kit-pm', shown)
 
     def test_a_write_that_changes_nothing_says_so(self):
         server = self.server(PM)

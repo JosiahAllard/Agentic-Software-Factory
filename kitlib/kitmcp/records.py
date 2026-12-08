@@ -13,8 +13,8 @@ Each takes `checkout` (an absolute path to any checkout; the record store is the
 (kitlib.backlog.policy.VERB_FIELDS, required as there); `backlog_set` takes the pricing fields
 `priority`, `priority_by` and `effort` (policy.SET_FIELDS) and `add_scope` and `drop_scope` beside
 them. The store is fetched first, as the CLI does. Identity is the server's (docs/mcp-port.md
-"Invariants"): the role is the session's mark (policy.cli_role over the server process's
-environment, read by the ceiling at start and by the check on each call), the session the server's
+"Invariants"): the role is the session's mark (policy.cli_role over the Server's environment,
+Caller.environ: read by the ceiling at start and by the check on each call), the session the server's
 PM_KIT_SESSION_NAME; no tool takes a role, session or branch.
 A row only the owner may take (policy.top_only) is refused on this path for every caller, the
 owner included (write.run, via MCP); the guard refuses a subagent's such call before it runs
@@ -118,7 +118,7 @@ def _write(verb, args, caller):
     write.inputs(req)
     top = checkout(args)
     ctx = opener.open_for(top, fetch=True, session=caller.session, branch=None, probes=wquiet.PROBES)
-    out = write.run(ctx, req, via=write.MCP)
+    out = write.run(ctx, req, via=write.MCP, environ=caller.environ)
     return result(0, list(out.lines) + (['%s: %s' % out.said] if out.said else []))
 
 

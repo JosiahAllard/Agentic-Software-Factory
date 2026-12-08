@@ -34,8 +34,8 @@ from kitlib.git import lockplace
 from kitlib.git import repo as gitrepo     # noqa: F401  (tests patch write.gitrepo.classify)
 
 from . import fmt as E
-from . import rulebook, safepath
-from .errors import Refused, Usage
+from . import files, rulebook, safepath
+from .errors import Failed, Refused, Usage
 
 Added = collections.namedtuple('Added', 'id warnings')
 
@@ -313,7 +313,6 @@ Written = collections.namedtuple('Written', 'id warnings sha pushed')
 def entry_file(found, repo):
     """`(path, others)`: the log file an entry for `repo` goes in (kitlib.ledger.files `Files`), and
     the other files' texts."""
-    from . import files
     if not found.split:
         return found.frozen, ()
     path = found.repos.get(repo)
@@ -335,8 +334,7 @@ def add_entry(found, repos, entry, *, here=None, rule=None, commit=None):
     log's writer changes the book before this commit. The push waits for no one. Usage and Refused
     before the write; a commit or push that fails after it raises Failed naming the entry, with the
     add's warnings."""
-    from . import files, vcs        # vcs imports this module
-    from .errors import Failed
+    from . import vcs               # vcs imports this module
     path, others = entry_file(found, entry.repo)
     book = rule_target(found.rules, entry.repo, rule.book)[1] if rule is not None else None
     files.writable(found, here, [path] + ([book] if book else []), commit is not None)

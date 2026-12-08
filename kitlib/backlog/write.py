@@ -33,11 +33,7 @@ Outcome = collections.namedtuple('Outcome', 'lines change tip rows said')
 
 def inputs(req):
     """Usage for a Request no plan should see (see the module doc), else None."""
-    names = policy.verb_words(req.verb)
-    odd = sorted(set(req.words) - set(names))
-    if odd:
-        raise Usage('`%s` takes no `%s`; its words are %s'
-                    % (req.verb, '`, `'.join(odd), ', '.join(names) or 'none'))
+    policy.verb_words(req.verb, req.words)
     if req.verb not in policy.NO_ID and not _given(req.id):
         raise Usage('`%s` needs the record id' % req.verb)
     for name in policy.VERB_FIELDS[req.verb][0]:
@@ -66,7 +62,7 @@ def run(ctx, req, *, via, environ=None, tree=None):
     def plan(snap):                              # the change, kept for an IndexStale report
         rows[:] = policy.check(req, ctx, snap, environ, tree)   # the role may take it (roles.py)
         if via == MCP:
-            refuse_top_over_mcp(req.verb, rows)
+            _refuse_top_over_mcp(req.verb, rows)
         made[:] = [opener.planner(req, ctx, environ, tree)(snap)]
         return made[0]
     stale = None
@@ -91,7 +87,7 @@ def run(ctx, req, *, via, environ=None, tree=None):
     return Outcome(lines, change, tip, rows, said)
 
 
-def refuse_top_over_mcp(verb, rows):
+def _refuse_top_over_mcp(verb, rows):
     """Refusal when `rows` (the write's sorted rows) hold one only the owner may take: no tool
     call takes one, the owner's own included (docs/mcp-port.md "Grants and the shared
     operation"); the owner runs it with backlog.py."""

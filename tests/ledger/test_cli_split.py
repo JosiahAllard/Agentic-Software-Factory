@@ -223,6 +223,17 @@ class CommitTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn('NOT CHECKED', r.stdout)
 
+    def test_a_push_that_fails_after_the_commit_exits_1_naming_the_committed_entry(self):
+        # kitlib.ledger.write.add_entry raises Failed after the write; the tool prints it, never REFUSED
+        self.repo.git('remote', 'set-url', 'origin', os.path.join(self.repo.base, 'no-such-remote.git'))
+        r = self.run_tool(*add_args('alpha', 'Use this.', 'selected', 'chat', '--push', '--model', 'Test Model 1'))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, '')
+        self.assertIn('ledger.py: git push failed', r.stderr)
+        self.assertIn('%s is written and committed' % hid('alpha', 1), r.stderr)
+        self.assertNotIn('REFUSED', r.stderr)
+        self.assertTrue(self.repo.git('log', '-1', '--format=%s').startswith('ledger: %s ' % hid('alpha', 1)))
+
 
 BOOK = """# Repo rules
 Repos: repo

@@ -351,30 +351,31 @@ NO_ID = ('retarget', 'uncite', 'catch-up')
 # The default of a word not given, as tools/backlog.py's parser has it (None for any other).
 WORD_DEFAULTS = {('add', 'scope'): list, ('add', 'uses'): list, ('add', 'reopen'): bool,
                  ('block', 'on'): list, ('retarget', 'apply'): bool, ('uncite', 'apply'): bool}
-# The `set` parameters a kit-records call gives beside `id` and the verb's words.
 # A kit-records backlog_set's own keys beside the verb's words: the pricing fields (to Changes.fields,
 # as `--priority` and the rest) and the scope edits.
 SET_FIELDS = ('priority', 'priority_by', 'effort')
 SET_PARAMS = SET_FIELDS + ('add_scope', 'drop_scope')
 
 
-def verb_words(verb):
-    """Every word of the write verb `verb` (VERB_FIELDS: required, then optional); Usage for a
-    verb that is not a write."""
+def verb_words(verb, given=()):
+    """Every word of the write verb `verb` (VERB_FIELDS: required, then optional). Usage for a
+    verb that is not a write, or for a name in `given` the verb does not take: the one check of
+    both, which request and kitlib.backlog.write.inputs share."""
     if verb not in VERB_FIELDS:
         raise Usage('`%s` is not a write verb: a request is for %s' % (verb, ', '.join(VERB_FIELDS)))
     required, optional = VERB_FIELDS[verb]
-    return required + optional
+    names = required + optional
+    odd = sorted(set(given) - set(names))
+    if odd:
+        raise Usage('`%s` takes no `%s`; its words are %s'
+                    % (verb, '`, `'.join(odd), ', '.join(names) or 'none'))
+    return names
 
 
 def request(verb, rid=None, changes=None, **words):
     """A Request for `verb`, each word of the verb not in `words` at its default
     (WORD_DEFAULTS). Usage for a word the verb does not take."""
-    names = verb_words(verb)
-    odd = sorted(set(words) - set(names))
-    if odd:
-        raise Usage('`%s` takes no `%s`; its words are %s'
-                    % (verb, '`, `'.join(odd), ', '.join(names) or 'none'))
+    names = verb_words(verb, words)
     full = {}
     for name in names:
         made = WORD_DEFAULTS.get((verb, name))

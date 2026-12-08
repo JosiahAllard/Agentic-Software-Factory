@@ -184,20 +184,6 @@ def _reader(adapter, name):
         raise verdict_entry.VerdictError('cannot load the selected review reader: %s' % exc) from exc
 
 
-def transcript_reader(environ=None):
-    """The selected host's subagent model reader, from its ADAPTER's optional `agent_models()`
-    (docs/new-host.md; id -> sorted models, [] for an agent id with no transcript, None for an id
-    that is not one), or None when that host has none."""
-    return _reader(_adapter(environ), 'agent_models')
-
-
-def verdict_reader(environ=None):
-    """The selected host's reviewer verdict reader, from its ADAPTER's optional `agent_verdict()`
-    (docs/new-host.md; id -> `(found, verdict, report)`, None for an id that is not an agent id),
-    or None when that host has none."""
-    return _reader(_adapter(environ), 'agent_verdict')
-
-
 def follow_up_states(root, ids, branch, tip, main):
     """`{id: (state, open, closes)}` for each --follow-up id (verdicts.follow_up_why), read from
     the live store, `closes` whether the landing of `branch` at the reviewed `tip` onto `main` (main
@@ -261,15 +247,10 @@ def carry(a, common_dir):
     return DONE
 
 
-_UNRESOLVED = object()
-
-
-def run(a, common_dir, adapter=_UNRESOLVED):
+def run(a, common_dir, adapter):
     if a.cmd == 'carry':
         return carry(a, common_dir)
     if a.cmd == 'add':
-        if adapter is _UNRESOLVED:
-            adapter = _adapter()
         entry = {'branch': a.branch, 'tip': a.tip, 'verdict': a.verdict, 'risk': a.risk,
                  'reviewer': a.reviewer, 'reviewer_model': a.reviewer_model,
                  'reviewer_id': a.reviewer_id, 'author': a.author, 'range': a.range,

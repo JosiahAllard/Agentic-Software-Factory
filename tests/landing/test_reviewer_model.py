@@ -153,9 +153,7 @@ class ReviewerModel(GateRepoCase):
     def test_a_host_with_no_reader_checks_nothing(self):
         self.plant(RID, 'claude-haiku-5-5')
         with mock.patch.object(self.tool._host, 'adapter_module', return_value=SimpleNamespace(ADAPTER=object())):
-            self.assertIsNone(self.tool.transcript_reader())
             self.assert_queued(self.add())
-        self.assertIs(self.tool.transcript_reader(), AM.models)
 
     def test_strict_ids_models_and_claims_cannot_replace_a_queued_entry(self):
         second = '00000000-0000-4000-8000-000000000005'

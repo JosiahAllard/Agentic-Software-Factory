@@ -184,10 +184,8 @@ class ReviewerVerdict(GateRepoCase):
     def test_a_host_with_no_reader_skips_the_check(self):
         plant(self.home, RID, handback_turn(report('SEND BACK')))
         with mock.patch.object(self.tool._host, 'adapter_module', return_value=SimpleNamespace(ADAPTER=object())):
-            self.assertIsNone(self.tool.verdict_reader())
             code, out, err = self.add()
             self.assertEqual((code, out.strip()), (0, 'QUEUED kit/a %s' % self.tip), err)
-        self.assertIs(self.tool.verdict_reader(), AM.verdict)
 
     def strict_add(self, **over):
         args = {'--reviewer-id': native.CHILD, '--reviewer-model': native.MODEL, '--risk': 'Low'}

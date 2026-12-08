@@ -143,7 +143,7 @@ class CodeReview(unittest.TestCase):
                 self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
 
     def test_only_a_plain_interrupt_before_the_answer_may_abort_a_turn(self):
-        rows, later = records(), records(turn=NEXT)[1:]
+        rows, later = records(), records(turn=NEXT, model='another-model')[1:]
         for start in (rows[1], later[0]):
             start['payload']['root_turn_id'] = ROOT
 
@@ -151,9 +151,15 @@ class CodeReview(unittest.TestCase):
             payload = {'type': 'turn_aborted', 'turn_id': turn, 'reason': 'interrupted', 'root_turn_id': ROOT}
             return dict(rows[4], payload=dict(payload, **fields))
 
+        def same_root(root):
+            start = dict(rows[1], payload=dict(rows[1]['payload'], root_turn_id=root))
+            return [rows[0], start, rows[2], abort(root_turn_id=root)] + later
+
         got = self.read(deepcopy(rows[:3] + [abort()] + later))
-        self.assertEqual((got.status, got.turn, got.models), ('verified', NEXT, (MODEL,)))
+        self.assertEqual((got.status, got.turn, got.models), ('verified', NEXT, ('another-model', MODEL)))
         cases = {
+            'blank root': same_root(''),
+            'non-id root': same_root('root-1'),
             'later abort': rows + later[:1] + [dict(rows[4], payload={'type': 'turn_aborted', 'turn_id': NEXT})],
             'abort before its context': rows[:2] + [abort()] + later,
             'abort after its answer': rows[:4] + [abort()] + later,

@@ -171,6 +171,32 @@ class CodeReview(unittest.TestCase):
         self.assertEqual((got.status, got.reason),
                          ('unverifiable', 'rollout has an incomplete turn or no completed review'))
 
+    def test_every_completed_item_belongs_to_the_open_turn_of_this_thread(self):
+        rows = records()
+        command = dict(rows[3], payload={'type': 'item_completed', 'thread_id': CHILD, 'turn_id': TURN,
+                                         'item': {'type': 'CommandExecution'}})
+        self.assertEqual(self.read(deepcopy(rows[:3] + [command] + rows[3:])).status, 'verified')
+        for item in ({'type': 'CommandExecution'}, {'type': 'AgentMessage', 'phase': 'commentary'}):
+            other = {'another thread': {'thread_id': PARENT}, 'another turn': {'turn_id': NEXT},
+                     'no thread': {'thread_id': DELETE}}
+            for name, fields in other.items():
+                with self.subTest(item=item['type'], case=name):
+                    row = deepcopy(command)
+                    row['payload']['item'] = dict(item)
+                    for key, value in fields.items():
+                        if value is DELETE:
+                            del row['payload'][key]
+                        else:
+                            row['payload'][key] = value
+                    got = self.read(deepcopy(rows[:3] + [row] + rows[3:]))
+                    self.assertEqual((got.status, got.reason),
+                                     ('unverifiable', 'completed item has no matching owner and turn'))
+            with self.subTest(item=item['type'], case='outside any turn'):
+                row = dict(deepcopy(command), payload=dict(command['payload'], item=dict(item)))
+                got = self.read(deepcopy(rows + [row]))
+                self.assertEqual((got.status, got.reason),
+                                 ('unverifiable', 'completed item has no matching owner and turn'))
+
     def test_response_metadata_is_closed_and_names_only_own_turns(self):
         rows = records()
         seen_173 = {'history_sequence': 3, 'sampled_through_sequence': 3, 'client_authored': False,
@@ -216,7 +242,8 @@ class CodeReview(unittest.TestCase):
 
     def test_real_analyst_rollouts(self):
         """Cut from real CLI 0.167 analysts and scrubbed; forkall_3 keeps only its forked header."""
-        expected = {'review_1': ('verified', None),     # its report has no verdict line 'sendback_2': ('verified', 'SEND BACK'),
+        expected = {'review_1': ('verified', None),     # its report has no verdict line
+                    'sendback_2': ('verified', 'SEND BACK'),
                     'forkall_3': ('unverifiable', 'unread')}
         for name, (status, verdict) in expected.items():
             with self.subTest(name):

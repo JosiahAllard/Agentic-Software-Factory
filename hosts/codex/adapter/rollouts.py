@@ -371,7 +371,7 @@ def _code_scan(stream, rid):
             # A plain interrupt of the open turn after its context and before its answer: the
             # turn ran (its model counts), and the review needs a later completed turn.
             if (not turn or tid != turn or payload.get('reason') != 'interrupted' or not context
-                    or final is not None or not isinstance(root, str)
+                    or final is not None or not isinstance(root, str) or not THREAD_ID_RE.fullmatch(root)
                     or payload.get('root_turn_id') != root or payload.get('thread_id', rid) != rid):
                 raise _Ineligible('unsupported turn abort')
             models.add(context[0])

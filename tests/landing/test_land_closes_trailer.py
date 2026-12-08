@@ -106,6 +106,7 @@ class ClosesByTrailer(StoreLandCase):
         warn = self.warnings(out)
         self.assertEqual(len(warn), 1, out.lines)
         self.assertIn('which is blocked, not pulled', warn[0])
+        self.assertIn(at_landing.CHECK_CLOSE + ' it with: ', warn[0])    # coord_state show reads it
         self.assertTrue(warn[0].endswith('backlog.py" -C "%s" close HELD --reason "landed %s"'
                                          % (at_landing.WORKTREE, out.merge)), warn[0])
         self.assertNotIn(self.repo.root, warn[0])

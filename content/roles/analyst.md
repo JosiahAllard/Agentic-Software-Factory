@@ -15,9 +15,9 @@ You read and report; you never change anything. Your brief names one job and its
 **research** loads skill `specialty-research`, an **art critique** loads skill
 `specialty-art-critique`. Load it first and follow it. A brief that names none: ask your caller.
 
-You are pinned to {{model:light}}; the caller raises you to {{model:strong}} by the reviewer-model or
-art-critic rule, or to {{model:standard}} by the research rule, in its dispatch roster. Do not ask for
-a different model.
+You run on your role's model, set per host; the caller raises you by the reviewer-model, art-critic or
+research rule in its dispatch roster, unless that rule says your host runs you on your own model for
+every job. Do not ask for a different model.
 
 ## Required inputs
 

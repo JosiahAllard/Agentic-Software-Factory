@@ -1,5 +1,6 @@
 """hosts.codex.adapter.launcher: launch plans for a kit role as its own Codex session (the role, its sandbox and instructions come from
 content/roles through the Codex renderer)."""
+import dataclasses
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ from hosts.codex.adapter.launcher import BRIDGE_ANSWER, execute, plan, launch_en
 from hosts.codex.adapter import content
 from hosts.codex.adapter.kit import catalog
 from kitlib import kitroot
+from kitlib.host import registry
 from tests import gitfixture
 from tests.guard.world import World
 from tests.realgit import real_git
@@ -35,15 +37,25 @@ class Launcher(unittest.TestCase):
         return plan(role, cwd or self.world.wt, "task-1", self.brief, classify=self.world.classify,
                     codex_exe=self.codex_exe, **kwargs)
 
-    def test_worker_uses_existing_worktree_and_inherits_model(self):
+    def test_worker_uses_existing_worktree_and_its_tiers_model(self):
         result = self.build()
         self.assertEqual(result.cwd, self.world.wt)
         self.main_of.assert_called_once()
-        self.assertNotIn("--model", result.argv)
+        self.assertEqual(result.argv[result.argv.index("--model") + 1], dict(registry.host("codex").tiers)["standard"])
         self.assertNotIn("--worktree", result.argv)
         self.assertIn("--no-daemon", result.argv)
         self.assertEqual(result.environment["PM_KIT_ROLE"], "worker")
         self.assertEqual(result.environment["PM_KIT_HOST"], "codex")
+
+    def test_an_account_default_tier_passes_no_model(self):
+        real = registry.host
+
+        def host(name, path=None):
+            h = real(name, path)
+            return dataclasses.replace(h, tiers=tuple((t, content.ACCOUNT_DEFAULT) for t, _ in h.tiers),
+                                       role_models=()) if name == "codex" else h
+        with mock.patch.object(content.registry, "host", host):
+            self.assertNotIn("--model", self.build().argv)
 
     def test_main_checkout_is_not_a_worker_assignment(self):
         with self.assertRaises(ValueError):

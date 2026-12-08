@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-senior-worker"
 description = "High-risk builds and designs: networking, concurrency, ordering, migrations, CI config, landing, gate or lock tools, build-cache or codegen design, crash fixes."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 developer_instructions = """

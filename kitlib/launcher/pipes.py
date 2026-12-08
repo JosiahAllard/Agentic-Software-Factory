@@ -29,7 +29,12 @@ sender resolves the live record at send time. No token is ever written. Two laun
 once can drop one entry (the last os.replace wins); the sender's registry scan still finds it.
 
 On Windows procStart is the process's FILETIME creation time, the kit's ctime itself. On Linux
-Claude Code writes `LC_ALL=C TZ=UTC ps -o lstart= -p <pid>` trimmed at the ends ("Thu Nov  5
+Claude Code 2.1.339 writes the process's /proc starttime ticks as digits (seen on the reference
+VM), which live_ctime matches against the low 64 bits of the kit's ctime (boot id << 64 | ticks),
+returning the whole ctime. The ticks carry no boot id: a pid reused within the same boot starts at a
+later tick and is not live, but a record left from an earlier boot whose pid now runs a process
+started at the very same tick after boot reads as live. The 2.1.323 bundle wrote
+`LC_ALL=C TZ=UTC ps -o lstart= -p <pid>` trimmed at the ends ("Thu Nov  5
 18:29:49 2026"): a UTC second, which live_ctime matches against the kit's ctime through
 kitlib.platform.linux.process.wall_start (btime plus starttime ticks, floored; the reference VM
 showed the two equal for every process, docs/linux-support-plan.md). A pid reused within the same
@@ -99,6 +104,7 @@ _MONTHS = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct',
 _LSTART = re.compile(r'([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ([0-9]{1,2}) '
                      r'([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})\Z')
 _DIGITS = re.compile(r'[0-9]+\Z')
+_TICKS = (1 << 64) - 1          # the starttime ticks of a Linux ctime (boot id << 64 | ticks)
 
 
 def _lstart_seconds(text):
@@ -148,8 +154,9 @@ def proc_start(rec):
 
 def live_ctime(rec, ctime):
     """The kit's creation time (an int) of the record's process when its pid runs now and
-    ctime(pid) matches the record's proc_start: equal digits, or on Linux an lstart text naming the
-    second wall_start gives that ctime. None otherwise."""
+    ctime(pid) matches the record's proc_start: equal digits (on Linux digits equal to the ctime's
+    starttime ticks, its low 64 bits), or on Linux an lstart text naming the second wall_start gives
+    that ctime. None otherwise."""
     pid = rec.get('pid')
     start = proc_start(rec)
     if type(pid) is not int or not 0 < pid <= 0xffffffff or start is None:
@@ -161,6 +168,8 @@ def live_ctime(rec, ctime):
     if now is None:
         return None
     if _DIGITS.match(start):
+        if platform.NAME == 'linux':
+            return now if type(now) is int and str(now & _TICKS) == start else None
         return int(start) if str(now) == start else None
     if type(now) is not int:
         return None

@@ -195,9 +195,24 @@ class LinuxStart(unittest.TestCase):
         with mock.patch('kitlib.platform.linux.process.boot', unreadable):
             self.assertIsNone(pipes.live_ctime(r, Ctime({7: linux_ctime(3600)})))
 
-    def test_a_digits_record_still_matches_the_ctime_itself(self):
-        self.assertEqual(pipes.live_ctime(rec(7, 'x'), Ctime({7: 5007})), 5007)
-        self.assertIsNone(pipes.live_ctime(rec(7, 'x'), Ctime({7: 5008})))
+    def test_a_digits_record_matches_the_ticks_of_the_ctime_and_gives_the_ctime(self):
+        # Claude Code 2.1.339 writes /proc starttime ticks; the kit's ctime is boot id << 64 | ticks
+        now = linux_ctime(3600, extra_ticks=7)
+        r = rec(7, 'x', start_val=str(3600 * TCK + 7))
+        self.assertEqual(pipes.live_ctime(r, Ctime({7: now})), now)
+        self.assertIsNone(pipes.live_ctime(r, Ctime({7: linux_ctime(3600, extra_ticks=8)})),
+                          'a pid reused later in the boot')
+        self.assertEqual(pipes.live_ctime(r, Ctime({7: linux_ctime(3600, 7, boot=BOOT + 1)})),
+                         linux_ctime(3600, 7, boot=BOOT + 1),
+                         'the limit: ticks carry no boot id, so another boot at the same tick matches')
+        self.assertIsNone(pipes.live_ctime(r, Ctime({})), 'a dead pid')
+
+    def test_off_linux_a_digits_record_matches_the_ctime_itself(self):
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            self.assertEqual(pipes.live_ctime(rec(7, 'x'), Ctime({7: 5007})), 5007)
+            self.assertIsNone(pipes.live_ctime(rec(7, 'x'), Ctime({7: 5008})))
+            self.assertIsNone(pipes.live_ctime(rec(7, 'x'), Ctime({7: 1 << 64 | 5007})),
+                              'only the whole value, never its low bits')
 
 
 class Launcher(unittest.TestCase):

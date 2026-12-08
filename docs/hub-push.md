@@ -112,9 +112,10 @@ store's git push (the `push` setting).
   creation time come from the session's registry record at send time (docs/launcher.md "Pipe
   addresses"); only a record whose pid still runs with that creation time counts, because `launch.py
   stop` leaves records behind. The token is read from the key file beside the record only when sending,
-  checked against the record's creation time, and never logged or stored. The hub publishes no registry
-  record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
-  read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
+  checked against the record's creation time, and never logged or stored. The hub listens nowhere, so the
+  message names no sender (no `from`) and the session has no address to reply to; a made-up one failed
+  the session's reply with ENOENT on Linux. The hub publishes no registry record of its own and gets no
+  receipt: `written` means the bytes reached the pipe, not that the session read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
   `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any
   other name (`peer.py` `HubPush.resolve`), and with no live session of that name the push is
   `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending

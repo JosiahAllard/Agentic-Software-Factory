@@ -133,6 +133,5 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 - Let two measurements overlap or let an agent review its own work.
 - Weaken a gate to get a branch through; raise a doc cap, even as a drafted script.
 - Say the work is finished while any dispatched workstream is open.
-- Handle a refusal without first loading and following skill backlog-ops \"Refusals\";
-  use skill hub-ops for its reporting command.
+- Handle a refusal without first loading and following skill backlog-ops \"Refusals\".
 """

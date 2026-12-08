@@ -70,6 +70,25 @@ class DesignReview(unittest.TestCase):
         self.assertEqual(os.listdir(self.git_dir), [dr.POINTER])                 # no pass file, no temp
         self.assertEqual(dr.read_pointer(self.git_dir), 'x' * dr.POINTER_MAX)
 
+    def test_pointer_of_names_a_checkout_of_the_repository_only(self):
+        common = self.git_dir                                       # standing for <main>/.git
+        wt, bare = os.path.join(common, 'worktrees', 'wt'), os.path.join(common, 'worktrees', 'bare')
+        os.makedirs(wt)
+        os.makedirs(bare)
+        self.put(os.path.join('worktrees', 'wt', 'commondir'), b'../..\n')
+        for path, want in ((os.path.join(common, dr.POINTER), True),             # the main checkout's
+                           (os.path.join(wt, dr.POINTER), True),                 # a linked worktree's
+                           (os.path.join(bare, dr.POINTER), False),              # no commondir: no git dir
+                           (os.path.join(wt, dr.PASS_FILE), False),
+                           (os.path.join(wt, 'sub', dr.POINTER), False),
+                           (os.path.join(common, 'worktrees', dr.POINTER), False)):
+            with self.subTest(path=path):
+                self.assertIs(dr.pointer_of(common, path), want)
+        self.assertIs(dr.pointer_of(None, os.path.join(wt, dr.POINTER)), False)
+        seen = []
+        self.assertIs(dr.pointer_of(common, os.path.join(wt, dr.POINTER), lambda p: seen.append(p) or p), True)
+        self.assertEqual(seen, [common, os.path.join(wt, dr.POINTER)])          # both through `real`
+
 
 if __name__ == '__main__':
     unittest.main()

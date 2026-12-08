@@ -263,11 +263,12 @@ def _final(payload, rid, turn):
     item = payload.get('item')
     if not isinstance(item, dict) or not isinstance(item.get('type'), str):
         raise _Ineligible('invalid completed item')
+    if payload.get('thread_id') != rid or not turn or payload.get('turn_id') != turn:
+        raise _Ineligible('completed item has no matching owner and turn')
     if item['type'] != 'AgentMessage' or item.get('phase') == 'commentary':
         return None
-    if (item.get('phase') != 'final_answer' or payload.get('thread_id') != rid or not turn
-            or payload.get('turn_id') != turn):
-        raise _Ineligible('final answer has no matching owner and turn')
+    if item.get('phase') != 'final_answer':
+        raise _Ineligible('unsupported agent message phase')
     blocks = item.get('content')
     if (not isinstance(blocks, list) or len(blocks) != 1 or not isinstance(blocks[0], dict)
             or blocks[0].get('type') != 'Text' or not isinstance(blocks[0].get('text'), str)

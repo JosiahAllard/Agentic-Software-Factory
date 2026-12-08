@@ -15,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+from unittest import mock
 
 from kitlib.config import ConfigError
 from kitlib.tooldeps import deps as tool_deps
@@ -521,6 +522,20 @@ class ScanUnchanged(unittest.TestCase):
         got = {m: self.flat(self.scan(m)) for m in ('path', 'tokens')}
         self.assertEqual(got, {'path': dict(EXPECTED['graph'], sources={}),
                                'tokens': dict(EXPECTED['graph'], sources=EXPECTED['sources'])})
+
+    def test_scan_walks_each_parsed_tree_once(self):
+        walk = tool_deps.ast.walk
+        for mode, parsed in (('path', self.PARSED - 1), ('tokens', self.PARSED)):
+            whole = []
+
+            def counted(node):
+                if isinstance(node, tool_deps.ast.Module):
+                    whole.append(node)
+                return walk(node)
+            with self.subTest(mode=mode), mock.patch.object(tool_deps.ast, 'walk', counted):
+                self.scan(mode)
+                self.assertEqual(len(whole), parsed)
+                self.assertEqual(len({id(t) for t in whole}), parsed)     # held: no id is reused
 
 
 EXPECTED = {

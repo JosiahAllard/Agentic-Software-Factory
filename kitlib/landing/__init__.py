@@ -19,3 +19,4 @@ tools/land.py and tools/gate.py parse, print and exit; everything else is here. 
 prints: progress goes to a `say` callable the caller passes. The exit codes are the gate's
 (kitlib.gate).
 """
+from kitlib.backlog.at_landing import CHECK_CLOSE  # noqa: F401 - the phrase coordstate reads

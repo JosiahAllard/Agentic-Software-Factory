@@ -105,7 +105,10 @@ server is up, how many items are pending, and the push and session-watch state f
 
 Each pending item is its `from` key's until it is handled, whether or not that session can be reached
 now: nothing hands it to another session, and nothing falls to the PM or to anyone else (owner,
-2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). It stays on the owner's hub, and a
+2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). Only the push of an answer or a done
+mark whose creator is not running goes once, for information, to its repository's live coordinator
+(Q-2626, owner, 2026-12-08; docs/hub-push.md "Push notifications"); the item stays its creator's,
+and the coordinator acts on nothing in it. It stays on the owner's hub, and a
 session with the same key reads it at `pending --for <key>`:
 - An item with a `from`, a to-do's free-text name included, is listed under that name. One with none,
   or the owner's, is nobody's: it stays on the owner's hub until the owner handles it.

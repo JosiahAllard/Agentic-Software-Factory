@@ -65,6 +65,19 @@ class NextAllCli(unittest.TestCase):
         self.assertNotIn('not reached', out)
         self.assertIn('NEXT (5 offered)', self.ok('next'))
 
+    def test_an_offered_record_with_part_of_commits_on_main_is_marked(self):
+        for rid in ('R1', 'R2'):
+            self.ok('add', rid, '--summary', 'item %s' % rid, '--scope', 'a/%s.py' % rid.lower(),
+                    *ADD_FLAGS)
+            self.ok('set', rid, '--priority', '2', '--priority-by', 'agent')
+        self.repo.write('part.txt', 'x\n')
+        sha = self.repo.commit('part of R1\n\nPart-of: R1\n', 'part.txt')
+        self.repo.git('push', 'origin', 'main')
+        rows = {rid: l for l in self.ok('next').splitlines() for rid in ('R1', 'R2')
+                if l.split()[1:2] == [rid]}
+        self.assertIn('(landed-part: %s)' % sha[:10], rows['R1'])
+        self.assertNotIn('landed-part', rows['R2'])
+
     def test_a_dead_pull_names_its_session_as_the_taker(self):
         backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
         snap = smod.Store(backend, rmod.Rules()).load()

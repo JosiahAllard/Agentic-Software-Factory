@@ -117,7 +117,7 @@ def judge(item, record, why, block):
     mark counts only on a final record: what was told before the end says nothing of how it
     ended."""
     from kitlib.gate import result
-    from kitlib.landing import submit
+    from kitlib.landing import CHECK_CLOSE, submit
     tip = item.get('tip') or ''
     final = None
     if record is not None and tip and result.at_tip(record, item['branch'], 'land', tip):
@@ -138,6 +138,11 @@ def judge(item, record, why, block):
             feed = feed_state(block(item['output'])) if item.get('output') else UNKNOWN
             if feed == POSTED:
                 group, said = LANDED_POSTED, said + '; on the hub feed'
+                # Its own NOTEs only (a batch shares one output), within outcome_block's lines.
+                mine = tuple('%s: %s landed' % (kind, item['branch']) for kind in ('NOTE', 'WARNING'))
+                own = [x for x in block(item['output']) if x.startswith(mine) and CHECK_CLOSE in x]
+                if own:
+                    group, said = TO_REPORT, said + ''.join('; ' + _short(x, 240) for x in own)
             elif feed == PENDING:
                 group, said = IN_FLIGHT, said + '; the feed post is not said yet'
             elif feed == UNKNOWN:

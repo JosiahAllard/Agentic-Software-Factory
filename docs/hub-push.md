@@ -3,7 +3,8 @@
 ### Push notifications
 
 When the owner answers a question or marks a to-do done, the server tells the session that asked, so
-it does not have to be waiting (`kitlib/hubsite/push.py` docstring is the source). It is not the
+it does not have to be waiting, or, when that session is not running, its repository's live
+coordinator, for information ("Who hears") (`kitlib/hubsite/push.py` docstring is the source). It is not the
 store's git push (the `push` setting).
 
 - Who runs it: `hub.py serve` on the live store asks the host adapter for its delivery (`push(settings)`;
@@ -27,8 +28,22 @@ store's git push (the `push` setting).
   `pm_ack` alone never does. An approval's phase ending (consumed, expired, a denial's 24 hours past)
   drops what was still owed and sends nothing.
 - Who hears: the item's `from` alone. An item with none, or the owner's own, is pushed to nobody: it
-  stays on the owner's hub until it is handled, and nothing goes to another session in place of one
-  that is gone: the item waits for its key (owner, 2026-12-02). For an approval, its repository's
+  stays on the owner's hub until it is handled. The item waits for its key (owner, 2026-12-02), but
+  the push of an answer (`answered`) or a done mark (`done`) whose creator is not running goes once
+  to a stand-in: the first live coordinator of the record's repository, then of the item's repo
+  (`push.py` `_live_session`: `Api.named_keys`, then `Api.coordinator_keys`, then the name), with
+  the entry's `coordinator` flag (Q-2626, owner, 2026-12-08). Its text is for information only
+  ("It was asked/added by <from>, which is not running: hub view <id>. For your information, no
+  ack needed."): never `todo ack`, `questions done` or `pending --for`, and the item stays its
+  creator's. With nobody live it goes to its creator all the same. Liveness is read once, when the
+  push fires: a creator that starts after its stand-in was told reads the item at its start
+  (`pending --for`); nothing re-checks. An answer whose filing failed (`filing` set, the
+  `answered` event again) goes to its asker even when the asker picked the answer up while it
+  was being filed (then once), naming "not filed into <repo>:<id> (<code>)": a final code
+  (`api.FINAL_FILING`) says `questions done <id> --unfiled "<why>" --why "<what you did>" --from <key>
+  --if-version N` (or log it `--unfiled`); any other says the hub files it again. A stand-in is
+  only ever a coordinator key (never a repo name tried as it is), and its items past MAX_ITEMS are
+  named by id for information, never `pending --for` it. For an approval, its repository's
   coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
   `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
   with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,
@@ -97,9 +112,10 @@ store's git push (the `push` setting).
   creation time come from the session's registry record at send time (docs/launcher.md "Pipe
   addresses"); only a record whose pid still runs with that creation time counts, because `launch.py
   stop` leaves records behind. The token is read from the key file beside the record only when sending,
-  checked against the record's creation time, and never logged or stored. The hub publishes no registry
-  record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
-  read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
+  checked against the record's creation time, and never logged or stored. The hub listens nowhere, so the
+  message names no sender (no `from`) and the session has no address to reply to; a made-up one failed
+  the session's reply with ENOENT on Linux. The hub publishes no registry record of its own and gets no
+  receipt: `written` means the bytes reached the pipe, not that the session read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
   `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any
   other name (`peer.py` `HubPush.resolve`), and with no live session of that name the push is
   `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending

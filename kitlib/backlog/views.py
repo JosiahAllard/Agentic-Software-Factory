@@ -14,6 +14,7 @@ store.
              status=None, area=None)       `list`
   releasable_holds, narrow_lines: the offer's helpers next_lines uses
 """
+from . import at_landing
 from . import find as findmod
 from . import offer as omod
 from . import orphans as orphanmod
@@ -81,9 +82,11 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
     out('')
     out('NEXT (%d offered%s%s)' % (len(offers), ', session %s' % ctx.session if ctx.session else '',
                                    ', --all: no cap' if cap is None else ''))
+    parts = at_landing.part_landed(ctx, [o.rec.id for o in offers])
     for o in offers:
         why = offer_why(o.rec, held)
         out(row(o.rec, ranks) + ('  (%s)' % why if why else '')
+            + ('  (landed-part: %s)' % parts[o.rec.id][:10] if o.rec.id in parts else '')
             + ('  (--with)' if o.seeded else '')
             + ('  (narrows, below)' if o.split is not None else ''))
         for path, rid in o.shares:

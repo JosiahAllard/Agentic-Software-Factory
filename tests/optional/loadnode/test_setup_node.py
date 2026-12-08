@@ -175,6 +175,55 @@ class SetupNodeSh(unittest.TestCase):
         self.assertNotIn('folder', out)
         self.assertIn('would run: systemctl daemon-reload', out)
 
+    def linger_step(self, have=False, dry=True, stub=''):
+        """Run step_linger against a linger folder in a temp dir (holding pmnode's file when
+        `have`), `stub` defining loginctl first: (exit code, stdout and stderr, files after)."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        if have:
+            open(os.path.join(d, 'pmnode'), 'w').close()
+        call = ('DRY=%d; LINGER_DIR="$1"; %s step_linger 2>&1; echo "CHANGED=$CHANGED"; :'
+                % (1 if dry else 0, stub))
+        code, out = self.lib(call, d.replace('\\', '/'))
+        return code, out, sorted(os.listdir(d))
+
+    def test_linger_step_on_a_dry_run_says_what_it_would(self):
+        code, out, files = self.linger_step()
+        self.assertEqual(code, 0, out)
+        self.assertIn('[i] would change: linger for pmnode', out)
+        self.assertIn('would run: loginctl enable-linger pmnode', out)
+        self.assertIn('CHANGED=i\n', out)
+        self.assertEqual(files, [])
+
+    def test_linger_step_leaves_linger_that_is_on_alone(self):
+        code, out, files = self.linger_step(have=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn('[i] unchanged: linger for pmnode', out)
+        self.assertNotIn('enable-linger', out)
+        self.assertIn('CHANGED=\n', out)
+        self.assertEqual(files, ['pmnode'])
+
+    def test_linger_step_checks_the_result_on_a_real_run(self):
+        code, out, _ = self.linger_step(dry=False, stub='loginctl() { [ "$1" = show-user ] && echo no; :; };')
+        self.assertEqual(code, 1, out)
+        self.assertIn('FAILED - after enable-linger, pmnode has no linger', out)
+        code, out, files = self.linger_step(
+            dry=False, stub='loginctl() { [ "$1" = enable-linger ] && : > "$LINGER_DIR/$2"; :; };')
+        self.assertEqual(code, 0, out)
+        self.assertIn('[i] changed: linger for pmnode', out)
+        self.assertEqual(files, ['pmnode'])
+
+    def test_main_runs_the_steps_in_order(self):
+        # Only the steps the script defines are stubbed: a missing or misplaced step shows here.
+        with open(SCRIPT, encoding='utf-8') as f:
+            steps = [l.split('(')[0][len('step_'):] for l in f if l.startswith('step_') and '() {' in l]
+        stubs = ' '.join('step_%s() { echo %s; };' % (s, s) for s in steps)
+        code, out = self.lib('preflight() { :; }; %s main' % stubs, IP, KEY)
+        self.assertEqual(code, 0, out)
+        self.assertEqual([l for l in out.splitlines() if l in steps],
+                         ['packages', 'user', 'kit', 'authkeys', 'sshd', 'ufw', 'delegate', 'linger',
+                          'report'])
+
     def run_script(self, *args, **env):
         base = dict(os.environ)
         base.pop('SUDO_USER', None)         # a runner's own sudo must not pick the refusal

@@ -143,7 +143,9 @@ on are left out, and such a wait is woken only by another item, so an answer tha
 log is not returned again at once. It too only hides: nothing is marked.
 
 Routes. A pending item is its `from` key's until it is handled, whether or not that session can
-be reached now: nothing hands it to another (owner, 2026-12-02). It stays on the owner's hub, and
+be reached now: nothing hands it to another (owner, 2026-12-02). Only the push of an answer or a
+done mark whose creator is not running goes, for information, to its repository's live
+coordinator (Q-2626, owner, 2026-12-08; kitlib.hubsite.push); the item stays its creator's. It stays on the owner's hub, and
 a session with the same key reads it at `pending --for`. An item whose `from` is none or the
 owner's (the owner's to-dos, an item an older hub stored with none) is no session's: it is
 listed only with no `for`, and stays on the owner's hub until it is handled. A story has no

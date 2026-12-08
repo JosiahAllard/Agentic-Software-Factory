@@ -426,9 +426,11 @@ def delete(repo, name, old=None, deref=False):
                 raise GitExit(128, "fatal: cannot lock ref '%s': unable to resolve reference '%s'\n"
                               % (target, target))
             return False
-        if old not in (None, '') and (cur is None or cur[1] != old):
+        # a symref deleted itself (--no-deref) is checked by the commit it resolves to, as git does
+        have = resolve(repo, target)[0] if cur and cur[0] == 'sym' else (cur[1] if cur else None)
+        if old not in (None, '') and have != old:
             raise GitExit(128, "fatal: cannot lock ref '%s': is at %s but expected %s\n"
-                          % (target, cur[1] if cur else '0' * repo.hexlen, old))
+                          % (target, have or '0' * repo.hexlen, old))
         if target in packed(repo):
             _rewrite_packed(repo, drop={target})
         try:

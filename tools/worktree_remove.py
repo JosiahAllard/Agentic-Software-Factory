@@ -1,7 +1,7 @@
 """worktree_remove.py: remove a workstream's worktree only when its work has landed and nothing
 holds it (docs/worktree-remove.md).
 
-  worktree_remove.py [-C DIR] <path or slug>                     check, remove, then `git branch -d`
+  worktree_remove.py [-C DIR] <path or slug>                     check, remove, then its branch
   worktree_remove.py [-C DIR] <path or slug> --keep-branch       the same; the branch stays
   worktree_remove.py [-C DIR] <path or slug> --abandon "<why>" [--keep-branch]
                                                                  UNLANDED work: tag archive/<slug>,
@@ -9,7 +9,7 @@ holds it (docs/worktree-remove.md).
                                                                  uncommitted work: save that work
                                                                  under archive/<slug>, then remove
   worktree_remove.py [-C DIR] <branch> --branch                  LANDED local branch with NO worktree:
-                                                                 `git branch -d` it
+                                                                 delete it (at the tip found landed)
   worktree_remove.py [-C DIR] <branch> --branch --abandon "<why>"
                                                                  UNLANDED local branch with NO worktree:
                                                                  tag archive/<name>, then delete it

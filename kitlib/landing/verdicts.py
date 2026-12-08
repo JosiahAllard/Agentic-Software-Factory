@@ -628,8 +628,8 @@ def follow_up_why(entry, follow_ups):
     holds no record of that id (a closed or retired record has none), `open` True when that state
     is one of kitlib.backlog.record.STATES (open, blocked, parked, pulled), and `closes` True when
     the branch's landing would close it (kitlib.backlog.landable.follow_up_closes: the branch holds
-    it pulled, with no Part-of line in its commits above main or a Closes line naming it that no
-    later Part-of line takes back; the caller reads the store). Refused: LAND WITH FOLLOW-UP
+    it pulled, with no Part-of line in its commits above main or a Closes line naming it; the
+    caller reads the store). Refused: LAND WITH FOLLOW-UP
     naming none; a plain LAND naming one; an id with no open record, one of the records the
     branch carries, or one its landing closes. Pure."""
     if entry['verdict'] == 'LAND':
@@ -656,9 +656,10 @@ def follow_up_why(entry, follow_ups):
     if not parts:
         return None
     instead = FOLLOW_UP_INSTEAD if not closed else (
-        'Instead: if the branch lands one part of %s, have its builder commit a line Part-of: %s '
-        'on it, review the new tip and queue that; else file the rest as a new record (backlog.py '
-        'add) and queue again with --follow-up <its ID>' % ((', '.join(closed),) * 2))
+        'Instead: if no Closes: %s line is on it and the branch lands one part of %s, have its '
+        'builder commit Part-of: %s, review the new tip and queue that; else file the rest as a '
+        'new record (backlog.py add) and queue again with --follow-up <its ID>'
+        % ((', '.join(closed),) * 3))
     return '%s; nothing was queued\n%s' % ('; '.join(parts), instead)
 
 

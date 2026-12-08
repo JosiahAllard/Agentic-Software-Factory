@@ -339,7 +339,7 @@ def live_claims(ctx, base):
 
 def unsaved_reflog(ctx, entry):
     """Why an empty tree must stay C (judge): a commit its HEAD reflog or its branch's reflog holds
-    that no ref and not its tip reaches, `git worktree remove` and `git branch -d` deleting both
+    that no ref and not its tip reaches, `git worktree remove` and the branch delete deleting both
     reflogs; or a reflog that cannot be read. None when they hold none."""
     path, branch, head = entry['path'], entry['branch'], entry['head']
     logged, why = scratch.reflog(path)

@@ -217,10 +217,10 @@ class ReportLines(unittest.TestCase):
         self.assertIn('--follow-up EX-9 is a record this branch holds pulled, and its landing '
                       'closes it (no Part-of line in its commits above main, or a Closes: EX-9 '
                       'line); nothing was queued', why)
-        self.assertIn('\nInstead: if the branch lands one part of EX-9, have its builder commit a '
-                      'line Part-of: EX-9 on it, review the new tip and queue that; else file the '
-                      'rest as a new record (backlog.py add) and queue again with --follow-up '
-                      '<its ID>', why)
+        self.assertIn('\nInstead: if no Closes: EX-9 line is on it and the branch lands one part '
+                      'of EX-9, have its builder commit Part-of: EX-9, review the new tip and '
+                      'queue that; else file the rest as a new record (backlog.py add) and queue '
+                      'again with --follow-up <its ID>', why)
         self.assertIsNone(V.follow_up_why(fu, {'EX-9': ('pulled', True, False)}))
         self.assertIsNone(V.follow_up_why(fu, {'EX-9': ('pulled', True, False),
                                                'EX-8': ('open', True, False)}))

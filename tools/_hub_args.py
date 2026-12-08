@@ -246,7 +246,7 @@ def _client_verbs(sub):
     x.add_argument('--from', dest='who', default=argparse.SUPPRESS, metavar='KEY',
                    help="only this session key's")
     h = x.add_subparsers(dest='sub')
-    x = _leaf(h, 'add', 'record your hand-off, beside the ready reply to the PM')
+    x = _leaf(h, 'add', 'record your hand-off (your ready record)')
     x.add_argument('--kind', required=True, choices=hubvalidate.HANDOFF_KINDS)
     x.add_argument('--state', required=True, metavar='PATH',
                    help='the absolute path of your state note')

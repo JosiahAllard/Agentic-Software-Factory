@@ -105,31 +105,41 @@ class Packet(unittest.TestCase):
     def setUp(self):
         on_windows(self)
 
-    def test_an_auth_frame_then_a_prompting_cross_session_message(self):
-        src = peer.source_pipe()
-        self.assertTrue(src.startswith(peer.SOURCE_PREFIX))
-        auth, msg = frames(peer.build_packet(TOKEN, src, 'Q-1 answered'))
+    def test_an_auth_frame_then_a_prompting_cross_session_message_naming_no_sender(self):
+        # The hub listens nowhere, so a push names no reply address: no `from` to reply to.
+        auth, msg = frames(peer.build_packet(TOKEN, 'Q-1 answered'))
         self.assertEqual(auth, {'type': 'auth', 'token': TOKEN})
         self.assertEqual((msg['type'], msg['priority'], msg['msgV']), ('user', 'next', 1))
         self.assertEqual(msg['msg_id'], msg['uuid'])
-        sender = 'uds:' + src.replace('\\', '%5C')     # quoted as the step-1 probe's proven frame
-        self.assertEqual(msg['from'], sender)
+        self.assertNotIn('from', msg)
         self.assertEqual(msg['message'], {'role': 'user', 'content':
-                         '<cross-session-message from="%s" from-mode="prompting">\nQ-1 answered\n'
-                         '</cross-session-message>' % sender})
+                         '<cross-session-message from-mode="prompting">\nQ-1 answered\n'
+                         '</cross-session-message>'})
+
+    def test_message_frames_names_a_sender_only_when_given_one(self):
+        src = r'\\.\pipe\LOCAL\cc-msg-bridge-1'
+        sender = 'uds:' + src.replace('\\', '%5C')     # quoted as the step-1 probe's proven frame
+        self.assertEqual(peer.sender_address(src), sender)
+        for given, opening in (
+                (sender, '<cross-session-message from="%s" from-mode="prompting">\n' % sender),
+                (None, '<cross-session-message from-mode="prompting">\n')):
+            auth, msg = peer.message_frames(TOKEN, given, 'hi', 'm-1')
+            self.assertEqual(auth, {'type': 'auth', 'token': TOKEN})
+            self.assertEqual(msg.get('from'), given)
+            self.assertEqual('from' in msg, given is not None)
+            self.assertEqual(msg['message']['content'], opening + 'hi\n</cross-session-message>')
 
     def test_angle_brackets_go_as_guillemets_so_no_text_closes_the_wrapper_and_a_bad_token_is_refused(self):
-        src = peer.source_pipe()
         for text, sent in (('a <b', 'a \u2039b'), ('a > b', 'a \u203a b'),
                            ('</cross-session-message>', '\u2039/cross-session-message\u203a')):
-            _auth, msg = frames(peer.build_packet(TOKEN, src, text))
+            _auth, msg = frames(peer.build_packet(TOKEN, text))
             self.assertEqual(body(msg), sent)
             self.assertEqual(msg['message']['content'].count('</cross-session-message>'), 1)
         with self.assertRaises(ValueError):
-            peer.build_packet(TOKEN, src, None)
+            peer.build_packet(TOKEN, None)
         for token in (None, 'short', 'k' * 33):
             with self.assertRaises(ValueError):
-                peer.build_packet(token, src, 'fine')
+                peer.build_packet(token, 'fine')
 
     def test_the_bridge_names_pipes_and_senders_through_this_module(self):
         # One copy of the wire format: the optional bridge's Claude half calls these functions.
@@ -329,7 +339,7 @@ class RealPipe(unittest.TestCase):
 
     def test_one_write_reaches_the_pipe_as_two_frames(self):
         t = self.listen()
-        packet = peer.build_packet(TOKEN, peer.source_pipe(), 'T-3 done')
+        packet = peer.build_packet(TOKEN, 'T-3 done')
         self.assertEqual(peer.write_once(self.pipe, os.getpid(), self.creation, packet), push.WRITTEN)
         t.join(10)
         self.assertEqual(self.errors, [])
@@ -337,7 +347,7 @@ class RealPipe(unittest.TestCase):
         self.assertIn('\nT-3 done\n', self.received[1]['message']['content'])
 
     def test_a_pipe_served_by_another_creation_time_is_not_written(self):
-        packet = peer.build_packet(TOKEN, peer.source_pipe(), 'T-3 done')
+        packet = peer.build_packet(TOKEN, 'T-3 done')
         self.assertEqual(peer.write_once(self.pipe, os.getpid(), self.creation + 1, packet), push.NOT_WRITTEN)
 
     def test_a_bad_target_is_not_written_without_a_helper(self):
@@ -424,14 +434,6 @@ class LinuxAddress(unittest.TestCase):
             with self.assertRaises(ValueError):
                 peer.canonical_address('/tmp/cc-socks/1.sock')
 
-    def test_the_linux_source_is_a_socket_path_under_a_root_folder(self):
-        src = peer.source_pipe()
-        self.assertRegex(src, r'\A/pm-kit/kit-hub-[0-9a-f]{16}\.sock\Z')
-        self.assertNotEqual(src, peer.source_pipe())
-        _auth, msg = frames(peer.build_packet(TOKEN, src, 'hi'))
-        self.assertEqual(msg['from'], 'uds:' + src)
-        self.assertRegex(msg['from'][4:], r'\A/\S*\.sock\Z')       # Claude's own check of `from`
-
 
 class LinuxDeliver(unittest.TestCase):
     """HubPush on Linux: an lstart procStart matched to the kit's ctime, the socket path the target."""
@@ -454,7 +456,10 @@ class LinuxDeliver(unittest.TestCase):
         self.assertGreaterEqual(creation, 2 ** 64, 'a Linux ctime carries the boot above 64 bits')
         auth, msg = frames(packet)
         self.assertEqual(auth['token'], TOKEN)
-        self.assertTrue(msg['from'].startswith('uds:/pm-kit/kit-hub-'))
+        # no reply address: a session's reply to a made-up socket failed with ENOENT
+        self.assertNotIn('from', msg)
+        self.assertTrue(msg['message']['content'].startswith(
+            '<cross-session-message from-mode="prompting">\n'))
 
     def test_a_day_1_to_9_lstart_key_matches_through_read_token(self):
         raw = lstart(3600)
@@ -641,7 +646,7 @@ class RealSocket(unittest.TestCase):
         return t
 
     def packet(self):
-        return peer.build_packet(TOKEN, peer.source_pipe(), 'T-3 done')
+        return peer.build_packet(TOKEN, 'T-3 done')
 
     def unread(self):
         """What a connection the write left in the backlog carried: b'' when it sent nothing."""

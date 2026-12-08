@@ -38,7 +38,7 @@ def ref_delete_hint(ctx, gc, top, cwd, short, longs, pos, cleanup=False):
             return ('%s %s is the main branch: only a landing moves it, and no session deletes it. To show it:' %
                     (shared, name), 'git -C %s show-ref %s' % (at, name))
         return ('%s Delete a branch with git branch -d, which refuses an unmerged one; unmerged work goes to '
-                'the PM, never deleted:' % shared, 'git -C %s branch -d %s' % (at, branch))
+                'the owner, never deleted:' % shared, 'git -C %s branch -d %s' % (at, branch))
     if name and stray_ref(name):
         who = 'you delete it in your own repository, naming the ref literally' if cleanup else \
             'your coordinator deletes it from its own session in its own repository, so send it the ref'
@@ -1179,7 +1179,7 @@ def git_branch_delete(ctx, gc, role):
                       'session deletes it. To see it:' % (' '.join(w.text for w in gc.rest), held[0]),
                       'git log --oneline -1 %s' % held[0])
     return refuse('git-branch-force-delete', role, '`git branch %s` deletes a branch whether or not it is merged. '
-                  'Delete it with -d, which refuses an unmerged branch; unmerged work goes to the PM, never '
+                  'Delete it with -d, which refuses an unmerged branch; unmerged work goes to the owner, never '
                   'deleted:' % ' '.join(w.text for w in gc.rest), 'git branch -d %s' % names)
 
 
@@ -1219,9 +1219,9 @@ def git_worktree_remove(ctx, gc, role, text):
     if merged is not True:
         word, mark_why = stale_mark_word(ctx, target, head) if merged is False and head else (False, None)
         if word:
-            return None                         # a stale mark that holds: the PM's word
-        how = ('Merge it first; unmerged work goes to the PM, who decides (python %s -C %s %s --abandon "<why>" '
-               'only on the PM\'s word).' % (kit_tool(ctx, 'worktree_remove'),
+            return None                         # a stale mark that holds: the owner's word
+        how = ('Merge it first; unmerged work goes to the owner, who decides (python %s -C %s %s --abandon "<why>" '
+               'only on the owner\'s word).' % (kit_tool(ctx, 'worktree_remove'),
                                              quote(main_top) if main_top else '"<main checkout>"',
                                              os.path.basename(target)))
         if mark_why:
@@ -1235,7 +1235,7 @@ def git_worktree_remove(ctx, gc, role, text):
 def stale_mark_word(ctx, target, head):
     """`(True, None)` when the clean worktree at `target`, HEAD `head`, carries a stale mark that
     holds (kitlib.worktree.marks: a mark recorded by `worktree_remove.py --mark-stale`, read from
-    `<git common dir>/kit-stale-marks.json`): the PM's word to remove it unmerged. It holds on the
+    `<git common dir>/kit-stale-marks.json`): the owner's word to remove it unmerged. It holds on the
     nightly sweep's void checks (sweep.sweep_skip): the mark names this path and this tip, and
     nothing in the tree, its git dir (but index, index.lock and the folder's own time), its
     branch's reflog or the tip's commit date is newer than the mark. The sweep's other checks are

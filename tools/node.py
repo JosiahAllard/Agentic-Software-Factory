@@ -30,7 +30,7 @@ still listed); 2 usage, or a registry that is missing, invalid or not ignored by
 run, gate and follow: the command's own exit code (gate: the gate's); 2 usage (an unknown node or
 kind, a repository the node has not opted in, tracked changes not committed for --node NAME, a
 kit checkout gated on a named node); 6 the node was busy; 9 the
-connection was lost (the job runs on: the follow and stop lines are said); 10 the node could not
+connection was lost (the job may still run there: the follow and stop lines are said); 10 the node could not
 be used (nothing ran); 13 the job succeeded but its artifacts did not all come or could not all be
 copied in (none was); 14 the node started the job but it ended there with no exit code of its own
 or could not be followed; 15 a gate passed on the node but its gate-OK record was not taken here

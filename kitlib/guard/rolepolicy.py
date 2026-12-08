@@ -16,7 +16,7 @@ The owner's own session (rules.is_owner_session: nothing marks it, on a host tha
 owner's) is never held, and its calls read no config here; a host's unmarked chat that is never
 the owner's is `main`, held to the mode `main` is given.
 
-  MODES   controller   a lead (pm, coordinator): shell and edits as before, plus the checks below
+  MODES   controller   a lead (the coordinator): shell and edits as before, plus the checks below
           write        a builder: the same
           read         reads and reports: no file edits in its checkout, the checkout read-only to
                        shell, the owner paths read-only

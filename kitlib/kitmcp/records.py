@@ -67,7 +67,7 @@ _WORDS = {
     ('block', 'on'): _list('The blockers to add (--on, each).'),
     ('unblock', 'on'): _d('The blocker to clear; none: every one (--on).'),
     ('set', 'priority'): {'type': 'integer', 'description': 'The priority, 1-5 (--priority).'},
-    ('set', 'priority_by'): {'type': 'string', 'enum': ['owner', 'pm', 'agent'],
+    ('set', 'priority_by'): {'type': 'string', 'enum': ['owner', 'agent'],
                              'description': 'Who set the priority (--priority-by); the role check judges it.'},
     ('set', 'effort'): _d('s, m or l (--effort).'),
     ('set', 'add_scope'): _list('Paths to add to the scope, keeping the rest (--add-scope, each).'),

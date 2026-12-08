@@ -4,11 +4,11 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 
 ## Contract
 
-- **One hub server per machine** (`tools/hub.py serve`) holds what waits on the owner: questions, to-dos, approvals, story intake, the PM's inbox, published pages, the landing feed, and the lock section.
+- **One hub server per machine** (`tools/hub.py serve`) holds what waits on the owner: questions, to-dos, approvals, story intake, the owner's inbox, published pages, the landing feed, and the lock section.
 - **Two listeners.** The local one tells callers apart by token and role. The tunnel listener is the only remote door, and its only gate is the access token check: a token it refuses is not the owner.
 - **Owner writes are the owner's.** Answering, marking done, approving, sending and deleting are not agent tools; the guard refuses an agent the hub's secrets and its owner verbs.
 - **The split.** `hubvalidate` is the data's shapes: field tables, constants, the page check, to-do steps; pure, no I/O. `hubclient` is everything another package needs to talk to the server: settings, the token, the client, its errors, the push result words, the stale-code notice. `hubsite` is the server. Nothing below the apps layer imports `hubsite`.
-- **Nothing waits on an answer.** An agent posts, goes on with other work, and is told by push when the owner acts: the server tells the session that asked, and the PM, through the host's push delivery. With no delivery the hub serves as before.
+- **Nothing waits on an answer.** An agent posts, goes on with other work, and is told by push when the owner acts: the server tells the session that asked through the host's push delivery (one not running: its repository's live coordinator, for information; docs/hub-push.md "Push notifications"). With no delivery the hub serves as before.
 - **The hub is the owner's proxy for the backlog.** A bound ask parks its record; when the ask is answered the hub lifts the block itself (`hubjobs.unblock_conditions`).
 - **Timed jobs** are modules of `hubjobs`, one thread each, run by `hubsite.jobs`. The server is handed its jobs at start; it does not import them.
 - **The store** is one folder of JSON documents in the PM-data worktree, checked against `hubvalidate`'s field tables before every write, and synced by git on its own schedule.

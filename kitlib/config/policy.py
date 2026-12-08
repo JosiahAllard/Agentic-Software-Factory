@@ -15,8 +15,8 @@ Roles. role_name(action) is `main` for a kitlib.host.Action of the main session 
   permissions(action, roles) is that role's entry over its base (`main` or `subagent`) over
   ROLE_DEFAULTS.
 
-Kinds table: kitlib/lock/kinds.json, written by the lock package and committed by the
-  PM; this module only reads it. A repository's own kinds are its `.kit.json` "kinds" section
+Kinds table: kitlib/lock/kinds.json, written by the lock package and committed by an
+  owner-reviewed commit; this module only reads it. A repository's own kinds are its `.kit.json` "kinds" section
   (repo_kinds); kitlib.lock.kinds.repo_entry reads one, for a name the kit table does not have.
 
 Repo hook module: `<root>/<tools_dir>/<module>.py`, named by `.kit.json` "hook".module.
@@ -115,7 +115,7 @@ LINUX_HEAVY_DEFAULTS = (
 )
 
 ROLE_DEFAULTS = {
-    'main': {'edit_main_checkout': True, 'why': 'the session the owner or the PM launched'},
+    'main': {'edit_main_checkout': True, 'why': 'the session the owner launched'},
     'subagent': {'edit_main_checkout': False,
                  'why': 'ARCHITECTURE.md Guard rules: a subagent edit in a main checkout is denied'},
 }

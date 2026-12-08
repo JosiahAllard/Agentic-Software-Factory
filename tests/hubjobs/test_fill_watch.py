@@ -60,7 +60,7 @@ class WatchFixture(object):
 
     def run_quietly(self):
         """The run, failing the test (not erroring it) when the run raises: the runner counts a
-        raise as a job failure and pushes `failing` to the PM at the third."""
+        raise as a job failure and raises `failing` (pushed to nobody) at the third."""
         try:
             return self.run_job()
         except Exception as e:      # noqa: BLE001
@@ -930,7 +930,7 @@ class EventCtx(object):
 
 class AutoPull(WatchFixture, unittest.TestCase):
     """Stage 3: PULL_AFTER_S into an episode with no stand-down the hub pulls, once per
-    episode; nothing goes to the PM."""
+    episode; nothing is pushed for it."""
 
     def setUp(self):
         super(AutoPull, self).setUp()
@@ -1110,7 +1110,7 @@ class AutoPull(WatchFixture, unittest.TestCase):
 
 class Waits(WatchFixture, unittest.TestCase):
     """The waits notices: a record waiting on a lower live pull it outranks is one push
-    to the coordinator per pair; nothing goes to the PM."""
+    to the coordinator per pair, and nothing else is pushed."""
 
     ROW = ('EX-H', '1', 'EX-L', '3', 'game/ex-l')
 

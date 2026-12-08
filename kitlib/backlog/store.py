@@ -169,7 +169,7 @@ class Store(object):
         lines = [change.subject, '']
         lines.append('Session: %s' % (self.session or '-'))
         if change.ruling:
-            lines.append('Ruling: PM %s' % change.ruling)
+            lines.append('Ruling: %s' % change.ruling)
         return '\n'.join(lines) + '\n'
 
     def write(self, plan):

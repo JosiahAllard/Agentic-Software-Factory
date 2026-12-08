@@ -477,12 +477,18 @@ def resume_line(body):
 # plan_block's `Blocked on M (date): T` line, and the lines that end a stopped pull's wait.
 BLOCKED_NOTE_RE = rmod.BLOCK_HEAD_RE
 _STOP_ENDED = rmod.HOLD_ENDED
+# The line plan_block writes straight after its `Blocked on` line when the pull it stopped had a
+# `pulled_session`, so the restore gives it back. Its own line: older readers of STOPPED_NOTE
+# (`^...kept.$`) and of the `Blocked on` line never see it.
+STOPPED_SESSION = 'Stopped pull session: %s'
+STOPPED_SESSION_RE = re.compile('^%s$' % re.escape(STOPPED_SESSION).replace('%s', r'(\S+)'))
 
 
 def blocked_pull(body):
-    """`(branch, tip)` of the pull a `block` stopped and nothing has ended since: the latest
-    STOPPED_NOTE is followed straight by plan_block's `Blocked on` line, and no
-    `Unblocked (` or `Released (` line comes after it. None otherwise."""
+    """`(branch, tip, session)` of the pull a `block` stopped and nothing has ended since: the
+    latest STOPPED_NOTE is followed straight by plan_block's `Blocked on` line, and no
+    `Unblocked (` or `Released (` line comes after it. `session` is the STOPPED_SESSION line's,
+    right after the `Blocked on` line, else None. None otherwise."""
     found = list(STOPPED_RE.finditer(body or ''))
     if not found:
         return None
@@ -490,7 +496,8 @@ def blocked_pull(body):
     blocked = BLOCKED_NOTE_RE.match(rest[0]) if rest else None
     if not blocked or any(line.startswith(_STOP_ENDED) for line in rest[1:]):
         return None
-    return found[-1].group(1), found[-1].group(2)
+    session = STOPPED_SESSION_RE.match(rest[1]) if len(rest) > 1 else None
+    return found[-1].group(1), found[-1].group(2), session.group(1) if session else None
 
 
 def _git_answer(got, what):
@@ -501,71 +508,102 @@ def _git_answer(got, what):
     return value
 
 
+def _restore_what(rec, branch):
+    return 'whether the pull of `%s` by %s comes back' % (rec.id, branch)
+
+
+def _branch_head(ctx, branch, what):
+    """The commit `branch` is at: the local branch, else `<remote>/<branch>`; '' for neither.
+    Failure (naming `what`) when git cannot tell."""
+    for ref in ('refs/heads/%s' % branch, 'refs/remotes/%s/%s' % (ctx.remote, branch)):
+        head = _git_answer(refs.ref_commit(ref, ctx.root), what)
+        if head:
+            return head
+    return ''
+
+
 def _restore_why_not(snap, ctx, rec, branch, tip):
     """Why the pull `block` stopped on `branch` at `tip` does not come back, None when it does.
-    Failure when git cannot tell any of it."""
-    what = 'whether the pull of `%s` by %s comes back' % (rec.id, branch)
+    A collision or fold with another live pull is no reason (restore_pull names it). A code main
+    that does not resolve is one: whether the tip landed cannot be told. Failure when git cannot
+    tell any of it."""
+    what = _restore_what(rec, branch)
     names = _git_answer(ctx.live_branches(snap), what)
     if branch not in names:
         return 'no branch or worktree by that name'
     full = _git_answer(refs.resolve(tip, ctx.root, known=True), what)
     if not full:
         return 'its stopped tip %s is gone' % tip
-    head = ''
-    for ref in ('refs/heads/%s' % branch, 'refs/remotes/%s/%s' % (ctx.remote, branch)):
-        head = _git_answer(refs.ref_commit(ref, ctx.root), what)
-        if head:
-            break
+    head = _branch_head(ctx, branch, what)
     if not head or not _git_answer(refs.is_ancestor(full, head, ctx.root), what):
         return '%s no longer holds its stopped tip %s' % (branch, tip)
-    _base, main = narrow._code_main(ctx)
+    base, main = narrow._code_main(ctx)
+    if not main:
+        return ('cannot tell whether its stopped tip %s landed: code main %s does not resolve '
+                'here' % (tip, base))
     # Landed: in main, off its first-parent chain (a landing's --no-ff merge). A branch with no
     # commits of its own stopped at a main commit, on that chain, and comes back.
-    if main and _git_answer(refs.is_ancestor(full, main, ctx.root), what) \
+    if _git_answer(refs.is_ancestor(full, main, ctx.root), what) \
             and not _git_answer(refs.on_first_parent(full, main, ctx.root), what):
         return 'its stopped tip %s has landed on %s' % (tip, ctx.code_main)
-    holding, _dead, _why = ctx.in_flight_split(snap)
-    lead = '; a lead may re-pull it (the pull-collision row)'
-    hits = narrow.live_hits(rec.all('scope'), holding, skip=rec.id, branch=branch,
-                            shared=shared_of(ctx))
-    if hits:
-        return hits[0] + lead
-    folds, notes = narrow._pull_fold_hits(ctx, rec.all('scope'), holding, branch)
-    if folds:
-        return 'scope folds into %s (%s)%s' % (narrow._fold_where(folds), folds[0], lead)
-    # A branch the fold check could not compare is "cannot tell", never "no overlap" (as
-    # _branch_changes refuses to measure it): the record opens for a lead to look at.
-    unmeasured = [n for n in notes if 'not compared' in n]
-    if unmeasured:
-        return ('cannot tell whether its scope folds into another pull\'s work (%s)%s'
-                % (unmeasured[0][len('NOTE: '):] if unmeasured[0].startswith('NOTE: ')
-                   else unmeasured[0], lead))
     return None
+
+
+def _restore_warnings(snap, ctx, rec, branch):
+    """`(warnings, errors)`: what the restored pull of `rec` on `branch` overlaps: each scope
+    collision with another live pull (live_hits), each fold into one's work (`_live_changes`'
+    diffs), and each branch that diff could not compare or git could not answer for, as "cannot
+    tell" (never as "no overlap"); `errors` the output lines with git's error for the latter.
+    Named, never a reason not to restore: the stopped branch holds the work."""
+    holding, _dead, _why = ctx.in_flight_split(snap)
+    scopes, shared = rec.all('scope'), shared_of(ctx)
+    out = narrow.live_hits(scopes, holding, skip=rec.id, branch=branch, shared=shared)
+    changes, notes, unknown = narrow._live_changes(ctx, holding, branch, branch)
+    out += ['scope folds into %s (%s)' % (narrow._fold_where([h]), h)
+            for h in narrow._change_hits(scopes, changes, shared)]
+    out += ['cannot tell whether its scope folds into another pull\'s work (%s)'
+            % (n[len('NOTE: '):] if n.startswith('NOTE: ') else n)
+            for n in notes if 'not compared' in n]
+    out += ['cannot tell whether its scope folds into %s\'s work (git could not answer)' % name
+            for name in sorted(unknown)]
+    return out, ['    %s: %s' % (name, unknown[name]) for name in sorted(unknown)]
 
 
 def restore_pull(snap, ctx, rec):
     """What opening the blocked `rec` does with the pull its `block` stopped (blocked_pull):
     `(changes, lines, note)`, all empty when there is none. The pull comes back (`state:
-    pulled`, `pulled_by` the branch, `pulled_at` today) only while the branch is live by `next`'s
+    pulled`, `pulled_by` the branch, `pulled_at` today, `pulled_session` from the stop's
+    STOPPED_SESSION line when it is a session name) only while the branch is live by `next`'s
     test (offer.live_branches: a local, remote-tracking or worktree branch by that name), still
     holds the stopped tip, which has not landed on the code main (merged into it, off its
-    first-parent chain: a branch with no commits of its own stops on that chain), and its scope
-    neither collides with another live pull nor folds
-    into one's work (those are a lead's call, the pull-collision row). Otherwise the record opens
-    as before. `note` is the body line that says which, and ends the stopped pull's wait. A git
-    that cannot say fails (_restore_why_not)."""
+    first-parent chain: a branch with no commits of its own stops on that chain). Otherwise the
+    record opens as before. A scope that now collides with another live pull or folds into one's
+    work comes back too: each is a `warning:` line, and the body note names every warning (git's
+    own error for a branch it could not answer for is printed, not written to the body). The
+    lines name the branch's current tip to resume on. `note` is the body line that says which,
+    and ends the stopped pull's wait. A git that cannot say fails (_restore_why_not)."""
     found = blocked_pull(rec.body)
     if found is None:
         return [], [], ''
-    branch, tip = found
+    branch, tip, session = found
     why = _restore_why_not(snap, ctx, rec, branch, tip)
     if why:
         return [], ['  pull by %s not restored: %s' % (branch, why)], \
             'Unblocked (%s): pull by %s not restored: %s.' % (ctx.date(), branch, why)
+    head = _branch_head(ctx, branch, _restore_what(rec, branch))[:10]
     changes = [('state', ['pulled']), ('pulled_at', [ctx.date()]), ('pulled_by', [branch])]
     lines = ['  pull restored - state: pulled, pulled_by: %s, pulled_at: %s'
              % (branch, ctx.date())]
-    return changes, lines, 'Unblocked (%s): pull by %s restored.' % (ctx.date(), branch)
+    if session and rmod.SESSION_RE.match(session):
+        changes.append(('pulled_session', [session]))
+        lines.append('  pulled_session: %s' % session)
+    elif session:
+        lines.append('  pulled_session %s dropped: not a session name' % session)
+    lines.append('  resume on %s at %s (stopped at %s)' % (branch, head, tip))
+    warnings, errors = _restore_warnings(snap, ctx, rec, branch)
+    lines += ['  warning: %s' % w for w in warnings] + errors
+    return changes, lines, 'Unblocked (%s): pull by %s restored at %s%s.' % (
+        ctx.date(), branch, head, ''.join('; %s' % w for w in warnings))
 
 
 def stale_stop_note(rec, day, why):

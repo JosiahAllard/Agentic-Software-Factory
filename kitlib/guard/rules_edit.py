@@ -586,7 +586,7 @@ def ledger_rule(event, ctx, target, role, what, stand_in=False, unread=True):
     if broken and role == 'subagent':
         return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the '
                       'guard cannot tell where the rulings ledger is and refuses every subagent write. The owner '
-                      'or the PM session fixes it.' % (what, ctx.config_location().display(), broken),
+                      'fixes it.' % (what, ctx.config_location().display(), broken),
                       'python -m json.tool %s' % quote(ctx.config_location().path))
     kind = ledger_kind(ctx, target, above=not stand_in and ledger_wide_binds(event, ctx)) if target else None
     if kind is None:
@@ -605,7 +605,7 @@ def ledger_unread(ctx, role, what):
     loc = ctx.config_location()
     if role == 'subagent':
         return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the guard cannot tell where '
-                      'the rulings ledger is and refuses every subagent write. The owner or the PM session fixes '
+                      'the rulings ledger is and refuses every subagent write. The owner fixes '
                       'it.' % (what, loc.display(), why), 'python -m json.tool %s' % quote(loc.path))
     return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the guard cannot tell where the '
                   'rulings ledger is, so every write of this session needs the owner\'s yes until it is fixed (only '
@@ -640,13 +640,13 @@ def lock_state(event, ctx, target, role, what):
     if not jail.inside(here_, top):
         return None
     return refuse('lock-state', role, '%s edits the machine lock\'s state, which only the lock tool writes, under its own '
-                  'mutex. Ask the owner (through the PM) when the state looks wrong. To see it:' % what,
+                  'mutex. Ask the owner when the state looks wrong. To see it:' % what,
                   'python %s status' % lock_tool(ctx))
 
 
 WT_ADD = 'git -C %s worktree add .claude/worktrees/<slug> -b <branch>'
 PM_DATA_WHY = ('Agents do not work in the PM data worktree %s (a worktree made from it would read the kit\'s own '
-               '.kit.json, not its rules); the PM changes it, so ask the coordinator to take the change to the PM. '
+               '.kit.json, not its rules); the owner changes it, so ask the coordinator to take the change to the owner. '
                'To see its state:')
 
 
@@ -669,7 +669,7 @@ def pm_data_unknown(ctx, target, cwd, role, what):
     if not why:
         return None
     return refuse('pm-data', role, '%s: the guard cannot tell which worktree is the PM data worktree (%s), so it '
-                  'refuses every subagent write. The owner or the PM session fixes it. To read the machine config:'
+                  'refuses every subagent write. The owner fixes it. To read the machine config:'
                   % (what, why), 'python -m json.tool %s' % quote(ctx.config_location().path))
 
 
@@ -689,7 +689,8 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         delegations_edit(event, ctx, target, role, what, stand_in) or \
         machine_config(event, ctx, target, role, what) or kit_json(event, ctx, target, role, what) or \
         gate_result(event, ctx, target, role, what) or design_record(event, ctx, target, role, what) or \
-        generated_file(ctx, target, role, what) or backlog_edit(event, ctx, target, role, what) or \
+        design_pointer(event, ctx, target, cwd, role, what) or generated_file(ctx, target, role, what) or \
+        backlog_edit(event, ctx, target, role, what) or \
         main_checkout(event, ctx, target, cwd, role, what, unknown_why, rewrite, run, redirect, shell, item, gone) or \
         write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what, code) or \
         ledger_unread(ctx, role, what)          # last: any refusal above wins over the unread ask
@@ -833,6 +834,18 @@ def design_record(event, ctx, target, role, what):
                   'git --git-dir "%s" rev-parse --git-path %s' % (fwd(gitdir), dr.POINTER))
 
 
+def design_pointer(event, ctx, target, cwd, role, what):
+    """An agent session's design-review pointer write: the one place it is judged (docs/guard-jail-roles.md "Write jail")."""
+    from kitlib.records import design_review as dr
+    from . import gaterole
+    if not target or not agent_session(event, ctx) or _git_dir_item(target, (dr.POINTER,))[0] is None or (
+            cwd and gaterole.may_allow(event, ctx) and
+            dr.pointer_of(ctx.place(cwd).common, target, lambda p: jail.real(p, paths.posix()))):
+        return None
+    return refuse('write-jail', role, '%s: %s is a design-review pointer, which only a coordinator writes, of its '
+                  'own repository.' % (what, fwd(target)), DESIGN_FIRST_INSTEAD % fwd(os.path.abspath(target)))
+
+
 # The refusal of a provider item the guard reads as a file only because of the line around it
 # (ps_provider_word): it says so in one sentence, and its Instead runs the whole line from the
 # worktree (whole_line)
@@ -971,7 +984,7 @@ def machine_config(event, ctx, target, role, what):
 def machine_config_refusal(event, ctx, role, what, folder):
     """The machine-config refusal of `what`, a change in the machine config folder `folder`
     (machine_config; kitlib.guard.delegfile's wildcard and git checks)."""
-    return refuse(MACHINE_CONFIG, role, '%s: %s This session is %s. Ask the owner (through the PM) to make the '
+    return refuse(MACHINE_CONFIG, role, '%s: %s This session is %s. Ask the owner to make the '
                   'change. To list the folder:' % (what, MACHINE_CONFIG_WHY, hub_session(event, ctx)),
                   'Get-ChildItem -Force %s' % quote(folder))
 
@@ -1034,7 +1047,7 @@ def jail_view(event, ctx, cwd):
     return rs, dev, dropped
 
 
-JAIL_ASK = 'Ask the coordinator (a coordinator asks the PM) when the work needs a folder outside them.'
+JAIL_ASK = 'Ask the coordinator (a coordinator asks the owner on the hub) when the work needs a folder outside them.'
 
 
 def jail_aim(event, ctx, cwd, dest, rewrite):
@@ -1089,9 +1102,11 @@ def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None):
     resolved path; then, last, the outer bound (dev_drive_bound) on a write they allow."""
     if not target or not agent_session(event, ctx):
         return None
+    from kitlib.records import design_review as dr      # a pointer in a git dir here is one design_pointer passed
     rs, dev, dropped = jail_view(event, ctx, cwd)
     verdict, root = jail.judge(target, rs)
-    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, target, cwd) or in_dropped(target, dropped, dev))):
+    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, target, cwd) or in_dropped(target, dropped, dev)
+                                                        or _git_dir_item(target, (dr.POINTER,))[0])):
         return dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite, run)
     aim = jail_aim(event, ctx, cwd, jail.destination(rs), rewrite)
     return jail_refusal(role, rs, verdict, root, what, target, rewrite, run, aim)

@@ -22,6 +22,9 @@ fires, so a pm_ack, which leaves them alone, never does):
   filed       a question's answer filed into its record, with `filed_as` (Filed answers below);
               while it is being filed (`filing` phase) nothing fires
   standing    an answer already given made a standing rule (the owner's promote): to its asker
+  ended       a question the hub closed because its record ended (api.END_BY, refile job): to its
+              asker alone, or its repository's live coordinator when it is not running, once;
+              the asker finds it nowhere else (a done question is not pending)
   done        a to-do marked done or done again
   reopened    a done to-do back to open: informational, acknowledged by the first written
   decided     an approval the owner approved or denied (store.approval_decided)
@@ -35,22 +38,32 @@ fires, so a pm_ack, which leaves them alone, never does):
   submitted   a story the owner submitted (or submitted again): to the coordinator of the
               repository it names; a skill edit the owner submitted: to the kit's coordinator
               (Api.kit_session_key)
-Recipients: the item's `from` (a launcher key, or a to-do's free name) alone. An item with none,
+Recipients: the item's `from` (a launcher key, or a to-do's free name) alone, but for an answer
+(`answered`), an ended record (`ended`) or a done mark (`done`) whose creator is not running: that goes once, for its
+information, to the first live coordinator of the record's repository, then of the item's repo
+(_live_session's walk), and the item stays its creator's (Q-2626, owner, 2026-12-08); with none
+live, to its creator all the same. An item with none,
 or the owner's (OWNER_FROM: the owner's own to-dos), is pushed to nobody: it stays on the owner's
 hub until it is handled. An approval has no `from` (its header's is Api.repo_key of its repo):
 it goes to that repository's coordinator, the first live key of Api.coordinator_keys (its name,
 then its coordinator sessions, as the kit's `kit`); with none live, its first coordinator
 session, else the name (_coordinator). A story has no `from` either: it goes to the coordinator
 of the configured repository it names, or the kit's for the PM folder's name (Api.named_keys,
-the rule pending's `from` keeps too; the same walk: _coordinator_named); a story naming none is pushed to nobody. Nothing goes to another session in
-place of one that is gone: the item waits for its key.
+the rule pending's `from` keeps too; the same walk: _coordinator_named); a story naming none is
+pushed to nobody. Liveness is read once, when the push fires: a creator that starts after a
+stand-in was told reads the item at its start (pending).
+An answer whose filing failed (`filing` {code}: the answered event again) goes to its asker
+even when it picked the answer up while it was being filed (once, then), naming the failure: a
+final code (api.FINAL_FILING) is handled as unbound, `questions done --unfiled`; any other the
+hub files again.
 
 Filed answers (`filed`, by the question's `filed_as`, kitlib.hubsite.api _filed_as):
   pulled      its asker alone: someone is working on the record
   freed, held one recipient (_live_session: the delivery object's resolve(key), None for
               none live; no resolve counts as none live): the asker while it is live, until it
               picks it up; else the coordinator of the record's repository or the question's
-              repo (each through Api.repo_key, then as it is) while one is live, sent once;
+              repo (each through Api.named_keys, Api.coordinator_keys, then as it is) while
+              one is live, sent once;
               else the asker all the same (it reads it at its next start too). A held push says
               plainly the record is not freed: its park or block stays.
 An answer that is a standing rule (`standing`) also goes to its asker, who logs it in the
@@ -121,7 +134,7 @@ Jobs (the hub's timed jobs, kitlib.hubsite.jobs): job_event(name, event, detail=
 thread, owes one `job <name> <event> detail:<detail>` push when the event is one of JOB_EACH
 (each names one record, branch, session or run of one repository: owed once per detail):
 `unblocked`, `promote-revert`, `promote-red` and `promote-machine-red` go to the coordinator of
-the configured repository the detail's first field names (_coordinator_named). The session-watch job's `bgfail` (`<repo>:<run id>`) goes the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
+the configured repository the detail's first field names (_coordinator_named). The session-watch job's `bgfail` and `overrun` (`<repo>:<run id>`) go the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
 (LIVE_ONLY: _job_to takes the first live key of Api.named_keys, and with none live, or a host
 whose delivery object has no key-resolving `resolve`, the push is dropped at once, logged, never
 retried: stale news). Any other event, and one whose repository has no coordinator, is pushed
@@ -186,7 +199,8 @@ import time
 from kitlib import pmwatch
 from kitlib.fs import atomic, quarantine
 from kitlib.hubclient.push import NO_SESSION, NOT_WRITTEN, UNCERTAIN, WRITTEN, Sent, field
-from kitlib.hubsite.api import HUB_DONE_BY, OWNER_FROM, sessions_once
+from kitlib.hubsite.api import (END_BY, FINAL_FILING, HUB_DONE_BY, OWNER_FROM, ended_how,
+                                sessions_once)
 from kitlib.hubsite import hublog, store
 from kitlib.hubsite.store import HubError
 
@@ -212,6 +226,13 @@ JOB_EACH = {
             'bgfail': 'A background lock run of your repository failed; detail names the '
                       'repository and the run id. Its alert file in the lock store says why '
                       '(`machine_lock.py status`). Fix the cause and run it again.',
+            'overrun': 'A lock run of your repository has held its slots past its overdue '
+                       'bar (at least twice its guide), and other runs may be waiting on them; '
+                       'detail is <repo>:<run id>. Check its output (`python '
+                       '<kit>/tools/machine_lock.py status <run id>` shows the run). If it is '
+                       'not making progress, end it with `python <kit>/tools/machine_lock.py '
+                       'stop <run id>`. A refusal means it is another session\'s run: ask that '
+                       'session or the owner. Told once per run; nothing was stopped.',
             'unblocked': 'A hub timed job cleared a hold whose `until` condition was met: the '
                          'record named in detail (<repo>:<ID>) is unblocked; `backlog.py show '
                          '<ID>` gives the commit. No reply is needed.',
@@ -253,7 +274,7 @@ COLLECTIONS = {'questions': 'question', 'todos': 'todo', 'approvals': 'approval'
                'stories': 'story', 'skill_edits': 'skill_edit'}
 ANSWERED = ('answered', 'filed')          # a question's statuses that hold an unread answer
 FILED_AS = ('pulled', 'freed', 'held')    # what a filed answer did to its record (api._filed_as)
-EVENTS = ('answered', 'filed', 'standing', 'done', 'reopened', 'decided', 'expiring',
+EVENTS = ('answered', 'filed', 'standing', 'ended', 'done', 'reopened', 'decided', 'expiring',
           'applied', 'unapplied', 'submitted')
 EXPIRING_LEAD_S = 4 * 3600                  # before expires_at: an approved one's reminder
 WATCHER_POLL_S = 30                         # between session-watch status reads on the thread
@@ -284,9 +305,11 @@ def question_phase(doc):
     """A question's status as the push reads it: `filing` for an answer to a question bound to
     a record that is not filed yet and did not fail (nothing fires: the filing decides who
     hears it), `filed` for one filed with a known `filed_as`, `answered` for one filed with
-    none (filed before that field, or its record unreadable: pushed as any answer), else its
-    status."""
+    none (filed before that field, or its record unreadable: pushed as any answer), `ended` for
+    one the hub closed because its record ended (api.END_BY), else its status."""
     status = doc.get('status')
+    if status == 'done' and doc.get('done_by') == END_BY:
+        return 'ended'
     if status == 'filed':
         return 'filed' if doc.get('filed_as') in FILED_AS else 'answered'
     if status == 'answered' and isinstance(doc.get('record'), dict) and doc.get('filing') is None:
@@ -359,8 +382,10 @@ def trigger(kind, doc, old, now=None):
     status = doc.get('status')
     if kind == 'question':
         phase = question_phase(doc)
-        if phase not in ('answered', 'filed'):
+        if phase not in ('answered', 'filed', 'ended'):
             return None
+        if phase == 'ended':
+            return 'ended'
         fp = fingerprint(kind, doc)
         if (isinstance(doc.get('standing'), dict) and old is not None
                 and (list(old[:3]) == fp[:3]
@@ -401,21 +426,54 @@ def _question_guidance(doc_id, event, recipient, entry):
         else:
             said.append('The owner\'s answer is filed and frees record %s: its park or block '
                         'ended, and it is open to take up.' % record)
-        if recipient == field(entry.get('coordinator')):
-            said.append('It was asked by %s, which is not running: hub view %s. For your '
-                        'information, no ack needed.' % (field(entry.get('from')), doc_id))
+        if _stand_in(recipient, entry):
+            said.append(_stand_in_line('asked', doc_id, entry))
         else:
             said.append('Read it: hub pending --for %s (or hub view %s). Picking it up '
                         'acknowledges this push.' % (recipient, doc_id))
+    elif event == 'ended':
+        said.append('Record %s ended (%s) with this question still open: the owner will not be '
+                    'asked it and no answer is coming. Stop waiting on it: hub view %s.'
+                    % (record, field(entry.get('how')), doc_id))
+        if _stand_in(recipient, entry):
+            said.append(_stand_in_line('asked', doc_id, entry))
     elif event == 'answered':
-        said.append('Read it: hub pending --for %s (or hub view %s). Picking it up acknowledges '
-                    'this push.' % (recipient, doc_id))
+        filing = entry.get('filing')
+        if filing:
+            said.append('The owner\'s answer is not filed into record %s (%s).'
+                        % (record, field(filing)))
+        if _stand_in(recipient, entry):
+            said.append(_stand_in_line('asked', doc_id, entry))
+        elif filing in FINAL_FILING:
+            said.append('Handle it as an answer bound to no record: hub view %s, act on it, then '
+                        'hub questions done %s --unfiled "<why>" --why "<what you did>" --from %s '
+                        '--if-version N (or log it with --unfiled); that acknowledges this push.'
+                        % (doc_id, doc_id, recipient))
+        elif filing:
+            said.append('The hub files it again by itself: nothing to do until it is filed '
+                        '(hub view %s).' % doc_id)
+        else:
+            said.append('Read it: hub pending --for %s (or hub view %s). Picking it up '
+                        'acknowledges this push.' % (recipient, doc_id))
     if entry.get('standing') and recipient == field(entry.get('from')):
         repo = field(entry.get('record_repo') or entry.get('repo') or '')
         said.append('The owner made this answer a standing rule: hub view %s, then log it in the '
                     'rulebook of %s (skill ledger-ops), then hub questions log %s --if-version N; '
                     'logging it acknowledges this push.' % (doc_id, repo, doc_id))
     return ' '.join(said) or ('Read it: hub view %s.' % doc_id)
+
+
+def _stand_in(recipient, entry):
+    """True when `recipient` is the live coordinator told in place of an item's creator that is
+    not running (the entry's `coordinator`, _fire and _fire_filed): for its information only."""
+    return entry is not None and recipient == field(entry.get('coordinator'))
+
+
+def _stand_in_line(verb, doc_id, entry):
+    """A stand-in's line: whose item it is, and no step on it (no ack, no done, no pick-up: the
+    item stays its creator's; todos ack takes no `from`, so a stand-in's would end it)."""
+    return ('It was %s by %s, which is not running: hub view %s. For your information, no ack '
+            'needed.' % (verb, field(entry.get('from')), doc_id))
 
 
 def guidance(kind, doc_id, event, recipient, entry=None):
@@ -444,6 +502,8 @@ def guidance(kind, doc_id, event, recipient, entry=None):
         return ('The owner submitted a story for your repository: hub pending --for %s, then hub '
                 'stories set %s --status ... (setting its status acknowledges this push).'
                 % (recipient, doc_id))
+    if kind == 'todo' and _stand_in(recipient, entry):
+        return 'Marked done by the owner. ' + _stand_in_line('added', doc_id, entry)
     if kind == 'todo':
         return 'A done mark is not proof: verify each step on disk, then: hub todo ack %s' % doc_id
     return ('Read it: hub pending --for %s (or hub view %s). Picking it up acknowledges this push.'
@@ -784,24 +844,44 @@ class PushWorker(object):
         if not to or to == OWNER_FROM:
             self._drop(key)
             return
-        keys = [to]
+        stand_in = None
+        if (kind, event) in (('question', 'answered'), ('question', 'ended'), ('todo', 'done')):
+            # its creator while it is live, else its repository's live coordinator, told once
+            # (Q-2626, owner, 2026-12-08); with neither, its creator all the same
+            live = self._live_session(doc, to, keys_only=True)
+            if live is not None and live != to:
+                stand_in = live
+        # a failed filing is news to an asker that picked the answer up while it was being filed
+        filing = doc.get('filing') if kind == 'question' else None
+        filing = filing.get('code') if isinstance(filing, dict) else None
         now = self.clock()
         fp = self._print(kind, doc, now_at)
         first = self._first(kind, base, fp)         # not a re-answer or a re-done
         recipients = {}
-        for r in keys:
-            held = self._handed(kind, doc_id) == r
-            if held and first and event in ('answered', 'done', 'decided'):
-                continue                # it picked this answer or done mark up already
-            recipients[r] = {'attempt': 0, 'next_at': now, 'last': None,
-                             'once': event == 'reopened' or held or kind == 'approval'}
-        self._outbox[key] = {'kind': kind, 'id': doc_id, 'event': event,
-                             'fingerprint': fp,
-                             'status': doc.get('status'),
-                             'repo': doc.get('repo') if isinstance(doc.get('repo'), str) else '',
-                             'from': sender, 'first_at': None, 'recipients': recipients}
+        held = self._handed(kind, doc_id) == to
+        if not (held and first and event in ('answered', 'done', 'decided') and not filing):
+            # else it picked this answer or done mark up already
+            recipients[stand_in or to] = {
+                'attempt': 0, 'next_at': now, 'last': None,
+                'once': event in ('reopened', 'ended') or held or kind == 'approval'
+                        or bool(stand_in)}
+        entry = {'kind': kind, 'id': doc_id, 'event': event, 'fingerprint': fp,
+                 'status': doc.get('status'),
+                 'repo': doc.get('repo') if isinstance(doc.get('repo'), str) else '',
+                 'from': sender, 'first_at': None, 'recipients': recipients}
+        if stand_in:
+            entry['coordinator'] = stand_in
+        if filing:
+            record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
+            entry['filing'] = filing
+            entry['record'] = '%s:%s' % (record.get('repo') or '', record.get('id') or '')
+        if event == 'ended':
+            record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
+            entry['record'] = '%s:%s' % (record.get('repo') or '', record.get('id') or '')
+            entry['how'] = ended_how(doc)
         if kind == 'question' and isinstance(doc.get('standing'), dict):
-            self._outbox[key]['standing'] = True    # its asker is told to log it (guidance)
+            entry['standing'] = True    # its asker is told to log it (guidance)
+        self._outbox[key] = entry
         self._dirty = True
 
     @staticmethod
@@ -943,25 +1023,31 @@ class PushWorker(object):
             self._hub_done(entry)
         self._drop(key)
 
-    def _live_session(self, doc, asker):
+    def _live_session(self, doc, asker, keys_only=False):
         """The first key with a live session (the delivery object's `resolve`, None for none)
-        of: question doc's asker, then the coordinators of the record's repository and of the
-        question's repo, each through _repo_keys (Api.coordinator_keys: its name, then its
-        coordinator sessions) and as it is. None when none is live or the
-        delivery object cannot tell (no `resolve`; a key whose resolve raised counts as not
-        live, logged: _first_live)."""
+        of: a question's or a to-do's creator (`asker`), then the coordinators of the record's
+        repository and of the item's repo, each through Api.named_keys (a configured
+        repository's name or label: the walk pending and the story push use), then _repo_keys
+        (Api.coordinator_keys: its name, then its coordinator sessions) and as it is. None when
+        none is live or the delivery object cannot tell (no `resolve`; a key whose resolve
+        raised counts as not live, logged: _first_live). With `keys_only` (a stand-in, _fire) a
+        repo is never tried as it is: a to-do's free-text repo that is some live session's key
+        is no coordinator's."""
         if not callable(getattr(self.push, 'resolve', None)):
             return None
         record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
         with sessions_once():           # sessions.json is read once for the whole walk
-            rrepo = record.get('repo')
+            rrepo, repo = record.get('repo'), doc.get('repo')
+            named = self._api_list('named_keys', rrepo) if rrepo else []
             if self._is_pm_folder(rrepo):
                 # the kit's records are bound under the PM folder's name
                 rkeys, rrepo = self._kit_keys(), self._kit_key()
             else:
                 rkeys = self._repo_keys(rrepo)
-            cands = ([asker] + rkeys + [rrepo] + self._repo_keys(doc.get('repo'))
-                     + [doc.get('repo')])
+            raw = (lambda name: []) if keys_only else (lambda name: [name])
+            cands = ([asker] + named + rkeys + raw(rrepo)
+                     + (self._api_list('named_keys', repo) if repo else [])
+                     + self._repo_keys(repo) + raw(repo))
         return self._first_live(cands)
 
     def _first_live(self, cands):
@@ -1079,7 +1165,7 @@ class PushWorker(object):
         the one this round's events, _tick or a reset left in _fps."""
         if doc is None or self._fps.get(key) != entry['fingerprint']:
             return True
-        if entry['event'] == 'reopened' or entry['kind'] == 'approval':
+        if entry['event'] in ('reopened', 'ended') or entry['kind'] == 'approval':
             return False                # only a written try acknowledges it
         kind = entry['kind']
         if kind in ('story', 'skill_edit'):
@@ -1179,8 +1265,14 @@ class PushWorker(object):
                 line = self._todo_note_line(entry['id'])
                 if line:
                     lines.append(line)
-        if rest:
-            lines.append('+%d more: hub pending --for %s' % (len(rest), field(recipient)))
+        # a stand-in's items are not in its pending: name them, for information only
+        info = [k for k in rest if _stand_in(recipient, self._outbox[k])]
+        own = len(rest) - len(info)
+        if own:
+            lines.append('+%d more: hub pending --for %s' % (own, field(recipient)))
+        if info:
+            lines.append('+%d more, for your information (no ack needed): hub view %s'
+                         % (len(info), ' '.join(field(self._outbox[k]['id']) for k in info)))
         sent = self._deliver(recipient, '\n'.join(lines))
         state = sent.state
         for key in shown:

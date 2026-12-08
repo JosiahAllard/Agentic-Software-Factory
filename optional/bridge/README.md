@@ -26,7 +26,7 @@ Its design history, the Phase 0 evidence and the
 
 | Path | What |
 |---|---|
-| `core/` | Host-neutral and Win32-free: `messages` (records, `DeliveryError`), `outbox` (durable SQLite store), `dispatch` (`CoreBroker`), `pairing` (owner-selected routes), `pmroutes` (the PM's routes, which need the PM launch mark), `hostpairs` (`HostPairs`, the host-pair rule), `owner` (owner decisions), `callers` (one-use caller proofs), `mcp` (the MCP tool server), `prompt` (delivered text header), `jsonwire` (bounded JSON lines), `contracts` (`AdapterDescription`, `Capability`, identities) |
+| `core/` | Host-neutral and Win32-free: `messages` (records, `DeliveryError`), `outbox` (durable SQLite store), `dispatch` (`CoreBroker`), `pairing` (owner-selected routes), `hostpairs` (`HostPairs`, the host-pair rule), `owner` (owner decisions), `callers` (one-use caller proofs), `mcp` (the MCP tool server), `prompt` (delivered text header), `jsonwire` (bounded JSON lines), `contracts` (`AdapterDescription`, `Capability`, identities) |
 | `port.py` | The port a host's half implements (below) |
 | `peers.json` | The bridge's peers (`peers`) and the host pairs it refuses (`refused`, as `[sender, recipient]`) |
 | `registry.py` | Which peers are served: `peers.json` names that have a half; `host_pairs()` reads the rule |
@@ -97,8 +97,7 @@ nominates no channel, and the other halves keep working.
   and bound to the exact chat reference. A route is remembered for the same logical chat (session,
   native id, adapter, account, workspace) and restored when it reopens. A queued message keeps its
   original full binding and is refused rather than moved onto a reopened process. Display titles
-  grant nothing. No MCP tool writes owner policy. Beside the owner's routes the only other way a
-  route opens is a PM route (below), which writes no owner choice.
+  grant nothing. No MCP tool writes owner policy. Only the owner's routes open a direction.
 - **Host pairs** (`core/hostpairs.py`, `peers.json`). Which host may send to which, checked in the
   core and named by no code: a chat belongs to the peer its adapter id names (the name, or the
   name and `-`; the longest listed name wins). Every ordered pair of listed peers is allowed,
@@ -116,7 +115,7 @@ nominates no channel, and the other halves keep working.
   of another host has none, so the owner may lend one: in the window, select a Codex desktop chat
   (the writer) and then the Codex recipient, and click "Grant lease". The lease:
   - names one writer for one recipient, and a new grant for that recipient replaces the old one
-  - has no expiry: it ends when the owner clicks Stop, the PM revokes it (`OwnerControls.revoke`,
+  - has no expiry: it ends when the owner clicks Stop or revokes it (`OwnerControls.revoke`,
     a private port), the service restarts, or either chat's session is observed with a different
     binding (for example a permission change). A failed live check, a turn change or a chat missed
     by one discovery pass ends nothing: the write-time checks below refuse while the chat is away.
@@ -197,8 +196,8 @@ nominates no channel, and the other halves keep working.
   served, so a frontend started before the mark existed keeps working until its host restarts. The
   reverse is refused: a service started before the mark refuses a new, marked frontend's frames as
   `invalid-private-request`, so restart the service after updating the kit. Unmarked sessions are
-  unaffected. The mark's one use is PM routes (below): the `pm` mark lets a chat call the PM tools,
-  and any mark makes a chat one the PM may connect.
+  unaffected. The mark has no use in the bridge now: its one use, the PM routes, was removed with
+  the PM role (2026-12-08, "What was deleted, and what moved").
   - Claude passes its MCP servers the session's whole environment, so a kit-launched Claude
     session's frontend is marked. Codex passes only `env_vars`, and the installer forwards no
     `PM_KIT_ROLE`. No kit launch starts a Codex chat yet, so every Codex chat is unmarked and needs
@@ -209,48 +208,6 @@ nominates no channel, and the other halves keep working.
     as the same user can start a frontend with any `PM_KIT_ROLE`, or set another process's
     environment before it starts. The mark tells kit launches apart from the owner's own chats; it
     is no defence against code running as the owner.
-- **PM routes** (`core/pmroutes.py`, `Controller.pm`, `OwnerControls.pm_routes` and `stop_pm`). The
-  PM may connect two kit-launched chats without the owner's click; every other chat still needs it.
-  - Only a chat whose authority carries the `pm` launch mark (`PM_MARK`, the launcher's
-    `kitlib/launcher/window.py` `PM`) may call `bridge_pm_chats`, `bridge_pm_connect` or
-    `bridge_pm_disconnect`; any other caller gets `pm-launch-mark-required`. No tool argument
-    names a mark or a caller.
-  - Both chats must be listed, live and kit-launched now (`Controller.launched` gives a mark), or
-    the connect is refused (`sender-not-kit-launched`, `recipient-not-kit-launched`). The host-pair
-    rule still applies, so Codex to Codex stays refused (`host-pair-refused`).
-  - The owner's own row for a direction always wins. A direction the owner disconnected, by
-    Stop or by "Stop selected connection" on a PM route, is refused to the PM (`owner-disconnected`) until
-    the owner connects it. A direction the owner connected is reported as the owner's and the PM
-    makes nothing there.
-  - A PM route is held for the exact chat bindings, in the service's memory only: it writes no row
-    to `pairings.sqlite`, a restart drops it, and a different binding for either chat's session
-    ends it. At most 64 at a time.
-  - At every admission and dispatch the route opens only while both chats are still
-    kit-launched: a chat attested by an unmarked frontend, or whose frontend detached, refuses.
-  - Reading a reply follows the ordinary route's rule: the PM route back still exists and the
-    reader is kit-launched now. The replier is not checked, so a reply from a Codex chat whose
-    turn has moved on still reads.
-  - The PM removes only routes it made (`route-not-made-by-pm` for any other).
-  - Logged: every connect, disconnect, owner stop, replacement and refused connect or disconnect
-    appends one JSON line (`at`, `event`, `by`, `caller`, `sender`, `recipient`, and `sender_mark`
-    and `recipient_mark` on a connect, `action`, `code` and `caller_mark` on a refusal, `unblocked`
-    on an owner stop whose block was not written; chat references only) to `pm-routes.log` beside
-    `pairings.sqlite`. A connect that cannot be logged is refused.
-  - The owner window lists every PM route the owner's row does not decide ("A → B, connected by
-    the PM since …", with "(cannot deliver now)" when a chat is not listed or no longer
-    kit-launched) and re-reads the list every 5 s without discovery or live checks, keeping each
-    row's mark from the last full refresh. "Stop selected connection" stops one
-    direction and writes the owner's disconnect for it, even when a chat is not listed. The
-    disconnect is written first; if it cannot be (for example `route-capacity`), the route is still
-    stopped and the window says the PM could make it again, with the reason. The window's PM rows
-    are tested only for the kept mark (tests/bridge/test_window_fill.py); Stop has no test.
-  - The PM agent and its subagents share one frontend, so a subagent the PM starts carries the
-    `pm` mark and may call the PM tools too.
-  - The service detaches a frontend whose process has ended only when the next frame from any
-    frontend arrives (`win/service.py`). Until then an exited marked frontend's chat keeps its mark,
-    so a PM route to it still opens; the chat's live checks are then the only guard.
-  - The new tools change the Claude half's tool list, so prepare again (`bridge_prepare.py`) and
-    re-register `claude-hooks.json`. The Codex half does not offer the PM tools.
 - **MCP tools**:
   - `bridge_connections`
   - `bridge_send` (a queued receipt is not delivery)
@@ -259,7 +216,6 @@ nominates no channel, and the other halves keep working.
   - `bridge_reply`
   - `bridge_events`
   - `bridge_poll_native` (refreshes a receipt and never resends)
-  - `bridge_pm_chats`, `bridge_pm_connect`, `bridge_pm_disconnect` (PM only, above)
 
 ## Connections window (`ui/window.py`)
 
@@ -282,7 +238,7 @@ grant a lease or deliver is unchanged). Tests: tests/bridge/test_window_ux.py.
 - **Current connections and leases.** One row per direction: "A → B, connected by you" (with
   "delivered through W's lease" when a lease carries it; such a row can deliver only while W does
   too, so it is marked when W does not answer), "Lease: W delivers to B for other apps,
-  granted by you since T", and "A → B, connected by the PM since T". A row whose chat cannot deliver
+  granted by you since T". A row whose chat cannot deliver
   now says so; a chat no longer listed keeps its last name and says "(not listed: it needs a bridge
   call, then Refresh)". "Stop selected connection" stops one row.
 - **What to do.** The line under the chat list says most chats are listed only after a bridge call
@@ -295,11 +251,9 @@ grant a lease or deliver is unchanged). Tests: tests/bridge/test_window_ux.py.
   Connect or Stop on a chat that left the list says the chat is no longer listed and how to bring
   it back; a Connect on a chat that does not answer says it is between turns or closed. Only a refusal
   raised before anything is written says "Nothing was changed" (ui/window.py `BEFORE_WRITE`).
-  A Stop whose PM-route cleanup fails after the owner's row is written says the connection is
-  stopped but a PM connection may not be (`owner-change-partly-done`); any other failure says what
-  changed is not known and to click Refresh.
-- **Limits.** Stop on your own connection needs both chats listed, whether or not answering; a
-  PM row's Stop does not need them listed. The waiting count cannot tell the
+  Any other failure says what changed is not known and to click Refresh.
+- **Limits.** Stop on your own connection needs both chats listed, whether or not answering. The
+  waiting count cannot tell the
   host of a chat that is not listed, so it may count a remembered Codex-to-Codex row written
   before the host-pair rule. A Codex index past 4 MiB gives no name, and two chats may share a
   name (the short label is not shown then). No Codex-to-Codex feature is built (owner ruling).
@@ -405,6 +359,11 @@ The Phase 0 experiments and the never-wired scaffold were deleted once nothing i
 
 tests/bridge/test_port.py keeps them deleted.
 
+The PM routes (`core/pmroutes.py`, the `bridge_pm_chats`, `bridge_pm_connect` and
+`bridge_pm_disconnect` tools, the owner window's PM rows and `OwnerControls.pm_routes` and
+`stop_pm`) were deleted with the PM role (2026-12-08). `append_log` and `stamp`, which the
+writer-lease log uses, moved to `core/owner.py`.
+
 Four helpers were load-bearing and moved instead:
 
 | Was | Now |
@@ -447,7 +406,7 @@ Every pair of the two may be connected except Codex to Codex, which `peers.json`
 - No idle chat has been shown to wake on a message: every recipient had made a bridge call first.
 - The service, storage, routes, frontend and helpers are built and tested against owned pipes,
   processes and fixture records.
-- Claude to Claude, and the PM routes, have had no live run.
+- Claude to Claude has had no live run.
 
 ### Senders: who can call the bridge
 
@@ -464,7 +423,7 @@ Every pair of the two may be connected except Codex to Codex, which `peers.json`
 |---|---|---|
 | any → Claude terminal or desktop | `claude-peer`. It writes Claude's protocol-1 peer packet into the recipient's own pipe and receives status packets on an owned return pipe. | Built. It writes once, and the outcome is **unknown** (`native-outcome-unconfirmed`) until a correlated `held`, `refused` or `expired` packet arrives. Neither acceptance nor a reply is confirmed natively. Return expectations live only for the endpoint's lifetime (512 at most). Waking an idle chat is unproved. |
 | Codex → Codex | none | **Refused by design.** The bridge is for Claude and Codex and outside tools; Codex chats message each other through Codex's own messaging. `peers.json` refuses the pair, so the broker refuses it at admission (`host-pair-refused`, nothing queued) and again before any send. Behind that, the Codex half still refuses a Codex sender before writing (`codex-direct-route-unavailable`), and a lease never serves one. |
-| Claude → Codex | `codex-desktop`, through an owner-granted **writer lease**: a Codex desktop chat in an active turn carries the message as the native executor | Delivered and replied on live runs (2026-10-26 and 2026-10-31; see "Retest on main"). Receipts on the 10-26 runs stayed `unknown`, never `scheduled`; on 10-31 ping-005 reached `recipient-accepted`. The owner grants it in the window for one recipient until Stop, a PM revoke or either chat's binding being replaced (a turn change or a failed observation ends nothing); it lives in memory, a service restart drops it, and every grant is logged. A writer whose turn has ended is refused (`codex-direct-context-unverified`) until it makes a bridge call in a new active turn. The sender's own route must still be selected, and the writer must be live, in an active turn, on the recipient's account and not the recipient, at every write. Without a lease the adapter refuses before writing (`codex-direct-route-unavailable`). A reply return from another host to a Codex chat needs the lease too. A correlated success means "scheduled" only, never "ran" or "replied"; no live run has shown `scheduled`, and the replies came back through `bridge_reply`. The check after the write accepts the recipient's turn having moved on (the delivery starts a new turn) but still requires the same app process, image and channel, the lease, and the recipient's same rollout file holding the captured turn; it drops no chat from the observed list. A failure there gives **unknown**, its reason `native-outcome-uncertain:<adapter code>`. The tools pipe is a measured private protocol, not a public contract. Both chats must be in the same app, distinct and on the same account. |
+| Claude → Codex | `codex-desktop`, through an owner-granted **writer lease**: a Codex desktop chat in an active turn carries the message as the native executor | Delivered and replied on live runs (2026-10-26 and 2026-10-31; see "Retest on main"). Receipts on the 10-26 runs stayed `unknown`, never `scheduled`; on 10-31 ping-005 reached `recipient-accepted`. The owner grants it in the window for one recipient until Stop, an owner revoke or either chat's binding being replaced (a turn change or a failed observation ends nothing); it lives in memory, a service restart drops it, and every grant is logged. A writer whose turn has ended is refused (`codex-direct-context-unverified`) until it makes a bridge call in a new active turn. The sender's own route must still be selected, and the writer must be live, in an active turn, on the recipient's account and not the recipient, at every write. Without a lease the adapter refuses before writing (`codex-direct-route-unavailable`). A reply return from another host to a Codex chat needs the lease too. A correlated success means "scheduled" only, never "ran" or "replied"; no live run has shown `scheduled`, and the replies came back through `bridge_reply`. The check after the write accepts the recipient's turn having moved on (the delivery starts a new turn) but still requires the same app process, image and channel, the lease, and the recipient's same rollout file holding the captured turn; it drops no chat from the observed list. A failure there gives **unknown**, its reason `native-outcome-uncertain:<adapter code>`. The tools pipe is a measured private protocol, not a public contract. Both chats must be in the same app, distinct and on the same account. |
 | Codex terminal as recipient | `codex-terminal` (`CodexTerminalAdapter`) | **Dead.** It advertises no capability and every send refuses before writing. No verified control channel to the original terminal exists (the default control socket was absent; the experimental queue methods are unproved). The service never installs it. |
 | Codex chat's reply → a Codex sender | none | Does not arise: the Codex-to-Codex message it would answer is refused at admission (`host-pair-refused`). A return delivery queued earlier is refused before any send, and the Codex half would refuse it at the write too. |
 
@@ -484,14 +443,6 @@ Writer lease limits:
   mark until the next full refresh), and can Stop it.
 - A correlated refusal still blocks the recipient's whole chat, which is its task root.
 - The owner window's lease buttons have no test.
-
-PM routes ("PM routes"): the PM-marked chat may connect two kit-launched chats; built and
-tested on fixtures only, with no live run. Limits:
-- Only Claude terminal sessions the kit launched carry a mark today, so only they can be PM-routed.
-- A subagent of the PM shares the PM's frontend and its `pm` mark.
-- An exited marked frontend keeps its chat's mark until the next frame from any frontend reaches
-  the service.
-- A restart drops every PM route. The owner window's PM rows and its 5 s re-read have no test.
 - The owner window lists and connects no Codex-to-Codex route ("Host pairs").
 
 Connections window ("Connections window"): built and tested on fixtures and on a withdrawn
@@ -518,8 +469,7 @@ the auto-review flags would have to be invented. The probe must capture:
 - the environment variable names that frontend receives
 - whether Codex starts one frontend per thread or one per app
 
-The idle chats the PM could route are kit-launched Claude terminals (Codex chats carry no launch
-mark). Listing them before their first bridge call needs a SessionStart or UserPromptSubmit hook
+Listing idle chats before their first bridge call needs a SessionStart or UserPromptSubmit hook
 that carries `permission_mode`.
 
 ### Install and operation

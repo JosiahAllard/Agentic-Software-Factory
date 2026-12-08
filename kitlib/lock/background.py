@@ -7,7 +7,7 @@ pause through control.json when a run the queue plans to start now needs its cor
 (the yield trigger), or a strong hold (owner or game) live now covers them. Once paused it
 holds nothing, and it starts again after settings.bg_resume_s with no demand on what is free then
 (never what a hold covers). A child still running settings.bg_yield_s after it was asked has its
-tree ended (yield-late). Failures write alerts/<run id>.json for the PM's watcher.
+tree ended (yield-late). Failures write alerts/<run id>.json for the hub's session watcher.
 
 Its record sums the child's running time: ran_s, the seconds of finished stints (a stint runs
 from the child's start to the wrapper seeing it end, whole seconds), and running_since, the

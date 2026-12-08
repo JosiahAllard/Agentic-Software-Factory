@@ -3,7 +3,7 @@ approval) parks the record it is bound to, and the sweep drops the lines of asks
 kitlib.hubsite.api re-exports every name here."""
 from kitlib import hubvalidate
 
-from .apibase import AGENT_SAYS, _version, _when
+from .apibase import AGENT_SAYS, _record_view, _version, _when
 from .store import HubError
 
 # --- the hub as the owner's proxy: a bound ask parks its record -----------------------------------
@@ -31,12 +31,12 @@ _PARK_SAYS = {
     'parked': 'the record is parked: the hub adds no line to a park',
     'gone': 'the record is completed or gone: nothing waits on this %(noun)s',
     'not_found': 'the record is completed or gone: nothing waits on this %(noun)s',
-    'invalid': 'the backlog store refused to block the record: the PM handles it',
+    'invalid': 'the backlog store refused to block the record: its coordinator handles it',
     'store': 'the backlog store could not be written now: the hub tries again',
     'busy': 'another write on this machine held the backlog store: the hub tries again',
     'unavailable': 'this hub cannot write a backlog store: the hub tries again',
     'no_store': 'this repository names no backlog store the hub may write (.kit.json '
-                '"backlog".store): the PM handles it',
+                '"backlog".store): its coordinator handles it',
 }
 PARK_SAYS = {k: v % {'noun': 'question', 'end': 'answered'} for k, v in _PARK_SAYS.items()}
 # the codes a later park tries again (POST questions/file, and the hub's refile job:
@@ -64,6 +64,61 @@ def _until(doc_id):
     return ASKS[_ask_coll(doc_id) or 'questions'][1] % doc_id
 
 
+# A question's done_by when the refile job closed it because its record ended (end_question): not
+# the `hub` of a filed answer (api.HUB_DONE_BY), so it takes no new answer and no promote.
+END_BY = 'hub-ended'
+END_HOWS = ('closed', 'retired', 'deleted', 'removed')    # backlog.removed_how's words
+
+
+def _read_record(api, record):
+    """The `record` view's answer for `record` ({repo, id}), or None when it cannot be read now:
+    a HubError (never told apart: a not_found can be a store fault) or a result that is no dict."""
+    try:
+        got = _record_view(api, 'record', record.get('repo'), record.get('id'))
+    except HubError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def ended_how(doc):
+    """How the record of question `doc` ended, from the done_why end_question wrote
+    (`record <how>: <repo>:<id>`): a word of END_HOWS, else `ended`; None for a question the
+    hub did not close that way."""
+    if doc.get('status') != 'done' or doc.get('done_by') != END_BY:
+        return None
+    parts = str(doc.get('done_why') or '').split()
+    word = parts[1].rstrip(':') if len(parts) > 1 else ''
+    return word if word in END_HOWS else 'ended'
+
+
+def end_question(api, doc_id, via='hub'):
+    """Close the open question doc_id when the record it is bound to has ended: the `record` view
+    says `completed` (removed.how: closed, retired, deleted, else removed; a `closed:` line is
+    closed), and nothing else counts: a view that fails, a not_found (a store fault reads as one)
+    or an open record changes nothing. Status `done`, done_by END_BY, done_why `record <how>:
+    <repo>:<id>`, pinned to the version read, so an answer that came first stays and is filed.
+    Under Api.record_lock. The how, or None when nothing was written (an answer or a write
+    moved it meanwhile)."""
+    with api.record_lock:
+        d = api.store.get('questions', doc_id)
+        if d is None or d.get('status') != 'open' or not isinstance(d.get('record'), dict):
+            return None
+        got = _read_record(api, d['record'])
+        if got is None or got.get('where') != 'completed':
+            return None
+        how = (got.get('removed') or {}).get('how')
+        how = how if how in END_HOWS else 'removed'
+        try:
+            api.store.update('questions', doc_id, {
+                'status': 'done', 'done_by': END_BY, 'via': via, 'done_at': api.clock(),
+                'done_why': 'record %s: %s:%s' % (how, d['record'].get('repo'),
+                                                  d['record'].get('id'))},
+                if_version=_version(d))
+        except HubError:
+            return None
+        return how
+
+
 def _park_says(coll, code):
     noun, _, end = ASKS[coll]
     said = _PARK_SAYS.get(code)
@@ -85,8 +140,8 @@ def park_item(api, doc_id, via='hub'):
     owner, until the owner's act ends it, through the `record_park` view
     (kitlib.hubsite.recordwrite park, Session: hub-park: the hub as the owner's proxy), then mark
     the ask `park` {at, code, message} (code park's outcome, recordwrite.PARK_OUTCOMES, or the
-    failure's; message a fixed phrase, _park_says). The asker is the ask's `from` (`pm` when it
-    has none, as an approval never does). None for an ask that is gone, no longer asking
+    failure's; message a fixed phrase, _park_says). The asker is the ask's `from` (`an agent` when
+    it has none, as an approval never does). None for an ask that is gone, no longer asking
     (_asking), bound to no record, or parked already (a `park` whose code is not one to retry,
     PARK_RETRY); else {id, code, message, version, revision}, or {id, moved: true} when the ask
     changed before its mark. Under Api.record_lock: an ask withdrawn or ended meanwhile is read
@@ -208,7 +263,7 @@ def _sweep_asks(api):
     still there, and the unblock-conditions job ends its line (ask_gone). The lines come from the
     `record_asks` view. A line a person wrote is not dropped here: the unblock-conditions job
     ends it when its ask is one the store gave and deleted (ask_gone), and one whose ask is
-    missing is also reported in the third list, for the PM to clear by hand when the store
+    missing is also reported in the third list, for a coordinator to clear by hand when the store
     cannot account for it (an id it never gave). ([{id, record, unblocked}], [{id, code,
     message}], [{repo, id, q}])."""
     view = getattr(api.views, 'record_asks', None) if api.views is not None else None

@@ -10,6 +10,7 @@ from kitlib import kitroot, machinepaths
 from . import conditions as condmod
 from . import offer as omod
 from . import plan_claim as claim
+from . import plan_narrow as narrow
 from . import policy
 from . import record as rmod
 from .errors import Failure, Refusal, Usage
@@ -52,7 +53,8 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
     for it. A PULLED record is blocked only by whoever may stop its pull (stop_pull), and only
     with a `reason`: the one commit also clears the pull and pre-emption keys, which frees its
     scope, and a body line `Stopped on branch B at <tip>, branch kept.` goes before the `Blocked
-    on` line while that branch exists. The branch is never touched."""
+    on` line while that branch exists, with `Stopped pull session: S` after it when the pull had
+    a `pulled_session`. The branch is never touched."""
     refuse_machine_paths('--owner-ask', owner_ask)
     if reason is not None:
         refuse_machine_paths('--reason', reason)
@@ -89,6 +91,14 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
                 'not the form `resource:<name> free` (<name>: lowercase letters, digits, `-`)'
             if why:
                 raise Usage('refused `--until %s`: %s' % (until, why))
+        cond = condmod.parse(until)
+        if cond is not None and cond.kind == 'branch':
+            # a branch that already landed is a reused name, never the slice this hold waits on
+            merge = narrow.landing_merge(ctx.root, ctx.code_main, cond.target,
+                                         rev=narrow._code_main(ctx)[1])
+            if merge:
+                raise Usage('refused `--until %s`: `%s` already landed (%s); name the branch of '
+                            'the slice still to land' % (until, cond.target, merge))
         if members[0] == 'owner' and not role_checked and not policy.lead_until(until):
             refuse_top(rid, 'block', ['unblock-owner'])
         if members[0] == 'owner' and _hand_owner_hold(rec) and \
@@ -161,6 +171,9 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
         subject += ': %s' % reason
         note = '%sBlocked on %s (%s): %s' % (stop[0] if stop else '', ', '.join(members),
                                              ctx.date(), reason)
+        if stop and stop[0] and rec.get('pulled_session'):
+            # the stopped pull's session, which its restore gives back (claim.restore_pull)
+            note += '\n' + claim.STOPPED_SESSION % rec.get('pulled_session')
         body = (body or '').rstrip('\n')
         body = (body + '\n\n' if body.strip() else '') + note + '\n'
         lines.append('  reason (in the body): %s' % reason)
@@ -488,7 +501,7 @@ def plan_answer(snap, ctx, rid, qid, at, title, label, note=None, via=None, othe
     coordinator's `clear-review`. The same `qid` and `at` again changes nothing, and so does an
     `at` older than the record's line for `qid` (a stale re-file never overwrites a newer
     answer). A record that
-    is gone is NotFound: the hub leaves the answer to the PM."""
+    is gone is NotFound: the hub leaves the answer to its asker."""
     err = rmod._question(qid) if qid else 'no question id'
     if err:
         raise Usage('bad question `%s`: %s' % (qid, err))

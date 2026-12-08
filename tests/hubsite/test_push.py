@@ -168,6 +168,65 @@ class FiresTest(PushCase):
         self.assertLess(len(lines[0]), push.TODO_NOTE_PUSH_MAX + 200)
         self.assertIn('hub todos show %s' % tid, lines[0])
 
+    def test_an_answer_or_done_mark_whose_creator_is_gone_goes_once_to_its_repos_live_coordinator(self):
+        # red proof: before this change both went to the creator alone, no-live-session each try
+        # (Q-2626, owner, 2026-12-08)
+        for live, to in (({'kit'}, 'kit'), ((), 'zeta')):
+            with self.subTest(live=live):
+                self.push = ResolvingPush(live)
+                self.worker = self.make()
+                qid = self.ask(**{'from': 'zeta'})
+                tid = self.todo(**{'from': 'zeta'})
+                self.answer(qid)
+                self.done(tid)
+                self.worker.poll()
+                self.assertEqual([r for r, _t in self.push.calls], [to])
+                text = self.push.to(to)[0]
+                if to == 'zeta':
+                    continue                # nobody live: its creator, as before
+                self.assertIn('asked by zeta, which is not running', text)
+                self.assertIn('added by zeta, which is not running', text)
+                self.assertIn('no ack needed', text)
+                for step in ('todo ack', 'pending --for', 'questions done'):
+                    self.assertNotIn(step, text, 'a stand-in never acts on the item')
+                self.later(3 * 3600)
+                self.assertEqual(self.attempts('kit'), [1, 1], 'told once')
+                still = [p['id'] for p in self.ok('GET', '/pending', AGENT,
+                                                   query={'for': 'zeta'})['items']]
+                self.assertEqual(sorted(still), sorted([qid, tid]), 'still its creator\'s')
+
+    def test_a_stand_in_is_found_by_the_configured_name_or_label_its_repo_gives(self):
+        # the item's repo is a launcher label; the coordinator is keyed otherwise (Api.named_keys)
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
+                           schedule_repos=lambda: [('apm', '', 'Some-Repo')],
+                           coordinators=lambda: {'kitc': 'Some-Repo'},
+                           pm_folder=lambda: '')
+        self.push = ResolvingPush({'kitc'})
+        self.worker = self.make()
+        self.done(self.todo(**{'from': 'zeta', 'repo': 'apm'}))
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['kitc'])
+
+    def test_a_stand_in_is_a_coordinator_never_a_live_key_a_free_text_repo_names(self):
+        self.push = ResolvingPush({'zeta'})
+        self.worker = self.make()
+        self.done(self.todo(**{'from': 'ghost', 'repo': 'zeta'}))
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['ghost'])
+
+    def test_a_stand_ins_overflow_names_its_items_and_never_its_pending(self):
+        self.push = ResolvingPush({'kit'})
+        self.worker = self.make()
+        tids = [self.todo(**{'from': 'zeta'}) for _ in range(2)]
+        for tid in tids:
+            self.done(tid)
+        with mock.patch.object(push, 'MAX_ITEMS', 1):
+            self.worker.poll()
+        text = self.push.to('kit')[0]
+        self.assertNotIn('pending --for', text)
+        self.assertIn('+1 more, for your information (no ack needed): hub view', text)
+        self.assertTrue(any(text.endswith(t) for t in tids), text)
+
     def test_an_item_with_no_asker_is_pushed_to_nobody(self):
         # an older hub's question with no `from`, and the owner's own to-do: they stay on the hub
         qid = self.ask()
@@ -1054,7 +1113,8 @@ class FiledPushCase(PushCase):
     def bind(self, before, after=None, live=None):
         self.views = RecordViews(before, after)
         self.api = api.Api(self.store, views=self.views, clock=self.ticks,
-                           session_keys=lambda: {'kit', 'zeta'}, coordinators=dict)
+                           session_keys=lambda: {'kit', 'zeta'}, coordinators=dict,
+                           schedule_repos=lambda: [('kit', '', 'kit')])
         if live is not None:
             self.push = ResolvingPush(live)
         self.worker = self.make()
@@ -1068,6 +1128,53 @@ class FiledPushCase(PushCase):
     def log(self, qid):
         version = self.store.get('questions', qid)['version']
         self.ok('POST', '/questions/%s/log' % qid, AGENT, {'if_version': version})
+
+
+class EndedPushTest(FiledPushCase):
+    """A question the hub closed because its record ended (api.END_BY): its asker hears it once,
+    through the push alone, or the record's coordinator when the asker is not running."""
+
+    def end(self, qid, how='closed'):
+        version = self.store.get('questions', qid)['version']
+        self.store.update('questions', qid, {
+            'status': 'done', 'done_by': api.END_BY, 'done_why': 'record %s: kit:EX-1' % how,
+            'done_at': self.ticks(), 'via': 'hub-refile'}, if_version=version)
+
+    def test_an_ended_question_goes_once_to_its_asker_naming_the_record_and_how(self):
+        self.bind('open', live={'zeta'})
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid, 'retired')
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
+        text = self.push.to('zeta')[0]
+        self.assertIn('[hub push] question %s done' % qid, text)
+        self.assertIn('kit:EX-1 ended (retired)', text)
+        self.assertIn('no answer is coming', text)
+        self.later(3 * 3600)
+        self.assertEqual(self.attempts('zeta'), [1], 'told once, written')
+        self.assertEqual(self.worker._outbox, {})
+
+    def test_an_ended_question_of_an_asker_not_running_goes_once_to_the_records_coordinator(self):
+        self.bind('open', live={'kit'})
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid)
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+        text = self.push.to('kit')[0]
+        self.assertIn('asked by zeta, which is not running', text)
+        self.assertIn('kit:EX-1 ended (closed)', text)
+        self.later(3 * 3600)
+        self.assertEqual(self.attempts('kit'), [1])
+
+    def test_with_nobody_live_it_is_the_askers_all_the_same(self):
+        self.bind('open', live=())
+        qid = self.ask_bound(asker='zeta')
+        self.worker.poll()
+        self.end(qid)
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['zeta'])
 
 
 class FiledRecipientsTest(FiledPushCase):
@@ -1306,14 +1413,30 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
 
-    def test_an_answer_whose_filing_failed_goes_to_its_asker(self):
-        self.bind('pulled')
-        self.views.fail = HubError('store', 'disk full', 'views')
-        qid = self.ask_bound()
-        self.answer(qid)
-        self.worker.poll()
-        self.assertIsNotNone(self.store.get('questions', qid)['filing'])
-        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+    def test_an_answer_whose_filing_failed_goes_to_its_asker_naming_the_failure(self):
+        # red proof: before this change an asker that picked the answer up while it was being
+        # filed (pending lists it) was skipped as having it, and never heard the filing failed
+        for code, picked, says in (('store', False, 'The hub files it again'),
+                                   ('not_found', True, '--unfiled')):
+            with self.subTest(code=code):
+                self.push = FakePush()
+                self.bind('pulled')
+                self.views.fail = HubError(code, 'disk full', 'views')
+                qid = self.ask_bound()
+                if picked:
+                    self.views.during = lambda: self.pick_up('kit')
+                self.answer(qid)
+                self.worker.poll()
+                self.assertEqual(self.store.get('questions', qid)['filing']['code'], code)
+                self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+                text = self.push.to('kit')[0]
+                self.assertIn('not filed into record kit:EX-1 (%s)' % code, text)
+                self.assertIn(says, text)
+                if picked:          # questions done requires --why (tools/_hub_args.py)
+                    self.assertIn('--why "<what you did>" --from kit', text)
+                self.later(push.schedule(1))
+                self.assertEqual(len(self.push.calls), 1 if picked else 2,
+                                 'a holder is sent it once; an asker that has not, until it does')
 
     def test_a_re_answer_seen_while_it_is_filed_reaches_an_asker_that_held_the_first(self):
         self.bind('pulled')
@@ -1707,6 +1830,22 @@ class JobPushTest(PushCase):
         self.assertEqual({r for r, _ in self.push.calls}, {'kit'})
         for text in self.jobs_sent():
             self.assertNotIn('<', text)
+
+    def test_an_overrun_is_one_push_to_the_repos_coordinator_naming_the_stop(self):
+        self.push.states['kit'] = push.NO_SESSION      # kept and retried, as bgfail
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.send_jobs()
+        self.push.states['kit'] = push.WRITTEN
+        self.t += push.SCHEDULE_S[0]
+        self.worker.send_jobs()
+        sent = self.jobs_sent()
+        self.assertEqual([t.splitlines()[0] for t in sent], [
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:1',
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:2'])
+        self.assertEqual({r for r, _ in self.push.calls}, {'kit'})
+        self.assertIn('`python <kit>/tools/machine_lock.py stop <run id>`', sent[-1])
+        self.assertIn('nothing was stopped', sent[-1])
 
     def test_idle_and_stopped_go_to_a_live_coordinator_or_are_dropped_at_once(self):
         self.push = ResolvingPush({'kit'})

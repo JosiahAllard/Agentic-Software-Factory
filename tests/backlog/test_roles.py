@@ -18,9 +18,9 @@ from tests.gitfixture import TempRepo, fixture_env, rmtree
 
 BUILDERS = ('weak-worker', 'worker', 'senior-worker', 'opus-worker', 'strong-worker', 'helper', 'topic')
 READ_ONLY = ('analyst', 'test-runner', 'consultant')
-ROLES = ('owner', 'pm', 'coordinator', 'deep-worker', 'lander', 'docs-writer') + \
+ROLES = ('owner', 'coordinator', 'deep-worker', 'lander', 'docs-writer') + \
     BUILDERS + READ_ONLY
-CPO = ('coordinator', 'pm', 'owner')
+CPO = ('coordinator', 'owner')
 TOP = ('owner',)
 OWN = dict.fromkeys(BUILDERS + ('deep-worker',), 'own-pull')
 
@@ -69,7 +69,7 @@ class RolesTest(unittest.TestCase):
                          (sorted(BUILDERS + ('deep-worker',)), sorted(READ_ONLY), ['docs-writer'],
                           ('lander',)))
         self.assertEqual(sorted(R.LEADS), sorted(CPO))
-        self.assertEqual(sorted(R.SESSION_ONLY), ['consultant', 'coordinator', 'deep-worker', 'owner', 'pm', 'topic'])
+        self.assertEqual(sorted(R.SESSION_ONLY), ['consultant', 'coordinator', 'deep-worker', 'owner', 'topic'])
         self.assertIn('kitlib/backlog/roles.py', schema.OWNER_PATHS)
 
     def test_the_groups_are_read_from_the_role_files(self):
@@ -181,7 +181,8 @@ class RolesTest(unittest.TestCase):
         self.assertTrue(R.allows('close', 'lander', (R.VIA_LAND,)))
 
     def test_a_session_role_needs_a_mark_and_an_unlisted_role_only_reads(self):
-        self.assertEqual(R.role_of('pm', subagent=False), 'pm')
+        self.assertEqual(R.role_of('coordinator', subagent=False), 'coordinator')
+        self.assertIsNone(R.role_of('pm', subagent=False))            # the retired PM role is no role
         self.assertIsNone(R.role_of('conductor', subagent=False))     # the old name is no role
         self.assertEqual(R.role_of('lander', subagent=True), 'lander')
         for name in ('owner', 'pm', 'coordinator', 'deep-worker', 'consultant', 'conductor'):

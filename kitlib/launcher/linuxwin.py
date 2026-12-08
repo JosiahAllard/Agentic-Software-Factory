@@ -30,7 +30,7 @@ and tmux closes the pane when its shell has gone.
 `carries(cmd, name)` is stop's test that a process's command line is this window's shell for
 `name`: /bin/bash -c with a line `export PM_KIT_SESSION_NAME='<name>'` and a `cd -- ` line whose
 claude command has `--remote-control '<name>' ` or ` -n '<name>' `, the name quoted exactly, so
-`pm` never matches `pm-session`.
+`x` never matches `x-session`.
 """
 import os
 import re

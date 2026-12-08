@@ -66,7 +66,7 @@ class Rulebooks(unittest.TestCase):
     def test_every_role_is_refused_a_rulebook(self):
         self.w.user_config({'ledger_path': self.w.ledger})
         self.refused(event('Write', {'file_path': self.book(), 'content': ''}, self.w.plain))
-        self.w.environ = {context.ROLE_ENV: 'pm'}
+        self.w.environ = {context.ROLE_ENV: 'coordinator'}
         self.refused(event('Edit', {'file_path': self.book(), 'old_string': 'a', 'new_string': 'b'}, self.w.plain))
 
     def test_the_rules_folder_of_a_split_ledger_is_in_ledger_dir(self):
@@ -236,8 +236,8 @@ class Rulebooks(unittest.TestCase):
                 self.git_refused(bash(cmd, f, sub=True), why)
         self.git_refused(ps('git rm rules\\alpha.md', f, sub=True))
         self.git_refused(ps('git mv rules/alpha.md old.md', f))
-        # the PM is refused too: only ledger.py writes them
-        self.w.environ = {context.ROLE_ENV: 'pm'}
+        # a coordinator is refused too: only ledger.py writes them
+        self.w.environ = {context.ROLE_ENV: 'coordinator'}
         self.git_refused(bash('git -C %s rm rules/alpha.md' % W.fwd(f), self.w.plain))
 
     def test_git_that_leaves_them_alone_passes_the_rule(self):
@@ -424,7 +424,7 @@ class Rulebooks(unittest.TestCase):
     def test_the_pm_tool_write_passes(self):
         # the command line is not refused; the hook never sees the tool's own writes
         self.w.user_config({'ledger_path': self.w.ledger})
-        self.w.environ = {context.ROLE_ENV: 'pm'}
+        self.w.environ = {context.ROLE_ENV: 'coordinator'}
         tool = W.fwd(os.path.join(self.w.kit_dir, 'tools', 'ledger.py'))
         self.allowed(bash('python "%s" conflicts --repo kit --topic "alpha" --key alpha-one --text "a rule"'
                           % tool, self.w.plain))
@@ -463,7 +463,7 @@ class Rulebooks(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner or the PM session fixes it. Instead: python -m json.tool "%s"'
+                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s"'
                                   % W.fwd(self.w.config_file), d.reason)
                 # the main session is asked: the rulebooks may be at any path (rules.ledger_unread)
                 d = decide(event('Write', {'file_path': target, 'content': ''}, self.w.wt), self.w.ctx())

@@ -1,7 +1,7 @@
 """git archive reads the repository it runs in; only its -o/--output file and the folder a tar
 fed by it extracts into are written (docs/guard-jail-roles.md "Write jail", the git bullet, and "Shell writes").
 
-The repro from the PM's session: `git -C <kit> archive <sha> | tar -x -C <scratch>` was refused as
+The repro from a coordinator's session: `git -C <kit> archive <sha> | tar -x -C <scratch>` was refused as
 a write to the kit checkout. These rows pin both sides: the archive passes, the tar side is judged
 by its -C target, and an archive whose -o writes a main checkout stays refused."""
 import os
@@ -14,11 +14,11 @@ from . import world as W
 from .claudehost import decide
 from .world import bash, ps
 
-PM = {context.ROLE_ENV: 'pm'}
+MARKED = {context.ROLE_ENV: 'coordinator'}
 
 
 class ArchiveWorld(unittest.TestCase):
-    """A fake machine and the decisions for the PM's session and a subagent's (no tests of its own)."""
+    """A fake machine and the decisions for a coordinator's session and a subagent's (no tests of its own)."""
 
     def setUp(self):
         self.w = W.World()
@@ -27,9 +27,9 @@ class ArchiveWorld(unittest.TestCase):
         self.wt = W.fwd(self.w.wt)
         self.scratch = W.fwd(os.path.join(self.w.temp, 'x'))
 
-    def pm(self, payload):
-        """The decision for the PM's marked session (held by the write jail), run in its own folder."""
-        return decide(payload, self.w.ctx(environ=PM))
+    def marked(self, payload):
+        """The decision for a coordinator's marked session (held by the write jail), run in its own folder."""
+        return decide(payload, self.w.ctx(environ=MARKED))
 
     def sub(self, payload):
         return decide(payload, self.w.ctx())
@@ -41,38 +41,38 @@ class ArchiveWorld(unittest.TestCase):
         self.assertTrue(d.reason.startswith('`%s' % program), d.reason)
 
     def refused(self, shell, text):
-        """The PM's session refuses `text` in the write jail; a subagent's refuses it too."""
-        d = self.pm(shell(text, self.w.plain))
+        """A coordinator's session refuses `text` in the write jail; a subagent's refuses it too."""
+        d = self.marked(shell(text, self.w.plain))
         self.assertIsNotNone(d)
         self.assertEqual('write-jail', d.rule, d.reason)
         self.assertIsNotNone(self.sub(shell(text, self.w.wt, sub=True)))
 
     def archive_refused(self, shell, text):
-        """refused, and the PM's refusal names the git archive (not another command of the line)."""
+        """refused, and the coordinator's refusal names the git archive (not another command of the line)."""
         self.refused(shell, text)
-        d = self.pm(shell(text, self.w.plain))
+        d = self.marked(shell(text, self.w.plain))
         self.assertTrue(d.reason.startswith('`git'), d.reason)
 
     def kept_a_read(self, shell, text):
-        """The PM's session runs `text` as a read: the line changes git's environment in a way the
+        """A coordinator's session runs `text` as a read: the line changes git's environment in a way the
         guard does not read, and it catches honest mistakes, not evasion."""
-        self.assertIsNone(self.pm(shell(text, self.w.plain)))
+        self.assertIsNone(self.marked(shell(text, self.w.plain)))
 
 
 class ArchiveReadOnly(ArchiveWorld):
     # ---------------------------------------------------------------- the repro passes
-    def test_the_pm_extracts_an_archive_of_a_checkout_into_scratch(self):
+    def test_a_coordinator_extracts_an_archive_of_a_checkout_into_scratch(self):
         for shell in (bash, ps):
             with self.subTest(shell.__name__):
                 text = 'git -C %s archive HEAD | tar -x -C %s' % (self.main, self.scratch)
-                self.assertIsNone(self.pm(shell(text, self.w.plain)))
+                self.assertIsNone(self.marked(shell(text, self.w.plain)))
 
     def test_a_bare_archive_to_standard_output_is_a_read(self):
         for text in ('git -C %s archive HEAD' % self.main,
                      'git -C %s archive --format=tar --prefix=kit/ HEAD' % self.main,
                      'git -C %s archive --format tar HEAD -- docs' % self.main):
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
     def test_a_subagent_extracts_an_archive_of_its_main_checkout_into_scratch(self):
         text = 'git -C %s archive HEAD | tar -x -C %s' % (self.main, self.scratch)
@@ -82,17 +82,17 @@ class ArchiveReadOnly(ArchiveWorld):
         for text in ('git -C %s archive -o %s/a.tar HEAD' % (self.main, self.scratch),
                      'git -C %s archive --output=%s/a.tar HEAD' % (self.main, self.scratch)):
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
     # ---------------------------------------------------------------- the tar side still writes
     def test_tar_into_a_main_checkout_is_still_refused_as_the_tar(self):
         text = 'git -C %s archive HEAD | tar -x -C %s' % (self.main, self.main)
-        self.refused_by(self.pm(bash(text, self.w.plain)), 'write-jail', 'tar')
+        self.refused_by(self.marked(bash(text, self.w.plain)), 'write-jail', 'tar')
         self.refused_by(self.sub(bash(text, self.w.wt, sub=True)), 'main-checkout', 'tar')
 
     def test_tar_into_a_main_checkout_from_powershell_is_still_refused_as_the_tar(self):
         text = 'git -C %s archive HEAD | tar -x -C %s' % (self.main, self.main)
-        self.refused_by(self.pm(ps(text, self.w.plain)), 'write-jail', 'tar')
+        self.refused_by(self.marked(ps(text, self.w.plain)), 'write-jail', 'tar')
         self.refused_by(self.sub(ps(text, self.w.wt, sub=True)), 'main-checkout', 'tar')
 
     # ---------------------------------------------------------------- archive -o still writes
@@ -100,7 +100,7 @@ class ArchiveReadOnly(ArchiveWorld):
         for opt in ('-o %s/a.tar', '--output %s/a.tar', '--output=%s/a.tar', '--outp=%s/a.tar', '-o%s/a.tar'):
             out = opt % self.main
             with self.subTest(opt):
-                d = self.pm(bash('git -C %s archive %s HEAD' % (self.main, out), self.w.plain))
+                d = self.marked(bash('git -C %s archive %s HEAD' % (self.main, out), self.w.plain))
                 self.assertIsNotNone(d)
                 self.assertEqual('write-jail', d.rule, d.reason)
                 # from the session's own worktree too: the -o file is the write, not the checkout
@@ -113,14 +113,14 @@ class ArchiveReadOnly(ArchiveWorld):
         for opt in ('--remote=. --exec=/tmp/x.sh', '--remote=origin', '--rem=origin', '--e=/tmp/x.sh'):
             text = 'git -C %s archive %s HEAD' % (self.main, opt)
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
     def test_an_o_after_a_double_dash_is_a_pathspec(self):
         # git reads every word after `--` as a pathspec (git 2.55: "'<f>' is outside repository")
         for tail in ('-- -o', '-- -o README.md', '-- --output=README.md'):
             text = 'git -C %s archive HEAD %s' % (self.main, tail)
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
 
 class ArchiveFilters(ArchiveWorld):
@@ -157,7 +157,7 @@ class ArchiveFilters(ArchiveWorld):
             for cfg in ('-c core.quotepath=false', '-c tar.umask=0022', '-c tar.x.remote=true'):
                 text = 'git -C %s %s archive HEAD' % (self.main, cfg)
                 with self.subTest(shell=shell.__name__, text=text):
-                    self.assertIsNone(self.pm(shell(text, self.w.plain)))
+                    self.assertIsNone(self.marked(shell(text, self.w.plain)))
 
 
 class ArchiveConfigFailsClosed(ArchiveWorld):
@@ -241,7 +241,7 @@ class ArchiveConfigFailsClosed(ArchiveWorld):
                      'git -C %s -c core.autocrlf=false -c core.eol=lf archive HEAD'):
             text = text % self.main
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
 
 class ArchiveProgramSearch(ArchiveWorld):
@@ -322,7 +322,7 @@ class ArchiveProgramSearch(ArchiveWorld):
             for shell, call in ((bash, "cmd //c '%s& %s'"), (ps, "cmd /c '%s& %s'")):
                 text = call % (spell, archive)
                 with self.subTest(text):
-                    self.assertIsNone(self.pm(shell(text, self.w.plain)))
+                    self.assertIsNone(self.marked(shell(text, self.w.plain)))
 
     def test_cmd_s_leading_at_does_not_hide_a_git_env_move(self):
         # not an archive: a subagent's @set GIT_DIR or GIT_WORK_TREE moves its git into the main
@@ -389,11 +389,11 @@ class ArchiveProgramSearch(ArchiveWorld):
                      "cmd //c '%s'" % archive, "cmd //c 'path& %s'" % archive,
                      "cmd //c '@path>nul& %s'" % archive, "cmd //c 'pathping -n x& %s'" % archive):
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
         for text in ('Write-Output $env:Path; %s' % archive, "cmd /c 'path& %s'" % archive,
                      'Get-Content Environment::Path; %s' % archive, 'Get-Content env:HOME; %s' % archive):
             with self.subTest(text):
-                self.assertIsNone(self.pm(ps(text, self.w.plain)))
+                self.assertIsNone(self.marked(ps(text, self.w.plain)))
 
 
 class CmdWordPosition(unittest.TestCase):
@@ -418,11 +418,11 @@ class ArchiveHoles(ArchiveWorld):
         for text in ('tar -x -C %s', 'tar.exe -x -f a.tar -C %s', 'tar -xf a.tar --directory=%s'):
             text = text % self.main
             with self.subTest(text):
-                self.refused_by(self.pm(ps(text, self.w.plain)), 'write-jail', 'tar')
+                self.refused_by(self.marked(ps(text, self.w.plain)), 'write-jail', 'tar')
                 self.refused_by(self.sub(ps(text, self.w.wt, sub=True)), 'main-checkout', 'tar')
 
     def test_powershell_tar_into_scratch_passes(self):
-        self.assertIsNone(self.pm(ps('tar -x -f a.tar -C %s' % self.scratch, self.w.plain)))
+        self.assertIsNone(self.marked(ps('tar -x -f a.tar -C %s' % self.scratch, self.w.plain)))
 
     def test_a_subagent_archive_o_into_a_main_checkout_from_its_worktree_is_refused(self):
         for shell in (bash, ps):
@@ -434,7 +434,7 @@ class ArchiveHoles(ArchiveWorld):
                     self.assertIn('makes %s/a.tar' % self.main, d.reason)
 
     def test_the_instead_keeps_an_attached_output_option(self):
-        d = self.pm(bash('git -C %s archive --output=%s/a.tar HEAD' % (self.main, self.main), self.w.plain))
+        d = self.marked(bash('git -C %s archive --output=%s/a.tar HEAD' % (self.main, self.main), self.w.plain))
         self.assertIsNotNone(d)
         self.assertIn('--output=', d.instead)
         self.assertNotIn('%s/a.tar' % self.main, d.instead)
@@ -443,27 +443,27 @@ class ArchiveHoles(ArchiveWorld):
         for text in ('tar -xC %s', 'tar -xvC%s', 'tar -xf a.tar --dir=%s', 'tar -xf a.tar --directory %s'):
             text = text % self.main
             with self.subTest(text):
-                self.refused_by(self.pm(bash(text, self.w.plain)), 'write-jail', 'tar')
+                self.refused_by(self.marked(bash(text, self.w.plain)), 'write-jail', 'tar')
 
     def test_a_relative_tar_folder_is_read_from_the_one_before_it(self):
         # -C <scratch> -C ../../repo extracts into <base>/repo, the main checkout; read against the
         # cwd (<scratch>/a/b) it would be <scratch>/repo, and each -C alone passes there
         deep = os.path.join(self.w.temp, 'x', 'a', 'b')
         for alone in ('tar -x -C %s' % self.scratch, 'tar -x -C ../../repo'):
-            self.assertIsNone(self.pm(bash(alone, deep)), alone)
+            self.assertIsNone(self.marked(bash(alone, deep)), alone)
         text = 'tar -x -C %s -C ../../repo' % self.scratch
-        self.refused_by(self.pm(bash(text, deep)), 'write-jail', 'tar')
+        self.refused_by(self.marked(bash(text, deep)), 'write-jail', 'tar')
         # -C <base> also writes <base>, the folder that holds the fixture home and so the owner's
         # delegation list: that rule refuses it first (docs/guard-owner.md "Owner delegation list")
         text = 'tar -x -C %s -C repo' % W.fwd(self.w.base)
-        self.refused_by(self.pm(bash(text, self.w.plain)), 'owner-delegations', 'tar')
-        self.assertIsNone(self.pm(bash('tar -x -C %s -C sub' % self.scratch, self.w.plain)))
+        self.refused_by(self.marked(bash(text, self.w.plain)), 'owner-delegations', 'tar')
+        self.assertIsNone(self.marked(bash('tar -x -C %s -C sub' % self.scratch, self.w.plain)))
 
     def test_archive_forms_the_guard_cannot_read_are_no_read(self):
         for opt in ('$X', '--bogus', '--add=x', '--no-worktree-attributes', '-q', '-o $X', '-- $X'):
             text = 'git -C %s archive %s HEAD' % (self.main, opt)
             with self.subTest(text):
-                d = self.pm(bash(text, self.w.plain))
+                d = self.marked(bash(text, self.w.plain))
                 self.assertIsNotNone(d)
                 self.assertEqual('write-jail', d.rule, d.reason)
 
@@ -472,7 +472,7 @@ class ArchiveHoles(ArchiveWorld):
                     '--add-file a.txt', '--mtime=2020-01-01', '--verb'):
             text = 'git -C %s archive %s HEAD' % (self.main, opt)
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
     def test_an_o_after_an_option_git_s_first_pass_takes_no_value_for_is_an_output(self):
         # builtin/archive.c cmd_archive opens -o before --prefix takes its value: README.md is truncated
@@ -480,7 +480,7 @@ class ArchiveHoles(ArchiveWorld):
                     '--prefix --output=README.md', '--add-file -oREADME.md'):
             text = 'git -C %s archive %s HEAD HEAD' % (self.main, opt)
             with self.subTest(text):
-                d = self.pm(bash(text, self.w.plain))
+                d = self.marked(bash(text, self.w.plain))
                 self.assertIsNotNone(d)
                 self.assertEqual('write-jail', d.rule, d.reason)
         text = 'git -C %s archive --prefix -o %s/README.md HEAD HEAD' % (self.wt, self.main)
@@ -516,7 +516,7 @@ class TarFolders(ArchiveWorld):
                      '-xkfC %s', '-x -f a.tar -T -C%s', '-x --newer -C %s'):
             text = self.in_main(tail % ((self.scratch, self.scratch) if tail.count('%s') == 2 else self.scratch))
             with self.subTest(text):
-                self.refused_by(self.pm(bash(text, self.w.plain)), 'write-jail', 'tar')
+                self.refused_by(self.marked(bash(text, self.w.plain)), 'write-jail', 'tar')
                 self.refused_by(self.sub(bash(text, self.w.wt, sub=True)), 'main-checkout', 'tar')
 
     def test_a_c_after_letters_that_take_no_value_is_read(self):
@@ -524,19 +524,19 @@ class TarFolders(ArchiveWorld):
                      '-xvf a.tar --directory %s', '--extract --verbose -C %s', '-x --exclude=-Cx -C %s'):
             text = self.in_main(tail % self.scratch)
             with self.subTest(text):
-                self.assertIsNone(self.pm(bash(text, self.w.plain)))
+                self.assertIsNone(self.marked(bash(text, self.w.plain)))
 
     def test_an_old_style_first_word_takes_its_values_in_turn(self):
-        self.refused_by(self.pm(bash('tar xCf %s a.tar' % self.main, self.w.plain)), 'write-jail', 'tar')
-        self.refused_by(self.pm(bash('tar xfC a.tar %s' % self.main, self.w.plain)), 'write-jail', 'tar')
-        self.assertIsNone(self.pm(bash(self.in_main('xCf %s a.tar' % self.scratch), self.w.plain)))
-        self.assertIsNone(self.pm(bash(self.in_main('xfC a.tar %s' % self.scratch), self.w.plain)))
+        self.refused_by(self.marked(bash('tar xCf %s a.tar' % self.main, self.w.plain)), 'write-jail', 'tar')
+        self.refused_by(self.marked(bash('tar xfC a.tar %s' % self.main, self.w.plain)), 'write-jail', 'tar')
+        self.assertIsNone(self.marked(bash(self.in_main('xCf %s a.tar' % self.scratch), self.w.plain)))
+        self.assertIsNone(self.marked(bash(self.in_main('xfC a.tar %s' % self.scratch), self.w.plain)))
         # a letter the guard does not know may take a value: the folder may be either word, or none
-        self.refused_by(self.pm(bash(self.in_main('xqCf %s a.tar' % self.scratch), self.w.plain)),
+        self.refused_by(self.marked(bash(self.in_main('xqCf %s a.tar' % self.scratch), self.w.plain)),
                         'write-jail', 'tar')
 
     def test_an_old_style_folder_in_scratch_from_powershell_passes(self):
-        self.assertIsNone(self.pm(ps('tar xCf %s a.tar' % self.scratch, self.w.plain)))
+        self.assertIsNone(self.marked(ps('tar xCf %s a.tar' % self.scratch, self.w.plain)))
 
     def test_bsdtar_cd_is_a_folder(self):
         # bsdtar (Windows' tar.exe): libarchive's tar long options map --cd to -C
@@ -544,8 +544,8 @@ class TarFolders(ArchiveWorld):
             for opt in ('--cd %s', '--cd=%s'):
                 with self.subTest(shell=shell.__name__, opt=opt):
                     text = 'tar -xf a.tar ' + opt
-                    self.refused_by(self.pm(shell(text % self.main, self.w.temp)), 'write-jail', 'tar')
-                    self.assertIsNone(self.pm(shell(text % self.scratch, self.w.main)))
+                    self.refused_by(self.marked(shell(text % self.main, self.w.temp)), 'write-jail', 'tar')
+                    self.assertIsNone(self.marked(shell(text % self.scratch, self.w.main)))
 
 
 class TarToStandardOutput(ArchiveWorld):
@@ -560,7 +560,7 @@ class TarToStandardOutput(ArchiveWorld):
                      'git archive HEAD | tar -xO f', 'tar -xO -C %s -f a.tar' % self.main):
             with self.subTest(text):
                 self.assertIsNone(self.sub(bash(text, self.w.main, sub=True)))
-                self.assertIsNone(self.pm(bash('cd %s && %s' % (self.main, text), self.w.plain)))
+                self.assertIsNone(self.marked(bash('cd %s && %s' % (self.main, text), self.w.plain)))
         self.assertIsNone(self.sub(ps('tar.exe -xOf a.tar f', self.w.main, sub=True)))
 
     def test_tar_x_still_writes_cwd(self):

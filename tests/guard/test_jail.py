@@ -15,7 +15,9 @@ from kitlib.git import repo
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import context, modes, rules
 from kitlib.guard import shell as sh
+from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD
 from kitlib.host.registry import PLUGIN_NAME
+from kitlib.records import design_review as dr
 
 from . import world as W
 from .claudehost import action, decide
@@ -24,7 +26,6 @@ from .world import bash, event, ps
 P = PLUGIN_NAME + ':'                 # kitlib.host.agentname.PREFIX (tests/host/test_agentname.py pins it)
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 OLD_MARK = {context.ROLE_ENV: 'conductor'}   # the coordinator's retired old mark: no longer held
-PM = {context.ROLE_ENV: 'pm'}
 DEEP = {context.ROLE_ENV: 'deep-worker'}
 CONSULTANT = {context.ROLE_ENV: 'consultant'}
 PLAIN = {context.ROLE_ENV: 'plain'}          # a launcher mark the jail does not hold by default
@@ -234,6 +235,79 @@ class Siblings(Base):
         self.jailed(self.write(os.path.join(self.w.sib, 'to-main', 'README.md'), env=COORDINATOR, sub=False))
         self.jailed(self.write(os.path.join(self.w.sib, 'to-plain', 'x.txt')))
 
+    def pointer(self, slug='sib'):
+        return os.path.join(self.w.main, '.git', 'worktrees', slug, dr.POINTER)
+
+    def foreign_pointer(self):
+        """The design-review pointer of the foreign repository's worktree (base/other/.git, JailWorld)."""
+        gd = os.path.join(self.w.base, 'other', '.git', 'worktrees', 'foreign')
+        touch(os.path.join(gd, 'commondir'), '../..\n')
+        touch(os.path.join(gd, dr.POINTER), 'a' * 17)
+        return gd
+
+    def design_first(self, d, target):
+        """`d` is write-jail's pointer refusal (rules_edit.design_pointer), its Instead the design-first route."""
+        self.jailed(d)
+        self.assertEqual(d.instead, DESIGN_FIRST_INSTEAD % W.fwd(os.path.abspath(target)))
+
+    def test_a_coordinator_writes_a_pointer_of_any_checkout_of_its_repository(self):
+        # a coordinator whose cd moved its folder into a linked worktree, not only one in the main checkout
+        main_ptr = os.path.join(self.w.main, '.git', dr.POINTER)
+        for target in (self.pointer(), self.pointer('wt'), main_ptr):
+            for cwd in (self.w.wt, self.w.sib, self.w.main):
+                with self.subTest(target=target, cwd=cwd):
+                    self.allowed(self.write(target, cwd=cwd, env=COORDINATOR, sub=False))
+                    self.allowed(self.run_bash('echo %s > "%s"' % ('b' * 17, W.fwd(target)), cwd=cwd,
+                                               env=COORDINATOR, sub=False))
+
+    def test_a_case_variant_of_a_pointer_is_the_same_file(self):
+        if os.path.normcase('A') != 'a':
+            self.skipTest('a case variant is another path here')
+        target = os.path.join(self.w.main, '.git', 'worktrees', 'SIB', dr.POINTER.upper())
+        self.allowed(self.write(target, env=COORDINATOR, sub=False))
+
+    def test_a_session_that_may_not_name_a_review_gets_the_design_first_route(self):
+        # a subagent's reaches design_pointer before main_checkout (its git dir places as MAIN here)
+        for target in (self.pointer(), self.pointer('wt')):
+            for sub, env in ((True, None), (False, DEEP), (False, CONSULTANT)):
+                with self.subTest(target=target, env=env):
+                    self.design_first(self.write(target, sub=sub, env=env), target)
+                    self.design_first(self.run_bash('echo x > "%s"' % W.fwd(target), sub=sub, env=env), target)
+        # a deep-worker from the main checkout, which its own root reached before
+        self.design_first(self.write(self.pointer(), cwd=self.w.main, sub=False, env=DEEP), self.pointer())
+
+    def test_a_coordinator_is_refused_another_repositorys_pointer_and_other_git_dir_files(self):
+        target = os.path.join(self.foreign_pointer(), dr.POINTER)
+        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
+        self.design_first(self.write(self.pointer(), cwd=self.w.plain, env=COORDINATOR, sub=False), self.pointer())
+        d = self.jailed(self.write(os.path.join(self.w.main, '.git', 'worktrees', 'sib', 'HEAD'), env=COORDINATOR,
+                                   sub=False))
+        self.assertNotIn(dr.POINTER, d.instead)
+
+    def test_a_pointer_reached_through_a_link_or_dots_is_where_it_leads(self):
+        foreign = self.foreign_pointer()
+        slug = os.path.join(self.w.main, '.git', 'worktrees', 'evil')
+        try:                                    # a junction needs no privilege on Windows; a symlink none on Linux
+            import _winapi
+            _winapi.CreateJunction(foreign, slug)
+        except ImportError:
+            os.symlink(foreign, slug, target_is_directory=True)
+        target = os.path.join(slug, dr.POINTER)
+        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
+        dots = os.path.join(self.w.main, '.git', 'worktrees', 'sib', '..', '..', '..', '..', 'other', '.git',
+                            'worktrees', 'foreign', dr.POINTER)
+        self.assertTrue(os.path.isfile(dots))
+        self.design_first(self.write(dots, env=COORDINATOR, sub=False), dots)
+
+    def test_a_pointer_that_is_a_link_is_where_it_leads(self):
+        target = self.pointer()
+        os.remove(target)
+        try:
+            os.symlink(os.path.join(self.foreign_pointer(), dr.POINTER), target)
+        except OSError as e:
+            self.skipTest('no file symlink: %s' % e)
+        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
+
     def test_a_session_outside_git_gets_no_sibling(self):
         self.jailed(self.write(os.path.join(self.w.sib, 'a.py'), cwd=self.w.plain))
 
@@ -275,7 +349,7 @@ class Siblings(Base):
 
 class Sessions(Base):
     """Agent sessions are the guard's (docs/guard-fallback.md "Session mark"): subagents and the marks in
-    guard_agent_marks (default: coordinator, deep-worker, consultant, pm). The owner's
+    guard_agent_marks (default: coordinator, deep-worker, consultant). The owner's
     unmarked session and other marks (plain, the retired old coordinator mark) are not jailed."""
 
     def outside(self, env, sub=False):
@@ -292,7 +366,7 @@ class Sessions(Base):
         self.allowed(self.outside({}))
 
     def test_every_launcher_agent_mark_is_held_by_default(self):
-        for env in (PM, DEEP, CONSULTANT, {context.ROLE_ENV: 'PM'}):
+        for env in (DEEP, CONSULTANT, {context.ROLE_ENV: 'COORDINATOR'}):
             with self.subTest(env):
                 self.jailed(self.outside(env))
 
@@ -302,7 +376,7 @@ class Sessions(Base):
 
     def test_a_plugin_prefixed_mark_is_the_bare_mark(self):
         # docs/guard-fallback.md "Agent names"
-        for mark in (P + 'coordinator', P + 'deep-worker', P + 'consultant', P.upper() + 'pm', P + P + 'pm'):
+        for mark in (P + 'coordinator', P + 'deep-worker', P + 'consultant', P.upper() + 'COORDINATOR', P + P + 'consultant'):
             with self.subTest(mark):
                 self.jailed(self.outside({context.ROLE_ENV: mark}))
         self.allowed(self.outside({context.ROLE_ENV: P + 'plain'}))
@@ -312,7 +386,7 @@ class Sessions(Base):
         # the setting replaces the default list
         self.w.user_config({'guard_agent_marks': ['coordinator', 'plain']})
         self.jailed(self.outside(PLAIN))
-        self.allowed(self.outside(PM))
+        self.allowed(self.outside(DEEP))
 
 
 class MarkRoots(Base):
@@ -330,67 +404,66 @@ class MarkRoots(Base):
 
     def test_a_mark_root_opens_a_folder_to_that_mark_only(self):
         target = os.path.join(self.notes, 'x.md')
-        self.jailed(self.write(target, env=PM, sub=False))
-        self.roots({'pm': [{'path': self.notes, 'mode': 'open', 'why': 'test'}]})
-        self.allowed(self.write(target, env=PM, sub=False))
-        self.allowed(self.write(target, env={context.ROLE_ENV: 'PM'}, sub=False))     # case ignored
         self.jailed(self.write(target, env=COORDINATOR, sub=False))
+        self.roots({'coordinator': [{'path': self.notes, 'mode': 'open', 'why': 'test'}]})
+        self.allowed(self.write(target, env=COORDINATOR, sub=False))
+        self.allowed(self.write(target, env={context.ROLE_ENV: 'COORDINATOR'}, sub=False))     # case ignored
         self.jailed(self.write(target, env=DEEP, sub=False))
-        self.jailed(self.write(target, env=PM, sub=True))       # a subagent of the PM's session
-        self.allowed(self.run_bash('echo x > "%s/y.md"' % W.fwd(self.notes), env=PM, sub=False))
+        self.jailed(self.write(target, env=COORDINATOR, sub=True))       # a subagent of the coordinator's session
+        self.allowed(self.run_bash('echo x > "%s/y.md"' % W.fwd(self.notes), env=COORDINATOR, sub=False))
 
     def test_a_plugin_prefixed_mark_gets_the_bare_marks_roots(self):
         # docs/guard-fallback.md "Agent names": the roots are looked up by the mark without the prefix
         target = os.path.join(self.notes, 'x.md')
-        self.roots({'pm': [{'path': self.notes, 'mode': 'open', 'why': 'test'}]})
-        for mark in (P + 'pm', P.upper() + 'PM'):
+        self.roots({'coordinator': [{'path': self.notes, 'mode': 'open', 'why': 'test'}]})
+        for mark in (P + 'coordinator', P.upper() + 'COORDINATOR'):
             with self.subTest(mark):
                 self.allowed(self.write(target, env={context.ROLE_ENV: mark}, sub=False))
                 self.jailed(self.write(os.path.join(self.w.plain, 'x.md'), env={context.ROLE_ENV: mark}, sub=False))
-        self.jailed(self.write(target, env={context.ROLE_ENV: P + 'coordinator'}, sub=False))
+        self.jailed(self.write(target, env={context.ROLE_ENV: P + 'deep-worker'}, sub=False))
 
     def test_a_mark_root_keeps_its_mode(self):
         touch(os.path.join(self.notes, 'old.md'))
-        self.roots({'pm': [{'path': self.notes, 'mode': 'add-only'}]})
-        self.allowed(self.write(os.path.join(self.notes, 'new.md'), env=PM, sub=False))
-        self.jailed(self.write(os.path.join(self.notes, 'old.md'), env=PM, sub=False))
-        d = self.jailed(self.write(os.path.join(self.w.plain, 'x.md'), env=PM, sub=False))
+        self.roots({'coordinator': [{'path': self.notes, 'mode': 'add-only'}]})
+        self.allowed(self.write(os.path.join(self.notes, 'new.md'), env=COORDINATOR, sub=False))
+        self.jailed(self.write(os.path.join(self.notes, 'old.md'), env=COORDINATOR, sub=False))
+        d = self.jailed(self.write(os.path.join(self.w.plain, 'x.md'), env=COORDINATOR, sub=False))
         self.assertIn('"%s" (mark, add-only)' % W.fwd(self.notes), d.reason)
 
     def test_a_home_path_reads_from_the_home_folder(self):
         memory = os.path.join(self.w.home, 'projects', 'p', 'memory')
         os.makedirs(memory)
-        self.roots({'pm': [{'path': '~/projects/p/memory', 'mode': 'open'}]})
-        self.allowed(self.write(os.path.join(memory, 'MEMORY.md'), env=PM, sub=False))
-        self.jailed(self.write(os.path.join(self.w.home, 'projects', 'other.md'), env=PM, sub=False))
+        self.roots({'coordinator': [{'path': '~/projects/p/memory', 'mode': 'open'}]})
+        self.allowed(self.write(os.path.join(memory, 'MEMORY.md'), env=COORDINATOR, sub=False))
+        self.jailed(self.write(os.path.join(self.w.home, 'projects', 'other.md'), env=COORDINATOR, sub=False))
 
     def test_no_root_on_over_or_in_the_machine_config_folder(self):
         cfg = os.path.join(self.w.home, kconfig.user.DIR_NAME)
         name = kconfig.user.DIR_NAME
         for path in ('~/', '~/' + name, '~/%s/sub' % name, self.w.home, self.w.base):
             with self.subTest(path):
-                self.roots({'pm': [{'path': path, 'mode': 'open'}]})
-                self.jailed(self.write(os.path.join(cfg, 'config.json'), env=PM, sub=False))
-                self.jailed(self.write(os.path.join(cfg, 'sub', 'x.json'), env=PM, sub=False))
+                self.roots({'coordinator': [{'path': path, 'mode': 'open'}]})
+                self.jailed(self.write(os.path.join(cfg, 'config.json'), env=COORDINATOR, sub=False))
+                self.jailed(self.write(os.path.join(cfg, 'sub', 'x.json'), env=COORDINATOR, sub=False))
         # a sibling whose name only starts the same is not the folder
-        self.roots({'pm': [{'path': '~/%s-notes' % name, 'mode': 'open'}]})
-        self.allowed(self.write(os.path.join(self.w.home, name + '-notes', 'x.md'), env=PM, sub=False))
+        self.roots({'coordinator': [{'path': '~/%s-notes' % name, 'mode': 'open'}]})
+        self.allowed(self.write(os.path.join(self.w.home, name + '-notes', 'x.md'), env=COORDINATOR, sub=False))
 
     def test_a_config_the_strict_reader_refuses_gives_no_mark_roots(self):
-        for table in ({'pm': [{'path': self.notes, 'mode': 'open'}, {'path': 'relative', 'mode': 'open'}]},
-                      {'pm': [{'path': self.notes, 'mode': 'write'}]},
-                      {'owner': [], 'pm': [{'path': self.notes, 'mode': 'open'}]}):
+        for table in ({'coordinator': [{'path': self.notes, 'mode': 'open'}, {'path': 'relative', 'mode': 'open'}]},
+                      {'coordinator': [{'path': self.notes, 'mode': 'write'}]},
+                      {'owner': [], 'coordinator': [{'path': self.notes, 'mode': 'open'}]}):
             with self.subTest(table):
                 self.roots(table)
-                self.jailed(self.write(os.path.join(self.notes, 'x.md'), env=PM, sub=False))
+                self.jailed(self.write(os.path.join(self.notes, 'x.md'), env=COORDINATOR, sub=False))
 
     def test_a_mark_root_over_another_checkout_lets_that_mark_run_git_there(self):
-        # the PM's red-merge reset in a repository's main checkout, from its own folder
+        # a red-merge reset in a repository's main checkout, from its own folder
         reset = 'git -C "%s" reset --keep %s' % (W.fwd(self.w.main), 'a' * 40)
-        self.jailed(self.run_bash(reset, env=PM, sub=False))
-        self.roots({'pm': [{'path': self.w.main, 'mode': 'open'}]})
-        self.allowed(self.run_bash(reset, env=PM, sub=False))
         self.jailed(self.run_bash(reset, env=COORDINATOR, sub=False))
+        self.roots({'coordinator': [{'path': self.w.main, 'mode': 'open'}]})
+        self.allowed(self.run_bash(reset, env=COORDINATOR, sub=False))
+        self.jailed(self.run_bash(reset, env=DEEP, sub=False))
 
     def test_a_junction_into_the_lock_state_under_a_mark_root_is_still_lock_state(self):
         # the mark root holds the lock state's parent; a junction in the worktree reaches the state
@@ -403,15 +476,15 @@ class MarkRoots(Base):
             _winapi.CreateJunction(state, link)
         except (ImportError, AttributeError, OSError) as e:
             self.skipTest('no junction: %s' % e)
-        self.roots({'pm': [{'path': '~/.claude', 'mode': 'open'}]})
-        self.jailed(self.write(os.path.join(link, 'state.json'), env=PM, sub=False), 'lock-state')
-        self.jailed(self.run_bash('echo {} > "%s/state.json"' % W.fwd(link), env=PM, sub=False), 'lock-state')
+        self.roots({'coordinator': [{'path': '~/.claude', 'mode': 'open'}]})
         self.jailed(self.write(os.path.join(link, 'state.json'), env=COORDINATOR, sub=False), 'lock-state')
+        self.jailed(self.run_bash('echo {} > "%s/state.json"' % W.fwd(link), env=COORDINATOR, sub=False), 'lock-state')
+        self.jailed(self.write(os.path.join(link, 'state.json'), env=DEEP, sub=False), 'lock-state')
 
     def test_the_rules_before_the_jail_still_hold(self):
-        self.roots({'pm': [{'path': self.w.main, 'mode': 'open'}, {'path': '~/.claude', 'mode': 'open'}]})
-        self.jailed(self.write(os.path.join(self.w.main, '.kit.json'), env=PM, sub=False), 'kit-json')
-        self.jailed(self.write(os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json'), env=PM, sub=False),
+        self.roots({'coordinator': [{'path': self.w.main, 'mode': 'open'}, {'path': '~/.claude', 'mode': 'open'}]})
+        self.jailed(self.write(os.path.join(self.w.main, '.kit.json'), env=COORDINATOR, sub=False), 'kit-json')
+        self.jailed(self.write(os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json'), env=COORDINATOR, sub=False),
                     'lock-state')
 
 
@@ -1569,7 +1642,7 @@ class UnplacedGit(MainGit):
             with self.subTest(text):
                 self.assertFalse(cn.read(text, sh.BASH if tool == 'Bash' else sh.PS, W.fwd(self.w.wt)).clean, text)
                 self.jailed(self.git(text, 'worker', tool=tool), 'unreadable')
-            for environ in (COORDINATOR, PM, DEEP, CONSULTANT):
+            for environ in (COORDINATOR, DEEP, CONSULTANT):
                 with self.subTest(text, mark=environ[context.ROLE_ENV]):
                     d = self.jailed(self.marked(text, environ, tool), 'unplaced')
                     self.assertIn('run the git in its own call', d.reason)
@@ -1965,11 +2038,11 @@ class DevDrive(Base):
     def test_a_mark_root_off_the_dev_drive_is_dropped_with_a_warning(self):
         notes = os.path.join(self.off, 'pmnotes')
         os.makedirs(notes)
-        self.bound(guard_mark_roots={'pm': [{'path': notes, 'mode': 'open', 'why': 'test'}]})
-        d = self.jailed(self.write(os.path.join(notes, 'x.md'), env=PM, sub=False), 'dev-drive')
+        self.bound(guard_mark_roots={'coordinator': [{'path': notes, 'mode': 'open', 'why': 'test'}]})
+        d = self.jailed(self.write(os.path.join(notes, 'x.md'), env=COORDINATOR, sub=False), 'dev-drive')
         self.assertIn('is not on the Dev Drive', d.reason)
         ok = guard.decide(action(event('Write', {'file_path': os.path.join(self.w.wt, 'a.md'), 'content': 'x'},
-                                       self.w.wt, False)), self.w.ctx(environ=PM))
+                                       self.w.wt, False)), self.w.ctx(environ=COORDINATOR))
         self.assertEqual((ok.verdict, ok.rule), ('allow', rules.WARNED), ok.reason)
         self.assertIn('the mark root "%s" is not on the Dev Drive' % W.fwd(notes), ok.reason)
         self.assertIn("guard_mark_roots", ok.reason)
@@ -1991,13 +2064,13 @@ class DevDrive(Base):
     def test_the_owner_sets_the_rule_to_warn_or_off(self):
         notes = os.path.join(self.off, 'pmnotes')
         os.makedirs(notes)
-        roots = {'pm': [{'path': notes, 'mode': 'open', 'why': 'test'}]}
+        roots = {'coordinator': [{'path': notes, 'mode': 'open', 'why': 'test'}]}
         self.bound(guard_rules={'dev-drive': 'warn'}, guard_mark_roots=roots)
         warned = self.judged(event('Write', {'file_path': os.path.join(self.off, 'x.txt'), 'content': 'x'},
                                    self.w.wt, True))
         self.assertEqual((warned.verdict, warned.rule), ('allow', rules.WARNED), warned.reason)
         self.assertIn('is not on the Dev Drive', warned.reason)
-        self.allowed(self.write(os.path.join(notes, 'x.md'), env=PM, sub=False))   # warn: not dropped
+        self.allowed(self.write(os.path.join(notes, 'x.md'), env=COORDINATOR, sub=False))   # warn: not dropped
         self.bound(guard_rules={'dev-drive': 'off'}, guard_mark_roots=roots)
         quiet = self.judged(event('Write', {'file_path': os.path.join(self.off, 'x.txt'), 'content': 'x'},
                                   self.w.wt, True))

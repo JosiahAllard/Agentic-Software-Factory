@@ -6,19 +6,43 @@ boundary; it does not claim to defeat full-access code manipulating native UI or
 calling Python internals outside that API.
 """
 from dataclasses import dataclass
+import json
+import os
 import secrets
+import stat
 import threading
 import time
 
 from kitlib.ident import digest
 from .hostpairs import REFUSED as HOST_PAIR_REFUSED,HostPairs
 from .pairing import ChatBinding,ChatSelection,PairingError,PairingStore
-from .pmroutes import PmRoutes,append_log,stamp
 
 MAX_LEASES=32
 LEASE_LOG='writer-leases.log'  # beside the pairings store, in the bridge state folder
-# change(): the owner's row was written, then ending a PM route on it failed.
-PARTLY_DONE='owner-change-partly-done'
+_LOG_LOCK=threading.Lock()
+
+
+def append_log(pairings,name,records):
+    """Append JSON lines, in one write, to the state file `name` beside the pairings store."""
+    data=''.join(json.dumps(record,sort_keys=True,separators=(',',':'))+'\n' for record in records)
+    path=pairings.path.parent/name
+    with _LOG_LOCK:
+        try:
+            with path.open('xb'):
+                if pairings.prepare_new_file is not None: pairings.prepare_new_file(path)
+        except FileExistsError: pass
+        info=path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or path.is_symlink()
+                or getattr(info,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise PairingError('nonregular-state-log')
+        with path.open('ab') as handle:
+            handle.write(data.encode('ascii'))
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
+def stamp(when):
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime(when))
 
 
 @dataclass(frozen=True)
@@ -159,14 +183,6 @@ def display(value,fallback):
 
 
 @dataclass(frozen=True)
-class PmStop:
-    """OwnerControls.stop_pm's result: removed, whether a PM route was removed; unblocked, None
-    when the PM cannot make the direction again, else why the owner's block was not written."""
-    removed:bool
-    unblocked:str|None
-
-
-@dataclass(frozen=True)
 class ChatChoice:
     """One listed chat, for display. title: the name the chat's host gives it (a session name,
     task title or chat title; README "Connections window"), else 'unnamed chat' and a short id (the
@@ -180,15 +196,14 @@ class ChatChoice:
 
 
 class OwnerControls:
-    def __init__(self,pairings,decisions, *, describe=None,leases=None,pm=None,host_pairs=None):
+    def __init__(self,pairings,decisions, *, describe=None,leases=None,host_pairs=None):
         """`host_pairs`: the bridge's host-pair rule (core/hostpairs.py). With it, a direction the
         rule refuses is never listed or connected here (README "Host pairs")."""
         if (type(pairings) is not PairingStore or type(decisions) is not OwnerDecisions
                 or leases is not None and type(leases) is not WriterLeases
-                or pm is not None and (type(pm) is not PmRoutes or pm.pairings is not pairings)
                 or host_pairs is not None and type(host_pairs) is not HostPairs):
             raise PairingError('invalid-owner-components')
-        self.pairings,self.decisions,self.describe,self.leases,self.pm=pairings,decisions,describe,leases,pm
+        self.pairings,self.decisions,self.describe,self.leases=pairings,decisions,describe,leases
         self.host_pairs=host_pairs
         if leases is not None: pairings.on_observe(self._chat_observed)
 
@@ -265,59 +280,7 @@ class OwnerControls:
             enabled=enabled,bidirectional=bidirectional)
         if (selection.sender_ref,selection.recipient_ref)!=(sender_ref,recipient_ref):
             raise PairingError('visible-chat-changed')
-        revision=self.pairings.owner_select(selection,self.decisions.mint(selection))
-        if enabled is False and self.pm is not None:
-            # The owner's disconnect also ends any PM route on these directions; the disabled
-            # rows just written keep the PM from making it again. A failure here comes after the
-            # owner's row was written, so it is reported as partly done, never as nothing changed.
-            try:
-                for left,right in [(sender_ref,recipient_ref)]+([(recipient_ref,sender_ref)] if bidirectional else []):
-                    self.pm.stop(left,right,by='owner')
-            except Exception:
-                raise PairingError(PARTLY_DONE) from None
-        return revision
-
-    def pm_routes(self, *, check=True):
-        """Every PM route the owner's own row does not decide, as (sender, recipient, time made,
-        deliverable). Deliverable: both chats are listed and, with check, both are still
-        kit-launched (live checks run). An undeliverable route is still returned so the owner can
-        see and Stop it."""
-        if self.pm is None: return ()
-        observed=set(self.pairings.registered())
-        result=[]
-        for sender_ref,recipient_ref,made in self.pm.current():
-            route=self.pm.route(sender_ref,recipient_ref)
-            if route is None: continue
-            try:
-                if self.pairings.owner_choice(route.sender,route.recipient) is not None: continue
-            except PairingError: continue
-            deliverable=route.sender in observed and route.recipient in observed
-            if deliverable and check: deliverable=self.pm.allows(route.sender,route.recipient)
-            result.append((sender_ref,recipient_ref,made,deliverable))
-        return tuple(result)
-
-    def stop_pm(self,sender_ref,recipient_ref):
-        """Owner button: stop the PM route in this one direction and keep the PM from making it
-        again: a disabled owner row for it, which only the owner's Connect undoes. Works whether
-        or not either chat is still listed.
-
-        The block is written first. If it cannot be written the route is still removed, the stop's
-        log line carries `unblocked` (the reason) and so does the result: stopped, but the PM may
-        make it again. A direction with an owner row needs no block and gets none."""
-        if self.pm is None: raise PairingError('pm-routes-unavailable')
-        for reference in (sender_ref,recipient_ref): digest(reference)
-        with self.pairings.held():  # no PM connect can land between the block and the stop
-            route=self.pm.route(sender_ref,recipient_ref)
-            if route is None: return PmStop(False,None)
-            unblocked=None
-            try:
-                if self.pairings.owner_choice(route.sender,route.recipient) is None:
-                    block=ChatSelection(route.sender.reference,route.recipient.reference,False,False)
-                    self.pairings.owner_block(route.sender,route.recipient,self.decisions.mint(block))
-            except Exception as error:
-                unblocked=getattr(error,'code',None) or 'owner-block-failed'
-            removed=self.pm.stop(sender_ref,recipient_ref,by='owner',unblocked=unblocked)
-            return PmStop(removed,unblocked)
+        return self.pairings.owner_select(selection,self.decisions.mint(selection))
 
     def writers(self):
         """Current writer leases that can deliver now (both chats listed and live), as
@@ -374,13 +337,13 @@ class OwnerControls:
         return granted
 
     def revoke(self,writer_ref,recipient_ref, *, by):
-        """Revoke a writer lease; by is 'owner' or 'pm'. Private port, never an MCP tool.
+        """Revoke a writer lease; by is 'owner'. Private port, never an MCP tool.
 
         Works whether or not either chat is still visible. Returns whether a lease
         was removed. Removing grants nothing, so a failed log write never blocks it.
         """
         if self.leases is None: raise PairingError('writer-lease-unavailable')
-        if by not in ('owner','pm'): raise PairingError('invalid-owner-selection')
+        if by!='owner': raise PairingError('invalid-owner-selection')
         for reference in (writer_ref,recipient_ref): digest(reference)
         bound=self.leases.lease_for(writer_ref,recipient_ref)
         if bound is None: return False

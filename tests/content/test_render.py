@@ -239,7 +239,7 @@ class ManifestTest(unittest.TestCase):
     def test_every_role_names_its_policy_mode(self):
         """The owner's table (docs/guard-jail-roles.md "Role policy"): leads control, builders write, the
         read-only roles read, the test-runner tests, the lander lands. role_modes reads the same."""
-        want = {'pm': 'controller', 'coordinator': 'controller',
+        want = {'coordinator': 'controller',
                 'weak-worker': 'write', 'worker': 'write', 'senior-worker': 'write', 'strong-worker': 'write', 'deep-worker': 'write',
                 'docs-writer': 'write', 'analyst': 'read', 'consultant': 'read',
                 'test-runner': 'test', 'lander': 'lander', 'helper': 'write', 'topic': 'write'}
@@ -251,7 +251,7 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(content.role_writes('consultant', KIT_ROOT), ())
         # role_lists: a capability the role file lists, any for `capabilities: all`, none for no file
         for name, cap, want in (('helper', 'mcp-kit', True), ('helper', 'mcp-kit-records', False),
-                                ('pm', 'mcp-kit-land', True), ('opus-worker', 'mcp-kit', True),
+                                ('deep-worker', 'mcp-kit-land', True), ('opus-worker', 'mcp-kit', True),
                                 ('nobody', 'mcp-kit', False), (None, 'mcp-kit', False)):
             with self.subTest(name=name, cap=cap):
                 self.assertIs(content.role_lists(name, cap, KIT_ROOT), want)

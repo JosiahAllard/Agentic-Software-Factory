@@ -61,9 +61,11 @@ class Deep(Base):
         self.assertEqual(self.host.opened, [])
         return c.exception
 
-    def test_the_pm_is_named_by_its_desktop_session_name(self):
+    def test_a_gone_requester_s_report_goes_to_the_repository_s_coordinator(self):
         out = self.deep()
-        self.assertIn("ListAgents shows its session as ''Project Manager'' in the desktop app)", out)
+        self.assertIn("if it is gone, send it to this repository''s coordinator), then stay idle: the requester "
+                      "closes this window.", out)
+        self.assertNotIn('Project Manager', out)
 
     def test_command_has_agent_model_effort_window_and_name(self):
         out = self.deep()
@@ -562,15 +564,10 @@ class Start(Base):
         self.assertIn('--agent pm-kit:analyst ', out)
 
     def test_a_repos_own_agent_starts_as_given(self):
-        for agent in ('my-repo-agent', 'conductor'):
+        # pm: the retired PM agent is no kit agent now, so it is any other agent's own name
+        for agent in ('my-repo-agent', 'conductor', 'pm'):
             with self.subTest(agent):
                 self.assertIn('--agent %s ' % agent, self.go(agent=agent))
-
-    def test_the_pm_starts_as_the_kits_pm_agent_with_the_pm_mark(self):
-        """The PM is an agent file; a launched PM runs --agent pm-kit:pm, marked pm."""
-        out = self.go(agent='pm')
-        self.assertIn('--agent pm-kit:pm ', out)
-        self.assertIn("PM_KIT_ROLE = 'pm'", out)
 
     def test_an_old_kit_agent_name_starts_as_its_new_one(self):
         """opus-worker became senior-worker; the old name is an alias for one release."""

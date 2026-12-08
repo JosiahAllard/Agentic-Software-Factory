@@ -13,8 +13,8 @@ being replaced (a folder removed and a new repository made there), by something 
 cannot see: another process, or a git child not started through cmd.call. So:
 
 - The memo is OFF unless the process calls enable(). Only tests/gitfixture.py does, so a test
-  process keeps answers and every other process (a tool, a hook, the lock MCP server, the PM
-  watcher, however long it lives) asks git every time, as before this module. A test's
+  process keeps answers and every other process (a tool, a hook, the lock MCP server, the hub's
+  session watcher, however long it lives) asks git every time, as before this module. A test's
   repositories are fresh temp folders that only the test changes.
 - When on, it is forgotten by every git child cmd.call starts that is not a known read (`READS`),
   before it starts and again after it ends, so a read that ran alongside it is not kept either

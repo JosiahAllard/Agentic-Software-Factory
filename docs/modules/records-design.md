@@ -23,7 +23,7 @@ Low-level design of `kitlib/records` and `kitlib/landed`. The high-level design 
 | `records/landing.py` | The landing lock |
 | `records/inflight.py` | Landing in flight |
 | `records/verdict_entry.py` | A verdict-queue entry: path, parse, expired |
-| `records/design_review.py` | The design review files: their names (`GUARD_OWNED`, the two the guard owns), `read_pointer`, `read_pass`, `write_pass`, `file_sha256` |
+| `records/design_review.py` | The design review files: their names (`GUARD_OWNED`, the two the guard owns), `read_pointer`, `read_pass`, `write_pass`, `file_sha256`, `pointer_of` (whether a path is a pointer of one repository's checkouts) |
 | `landed/` | `look` |
 
 ## State

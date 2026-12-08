@@ -1,8 +1,8 @@
-# Action Hub: for the PM
+# Action Hub: for agents
 
-## For the PM
+## For agents
 
-Every agent, the PM included, reads and writes the hub only through `tools/hub.py` or the hub MCP
+Every agent reads and writes the hub only through `tools/hub.py` or the hub MCP
 server (docs/hub-mcp.md), both with the agent's token, and writes only its own items. It posts each
 question with `hub.py questions add --from <its launcher session key>` (the `hub key:` line of its
 session-start context, `kitlib.coordinatorstart.hub_key`) and `--record REPO:ID` or `--class C`
@@ -98,14 +98,17 @@ Notes on the table:
   (docs/hub-push.md "Push notifications"); the verb stays for a caller that wants it. A plain `wait --pending` would end at once,
   again and again, on an item a creator holds and has not acknowledged.
 
-At each start, resume and compact the PM session-start checklist (docs/pm-start.md) says whether the
-server is up, how many items are pending, and the push and session-watch state from `GET /api/v1/health`.
+At each start the coordinator start lists its key's pending items, and the hub `machine-check` job's
+note when it is not `ok` (docs/pm-start.md).
 
 ### Who handles a pending item
 
 Each pending item is its `from` key's until it is handled, whether or not that session can be reached
-now: nothing hands it to another session, and nothing falls to the PM or to anyone else (owner,
-2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). It stays on the owner's hub, and a
+now: nothing hands it to another session, and nothing falls to anyone else (owner,
+2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). Only the push of an answer or a done
+mark whose creator is not running goes once, for information, to its repository's live coordinator
+(Q-2626, owner, 2026-12-08; docs/hub-push.md "Push notifications"); the item stays its creator's,
+and the coordinator acts on nothing in it. It stays on the owner's hub, and a
 session with the same key reads it at `pending --for <key>`:
 - An item with a `from`, a to-do's free-text name included, is listed under that name. One with none,
   or the owner's, is nobody's: it stays on the owner's hub until the owner handles it.

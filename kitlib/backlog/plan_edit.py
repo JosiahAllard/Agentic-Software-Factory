@@ -18,6 +18,7 @@ from .store import Change
 from .store_read import id_refusal
 
 RULED_PRICE_BY = ('owner',)
+RETIRED_PRICE_BY = 'pm'          # read on old records (record._priority_by), never written again
 ADD_BODY = ('## Why this is here\n\nRecorded by `backlog.py add`. Unprioritised on purpose: '
             'prioritising it is a separate act by somebody not mid-discovery.\n')
 # The longest `--summary` the CLI's `add` takes: the summary is the record's title, one line a
@@ -352,7 +353,8 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
       such a write refuses (refuse_top).
     - `--priority -1` is refused (record.RETIRED_PRIORITY): the owner hold is `blocked_on:
       owner`, written by `block --on owner`.
-    - An owner-held record's priority changes only with `priority_by` owner or pm.
+    - An owner-held record's priority changes only with `priority_by` owner (RULED_PRICE_BY).
+    - `--priority-by pm` is refused: the PM role is retired; an old record's `pm` still reads.
     - A price field moved drops the record's `priority_ruling` (it named the old price); so does
       a result of `priority_by: agent`.
     - No ruling id is taken: an owner gate is a role. Past `unset` every argument is a keyword,
@@ -407,6 +409,10 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
     if rmod.RETIRED_PRIORITY in dict(changes).get('priority', []):
         raise Usage('`priority: -1` is retired: a record awaiting the owner is '
                     + rmod.OWNER_HOLD_FORM % {'hub': kitroot.command('hub'), 'id': rid})
+    if RETIRED_PRICE_BY in (dict(changes).get('priority_by') or []):
+        raise Usage('`--priority-by %s` is retired with the PM role (an old record\'s `%s` still reads). '
+                    'Instead: `--priority-by owner` for the owner\'s word, else `--priority-by agent`'
+                    % (RETIRED_PRICE_BY, RETIRED_PRICE_BY))
     for s in dict(changes).get('scope', []):
         # Before the widening check, which counts a member it cannot compare as a collision.
         bad = smod.scope_member_error(s)

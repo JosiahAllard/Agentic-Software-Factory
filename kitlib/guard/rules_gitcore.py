@@ -543,7 +543,7 @@ def git_hooks_path(event, ctx, cmd, inv, cwd, role):
         if HOOKS_KEY in val.lower():
             where = quote(cmd.cwd or cwd) if (cmd.cwd or cwd) else '"<checkout>"'
             return refuse('git-hooks-path', role, '`%s` sets %s to change core.hooksPath for the git commands that '
-                          'read it. %s Ask the owner (through the PM) when it needs to change. To see it:' %
+                          'read it. %s Ask the owner when it needs to change. To see it:' %
                           (bare(cmd), name, why), 'git -C %s config --get core.hooksPath' % where)
     gc = git_call_judged(inv)
     if gc is None:
@@ -579,7 +579,7 @@ def hooks_config_write(ctx, gc, role, shown):
     if value is not None and not value.dyn and _is_kit_hooks(value.text, gc.dir, home):
         return None
     where = quote(gc.dir) if gc.dir else '"<checkout>"'
-    return refuse('git-hooks-path', role, '`%s` changes core.hooksPath. %s Ask the owner (through the PM) when it '
+    return refuse('git-hooks-path', role, '`%s` changes core.hooksPath. %s Ask the owner when it '
                   'needs to change. To see it:' % (shown, HOOKS_WHY), 'git -C %s config --get core.hooksPath' % where)
 
 

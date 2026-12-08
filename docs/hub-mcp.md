@@ -13,7 +13,7 @@
 
 - A tool returns the hub's JSON object as text, and the same object as `structuredContent`.
 - A failure is a tool result with `isError: true` and `{"ok": false, "error": {code, message, field}}`; the server keeps answering.
-  - A refusal from the hub (`kitlib.hubclient.errors.Refused`) keeps the hub's code, message and field, plus `status`, the HTTP status (docs/hub-pm.md "For the PM").
+  - A refusal from the hub (`kitlib.hubclient.errors.Refused`) keeps the hub's code, message and field, plus `status`, the HTTP status (docs/hub-pm.md "For agents").
   - `not_running`: nothing listens on the port (`kitlib.hubclient.errors.NotRunning`); `tools/hub.py serve` starts it.
   - `no_agent_token`: the agent's token file is absent or unusable (`server.NoAgentToken`); nothing is sent.
   - `client`: what answered is not the hub (`kitlib.hubclient.errors.ServeError`).
@@ -72,7 +72,7 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 | `hub_approval_request` | `checkout`, `title`, `files` (`[{path, content_file}]`); `repo`, `head`, `reason`, `record`, `branch` | `POST /approvals` |
 | `hub_handoff_ready` | `kind` (`handoff`, `restart`, `stop`, `checkin`), `state_path`, `from` | `POST /handoffs` |
 
-`hub_handoff_ready` records a session's hand-off beside its ready reply to the PM (skill
+`hub_handoff_ready` records a session's hand-off beside its ready reply (skill
 session-handoff), as `tools/hub.py handoffs add` does (docs/hub-approvals.md "handoffs/C-NNN"): `kind`
 is the reply's word, or `checkin` from a successor that has read its note and taken over,
 `state_path` its state note path and `from` the session's own launcher key, which
@@ -110,8 +110,8 @@ A `hub_page_publish` over a page that gives no `kind` or `folder` keeps the card
 it gives replaces it (`_pages_write`).
 No tool deletes a page: that is the owner's, in the Docs tab.
 
-The `from` of `hub_ask` is the session the answer goes back to: a launcher session key or `pm`,
-the default when it is absent or blank. The hub refuses any other value, a free-text name
+The `from` of `hub_ask` is the session the answer goes back to: a launcher session key, required.
+The hub refuses any other value, a blank or a free-text name
 included (`invalid`, field `from`, status 400: `kitlib/hubsite/api.py` `questions_add`). The `from` of `hub_todo_add`
 and `hub_inbox_post` is a name in printable ASCII (`api._agent_from`).
 
@@ -141,7 +141,7 @@ question; binding one with `hub_question_edit` drops its class, and
 unbinding it needs a class in the same edit (docs/hub-questions.md "A question's class").
 
 The four edit and withdraw tools change only an open item the caller added: `from` must be the
-item's own (`pm` for one with none), checked as a claim because all agents share one token
+item's own (an item with none is no agent's), checked as a claim because all agents share one token
 (docs/hub-questions.md "questions/Q-NNN"). `hub_todo_edit` takes no `steps` and judges the changed
 text as `hub_todo_add` does before it calls the hub (`kitlib/hubmcp/server.py` `Server._t_hub_todo_edit`).
 

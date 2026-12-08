@@ -42,7 +42,7 @@ shows (STILL_TRYING), and the restart is still made when the turns allow.
 
 `definite` turns True, and stays True for the process, at the first outcome that says no restart
 is coming for the code on disk: NOT_HERE, CHECK_FAILED, LAUNCH_FAILED or NOT_RESTARTED (never
-STILL_TRYING, which may still restart). serve.Hub._watch_code pushes the PM the hub's stale-code
+STILL_TRYING, which may still restart). serve.Hub._watch_code raises the hub's stale-code
 job event on it (docs/hub-push.md "Timed jobs").
 
 Known limits: a restarter that stops this server and then cannot start the task (or whose new

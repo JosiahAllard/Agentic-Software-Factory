@@ -135,7 +135,7 @@
     return el("div", {class:"pk"}, el("h2", {text:"New story"}), sel, id, summary, scope, effort, el("div", {class:"act"}, go, status));
   }
 
-  // The Questions, Inbox and To-do repo menu: every repo the PM knows plus any the rows name.
+  // The Questions, Inbox and To-do repo menu: every repo the machine config knows plus any the rows name.
   const inR = x => forRepo(x, state.repo);
   // The id box (Questions and To-do): a card matches when the text is in its id or title.
   const inId = x => { const q = state.idq.trim().toLowerCase(); return !q || (String(x.id) + " " + String(x.title || "")).toLowerCase().includes(q); };

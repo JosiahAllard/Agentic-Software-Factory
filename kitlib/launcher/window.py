@@ -40,7 +40,6 @@ NAME_ENV = 'PM_KIT_SESSION_NAME'
 COORDINATOR = 'coordinator'
 DEEP_WORKER = 'deep-worker'
 CONSULTANT = 'consultant'
-PM = 'pm'
 PLAIN = 'plain'
 TOPIC = 'topic'          # a plain session (no agent) launch.py topic marks: start.topic
 _BY_AGENT = {'coordinator': COORDINATOR, 'deep-worker': DEEP_WORKER, 'consultant': CONSULTANT}

@@ -144,8 +144,8 @@ def agent_name(role):
 # Codex agent file carries no tool list, so these are prose only. INFERRED from the Codex branch's
 # hook allowlist and native tool names, not from a captured session (README.md "Not verified").
 # A capability Codex has no tool for, or whose tool hosts.codex.adapter.policy refuses a marked
-# session (agent spawning and messaging), says so and points to the PM.
-NOT_AVAILABLE = ' (not available to a Codex agent: ask the PM)'
+# session (agent spawning and messaging), says so and points to the agent's caller.
+NOT_AVAILABLE = ' (not available to a Codex agent: ask your caller)'
 TOOLS = {
     'read': 'read_file', 'search': 'Grep', 'find': 'Glob', 'edit': 'apply_patch', 'write': 'apply_patch',
     'bash': 'the shell tool', 'powershell': 'the shell tool',
@@ -334,7 +334,8 @@ class CodexContent:
                                        tools=TOOLS)
         nl = role.newline
         lines = ['# ' + banner(role_source(role.name)),
-                 '# Review template: do not install until live acceptance (hosts/codex/README.md).',
+                 "# Installed into the Codex home's agents folder by plugin_refresh.py --apply "
+                 '(docs/plugin-source.md "Codex"); never edit the copy.',
                  '# Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".',
                  'name = %s' % toml_string(agent_name(role.name)),
                  'description = %s' % toml_string(capped(fill(role.description), role_source(role.name)))]

@@ -3,7 +3,8 @@
 ### Push notifications
 
 When the owner answers a question or marks a to-do done, the server tells the session that asked, so
-it does not have to be waiting (`kitlib/hubsite/push.py` docstring is the source). It is not the
+it does not have to be waiting, or, when that session is not running, its repository's live
+coordinator, for information ("Who hears") (`kitlib/hubsite/push.py` docstring is the source). It is not the
 store's git push (the `push` setting).
 
 - Who runs it: `hub.py serve` on the live store asks the host adapter for its delivery (`push(settings)`;
@@ -14,7 +15,7 @@ store's git push (the `push` setting).
   that fails to start leaves the server serving (`push notifications did not start: ...`).
 - What fires: a question answered (or answered again; `answered`: not bound to a record, its filing
   failed, or filed with no `filed_as`), a bound question's answer filed into its record (`filed`, nothing
-  while the filing is under way), an answer already given made a standing rule (`standing`, to its asker:
+  while the filing is under way), a bound question the hub closed because its record ended (`ended`, once, below), an answer already given made a standing rule (`standing`, to its asker:
   docs/hub-questions.md "A standing rule"), a to-do done (or done again), a done to-do reopened, a story
   the owner submitted (`submitted`, to the coordinator of the repository it names), a skill edit the owner submitted
   (`submitted`), an approval the owner approved or denied (`decided`), a file approval the hub applied, committed on its branch (`applied`, in place of `decided` when the approve applied it), an approved one the hub tried and could not apply, once per try (`unapplied`, its `apply.at`; docs/hub-approvals.md "Applying"), and an approval still approved and not
@@ -27,8 +28,22 @@ store's git push (the `push` setting).
   `pm_ack` alone never does. An approval's phase ending (consumed, expired, a denial's 24 hours past)
   drops what was still owed and sends nothing.
 - Who hears: the item's `from` alone. An item with none, or the owner's own, is pushed to nobody: it
-  stays on the owner's hub until it is handled, and nothing goes to another session in place of one
-  that is gone: the item waits for its key (owner, 2026-12-02). For an approval, its repository's
+  stays on the owner's hub until it is handled. The item waits for its key (owner, 2026-12-02), but
+  the push of an answer (`answered`), an ended record (`ended`) or a done mark (`done`) whose creator is not running goes once
+  to a stand-in: the first live coordinator of the record's repository, then of the item's repo
+  (`push.py` `_live_session`: `Api.named_keys`, then `Api.coordinator_keys`, then the name), with
+  the entry's `coordinator` flag (Q-2626, owner, 2026-12-08). Its text is for information only
+  ("It was asked/added by <from>, which is not running: hub view <id>. For your information, no
+  ack needed."): never `todo ack`, `questions done` or `pending --for`, and the item stays its
+  creator's. With nobody live it goes to its creator all the same. Liveness is read once, when the
+  push fires: a creator that starts after its stand-in was told reads the item at its start
+  (`pending --for`); nothing re-checks. An answer whose filing failed (`filing` set, the
+  `answered` event again) goes to its asker even when the asker picked the answer up while it
+  was being filed (then once), naming "not filed into <repo>:<id> (<code>)": a final code
+  (`api.FINAL_FILING`) says `questions done <id> --unfiled "<why>" --why "<what you did>" --from <key>
+  --if-version N` (or log it `--unfiled`); any other says the hub files it again. A stand-in is
+  only ever a coordinator key (never a repo name tried as it is), and its items past MAX_ITEMS are
+  named by id for information, never `pending --for` it. For an approval, its repository's
   coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
   `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
   with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,
@@ -49,12 +64,9 @@ store's git push (the `push` setting).
     asker while it is live, until it picks it up; else the coordinator of the record's repository or of
     the question's repo (each through the coordinator keys an approval's push uses, `Api.coordinator_keys`,
     then as it is) while one is live, sent once; else the asker all the same (it also reads it at
-    its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM, on the
+    its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM (a role since retired), on the
     assumption that a live session would find the answer by itself; live coordinators did not, and owner
-    answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH). The PM start's digest still counts the answers
-    filed since the last start that are still `filed`, and those the hub marked done (`done_by` `hub`,
-    named apart; docs/pm-start.md "Filed answers"); a logged one, or one its asker marked done, drops
-    out.
+    answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH).
 
   The phase a question goes through while it is being filed is skipped: a filed answer is judged against
   the question as it was before the answer (a first answer or a re-answer). An answer that is a standing
@@ -73,6 +85,18 @@ store's git push (the `push` setting).
   <repo>:<id>: the record stays as it was (still parked or blocked if it was), so do not take it up as
   freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a coordinator,
   `hub view <id>` with no ack needed (it names the asker that is not running).
+- **An ended record** (`ended`): the hub's refile job (docs/hub-questions.md "A question bound to a
+  record") closes an open bound question whose record is completed (closed, retired or deleted): status
+  `done`, `done_by` `hub-ended`. Its asker is told once, naming the record and how it ended (`Record
+  <repo>:<id> ended (closed) with this question still open: ... no answer is coming. Stop waiting on
+  it: hub view <id>`), or, when the asker is not running, the first live coordinator of the record's
+  repository or the question's repo, for information (`push.py` `_live_session`, the stand-in rule of
+  "Who hears"); with nobody live it goes to the asker all the same. Only a written try acknowledges
+  it. This push is the only way the asker learns of it: a done question is not pending, so it is not
+  read at the asker's next start. An undelivered one is retried on the usual schedule until it gives up
+  (24 hours); `hub view <id>` shows the question after that. An answer the owner gave before the hub
+  saw the record end is not touched: it fails to file (`not_found`) and goes as an `answered` push
+  naming the failure.
 - Until when: each recipient is sent each item until it is acknowledged. The asking session acknowledges
   by picking the item up (`pending --for` or `wait --pending --for` hands it over), or by `todos ack`,
   `questions log` or `questions done`; once the asker of a filed answer has it (its pick-up, or its
@@ -97,9 +121,10 @@ store's git push (the `push` setting).
   creation time come from the session's registry record at send time (docs/launcher.md "Pipe
   addresses"); only a record whose pid still runs with that creation time counts, because `launch.py
   stop` leaves records behind. The token is read from the key file beside the record only when sending,
-  checked against the record's creation time, and never logged or stored. The hub publishes no registry
-  record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
-  read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
+  checked against the record's creation time, and never logged or stored. The hub listens nowhere, so the
+  message names no sender (no `from`) and the session has no address to reply to; a made-up one failed
+  the session's reply with ENOENT on Linux. The hub publishes no registry record of its own and gets no
+  receipt: `written` means the bytes reached the pipe, not that the session read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
   `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any
   other name (`peer.py` `HubPush.resolve`), and with no live session of that name the push is
   `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
@@ -131,7 +156,7 @@ store's git push (the `push` setting).
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
   `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
-  `bgfail`, `idle`, `stopped`), each owed once per
+  `bgfail`, `overrun`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
   detail's first field names. `idle` and
@@ -188,7 +213,7 @@ store's git push (the `push` setting).
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
   session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a
-  `bgfail` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
+  `bgfail` or `overrun` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
   (above); any other event is at most one a run, pushed to nobody: its kind (`limit`, `usage`, `reset`, `locknotice`, `remote`, `error`)
   with its subject (run or notice id, check) as the detail, `usage` and `reset` with
   `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with
@@ -269,8 +294,8 @@ tests/hubsite/test_page.py (the note beside a to-do's note box).
 
 The timed job `machine-check` (`kitlib/hubjobs/machine_check.py`, every 900 s) checks this
 machine's set-up, read only, and says what it found in its health block's `note` (GET /health
-`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). These checks were the PM session-start
-checklist's until it was retired; the hub runs them now for every session kind. Each run reads the
+`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). The hub runs these checks for every session kind, and
+the coordinator start shows the note when it is not `ok`. Each run reads the
 machine config of the hub's home.
 
 - The note starts with `ok` exactly when every check passed: `ok (<n> checks)`. Otherwise it is

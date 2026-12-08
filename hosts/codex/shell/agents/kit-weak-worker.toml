@@ -1,5 +1,5 @@
 # Generated from content/roles/weak-worker.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
-# Review template: do not install until live acceptance (hosts/codex/README.md).
+# Installed into the Codex home's agents folder by plugin_refresh.py --apply (docs/plugin-source.md "Codex"); never edit the copy.
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-weak-worker"
 description = "Small, well-defined, low-risk changes the brief names exactly: a doc line, a small additive change with its test, a mechanical fix with a known cause."

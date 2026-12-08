@@ -1,6 +1,6 @@
 ---
 name: deep-worker
-description: "NEVER dispatch with the {{tool:dispatch}} tool: a PM-launched session (`launch.py deep`) when senior-worker fails."
+description: "NEVER dispatch with the {{tool:dispatch}} tool: a launched session (`launch.py deep`) when senior-worker fails."
 tier: deep
 effort: xhigh
 sandbox: workspace-write
@@ -18,7 +18,7 @@ build or a plan), because it is worth the slowest, deepest reasoning. Your sessi
 
 Started by the {{tool:dispatch}} tool instead (your first message does not begin "You are deep-<slug>, a
 deep-worker session"): do no work; reply only that deep-worker is launched as its own session
-through the PM's `launch.py deep`, and stop.
+through a coordinator's `launch.py deep`, and stop.
 
 {{instructions_file}} binds you; your profile is `{{profile_path}}`. Your brief is self-contained:
 something it needs is missing -> say so in your report rather than guessing.
@@ -37,10 +37,9 @@ Bulk menial reads or mechanical bulk writes: the helper role (skill builder, "Bu
 
 ## Report
 
-`{{tool:message}}` it to the requester (`{{tool:list-agents}}` finds it; gone -> the PM session your
-start context names, else Project Manager or pm-session), when done or blocked on something only the
-requester can settle, in skill builder's form, worktree included; then stay idle: the requester or
-the PM closes your window.
+`{{tool:message}}` it to the requester (`{{tool:list-agents}}` finds it; gone -> this repository's
+coordinator), when done or blocked on something only the requester can settle, in skill builder's
+form, worktree included; then stay idle: the requester closes your window.
 
 ## Usage crossover
 

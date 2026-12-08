@@ -123,7 +123,7 @@ def failure(e, role, entry, args=()):
     `entry` is the hook script whose run with `args` reproduces it."""
     instead = reproduce(entry, args)
     return Decision('deny', ERROR, 'The kit guard failed (%s: %s), so it cannot clear this call. Reproduce it '
-                    'with the event JSON this call sent and report the error to the PM; do not reword the call. '
+                    'with the event JSON this call sent and report the error to your caller; do not reword the call. '
                     'Instead: %s %s' % (type(e).__name__, e, instead, TAG % (ERROR, role)), instead)
 
 
@@ -281,7 +281,7 @@ def run(adapter, event_name, stdin, stdout, environ=None, entry=None, deadline=N
         if decision is None:                    # still deciding at the deadline
             role = _role(adapter, payload, action)
             decision = Decision('deny', TIMEOUT, 'The kit guard did not decide within %s s, so it cannot clear '
-                                'this call. Report it to the PM with the event JSON this call sent. Instead: '
+                                'this call. Report it to your caller with the event JSON this call sent. Instead: '
                                 '%s %s' % (deadline, reproduce(entry, args), TAG % (TIMEOUT, role)),
                                 reproduce(entry, args))
         if decision.verdict == 'ask':           # only an ask can need lowering: read the host's data then

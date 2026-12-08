@@ -2,7 +2,7 @@
 kitlib.hubjobs.session_watch).
 
 Each check turns the previous state and a fresh reading into event lines; the job polls a Watcher
-and pushes the lines to the PM. Event lines and state keys keep the names the retired
+and pushes the routed lines to a repository's coordinator. Event lines and state keys keep the names the retired
 standalone watcher gave them. Transcript reading is host-specific and lives in hosts/claude/adapter/claude_host.py.
 The package keeps its name for the machine config's `pm_watch` key (KEY: sessions_file, alerts_dir,
 state_file), which the job and kitlib.hubsite.push read through it.
@@ -146,8 +146,9 @@ def merge_usage(prev, cur):
 
 
 def alert_events(seen, alerts_dir):
-    """(events, seen now): one BGFAIL per alert file not in seen. An unreadable file (mid-write)
-    is left unseen for the next poll; names no longer in the folder drop out of seen."""
+    """(events, seen now): one event per alert file not in seen: OVERRUN for a lock run past its
+    overdue bar (`alert` "overrun", kitlib.lock.stale.overrun), else BGFAIL. An unreadable file
+    (mid-write) is left unseen for the next poll; names no longer in the folder drop out of seen."""
     try:
         names = sorted(n for n in os.listdir(alerts_dir) if n.endswith(".json"))
     except FileNotFoundError:
@@ -165,7 +166,8 @@ def alert_events(seen, alerts_dir):
         reason = " ".join(str(a.get("reason") or a.get("how") or "failed").split())
         repo = a.get("repo")
         where = " repo=%s" % repo if isinstance(repo, str) and repo and " " not in repo else ""
-        ev.append("BGFAIL run %s%s %s" % (a.get("id") or n[:-5], where, reason))
+        word = "OVERRUN" if a.get("alert") == "overrun" else "BGFAIL"
+        ev.append("%s run %s%s %s" % (word, a.get("id") or n[:-5], where, reason))
         now.append(n)
     return ev, now
 
@@ -477,8 +479,7 @@ def _watched(sessions):
 
 def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=None):
     """The REMOTE check for Watcher: check(lost) -> (lines, lost), over rc_events for the names in
-    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's
-    (kitlib.launcher.stop.PM_RC_NAME: the PM has no sessions.json entry). reader(dirs) gives the host's session records
+    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles). reader(dirs) gives the host's session records
     (on Claude, hosts.claude.adapter.claude_host.rc_records); dirs() the registry folders (default:
     every configured account's, kitlib.launcher.pipes.registry_dirs, read again on each call);
     ctime(pid) the process creation time; rc_pids() the running sessions' --remote-control names.
@@ -486,7 +487,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
     The check's `limit` attribute is the LIMIT check over the same sessions and records (limit_check;
     accounts() default: account_folders of the launcher settings, read again on each call), which
     the Watcher picks up, so every builder of the REMOTE check gets LIMIT too."""
-    from kitlib.launcher import lookup, pipes, settings as launcher_settings, stop
+    from kitlib.launcher import lookup, pipes, settings as launcher_settings
     from kitlib.proc import listing, process
     if dirs is None:
         dirs = lambda: pipes.registry_dirs(launcher_settings.load())
@@ -501,7 +502,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
         return pipes.is_live({"pid": r.get("pid"), "procStart": r.get("proc_start")}, ctime)
 
     def names():
-        return set(_watched(sessions)) | {stop.PM_RC_NAME}
+        return set(_watched(sessions))
 
     def check(lost):
         return rc_events(names(), reader(dirs()), alive, rc_pids, list(lost or []), time.time())

@@ -227,8 +227,8 @@ class Hosts(unittest.TestCase):
         self.assertEqual(calls, ['ctx'])
         self.assertEqual(plan.changes, [])
         self.assertEqual(plan.notes['plugin'], [
-            'codex: not installed. Machine setup installs no plugin for this host yet: its files are '
-            'review templates, not installed (hosts/codex/README.md)'])
+            'codex: not installed. Machine setup installs no plugin for this host yet: its README says '
+            'how it is installed (hosts/codex/README.md)'])
 
 
 class Prompt(unittest.TestCase):
@@ -258,9 +258,6 @@ class Modes(unittest.TestCase):
         r = self.tool('--fresh', '--old-kit', os.path.dirname(TOOL))
         self.assertEqual(r.returncode, 2)
         self.assertIn('not allowed with', r.stderr)
-        r = self.tool('--old-kit', os.path.dirname(TOOL), '--pm-settings', 'x')
-        self.assertEqual(r.returncode, 2)
-        self.assertIn('--pm-settings goes with the default mode only', r.stderr)
         r = self.tool('--stack', 'python')
         self.assertEqual(r.returncode, 2)
         self.assertIn('--stack goes with --repo only', r.stderr)

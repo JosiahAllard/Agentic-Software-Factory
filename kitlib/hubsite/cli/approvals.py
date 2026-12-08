@@ -26,14 +26,15 @@
                                                      approve applies it the first time)
   hub.py approvals withdraw A-1 --from KEY --if-version V    `WITHDRAWN A-1`
                                                      the requester takes back a request still
-                                                     undecided, expired or not (KEY is pm:
+                                                     undecided, expired or not (KEY: a
+                                                     coordinator session of its repo, since
                                                      approvals store no from); a decided one is
                                                      refused; its record's line is dropped
   hub.py approvals supersede A-1 --by A-2|SHA --from KEY --if-version V
-                                                    `SUPERSEDED A-1 by A-2`: the PM (KEY pm) or
-                                                     a coordinator session of its repo (any
-                                                     sessions.json key whose agent is set and
-                                                     whose repo is the approval's) marks a decided
+                                                    `SUPERSEDED A-1 by A-2`: a coordinator
+                                                     session of its repo (any sessions.json key
+                                                     whose agent is set and whose repo is the
+                                                     approval's) marks a decided
                                                      approval nobody consumed superseded by
                                                      approval A-2 or commit SHA (40 hex, on main
                                                      as last fetched); it leaves pending, keeps

@@ -14,7 +14,7 @@ open bound ask not parked yet is parked (api.park_item: a question, a to-do, an 
 the lines of asks gone or bound elsewhere are dropped (api._sweep_asks). Each later run does only
 what is due:
   - a question whose filing failed with a code to retry (apipark.PARK_RETRY: store, busy,
-    unavailable, internal); a final code (api.FINAL_FILING) is the PM's and never retried;
+    unavailable, internal); a final code (api.FINAL_FILING) is left to the asker and never retried;
   - an answered bound question with no `filing` and no `filed_at` whose answer is SWEEP_S old:
     its filing off the answer's request never marked it (a crash, a thread that raised);
   - an ask still asking whose park failed with a code to retry.
@@ -28,6 +28,11 @@ Each failed filing is a 'note' line of the hub log with the record view's own te
 full=True; the log is the owner's), while the question keeps the fixed phrase of
 api.FILING_SAYS; a failed park's line has the park's code and phrase (park_item keeps no more).
 A run with nothing due is a jobs.Skip.
+
+Ended records: on the full pass and then every END_CHECK_S, an open bound question whose record the
+`record` view calls completed is closed (api.end_question: done, done_by api.END_BY), so the owner
+is not asked what no record waits on; its asker hears it by push (kitlib.hubsite.push, `ended`).
+A view that cannot tell, or a not_found, closes nothing.
 
 kick: POST questions/file queues its work here when the server set Api.refile_later. An id is
 marked forced (filed and parked whatever its backoff, even when nothing else is due); 'all'
@@ -49,6 +54,7 @@ JOB = 'refile'
 EVERY_S = 30
 FIRST_S = 5             # the hub serves first; the full pass that hub start made follows at once
 SWEEP_S = 300           # an unmarked answer this old was not filed off its request
+END_CHECK_S = 300       # between the checks that an open bound question's record has not ended
 BACKOFF_FIRST_S = 30
 BACKOFF_CAP_S = 900
 VIA = 'hub-refile'      # `via` of every write the job makes
@@ -67,6 +73,7 @@ class Refile(object):
         self._all_done = 0
         self._again = False
         self._ran = False               # the first (full) pass has run
+        self._ended_at = None           # in self.now() seconds: the last check for ended records
         self._wait = {}                 # backoff key -> (due at, in self.now() seconds; delay)
 
     def job(self):
@@ -127,6 +134,9 @@ class Refile(object):
         now = self.now()
         parks = _api._parks(api)
         busy, live, did = set(), set(), False
+        check_ends = full or self._ended_at is None or now - self._ended_at >= END_CHECK_S
+        if check_ends:
+            self._ended_at = now
         for coll in ('questions', 'todos', 'approvals'):
             docs = api.store.docs(coll)
             for doc_id in sorted(docs, key=_api._natural):
@@ -134,6 +144,10 @@ class Refile(object):
                     return did
                 d = docs[doc_id]
                 if not isinstance(d, dict) or not isinstance(d.get('record'), dict):
+                    continue
+                if check_ends and coll == 'questions' and d.get('status') == 'open'                         and _api.end_question(api, doc_id, VIA):
+                    _count(counts, 'ended')     # its record ended: nothing to file or park
+                    did = True
                     continue
                 fkey = _file_key(doc_id, d) if coll == 'questions' else None
                 pkey = ('park', doc_id, d['record'].get('repo'), d['record'].get('id'))

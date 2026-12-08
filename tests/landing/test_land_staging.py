@@ -24,6 +24,7 @@ from kitlib import trailerscheck
 from kitlib.records import gate_ok, landing
 from tests import gitfixture
 from tests.backlog.helpers import priced
+from tests.backlog.test_at_landing_part import split_shape
 from tests.landing import test_land_store as tls
 from tests.landing.test_land import BRANCH, LandCase
 from tests.landing.test_land_store import TODAY, StoreLandCase, pulled
@@ -360,6 +361,24 @@ class RevertCase(StoreLandCase):
 
     def record(self, rid):
         return self.backend().load(rmod.Rules()).get(rid)
+
+
+class ClosesOnStaging(RevertCase):
+    def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
+        # Retribution's split/p3-shadow onto staging: Part-of, Closes, staging (the base) merged
+        # in after another landing moved it, Part-of, Part-of.
+        self.seed(pulled('FOO'), priced('BAZ'))
+
+        def staging_moves():
+            self.landed('other')
+            return 'origin/%s' % STAGING
+        tip = split_shape(self.repo, self.repo.worktree('feature'), staging_moves)
+        out = self.lander(BRANCH, self.main, tip).run()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.remote_staging(), out.merge)
+        self.assertEqual((self.stems(), self.subjects()[0]),
+                         (['BAZ'], 'closes FOO: landed %s' % out.merge))
+        self.assertEqual([l for l in out.lines if l.startswith('released ')], [], out.lines)
 
 
 class RevertReopens(RevertCase):

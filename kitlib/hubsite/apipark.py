@@ -206,9 +206,11 @@ def _sweep_asks(api):
     act will ever end: the ask is gone from the hub, or bound now to another record or none
     (unpark_item, reason `ask withdrawn` on the last line). An approval that expired undecided is
     still there, and the unblock-conditions job ends its line (ask_gone). The lines come from the
-    `record_asks` view. A line a person wrote is never dropped, so an owner's hold never ends on
-    the hub's word: one whose ask is gone is reported in the third list for the PM to clear by
-    hand. ([{id, record, unblocked}], [{id, code, message}], [{repo, id, q}])."""
+    `record_asks` view. A line a person wrote is not dropped here: the unblock-conditions job
+    ends it when its ask is one the store gave and deleted (ask_gone), and one whose ask is
+    missing is also reported in the third list, for the PM to clear by hand when the store
+    cannot account for it (an id it never gave). ([{id, record, unblocked}], [{id, code,
+    message}], [{repo, id, q}])."""
     view = getattr(api.views, 'record_asks', None) if api.views is not None else None
     if not callable(view):
         return [], [], []

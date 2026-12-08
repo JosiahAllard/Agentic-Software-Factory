@@ -151,8 +151,10 @@ is not made yet is parked (a question, a to-do, an approval). It also sweeps eve
 `question:Q-n answered` lines (`_sweep_asks`, read with no fetch): a line the hub wrote (the body says
 `asked as Q-n on the Action Hub`) whose question is gone, or now bound to another record or none, is
 dropped as a withdraw drops it (a drop that fails is logged, `<qid>: record not unparked: <why>`). A
-line a person wrote is never dropped: one whose question is gone is logged (`<repo>:<ID>: owner line
-cites missing Q-n`), for the owner to clear by hand. A crash after step 1 or after step 2 is mended there.
+line a person wrote is not dropped here: one whose question the store gave and deleted is ended by the
+`unblock-conditions` job (`ask_gone`, docs/hub-push.md "Push notifications"), and one whose question is
+missing is logged (`<repo>:<ID>: owner line cites missing Q-n`), for the owner to clear by hand when the
+store never gave it. A crash after step 1 or after step 2 is mended there.
 An unbound question is never filed: its asker logs it or marks it done.
 
 Each later run does only what is due: a filing or park that failed with a code to retry (`store`,

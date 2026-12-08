@@ -94,6 +94,7 @@ class Readers(object):
         self._today = today
         self._bound = None
         self._counters = None
+        self._aside = set()
 
     def today(self):
         """The local day, `yyyy-mm-dd`: a `date:` condition and the legacy step's clock."""
@@ -105,8 +106,9 @@ class Readers(object):
     def hub_status(self, hub_id):
         """conditions.legacy_end's reading of hub ask `hub_id` (Q-, T- or A-): OPEN while it asks
         the owner (a question or to-do `open`, an approval `pending`), ENDED for any other status,
-        ABSENT when the hub store folder is there and the document is not (deleted), None when it
-        cannot be told."""
+        ABSENT when the hub store folder is there and the document is not, and the store gave the
+        id (deleted: _issued), None when it cannot be told. The legacy step and ask_gone both
+        read it."""
         from kitlib.backlog import conditions as condmod
         coll = {'Q': 'questions', 'T': 'todos', 'A': 'approvals'}.get((hub_id or ' ')[0])
         if coll is None or not self.hub_store or not os.path.isdir(os.path.join(self.hub_store, coll)):
@@ -119,10 +121,15 @@ class Readers(object):
         return condmod.OPEN if status in ('open', 'pending') else condmod.ENDED
 
     def _issued(self, hub_id):
-        """True when the hub store's id counter (`_meta.json` counters, read once a pass) has
-        reached `hub_id`'s number: the store gave that id, so its missing document was deleted.
-        False when the counter is lower or cannot be read: a store that is not the one that gave
-        the id (a new or moved store) never ends a hold on a document it never had."""
+        """True when the store gave `hub_id` and holds no copy of it, so its missing document was
+        deleted: the id counter (`_meta.json` counters) has reached its number, the number is
+        not below the store's floor (kitlib.hubsite.store ID_FLOOR: a counter starts there, so
+        an id under it was never given by this store), and the store has not set the document
+        aside as damaged (`_corrupt/<collection>/`, kitlib.fs.quarantine: an ask that is still
+        there). Read once a pass. False otherwise: a store that did not give the id (a new or
+        moved store) never ends a hold on a document it never had."""
+        from kitlib.fs import quarantine
+        from kitlib.hubsite import store as hstore
         if self._counters is None:
             meta = None
             try:
@@ -132,10 +139,18 @@ class Readers(object):
                 pass
             got = meta.get('counters') if isinstance(meta, dict) else None
             self._counters = got if isinstance(got, dict) else {}
-        top = self._counters.get(hub_id[:1])
-        number = hub_id[2:]
+            self._aside = set()
+            for rel in quarantine.listed(self.hub_store):
+                coll, _, name = rel.partition('/')
+                m = re.match(r'^(.+)\.json(?:\.\d+)?$', name, re.I)
+                if m:
+                    self._aside.add((coll, m.group(1)))
+        prefix, number = hub_id[:1], hub_id[2:]
+        top = self._counters.get(prefix)
+        coll = {'Q': 'questions', 'T': 'todos', 'A': 'approvals'}.get(prefix)
         return (isinstance(top, int) and not isinstance(top, bool) and number.isdigit()
-                and int(number) <= top)
+                and hstore.ID_FLOOR.get(prefix, 1) <= int(number) <= top
+                and (coll, hub_id) not in self._aside)
 
     def bound_asks(self, repo, rid):
         """The ids of the hub's open asks (questions, to-dos, approvals) bound to record `rid` of

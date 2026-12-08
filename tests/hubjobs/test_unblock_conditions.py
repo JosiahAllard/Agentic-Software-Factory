@@ -415,12 +415,12 @@ class AskGone(Case):
     counter has reached it), or an approval that expired undecided (Approvals)."""
 
     def test_a_deleted_question_or_to_do_bound_to_an_owner_hold_ends_it(self):
-        qid, tid = 'Q' + '-410', 'T' + '-411'
+        qid, tid = 'Q' + '-1410', 'T' + '-411'
         self.seed(rec('LIVE', state='blocked', blocked_on='owner',
                       owner_ask='%s: which build? %s: run the check' % (qid, tid)))
         self.doc('questions', qid, 'open')
         self.doc('todos', tid, 'open')
-        self.counters(Q=420, T=420)
+        self.counters(Q=1420, T=420)
         self.job()(Ctx())                   # the legacy step binds the hold to both asks
         self.assertEqual(sorted(self.get('LIVE').all('until')),
                          ['owner question:%s answered' % qid, 'owner todo:%s done' % tid])
@@ -441,18 +441,56 @@ class AskGone(Case):
         self.assertIn('Session: hub-condition', self.log()[0])
 
     def test_a_missing_ask_the_store_never_gave_is_not_told_and_holds(self):
-        qid = 'Q' + '-430'
+        qid = 'Q' + '-1430'
         self.seed(rec('ASK', until='owner question:%s answered' % qid, **OWNER))
-        for top in ({}, {'Q': 429}):        # no counter (a new or moved store), or below the id
+        for top in ({}, {'Q': 1429}):       # no counter (a new or moved store), or below the id
             if top:
                 self.counters(**top)
             ctx = Ctx()
             self.assertIsInstance(self.job()(ctx), jobs.Skip, top)
             r = self.get('ASK')
             self.assertEqual((r.get('state'), ctx.events), ('blocked', []), top)
-        self.counters(Q=430)
+        self.counters(Q=1430)
         self.job()(Ctx())
         self.assertEqual(self.get('ASK').get('state'), 'open')
+
+    def test_an_id_under_the_stores_floor_is_not_told_and_holds(self):
+        # the store's question counter starts at its floor (hubsite.store ID_FLOOR), so an id
+        # under it, from before the store, was never given by it: missing is not deleted
+        old = 'Q' + '-978'
+        self.seed(rec('OLD', until='owner question:%s answered' % old, **OWNER))
+        self.counters(Q=1500)
+        self.assertIsNone(U.Readers(self.hub, self.plugins, None).hub_status(old))
+        ctx = Ctx()
+        self.assertIsInstance(self.job()(ctx), jobs.Skip)
+        self.assertEqual((self.get('OLD').get('state'), ctx.events), ('blocked', []))
+
+    def test_a_damaged_ask_set_aside_is_not_told_and_holds(self):
+        # Store.open moves a document that will not parse to `_corrupt/<collection>/`: the ask
+        # is still there, damaged, so its line and a legacy hold citing it wait
+        qid, cited = 'Q' + '-1440', 'Q' + '-1441'
+        self.seed(rec('ASK', until='owner question:%s answered' % qid, **OWNER),
+                  rec('CIT', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build?' % cited))
+        self.counters(Q=1450)
+        aside = os.path.join(self.hub, '_corrupt', 'questions')
+        os.makedirs(aside)
+        for i, name in ((qid, qid + '.json'), (cited, cited + '.json.1')):
+            open(os.path.join(aside, name), 'w').close()
+        self.assertEqual([U.Readers(self.hub, self.plugins, None).hub_status(i)
+                          for i in (qid, cited)], [None, None])
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertEqual(ctx.events, [])
+        self.assertIn('legacy holds lapse (hub unread): kit:CIT', note.note)
+        for rid in ('ASK', 'CIT'):
+            self.assertEqual(self.get(rid).get('state'), 'blocked', rid)
+        for name in os.listdir(aside):              # the owner removes the damaged copies
+            os.remove(os.path.join(aside, name))
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            self.job(today=LAPSES)(Ctx())
+        self.assertEqual([self.get(rid).get('state') for rid in ('ASK', 'CIT')], ['open', 'open'])
 
     def test_ask_gone_reads_only_a_hub_ask(self):
         r = U.Readers(self.hub, self.plugins, None)

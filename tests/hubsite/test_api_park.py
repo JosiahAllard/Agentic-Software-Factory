@@ -183,8 +183,9 @@ class ParkTest(ApiCase):
         self.assertEqual(lines, [('error', '%s: record not unparked: store' % qid)])
 
     def test_the_sweep_never_drops_a_hand_written_line(self):
-        # a line a person wrote is their hold: one on a live question bound elsewhere is left,
-        # and one on a missing question is left and listed for the PM to clear by hand
+        # the sweep drops no line a person wrote: one on a live question bound elsewhere is
+        # left, and one on a missing question is left and listed (the unblock-conditions job
+        # ends it when the store gave the id; the PM clears one it never gave)
         qid = self.ask(record={'repo': 'kit', 'id': 'EX-2'})['id']
         before = len(self.views.unparks)
         self.views.asks = [self.line(qid, parked=False), self.line('Q-404', parked=False)]
@@ -234,7 +235,7 @@ class AskParkTest(ApiCase):
     """An agent's to-do (`todo:T-n done`) and a file approval (`approval:A-n decided`)
     bound to a record park it; the owner's to-do, a to-do edit and an op approval take no
     record; a withdrawal (or the owner's delete) drops the line, while done and decided are left
-    to the unblock-conditions job; an approval expired undecided keeps its line until withdrawn."""
+    to the unblock-conditions job, which also ends the line of an approval expired undecided."""
 
     KEY = 'k' * 64
     URL = 'https://github.com/Owner/Repo.git'

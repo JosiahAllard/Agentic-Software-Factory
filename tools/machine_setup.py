@@ -36,7 +36,7 @@ It writes nothing into any repository: a repository works with the kit with noth
                                                        set the PM-repo pointer (HKLM\\SOFTWARE\\pm-kit
                                                        pm_repo) to the PM repository's work tree
                                                        PATH instead; --apply needs an elevated
-                                                       terminal (docs/machine-setup.md "PM repo
+                                                       terminal (docs/machine-setup.md "Data repo
                                                        pointer")
   machine_setup.py --delegation [--kit DIR] [--apply]  Linux, the one root step (run with sudo): the
                                                        systemd drop-in that delegates the cgroup
@@ -109,7 +109,7 @@ def parser():
     mode.add_argument('--managed-settings', action='store_true',
                       help="write the default host's machine-wide managed settings file from the "
                            "kit's template instead (--apply needs an elevated terminal)")
-    mode.add_argument('--pm-repo', help="set the PM-repo pointer in the registry to this PM repository's "
+    mode.add_argument('--pm-repo', help="set the data repo pointer in the registry to this data repo's "
                                         'work tree instead (--apply needs an elevated terminal)')
     mode.add_argument('--delegation', action='store_true',
                       help='Linux: the root step (cgroup delegation and the kit-user marker) instead; '

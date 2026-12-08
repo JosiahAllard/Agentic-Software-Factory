@@ -115,7 +115,7 @@ class Location(Home):
             self.addCleanup(user.forget)
             with self.assertRaises(delegations.DelegationMissing) as cm:
                 self.load()
-        self.assertIn('no PM repo pointer', str(cm.exception))
+        self.assertIn('no data repo pointer', str(cm.exception))
 
     def test_a_machine_config_that_cannot_be_read_refuses(self):
         # still in the home folder with the pointer set: UNMOVED, an error, never "nothing"

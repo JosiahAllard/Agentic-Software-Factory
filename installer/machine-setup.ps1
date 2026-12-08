@@ -9,12 +9,12 @@
 #                                [-ConfigDir <folder>,<folder>] [-AgentTemp <folder>]
 #                                [-NoSweepTask] [-Apply]
 #   powershell -NoProfile -File installer\machine-setup.ps1 -ManagedSettings [-Apply]
-#   powershell -NoProfile -File installer\machine-setup.ps1 -PmRepo <PM repository> [-Apply]
+#   powershell -NoProfile -File installer\machine-setup.ps1 -PmRepo <data repo> [-Apply]
 #
-# -PmRepo sets the PM-repo pointer (HKLM\SOFTWARE\pm-kit pm_repo), the first step on a new machine:
+# -PmRepo sets the data repo pointer (HKLM\SOFTWARE\pm-kit pm_repo), the first step on a new machine:
 # the machine config lives in that repository's .pm-kit folder, so nothing that reads or writes it
 # works before the pointer is set. -Apply then needs an elevated terminal. It takes no other
-# parameter but -Python (docs/machine-setup.md "PM repo pointer"; docs/install.md step 1).
+# parameter but -Python (docs/machine-setup.md "Data repo pointer"; docs/install.md step 1).
 #
 # -ManagedSettings writes Claude Code's machine-wide managed settings file (under Program Files)
 # from the kit's template instead, and nothing else; -Apply then needs an elevated terminal. It
@@ -88,7 +88,7 @@ if ($ManagedSettings -and ($OldKit -or $Fresh)) {
 # -PmRepo given at all is its mode, so `-PmRepo ''` is refused here, never taken for the default mode.
 $pmRepoMode = $PSBoundParameters.ContainsKey('PmRepo')
 if ($pmRepoMode -and -not "$PmRepo".Trim()) {
-    Write-Host 'machine-setup: usage - -PmRepo needs the PM repository folder, not an empty value'; exit 2
+    Write-Host 'machine-setup: usage - -PmRepo needs the data repo folder, not an empty value'; exit 2
 }
 if ($pmRepoMode -and ($OldKit -or $Fresh -or $ManagedSettings -or $OwnerEmail -or $PmSettings -or $ConfigDir.Count -or $AgentTemp -or
                    $HomeDir -or $Desktop -or $NoSweepTask -or $RegisterSweepTask -or $Shortcut -or $Procwatch -or $ProcwatchKill)) {

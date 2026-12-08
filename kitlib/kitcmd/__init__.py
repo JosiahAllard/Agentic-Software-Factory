@@ -70,8 +70,8 @@ KIT_ONLY = (
 )
 
 REFRESH_FIX = 'refresh the plugin export (tools/plugin_refresh.py --apply; docs/plugin-source.md)'
-CONFIG_FIX = ('fix the machine config (tools/machine_setup.py --pm-repo sets the PM repo pointer; '
-              'docs/machine-setup.md "PM repo pointer")')
+CONFIG_FIX = ('fix the machine config (tools/machine_setup.py --pm-repo sets the data repo pointer; '
+              'docs/machine-setup.md "Data repo pointer")')
 
 _MAIN_GUARD = re.compile(r'''^if\s+__name__\s*==\s*['"]__main__['"]\s*:''', re.M)
 

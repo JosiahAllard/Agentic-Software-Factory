@@ -67,7 +67,7 @@ Known limits:
 
 ## Refusal patterns pre-empted
 
-The guard denies these with the command to use before the auto-mode classifier sees them (the PM repository's docs/refusals.md):
+The guard denies these with the command to use before the auto-mode classifier sees them (the data repo's docs/refusals.md):
 
 - **P16:** a gate wrapped as `cd <wt> && python tools/gate.py 2>&1 | tail`. Rule: `wrapped-gate`, whose alternative is `python "<kit>/tools/gate.py" -C "<wt>"` run bare in the background.
 - **A repo's wrapped lander command** (same family as P16). Rule: `wrapped-gate`.

@@ -127,7 +127,7 @@ class LocateTest(_Home):
                 self.put(path, {'ledger_path': self.ledger})
                 loc = user.locate(self.home)
                 self.assertEqual((loc.state, loc.path, loc.leftover), (user.UNMOVED, path, path))
-                self.assertIn('set the PM repo pointer', loc.error)
+                self.assertIn('set the data repo pointer', loc.error)
                 self.assertIn(user.MOVE_DOC, loc.error)
                 with self.assertRaises(ConfigError):
                     user.ledger_path(self.home)
@@ -215,7 +215,7 @@ class WritableTest(_Home):
         for key in (None, 'owner_email', 'agent_temp_sweep'):
             with self.assertRaises(ConfigError, msg=key) as cm:
                 user.writable_file(self.home, key)
-            self.assertIn('no PM repo pointer is set', str(cm.exception))
+            self.assertIn('no data repo pointer is set', str(cm.exception))
             self.assertIn('tools/machine_setup.py --pm-repo', str(cm.exception))
         self.assertFalse(os.path.exists(self.new))
 
@@ -255,7 +255,7 @@ class ReadersTest(_Home):
         body = dict(READER_KEYS, machine_lock={'notice': {'dir': self.home}},
                     agent_temp_sweep={'dir': self.home})
         self.put(self.new, body)
-        cases = (('home file, no pointer', self.new_dir), ('home file, empty PM repository', self.new_dir),
+        cases = (('home file, no pointer', self.new_dir), ('home file, empty data repo', self.new_dir),
                  ('PM folder is a file', None), ('PM config is a folder', None))
         for bad, named in cases:
             with self.subTest(bad):

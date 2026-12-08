@@ -242,7 +242,7 @@ class FileByKeyTest(_PmRepo):
                 self.assertEqual(user.key_file(self.home, key), home_file)
                 with self.assertRaises(ConfigError, msg=key) as cm:
                     user.writable_file(self.home, key)
-                self.assertIn('no PM repo pointer is set', str(cm.exception))
+                self.assertIn('no data repo pointer is set', str(cm.exception))
                 self.assertIn('tools/machine_setup.py --pm-repo', str(cm.exception))
                 self.assertIn(user.POINTER_DOC, str(cm.exception))
             self.assertEqual(user.readable_file(self.home), home_file)

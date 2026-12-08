@@ -297,7 +297,7 @@ class ManagedMode(ManagedBase):
             self.assertIsNone(managed.overlay_path(self.home))
             self.assertEqual(managed.overlay(self.home), {})
             code, out = self.run_it()
-        self.assertIn('WARNING: no overlay found at <PM repo>/.pm-kit/%s' % managed.OVERLAY, out)
+        self.assertIn('WARNING: no overlay found at <data repo>/.pm-kit/%s' % managed.OVERLAY, out)
         self.assertNotIn(home_overlay, out)
 
     def test_apply_is_refused_unless_elevated(self):

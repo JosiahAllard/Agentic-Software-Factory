@@ -79,7 +79,7 @@ class PmRepoWrapper(unittest.TestCase):
         for value in ('', ' '):
             code, out = self.run_ps1('-PmRepo', value)
             self.assertEqual(code, M.EXIT_USAGE, '%r: %s' % (value, out))
-            self.assertIn('-PmRepo needs the PM repository folder', out, value)
+            self.assertIn('-PmRepo needs the data repo folder', out, value)
             self.assertIsNone(self.passed(), value)
 
 

@@ -94,7 +94,7 @@ class PmRepoPath(AbsPath):
     """A RELATIVE_KEYS path: absolute, or written relative to the PM repository (resolved on read)."""
 
     def describe(self):
-        return 'absolute path, or relative to the PM repo'
+        return 'absolute path, or relative to the data repo'
 
 
 class Owned(T):
@@ -174,7 +174,7 @@ SCHEMA = {
     'guard_rules': Field(MapOf(Enum('deny', 'warn', 'off'), what='rule'), None, 'the guard\'s rule modes, {rule: deny|warn|off}, over the kit defaults (kitlib.guard.modes.DEFAULTS); set here only, never in .kit.json (docs/guard-core.md "Rule modes"); older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'pm_data': Field(Owned('kitlib.config.pmdata'), None, 'the worktree of the PM data branch: {path, branch, remote} (docs/pm-data-branch.md "Layout")'),
     'hub': Field(Owned('kitlib.hubclient.settings'), None, 'the Action Hub site settings: port, tunnel_port, store, commit_every_s, push (unset: on only when store is unset and pm_data is set), backlog_refresh_s, access: {team, aud, emails}; unset: every default, and the site still runs; older kit copies reject the key; set it only after every folder runs a kit that knows it'),
-    'pm_start': Field(Owned('kitlib.config.pm'), None, 'the PM repository settings the coordinator start, the hub and its jobs read: repos, repo_paths, sessions_file, reminders_file, eng_review and the like (docs/pm-start.md "Config")'),
+    'pm_start': Field(Owned('kitlib.config.pm'), None, 'the data repo settings the coordinator start, the hub and its jobs read: repos, repo_paths, sessions_file, reminders_file, eng_review and the like (docs/pm-start.md "Config")'),
     'coordinator_start': Field(Owned('kitlib.coordinatorstart'), None, 'the coordinator session-start settings'),
     'pm_watch': Field(Owned('kitlib.pmwatch'), None, "the hub session-watch job's settings (docs/session-watch.md)"),
     'launcher': Field(Owned('kitlib.launcher'), None, 'the session launcher settings: state folder, repos, account folders (docs/launcher.md "Settings")'),
@@ -716,10 +716,10 @@ def _leftover(h):
 
 
 MOVE_DOC = 'docs/kit-json.md "A machine config in the home folder"'
-POINTER_DOC = 'docs/machine-setup.md "PM repo pointer"'
+POINTER_DOC = 'docs/machine-setup.md "Data repo pointer"'
 # LEFTOVER's error: (the PM repository's policy file, the home file, the home file with each '
 # doubled for PowerShell's single-quoted string, MOVE_DOC).
-LEFTOVER_WHY = ("the machine config moved to the PM repository (%s); a copy is still in the home "
+LEFTOVER_WHY = ("the machine config moved to the data repo (%s); a copy is still in the home "
                 "folder (%s) and the kit stops until it is gone: remove it (Remove-Item -LiteralPath "
                 "'%s'), %s")
 
@@ -739,17 +739,17 @@ def locate(home=None, ptr=None):
 
     def unmoved(leftover, pm_file):
         if pm_file:
-            why = ('the machine config is still in the home folder (%s) and the PM repository has '
+            why = ('the machine config is still in the home folder (%s) and the data repo has '
                    'none (%s): move it there (%s)' % (leftover, pm_file, MOVE_DOC))
         else:
             why = ('the machine config is still in the home folder (%s), and the kit reads it from '
-                   'the PM repository now: set the PM repo pointer (tools/machine_setup.py '
-                   '--pm-repo, %s), then move it into the PM repository (%s)'
+                   'the data repo now: set the data repo pointer (tools/machine_setup.py '
+                   '--pm-repo, %s), then move it into the data repo (%s)'
                    % (leftover, POINTER_DOC, MOVE_DOC))
         return make(UNMOVED, leftover, why, leftover=leftover)
 
     if p.state == BAD_POINTER:
-        return make(BAD, home_file, 'the PM repo pointer cannot be used, so the machine config '
+        return make(BAD, home_file, 'the data repo pointer cannot be used, so the machine config '
                     'cannot be read: %s (%s)' % (p.error, POINTER_DOC))
     if p.state != OK_POINTER:
         leftover, why = _leftover(h)
@@ -865,14 +865,14 @@ def writable_file(home=None, key=None):
         if key in DROPPED_KEYS:
             raise ConfigError(_dropped(key, loc.folder))
         return loc.local if key in LOCAL_KEYS else loc.path
-    raise ConfigError('no PM repo pointer is set, so the machine config has no file to write%s '
-                      'to: set the pointer first (tools/machine_setup.py --pm-repo <PM repository>, '
+    raise ConfigError('no data repo pointer is set, so the machine config has no file to write%s '
+                      'to: set the pointer first (tools/machine_setup.py --pm-repo <data repo>, '
                       'an elevated owner step, %s)' % (' ' + key if key else '', POINTER_DOC))
 
 
 def _dropped(key, where):
     if key == 'pm_data':
-        return ("%s: pm_data is derived from the PM repo pointer and its repository's "
+        return ("%s: pm_data is derived from the data repo pointer and its repository's "
                 "kit-pm-data.json record; the machine config never holds it" % where)
     return '%s: %s is a key the move drops (%s); nothing reads it here' % (where, key, MOVE_DOC)
 

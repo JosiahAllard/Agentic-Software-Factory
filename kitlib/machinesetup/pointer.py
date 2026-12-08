@@ -1,4 +1,4 @@
-"""The --pm-repo mode (docs/machine-setup.md "PM repo pointer"): set the PM-repo pointer,
+"""The --pm-repo mode (docs/machine-setup.md "Data repo pointer"): set the PM-repo pointer,
 `HKLM\\SOFTWARE\\pm-kit` value `pm_repo` (kitlib.config.pointer), to the PM repository's work tree.
 
 The value is under HKLM, so --apply is refused unless the process is elevated; nothing elevates

@@ -46,7 +46,7 @@ def load(home=None):
         raise DelegationError('the machine config cannot be read, so neither can the delegation '
                               'list: %s' % loc.error)
     if loc.state != user.OK:
-        raise DelegationMissing('no PM repo pointer, so no delegation list: nothing is delegated')
+        raise DelegationMissing('no data repo pointer, so no delegation list: nothing is delegated')
     path = os.path.join(loc.folder, FILE_NAME)
     folder = os.path.dirname(path)
     if _linked(folder):

@@ -1,4 +1,4 @@
-"""The PM-repo pointer (kitlib.config.pointer; docs/kit-json.md "The PM repo pointer"), the
+"""The PM-repo pointer (kitlib.config.pointer; docs/kit-json.md "The data repo pointer"), the
 --pm-repo mode that sets it (kitlib.machinesetup.pointer, tools/machine_setup.py) and preflight's
 `pointer` line (kitlib.preflight.configline.pointer_line). The registry is never read or written
 here: every read goes through a fake registry module or the test fence, and every write through a
@@ -381,7 +381,7 @@ class PreflightLine(Fixture):
     @mock.patch('kitlib.platform.NAME', 'windows')
     def test_with_no_pointer_the_line_says_none_and_how_to_set_it(self):
         line = self.line(self.run_with(None)[1], 'pointer ')
-        self.assertTrue(line.startswith('pointer   none - no PM-repo pointer (HKLM\\SOFTWARE\\pm-kit '
+        self.assertTrue(line.startswith('pointer   none - no data repo pointer (HKLM\\SOFTWARE\\pm-kit '
                                         'pm_repo)'), line)
         self.assertIn('machine_setup.py --pm-repo', line)
 
@@ -406,12 +406,12 @@ class PointerLineWording(unittest.TestCase):
             return configline.pointer_line()
 
     def test_none_on_windows_names_the_registry_value(self):
-        self.assertIn('no PM-repo pointer (HKLM\\SOFTWARE\\pm-kit pm_repo);',
+        self.assertIn('no data repo pointer (HKLM\\SOFTWARE\\pm-kit pm_repo);',
                       self.line('windows', pointer.NONE))
 
     def test_none_on_linux_names_the_pointer_files(self):
         line = self.line('linux', pointer.NONE)
-        self.assertIn('no PM-repo pointer (pointer file /etc/pm-kit/pointer, else '
+        self.assertIn('no data repo pointer (pointer file /etc/pm-kit/pointer, else '
                       '<profile>/.config/pm-kit/pointer);', line)
         self.assertNotIn('HKLM', line)
 

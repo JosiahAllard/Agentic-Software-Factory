@@ -105,7 +105,7 @@ decides on gets its own `KEY: <reason>`; one it never restarts is in one `left d
 `autostart off`. The note says `every coordinator is running` only when there is none.
 
 Owner starts. The hub's Settings page asks for a repo's coordinator on an account (POST
-coordinators/start, the local owner's: kitlib.hubsite.apicoords); make publishes
+coordinators/start, the owner's: kitlib.hubsite.apicoords); make publishes
 `sources.coord_start(key, account)`, which queues it (RestartJob.request: newest per key wins) and
 runs the job at once through `sources.run_job` (serve sets it: jobs.Jobs.run_now) on a thread of its
 own, and `sources.coord_starts()`, what is queued and each key's last outcome. A run takes one

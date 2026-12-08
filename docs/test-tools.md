@@ -243,7 +243,7 @@ add --pid-hold to any run: the opt-in pid hold (section "The pid shield")
 - **Refusals (exit 2).** A checkout without its tools folder. A `--select` whose change list git could not read: no test runs, and the last line is `pytests FAILED | no test ran: git could not read the change list`.
 - **`--select`.** Takes `git diff --name-only --no-renames` from the merge-base with `--base` (default: gate-run.md "Default base"), plus untracked files, or the `--changed` list. These go through kitlib.tooldeps' selection.
 - **`--merged`** (a landing's merged-tree gate, a step's `merged_args`). The selection is the same one, over base..merge on the merged tree. When a tools path made it, the `whole_tree` classes are added as `module.Class` names, except a class whose module is already selected (kitlib/tooldeps/deps.py `selection`). It does not run every module for a tools change: a test the derived graph does not connect to the change runs in `--full` and the daily full run, through the step's `full_cmd`.
-- **`--audit`.** Fails a unit (`[FAIL] audit:` lines) for any read under the checkout that the tool_tests tables do not map to its module.
+- **`--audit`.** Fails a unit (`[FAIL] audit:` lines) for any read under the checkout that the tool_tests tables do not map to its module. The run scans the tools folder once, and the runner hands each child its module's reach (`--audit-reach`, kitlib/pytests/child.py `unit_reach`), so no child rescans. Known limit: a reach longer than the Windows command line fails its unit loudly (`could not start`).
 
 Keys, all in "tool_tests":
 

@@ -226,15 +226,14 @@ the process listing fails or times out); `queued` the repos whose start waits on
 launch.py's own output, whole for the local owner only (Request.full), each absolute path cut to
 `.../<its last part>` for any other caller, as a finding's are.
 
-`POST /api/v1/coordinators/start` (the local owner only) takes {repo, account}: `repo` a repo listed
-with a key, `account` `auto` or one of the launcher's accounts, compared as text (a number is taken as
-its text). The key is the repo's coordinator's, never the caller's. It queues `launch.py start
---session <key> --account <N>` on the hub's restart job, which runs it at once (docs/launcher.md "Hub
-restart", owner starts), and answers {queued, key, account}; the outcome shows in `last_start`. Local
-only means Request.full: the owner on this machine's listener, never through the tunnel. `via` does
-not decide it, since the hub's own page sends `web` too, and no `X-Hub-Via` header can claim the
-tunnel's. An agent, the owner through the tunnel, or a transport that asks for agent wording is
-`forbidden`; a repo not listed or with a `problem`, or an account not listed, is `invalid` naming the
+`POST /api/v1/coordinators/start` (the owner's, on this machine or through the tunnel) takes {repo,
+account}: `repo` a repo listed with a key, `account` `auto` or one of the launcher's accounts, compared
+as text (a number is taken as its text). The key is the repo's coordinator's, never the caller's. It
+queues `launch.py start --session <key> --account <N>` on the hub's restart job, which runs it at once
+(docs/launcher.md "Hub restart", owner starts), and answers {queued, key, account}; the outcome shows
+in `last_start`. As for the owner's other writes the route's role alone decides: through the tunnel
+only the Access-verified owner is the owner (docs/hub-remote-access.md "The strong owner"). An agent is
+`forbidden` on every listener; a repo not listed or with a `problem`, or an account not listed, is `invalid` naming the
 field; a hub with no restart job (no launcher state_dir) is `unavailable`. The hub never deletes a
 sessions.json entry.
 

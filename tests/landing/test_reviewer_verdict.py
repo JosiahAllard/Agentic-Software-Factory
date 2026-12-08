@@ -237,7 +237,7 @@ class ReviewerVerdict(GateRepoCase):
             for body, reason in [(report('SEND BACK', tip=self.tip), 'said SEND BACK'),
                                  (report('LAND', tip=self.main), 'does not name the tip'),
                                  (good.replace(CHECKS, ''), 'no Checks:'),
-                                 (good.replace(CHECKS, 'Checks: tests PASS'), 'lacks'),
+                                 (good.replace(CHECKS, 'Checks: tests PASS'), "Checks: line has scope missing, done-when missing"),
                                  (report('LAND', 'Done-when: UNMET', self.tip), 'UNMET')]:
                 with self.subTest(reason=reason):
                     native.plant(self.home, native.records(report=body))

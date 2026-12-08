@@ -168,6 +168,33 @@ class FiresTest(PushCase):
         self.assertLess(len(lines[0]), push.TODO_NOTE_PUSH_MAX + 200)
         self.assertIn('hub todos show %s' % tid, lines[0])
 
+    def test_an_answer_or_done_mark_whose_creator_is_gone_goes_once_to_its_repos_live_coordinator(self):
+        # red proof: before this change both went to the creator alone, no-live-session each try
+        # (Q-2626, owner, 2026-12-08)
+        for live, to in (({'kit'}, 'kit'), ((), 'zeta')):
+            with self.subTest(live=live):
+                self.push = ResolvingPush(live)
+                self.worker = self.make()
+                qid = self.ask(**{'from': 'zeta'})
+                tid = self.todo(**{'from': 'zeta'})
+                self.answer(qid)
+                self.done(tid)
+                self.worker.poll()
+                self.assertEqual([r for r, _t in self.push.calls], [to])
+                text = self.push.to(to)[0]
+                if to == 'zeta':
+                    continue                # nobody live: its creator, as before
+                self.assertIn('asked by zeta, which is not running', text)
+                self.assertIn('added by zeta, which is not running', text)
+                self.assertIn('no ack needed', text)
+                for step in ('todo ack', 'pending --for', 'questions done'):
+                    self.assertNotIn(step, text, 'a stand-in never acts on the item')
+                self.later(3 * 3600)
+                self.assertEqual(self.attempts('kit'), [1, 1], 'told once')
+                still = [p['id'] for p in self.ok('GET', '/pending', AGENT,
+                                                   query={'for': 'zeta'})['items']]
+                self.assertEqual(sorted(still), sorted([qid, tid]), 'still its creator\'s')
+
     def test_an_item_with_no_asker_is_pushed_to_nobody(self):
         # an older hub's question with no `from`, and the owner's own to-do: they stay on the hub
         qid = self.ask()
@@ -1054,7 +1081,8 @@ class FiledPushCase(PushCase):
     def bind(self, before, after=None, live=None):
         self.views = RecordViews(before, after)
         self.api = api.Api(self.store, views=self.views, clock=self.ticks,
-                           session_keys=lambda: {'kit', 'zeta'}, coordinators=dict)
+                           session_keys=lambda: {'kit', 'zeta'}, coordinators=dict,
+                           schedule_repos=lambda: [('kit', '', 'kit')])
         if live is not None:
             self.push = ResolvingPush(live)
         self.worker = self.make()
@@ -1306,14 +1334,28 @@ class FiledRecipientsTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
 
-    def test_an_answer_whose_filing_failed_goes_to_its_asker(self):
-        self.bind('pulled')
-        self.views.fail = HubError('store', 'disk full', 'views')
-        qid = self.ask_bound()
-        self.answer(qid)
-        self.worker.poll()
-        self.assertIsNotNone(self.store.get('questions', qid)['filing'])
-        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+    def test_an_answer_whose_filing_failed_goes_to_its_asker_naming_the_failure(self):
+        # red proof: before this change an asker that picked the answer up while it was being
+        # filed (pending lists it) was skipped as having it, and never heard the filing failed
+        for code, picked, says in (('store', False, 'The hub files it again'),
+                                   ('not_found', True, '--unfiled')):
+            with self.subTest(code=code):
+                self.push = FakePush()
+                self.bind('pulled')
+                self.views.fail = HubError(code, 'disk full', 'views')
+                qid = self.ask_bound()
+                if picked:
+                    self.views.during = lambda: self.pick_up('kit')
+                self.answer(qid)
+                self.worker.poll()
+                self.assertEqual(self.store.get('questions', qid)['filing']['code'], code)
+                self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+                text = self.push.to('kit')[0]
+                self.assertIn('not filed into record kit:EX-1 (%s)' % code, text)
+                self.assertIn(says, text)
+                self.later(push.schedule(1))
+                self.assertEqual(len(self.push.calls), 1 if picked else 2,
+                                 'a holder is sent it once; an asker that has not, until it does')
 
     def test_a_re_answer_seen_while_it_is_filed_reaches_an_asker_that_held_the_first(self):
         self.bind('pulled')

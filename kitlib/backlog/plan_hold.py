@@ -52,7 +52,8 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
     for it. A PULLED record is blocked only by whoever may stop its pull (stop_pull), and only
     with a `reason`: the one commit also clears the pull and pre-emption keys, which frees its
     scope, and a body line `Stopped on branch B at <tip>, branch kept.` goes before the `Blocked
-    on` line while that branch exists. The branch is never touched."""
+    on` line while that branch exists, with `Stopped pull session: S` after it when the pull had
+    a `pulled_session`. The branch is never touched."""
     refuse_machine_paths('--owner-ask', owner_ask)
     if reason is not None:
         refuse_machine_paths('--reason', reason)
@@ -161,6 +162,9 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
         subject += ': %s' % reason
         note = '%sBlocked on %s (%s): %s' % (stop[0] if stop else '', ', '.join(members),
                                              ctx.date(), reason)
+        if stop and stop[0] and rec.get('pulled_session'):
+            # the stopped pull's session, which its restore gives back (claim.restore_pull)
+            note += '\n' + claim.STOPPED_SESSION % rec.get('pulled_session')
         body = (body or '').rstrip('\n')
         body = (body + '\n\n' if body.strip() else '') + note + '\n'
         lines.append('  reason (in the body): %s' % reason)

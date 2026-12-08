@@ -5,7 +5,8 @@ fetches), then `run` on the opened Context, and shows Outcome.lines its own way.
 
   inputs(req)                 Usage for a request no plan should see: a required word of the
                               verb (policy.VERB_FIELDS) missing or blank, a word it does not
-                              take, `block --on deliberate` with no reason
+                              take, a missing record id (a hold's end is the plan's check,
+                              plan.hold_end_error)
   run(ctx, req, *, via, environ, tree) -> Outcome(lines, change, tip, rows, said)
                               the role check (policy.check), for `via` MCP a refusal of every
                               row only the owner may take (the owner's own call included), the
@@ -23,7 +24,6 @@ raises it. The audit module is imported only after a published write.
 import collections
 
 from . import opener, policy
-from . import record as rmod
 from .errors import IndexStale, Refusal, Usage
 
 CLI, MCP = 'cli', 'mcp'             # `via`: the writer (kitlib.backlog.audit writes it)
@@ -39,11 +39,6 @@ def inputs(req):
     for name in policy.VERB_FIELDS[req.verb][0]:
         if not _given(req.words.get(name)):
             raise Usage('`%s` needs `%s`, and it may not be blank' % (req.verb, name))
-    if req.verb == 'block':
-        err = rmod.block_citation_error(req.words['on'] or (), req.words['reason'],
-                                        req.words['owner_ask'])
-        if err:
-            raise Usage(err)
 
 
 def _given(value):

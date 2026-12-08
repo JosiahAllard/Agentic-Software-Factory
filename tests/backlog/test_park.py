@@ -40,7 +40,7 @@ class ParkPulled(StoreCase):
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         self.assertIsNone(self.ctx.liveness)
         with self.assertRaises(Refusal) as cm:
-            self.verb('set_status', 'FOO', 'parked', None)
+            self.verb('set_status', 'FOO', 'parked', 'Q-001')
         self.assertIn('pulled by %s' % OTHER, str(cm.exception))
         self.assertIn('a branch or worktree by that name exists', str(cm.exception))
         self.assertEqual(self.get('FOO').get('state'), 'pulled')
@@ -55,7 +55,7 @@ class ParkPulled(StoreCase):
 
     def test_anybody_parks_a_dead_pull(self):
         self.seed(priced('FOO', pulled_by='tools/gone', **PULLED))
-        change = self.verb('set_status', 'FOO', 'parked', None)
+        change = self.verb('set_status', 'FOO', 'parked', 'Q-001')
         self.assert_parked('FOO')
         self.assertIn('  was pulled_by: tools/gone (dead)', change.lines)
 
@@ -64,7 +64,7 @@ class ParkPulled(StoreCase):
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         asked = []
         self.ctx.liveness = lambda b: (asked.append(b), (None, None))[1]
-        change = self.verb('set_status', 'FOO', 'parked', None)
+        change = self.verb('set_status', 'FOO', 'parked', 'Q-001')
         self.assertEqual(asked, [OTHER])
         self.assert_parked('FOO')
         self.assertIn('  was pulled_by: %s (its worktree is dead)' % OTHER, change.lines)

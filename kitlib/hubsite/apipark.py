@@ -13,8 +13,8 @@ from .store import HubError
 # edited; an agent's to-do (todos_add) and a file approval (approvals_add) only when added. The
 # owner's act ends each: an answer (filed into the record), a to-do marked done or an approval
 # decided (either way: denied counts), which the hub's unblock-conditions job reads
-# (hubjobs.unblock_conditions); an approval that expires undecided keeps its line, and that
-# job pushes the coordinator of the approval's repository `approval-expired`.
+# (hubjobs.unblock_conditions), which also ends the line of an approval that expires undecided
+# or an ask gone from the hub store (ask_gone).
 ASKS = {
     'questions': ('question', 'question:%s answered', 'answered'),
     'todos': ('to-do', 'todo:%s done', 'done'),
@@ -26,8 +26,9 @@ ASKS = {
 _PARK_SAYS = {
     'blocked': 'the record waits on this %(noun)s: blocked on the owner until it is %(end)s',
     'already': 'the record waits on this %(noun)s',
-    'held': 'the record was held on the owner already: that hold keeps its own end',
-    'parked': 'the record is parked: the hub leaves a park as it is',
+    'held': 'the record was held on the owner already: the hub binds that hold to this '
+            '%(noun)s at its next pass',
+    'parked': 'the record is parked: the hub adds no line to a park',
     'gone': 'the record is completed or gone: nothing waits on this %(noun)s',
     'not_found': 'the record is completed or gone: nothing waits on this %(noun)s',
     'invalid': 'the backlog store refused to block the record: the PM handles it',
@@ -204,10 +205,12 @@ def _sweep_asks(api):
     body says the hub parked it on that ask: a question, a to-do or an approval) that no owner
     act will ever end: the ask is gone from the hub, or bound now to another record or none
     (unpark_item, reason `ask withdrawn` on the last line). An approval that expired undecided is
-    still there and keeps its line (it is withdrawn to drop it). The lines come from the
-    `record_asks` view. A line a person wrote is never dropped, so an owner's hold never ends on
-    the hub's word: one whose ask is gone is reported in the third list for the PM to clear by
-    hand. ([{id, record, unblocked}], [{id, code, message}], [{repo, id, q}])."""
+    still there, and the unblock-conditions job ends its line (ask_gone). The lines come from the
+    `record_asks` view. A line a person wrote is not dropped here: the unblock-conditions job
+    ends it when its ask is one the store gave and deleted (ask_gone), and one whose ask is
+    missing is also reported in the third list, for the PM to clear by hand when the store
+    cannot account for it (an id it never gave). ([{id, record, unblocked}], [{id, code,
+    message}], [{repo, id, q}])."""
     view = getattr(api.views, 'record_asks', None) if api.views is not None else None
     if not callable(view):
         return [], [], []

@@ -579,8 +579,9 @@ def decide_fields(key, doc_id, doc, decision, now):
 
 def withdraw_check(doc, now):
     """Only an undecided request is withdrawn by its requester: one pending, or stored pending
-    and expired undecided (its withdrawal drops the line it parked on a record, which the expiry
-    keeps: kitlib.hubsite.api approvals_delete). ApprovalError (code conflict, field status) for
+    and expired undecided (its withdrawal drops the line it parked on a record:
+    kitlib.hubsite.api approvals_delete; the unblock-conditions job ends that line on the expiry
+    too). ApprovalError (code conflict, field status) for
     a decided one (approved, denied, consumed, or an approval expired after its decision), the
     owner's record by then."""
     status = status_at(doc, now)

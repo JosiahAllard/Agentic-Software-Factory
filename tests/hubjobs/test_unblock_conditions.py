@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from kitlib.backlog import conditions as condmod
+from kitlib.backlog import plan as pmod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
@@ -28,6 +29,11 @@ FLAG = 'path:%%%s%%/flag exists' % VAR
 # than written out, which the owner-text scrub (tests/scrub) would read as a real record id.
 QID = 'Q' + '-4'
 OWNER = dict(state='blocked', blocked_on='owner', owner_ask='which build should ship?')
+# The job's clock in these tests (Readers today): a `date:` condition and the legacy step read it,
+# so a pass decides the same on any day the suite runs. A hold seeded here, with no block
+# commit, lapses LAPSE_DAYS after conditions.LEGACY_FROM.
+TODAY = '2026-12-08'
+LAPSES = condmod.lapse_day(None)
 
 
 class Ctx(object):
@@ -87,14 +93,19 @@ class Case(unittest.TestCase):
     def flag(self):
         open(os.path.join(self.flags, 'flag'), 'w').close()
 
-    def write(self, root, rid, member, cond):
-        self.writes.append((rid, member, cond))
-        return recordwrite.condition_met(root, rid, member, cond)
+    def write(self, root, rid, member, cond, gone=None):
+        self.writes.append((rid, member, cond) + ((gone,) if gone else ()))
+        return recordwrite.condition_met(root, rid, member, cond, gone)
 
-    def job(self, closed=None):
+    def counters(self, **top):
+        """The hub store's `_meta.json` id counters ({'Q': n, ...}): ids up to them were given."""
+        with open(os.path.join(self.hub, '_meta.json'), 'w', encoding='utf-8') as f:
+            json.dump({'revision': 1, 'counters': top}, f)
+
+    def job(self, closed=None, today=TODAY):
         return U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
                             lambda: U.Readers(self.hub, self.plugins,
-                                              closed or (lambda repo, rid: None)),
+                                              closed or (lambda repo, rid: None), today=today),
                             write=self.write)
 
     def get(self, rid):
@@ -133,7 +144,9 @@ class Pass(Case):
         before = self.tip()
         ctx = Ctx()
         note = self.job()(ctx)
-        self.assertEqual(note, 'unblocked kit:FOO, kit:QUX')
+        # OFF, OWN and TXT hold with no end the kit checks: the legacy step names their day
+        self.assertEqual(note, 'unblocked kit:FOO, kit:QUX; legacy holds lapse %s: kit:OFF, '
+                               'kit:OWN, kit:TXT' % LAPSES)
         self.assertEqual(sorted(ctx.events), [(U.EVENT, 'kit:FOO'), (U.EVENT, 'kit:QUX')])
         new = self.repo.git('rev-list', '%s..%s' % (before, smod.STORE_REF)).split()
         self.assertEqual(len(new), 2, 'one commit per cleared hold')
@@ -169,7 +182,7 @@ class Pass(Case):
                             reason='the flag came early, cleared by hand')
         tip, ctx = self.tip(), Ctx()
         job = U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
-                           lambda: U.Readers(self.hub, self.plugins, lambda repo, rid: None),
+                           lambda: U.Readers(self.hub, self.plugins, lambda repo, rid: None, today=TODAY),
                            write=self.write, snapshot=lambda root: stale)
         out = job(ctx)
         self.assertEqual(sorted(w[0] for w in self.writes), ['FOO', 'QUX'], 'both were tried')
@@ -218,7 +231,7 @@ def aid(n):
 class Approvals(Case):
     """An `owner` line `approval:A-n decided` (the hub parks a record on a file approval bound
     to it): approved or denied ends it (conditions.DECIDED); pending holds; one expired
-    undecided holds and is pushed to the PM once per line per job (approval-expired)."""
+    undecided ends it too, as an ask gone (U.ASK_EXPIRED)."""
 
     def setUp(self):
         Case.setUp(self)
@@ -241,23 +254,22 @@ class Approvals(Case):
                   encoding='utf-8') as f:
             json.dump(d, f)
 
-    def test_decided_either_way_clears_and_an_expired_one_is_pushed_once_and_held(self):
+    def test_decided_either_way_or_expired_undecided_clears_and_pending_holds(self):
         ctx, job = Ctx(), self.job()
         job(ctx)
-        self.assertEqual(sorted(ctx.events), [(U.EXPIRED_EVENT, 'kit:EXP:%s' % aid(5)),
-                                              (U.EVENT, 'kit:APR'), (U.EVENT, 'kit:DEN')])
-        for rid in ('APR', 'DEN'):
-            self.assertEqual(self.get(rid).get('state'), 'open', rid)
-        for rid, n in (('EXP', 5), ('PEN', 6)):
+        self.assertEqual(sorted(ctx.events), [(U.EVENT, 'kit:APR'), (U.EVENT, 'kit:DEN'),
+                                              (U.EVENT, 'kit:EXP')])
+        for rid in ('APR', 'DEN', 'EXP'):
             r = self.get(rid)
-            self.assertEqual((r.get('state'), r.all('until')),
-                             ('blocked', ['owner approval:%s decided' % aid(n)]), rid)
+            self.assertEqual((r.get('state'), r.all('until')), ('open', []), rid)
+        self.assertIn('backlog: unblock EXP from owner: %s: approval:%s decided'
+                      % (U.ASK_EXPIRED, aid(5)), self.log()[0] + self.log()[1] + self.log()[2])
+        r = self.get('PEN')
+        self.assertEqual((r.get('state'), r.all('until')),
+                         ('blocked', ['owner approval:%s decided' % aid(6)]))
         again = Ctx()
         job(again)
-        self.assertEqual(again.events, [], 'pushed once per line while the job runs')
-        restarted = Ctx()
-        self.job()(restarted)           # a hub restart: a new job pushes it once more
-        self.assertEqual(restarted.events, [(U.EXPIRED_EVENT, 'kit:EXP:%s' % aid(5))])
+        self.assertEqual(again.events, [], 'a rerun writes and pushes nothing')
 
     def test_an_approval_line_on_another_member_ends_and_expires_the_same_way(self):
         self.seed(rec('LIV', state='blocked', blocked_on='live-client',
@@ -268,10 +280,8 @@ class Approvals(Case):
         ctx = Ctx()
         self.job()(ctx)
         self.assertIn((U.EVENT, 'kit:LIV'), ctx.events)
-        self.assertIn((U.EXPIRED_EVENT, 'kit:LXP:%s' % aid(5)), ctx.events)
-        self.assertEqual(self.get('LIV').get('state'), 'open')
-        self.assertEqual((self.get('LXP').get('state'), self.get('LXP').all('blocked_on')),
-                         ('blocked', ['live-client']))
+        self.assertIn((U.EVENT, 'kit:LXP'), ctx.events)
+        self.assertEqual([self.get(rid).get('state') for rid in ('LIV', 'LXP')], ['open', 'open'])
 
     def test_decided_is_the_approvals_decided_statuses(self):
         # kitlib.backlog may not import the hub, so its copy is pinned here
@@ -291,6 +301,229 @@ class Approvals(Case):
             seconds=approvals.PENDING_TTL_S + 60)
         self.assertIs(r.approval_expired(aid(6), now=later), True)
         self.assertIsNone(U.Readers(None, self.plugins, None).approval_status(aid(3)))
+
+
+class Legacy(Case):
+    """The legacy step (conditions.legacy_end) through the real hub writes (recordwrite.bind and
+    lapse) under Session: hub-condition, with no role in the environment."""
+
+    def setUp(self):
+        Case.setUp(self)
+        # a hold's citations read hub ids of three digits or more (record.CITE_RE)
+        self.qid = 'Q' + '-400'
+        self.seed(rec('OWNQ', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build should ship?' % self.qid),
+                  rec('DEL', state='blocked', blocked_on='deliberate',
+                      body='Blocked on deliberate (2026-11-01): until the rework'),
+                  rec('DAY', state='blocked', blocked_on='condition',
+                      until='condition date:2026-12-01 reached'))
+        self.doc('questions', self.qid, 'open')
+
+    def test_an_owner_hold_is_bound_to_its_open_ask_and_ends_when_it_is_answered(self):
+        self.assertNotIn('PM_KIT_ROLE', os.environ)
+        ctx = Ctx()
+        note = self.job()(ctx)
+        self.assertEqual(note, 'unblocked kit:DAY; bound kit:OWNQ (question:%s answered); '
+                               'legacy holds lapse %s: kit:DEL' % (self.qid, LAPSES))
+        r = self.get('OWNQ')
+        self.assertEqual((r.get('state'), r.all('until')),
+                         ('blocked', ['owner question:%s answered' % self.qid]))
+        self.assertIn('Session: hub-condition', self.log()[0])
+        self.assertEqual(self.get('DAY').get('state'), 'open')      # its day came
+        tip, again = self.tip(), Ctx()
+        out = self.job()(again)                                     # bound once: no write
+        self.assertIsInstance(out, jobs.Skip)
+        self.assertEqual((self.tip(), again.events), (tip, []))
+        self.doc('questions', self.qid, 'answered')
+        self.job()(Ctx())
+        self.assertEqual(self.get('OWNQ').get('state'), 'open')
+
+    def test_a_hold_with_no_end_lapses_on_its_day(self):
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertIn('lapsed kit:DEL deliberate', note)
+        self.assertIn((U.EVENT, 'kit:DEL'), ctx.events)
+        r = self.get('DEL')
+        self.assertEqual(r.get('state'), 'open')
+        self.assertIn('Lapsed (%s): deliberate hold set ' % LAPSES, r.body)
+        self.assertEqual(self.get('OWNQ').all('until'), ['owner question:%s answered' % self.qid])
+
+    def test_a_hold_not_yet_due_is_not_lapsed_by_a_job_clock_ahead_of_the_write(self):
+        # the write checks the day again (plan_lapse): a job that reads a later day than the
+        # store's write writes nothing
+        with mock.patch.object(pmod.Context, 'date', lambda _self: TODAY):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertNotIn('lapsed', note)
+        self.assertEqual(self.get('DEL').get('state'), 'blocked')
+
+    def bound_doc(self, coll, doc_id, rid, status='open'):
+        """A hub ask bound to record `rid` of repo kit (its `record`)."""
+        with open(os.path.join(self.hub, coll, doc_id + '.json'), 'w', encoding='utf-8') as f:
+            json.dump({'id': doc_id, 'status': status, 'record': {'repo': 'kit', 'id': rid}}, f)
+
+    def test_a_to_do_bound_to_an_owner_hold_ends_it_when_done(self):
+        tid = 'T' + '-401'
+        self.seed(rec('LIVE', state='blocked', blocked_on='owner',
+                      owner_ask='%s: run the live check' % tid))
+        self.doc('todos', tid, 'open')
+        note = self.job()(Ctx())
+        self.assertIn('bound kit:LIVE (todo:%s done)' % tid, note)
+        self.assertEqual(self.get('LIVE').all('until'), ['owner todo:%s done' % tid])
+        self.doc('todos', tid, 'done')
+        self.job()(Ctx())
+        self.assertEqual(self.get('LIVE').get('state'), 'open')
+
+    def test_a_bind_an_answer_beat_to_the_store_writes_nothing_and_the_pass_goes_on(self):
+        # the owner's answer clears OWNQ's hold between the job's read and its bind
+        job = self.job()
+
+        def racing_bind(root, rid, conds, reason):
+            self.seed(rec('OWNQ', state='open', blocked_on='-',
+                          owner_ask='%s: which build should ship?' % self.qid))
+            return recordwrite.bind(root, rid, conds, reason)
+        job.bind = racing_bind
+        note = job(Ctx())                                       # no ConditionsFailed
+        self.assertEqual(note, 'unblocked kit:DAY; legacy holds lapse %s: kit:DEL' % LAPSES)
+        self.assertEqual((self.get('OWNQ').get('state'), self.get('OWNQ').all('until')),
+                         ('open', []))
+
+    def test_an_ask_bound_to_an_owner_hold_after_the_read_keeps_it_from_lapsing(self):
+        # OWNL cites no ask; one is posted bound to it while the pass runs: the hub's park
+        # writes nothing on a legacy owner hold, so the lapse asks the hub again in its write
+        qid = 'Q' + '-402'
+        self.seed(rec('OWNL', state='blocked', blocked_on='owner', owner_ask='which build?'))
+        job = self.job(today=LAPSES)
+
+        def posted_then_lapse(root, rid, member, since, who, open_asks):
+            if rid == 'OWNL':
+                self.bound_doc('questions', qid, 'OWNL')
+            return recordwrite.lapse(root, rid, member, since, who, open_asks)
+        job.lapse = posted_then_lapse
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = job(Ctx())
+        self.assertIn('lapsed kit:DEL deliberate', note)
+        self.assertNotIn('OWNL', note.split('lapsed')[1].split(';')[0])
+        self.assertEqual(self.get('OWNL').get('state'), 'blocked')
+        note = self.job()(Ctx())                                # the next pass binds it
+        self.assertIn('bound kit:OWNL (question:%s answered)' % qid, note)
+
+
+class AskGone(Case):
+    """A hub ask an `until` line waits on that will never be met ends the line as a met one does
+    (U.ask_gone): deleted from the hub store, when the store gave its id (its `_meta.json`
+    counter has reached it), or an approval that expired undecided (Approvals)."""
+
+    def test_a_deleted_question_or_to_do_bound_to_an_owner_hold_ends_it(self):
+        qid, tid = 'Q' + '-1410', 'T' + '-411'
+        self.seed(rec('LIVE', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build? %s: run the check' % (qid, tid)))
+        self.doc('questions', qid, 'open')
+        self.doc('todos', tid, 'open')
+        self.counters(Q=1420, T=420)
+        self.job()(Ctx())                   # the legacy step binds the hold to both asks
+        self.assertEqual(sorted(self.get('LIVE').all('until')),
+                         ['owner question:%s answered' % qid, 'owner todo:%s done' % tid])
+        os.remove(os.path.join(self.hub, 'questions', qid + '.json'))
+        ctx = Ctx()
+        note = self.job()(ctx)
+        self.assertEqual((note, ctx.events), ('line met, still held: kit:LIVE', []))
+        self.assertEqual(self.get('LIVE').all('until'), ['owner todo:%s done' % tid])
+        self.assertIn('backlog: unblock LIVE from owner: %s: question:%s answered'
+                      % (U.ASK_DELETED, qid), self.log()[0])
+        os.remove(os.path.join(self.hub, 'todos', tid + '.json'))
+        ctx = Ctx()
+        self.job()(ctx)
+        self.assertEqual(ctx.events, [(U.EVENT, 'kit:LIVE')])
+        r = self.get('LIVE')
+        self.assertEqual((r.get('state'), r.all('until')), ('open', []))
+        self.assertIn('%s: todo:%s done' % (U.ASK_DELETED, tid), self.log()[0])
+        self.assertIn('Session: hub-condition', self.log()[0])
+
+    def test_a_missing_ask_the_store_never_gave_is_not_told_and_holds(self):
+        qid = 'Q' + '-1430'
+        self.seed(rec('ASK', until='owner question:%s answered' % qid, **OWNER))
+        for top in ({}, {'Q': 1429}):       # no counter (a new or moved store), or below the id
+            if top:
+                self.counters(**top)
+            ctx = Ctx()
+            self.assertIsInstance(self.job()(ctx), jobs.Skip, top)
+            r = self.get('ASK')
+            self.assertEqual((r.get('state'), ctx.events), ('blocked', []), top)
+        self.counters(Q=1430)
+        self.job()(Ctx())
+        self.assertEqual(self.get('ASK').get('state'), 'open')
+
+    def test_an_id_under_the_stores_floor_is_not_told_and_holds(self):
+        # the store's question counter starts at its floor (hubsite.store ID_FLOOR), so an id
+        # under it, from before the store, was never given by it: missing is not deleted
+        old = 'Q' + '-978'
+        self.seed(rec('OLD', until='owner question:%s answered' % old, **OWNER))
+        self.counters(Q=1500)
+        self.assertEqual(U.Readers(self.hub, self.plugins, None).hub_status(old), condmod.NEVER)
+        ctx = Ctx()
+        self.assertIsInstance(self.job()(ctx), jobs.Skip)
+        self.assertEqual((self.get('OLD').get('state'), ctx.events), ('blocked', []))
+
+    def test_a_legacy_owner_hold_citing_an_id_the_store_never_gave_lapses(self):
+        # NEVER is no open ask: the hold lapses on its day, as one citing a deleted ask does;
+        # only a hub that cannot be read (here a `_meta.json` that will not parse) waits
+        old, ahead = 'Q' + '-978', 'Q' + '-1600'
+        self.seed(rec('OLD', state='blocked', blocked_on='owner', owner_ask='%s: which?' % old),
+                  rec('NEW', state='blocked', blocked_on='owner', owner_ask='%s: which?' % ahead))
+        with open(os.path.join(self.hub, '_meta.json'), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        r = U.Readers(self.hub, self.plugins, None)
+        self.assertEqual([r.hub_status(old), r.hub_status(ahead)], [None, None])
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertIn('legacy holds lapse (hub unread): kit:NEW, kit:OLD', note.note)
+        self.counters(Q=1500)
+        r = U.Readers(self.hub, self.plugins, None)
+        self.assertEqual([r.hub_status(old), r.hub_status(ahead)], [condmod.NEVER] * 2)
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertIn('lapsed kit:NEW owner, kit:OLD owner', note)
+        self.assertEqual([self.get(rid).get('state') for rid in ('NEW', 'OLD')], ['open', 'open'])
+
+    def test_a_damaged_ask_set_aside_is_not_told_and_holds(self):
+        # Store.open moves a document that will not parse to `_corrupt/<collection>/`: the ask
+        # is still there, damaged, so its line and a legacy hold citing it wait
+        qid, cited = 'Q' + '-1440', 'Q' + '-1441'
+        self.seed(rec('ASK', until='owner question:%s answered' % qid, **OWNER),
+                  rec('CIT', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build?' % cited))
+        self.counters(Q=1450)
+        aside = os.path.join(self.hub, '_corrupt', 'questions')
+        os.makedirs(aside)
+        for i, name in ((qid, qid + '.json'), (cited, cited + '.json.1')):
+            open(os.path.join(aside, name), 'w').close()
+        self.assertEqual([U.Readers(self.hub, self.plugins, None).hub_status(i)
+                          for i in (qid, cited)], [None, None])
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertEqual(ctx.events, [])
+        self.assertIn('legacy holds lapse (hub unread): kit:CIT', note.note)
+        for rid in ('ASK', 'CIT'):
+            self.assertEqual(self.get(rid).get('state'), 'blocked', rid)
+        for name in os.listdir(aside):              # the owner removes the damaged copies
+            os.remove(os.path.join(aside, name))
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            self.job(today=LAPSES)(Ctx())
+        self.assertEqual([self.get(rid).get('state') for rid in ('ASK', 'CIT')], ['open', 'open'])
+
+    def test_ask_gone_reads_only_a_hub_ask(self):
+        r = U.Readers(self.hub, self.plugins, None)
+        self.counters(Q=9, T=9)
+        self.assertIsNone(U.ask_gone(condmod.parse(FLAG), r))
+        self.assertIsNone(U.ask_gone(None, r))
+        self.assertEqual(U.ask_gone(condmod.parse('todo:T-3 done'), r), U.ASK_DELETED)
+        self.doc('todos', 'T-3', 'open')
+        self.assertIsNone(U.ask_gone(condmod.parse('todo:T-3 done'), r))
+        self.assertIsNone(U.ask_gone(condmod.parse('approval:%s decided' % aid(3)), r),
+                          'no approvals folder: cannot be told')
 
 
 class Watched(Case):
@@ -315,15 +548,23 @@ def user_path(*parts):
 
 class MachinePathWatched(Case):
 
-    def test_a_condition_holding_a_machine_path_is_not_watched(self):
-        # the unblock's reason would carry it, which the store refuses: it would fail every pass
+    def test_a_condition_holding_a_machine_path_is_not_watched_and_its_hold_lapses(self):
+        # the unblock's reason would carry it, which the store refuses: it would fail every pass,
+        # so the line is no end (conditions.has_end agrees) and the hold is a legacy one
         self.seed(rec('FOO', state='blocked', blocked_on='live-client',
                       until='live-client path:%s absent' % user_path('flag')))
         snap, _store = U.open_snapshot(self.repo.root)
         self.assertEqual(U.watched(snap), [])
+        self.assertFalse(condmod.has_end(snap.get('FOO'), 'live-client', U.machine_folders()))
         out = self.job()(Ctx())
         self.assertIsInstance(out, jobs.Skip)
+        self.assertIn('legacy holds lapse %s: kit:FOO' % LAPSES, out.note)
         self.assertEqual(self.writes, [])
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertIn('lapsed kit:FOO live-client', note)
+        self.assertEqual((self.get('FOO').get('state'), self.get('FOO').all('until')),
+                         ('open', []))
 
 
 class Faults(Case):
@@ -358,7 +599,7 @@ class Faults(Case):
                 raise OSError('gone')
             return U.open_snapshot(root)
         job = U.UnblockJob(lambda: ([('bad', 'broken'), ('kit', self.repo.root)], []),
-                           lambda: U.Readers(self.hub, None, lambda repo, rid: None),
+                           lambda: U.Readers(self.hub, None, lambda repo, rid: None, today=TODAY),
                            write=self.write, snapshot=snapshot)
         ctx = Ctx()
         with self.assertRaises(U.ConditionsFailed) as got:
@@ -444,7 +685,7 @@ class Readers(Case):
         job = U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
                            lambda: U.Readers(self.hub, self.plugins,
                                              U.RecordReader(Settings({'kit': self.repo.root}),
-                                                            snapshot=counted)),
+                                                            snapshot=counted), today=TODAY),
                            write=self.write, snapshot=counted)
         note = job(Ctx())
         self.assertIsInstance(note, jobs.Skip)      # FOO is open: the condition is not met

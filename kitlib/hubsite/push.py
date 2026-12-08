@@ -121,9 +121,7 @@ Jobs (the hub's timed jobs, kitlib.hubsite.jobs): job_event(name, event, detail=
 thread, owes one `job <name> <event> detail:<detail>` push when the event is one of JOB_EACH
 (each names one record, branch, session or run of one repository: owed once per detail):
 `unblocked`, `promote-revert`, `promote-red` and `promote-machine-red` go to the coordinator of
-the configured repository the detail's first field names (_coordinator_named), `approval-expired`
-to the coordinator of the expired approval's own repository (the detail's third field, read from
-the store: _coordinator). The session-watch job's `bgfail` (`<repo>:<run id>`) goes the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
+the configured repository the detail's first field names (_coordinator_named). The session-watch job's `bgfail` (`<repo>:<run id>`) goes the same way; its `idle` and `stopped` (`<repo>:<session>`) to a live coordinator of the repository only
 (LIVE_ONLY: _job_to takes the first live key of Api.named_keys, and with none live, or a host
 whose delivery object has no key-resolving `resolve`, the push is dropped at once, logged, never
 retried: stale news). Any other event, and one whose repository has no coordinator, is pushed
@@ -217,11 +215,6 @@ JOB_EACH = {
             'unblocked': 'A hub timed job cleared a hold whose `until` condition was met: the '
                          'record named in detail (<repo>:<ID>) is unblocked; `backlog.py show '
                          '<ID>` gives the commit. No reply is needed.',
-            'approval-expired': 'A hub approval expired undecided, and the record it was bound to '
-                                'stays blocked on the owner: detail is <repo>:<ID>:<A-n>. To '
-                                'drop its line, withdraw the approval (`hub.py approvals withdraw '
-                                '<A-n> --from <your key> --if-version N`); to ask again, add a '
-                                'new one with --record.',
             'promote-revert': 'The hub staging-promote job: a promotion of a staging branch ended '
                               'red, and its culprit hunt found the landing that turned it red. '
                               'Detail is <repo>:<landing sha10>. The local branch '
@@ -606,12 +599,6 @@ class PushWorker(object):
     def _job_to(self, owed):
         """The key a job push goes to (module docstring "Jobs"), '' for nobody."""
         parts = str(owed.get('detail') or '').split(':')
-        if owed['event'] == 'approval-expired':
-            try:
-                doc = self.store.get('approvals', parts[2]) if len(parts) > 2 else None
-            except HubError:
-                doc = None
-            return self._coordinator(doc.get('repo')) if isinstance(doc, dict) else ''
         if owed['event'] in LIVE_ONLY:
             with sessions_once():
                 keys = [k for k in self._api_list('named_keys', parts[0]) if k]

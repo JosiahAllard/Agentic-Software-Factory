@@ -3,8 +3,10 @@
 
   make(sources) -> jobs.Job | None   the job; None when launcher.repos names no repository
   UnblockJob(roots, readers, ...)    its run(ctx): one pass
-  Readers(hub_store, plugin_root, record_closed)
-                                     what a condition is read against (conditions.evaluate)
+  Readers(hub_store, plugin_root, record_closed, today=None)
+                                     what a condition is read against (conditions.evaluate),
+                                     and a hub ask's state for the legacy step (hub_status,
+                                     bound_asks)
 
 `block ID --on M --until "<condition>"` writes `until: M <condition>` on a record. Every EVERY_S
 the job reads each repository's store (launcher.repos, the store coord_restart.store_root
@@ -19,8 +21,8 @@ one line per ask (conditions.SEVERAL, read as AND): a met line of several drops 
 and the hold stays, with no push (recordwrite.condition_met's "dropped"); its last line clears it.
 
 Never acted on: free text (not one of the forms), a member the record is not blocked on, an
-`owner` member with any condition but a to-do, a question or an approval (the owner's own act; the job never
-clears the owner's hold on its own reading), a condition holding a machine path
+`owner` member with any condition but a to-do, a question or an approval (the owner's own act, or
+that ask gone: no other reading clears the owner's hold), a condition holding a machine path
 (kitlib.machinepaths: the store refuses it in the unblock's reason), and a condition that cannot
 be told (a hub document, a store or the plugin export root that cannot be read, a path that is
 not on a local drive (on Linux, not absolute or starting with `//`) after its %VAR% expansion or has a `..` part: conditions.evaluate's None). A coordinator
@@ -28,11 +30,11 @@ learns of the opened record from coord_restart's backlog wake (a stopped coordin
 gained it is restarted); a live one gets no push of its own.
 
 An `approval:A-n decided` line is met when the approval is approved, denied or consumed
-(conditions.DECIDED). One whose approval expired undecided stays (the record stays blocked) and
-the job pushes `approval-expired` (EXPIRED_EVENT) to the coordinator of the approval's repository,
-detail `<repo>:<ID>:<A-n>`, once per
-line per hub run: the memory of what was pushed is not kept, so a hub restart pushes each such
-line once more (a known limit). Withdrawing the approval drops the line (kitlib.hubsite.api).
+(conditions.DECIDED). A hub ask that will never be met ends its line the same way, with the
+reason `<gone>: <condition>` (ask_gone): a to-do, question or approval deleted from the hub store
+(ASK_DELETED: the store's id counter has reached its id, so the store gave it), or an approval
+that expired undecided (ASK_EXPIRED). The record comes back into `next`, and an owner hold that
+is still needed is asked again.
 
 Where each condition is read: a to-do, question or approval, the hub store's document on disk
 (read only, `<store>/todos/<T-n>.json`, `<store>/questions/<Q-n>.json`,
@@ -42,8 +44,19 @@ from it, with a commit that removed it: a file missing with no commit is not clo
 the file system; a plugin folder, the plugin
 export root (kitlib.pluginsource.layout settings, `export_dir`).
 
-Outcomes (kitlib.hubsite.jobs): nothing met is a skip; an unblock is a success whose note names
-the records. A store that cannot be read, or a write the store refused, is a failure once the
+The legacy step, on each store after its conditions: a hold an older plugin wrote with no end
+the kit checks (conditions.legacy_end: `deliberate`, `upstream:`, a free-text or missing `until`,
+an `owner` hold with no owner-event line, a park with no question). An owner hold whose cited or
+bound hub asks (record.hold_citations; Readers.bound_asks) are still open is bound to them
+(recordwrite.bind: one `until: owner <event>` line each, read as AND), so it ends as any owner
+hold does. Any other such hold lapses LAPSE_DAYS after it was set (Store.blocked_at: the day and
+Session: of its block commit), never before conditions.LEGACY_FROM + LAPSE_DAYS
+(recordwrite.lapse: the member cleared, or the park opened, with a `Lapsed (` body line that
+`next` shows). An owner hold never lapses while an ask it cites is open, and waits while the hub
+cannot be read. The note names each bind, each lapse and the day the others lapse.
+
+Outcomes (kitlib.hubsite.jobs): nothing met is a skip; an unblock, a bind or a lapse is a success
+whose note names the records. A store that cannot be read, or a write the store refused, is a failure once the
 pass has done what it could (health shows it; the runner pushes `failing` at the third in a row).
 A repository launcher.repos names whose store cannot be found is a note, not a failure.
 """
@@ -58,7 +71,6 @@ from kitlib.hubsite import jobs
 NAME = 'unblock-conditions'
 EVERY_S = 300
 EVENT = 'unblocked'
-EXPIRED_EVENT = 'approval-expired'      # an `approval:` line's approval expired undecided
 NOTE_MAX = 200
 # A path condition is read only on a local drive (a drive letter, a colon, then a slash or a
 # backslash; on Linux, an absolute path not starting with `//`): a UNC path (`\\host\share`) would
@@ -75,10 +87,99 @@ class Readers(object):
     questions and approvals cannot be told), `plugin_root` the plugin export root (None: plugin folders cannot
     be told), `record_closed(repo, rid)` True, False or None."""
 
-    def __init__(self, hub_store, plugin_root, record_closed):
+    def __init__(self, hub_store, plugin_root, record_closed, today=None):
         self.hub_store = hub_store
         self.plugin_root = plugin_root
         self.record_closed = record_closed
+        self._today = today
+        self._bound = None
+        self._counters = None
+        self._aside = {}
+
+    def today(self):
+        """The local day, `yyyy-mm-dd`: a `date:` condition and the legacy step's clock."""
+        if self._today is None:
+            import datetime
+            self._today = datetime.date.today().isoformat()
+        return self._today
+
+    def hub_status(self, hub_id):
+        """conditions.legacy_end's reading of hub ask `hub_id` (Q-, T- or A-): OPEN while it asks
+        the owner (a question or to-do `open`, an approval `pending`), ENDED for any other status,
+        and for a document that is not there, ABSENT (deleted) or NEVER (an id the store never
+        gave), or None (a damaged copy set aside: _missing); None when it cannot be told. The
+        legacy step and ask_gone both read it: only ABSENT is an ask gone."""
+        from kitlib.backlog import conditions as condmod
+        coll = {'Q': 'questions', 'T': 'todos', 'A': 'approvals'}.get((hub_id or ' ')[0])
+        if coll is None or not self.hub_store or not os.path.isdir(os.path.join(self.hub_store, coll)):
+            return None
+        if not os.path.exists(os.path.join(self.hub_store, coll, hub_id + '.json')):
+            return self._missing(coll, hub_id)
+        status = self._status(coll, hub_id)
+        if status is None:
+            return None
+        return condmod.OPEN if status in ('open', 'pending') else condmod.ENDED
+
+    def _missing(self, coll, hub_id):
+        """hub_status of ask `hub_id` of collection `coll` whose document is not in the hub store:
+        None while the store holds a damaged copy (set aside in `_corrupt/<collection>/`:
+        kitlib.hubsite.store set_aside_ids; the ask is still there) or its `_meta.json` cannot
+        be read; ABSENT, deleted, when the store gave the id (its counter has reached it and it is
+        not below the store's floor, ID_FLOOR: a counter starts there); NEVER otherwise (an id
+        from before the store, or another store's). Read once a pass."""
+        from kitlib.backlog import conditions as condmod
+        from kitlib.hubsite import store as hstore
+        if self._counters is None:
+            try:
+                with open(os.path.join(self.hub_store, hstore.META_NAME),
+                          encoding='utf-8-sig') as f:
+                    meta = json.load(f)
+            except FileNotFoundError:
+                meta = {}                   # a store that has given nothing yet
+            except (OSError, ValueError):
+                meta = None
+            got = meta.get('counters') if isinstance(meta, dict) else None
+            self._counters = (got if isinstance(got, dict) else {}) if meta is not None else False
+            self._aside = hstore.set_aside_ids(self.hub_store)
+        prefix, number = hub_id[:1], hub_id[2:]
+        if self._counters is False or hub_id in self._aside.get(coll, ()) or not number.isdigit():
+            return None
+        top = self._counters.get(prefix)
+        top = top if isinstance(top, int) and not isinstance(top, bool) else 0
+        return (condmod.ABSENT if hstore.ID_FLOOR.get(prefix, 1) <= int(number) <= top
+                else condmod.NEVER)
+
+    def bound_asks(self, repo, rid):
+        """The ids of the hub's open asks (questions, to-dos, approvals) bound to record `rid` of
+        `repo` (their `record`), read once a pass and only when a legacy owner hold asks."""
+        if self._bound is None:
+            self._bound = self._scan_bound()
+        return list(self._bound.get(((repo or '').lower(), rid), ()))
+
+    def bound_now(self, repo, rid):
+        """bound_asks read afresh, not once a pass: the lapse of an owner hold asks it inside its
+        write, so an ask posted bound to the record since the pass began keeps the hold."""
+        return list(self._scan_bound().get(((repo or '').lower(), rid), ()))
+
+    def _scan_bound(self):
+        """{(repo lowercased, rid): [hub id]} of every open ask bound to a record."""
+        got = {}
+        for coll in ('questions', 'todos', 'approvals'):
+            folder = os.path.join(self.hub_store, coll) if self.hub_store else None
+            try:
+                names = sorted(os.listdir(folder)) if folder else []
+            except OSError:
+                names = []
+            for name in names:
+                if not name.endswith('.json'):
+                    continue
+                doc = self._doc(coll, name[:-len('.json')])
+                record = doc.get('record') if doc else None
+                if (isinstance(record, dict) and doc.get('status') in ('open', 'pending')
+                        and isinstance(record.get('repo'), str)):
+                    key = (record['repo'].lower(), record.get('id'))
+                    got.setdefault(key, []).append(str(doc.get('id') or name[:-5]))
+        return got
 
     scope = None            # (store root, snapshot) of the repository being read: `at`
     why = None              # why the last resource_free could not tell
@@ -152,8 +253,7 @@ class Readers(object):
 
     def approval_expired(self, aid, now=None):
         """True when approval `aid` is still stored `pending` and expired undecided
-        (kitlib.ownerfiles.approvals status_at at `now`, default the current time); its hold stays
-        and the job pushes once (EXPIRED_EVENT)."""
+        (kitlib.ownerfiles.approvals status_at at `now`, default the current time): ask_gone."""
         doc = self._doc('approvals', aid)
         if doc is None or doc.get('status') != 'pending':
             return False
@@ -193,6 +293,28 @@ def local_path(path):
     return '..' not in re.split(r'[\\/]', path)
 
 
+ASK_DELETED = 'ask deleted'                       # ask_gone's reasons, condition_met's `gone`
+ASK_EXPIRED = 'approval expired undecided'
+
+
+def ask_gone(cond, readers):
+    """Why the hub ask `cond` (a Condition) waits on will never be met, which ends its line as a
+    met one does: ASK_DELETED, its document is gone from the hub store (Readers.hub_status
+    ABSENT: the store gave the id and the document is not there), or ASK_EXPIRED, an
+    approval still stored pending past its life. None for any other condition, an ask that may
+    still be met, or one that cannot be told. Asked only of a line not met."""
+    from kitlib.backlog import conditions as condmod
+    if cond is None or cond.kind not in condmod.OWNER_KINDS:
+        return None
+    status = getattr(readers, 'hub_status', None)
+    if callable(status) and status(cond.target) == condmod.ABSENT:
+        return ASK_DELETED
+    expired = getattr(readers, 'approval_expired', None)
+    if cond.kind == 'approval' and callable(expired) and expired(cond.target):
+        return ASK_EXPIRED
+    return None
+
+
 def open_snapshot(root):
     """(snapshot, store) of the store at `root`, read with no fetch, or (None, None) for the
     implicit store (the hub writes none: kitlib.hubsite.recordwrite). A store that cannot be read
@@ -206,69 +328,121 @@ def open_snapshot(root):
     return ctx.store.load(), ctx.store
 
 
-def watched(snap):
+def watched(snap, folders=None):
     """[(rid, member, condition)] of each blocked record's `until` lines whose member it is still
-    blocked on and that this job may act on: a readable condition, on `owner` an owner event
-    only, and no machine path in it (kitlib.machinepaths: the unblock's reason and commit subject
-    would carry it, which the store refuses, so the line would fail every pass)."""
-    from kitlib import machinepaths
+    blocked on and that this job may act on (conditions.ends: a readable condition, on `owner`
+    an owner event only, and no machine path in it, for the machine config's `folders`, read
+    here when None). A line left out is no end (conditions.has_end, the same test), so its hold
+    is a legacy one the legacy step lapses."""
     from kitlib.backlog import conditions as condmod
     from kitlib.backlog import record as rmod
-    folders = None
+    folders = machine_folders() if folders is None else folders
     out = []
     for rec in snap.readable:
         if rec.get('state') != 'blocked':
             continue
         members = rec.all('blocked_on')
-        for member, cond in rmod.until_lines(rec):
-            if member not in members or condmod.parse(cond) is None:
-                continue
-            if condmod.owner_error(member, cond):
-                continue
-            if folders is None:
-                folders = machinepaths.folders()[0]
-            if machinepaths.find(cond, folders):
-                continue
-            out.append((rec.id, member, cond))
+        out += [(rec.id, member, cond) for member, cond in rmod.until_lines(rec)
+                if member in members and condmod.ends(member, cond, folders)]
     return out
+
+
+def machine_folders():
+    """The machine config's `machine_path_folders` (kitlib.machinepaths.folders; unreadable: the
+    defaults), read once a pass and shared by watched and the legacy step, so the two agree on
+    which lines end a hold."""
+    from kitlib import machinepaths
+    return machinepaths.folders()[0]
+
+
+def _day(epoch):
+    import datetime
+    return datetime.date.fromtimestamp(epoch).isoformat()
+
+
+BIND_REASON = 'the open hub asks its owner hold cites'
 
 
 class UnblockJob(object):
     """One pass per run. `roots()` -> ([(repo, root)], notes): the stores to read; `readers()`
-    -> a fresh Readers for the pass; `write(root, rid, member, cond)` -> {"lines", "unblocked",
-    "dropped"} (recordwrite.condition_met); `snapshot(root)` -> (snapshot, store)
-    (open_snapshot)."""
+    -> a fresh Readers for the pass; `write(root, rid, member, cond[, gone])` -> {"lines",
+    "unblocked", "dropped"} (recordwrite.condition_met; `gone`, ask_gone's reason);
+    `snapshot(root)` -> (snapshot, store) (open_snapshot); `bind(root, rid, conds, reason)` -> {"lines", "bound"} and `lapse(root, rid,
+    member, since, who, open_asks)` -> {"lines", "lapsed"} (recordwrite's), the legacy step's
+    writes."""
 
-    def __init__(self, roots, readers, write=None, snapshot=None):
+    def __init__(self, roots, readers, write=None, snapshot=None, bind=None, lapse=None):
         self.roots = roots
         self.readers = readers
         self.write = write
         self.snapshot = snapshot or open_snapshot
-        # the (repo, rid, A-n) lines whose expiry this job has pushed: in memory, so a hub
-        # restart pushes each once more while its line stands (a known limit)
-        self.told = set()
+        self.bind = bind
+        self.lapse = lapse
 
-    def _expired(self, ctx, readers, repo, rid, cond):
-        """Push once (EXPIRED_EVENT, detail `<repo>:<ID>:<A-n>`) for an `approval:` line
-        whose approval expired undecided: the line stays and the record stays blocked."""
-        c = cond and cond.kind == 'approval'
-        check = getattr(readers, 'approval_expired', None)
-        if not c or not callable(check) or (repo, rid, cond.target) in self.told:
-            return
-        if check(cond.target):
-            self.told.add((repo, rid, cond.target))
-            ctx.event(EXPIRED_EVENT, '%s:%s:%s' % (repo, rid, cond.target))
+    def _legacy(self, ctx, readers, repo, root, snap, store, out, folders=None):
+        """The legacy step on one store (module docstring): bind, lapse, or note the day it
+        lapses. `out`: {"bound", "lapsed", "waits", "failed"} lists, added to. `folders`: the
+        pass's machine_folders, so a line watched leaves out is no end here either. An owner
+        hold's lapse reads the hub's open asks bound to the record again inside its write
+        (Readers.bound_now), so an ask posted since this pass read the hub keeps it."""
+        from kitlib.backlog import conditions as condmod
+        from kitlib.backlog import record as rmod
+        from kitlib.backlog.errors import Failure
+        from kitlib.hubsite.store import HubError
+        today = readers.today() if callable(getattr(readers, 'today', None)) else None
+        status = getattr(readers, 'hub_status', None) or (lambda _i: None)
+        bound_of = getattr(readers, 'bound_asks', None) or (lambda _r, _i: [])
+        bound_now = getattr(readers, 'bound_now', None) or (lambda _r, _i: [])
+        blocked_at = getattr(store, 'blocked_at', None)
+        for rec in snap.readable:
+            if rec.get('state') not in ('blocked', 'parked'):
+                continue
+
+            def start(member, rec=rec):
+                note = rmod.hold_note(rec, member)
+                got = blocked_at(rec.id, note.members if note else member, snap) \
+                    if blocked_at else None
+                return (_day(got[0]), got[1]) if got else (None, None)
+            owner = condmod.SEVERAL in rec.all('blocked_on')
+            try:
+                got = condmod.legacy_end(
+                    rec, today, start, status,
+                    bound=bound_of(repo, rec.id) if owner else (),
+                    cites=[i for i in rmod.hold_citations(rec) if condmod.owner_form(i)],
+                    folders=folders)
+            except Failure:
+                out['waits'].append(('history unread', '%s:%s' % (repo, rec.id)))
+                continue
+            name = '%s:%s' % (repo, rec.id)
+            try:
+                if got.binds and self.bind(root, rec.id, got.binds, BIND_REASON).get('bound'):
+                    out['bound'].append('%s (%s)' % (name, ', '.join(got.binds)))
+                for member, since, who in got.lapses:
+                    asks = (lambda rid=rec.id: bound_now(repo, rid)) \
+                        if member == condmod.SEVERAL else None
+                    if self.lapse(root, rec.id, member, since, who, asks).get('lapsed'):
+                        out['lapsed'].append('%s %s' % (name, member))
+                        ctx.event(EVENT, name)
+            except HubError as e:
+                out['failed'].append('%s: %s' % (name, e.message))
+                continue
+            for _member, day in got.waits:
+                out['waits'].append((day or 'hub unread', name))
 
     def __call__(self, ctx):
         from kitlib.backlog import conditions as condmod
         from kitlib.hubsite.store import HubError
         write = self.write
-        if write is None:
+        if write is None or self.bind is None or self.lapse is None:
             from kitlib.hubsite import recordwrite
-            write = recordwrite.condition_met
+            write = write or recordwrite.condition_met
+            self.bind = self.bind or recordwrite.bind
+            self.lapse = self.lapse or recordwrite.lapse
         roots, notes = self.roots()
         readers = self.readers()
         done, dropped, failed, count, unread = [], [], [], 0, []
+        legacy = {'bound': [], 'lapsed': [], 'waits': [], 'failed': failed}
+        folders = None
         for repo, root in roots:
             if ctx.stop.is_set():
                 break
@@ -285,19 +459,19 @@ class UnblockJob(object):
             at = getattr(readers, 'at', None)
             if callable(at):
                 at(root, snap)
-            for rid, member, cond in watched(snap):
+            folders = machine_folders() if folders is None else folders
+            for rid, member, cond in watched(snap, folders):
                 count += 1
                 parsed = condmod.parse(cond)
                 met = condmod.evaluate(parsed, readers)
                 if met is None and parsed.kind == 'resource':
                     unread.append('%s:%s: %s not told (%s)' % (
                         repo, rid, parsed.target, getattr(readers, 'why', None) or 'unknown'))
-                if met is False:
-                    self._expired(ctx, readers, repo, rid, parsed)
-                if met is not True:
+                gone = None if met is True else ask_gone(parsed, readers)
+                if met is not True and gone is None:
                     continue
                 try:
-                    out = write(root, rid, member, cond)
+                    out = write(root, rid, member, cond, gone) if gone else                         write(root, rid, member, cond)
                 except HubError as e:
                     failed.append('%s:%s: %s' % (repo, rid, e.message))
                     continue
@@ -307,14 +481,23 @@ class UnblockJob(object):
                 elif out.get('dropped'):
                     # one `owner` line of several met: the line goes, the hold stays (no push)
                     dropped.append('%s:%s' % (repo, rid))
+            if not ctx.stop.is_set():
+                self._legacy(ctx, readers, repo, root, snap, store, legacy, folders)
+        waits = {}
+        for day, name in legacy['waits']:
+            waits.setdefault(day, []).append(name)
         note = '; '.join(
             unread      # first: the cut below must not drop why a condition is not told
             + (['unblocked %s' % ', '.join(done)] if done else [])
             + (['line met, still held: %s' % ', '.join(dropped)] if dropped else [])
+            + (['bound %s' % ', '.join(legacy['bound'])] if legacy['bound'] else [])
+            + (['lapsed %s' % ', '.join(legacy['lapsed'])] if legacy['lapsed'] else [])
+            + ['legacy holds lapse %s: %s' % (day if day[0].isdigit() else '(%s)' % day,
+                                              ', '.join(waits[day])) for day in sorted(waits)]
             + notes)[:NOTE_MAX]
         if failed:
             raise ConditionsFailed('; '.join(failed + ([note] if note else []))[:NOTE_MAX * 2])
-        if not done and not dropped:
+        if not done and not dropped and not legacy['bound'] and not legacy['lapsed']:
             return jobs.Skip(('no condition met (%d watched)' % count
                               + ('; ' + note if note else ''))[:NOTE_MAX])
         return note

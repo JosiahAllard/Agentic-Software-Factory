@@ -95,10 +95,9 @@ approval:A-n decided`, and the body line names the asker, `pm` for an approval. 
 any to-do edit and an `op` approval take no `record` (`invalid`, field `record`). The hub's
 `unblock-conditions` job ends the hold when the to-do is done or the approval is decided, approved or
 denied (docs/hub-push.md "Push notifications"); withdrawing or deleting the item drops its line. An approval that
-expires undecided keeps its line, and the job pushes `approval-expired` to the coordinator of its
-repository, which may then withdraw it. The refile job makes a failed park again and its full pass sweeps a gone item's
-line, for all three kinds. Known limits: a hub restart pushes an expired approval's line again, and a reopened to-do
-does not park its record again.
+expires undecided, or an item gone from the hub store, ends its line too (the job's `ask_gone`), so the
+record comes back into `next`. The refile job makes a failed park again and its full pass sweeps a gone item's
+line, for all three kinds. Known limit: a reopened to-do does not park its record again.
 
 #### Filing the answer
 The hub files the owner's answer to a bound question into the record itself, in this order
@@ -152,8 +151,10 @@ is not made yet is parked (a question, a to-do, an approval). It also sweeps eve
 `question:Q-n answered` lines (`_sweep_asks`, read with no fetch): a line the hub wrote (the body says
 `asked as Q-n on the Action Hub`) whose question is gone, or now bound to another record or none, is
 dropped as a withdraw drops it (a drop that fails is logged, `<qid>: record not unparked: <why>`). A
-line a person wrote is never dropped: one whose question is gone is logged (`<repo>:<ID>: owner line
-cites missing Q-n`), for the owner to clear by hand. A crash after step 1 or after step 2 is mended there.
+line a person wrote is not dropped here: one whose question the store gave and deleted is ended by the
+`unblock-conditions` job (`ask_gone`, docs/hub-push.md "Push notifications"), and one whose question is
+missing is logged (`<repo>:<ID>: owner line cites missing Q-n`), for the owner to clear by hand when the
+store never gave it. A crash after step 1 or after step 2 is mended there.
 An unbound question is never filed: its asker logs it or marks it done.
 
 Each later run does only what is due: a filing or park that failed with a code to retry (`store`,

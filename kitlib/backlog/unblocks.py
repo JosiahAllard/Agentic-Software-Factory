@@ -1,6 +1,6 @@
 """What each record holds up: its transitive dependents through `item:` blockers, the count and
-the best price among them. `offer.rank_key` ranks by it (docs/backlog.md "next: the rank");
-the stored priority is never changed.
+the best price among them. `offer.rank_key` ranks by it, an unpriced blocker of priced work at
+that price (docs/backlog.md "next: the rank"); the stored priority is never changed.
 """
 from collections import deque
 
@@ -38,13 +38,30 @@ class Unblocks(object):
         self.cycle = store_read.find_cycle(edges)
 
     def effective(self, rec):
-        """The best of `rec`'s own price and its dependents' best; None when `rec` is unpriced
-        (it has no rank, whatever it holds)."""
-        if not rmod.is_band(rec.get('priority')):
-            return None
-        own = int(rec.get('priority'))
+        """The best of `rec`'s own price and its dependents' best. An unpriced record inherits
+        its dependents' best, so a blocker of priced work is offered at that price; None when it
+        is unpriced and holds up no priced record (it has no rank)."""
         best = self.best.get(rec.stem)
+        if not rmod.is_band(rec.get('priority')):
+            return best[0] if best else None
+        own = int(rec.get('priority'))
         return min(own, best[0]) if best else own
+
+    def roots(self, snap):
+        """`[(rec, best, count)]`: each record holding up priced work that nothing can pull
+        because it waits itself, held on a member other than `item:` or parked: the root of its
+        chain, which `next` names (ROOT HOLD lines). The best-priced first, then the most held."""
+        out = []
+        for rec in snap.readable:
+            best = self.best.get(rec.stem)
+            state = rec.get('state')
+            if best is None or state not in ('blocked', 'parked'):
+                continue
+            if state == 'blocked' and all(m.startswith('item:') or m == '-'
+                                          for m in rec.all('blocked_on')):
+                continue
+            out.append((rec, best, self.count.get(rec.stem, 0)))
+        return sorted(out, key=lambda t: (t[1][0], -t[2], t[0].id))
 
     def why(self, rec):
         """`unblocks N, best pK: ID`, or `unblocks N` when no dependent is priced; None when it

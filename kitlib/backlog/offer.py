@@ -434,8 +434,10 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
                folded=None, capacity=None, branch=None, narrow=None, session_live=None,
                shared=()):
     """`((offers, passed), refusals, ranks)`. `holding` are the live pulls whose scopes are taken
-    first. `cap` None offers every startable record (`next --all`), with the same pass-overs. `unmet(rec)` -> `[(member, why)]` gates `requires:`. Only records whose `session:`
-    equals `session` are offered; another session's record takes its scope silently. A record
+    first. `cap` None offers every startable record (`next --all`), with the same pass-overs. `unmet(rec)` -> `[(member, why)]` gates `requires:`. Only records of `session` are offered:
+    their `session:` equals it, or (with `session_live`) is a stopped full name of its stem
+    (SessionLiveness.succeeds: a successor owns its predecessor's records; plain `next`, `session`
+    None, never does); another session's record takes its scope silently. A record
     passed over on a collision names the holder: a live pull by id and branch, another session's
     record by id and session, a record already in this offer as `(offered above)`. A record of
     `session` whose scope collides only with live pulls, and that would otherwise be offered (every
@@ -464,9 +466,9 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
     without one it is passed over as today.
     `session_live` (None: every other session's record reserves, as before; else a
     SessionLiveness) is asked of another session's record (one with a `session:`) about to take
-    its place: a session not running takes nothing, scope or resource, and is added to
-    `session_live.idle`; one whose liveness cannot be read reserves as before, its holder named
-    `(liveness unread, so reserved)`.
+    its place: one no session of whose stem is running (a key's, or a full name's) takes nothing,
+    scope or resource, and is added to `session_live.idle`; one whose liveness cannot be read
+    (no stem, or several) reserves as before, its holder named `(liveness unread, so reserved)`.
     `shared` (`.kit.json` "backlog".shared_paths): a scope pair where either member is one of
     them is no collision (scope.members_collide); an offer lists each such pair it met in
     Offer.shares. Nothing is written."""
@@ -484,7 +486,8 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
     live_ids = set(id(r) for r in holding)
 
     def own(r):
-        return r.get('session') == session
+        return r.get('session') == session or (
+            session_live is not None and session_live.succeeds(r.get('session'), session))
 
     def startable(r):
         """Whether `r`, its scope collision aside, passes the checks an offer of it would make:
@@ -646,7 +649,8 @@ def blocker_summary(passed, top=5):
 
 def launcher_stems():
     """{sessions.json key: stem} of the launcher's sessions.json (docs/launcher.md "State
-    files"); a record's `session:` is such a key. Raises when it cannot be read."""
+    files"); a record's `session:` is such a key or a full session name of one of these stems.
+    Raises when it cannot be read."""
     from kitlib.launcher import settings, state
     return {k: e.get('stem') for k, e in state.entries(state.read_sessions(settings.load()))}
 
@@ -666,12 +670,14 @@ def _failure(exc):
 
 class SessionLiveness(object):
     """`live(session)` -> `(True|False, None)` or `(None, why it cannot be read)`, never a raise:
-    True when a running session's name is of the stem sessions.json gives that key (any
-    account, any recycle: lookup.of_stem, which running_stem uses; a stem that only prefixes
-    another's name is not). `sessions()` and `names()` (default
-    launcher_stems, running_names) are each read at most once, and the process list only for a
-    key that has a stem. `idle` [(record id, session)]: the records next_offer let take no place
-    because their session is not running."""
+    True when a running session's name is of the session's stem (stem_of: a sessions.json key's
+    stem, or the one stem a full session name such as `x-coordinator-a1` is of; any account, any
+    recycle: lookup.of_stem, which running_stem uses; a stem that only prefixes another's name is
+    not). `succeeds(tag, session)`: whether `session` owns records tagged with a stopped full
+    name of its own stem. `sessions()` and `names()` (default launcher_stems, running_names) are
+    each read at most once, and the process list only for a session that has a stem. `idle`
+    [(record id, session)]: the records next_offer let take no place because no session of their
+    stem is running."""
 
     def __init__(self, sessions=None, names=None):
         self._sessions_reader = sessions or launcher_stems
@@ -688,13 +694,33 @@ class SessionLiveness(object):
                 setattr(self, attr, (None, _failure(exc)))
         return getattr(self, attr)
 
-    def live(self, session):
+    def _stem(self, value):
+        """`(stem, None)` or `(None, why)`: a sessions.json key's stem, else the one stem
+        `value` is a session name of (lookup.of_stem); none, or several, is no stem."""
+        from kitlib.launcher import lookup
         stems, why = self._read('_stems', self._sessions_reader)
-        if why is None:
-            stem = (stems or {}).get(session)
-            if not isinstance(stem, str) or not stem:
-                why = 'session %s is not in sessions.json' % session if session not in (
-                    stems or {}) else 'session %s has no stem in sessions.json' % session
+        if why is not None:
+            return None, why
+        stems = stems or {}
+        if value in stems:
+            stem = stems[value]
+            if isinstance(stem, str) and stem:
+                return stem, None
+            return None, 'session %s has no stem in sessions.json' % value
+        fits = set(s for s in stems.values()
+                   if isinstance(s, str) and s and lookup.of_stem(value, s))
+        if len(fits) == 1:
+            return fits.pop(), None
+        if fits:
+            return None, 'session %s matches several stems in sessions.json' % value
+        return None, 'session %s is not in sessions.json' % value
+
+    def stem_of(self, value):
+        """The stem `value` (a sessions.json key or a full session name) names, or None."""
+        return self._stem(value)[0] if value else None
+
+    def live(self, session):
+        stem, why = self._stem(session)
         if why is None:
             names, why = self._read('_names', self._names_reader)
             if why is None:
@@ -702,6 +728,21 @@ class SessionLiveness(object):
                 return any(lookup.of_stem(n, stem) for n in names), None
         self.unread[session] = why
         return None, why
+
+    def succeeds(self, tag, session):
+        """True when `session` (a key or a full name) owns a record tagged `tag`: `tag` is a full
+        session name, not a key, of the same stem as `session`, and that exact name is not
+        running (a stopped predecessor). False when anything cannot be read; never a raise."""
+        if not tag or not session or tag == session:
+            return False
+        stems, why = self._read('_stems', self._sessions_reader)
+        if why is not None or tag in (stems or {}):
+            return False
+        stem = self.stem_of(tag)
+        if stem is None or stem != self.stem_of(session):
+            return False
+        names, why = self._read('_names', self._names_reader)
+        return why is None and tag not in names
 
 
 def idle_lines(session_live):
@@ -1415,12 +1456,12 @@ def not_offered_why(rec, passed, session=None):
         return 'it is unprioritised, so it has no rank and is never offered'
     if bucket == UNCLASSIFIED:
         return 'it cannot be classified: %s' % why
+    for p in passed:        # only an owned record is passed over (a successor's included)
+        if p.rec is rec:
+            return 'it was passed over at rank %s: %s' % (p.rank, p.why)
     if rec.get('session') != session:
         if rec.get('session'):
             return ('it belongs to session `%s`, so only `next --session %s` offers it'
                     % (rec.get('session'), rec.get('session')))
         return 'it has no `session:`, and `--session %s` offers only that session\'s records' % session
-    for p in passed:
-        if p.rec is rec:
-            return 'it was passed over at rank %s: %s' % (p.rank, p.why)
     return 'it is not in the offer'

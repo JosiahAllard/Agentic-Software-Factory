@@ -245,14 +245,16 @@ class Manifests(unittest.TestCase):
         servers = json.loads(files[cc.MCP_REL])
         self.assertEqual(sorted(servers), ['mcpServers'])
         for name, script, more in (('machine-lock', 'lock_server.py', []), ('hub', 'hub_server.py', []),
-                                   ('blender', 'blender_server.py', []), ('kit', 'kit_server.py', ['kit'])):
+                                   ('blender', 'blender_server.py', []), ('comfy', 'comfy_server.py', []),
+                                   ('kit', 'kit_server.py', ['kit'])):
             server = servers['mcpServers'][name]
             self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')
             self.assertTrue(os.path.isfile(os.path.join(ROOT, *server['args'][0].split('/'))))
         # The owner's decision: only the read-only servers run without a prompt under approval policy never.
         approval = {name: server.get('default_tools_approval_mode') for name, server in servers['mcpServers'].items()}
-        self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None})
+        self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None,
+                                    'comfy': None})
         self.assertFalse([p for p in files if '/hooks' in p[len(cc.SHELL_REL):]], 'no hooks file is rendered')
         hooks = cc.renderer().hooks()['hooks']
         self.assertEqual(sorted(hooks), sorted(registry.host('codex').capabilities.hook_events))
@@ -283,7 +285,7 @@ class Manifests(unittest.TestCase):
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         windows = json.loads(files[cc.MCP_REL])
         linux = json.loads(files['hosts/codex/shell/mcp.linux.json'])
-        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'hub', 'kit', 'machine-lock'])
+        self.assertEqual(sorted(linux['mcpServers']), ['blender', 'comfy', 'hub', 'kit', 'machine-lock'])
         for name, server in windows['mcpServers'].items():
             self.assertEqual(server['command'], 'python')
             self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
@@ -307,7 +309,7 @@ class Manifests(unittest.TestCase):
                 claude |= set(json.load(f)['mcpServers'])
         # less the kit coordinator server: Claude only for now (docs/mcp-port.md "Owner decisions" Q2)
         self.assertEqual(codex, claude - {'kit-coord'})
-        self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'kit'})
+        self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'comfy', 'kit'})
 
     def test_the_hook_events_must_match_hosts_json(self):
         r = cc.renderer()

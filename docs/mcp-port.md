@@ -71,7 +71,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 | `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (the pointer only, checked with `verdicts.design_go` first) | `mcp-kit-coord`: lead |
 | `kit-land` | landing | verdict_add, verdict_carry (lead row), land_submit, land_result, gate_run, gate_result | `mcp-kit-land`: lead, lander |
 | `machine-lock` | read | unchanged: read-only (Q3, decided) | all |
-| `hub`, `blender`, `comfy` | as today | unchanged; `comfy`, not yet on main, is kitlib/comfymcp (the comfy work, F6), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
+| `hub`, `blender`, `comfy` | as today | unchanged; `comfy` is kitlib/comfymcp (the comfy work, F6), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
 
 - Landing has its own server, apart from the lead's worktree tools: the lander needs it and must not
   get worktree tools, and it is the highest-risk path.
@@ -80,7 +80,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - **Why a grant is per server.** The mechanisms observed today act on a whole server. Claude:
   SESSION_CUT can hold `_plugin_deny(server)` (hosts/claude/adapter/content.py), `launch.py --mcp`
   turns a cut server on, and a capability renders as `mcp__plugin_<plugin>_<server>__*` (mcp-blender),
-  where `<plugin>` is `pm-kit`, or for blender the creative pack's plugin `pm-kit-creative`.
+  where `<plugin>` is `pm-kit`, or for blender and comfy the creative pack's plugin `pm-kit-creative`.
   The kit servers use only the last for subagents: Q5 decided that sessions start all of them. Codex:
   `policy.screen` judges by tool name; a per-server enable in Codex's own config is INFERRED. A
   per-tool grant is INFERRED on both hosts (a Claude `tools:` entry naming one MCP tool, a Codex

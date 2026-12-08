@@ -15,8 +15,11 @@ not pass), each paired with the same class at the merge base in a throwaway tree
 control), and then, whole and in the red run's step order, every FAIL step whose failures
 carry a runner (no control; its ids are judged from that run's reports, judge_reports) and
 every step the red run did not reach (NOT RUN), in the form the red run ran it (its full_cmd
-only after a --full red run). Nothing is reused: every class and step runs again. It writes a
-rerun record and says FLAKE or REAL.
+only after a --full red run). Nothing is reused: every class and step runs again. A class is
+judged on its own ids, whatever else failed its step. A test that failed in a step rerun whole
+and that the red run did not fail is named and recorded with the classes (new_failures), so it
+counts toward failed twice; a step whose log names no test is said, and counts nothing. It writes
+a rerun record and says FLAKE or REAL.
 
 FLAKE: every failing id passed at the tip, every step rerun whole passed, warned or skipped, no
 step was uncovered, and no id that failed on the tip has failed twice on the branch
@@ -25,7 +28,8 @@ of that rerun (failure_counts), `not run` included: a whole step that dies early
 it carried failed again. The
 control is information only: a red control never turns a REAL into a FLAKE; it is said and
 recorded as `also red at base`; a control past the time limit is recorded `timed out`, neither
-red nor green. A FLAKE prints the `backlog.py add` line the builder reports;
+red nor green. A FLAKE prints the `backlog.py add` line the builder reports, and so does a REAL
+for the red-run classes that passed their rerun (none for a test that failed only in the rerun);
 the coordinator decides on filing it.
 
 A landing (landing.checks) takes a tip with no gate-OK record that lands it when
@@ -956,12 +960,23 @@ def report_steps(red):
             if s.get('status') == 'FAIL' and any(f.get('runner') for f in s.get('failures') or [])]
 
 
+def _class_entry(cls, step, mine, ids, log):
+    """The rerun record's entry of the class `cls` of a step rerun whole (`step`), whose failures
+    `mine` (their runner, env, cwd and scope are the first one's) were judged `ids` {id: status}:
+    it passes (tip 'pass') when every id is `ok`; there is no control."""
+    first = mine[0]
+    return {'cls': cls, 'step': step, 'runner': first.get('runner'),
+            'env': dict(first.get('env') or {}), 'cwd': first.get('cwd') or '',
+            'scope': first.get('scope'), 'ids': ids,
+            'tip': 'pass' if all(st == 'ok' for st in ids.values()) else 'fail', 'log': log,
+            'control': 'not run', 'control_log': None}
+
+
 def judge_reports(top, whole, results, since):
-    """The rerun record's class entries of the `whole` steps (report_steps) once they ran again:
-    one per step and class, {cls, step, runner, env, cwd, scope, ids: {id: status}, tip, log,
-    control: 'not run', control_log: None}. `results`: the rerun's step results; `since`: its
-    start, epoch seconds (kitlib.gate.reports judge). A class passes (tip 'pass') when its step
-    passed, warned or was skipped and every id of it is `ok`."""
+    """The rerun record's class entries (_class_entry) of the `whole` steps (report_steps) once
+    they ran again, one per step and class, each judged on its own ids: another test failing the
+    step fails the step (the verdict), not the class. `results`: the rerun's step results;
+    `since`: its start, epoch seconds (kitlib.gate.reports judge)."""
     by = {r['name']: r for r in results}
     out = []
     for name, failures in whole:
@@ -969,13 +984,39 @@ def judge_reports(top, whole, results, since):
         got = reports.judge(failures, _read(r.get('log')), top, since)
         for cls in dict.fromkeys(f['cls'] for f in failures):
             mine = [f for f in failures if f['cls'] == cls]
-            ids = {f['id']: got.get(f['id'], 'not run') for f in mine}
-            ok = r.get('status') in PASSING and all(st == 'ok' for st in ids.values())
-            out.append({'cls': cls, 'step': name, 'runner': mine[0]['runner'], 'env': {},
-                        'cwd': mine[0].get('cwd') or '', 'scope': mine[0].get('scope'),
-                        'ids': ids, 'tip': 'pass' if ok else 'fail', 'log': r.get('log'),
-                        'control': 'not run', 'control_log': None})
+            out.append(_class_entry(cls, name, mine,
+                                    {f['id']: got.get(f['id'], 'not run') for f in mine},
+                                    r.get('log')))
     return out
+
+
+def _key(f):
+    return f['id'], json.dumps(f.get('env') or {}, sort_keys=True)
+
+
+def new_failures(top, red, results, since, cwds):
+    """`(entries, uncovered)` of the tests that failed in the steps the rerun ran whole (`results`:
+    the red run's FAIL report steps and its NOT RUN steps) and that the red run did not fail:
+    each FAIL step's own log is read as a red run's is (cover_step; `cwds`: {step: its directory
+    in the tree `top`}; `since`: the rerun's start), and the ids, with their mode, the red run
+    named are left out. `entries`: one _class_entry a step, class and mode, every id 'failed';
+    `uncovered`: why a FAIL step's failing tests cannot be named; nothing of it is counted."""
+    named = {_key(f) for s in red['steps'] for f in s.get('failures') or []}
+    entries, uncovered = [], []
+    for r in results:
+        if r.get('status') != 'FAIL':
+            continue
+        got = cover_step(r, cwds.get(r['name']), top, since)
+        uncovered += got['uncovered']
+        if not got['failures'] and not got['uncovered']:     # as uncovered_of says a red one
+            uncovered.append('%s: FAIL with no failing test parsed' % r['name'])
+        fresh = [f for f in got['failures'] if _key(f) not in named]
+        groups = {}
+        for f in fresh:
+            groups.setdefault((f['cls'], _key(f)[1]), []).append(f)
+        entries += [_class_entry(cls, r['name'], mine, {f['id']: 'failed' for f in mine},
+                                 r.get('log')) for (cls, _), mine in groups.items()]
+    return entries, uncovered
 
 
 def _control_tree(top, cfg, base, say):
@@ -1106,6 +1147,7 @@ def rerun_gate(root, slug=None, log_dir=None, say=None, book_kw=None):
     if missing:
         return G.Outcome(G.REFUSED, ['REFUSED: the gate has no step %s now' % ', '.join(missing)])
     steps = [built[n] for n in again]
+    cwds = {s.name: reports.inside(top, s.cwd or top) for s in steps}
     checks, options, why = runner.load_checks(cfg, steps)
     if checks is None:
         return G.Outcome(G.REFUSED, ['REFUSED: %s' % why])
@@ -1191,6 +1233,15 @@ def rerun_gate(root, slug=None, log_dir=None, say=None, book_kw=None):
     results = out['steps']
     flake = flaky(out)
     done += judged(out)
+    passed = [c for c in done if c['tip'] == 'pass']
+    fresh, unnamed = new_failures(top, red, [r for r in results if r['name'] in again],
+                                  since_of(started), cwds)
+    for c in fresh:
+        say('FAIL  %s at the tip, failed in the step %s rerun whole, which its red run did not '
+            'fail it in; no control' % (c['cls'], c['step']))
+    for u in unnamed:
+        say('rerun whole, its failing tests cannot be named (%s); nothing of it is counted' % u)
+    done += fresh
     after, _ = gitstatus.status(top)
     head_now, _ = refs.head(top)
     void = None
@@ -1221,6 +1272,12 @@ def rerun_gate(root, slug=None, log_dir=None, say=None, book_kw=None):
             'report this line to your coordinator, who decides on filing it:',
             '  ' + add_line(top, branch, head, classes + judged(out))]
         return G.Outcome(G.OK, lines, verdict=verdict, record=path)
+    if fresh:
+        lines.append('failed in this rerun, not in its red run: %s' % ', '.join(
+            t for c in fresh for t in c['ids']))
+    if verdict == REAL and passed:
+        lines += ['these red-run tests passed their rerun; report this line to your coordinator, '
+                  'who decides on filing it:', '  ' + add_line(top, branch, head, passed)]
     head_line = ('RERUN VOID: %s; the tip does not land on this rerun' % void if void else
                  'RERUN REAL: a failing test failed again, or a step did not pass: the failure is '
                  'real, and the tip never lands on it')

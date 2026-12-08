@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -16,6 +17,8 @@ PARENT = '00000000-0000-4000-8000-000000000002'
 TURN = '00000000-0000-4000-8000-000000000003'
 MODEL = 'gpt-6.2-astra'
 NEXT = '00000000-0000-4000-8000-000000000004'
+ROOT = '00000000-0000-4000-8000-000000000005'     # the parent's turn that started a child's turn
+FIXTURES = Path(__file__).parent / 'fixtures' / 'code_review'
 DELETE = object()      # a case value: remove the key instead of setting it
 
 
@@ -133,12 +136,121 @@ class CodeReview(unittest.TestCase):
             'nested completion': rows[:4] + [dict(rows[4], type='response_item')],
             'earlier writable turn': writable + later,
             'later unfinished turn': rows + later[:-1],
-            'later abort': rows + later[:1] + [dict(rows[4], payload={'type': 'turn_aborted', 'turn_id': NEXT})],
             'reroute': rows[:3] + [dict(rows[3], payload={'type': 'model_reroute', 'turn_id': TURN})] + rows[3:],
         }
         for name, changed in cases.items():
             with self.subTest(name):
                 self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
+
+    def test_only_a_plain_interrupt_before_the_answer_may_abort_a_turn(self):
+        rows, later = records(), records(turn=NEXT)[1:]
+        for start in (rows[1], later[0]):
+            start['payload']['root_turn_id'] = ROOT
+
+        def abort(turn=TURN, **fields):
+            payload = {'type': 'turn_aborted', 'turn_id': turn, 'reason': 'interrupted', 'root_turn_id': ROOT}
+            return dict(rows[4], payload=dict(payload, **fields))
+
+        got = self.read(deepcopy(rows[:3] + [abort()] + later))
+        self.assertEqual((got.status, got.turn, got.models), ('verified', NEXT, (MODEL,)))
+        cases = {
+            'later abort': rows + later[:1] + [dict(rows[4], payload={'type': 'turn_aborted', 'turn_id': NEXT})],
+            'abort before its context': rows[:2] + [abort()] + later,
+            'abort after its answer': rows[:4] + [abort()] + later,
+            'root differs from its start': rows[:3] + [abort(root_turn_id=NEXT)] + later,
+            'start has no root': [rows[0], dict(rows[1], payload={'type': 'task_started', 'turn_id': TURN}),
+                                  rows[2], abort(root_turn_id=None)] + later,
+            'another reason': rows[:3] + [abort(reason='error')] + later,
+            'another turn': rows[:3] + [abort(NEXT)] + later,
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                got = self.read(deepcopy(changed))
+                self.assertEqual((got.status, got.reason), ('unverifiable', 'unsupported turn abort'))
+        got = self.read(deepcopy(rows + later[:2] + [abort(NEXT)]))   # a completed turn, then an aborted last one
+        self.assertEqual((got.status, got.reason),
+                         ('unverifiable', 'rollout has an incomplete turn or no completed review'))
+
+    def test_response_metadata_is_closed_and_names_only_own_turns(self):
+        rows = records()
+        seen_173 = {'history_sequence': 3, 'sampled_through_sequence': 3, 'client_authored': False,
+                    'user_input_order': 1, 'fallback_token_limit_override': 9,
+                    'retained_source': {'complete': True, 'revision': '',
+                                        'id': {'message_id': '', 'role': 'assistant', 'turn_id': TURN}}}
+        seen_167 = {'client_authored': False, 'mcp_attribution': {}}
+        response = dict(rows[2], type='response_item', payload={'type': 'message'})
+        for metadata in (seen_173, seen_167):
+            self.assertEqual(self.read(rows[:3] + [dict(response, metadata=metadata)] + rows[3:]).status,
+                             'verified')
+        other_turn = deepcopy(seen_173)
+        other_turn['retained_source']['id']['turn_id'] = NEXT
+        def with_response(**fields):
+            return rows[:3] + [dict(response, **fields)] + rows[3:]
+
+        cases = {
+            'on a context row': rows[:2] + [dict(rows[2], metadata={})] + rows[3:],
+            'not an object': with_response(metadata=[]),
+            'another envelope key': with_response(extra={}),
+            'unknown key': with_response(metadata={'future_key': 1}),
+            'inherited message': with_response(metadata={'inherited_user_message': True}),
+            'retained across windows': with_response(metadata={'retain_across_windows': True}),
+            'retained from another turn': with_response(metadata=other_turn),
+            'retained source without a turn': with_response(metadata={'retained_source': {'id': {}}}),
+        }
+        for name, changed in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
+
+    def test_a_pre_turn_opening_stays_refused(self):
+        """CLI 0.174 opens a thread with a context and settings before its first start: not yet
+        supported."""
+        rows = records()
+        settings = {'type': 'thread_settings_applied', 'thread_id': CHILD,
+                    'thread_settings': {'model': MODEL, 'reasoning_effort': 'high', 'approval_policy': 'never',
+                                        'permission_profile': rows[2]['payload']['permission_profile']}}
+        opening = {'context': dict(rows[2], payload=dict(rows[2]['payload'], turn_id='auto-compact-0')),
+                   'settings': dict(rows[1], payload=settings)}
+        for name, row in opening.items():
+            with self.subTest(name):
+                self.assertEqual(self.read(deepcopy(rows[:1] + [row] + rows[1:])).status, 'unverifiable')
+
+    def test_real_analyst_rollouts(self):
+        """Cut from real CLI 0.167 analysts and scrubbed; forkall_3 keeps only its forked header."""
+        expected = {'review_1': ('verified', None),     # its report has no verdict line 'sendback_2': ('verified', 'SEND BACK'),
+                    'forkall_3': ('unverifiable', 'unread')}
+        for name, (status, verdict) in expected.items():
+            with self.subTest(name):
+                rows = [json.loads(line) for line in (FIXTURES / (name + '.jsonl')).read_text('utf-8').splitlines()]
+                rid = rows[0]['payload']['id']
+                plant(self.home, rows, child=rid)
+                got = ADAPTER.agent_code_review()(rid, self.env)
+                self.assertEqual((got.status, got.verdict_result()[1]), (status, verdict))
+                if status == 'verified':
+                    self.assertEqual((got.models, got.effort), ((MODEL,), 'high'))
+                else:
+                    self.assertEqual(got.reason, 'unsupported rollout header or history')
+
+    def test_real_fixtures_are_scrubbed(self):
+        uuid = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', re.I)
+        placeholder = re.compile(r'00000000-0000-4000-8000-0000000001[0-9]{2}')
+        for path in sorted(FIXTURES.glob('*.jsonl')):
+            with self.subTest(path.name):
+                text = path.read_text('utf-8')
+                self.assertIsNone(re.search(r'user-[A-Za-z0-9]{20,}', text))
+                self.assertEqual([u for u in uuid.findall(text) if not placeholder.fullmatch(u)], [])
+                rows = [json.loads(line) for line in text.splitlines()]
+                turns = {r['payload']['turn_id'] for r in rows if r['payload'].get('type') == 'task_started'}
+                for row in rows:
+                    retained = row.get('metadata', {}).get('retained_source')
+                    if retained:
+                        self.assertIn(retained['id']['turn_id'], turns)
+                        self.assertEqual((retained['id']['message_id'], retained['revision']), ('', ''))
+                    if row['type'] == 'session_meta':
+                        meta = row['payload']
+                        for key in ('creator_user_id', 'creator_account_id', 'cwd', 'git',
+                                    'runtime_workspace_roots', 'base_instructions', 'account_scoped'):
+                            self.assertFalse(meta.get(key), key)
+                        self.assertFalse(meta['context_window'].get('window_id'))
 
     def test_native_envelopes_require_valid_utc_times(self):
         for index in range(len(records())):

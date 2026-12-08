@@ -88,7 +88,8 @@ HOOKS = (
 MCP_SERVERS = {'machine-lock': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/lock_server.py']},
                'hub': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/hub_server.py']},
                'blender': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/blender_server.py']},
-               'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']}}
+               'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']},
+               'kit-coord': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-coord']}}
 
 
 # The plugin each MCP_SERVERS server is in: a pack's server is in its pack's plugin

@@ -932,12 +932,16 @@ def plugin_sources(kit, home, event):
 
 # The kit plugin's MCP tools an account's settings allow once the plugin is enabled
 # (plugin.edit_settings): exactly the lock's three (lock_wait_change and lock_stats stay out), and
-# the whole kit read server, every tool of which is a read (docs/mcp-port.md Q5, "start all and allow by stage").
-# INFERRED: Claude Code matches a server rule by its exact name, so the kit write servers
-# (kit-records, ...) are not covered; the guard's kit-mcp-grant refuses them either way. Only the
+# the whole kit read server, every tool of which is a read (docs/mcp-port.md Q5, "start all and allow by stage"),
+# and the kit coordinator server once its stage is built (F3; the owner's allow-by-stage rule), whose tools the guard's
+# kit-mcp-grant and the server's own ceiling let through only for the coordinator, the owner and a
+# role whose capabilities are `all`.
+# INFERRED: Claude Code matches a server rule by its exact name, so the other kit write servers
+# (kit-records, kit-land) are not covered; the guard's kit-mcp-grant refuses them either way. Only the
 # owner widens a permissions grant.
 PLUGIN_ALLOW = ('mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
-                'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit')
+                'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit',
+                'mcp__plugin_pm-kit_kit-coord')
 REPLACED_EVENT = 'SessionStart'
 
 

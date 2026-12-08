@@ -614,6 +614,36 @@ def design_approval(root, branch, reader):
     return (rid, None) if why is None else (None, why)
 
 
+def publish_design(worktree, rid, reader):
+    """Publish `rid`'s design review into the linked worktree `worktree` (the kit-coord tool
+    design_review_publish; docs/mcp-port.md F3): the worktree's branch, judged by design_go with
+    checks a-i as the guard's design-first runs them (the design file's hash included, no writer),
+    `reader` the host's review reader (None: NO_READER); on a pass the pointer is written
+    (records.design_review.write_pointer), never the pass record. `(lines to show, None)`, or
+    `(None, why)` when it refuses or git gives no answer (nothing written)."""
+    why = dr.pointer_token_why(rid)
+    if why:
+        return None, why
+    branch, why = refs.current_branch(worktree)
+    if branch is None:
+        return None, 'git cannot tell the branch of %s: %s' % (worktree, why)
+    if not branch:
+        return None, 'the worktree %s has a detached HEAD: a design review approves a branch' % worktree
+    path, why = repo.git_path(worktree, dr.POINTER)
+    if path is None:
+        return None, 'git cannot name the git dir of %s: %s' % (worktree, why)
+    said = (reader(rid) if reader is not None else NO_READER) if rid else None
+    design, why = design_go(rid, said, branch, sha=dr.file_sha256)
+    if why:
+        return None, 'not published: %s' % why
+    try:
+        dr.write_pointer(os.path.dirname(path), rid)
+    except OSError as e:
+        return None, '%s cannot be written: %s' % (path, e)
+    return ['published %s: %s (branch %s, design %s sha256:%s)' % (
+        dr.POINTER, rid, branch, design[0], design[1])], None
+
+
 def _git_diff(cwd, args, base, tip):
     out, why = gitcmd.run_text(['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff',
                                 '--src-prefix=a/', '--dst-prefix=b/']

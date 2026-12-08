@@ -4,20 +4,23 @@ Low-level design of `kitlib/kitmcp`, the kit's own MCP servers, and their entrie
 
 ## Contract
 
-- **One Server, one tool module per server.** `kitmcp.SERVERS` names each built server and its tool module; today only `kit`, the read tools (`kitmcp.read`). Every name is a `kitlib.host.content.KIT_SERVERS` name; the write servers (`kit-records`, `kit-coord`, `kit-land`) have capabilities but no module yet.
+- **One Server, one tool module per server.** `kitmcp.SERVERS` names each built server and its tool module; `kit`, the read tools (`kitmcp.read`), and `kit-coord`, the coordinator's (`kitmcp.coord`). Every name is a `kitlib.host.content.KIT_SERVERS` name; the other write servers (`kit-records`, `kit-land`) have capabilities but no module yet.
 - **A tool calls what its CLI calls.** Each handler checks its arguments, then calls the kitlib function the CLI calls, with the arguments the CLI would pass, and returns that function's lines and exit code. No tool holds logic of its own; kitlib imports inside a handler stay lazy, so `initialize` and `tools/list` load almost nothing.
-- **No identity argument.** The session name is read once, when the Server starts, from `kitlib.host.sessionmark.SESSION_NAME_ENV` (None when unset or empty) and handed to every handler. A subagent's calls run in its session's server process (INFERRED; docs/mcp-port.md "Long runs"), so the name is the session's, never the subagent's. No schema has a `session`, `role` or `branch` property; the branch a tool looks at is `ref`.
+- **No identity argument.** The session name is read once, when the Server starts, from `kitlib.host.sessionmark.SESSION_NAME_ENV` (None when unset or empty) and handed to every handler in a `Caller(session, review, host)`, `review` being the host's design review reader the entry passes in (None: the host has none) and `host` the hosts.json name of the host the entry serves (None: hosts.json's default), never read from `PM_KIT_HOST`. A subagent's calls run in its session's server process (INFERRED; docs/mcp-port.md "Long runs"), so the name is the session's, never the subagent's. No schema has a `session`, `role` or `branch` property; the branch a tool looks at is `ref`.
 - **Every tool takes `checkout`**: absolute, judged by its real path, a git work tree; its top level is what the handler gets (`server.checkout`). The read tools never fetch.
 - **Read only.** Every `kit` tool is annotated `readOnlyHint: true`. The `kit` server is open to every caller: Claude grants it as the `mcp-kit` capability in every role file; Codex's `policy.screen` opens `mcp__kit__<tool>` for exactly the names in `read.TOOLS` (`kit_read_call`). Neither host asks before a read: Claude's allow rule `mcp__plugin_pm-kit_kit` (machine setup's `PLUGIN_ALLOW` and the managed settings; INFERRED: it matches the `kit` server by exact name, not the write servers by prefix), and on Codex `default_tools_approval_mode = "approve"` on the `kit` entry (the owner's read-only approval decision; not verified from a plugin mcp.json). The write servers are the guard's `kit-mcp-grant` (docs/guard-rules.md): a role whose role file does not list the server's capability is refused its tools, the owner's own session excepted.
-- **The entry** boots the kit (`boot/kitboot.py`) before it imports kitlib, takes one argument, a `SERVERS` name, and refuses any other (or none) on stderr with exit 2. stdout carries only the protocol.
+- **The session ceiling.** For a write server the Server reads the session's role once, at start (`policy.cli_role`): the owner, or a role whose role file lists the server's capability or is `capabilities: all` (`content.role_lists`), gets its tools; any other role, or an unlisted session, is listed none and every call is `refused`. It stands beside the guard's `kit-mcp-grant`, so a host with no grant check still fails closed. The read server has none.
+- **`kit-coord`** (docs/mcp-port.md F3; Claude only, Q2): `worktree_new` (`new.check_args`, then `new.create` with no wait, in the folder of `Caller.host`), `worktree_remove` (`remove.remove`) and `design_review_publish` (`verdicts.publish_design`, which returns `(lines, why)`: design_go's checks a-i, then `design_review.write_pointer`, never the pass file; a refusal's Instead is the coordinator's own Write of the pointer). The worktree tools take the main checkout only; a removed or published tree must be one folder directly in this host's worktree folder (`coord._slug`, on `holders.canon`): another host's folder (refused by name, with no route: those trees are the owner's), a scratch tree, the main checkout and a path below a worktree are refused; only a registered tree outside the folders gets `worktree_remove.py` as its Instead, whose own checks decide. Annotated `readOnlyHint: false, destructiveHint: true`; allowed by `mcp__plugin_pm-kit_kit-coord`; granted to the coordinator (`mcp-kit-coord`).
+- **The entry** boots the kit (`boot/kitboot.py`) before it imports kitlib, takes one argument, a `SERVERS` name, and refuses any other (or none) on stderr with exit 2. stdout carries only the protocol. Claude's entry hands the Server `ADAPTER.agent_review()`; the Codex entry serves only the read server (`ON_CODEX`; the write servers are Claude only for now, Q2).
 
 ## Packages and files
 
 | Path | Holds |
 |---|---|
 | `kitmcp/__init__.py` | `SERVERS`, `tool_module(name)` |
-| `kitmcp/server.py` | `Server` (tool list, `call`, `handle` over `mcpwire.dispatch`), `checkout`, `result`, `refusal`, `tool_error`, `split_instead` |
-| `kitmcp/read.py` | The 18 read tools: `TOOLS` (description and schema each), `READ_ONLY`, `INSTRUCTIONS`, one `t_<name>(args, session)` each |
+| `kitmcp/server.py` | `Server` (tool list, `call`, `handle` over `mcpwire.dispatch`), `Caller`, `ceiling`, `checkout`, `result`, `refusal`, `tool_error`, `split_instead` |
+| `kitmcp/read.py` | The 18 read tools: `TOOLS` (description and schema each), `READ_ONLY`, `INSTRUCTIONS`, one `t_<name>(args, caller)` each |
+| `kitmcp/coord.py` | The 3 coordinator tools (F3), `_main` and `_slug` |
 
 ## Results and errors
 
@@ -43,8 +46,8 @@ A new tool: a `TOOLS` row and a `t_<name>` handler over an existing kitlib funct
 
 ## Tests
 
-`tests/kitmcp` (each tool's call and error result, the server contract, the entry as a process); `tests/codex/test_content.py`, `test_entries.py` and `test_guard.py` (the Codex manifest, entry and screen).
+`tests/kitmcp` (each tool's call and error result, the server contract, the ceiling, `kit-coord`'s refusals, the entries as processes); `tests/codex/test_content.py`, `test_entries.py` and `test_guard.py` (the Codex manifest, entry and screen).
 
 ## Reference
 
-docs/mcp-port.md ("Servers and tools", "Shared wiring and results", F1), docs/modules/base-design.md (the wire, `mcpwire`).
+docs/mcp-port.md ("Servers and tools", "Shared wiring and results", F1, F3), docs/modules/base-design.md (the wire, `mcpwire`).

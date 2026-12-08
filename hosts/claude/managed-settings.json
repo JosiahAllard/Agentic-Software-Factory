@@ -6,6 +6,7 @@
       "mcp__plugin_pm-kit_machine-lock__lock_run",
       "mcp__plugin_pm-kit_machine-lock__lock_hold",
       "mcp__plugin_pm-kit_kit",
+      "mcp__plugin_pm-kit_kit-coord",
       "PowerShell(tools\\blender.cmd *)",
       "Bash(tools/blender.cmd *)",
       "Bash(./tools/blender.cmd *)"

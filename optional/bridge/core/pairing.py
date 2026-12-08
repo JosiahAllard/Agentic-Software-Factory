@@ -111,7 +111,6 @@ class PairingStore:
         # Kept so a sibling state file (the writer-lease log) is created the same way.
         self.prepare_new_file = prepare_new_file
         self._lock, self._peers, self._db, self._observers = threading.RLock(), {}, None, []
-        self._extension = self._reply_extension = None
         if not self.path.is_absolute() or not self.path.parent.is_dir():
             raise PairingError('protected-absolute-state-path-required')
         try:
@@ -229,22 +228,9 @@ class PairingStore:
         with self._lock:
             self._observers.append(callback)
 
-    def extend_routes(self, check, reply_check=None):
-        """Private service port, set once: check(sender, recipient) is True opens a direction
-        that has no owner row. An owner row decides alone:
-        enabled passes, disabled refuses whatever check says. reply_check(replier, reader), when
-        given, decides instead for reading a reply already recorded (require_reply_read). Runs
-        under the store lock, so it must not wait on anything that waits on this store."""
-        if not callable(check) or reply_check is not None and not callable(reply_check):
-            raise PairingError('invalid-verifier-port')
-        with self._lock:
-            if self._extension is not None:
-                raise PairingError('route-extension-set')
-            self._extension, self._reply_extension = check, reply_check or check
-
     @contextmanager
     def held(self):
-        """Hold the store lock: a route extension's changes serialize with every route check
+        """Hold the store lock: the caller's changes serialize with every route check
         and every guarded send."""
         with self._lock:
             self._ready()
@@ -261,16 +247,10 @@ class PairingStore:
                                    (sender.logical_reference, recipient.logical_reference)).fetchone()
             return None if row is None else row[0] == 1
 
-    def _route_open(self, sender, recipient, *, reply=False):
+    def _route_open(self, sender, recipient):
         row = self._db.execute('SELECT enabled FROM routes WHERE sender=? AND recipient=?',
                                (sender.logical_reference, recipient.logical_reference)).fetchone()
-        if row is not None:
-            return row[0] == 1
-        extension = self._reply_extension if reply else self._extension
-        try:
-            return extension is not None and extension(sender, recipient) is True
-        except Exception:
-            return False
+        return row is not None and row[0] == 1
 
     def owner_block(self, sender, recipient, proof):
         """Owner-control port only: write a disabled row for this one direction, whether or not
@@ -446,7 +426,7 @@ class PairingStore:
             if type(sender) is not ChatBinding or type(recipient) is not ChatBinding:
                 raise PairingError('chat-not-observed')
             # The route row first: a route that is off is refused as such, whatever the
-            # chats' liveness. With no owner row, a route extension may open it.
+            # chats' liveness.
             if not self._route_open(sender, recipient):
                 raise PairingError('chat-route-not-selected')
             self._observed(sender)
@@ -456,13 +436,12 @@ class PairingStore:
         """The route gate for reading a reply already recorded: replier -> reader still
         open and the reader observed live. The replier need not be observed now: its reply
         passed the full gate when it was recorded, and a chat between turns can fail its
-        live check (a Codex chat whose turn moved on) or be withdrawn. With no owner row, the
-        route extension's reply_check decides."""
+        live check (a Codex chat whose turn moved on) or be withdrawn."""
         with self._lock:
             self._ready()
             if type(replier) is not ChatBinding or type(reader) is not ChatBinding:
                 raise PairingError('chat-not-observed')
-            if not self._route_open(replier, reader, reply=True):
+            if not self._route_open(replier, reader):
                 raise PairingError('chat-route-not-selected')
             self._observed(reader)
 

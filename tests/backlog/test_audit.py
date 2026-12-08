@@ -290,7 +290,7 @@ class Check(unittest.TestCase):
         since = WHEN.timestamp() - 60
         r = self.report([line('-', 'mcp'), line('kit-a', 'mcp'), line('-', 'cli'), line('-'),
                          line('-', 'mcp', utc='2026-10-19T13:05:06Z')], since=since)
-        self.assertEqual(kinds(r), ['MCP-NO-SESSION'])
+        self.assertEqual(kinds(r), ['SESSIONLESS'])
         self.assertIn('session=-', r.findings[0].text)
         self.assertEqual(r.via_mcp, 3)                  # the line before the window is still read
         self.assertIn('(0 without a store sha, 3 via mcp)',

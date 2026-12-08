@@ -164,7 +164,7 @@ class Writes(Case):
     def test_an_owner_row_is_refused_for_the_owner_too_and_the_cli_takes_it(self):
         """No guard entry runs here: the server's own write.run refuses it (docs/mcp-port.md F2)."""
         self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
-        self.cli('block', 'FOO', '--on', 'owner', '--reason', 'waits on the owner', '--owner-ask', 'Q-1')
+        self.cli('block', 'FOO', '--on', 'owner', '--reason', 'waits on the owner', '--owner-ask', 'T-1')
         before = self.tip()
         server = self.server()
         err = self.error(server, 'backlog_close', 'refused', id='FOO', reason='the work is finished')

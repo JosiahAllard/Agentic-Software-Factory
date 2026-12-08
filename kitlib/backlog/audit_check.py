@@ -20,7 +20,7 @@ line whose sha is MISSING cannot be matched and is only counted.
 
 Findings: UNAUDITED (an AUDITED change no line covers), UNKNOWN (a store commit whose subject no
 SUBJECTS entry reads), UNMAPPED (a line inside the window whose role is MISSING or not in
-roles.ROLES; every repository's lines), MCP-NO-SESSION (a line inside the window written over
+roles.ROLES; every repository's lines), SESSIONLESS (a line inside the window written over
 MCP, `via` audit.MCP, whose session is MISSING: the kit-records server had no
 PM_KIT_SESSION_NAME). A line with no `via` was written before it was a field, by the CLI. The
 report counts the lines read that came over MCP. Not findings: a change by a session in BY_DESIGN, whose
@@ -412,7 +412,7 @@ def check(backend, rules, entries, since, questions=None):
         if role not in roles.ROLES:
             report.findings.append(Finding('UNMAPPED', said))
         if via_of(fields) == audit.MCP and session == audit.MISSING:
-            report.findings.append(Finding('MCP-NO-SESSION', said))
+            report.findings.append(Finding('SESSIONLESS', said))
     return report
 
 

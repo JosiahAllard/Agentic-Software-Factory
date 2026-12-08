@@ -807,7 +807,7 @@ def is_broad(member):
     return member.lower().endswith('.md') and not any(c in member for c in smod.WILDCARD_CHARS)
 
 
-# The one line `next` prints when the hub cannot be read (releasable and stale holds share it).
+# The one line `next` prints when the hub cannot be read (its RELEASABLE lines).
 HUB_NOTE = 'releasable: hub not read (%s); Q-/T- holds not checked'
 
 

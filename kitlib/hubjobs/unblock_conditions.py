@@ -123,7 +123,7 @@ class Readers(object):
     def _missing(self, coll, hub_id):
         """hub_status of ask `hub_id` of collection `coll` whose document is not in the hub store:
         None while the store holds a damaged copy (set aside in `_corrupt/<collection>/`:
-        kitlib.hubsite.store _set_aside_ids; the ask is still there) or its `_meta.json` cannot
+        kitlib.hubsite.store set_aside_ids; the ask is still there) or its `_meta.json` cannot
         be read; ABSENT, deleted, when the store gave the id (its counter has reached it and it is
         not below the store's floor, ID_FLOOR: a counter starts there); NEVER otherwise (an id
         from before the store, or another store's). Read once a pass."""
@@ -140,7 +140,7 @@ class Readers(object):
                 meta = None
             got = meta.get('counters') if isinstance(meta, dict) else None
             self._counters = (got if isinstance(got, dict) else {}) if meta is not None else False
-            self._aside = hstore._set_aside_ids(self.hub_store)
+            self._aside = hstore.set_aside_ids(self.hub_store)
         prefix, number = hub_id[:1], hub_id[2:]
         if self._counters is False or hub_id in self._aside.get(coll, ()) or not number.isdigit():
             return None

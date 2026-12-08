@@ -196,13 +196,6 @@ class Errors(Case):
             self.assertIn('unreadable', self.error(server, 'backlog_close', 'failed', id='FOO', reason='r')['message'])
         self.assertEqual(self.tip(), '')
 
-    def test_block_deliberate_without_a_reason_is_refused_before_the_store_is_opened(self):
-        server = self.server(PM)
-        with mock.patch.object(opener, 'open_for') as open_for:
-            err = self.error(server, 'backlog_block', 'usage', id='FOO', on=['deliberate'])
-        open_for.assert_not_called()
-        self.assertIn('`block --on deliberate` needs `--reason', err['message'])
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,10 +1,9 @@
 """Hold hygiene. A hold's citations are the ids its `q`, `owner_ask`, members and `Blocked on`
 notes name (kitlib.backlog.record.hold_citations, which the hub's legacy step reads to bind an
 older kit's owner hold to its open hub asks); `check` no longer warns on an uncited owner hold:
-no write makes a hold with no end now (plan.hold_end_error). `block --on deliberate` with no
-reason keeps its own words (record.block_citation_error, called by tools/backlog.py) and with one
-is refused as a retired member; a hold on an item that closed or retired is the `item: targets`
-WARN (kitlib.backlog.store_read.dangling_items)."""
+no write makes a hold with no end now (plan.hold_end_error), which refuses `block --on
+deliberate` as a retired member, with a reason or without; a hold on an item that closed or
+retired is the `item: targets` WARN (kitlib.backlog.store_read.dangling_items)."""
 import unittest
 
 from kitlib.backlog import check as checkmod
@@ -77,22 +76,6 @@ class ClosedItemHold(unittest.TestCase):
         self.assertFalse(res.red)
 
 
-class BlockCitationError(unittest.TestCase):
-
-    def test_deliberate_without_a_reason_is_refused_and_any_reason_passes(self):
-        for members in (['deliberate'], ['live-client', 'deliberate']):
-            with self.subTest(members=members):
-                for reason in (None, '  '):
-                    err = rmod.block_citation_error(members, reason, 'which?')
-                    self.assertIn('`block --on deliberate` needs `--reason', err)
-                self.assertIsNone(rmod.block_citation_error(members, 'waiting for the next pass'))
-
-    def test_other_members_are_not_its_subject(self):
-        for m in ('owner', 'live-client', 'item:BAR', 'tool:x', 'upstream:y', 'phase:L0'):
-            with self.subTest(member=m):
-                self.assertIsNone(rmod.block_citation_error([m]))
-
-
 class BlockCli(unittest.TestCase):
     setUp = test_cli.Cli.setUp
     run_tool = test_cli.Cli.run_tool
@@ -102,14 +85,12 @@ class BlockCli(unittest.TestCase):
         self.ok('add', 'FOO', '--summary', 'a thing to hold for now', '--scope', 'a/foo.py',
                 *ADD_FLAGS)
         before = self.repo.git('rev-parse', smod.STORE_REF)
-        rc, out = self.run_tool('block', 'FOO', '--on', 'deliberate')
-        self.assertEqual(rc, 2, out)
-        self.assertIn('USAGE: `block --on deliberate` needs `--reason', out)
-        rc, out = self.run_tool('block', 'FOO', '--on', 'deliberate', '--reason',
-                                'waiting for the next pass over the guard')
-        self.assertEqual(rc, 2, out)
-        self.assertIn('`deliberate` names nothing the kit checks the end of', out)
-        self.assertIn('Instead: `block FOO --on item:<ID>`', out)
+        for reason in ((), ('--reason', 'waiting for the next pass over the guard')):
+            with self.subTest(reason=reason):
+                rc, out = self.run_tool('block', 'FOO', '--on', 'deliberate', *reason)
+                self.assertEqual(rc, 2, out)
+                self.assertIn('USAGE: `deliberate` names nothing the kit checks the end of', out)
+                self.assertIn('Instead: `block FOO --on item:<ID>`', out)
         self.assertEqual(self.repo.git('rev-parse', smod.STORE_REF), before)
 
 

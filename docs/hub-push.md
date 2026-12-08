@@ -130,11 +130,11 @@ store's git push (the `push` setting).
   `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
-  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
+  `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
   `bgfail`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
-  detail's first field names (`approval-expired`: of the expired approval's own repository). `idle` and
+  detail's first field names. `idle` and
   `stopped` (`<repo>:<session>`) go to a live coordinator only (`push.LIVE_ONLY`): with none live, or a
   host with no key-resolving `resolve`, they are dropped at once, logged, not retried. Every
   other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block

@@ -151,15 +151,6 @@ def hold_note(rec, member):
     return None
 
 
-def block_citation_error(members, reason=None, owner_ask=None):
-    """None, or why `block --on <members>` may not be written: a `deliberate` member names nothing
-    it waits on, so it needs a `--reason` (citing an id is optional). plan.hold_end_error
-    refuses the member itself."""
-    if 'deliberate' not in members or (reason and reason.strip()):
-        return None
-    return '`block --on deliberate` needs `--reason "<why, and what ends the hold>"`'
-
-
 def blocker_kind(member):
     """The held-breakdown group of a `blocked_on` member, or None for `-` or an unknown one."""
     for prefix in BLOCKED_ON_PREFIXES:

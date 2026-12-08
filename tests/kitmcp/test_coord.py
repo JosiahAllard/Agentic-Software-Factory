@@ -42,7 +42,7 @@ class Case(unittest.TestCase):
         self.fx = gitfixture.TempRepo(branch='main', bare_remote=True)
         self.addCleanup(self.fx.cleanup)
         self.main = os.path.realpath(self.fx.root)
-        self.server = srv.Server('kit-coord', environ=COORD)
+        self.server = srv.Server('kit-coord', environ=COORD, host='claude')       # as the Claude entry
 
     def call(self, name, server=None, **args):
         args.setdefault('checkout', self.main)
@@ -140,11 +140,14 @@ class WorktreeRemove(Case):
 
     def test_every_target_outside_the_one_folder_is_refused_and_kept(self):
         landed = self.tree('.claude', 'worktrees', 'landed')
-        self.kept(self.outside())
-        self.assertIn('another host\'s worktree folder', self.kept(self.tree('.codex', 'worktrees', 'cx'))['message'])
-        self.kept(self.main)
+        self.assertIn('worktree_remove.py', self.kept(self.outside())['instead'])   # its own checks decide
+        codex = self.kept(self.tree('.codex', 'worktrees', 'cx'))
+        self.assertIn('another host\'s worktree folder', codex['message'])
+        self.assertIn('owner\'s', codex['message'])
+        self.assertEqual(codex['instead'], '')                                 # no route round the owner
+        self.assertEqual(self.kept(self.main)['instead'], '')
         os.makedirs(os.path.join(landed, 'sub'))
-        self.kept(os.path.join(landed, 'sub'), landed)
+        self.assertEqual(self.kept(os.path.join(landed, 'sub'), landed)['instead'], '')
         self.assertEqual(self.error('worktree_remove', 'bad-checkout', target='rel/x')['field'], 'target')
 
     def test_the_checkout_must_be_the_main_one(self):
@@ -206,18 +209,49 @@ class Publish(Case):
             with self.subTest(name):
                 err = self.publish(said, code='refused')['error']
                 self.assertIn(words, err['message'])
-                self.assertTrue(err['instead'])
+                self.assertIn('kit-design-review', err['instead'])         # the coordinator's own Write
                 self.nothing_written()
         self.assertIn('one agent id', self.publish(lambda rid: None, rid='a b', code='refused')['error']['message'])
 
     def test_a_checkout_outside_this_hosts_folder_is_refused(self):
         approve = lambda rid: (True, 'analyst', self.report())             # noqa: E731
         self.publish(approve, tree=self.main, code='bad-checkout')
-        for tree in (self.outside(), self.tree('.codex', 'worktrees', 'designed-cx', branch='kit/designed-cx')):
-            with self.subTest(tree=tree):
-                self.publish(approve, tree=tree, code='refused')
-                self.nothing_written(tree)
+        scratch = self.outside()
+        self.assertIn('kit-design-review', self.publish(approve, tree=scratch, code='refused')['error']['instead'])
+        self.nothing_written(scratch)
+        codex = self.tree('.codex', 'worktrees', 'designed-cx', branch='kit/designed-cx')
+        err = self.publish(approve, tree=codex, code='refused')['error']
+        self.assertIn('owner\'s', err['message'])
+        self.assertEqual(err['instead'], '')
+        self.nothing_written(codex)
         self.nothing_written()
+
+    def test_a_detached_head_is_refused(self):
+        loose = self.tree('.claude', 'worktrees', 'loose', detach=True)
+        err = self.publish(lambda rid: (True, 'analyst', self.report()), tree=loose, code='refused')['error']
+        self.assertIn('detached HEAD', err['message'])
+        self.nothing_written(loose)
+
+
+class HostFromTheEntry(Case):
+    """PM_KIT_HOST never moves the folder: the entry's host (Caller.host), else hosts.json's default."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ['PM_KIT_HOST'] = 'codex'
+
+    def test_a_codex_tree_is_refused_and_kept_and_new_trees_go_in_the_claude_folder(self):
+        for server in (self.server, srv.Server('kit-coord', environ=COORD)):
+            with self.subTest(host=server.caller.host):
+                codex = self.tree('.codex', 'worktrees', 'cx-%s' % server.caller.host)
+                err = self.error('worktree_remove', 'refused', server=server, target=codex)
+                self.assertIn('owner\'s', err['message'])
+                self.assertTrue(self.registered(codex))
+                slug = 'fresh-%s' % server.caller.host
+                payload = self.ok('worktree_new', server=server, branch='kit/' + slug)
+                self.assertEqual(payload['code'], 0, payload)
+                self.assertTrue(self.registered(os.path.join(self.main, '.claude', 'worktrees', slug)), payload)
+                self.assertFalse(os.path.exists(os.path.join(self.main, '.codex', 'worktrees', slug)))
 
 
 class Entries(unittest.TestCase):

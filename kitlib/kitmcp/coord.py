@@ -10,8 +10,10 @@ a role whose capabilities list mcp-kit-coord get them (server.ceiling).
 
 Each takes `checkout`. worktree_new and worktree_remove take the main checkout only; a target or
 a published worktree is one folder directly in this host's worktree folder (_slug): never another
-host's folder, a scratch tree, the main checkout or a path below a worktree. The session is the
-server's, never an argument.
+host's folder (refused by name: the owner's trees), a scratch tree, the main checkout or a path
+below a worktree. This host is the entry's (Caller.host, else hosts.json's default), never
+PM_KIT_HOST, so worktree_new makes its tree in that folder only. The session is the server's,
+never an argument.
 """
 import os
 
@@ -66,9 +68,21 @@ def _main(args):
     return top
 
 
-def _slug(main, path, field):
-    """`path` (absolute) as holders.canon gives it, when it is one folder directly in this host's
-    worktree folder of the main checkout `main`; else ToolError('refused', ..., field)."""
+def _host(caller):
+    """The host whose worktree folder these tools use: the entry's (Caller.host), else hosts.json's
+    default; never PM_KIT_HOST. ToolError('refused') for a hosts.json that cannot answer."""
+    from kitlib.host import registry
+    try:
+        return registry.host(caller.host).name if caller.host else registry.default()
+    except (registry.RegistryError, StopIteration) as e:
+        raise tool_error('refused', 'kit configuration: %s' % (str(e) or 'hosts.json marks no default host'))
+
+
+def _slug(main, path, field, host, instead):
+    """`path` (absolute) as holders.canon gives it, when it is one folder directly in `host`'s
+    worktree folder of the main checkout `main`; else ToolError('refused', ..., field). A path in
+    another host's folder is refused by name: those trees are the owner's, and no route is named.
+    Any other path gets `instead(target)` (an "Instead: ..." text, or '' for none)."""
     from kitlib.config import ConfigError, load
     from kitlib.host import registry
     from kitlib.worktree import hostdirs
@@ -77,19 +91,43 @@ def _slug(main, path, field):
         raise ToolError('bad-checkout', '%s must be an absolute path' % field, field)
     try:
         cfg = load(main)
-        folder = hostdirs.folder(cfg, registry.choose(None))
+        folder = hostdirs.folder(cfg, host)
         others = [f for f in hostdirs.folders(cfg) if canon(os.path.join(main, f)) != canon(os.path.join(main, folder))]
     except (ConfigError, registry.RegistryError) as e:
         raise tool_error('refused', 'kit configuration: %s' % e)
     target, parent = canon(path), canon(os.path.join(main, folder))
     if os.path.dirname(target) == parent and os.path.basename(target):
         return target
-    named = next((f for f in others if os.path.dirname(target) == canon(os.path.join(main, f))), None)
-    where = ('in %s, another host\'s worktree folder' % named if named
-             else 'not one folder directly in %s' % folder)
-    raise tool_error('refused', '%s is %s: this server acts on this host\'s own worktrees only; nothing '
-                     'was changed. Instead: run the kit CLI (worktree_remove.py, verdict.py) for it' % (path, where),
-                     field)
+    named = next((f for f in others if os.path.dirname(target) == canon(os.path.join(main, f))
+                  or target == canon(os.path.join(main, f))), None)
+    if named:
+        raise tool_error('refused', '%s is in %s, another host\'s worktree folder: those trees are the '
+                         'owner\'s, and this server acts on %s only; nothing was changed'
+                         % (path, named, folder), field)
+    raise tool_error('refused', ('%s is not one folder directly in %s: this server acts on that folder\'s '
+                                 'worktrees only; nothing was changed. %s'
+                                 % (path, folder, instead(target))).strip(), field)
+
+
+def _remove_instead(main):
+    """The route for a remove target outside the worktree folders: worktree_remove.py, only for a
+    tree git registers that is not the main checkout (the CLI's own checks then decide)."""
+    from kitlib.git import repo
+    from kitlib.worktree.holders import canon
+
+    def instead(target):
+        trees, _ = repo.worktrees(main)
+        linked = [canon(t.path) for t in (trees or [])[1:]]
+        if target in linked:
+            return ('Instead: run worktree_remove.py %s from the main checkout; its own checks decide '
+                    'whether a tree outside the worktree folder goes' % target)
+        return ''
+    return instead
+
+
+def _publish_instead(target):
+    from kitlib.landing import verdicts
+    return verdicts.DESIGN_INSTEAD
 
 
 def _outcome(outcome):
@@ -97,24 +135,20 @@ def _outcome(outcome):
 
 
 def t_worktree_new(args, caller):
-    from kitlib.host import registry
     from kitlib.worktree import new
     top = _main(args)
     why = new.check_args(args['branch'], bool(args.get('existing')), args.get('base'))
     if why:
         raise ToolError('usage', why, 'branch')
-    try:
-        host = registry.choose(None)
-    except registry.RegistryError as e:
-        raise tool_error('refused', 'kit configuration: %s' % e)
     return _outcome(new.create(top, args['branch'], existing=bool(args.get('existing')),
-                               base=args.get('base'), wait=False, host=host))
+                               base=args.get('base'), wait=False, host=_host(caller)))
 
 
 def t_worktree_remove(args, caller):
     from kitlib.worktree import remove
     top = _main(args)
-    return _outcome(remove.remove(top, _slug(top, args['target'], 'target')))
+    return _outcome(remove.remove(top, _slug(top, args['target'], 'target', _host(caller),
+                                             _remove_instead(top))))
 
 
 def t_design_review_publish(args, caller):
@@ -128,10 +162,8 @@ def t_design_review_publish(args, caller):
     main = repo.main_checkout_toplevel(top)
     if main is None:
         raise ToolError('bad-checkout', 'git cannot tell the main checkout of %s' % top, 'checkout')
-    _slug(main, top, 'checkout')
-    try:
-        lines = verdicts.publish_design(top, args['reviewer'], caller.review)
-    except verdicts.ve.VerdictError as e:      # records' error, as verdicts raises it
-        raise tool_error('refused', '%s. Instead: send the design back to its reviewer, or have it '
-                         'reviewed again' % e)
+    _slug(main, top, 'checkout', _host(caller), _publish_instead)
+    lines, why = verdicts.publish_design(top, args['reviewer'], caller.review)
+    if why:
+        raise tool_error('refused', '%s; nothing was written. %s' % (why, verdicts.DESIGN_INSTEAD))
     return result(0, lines)

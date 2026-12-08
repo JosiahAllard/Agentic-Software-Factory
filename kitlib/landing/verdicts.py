@@ -619,28 +619,29 @@ def publish_design(worktree, rid, reader):
     design_review_publish; docs/mcp-port.md F3): the worktree's branch, judged by design_go with
     checks a-i as the guard's design-first runs them (the design file's hash included, no writer),
     `reader` the host's review reader (None: NO_READER); on a pass the pointer is written
-    (records.design_review.write_pointer), never the pass record. Returns the lines to show;
-    VerdictError when it refuses (nothing written) or git gives no answer."""
+    (records.design_review.write_pointer), never the pass record. `(lines to show, None)`, or
+    `(None, why)` when it refuses or git gives no answer (nothing written)."""
     why = dr.pointer_token_why(rid)
     if why:
-        raise ve.VerdictError(why)
+        return None, why
     branch, why = refs.current_branch(worktree)
     if branch is None:
-        raise ve.VerdictError('git cannot tell the branch of %s: %s' % (worktree, why))
+        return None, 'git cannot tell the branch of %s: %s' % (worktree, why)
     if not branch:
-        raise ve.VerdictError('the worktree %s has a detached HEAD: a design review approves a branch' % worktree)
+        return None, 'the worktree %s has a detached HEAD: a design review approves a branch' % worktree
     path, why = repo.git_path(worktree, dr.POINTER)
     if path is None:
-        raise ve.VerdictError('git cannot name the git dir of %s: %s' % (worktree, why))
+        return None, 'git cannot name the git dir of %s: %s' % (worktree, why)
     said = (reader(rid) if reader is not None else NO_READER) if rid else None
     design, why = design_go(rid, said, branch, sha=dr.file_sha256)
     if why:
-        raise ve.VerdictError('not published: %s' % why)
+        return None, 'not published: %s' % why
     try:
         dr.write_pointer(os.path.dirname(path), rid)
     except OSError as e:
-        raise ve.VerdictError('%s cannot be written: %s' % (path, e))
-    return ['published %s: %s (branch %s, design %s sha256:%s)' % (dr.POINTER, rid, branch, design[0], design[1])]
+        return None, '%s cannot be written: %s' % (path, e)
+    return ['published %s: %s (branch %s, design %s sha256:%s)' % (
+        dr.POINTER, rid, branch, design[0], design[1])], None
 
 
 def _git_diff(cwd, args, base, tip):

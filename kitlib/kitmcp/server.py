@@ -7,10 +7,11 @@ A tool module holds:
   INSTRUCTIONS   the server's initialize instructions
   t_<name>(args, caller) -> payload     one handler per tool, raising ToolError to refuse
 
-Server(name, module=None, environ=None, review=None) reads the session name once, at start, from
-kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands every handler a
-Caller(session, review): `review` is the host's design review reader the entry passes in
-(docs/new-host.md `agent_review`; None: the host has none). No tool takes a `session`, `role` or
+Server(name, module=None, environ=None, review=None, host=None) reads the session name once, at
+start, from kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands every
+handler a Caller(session, review, host): `review` is the host's design review reader the entry
+passes in (docs/new-host.md `agent_review`; None: the host has none), `host` the hosts.json name of
+the host whose entry serves it (None: the entry names none), never read from PM_KIT_HOST. No tool takes a `session`, `role` or
 `branch` argument (docs/mcp-port.md "Invariants").
 
 The session ceiling (docs/mcp-port.md "Invariants", "Fail closed"; grant check (c)): for a kit
@@ -44,8 +45,9 @@ SERVER_VERSION = '0.1.0'
 PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')    # newest first
 UNKNOWN_TOOL = 'unknown_tool'
 
-# What a handler gets of its caller: the session name and the host's design review reader.
-Caller = collections.namedtuple('Caller', 'session review')
+# What a handler gets of its caller: the session name, the host's design review reader and the
+# host the entry serves (module docstring).
+Caller = collections.namedtuple('Caller', 'session review host')
 
 
 def split_instead(text):
@@ -140,15 +142,15 @@ def ceiling(name, environ, kit=None):
 class Server:
     """The tools of one kit server: `name` a kitlib.kitmcp.SERVERS name, `module` its tool module
     (default: that server's), `environ` where the session name and, for a write server, the role
-    are read once (default os.environ), `review` the host's design review reader."""
+    are read once (default os.environ), `review` the host's design review reader, `host` the
+    entry's host."""
 
-    def __init__(self, name, module=None, environ=None, review=None):
+    def __init__(self, name, module=None, environ=None, review=None, host=None):
         from kitlib import kitmcp
         self.name = name
         self.tools = module if module is not None else kitmcp.tool_module(name)
         env = os.environ if environ is None else environ
-        self.session = env.get(sessionmark.SESSION_NAME_ENV) or None
-        self.caller = Caller(self.session, review)
+        self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host)
         self.refused = ceiling(name, env)
         self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
                      'instructions': self.tools.INSTRUCTIONS}

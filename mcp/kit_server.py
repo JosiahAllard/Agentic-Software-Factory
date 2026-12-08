@@ -6,7 +6,8 @@ its one argument names, a kitlib.kitmcp.SERVERS name (`kit`, the read tools; `ki
 coordinator's). A name that is not built, or none, is refused on stderr with exit 2. The plugin
 manifest (.claude-plugin/plugin.json) starts it once per server. It is Claude's entry, so it hands
 the server Claude's design review reader (review(): the adapter hosts.json names,
-ADAPTER.agent_review(); kitlib never imports a host). It boots the kit before importing kitlib (boot/kitboot.py: the source
+ADAPTER.agent_review(); kitlib never imports a host) and its own host name (HOST), so the
+coordinator tools' worktree folder never follows PM_KIT_HOST. It boots the kit before importing kitlib (boot/kitboot.py: the source
 checkout, or the pinned release, verified), and exits on a kit that fails that check.
 """
 import os
@@ -35,7 +36,7 @@ def main(argv):
         sys.stderr.write('kit_server.py: name one built kit MCP server (%s); got %s\n'
                          % (', '.join(sorted(kitmcp.SERVERS)), ' '.join(argv) or 'none'))
         return 2
-    server = Server(argv[0], review=review())
+    server = Server(argv[0], review=review(), host=HOST)
     rfile, wfile = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr             # a stray print must not corrupt the protocol stream
     serve(server, rfile, wfile)

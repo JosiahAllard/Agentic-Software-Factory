@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from optional.bridge.core.owner import MAX_LEASES,OwnerControls,OwnerDecisions,PmStop,WriterGrant,WriterLeases
+from optional.bridge.core.owner import MAX_LEASES,OwnerControls,OwnerDecisions,WriterGrant,WriterLeases
 from optional.bridge.core.pairing import PairingError,PairingStore
 from tests.bridge.test_pairing import chat
 
@@ -91,55 +91,17 @@ class OwnerTests(unittest.TestCase):
         owner.change(x.reference,y.reference,enabled=False,bidirectional=False)
         with self.assertRaises(PairingError): self.pairs.require_selected(x,y)
 
-    def test_pm_routes_must_share_the_owner_store_and_controls_without_them_list_none(self):
-        from optional.bridge.core.pmroutes import PmRoutes
-        with PairingStore(Path(self.temp.name)/'other.sqlite') as other:
-            with self.assertRaisesRegex(PairingError,'invalid-owner-components'):
-                OwnerControls(self.pairs,self.decisions,pm=PmRoutes(other,launched=lambda binding:'pm'))
-        self.assertEqual(self.owner.pm_routes(),())
-        with self.assertRaisesRegex(PairingError,'pm-routes-unavailable'):
-            self.owner.stop_pm(self.a.reference,self.b.reference)
-
-    def test_a_pm_route_the_owner_connected_since_is_not_listed_and_stop_never_disconnects_the_owner(self):
-        from optional.bridge.core.messages import SenderAuthority
-        from optional.bridge.core.pmroutes import PmRoutes
-        p=chat('p')
-        self.live['p']=p
-        self.pairs.observe(p)
-        pm=PmRoutes(self.pairs,launched=lambda binding:'pm' if binding in self.live.values() else None,
-            clock=lambda:self.now)
-        owner=OwnerControls(self.pairs,self.decisions,pm=pm)
-        pm.connect(SenderAuthority(p,'root-p',launched='pm'),self.a.reference,self.b.reference,bidirectional=False)
-        self.assertEqual(owner.pm_routes(),((self.a.reference,self.b.reference,100.0,True),))
-        owner.change(self.a.reference,self.b.reference,enabled=True,bidirectional=False)
-        self.assertEqual(owner.pm_routes(),())  # the owner's own row decides it now
-        self.assertEqual(owner.stop_pm(self.a.reference,self.b.reference),PmStop(True,None))
-        self.assertIs(self.pairs.owner_choice(self.a,self.b),True)
-        self.pairs.require_selected(self.a,self.b)
-
-    def test_stop_goes_through_when_a_chat_fails_its_live_check_and_ends_its_pm_routes(self):
-        """Between turns or closed, a chat stays listed and fails its live check; Stop still works.
-
-        Ordering: the PM connects a <-> b first, then the owner connects them. The PM is refused a
-        direction the owner already decides (owner-disconnected), but its routes made before the
-        owner's row stay in pm.current(), so the owner's Stop must end them."""
-        from optional.bridge.core.messages import SenderAuthority
-        from optional.bridge.core.pmroutes import PmRoutes
-        p,c=chat('p'),chat('c')
-        self.live.update({'p':p,'c':c})
-        for peer in (p,c): self.pairs.observe(peer)
-        pm=PmRoutes(self.pairs,launched=lambda binding:'pm',clock=lambda:self.now)
-        owner=OwnerControls(self.pairs,self.decisions,pm=pm)
-        pm.connect(SenderAuthority(p,'root-p',launched='pm'),self.a.reference,self.b.reference)
+    def test_stop_goes_through_when_a_chat_fails_its_live_check(self):
+        """Between turns or closed, a chat stays listed and fails its live check; Stop still works."""
+        c=chat('c')
+        self.live['c']=c
+        self.pairs.observe(c)
+        owner=OwnerControls(self.pairs,self.decisions)
         owner.change(self.a.reference,self.b.reference,enabled=True)
-        self.assertEqual({route[:2] for route in pm.current()},
-            {(self.a.reference,self.b.reference),(self.b.reference,self.a.reference)})
         del self.live['b']
         owner.change(self.a.reference,self.b.reference,enabled=False)
         self.assertIs(self.pairs.owner_choice(self.a,self.b),False)
         self.assertIs(self.pairs.owner_choice(self.b,self.a),False)
-        self.assertEqual(pm.current(),())
-        self.assertEqual(owner.pm_routes(),())
         # One direction, with the chat that sends in it not answering.
         owner.change(self.a.reference,c.reference,enabled=True)
         del self.live['c']
@@ -191,14 +153,15 @@ class WriterLeaseTests(unittest.TestCase):
         self.assertEqual(self.leases.writer(self.b),self.a)
         self.assertEqual(self.owner.writer_grants(),((self.a.reference,self.b.reference,100.0,True),))
 
-    def test_pm_can_revoke_a_lease_and_only_owner_or_pm_may(self):
+    def test_the_owner_revokes_a_lease_and_only_the_owner_may(self):
         self.owner.lease(self.a.reference,self.b.reference,enabled=True)
-        with self.assertRaises(PairingError): self.owner.revoke(self.a.reference,self.b.reference,by='agent')
-        self.assertFalse(self.owner.revoke(self.c.reference,self.b.reference,by='pm'))  # not the writer
+        for by in ('agent','pm'):  # pm: the retired PM session's revoke
+            with self.assertRaises(PairingError): self.owner.revoke(self.a.reference,self.b.reference,by=by)
+        self.assertFalse(self.owner.revoke(self.c.reference,self.b.reference,by='owner'))  # not the writer
         self.assertEqual(self.leases.writer(self.b),self.a)
-        self.assertTrue(self.owner.revoke(self.a.reference,self.b.reference,by='pm'))
+        self.assertTrue(self.owner.revoke(self.a.reference,self.b.reference,by='owner'))
         self.assertIsNone(self.leases.writer(self.b))
-        self.assertFalse(self.owner.revoke(self.a.reference,self.b.reference,by='pm'))
+        self.assertFalse(self.owner.revoke(self.a.reference,self.b.reference,by='owner'))
 
     def test_a_lease_survives_a_failed_live_check_and_the_same_binding_returning(self):
         # A Codex chat fails observation while it starts a new turn; that is not a close.
@@ -276,7 +239,7 @@ class WriterLeaseTests(unittest.TestCase):
         self.owner.lease(self.a.reference,self.b.reference,enabled=True)
         self.owner.lease(self.a.reference,self.b.reference,enabled=False)
         self.owner.lease(self.c.reference,self.b.reference,enabled=True)
-        self.owner.revoke(self.a.reference,self.b.reference,by='pm')  # no such lease: no line
+        self.owner.revoke(self.a.reference,self.b.reference,by='owner')  # no such lease: no line
         self.pairs.withdraw('c')  # not a close: no line
         self.live['c']=replace(self.c,permission_revision=2)
         self.pairs.observe(self.live['c'])

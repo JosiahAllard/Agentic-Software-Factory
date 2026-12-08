@@ -104,9 +104,8 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/new-host.md` | adding a host: the hosts.json entry, adapter, shell, fixtures and the conformance suite | adding an AI platform | kw: new-host, host, adapter, conformance, hosts.json
 - `docs/new-worktree.md` | new_worktree | starting a task | kw: new-worktree, worktree
 - `docs/pm-data-branch.md` | PM data on a private branch of the kit repo | PM data | kw: pm-data, data-branch
-- `docs/pm-first-run.md` | PM first run | the first PM session | kw: pm-first-run
 - `docs/plugin-source.md` | the plugin's source: export of pushed kit main, refresh, migrate | installing or refreshing the plugin | kw: plugin-source, plugin, plugin_refresh, export, pm-kit-hooks
-- `docs/pm-start.md` | the retired PM session-start checklist: where each check went; the pm_start config | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
+- `docs/pm-start.md` | the pm_start config, and where the retired PM checklist's checks went | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
 - `docs/preflight.md` | preflight (with its --board) and checkout guard | starting any task | kw: preflight, board, checkout
 - `docs/stray-restore.md` | discard a main-checkout stray a branch already holds byte for byte | the gate reports main-checkout-stray | kw: stray-restore, stray, main-checkout-stray, restore
 - `docs/redfirst.md` | redfirst | proving a test fails first | kw: redfirst, red

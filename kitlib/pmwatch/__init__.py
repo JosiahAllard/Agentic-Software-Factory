@@ -477,8 +477,7 @@ def _watched(sessions):
 
 def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=None):
     """The REMOTE check for Watcher: check(lost) -> (lines, lost), over rc_events for the names in
-    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's
-    (kitlib.launcher.stop.PM_RC_NAME: the PM has no sessions.json entry). reader(dirs) gives the host's session records
+    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles). reader(dirs) gives the host's session records
     (on Claude, hosts.claude.adapter.claude_host.rc_records); dirs() the registry folders (default:
     every configured account's, kitlib.launcher.pipes.registry_dirs, read again on each call);
     ctime(pid) the process creation time; rc_pids() the running sessions' --remote-control names.
@@ -486,7 +485,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
     The check's `limit` attribute is the LIMIT check over the same sessions and records (limit_check;
     accounts() default: account_folders of the launcher settings, read again on each call), which
     the Watcher picks up, so every builder of the REMOTE check gets LIMIT too."""
-    from kitlib.launcher import lookup, pipes, settings as launcher_settings, stop
+    from kitlib.launcher import lookup, pipes, settings as launcher_settings
     from kitlib.proc import listing, process
     if dirs is None:
         dirs = lambda: pipes.registry_dirs(launcher_settings.load())
@@ -501,7 +500,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
         return pipes.is_live({"pid": r.get("pid"), "procStart": r.get("proc_start")}, ctime)
 
     def names():
-        return set(_watched(sessions)) | {stop.PM_RC_NAME}
+        return set(_watched(sessions))
 
     def check(lost):
         return rc_events(names(), reader(dirs()), alive, rc_pids, list(lost or []), time.time())

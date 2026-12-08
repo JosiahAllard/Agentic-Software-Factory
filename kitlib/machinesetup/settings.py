@@ -429,8 +429,8 @@ def survey_pm(plan, ctx):
     ctx.pm_settings and nowhere else; a note when there is none."""
     path = ctx.pm_settings
     if not path:
-        plan.note('settings', 'no --pm-settings: the PM SessionStart hook is not written (add it by hand '
-                              'to the settings the PM session loads: docs/pm-first-run.md step 7)')
+        plan.note('settings', 'no --pm-settings: the PM SessionStart hook is not written (add it by hand: '
+                              'docs/pm-start.md "Hook (settings.json)")')
         return
     if not os.path.isdir(os.path.dirname(path)):
         plan.refuse('--pm-settings %s: its folder does not exist' % path)
@@ -438,8 +438,8 @@ def survey_pm(plan, ctx):
     for d in ctx.config_dirs:
         acct = os.path.join(d, 'settings.json')
         if norm(acct) == norm(path) or norm(os.path.realpath(acct)) == norm(os.path.realpath(path)):
-            plan.refuse('--pm-settings %s is an account settings.json; the PM hook goes only in settings '
-                        'the PM session loads' % path)
+            plan.refuse('--pm-settings %s is an account settings.json; the PM hook goes only in the '
+                        'one settings file named' % path)
             return
     if not _pm_hook_elsewhere(plan, path, ctx):
         return
@@ -489,9 +489,9 @@ PM_SETTINGS_PAIR = ('settings.json', 'settings.local.json')
 
 def _pm_hook_elsewhere(plan, path, ctx):
     """False after a refusal: a hook of any event already runs a pm_session_start.py in the other
-    file of path's .claude/settings.json and settings.local.json pair (the PM session loads both)
-    or in an account settings.json (every session on that account loads it). The PM checklist
-    would then run twice in a PM session. An account settings.json that cannot be read is skipped
+    file of path's .claude/settings.json and settings.local.json pair (a session there loads both)
+    or in an account settings.json (every session on that account loads it). The pm-start
+    checklist would then run twice in a session that loads it. An account settings.json that cannot be read is skipped
     (the settings step refuses it); a sibling that cannot be read is refused."""
     found = []
     for name in PM_SETTINGS_PAIR:
@@ -517,8 +517,8 @@ def _pm_hook_elsewhere(plan, path, ctx):
     if not found:
         return True
     for where, tok in found:
-        plan.refuse('%s already runs %s; with --pm-settings the PM checklist would run twice in a PM '
-                    'session (remove it there by hand, or leave out --pm-settings)' % (where, tok))
+        plan.refuse('%s already runs %s; with --pm-settings the pm-start checklist would run twice in a '
+                    'session that loads it (remove it there by hand, or leave out --pm-settings)' % (where, tok))
     return False
 
 

@@ -7,8 +7,7 @@ without them trampling each other's work or the machine itself.
 
 Live since 2026-10-15, with landings in three repositories, and covered by tests:
 
-- **A managed engineering organisation.** One PM agent across repositories, one coordinator per
-  repository, worker agents in parallel, each in its own worktree. Roles are written once and
+- **A managed engineering organisation.** One coordinator per repository, worker agents in parallel, each in its own worktree. Roles are written once and
   rendered for Claude Code and Codex (`content/roles/`, `tools/render_content.py`). Task list:
   the backlog store (`tools/backlog.py`); questions and to-dos for the owner: the Action Hub
   (`tools/hub.py`); sessions: the launcher (`tools/launch.py`).
@@ -40,8 +39,7 @@ across a dozen terminal windows.
 
 ## How the kit solves it
 
-One **project manager (PM)** Claude session runs the machine. One **coordinator** session runs
-each repository: it splits the work into tasks and hands each to an agent, so many agents build,
+One **coordinator** session runs each repository: it splits the work into tasks and hands each to an agent, so many agents build,
 test and land code at the same time. The kit lays the rails they run on:
 
 - **Machine lock.** Heavy runs (full test suites, builds, renders, training) queue for CPU and
@@ -56,9 +54,9 @@ test and land code at the same time. The kit lays the rails they run on:
 - **Worktrees.** Every task gets its own branch in its own folder, so agents never share a
   checkout.
 - **Backlog and owner decisions.** Each repository keeps its task list (the backlog) in git, on a
-  hidden ref beside main. The PM keeps the owner's decisions in its own private record.
+  hidden ref beside main. The coordinators keep the owner's decisions in a private ledger.
 - **Action Hub.** One private web page, served on your own PC, where you, the owner, answer the
-  PM's questions, tick off hand steps and write new stories. Nobody waits on it: you answer when
+  agents' questions, tick off hand steps and write new stories. Nobody waits on it: you answer when
   it suits you.
 
 ## What sets it apart
@@ -106,8 +104,7 @@ PC. It runs on Windows and Linux and needs Python 3 (standard library only), git
 2. **Set the machine up, once.** From the kit checkout, in a terminal:
    `powershell -NoProfile -File installer\machine-setup.ps1 -OwnerEmail <your commit email>`
    prints what it will do (the guard hook, the Claude plugin, your email as the owner's, the
-   agents' temp folder); run it again with `-Apply` (docs/machine-setup.md). A PM session setting
-   up a machine follows docs/pm-first-run.md step by step.
+   agents' temp folder); run it again with `-Apply` (docs/machine-setup.md).
 3. **Use any repository.** Nothing to install or commit in it: the first agent worktree writes two
    local git settings and nothing else (docs/install.md "What first use writes"). A repository
    that wants its kit settings committed runs `installer\new-repo.ps1` (docs/install.md
@@ -118,19 +115,18 @@ PC. It runs on Windows and Linux and needs Python 3 (standard library only), git
 Kit tools run from the kit checkout, in any repository: `python <kit>/tools/<name>.py -C <checkout>`
 (docs/install.md).
 
-1. **Start the PM.** Open Claude Code in the PM's own folder (docs/pm-first-run.md). The
-   machine's set-up checks are the hub's machine-check job (docs/hub-push.md "Machine check").
-2. **Start a coordinator** in each repository you want worked on, with the environment variable
+1. **Start a coordinator** in each repository you want worked on, with the environment variable
    `PM_KIT_ROLE` set to `coordinator`: `claude --agent pm-kit:coordinator --remote-control "<name>"`, or let
    `<kit>/tools/launch.py start` do it (docs/launcher.md).
-   Use exactly the name its entry in the PM's sessions file has (docs/pm-start.md "Config"), or
-   the hub's coordinator restart job counts it as not running. On its first start it drafts the repository's profiles
+   Use exactly the name its entry in the launcher's sessions file has (docs/pm-start.md "Config"), or
+   the hub's coordinator restart job counts it as not running. The machine's set-up checks are the
+   hub's machine-check job (docs/hub-push.md "Machine check"). On its first start it drafts the repository's profiles
    for you to approve.
-3. **Let it run.** The coordinator gives each task to an agent in its own worktree. A reviewer
+2. **Let it run.** The coordinator gives each task to an agent in its own worktree. A reviewer
    checks the branch, and a lander lands it with `<kit>/tools/land.py -C <repo>`.
-4. **Answer the hub.** Questions, hand steps and the backlog arrive on the Action Hub
-   (docs/action-hub.md). The PM reads your answers and passes them on.
-5. **Watch the machine.** `python <kit>/tools/machine_lock.py status` shows what is running and
+3. **Answer the hub.** Questions, hand steps and the backlog arrive on the Action Hub
+   (docs/action-hub.md). Each answer goes back to the agent that asked.
+4. **Watch the machine.** `python <kit>/tools/machine_lock.py status` shows what is running and
    queued. `reserve_ui.pyw` holds the machine for you, for example while gaming.
 
 ## Slow process launches on Windows
@@ -147,16 +143,15 @@ it in place.
 | To learn about | Read |
 |---|---|
 | Setting up a machine and a repository | docs/install.md, docs/machine-setup.md |
-| A PM's first setup of a machine | docs/pm-first-run.md |
 | What the kit ships | docs/shipping.md |
 | The Action Hub | docs/action-hub.md |
-| The `pm_start` config (the PM's session-start checklist is retired) | docs/pm-start.md |
+| The `pm_start` config (the PM role and its checklist are retired) | docs/pm-start.md |
 | A repository's settings file | docs/kit-json.md |
 | Gate and landing | docs/gate.md |
 | The machine lock | docs/lock-api.md, skill `machine-lock-run` |
 | The guard and pre-push hook | docs/guard.md |
 | The backlog | docs/backlog.md |
-| The PM's private ledger | docs/ledger.md |
+| The private ledger of owner decisions | docs/ledger.md |
 | How the kit is built | ARCHITECTURE.md |
 
 ## License

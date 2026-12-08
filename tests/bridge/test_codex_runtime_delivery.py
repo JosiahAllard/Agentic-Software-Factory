@@ -236,7 +236,7 @@ class LeasedWriterDeliveryTests(unittest.TestCase):
             self.assertTrue(lease.recheck())
             self.controller.leases.clock=lambda:time.time()+10*365*24*3600  # no expiry
             self.assertTrue(lease.recheck())
-            self.assertTrue(self.controller.owner.revoke(self.sender.reference,self.recipient.reference,by='pm'))
+            self.assertTrue(self.controller.owner.revoke(self.sender.reference,self.recipient.reference,by='owner'))
             self.assertFalse(lease.recheck())
         self.refused(adapter,self.claude_message,'codex-direct-route-unavailable')
 

@@ -272,7 +272,7 @@ class Fresh(FreshBase):
         code, out = self.run_it(apply=True)
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertIn('no --pm-settings', out)
-        self.assertIn('step 7', out)
+        self.assertIn('docs/pm-start.md "Hook (settings.json)"', out)
         self.assertFalse(os.path.exists(self.pm))
         code, out = self.run_it(apply=True, pm_settings=self.pm)
         self.assertEqual(code, M.EXIT_OK, out)
@@ -300,7 +300,7 @@ class Fresh(FreshBase):
 
     def test_fresh_refuses_the_pm_hook_already_in_the_sibling_or_an_account_settings(self):
         """The kit's own PM hook (boot/hook.py claude SessionStart pm) in the PM repo's
-        .claude/settings.json (the PM session loads it next to settings.local.json), or an old
+        .claude/settings.json (a session there loads it next to settings.local.json), or an old
         pm_session_start.py in an account settings.json under any event: the checklist would run
         twice, so --pm-settings is refused."""
         entry = T.fwd(os.path.join(self.kit, 'boot', 'hook.py'))
@@ -312,7 +312,7 @@ class Fresh(FreshBase):
         before = self.snapshot()
         code, out = self.run_it(apply=True, pm_settings=self.pm)
         self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('%s already runs %s; with --pm-settings the PM checklist would run twice' % (sibling, script),
+        self.assertIn('%s already runs %s; with --pm-settings the pm-start checklist would run twice' % (sibling, script),
                       out)
         self.assertEqual(self.snapshot(), before)
         os.remove(sibling)

@@ -123,18 +123,18 @@ class InWatcher(unittest.TestCase):
         return W.Watcher({}, lambda: {}, os.path.join(d, "none"), sessions, lambda n: NOW,
                          idle_poll=300, rc=rc)
 
-    def test_pm_and_sessions_json_names_are_watched_on_the_idle_cadence(self):
+    def test_only_sessions_json_names_are_watched_on_the_idle_cadence(self):
+        """pm-session, the retired PM's name, has no sessions.json entry, so it is not watched."""
         recs = [{"name": "pm-session", "pid": 11, "proc_start": "5", "started_ms": 1000, "linked": False},
                 {"name": "kit-a1", "pid": 12, "proc_start": "5", "started_ms": 1000, "linked": False}]
         with tempfile.TemporaryDirectory() as d:
             w = self.watcher(d, lambda: recs, ctime=lambda pid: 5)
             ev = w.poll(NOW)
-            self.assertEqual([e.split(":")[0] for e in ev],
-                             ["REMOTE kit-a1 link lost", "REMOTE pm-session link lost"])
-            self.assertEqual(w.s["rc_lost"], ["kit-a1 12 5", "pm-session 11 5"])
-            recs[0]["linked"] = True
+            self.assertEqual([e.split(":")[0] for e in ev], ["REMOTE kit-a1 link lost"])
+            self.assertEqual(w.s["rc_lost"], ["kit-a1 12 5"])
+            recs[1]["linked"] = True
             self.assertEqual(w.poll(NOW + 60), [])               # not due yet
-            self.assertEqual(w.poll(NOW + 300), ["REMOTE pm-session link back"])
+            self.assertEqual(w.poll(NOW + 300), ["REMOTE kit-a1 link back"])
 
     def test_creation_time_other_than_the_records_is_no_session(self):
         def raises(pid):

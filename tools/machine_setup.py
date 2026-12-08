@@ -49,8 +49,8 @@ It writes nothing into any repository: a repository works with the kit with noth
                              of the launcher's accounts and orgs; with --old-kit, the first two)
            --owner-email EMAIL (default: the machine config's; with none, --apply in a console asks,
                              offering `git config user.email`, which is never stored unconfirmed)
-           --pm-settings FILE (default mode only: the settings file the PM session loads, for its
-                             SessionStart hook)
+           --pm-settings FILE (default mode only: the settings file for the pm-start
+                             SessionStart hook, docs/pm-start.md "Hook")
            --agent-temp DIR (default: the machine config's agent_temp_sweep.dir, then the user
                              environment's AGENT_TEMP, then kit-temp at the root of the kit's drive)
            --no-sweep-task   do not register the agent-temp-sweep scheduled task (by default
@@ -117,7 +117,7 @@ def parser():
     p.add_argument('--owner-email', default=None, help="the owner's email (the machine config; with "
                    '--repo, .kit.json "owner".email)')
     p.add_argument('--pm-settings', default=None,
-                   help='default mode: the settings file the PM session loads, for its SessionStart hook')
+                   help='default mode: the settings file for the pm-start SessionStart hook')
     p.add_argument('--kit', default=None)
     p.add_argument('--config-dir', action='append', default=None)
     p.add_argument('--home', default=None)

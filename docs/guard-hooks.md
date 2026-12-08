@@ -84,10 +84,9 @@ The guard denies these with the command to use before the auto-mode classifier s
    - The guard stays in each account's settings and never goes into the plugin. The plugin's only hook is the coordinator SessionStart hook (`hosts/claude/shell/hooks/hooks.json`, docs/install.md "Plugin install (local marketplace)"); it writes a bare `pythonw` on Windows (`/bin/sh` running `python3` in `hooks.linux.json`, docs/content.md "Manifests"), since a plugin file cannot name the machine's interpreter, so on Windows it may cost the alias process above once per session start.
 2. Every repo: `git config core.hooksPath <kit>/githooks` (the fast-forward rule is for every repo; the gate-OK check needs `push_block`). This also installs `pre-commit`, inert unless the repo's `.kit.json` sets `ledger.pre_commit_check` (docs/ledger.md "Pre-commit check").
 3. Every repo whose landers edit a main checkout, or fetch and fast-forward one from a worktree (docs/guard-jail-roles.md "Write jail"): `.kit.json` `roles.lander.edit_main_checkout: true`.
-4. The launcher sets `PM_KIT_ROLE` for every session it starts (`tools/launch.py` does: `pm`, `coordinator`, `deep-worker`, `consultant`, `plain`), with or before step 1: until then every main session on Claude counts as the owner's own (docs/guard-fallback.md "Session mark"); a Codex chat never does.
+4. The launcher sets `PM_KIT_ROLE` for every session it starts (`tools/launch.py` does: `coordinator`, `deep-worker`, `consultant`, `topic`, `plain`), with or before step 1: until then every main session on Claude counts as the owner's own (docs/guard-fallback.md "Session mark"); a Codex chat never does.
 5. The machine config holds `ledger_path`.
 6. Write jail (docs/guard-jail-roles.md "Write jail"): every repo whose agents write a folder outside git lists it in `.kit.json` `guard.data_roots`, an owner change. Agents that must work in a worktree start there (or enter it) rather than in another checkout, since their roots follow the session's working directory.
-7. The PM's folders: the owner lists in the machine config's `guard_mark_roots`, under `pm`, each folder the jailed PM writes outside its checkout and temp (docs/guard-jail-roles.md "Write jail", mark roots), before the launcher's `pm` mark goes live (step 4).
 
 Checks after step 1, first one first:
 

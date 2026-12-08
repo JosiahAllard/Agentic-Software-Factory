@@ -98,7 +98,7 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   the kit header and takes no part.
 - `start_parts(event_name, role)` (optional): the parts, `None` for the plain hook, that a session
   of `role` runs at that event: every registration it loads, the host's manifest and any settings
-  one role alone gets (Claude: the PM's settings add `pm`). Without it, `(None,)`.
+  one role alone gets (Claude: the manifest's `coordinator`). Without it, `(None,)`.
 - `DEADLINE` (optional): seconds the guard has for one tool call, the boot included, for a host
   that gives up on a slow hook (Codex: 7, under its manifest's 10 s timeout). None: no deadline.
 - `sessions()`: a `SessionHost` with `sessions(cwd)`, `loaded()`, `usage()` and `models()`, read-only.

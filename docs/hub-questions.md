@@ -91,7 +91,7 @@ with a `refs-pulled-record` warning, field `refs`: ask it with `--record` so the
 An agent's to-do and a file approval bind and park the same way, with the same checks and outcomes,
 but only when they are added (`todos add --record`, `approvals add --record`; MCP `hub_todo_add` and
 `hub_approval_request` `record`). The line is `until: owner todo:T-n done` or `until: owner
-approval:A-n decided`, and the body line names the asker, `pm` for an approval. The owner's own to-do,
+approval:A-n decided`, and the body line names the asker, `an agent` for an approval. The owner's own to-do,
 any to-do edit and an `op` approval take no `record` (`invalid`, field `record`). The hub's
 `unblock-conditions` job ends the hold when the to-do is done or the approval is decided, approved or
 denied (docs/hub-push.md "Push notifications"); withdrawing or deleting the item drops its line. An approval that
@@ -224,8 +224,7 @@ hub marks the question done itself once its asker has it, and nobody has to (`ki
 - Afterwards: it is no longer pending. Its card says `filed in <record id> · done by the hub once <asker>
   had it` and keeps Change answer (a re-answer reopens it: `answered`, `done_by`, `done_why` and
   `done_at` cleared, filed again, and pushed to its asker afresh) and Make it a standing rule (a promote
-  files it again: status `filed`, for its asker to log). The PM start's digest counts it apart
-  (docs/pm-start.md "Filed answers").
+  files it again: status `filed`, for its asker to log).
 
 #### A standing rule
 An answer to a bound question goes to its asker for that record alone. When the owner wants the answer to

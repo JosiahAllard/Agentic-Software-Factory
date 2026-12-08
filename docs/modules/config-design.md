@@ -12,7 +12,7 @@ Low-level design of `kitlib/config`. The high-level design is ARCHITECTURE.md ("
 - **`config.policy`** reads the kit's policy from config: heavy programs, roles, the kinds table, the repo hook module.
 - **The machine config** is the machine's own settings. It lives in the data repo's `.pm-kit/` folder, found through the data repo pointer (a machine registry value on Windows, a file on Linux). `.kit.json` and env never override it. The kit holds no machine path.
 - **The PM-data record** says where the PM's data worktree is; `config` reads and checks it.
-- **PM settings**: the machine config's `pm_start` section and the repositories it names are read here, by the session starts, the hub and the launcher alike.
+- **pm_start settings**: the machine config's `pm_start` section and the repositories it names are read here, by the session starts, the hub and the launcher alike.
 - A test process is fenced from the real home: reading the machine config there raises `HomeFenced`.
 
 ## Packages and files

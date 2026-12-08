@@ -64,7 +64,7 @@ down the longer the machine stays up: docs/windows-token-leak.md.
    checkout, in a terminal:
 
    ```
-   powershell -NoProfile -File installer\machine-setup.ps1 [-OwnerEmail <your commit email>] [-PmSettings <data repo>\.claude\settings.local.json]
+   powershell -NoProfile -File installer\machine-setup.ps1 [-OwnerEmail <your commit email>]
    ```
 
    Read the dry run, then run it again with `-Apply`. It adds the guard's entry to each Claude
@@ -72,7 +72,7 @@ down the longer the machine stays up: docs/windows-token-leak.md.
    pushed main, stores the owner's email in the data repo's `.pm-kit/local.json` (`-OwnerEmail`;
    without it the `-Apply` run asks in the console, offering your `git config user.email`, which is
    never stored unconfirmed) and makes the agents' temp folder. It writes nothing into any
-   repository but that machine config and the `-PmSettings` file, when you name one. Run it
+   repository but that machine config. Run it
    yourself: the guard refuses `-Apply` to agent sessions, since it stores the owner's email
    (docs/guard-owner.md "Owner machine setup"). A machine set up with the old home-folder layout follows
    "Existing installs" below as well.
@@ -125,7 +125,7 @@ the machine config (docs/kit-json.md "Machine config keys"). The first `<kit>/to
 
 ### What first use writes
 
-The first time the kit works in a repository (the PM's start, `tools/new_worktree.py`), the
+The first time the kit works in a repository (`tools/new_worktree.py`), the
 first-use prep (`kitlib/worktree/prep.py`; docs/new-worktree.md "First-use prep") writes local git
 settings only, never a tracked or untracked file, and nothing is committed:
 
@@ -284,8 +284,7 @@ entries, each run as `pythonw` on Windows (`/bin/sh` + `python3` on Linux) with 
 `startup|resume|clear|compact`) and on SubagentStart, and the coordinator SessionStart hook
 (`boot/hook.py claude SessionStart coordinator`, matcher `startup|resume|compact`). The guard
 (`boot/hook.py claude PreToolUse`) stays in each account's settings (or the managed settings file)
-and is never in the plugin (docs/guard-hooks.md "Go-live"); the PM checklist (`boot/hook.py claude
-SessionStart pm`) stays in the data repo's settings. An account whose settings still run the
+and is never in the plugin (docs/guard-hooks.md "Go-live"). An account whose settings still run the
 coordinator hook runs it twice with the plugin: remove the settings entry (`tools/machine_setup.py`
 notes it, docs/machine-setup.md "Settings").
 
@@ -298,7 +297,7 @@ rewrites other keys of that `settings.json`, so the step backs the file up first
 
 Per repository and per machine; each is the owner's to switch.
 
-- Repo switch-overs to the kit gate, lock and guard: each repository and the PM's.
+- Repo switch-overs to the kit gate, lock and guard: each repository and the data repo.
 - Retirements: the per-repo test-runner wrapper scripts (the plugin's test-runner agent type stays), and heavy_run. The global `reserve_ui.pyw` is replaced by the kit window `reserve_ui.pyw` at the kit root, which stays.
 - `.claude/settings.json` for a new repository: the installer does not write one, and the kit ships no template. Open: whether `templates/common` carries one (hooks, permissions) and what it holds; until then the owner writes each repository's by hand.
 - Stack runners: `dotnet_each.py` and `js_tests.py` ship in the stack templates; `check.py` stays a repo's own gate hook pending an owner answer.

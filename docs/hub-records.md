@@ -1,19 +1,19 @@
 # Action Hub: inbox, to-dos, stories, repos, schedules, settings, finding marks
 
 ## inbox/M-NNN
-The owner's inbox: the PM's answer to every question the owner asks in a note (on a question, a to-do or
+The owner's inbox: an agent's answer to every question the owner asks in a note (on a question, a to-do or
 a story). The question card links to its answers; the Answers tab counts the unread ones.
 
 | Field | Written by | Meaning |
 |---|---|---|
-| ref | PM | the question, to-do or story id the owner asked on |
-| asked | PM | the owner's question, quoted from the note |
-| text | PM | the answer, complete on its own |
-| title | PM | optional one-line heading |
-| repo, from, at | PM | provenance; at is ISO time |
+| ref | agent | the question, to-do or story id the owner asked on |
+| asked | agent | the owner's question, quoted from the note |
+| text | agent | the answer, complete on its own |
+| title | agent | optional one-line heading |
+| repo, from, at | agent | provenance; at is ISO time |
 | read, read_at | owner | the owner marks it read (or unread again) |
 
-PM steps: read every answer note and every to-do or story detail for a question; post the answer here,
+The agent's steps, for each note on an item it asked: read every answer note and every to-do or story detail for a question; post the answer here,
 and still file any decision the note makes.
 
 ### Lock-window notices
@@ -41,7 +41,7 @@ others and does not change the count.
 | done_at | set when ticked |
 | done_note | the owner's optional note on the done mark ("The owner's note on a done to-do"); absent when there is none |
 | urgent | true sorts it to the top; the owner can set it on their own items |
-| pm_ack | PM: set once it has followed up on a done item or picked up an owner-added one; takes it off the pending list |
+| pm_ack | agent (the field keeps its old name): set once it has followed up on a done item or picked up an owner-added one; takes it off the pending list |
 | record | agent: `{repo, id}`, the backlog record an agent's to-do is about; absent or null otherwise |
 | park | hub: `{at, code, message}`, what binding the to-do did to its record, as a question's `park` (docs/hub-questions.md "A question bound to a record") |
 
@@ -209,8 +209,7 @@ local.json, and no switch ever stops a running session.
 - `toggles`: {key: `on`|`off`} of the hub's switches only, what `ownersettings.read` takes.
 
 A switch is the entry's effective `autostart` (`ownersettings.apply`) for every reader of it: the
-restart job (docs/launcher.md "Hub restart"), the PM checklist's coordinator lines (docs/pm-start.md,
-`sessions_file`) and the PM watcher's session list. `ownersettings.read` (the `toggles` above) is
+restart job (docs/launcher.md "Hub restart") and the PM watcher's session list. `ownersettings.read` (the `toggles` above) is
 unchanged.
 
 ### Coordinators

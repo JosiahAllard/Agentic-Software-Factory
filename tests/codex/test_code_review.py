@@ -250,7 +250,11 @@ class CodeReview(unittest.TestCase):
     def test_scan_requires_unique_stable_rollout_and_clean_eof(self):
         path = plant(self.home, records())
         valid = path.read_bytes()
-        for suffix in (b'{', b'not-json\n', b'\xff\n', b'{"type":"world_state","type":"response_item"}\n'):
+        row = ('{"ordinal":%d,"timestamp":"2026-01-01T00:00:00Z","type":"world_state",%s"payload":{}}\n'
+               % (valid.count(b'\n'), '%s')).encode()
+        path.write_bytes(valid + row % b'')
+        self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'verified')
+        for suffix in (b'{', b'not-json\n', b'\xff\n', row % b'"type":"world_state",'):
             with self.subTest(suffix=suffix):
                 path.write_bytes(valid + suffix)
                 self.assertEqual(ADAPTER.agent_code_review()(CHILD, self.env).status, 'unverifiable')

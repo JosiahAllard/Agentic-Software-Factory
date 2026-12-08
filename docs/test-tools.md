@@ -10,7 +10,7 @@ Tools for a checkout's own test runs: `tools/tool_deps.py`, `tools/pytests.py`, 
 - `--graph` prints every tools module and its direct edges.
 - `--check` audits the "tool_tests" tables and exits 1 on a problem.
 
-In "path" mode a file name in a str constant (`Y.py` or `.../Y.py`) is an edge, followed on through Y's own edges like an import. One exception: a module that names Y only as the path of a text-mode `open()` (the builtin, or `io`, `codecs` or `tokenize` `.open`) reads Y's text and does not run it, so the edge stops at Y. It is selected when Y changes, but not when something Y imports changes. The module stays transitive when any of these holds (kitlib/tooldeps/deps.py `text_reads`):
+In "path" mode a file name in a str constant (`Y.py` or `.../Y.py`) is an edge, followed on through Y's own edges like an import. One exception: a module that names Y only as the path of a text-mode `open()` (the builtin, or `io`, `codecs` or `tokenize` `.open`) reads Y's text and does not run it, so the edge stops at Y. It is selected when Y changes, but not when something Y imports changes. The module stays transitive when any of these holds (kitlib/tooldeps/deps.py `TreeFacts.text_reads`):
 - the open is binary, or its mode is not a literal string;
 - any other constant in the module spells the name (an argv, a copy list);
 - it imports runpy (any form, an alias too), calls `run_path`, `run_module` or `source_to_code` (bare or as an attribute), or calls exec, eval or compile (bare, `builtins.` or through `getattr`);

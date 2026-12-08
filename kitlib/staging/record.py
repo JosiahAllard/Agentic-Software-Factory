@@ -38,7 +38,9 @@ the push), diverged (main holds commits the staging branch lacks), failed (the p
 made or verified in PUSH_TRIES tries, or the tested record could not be written), error (the gate
 refused to run on the tip), machine (every FAIL was the machine's: tested again next time, until
 machine_since's streak is older than the promotion's window), standing-hold (every FAIL was a
-`"promote_hold"` step's: the repository's own hold, such as a daily hold, not the tree's).
+`"promote_hold"` step's: the repository's own hold, such as a daily hold, not the tree's),
+skipped (the gate's machine-lock slot was not given, or a stop came while it waited: nothing
+tested, the tip is gated again next time; never a hold or announced).
 HOLDS never test the same tip again (failed among them, so a tip whose push or record keeps
 failing is not gated again on every hub tick): a new staging tip is a fresh attempt, and a
 refused one waits for the owner's action as well. ANNOUNCE get one hub item each (Attempt.event:
@@ -60,7 +62,9 @@ FILE = 'promote.json'
 DIR = 'promote'
 LIVE = ('tested', 'pushing', 'pushed')
 STANDING = 'standing-hold'      # every FAIL a promote_hold step's (kitlib.staging.promote)
-ENDS = ('done', 'red', 'behind', 'refused', 'diverged', 'failed', 'error', 'machine', STANDING)
+SKIPPED = 'skipped'     # the gate's slot was not given (kitlib.staging.promote): nothing tested
+ENDS = ('done', 'red', 'behind', 'refused', 'diverged', 'failed', 'error', 'machine', STANDING,
+        SKIPPED)
 HOLDS = ('red', 'refused', 'diverged', 'failed', 'error', STANDING)
 ANNOUNCE = ('red', 'refused', 'diverged', 'failed', 'error')
 HUNTING = 'hunting'     # a culprit hunt's verdict while it runs (kitlib.staging.culprit)
@@ -176,12 +180,15 @@ def held(found, sha):
 def machine_since(found, sha):
     """When the streak of `machine` ends at `sha` began, epoch seconds: the `started` of the
     oldest attempt in the unbroken run of them at the newest end of `found` (attempts()); None
-    when the newest attempt is not one. Another sha or any other end breaks the streak. An
+    when the newest attempt is not one. A SKIPPED end, at any sha, is stepped over (it tested
+    nothing); another sha or any other end breaks the streak. An
     unreadable `started` falls back to that attempt folder's mtime (0.0 when that cannot be read
     either, so the streak reads as old). `started` is local time with no zone, so across a
     daylight-saving change the age is off by that hour."""
     first = None
     for a in reversed(found):
+        if a.phase == SKIPPED:
+            continue
         if a.sha != sha or a.phase != 'machine':
             break
         first = a

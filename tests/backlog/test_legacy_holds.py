@@ -4,11 +4,12 @@ a hold due (plan_hold.plan_lapse, which checks the record again as it is now), b
 writes under Session: hub-condition; `next` shows a lapsed record while it is open
 (offer.lapsed_lines) and names each held record priced work waits on (offer.root_lines)."""
 import unittest
+from unittest import mock
 
 from kitlib.backlog import conditions as condmod
 from kitlib.backlog import offer as omod
-from kitlib.backlog import plan_hold
-from kitlib.backlog.errors import Refusal
+from kitlib.backlog import plan_hold, policy
+from kitlib.backlog.errors import Refusal, Usage
 
 from tests.backlog.helpers import StoreCase, priced, rec
 from tests.backlog.test_offer import snap
@@ -18,6 +19,14 @@ DUE = '2026-10-08'
 LATER = 'date:2099-01-01 reached'           # an end the hub never reaches in a test
 NOTE = 'Blocked on deliberate (2026-09-20): R-9234: until the rework'
 DELIBERATE = dict(state='blocked', blocked_on='deliberate', body=NOTE)
+LEGACY_OWNER = dict(state='blocked', blocked_on='owner', owner_ask='Q-101: which?',
+                    body='Blocked on owner (2026-09-20): Q-101: which build ships')
+
+
+def user_path(*parts):
+    """A user-profile path (one kitlib.machinepaths flags), built here so no literal of one sits
+    in this file (tests/scrub)."""
+    return ':'.join(['C', '\\' + '\\'.join(('Users', 'exuser') + parts)])
 
 
 class HubCase(StoreCase):
@@ -85,6 +94,36 @@ class Lapse(HubCase):
         self.assertEqual(self.lapse('FOO', 'live-client').writes, {})
         self.assertEqual(self.get('FOO').all('until'), ['live-client todo:T-7 done'])
 
+    def test_an_owner_hold_with_an_open_ask_bound_to_it_now_does_not_lapse(self):
+        # an ask posted bound to the record after the hub read it: the hub's park wrote nothing
+        # on a legacy owner hold, so the lapse asks the hub again inside its write
+        self.seed(priced('FOO', **LEGACY_OWNER))
+        self.hub()
+        tip = self.remote_tip()
+        change = self.verb('lapse', 'FOO', 'owner', '2026-09-20', 'kit-a1', legacy_from=FROM,
+                           open_asks=lambda: ['Q-102'])
+        self.assertEqual((change.writes, self.remote_tip()), ({}, tip))
+        self.assertIn('waits on Q-102, bound to it', change.lines[0])
+        self.verb('lapse', 'FOO', 'owner', '2026-09-20', 'kit-a1', legacy_from=FROM,
+                  open_asks=lambda: [])
+        self.assertEqual(self.get('FOO').get('state'), 'open')
+
+    def test_a_hold_whose_until_holds_a_machine_path_lapses(self):
+        # the hub's job never lifts such a line (its unblock would carry the path), so it is no
+        # end: conditions.has_end and the job's watch read it the same way
+        self.seed(priced('FOO', state='blocked', blocked_on='live-client',
+                         until='live-client path:%s absent' % user_path('flag'),
+                         body='Blocked on live-client (2026-09-20): a live run first'))
+        r = self.get('FOO')
+        self.assertFalse(condmod.has_end(r, 'live-client'))
+        bar = snap(priced('BAR', state='blocked', blocked_on='live-client',
+                          until='live-client todo:T-7 done')).get('BAR')
+        self.assertTrue(condmod.has_end(bar, 'live-client'))
+        self.hub()
+        self.lapse('FOO', 'live-client')
+        r = self.get('FOO')
+        self.assertEqual((r.get('state'), r.all('until')), ('open', []))
+
     def test_a_park_with_no_question_lapses_open(self):
         self.seed(priced('FOO', state='parked', parked_at='2026-09-20'))
         self.hub()
@@ -128,16 +167,47 @@ class Bind(HubCase):
         again = self.verb('bind', 'FOO', ['question:Q-101 answered'], 'its open ask')
         self.assertEqual((again.writes, self.remote_tip()), ({}, tip))
 
-    def test_bind_refuses_a_record_not_held_on_the_owner_and_a_cond_not_an_owner_event(self):
+    def test_bind_writes_nothing_on_a_record_not_held_on_the_owner_now(self):
+        # an answer cleared the owner hold between the hub's read and this write: moot, no fault
         self.seed(priced('FOO', **DELIBERATE),
                   priced('BAR', state='blocked', blocked_on='owner', owner_ask='Q-101: which?'))
         self.hub()
-        with self.assertRaises(Refusal) as cm:
-            self.verb('bind', 'FOO', ['question:Q-101 answered'], 'r')
-        self.assertIn('is not held on the owner', str(cm.exception))
+        tip = self.remote_tip()
+        change = self.verb('bind', 'FOO', ['question:Q-101 answered'], 'r')
+        self.assertEqual((change.writes, self.remote_tip()), ({}, tip))
+        self.assertIn('is not held on the owner now', change.lines[0])
         with self.assertRaises(Refusal) as cm:
             self.verb('bind', 'BAR', [LATER], 'r')
         self.assertIn('is not an owner event', str(cm.exception))
+
+
+class ReBlock(HubCase):
+    """A re-block of a legacy owner hold (no owner-event `until`) must give it its end."""
+
+    def test_a_legacy_owner_hold_is_re_blocked_only_with_an_owner_event_end(self):
+        self.seed(priced('FOO', **LEGACY_OWNER))
+        with self.assertRaises(Usage) as cm:
+            self.verb('block', 'FOO', ['owner'], reason='still the owner')
+        self.assertIn('(the hold it has names no end the kit checks)', str(cm.exception))
+        with self.assertRaises((Usage, Refusal)) as cm:
+            self.verb('block', 'FOO', ['owner'], until=LATER)
+        self.assertIn('ends only on an owner event', str(cm.exception))
+        # an owner event ends it, set by the owner (a lead's would schedule a hand hold's end;
+        # the hub's bind is the other way, Bind above)
+        with self.assertRaises(Refusal) as cm:
+            self.verb('block', 'FOO', ['owner'], until='question:Q-101 answered')
+        self.assertIn('is held on the owner by hand', str(cm.exception))
+        with self.assertRaises(Usage) as cm:
+            with mock.patch.object(policy, 'may', return_value=True):
+                self.verb('block', 'FOO', ['owner'], reason='still the owner', role_checked=True)
+        self.assertIn('(the hold it has names no end the kit checks)', str(cm.exception))
+        self.assertEqual(self.get('FOO').all('until'), [])
+        with mock.patch.object(policy, 'may', return_value=True):
+            self.verb('block', 'FOO', ['owner'], until='question:Q-101 answered',
+                      role_checked=True)
+        r = self.get('FOO')
+        self.assertEqual(r.all('until'), ['owner question:Q-101 answered'])
+        self.assertTrue(condmod.has_end(r, 'owner'))
 
 
 class RootHolds(unittest.TestCase):

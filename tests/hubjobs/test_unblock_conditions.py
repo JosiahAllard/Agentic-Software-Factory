@@ -355,6 +355,57 @@ class Legacy(Case):
         self.assertNotIn('lapsed', note)
         self.assertEqual(self.get('DEL').get('state'), 'blocked')
 
+    def bound_doc(self, coll, doc_id, rid, status='open'):
+        """A hub ask bound to record `rid` of repo kit (its `record`)."""
+        with open(os.path.join(self.hub, coll, doc_id + '.json'), 'w', encoding='utf-8') as f:
+            json.dump({'id': doc_id, 'status': status, 'record': {'repo': 'kit', 'id': rid}}, f)
+
+    def test_a_to_do_bound_to_an_owner_hold_ends_it_when_done(self):
+        tid = 'T' + '-401'
+        self.seed(rec('LIVE', state='blocked', blocked_on='owner',
+                      owner_ask='%s: run the live check' % tid))
+        self.doc('todos', tid, 'open')
+        note = self.job()(Ctx())
+        self.assertIn('bound kit:LIVE (todo:%s done)' % tid, note)
+        self.assertEqual(self.get('LIVE').all('until'), ['owner todo:%s done' % tid])
+        self.doc('todos', tid, 'done')
+        self.job()(Ctx())
+        self.assertEqual(self.get('LIVE').get('state'), 'open')
+
+    def test_a_bind_an_answer_beat_to_the_store_writes_nothing_and_the_pass_goes_on(self):
+        # the owner's answer clears OWNQ's hold between the job's read and its bind
+        job = self.job()
+
+        def racing_bind(root, rid, conds, reason):
+            self.seed(rec('OWNQ', state='open', blocked_on='-',
+                          owner_ask='%s: which build should ship?' % self.qid))
+            return recordwrite.bind(root, rid, conds, reason)
+        job.bind = racing_bind
+        note = job(Ctx())                                       # no ConditionsFailed
+        self.assertEqual(note, 'unblocked kit:DAY; legacy holds lapse %s: kit:DEL' % LAPSES)
+        self.assertEqual((self.get('OWNQ').get('state'), self.get('OWNQ').all('until')),
+                         ('open', []))
+
+    def test_an_ask_bound_to_an_owner_hold_after_the_read_keeps_it_from_lapsing(self):
+        # OWNL cites no ask; one is posted bound to it while the pass runs: the hub's park
+        # writes nothing on a legacy owner hold, so the lapse asks the hub again in its write
+        qid = 'Q' + '-402'
+        self.seed(rec('OWNL', state='blocked', blocked_on='owner', owner_ask='which build?'))
+        job = self.job(today=LAPSES)
+
+        def posted_then_lapse(root, rid, member, since, who, open_asks):
+            if rid == 'OWNL':
+                self.bound_doc('questions', qid, 'OWNL')
+            return recordwrite.lapse(root, rid, member, since, who, open_asks)
+        job.lapse = posted_then_lapse
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = job(Ctx())
+        self.assertIn('lapsed kit:DEL deliberate', note)
+        self.assertNotIn('OWNL', note.split('lapsed')[1].split(';')[0])
+        self.assertEqual(self.get('OWNL').get('state'), 'blocked')
+        note = self.job()(Ctx())                                # the next pass binds it
+        self.assertIn('bound kit:OWNL (question:%s answered)' % qid, note)
+
 
 class Watched(Case):
 
@@ -378,15 +429,23 @@ def user_path(*parts):
 
 class MachinePathWatched(Case):
 
-    def test_a_condition_holding_a_machine_path_is_not_watched(self):
-        # the unblock's reason would carry it, which the store refuses: it would fail every pass
+    def test_a_condition_holding_a_machine_path_is_not_watched_and_its_hold_lapses(self):
+        # the unblock's reason would carry it, which the store refuses: it would fail every pass,
+        # so the line is no end (conditions.has_end agrees) and the hold is a legacy one
         self.seed(rec('FOO', state='blocked', blocked_on='live-client',
                       until='live-client path:%s absent' % user_path('flag')))
         snap, _store = U.open_snapshot(self.repo.root)
         self.assertEqual(U.watched(snap), [])
+        self.assertFalse(condmod.has_end(snap.get('FOO'), 'live-client', U.machine_folders()))
         out = self.job()(Ctx())
         self.assertIsInstance(out, jobs.Skip)
+        self.assertIn('legacy holds lapse %s: kit:FOO' % LAPSES, out.note)
         self.assertEqual(self.writes, [])
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertIn('lapsed kit:FOO live-client', note)
+        self.assertEqual((self.get('FOO').get('state'), self.get('FOO').all('until')),
+                         ('open', []))
 
 
 class Faults(Case):

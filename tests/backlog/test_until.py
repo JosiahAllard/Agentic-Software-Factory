@@ -482,10 +482,6 @@ class UntilCli(unittest.TestCase):
         self.assertIn('owner event', out)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class ReleasableDate(unittest.TestCase):
     """`next`'s releasable holds read a `date:` end against the day it is given."""
 
@@ -563,3 +559,7 @@ class LegacyEnd(unittest.TestCase):
         got = legacy('2027-01-01', state='blocked', blocked_on='owner',
                      until='owner question:Q-101 answered')
         self.assertEqual(got, ([], [], []))
+
+
+if __name__ == '__main__':
+    unittest.main()

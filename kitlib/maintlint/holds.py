@@ -18,6 +18,7 @@ post, so the fix printed here leaves the ask to them. Nothing here writes.
 import re
 
 from kitlib.backlog import offer as omod
+from kitlib.backlog import record as rmod
 
 from . import Finding
 
@@ -68,10 +69,10 @@ def findings(snap, backlog_cmd, resources=None):
         if member is None or (member == 'live-client' and rec.has('uses')):
             continue
         if member == 'owner':
-            fix = ('hub.py questions add --record <REPO>:%s (the hub parks the record until it '
-                   'is answered), or, for a question already posted, %s block %s --on owner '
-                   '--until "question:Q-n answered" --owner-ask "<Q-n: the question>"'
-                   % (rec.stem, backlog_cmd, rec.stem))
+            # the owner-hold form every refusal gives (record.OWNER_HOLD_FORM), its `block` run
+            # through this repository's backlog command
+            fix = ('the owner\'s ask, ' + rmod.OWNER_HOLD_FORM % {'hub': 'hub.py', 'id': rec.stem}
+                   ).replace('`block ', '`%s block ' % backlog_cmd)
         else:
             # a live-client block names its end (plan.hold_end_error): the owner's to-do,
             # whose post bound to the record holds it until done (the hub's park)

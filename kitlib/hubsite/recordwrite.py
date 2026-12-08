@@ -194,18 +194,21 @@ def condition_met(root, rid, member, cond):
 
 def bind(root, rid, conds, reason):
     """Give `rid`'s owner hold one `until: owner <cond>` line per cond (plan_hold.plan_bind), in
-    one store commit under Session: hub-condition. {"lines", "bound"}: bound False when every
-    line was there, and nothing was written."""
+    one store commit under Session: hub-condition. {"lines", "bound"}: bound False when nothing
+    was written: every line was there, or the record is no longer held on the owner (an answer
+    cleared it since the job read the store)."""
     change = _change(root, lambda s, ctx: plan_hold.plan_bind(s, ctx, rid, list(conds), reason),
                      session=CONDITION_SESSION)
     return {'lines': list(change.lines), 'bound': bool(change.writes)}
 
 
-def lapse(root, rid, member, since=None, who=None):
+def lapse(root, rid, member, since=None, who=None, open_asks=None):
     """End `rid`'s hold on `member`, which names no end the kit checks, once it is due
-    (plan_hold.plan_lapse, which checks that again on the record as it is), in one store commit
-    under Session: hub-condition. {"lines", "lapsed"}: lapsed False when nothing was written."""
-    change = _change(root, lambda s, ctx: plan_hold.plan_lapse(s, ctx, rid, member, since, who),
+    (plan_hold.plan_lapse, which checks that again on the record as it is, and, for `owner`,
+    `open_asks()`: the hub's open asks bound to the record now), in one store commit under
+    Session: hub-condition. {"lines", "lapsed"}: lapsed False when nothing was written."""
+    change = _change(root, lambda s, ctx: plan_hold.plan_lapse(s, ctx, rid, member, since, who,
+                                                               open_asks=open_asks),
                      session=CONDITION_SESSION)
     return {'lines': list(change.lines), 'lapsed': bool(change.writes)}
 

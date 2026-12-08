@@ -37,8 +37,12 @@ on an owner event, a to-do, a question or an approval (OWNER_KINDS): any other c
                             the blocked_on members of `rec` whose `until` end is already met
                             (`next`'s RELEASABLE lines; docs/backlog.md
                             "next: a short offer's causes")
-  has_end(rec, member)      whether a member `rec` is held on has an end a program checks
-  legacy_end(rec, today, start, status, bound)
+  ends(member, cond, folders)
+                            whether an `until` line ends its hold: a form, an owner event on
+                            `owner`, no machine path
+  has_end(rec, member, folders)
+                            whether a member `rec` is held on has an end a program checks
+  legacy_end(rec, today, start, status, bound, cites, legacy_from, folders)
                             what the hub does with a hold an older plugin wrote with no such end:
                             bind the open hub asks it cites, or lapse it 7 days on
 
@@ -279,20 +283,29 @@ def releasable(rec, status, closed, today=None):
 
 # --- a hold's end, and the holds an older plugin wrote with none ----------------------------------
 
-def has_end(rec, member):
+def ends(member, cond, folders=None):
+    """True when the `until` condition `cond` ends the hold `member` and the hub's job can act on
+    it: one of the forms, an owner event on `owner`, and no machine path in it
+    (kitlib.machinepaths.find with the machine config's `folders`, None: user-profile paths
+    only): the unblock's reason and subject would carry one, which the store refuses, so such a
+    line never lifts and is no end. The one test of a line, for has_end and the job's watch
+    (kitlib.hubjobs.unblock_conditions.watched)."""
+    from kitlib import machinepaths
+    return (parse(cond) is not None and not owner_error(member, cond)
+            and not machinepaths.find(cond, folders))
+
+
+def has_end(rec, member, folders=None):
     """True when `rec` is held on `member` and that hold ends by itself: an `item:` member (it
-    lifts when the item closes), or a member with an `until` line in one of the forms, an owner
-    event for `owner` (OWNER_KINDS). False for a member `rec` is not held on: a member a block
-    adds gets no line it did not give (plan_hold.plan_block)."""
+    lifts when the item closes), or a member with an `until` line that ends it (ends, with
+    `folders`). False for a member `rec` is not held on: a member a block adds gets no line it
+    did not give (plan_hold.plan_block)."""
     if member not in rec.all('blocked_on'):
         return False
     if member.startswith('item:'):
         return True
-    for v in rec.all('until'):
-        m, cond = split(v)
-        if m == member and parse(cond) is not None and not owner_error(member, cond):
-            return True
-    return False
+    return any(m == member and ends(member, cond, folders)
+               for m, cond in (split(v) for v in rec.all('until')))
 
 
 # The hub's reading of a hub ask a legacy hold cites (status(id) in legacy_end): still asking the
@@ -325,10 +338,12 @@ def lapse_day(since, legacy_from=LEGACY_FROM):
     return (max(days) + datetime.timedelta(days=LAPSE_DAYS)).isoformat() if days else None
 
 
-def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY_FROM):
-    """What ends `rec`'s holds that have no end of their own (has_end): a member of a blocked
-    record (`deliberate`, `upstream:`, `unmapped`, one with free text or no `until` line, an
-    `owner` member with no owner-event line), or a park with no question (PARKED). A Legacy:
+def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY_FROM,
+               folders=None):
+    """What ends `rec`'s holds that have no end of their own (has_end, with `folders`): a member
+    of a blocked record (`deliberate`, `upstream:`, `unmapped`, one with free text, a machine
+    path or no `until` line, an `owner` member with no owner-event line), or a park with no
+    question (PARKED). A Legacy:
 
       binds   an `owner` member's hub asks still OPEN: `cites` (the Q-, T- and A- ids the record's
               hold cites, record.hold_citations) and `bound` (the hub's open asks bound to the
@@ -346,7 +361,7 @@ def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY
     if state == 'parked':
         members = [] if rec.get('q') else [PARKED]
     elif state == 'blocked':
-        members = [m for m in rec.all('blocked_on') if m != '-' and not has_end(rec, m)]
+        members = [m for m in rec.all('blocked_on') if m != '-' and not has_end(rec, m, folders)]
     else:
         members = []
     for member in members:

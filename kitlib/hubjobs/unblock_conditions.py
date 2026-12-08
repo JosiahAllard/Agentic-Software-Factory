@@ -122,23 +122,33 @@ class Readers(object):
         """The ids of the hub's open asks (questions, to-dos, approvals) bound to record `rid` of
         `repo` (their `record`), read once a pass and only when a legacy owner hold asks."""
         if self._bound is None:
-            self._bound = {}
-            for coll in ('questions', 'todos', 'approvals'):
-                folder = os.path.join(self.hub_store, coll) if self.hub_store else None
-                try:
-                    names = sorted(os.listdir(folder)) if folder else []
-                except OSError:
-                    names = []
-                for name in names:
-                    if not name.endswith('.json'):
-                        continue
-                    doc = self._doc(coll, name[:-len('.json')])
-                    record = doc.get('record') if doc else None
-                    if (isinstance(record, dict) and doc.get('status') in ('open', 'pending')
-                            and isinstance(record.get('repo'), str)):
-                        key = (record['repo'].lower(), record.get('id'))
-                        self._bound.setdefault(key, []).append(str(doc.get('id') or name[:-5]))
+            self._bound = self._scan_bound()
         return list(self._bound.get(((repo or '').lower(), rid), ()))
+
+    def bound_now(self, repo, rid):
+        """bound_asks read afresh, not once a pass: the lapse of an owner hold asks it inside its
+        write, so an ask posted bound to the record since the pass began keeps the hold."""
+        return list(self._scan_bound().get(((repo or '').lower(), rid), ()))
+
+    def _scan_bound(self):
+        """{(repo lowercased, rid): [hub id]} of every open ask bound to a record."""
+        got = {}
+        for coll in ('questions', 'todos', 'approvals'):
+            folder = os.path.join(self.hub_store, coll) if self.hub_store else None
+            try:
+                names = sorted(os.listdir(folder)) if folder else []
+            except OSError:
+                names = []
+            for name in names:
+                if not name.endswith('.json'):
+                    continue
+                doc = self._doc(coll, name[:-len('.json')])
+                record = doc.get('record') if doc else None
+                if (isinstance(record, dict) and doc.get('status') in ('open', 'pending')
+                        and isinstance(record.get('repo'), str)):
+                    key = (record['repo'].lower(), record.get('id'))
+                    got.setdefault(key, []).append(str(doc.get('id') or name[:-5]))
+        return got
 
     scope = None            # (store root, snapshot) of the repository being read: `at`
     why = None              # why the last resource_free could not tell
@@ -266,31 +276,31 @@ def open_snapshot(root):
     return ctx.store.load(), ctx.store
 
 
-def watched(snap):
+def watched(snap, folders=None):
     """[(rid, member, condition)] of each blocked record's `until` lines whose member it is still
-    blocked on and that this job may act on: a readable condition, on `owner` an owner event
-    only, and no machine path in it (kitlib.machinepaths: the unblock's reason and commit subject
-    would carry it, which the store refuses, so the line would fail every pass)."""
-    from kitlib import machinepaths
+    blocked on and that this job may act on (conditions.ends: a readable condition, on `owner`
+    an owner event only, and no machine path in it, for the machine config's `folders`, read
+    here when None). A line left out is no end (conditions.has_end, the same test), so its hold
+    is a legacy one the legacy step lapses."""
     from kitlib.backlog import conditions as condmod
     from kitlib.backlog import record as rmod
-    folders = None
+    folders = machine_folders() if folders is None else folders
     out = []
     for rec in snap.readable:
         if rec.get('state') != 'blocked':
             continue
         members = rec.all('blocked_on')
-        for member, cond in rmod.until_lines(rec):
-            if member not in members or condmod.parse(cond) is None:
-                continue
-            if condmod.owner_error(member, cond):
-                continue
-            if folders is None:
-                folders = machinepaths.folders()[0]
-            if machinepaths.find(cond, folders):
-                continue
-            out.append((rec.id, member, cond))
+        out += [(rec.id, member, cond) for member, cond in rmod.until_lines(rec)
+                if member in members and condmod.ends(member, cond, folders)]
     return out
+
+
+def machine_folders():
+    """The machine config's `machine_path_folders` (kitlib.machinepaths.folders; unreadable: the
+    defaults), read once a pass and shared by watched and the legacy step, so the two agree on
+    which lines end a hold."""
+    from kitlib import machinepaths
+    return machinepaths.folders()[0]
 
 
 def _day(epoch):
@@ -306,7 +316,8 @@ class UnblockJob(object):
     -> a fresh Readers for the pass; `write(root, rid, member, cond)` -> {"lines", "unblocked",
     "dropped"} (recordwrite.condition_met); `snapshot(root)` -> (snapshot, store)
     (open_snapshot); `bind(root, rid, conds, reason)` -> {"lines", "bound"} and `lapse(root, rid,
-    member, since, who)` -> {"lines", "lapsed"} (recordwrite's), the legacy step's writes."""
+    member, since, who, open_asks)` -> {"lines", "lapsed"} (recordwrite's), the legacy step's
+    writes."""
 
     def __init__(self, roots, readers, write=None, snapshot=None, bind=None, lapse=None):
         self.roots = roots
@@ -330,9 +341,12 @@ class UnblockJob(object):
             self.told.add((repo, rid, cond.target))
             ctx.event(EXPIRED_EVENT, '%s:%s:%s' % (repo, rid, cond.target))
 
-    def _legacy(self, ctx, readers, repo, root, snap, store, out):
+    def _legacy(self, ctx, readers, repo, root, snap, store, out, folders=None):
         """The legacy step on one store (module docstring): bind, lapse, or note the day it
-        lapses. `out`: {"bound", "lapsed", "waits", "failed"} lists, added to."""
+        lapses. `out`: {"bound", "lapsed", "waits", "failed"} lists, added to. `folders`: the
+        pass's machine_folders, so a line watched leaves out is no end here either. An owner
+        hold's lapse reads the hub's open asks bound to the record again inside its write
+        (Readers.bound_now), so an ask posted since this pass read the hub keeps it."""
         from kitlib.backlog import conditions as condmod
         from kitlib.backlog import record as rmod
         from kitlib.backlog.errors import Failure
@@ -340,6 +354,7 @@ class UnblockJob(object):
         today = readers.today() if callable(getattr(readers, 'today', None)) else None
         status = getattr(readers, 'hub_status', None) or (lambda _i: None)
         bound_of = getattr(readers, 'bound_asks', None) or (lambda _r, _i: [])
+        bound_now = getattr(readers, 'bound_now', None) or (lambda _r, _i: [])
         blocked_at = getattr(store, 'blocked_at', None)
         for rec in snap.readable:
             if rec.get('state') not in ('blocked', 'parked'):
@@ -355,7 +370,8 @@ class UnblockJob(object):
                 got = condmod.legacy_end(
                     rec, today, start, status,
                     bound=bound_of(repo, rec.id) if owner else (),
-                    cites=[i for i in rmod.hold_citations(rec) if condmod.owner_form(i)])
+                    cites=[i for i in rmod.hold_citations(rec) if condmod.owner_form(i)],
+                    folders=folders)
             except Failure:
                 out['waits'].append(('history unread', '%s:%s' % (repo, rec.id)))
                 continue
@@ -364,7 +380,9 @@ class UnblockJob(object):
                 if got.binds and self.bind(root, rec.id, got.binds, BIND_REASON).get('bound'):
                     out['bound'].append('%s (%s)' % (name, ', '.join(got.binds)))
                 for member, since, who in got.lapses:
-                    if self.lapse(root, rec.id, member, since, who).get('lapsed'):
+                    asks = (lambda rid=rec.id: bound_now(repo, rid)) \
+                        if member == condmod.SEVERAL else None
+                    if self.lapse(root, rec.id, member, since, who, asks).get('lapsed'):
                         out['lapsed'].append('%s %s' % (name, member))
                         ctx.event(EVENT, name)
             except HubError as e:
@@ -386,6 +404,7 @@ class UnblockJob(object):
         readers = self.readers()
         done, dropped, failed, count, unread = [], [], [], 0, []
         legacy = {'bound': [], 'lapsed': [], 'waits': [], 'failed': failed}
+        folders = None
         for repo, root in roots:
             if ctx.stop.is_set():
                 break
@@ -402,7 +421,8 @@ class UnblockJob(object):
             at = getattr(readers, 'at', None)
             if callable(at):
                 at(root, snap)
-            for rid, member, cond in watched(snap):
+            folders = machine_folders() if folders is None else folders
+            for rid, member, cond in watched(snap, folders):
                 count += 1
                 parsed = condmod.parse(cond)
                 met = condmod.evaluate(parsed, readers)
@@ -425,7 +445,7 @@ class UnblockJob(object):
                     # one `owner` line of several met: the line goes, the hold stays (no push)
                     dropped.append('%s:%s' % (repo, rid))
             if not ctx.stop.is_set():
-                self._legacy(ctx, readers, repo, root, snap, store, legacy)
+                self._legacy(ctx, readers, repo, root, snap, store, legacy, folders)
         waits = {}
         for day, name in legacy['waits']:
             waits.setdefault(day, []).append(name)

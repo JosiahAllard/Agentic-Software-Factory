@@ -5,7 +5,7 @@ kitlib/backlog/plan.py has the shared Context and checks.
 import datetime
 import re
 
-from kitlib import kitroot
+from kitlib import kitroot, machinepaths
 
 from . import conditions as condmod
 from . import offer as omod
@@ -297,13 +297,15 @@ def plan_bind(snap, ctx, rid, conds, reason):
     """Bind `rid`'s owner hold to the hub asks in `conds` (owner events, conditions.OWNER_KINDS,
     that conditions.legacy_end found open): one `until: owner <cond>` line each, all in one
     Change, and a body line `Bound (<date>): ...` with `reason`. The hold then ends on them, read
-    as AND, as a park's does. Refused for a record not held on the owner and for a cond that is
-    not an owner event; a line already there is not written twice, and when all are, nothing is
-    written."""
+    as AND, as a park's does. Refused for a cond that is not an owner event. Nothing is written
+    for a record no longer held on the owner (an answer cleared the hold since the job read the
+    store: the bind is moot, not a fault) or when every line is already there."""
     _hub_only(ctx, 'bind')
     rec = require(snap, rid)
+    subject = 'backlog: bind %s on owner until %s' % (rid, ', '.join(conds))
     if rec.get('state') != 'blocked' or condmod.SEVERAL not in rec.all('blocked_on'):
-        raise Refusal('`%s` is not held on the owner: there is no owner hold to bind' % rid)
+        return Change({}, subject, ['%s is not held on the owner now: nothing to bind' % rid,
+                                    '  (no change)'])
     for c in conds:
         parsed = condmod.parse(c)
         if parsed is None or parsed.kind not in condmod.OWNER_KINDS:
@@ -311,7 +313,6 @@ def plan_bind(snap, ctx, rid, conds, reason):
                 rid, c, ', '.join('`%s:`' % k for k in condmod.OWNER_KINDS)))
     have = rec.all('until')
     new = [c for c in dict.fromkeys(conds) if '%s %s' % (condmod.SEVERAL, c) not in have]
-    subject = 'backlog: bind %s on owner until %s' % (rid, ', '.join(conds))
     if not new:
         return Change({}, subject, ['%s already waits on %s' % (rid, ', '.join(conds)),
                                     '  (no change)'])
@@ -324,11 +325,15 @@ def plan_bind(snap, ctx, rid, conds, reason):
                   ['BOUND %s on owner until %s' % (rid, ', '.join(new))])
 
 
-def plan_lapse(snap, ctx, rid, member, since=None, who=None, legacy_from=condmod.LEGACY_FROM):
+def plan_lapse(snap, ctx, rid, member, since=None, who=None, legacy_from=condmod.LEGACY_FROM,
+               open_asks=None):
     """End `rid`'s hold on `member` (conditions.PARKED: its park with no question), which names
     no end the kit checks, once it is due: conditions.legacy_end found it so, and this checks it
     again on the record as it is now, so a lapse planned from an older read writes nothing when
-    the hold has gained an end since, or was set again later. `since` and `who`: the day the hold
+    the hold has gained an end since (has_end, with the machine config's folders, as the hub's
+    job reads it), or was set again later. For `owner`, `open_asks()` (None: not asked) gives the
+    hub's open asks bound to the record now: any one keeps the hold, which the job's next pass
+    binds to it (a hub park writes nothing on a legacy owner hold). `since` and `who`: the day the hold
     was set and the session that set it (the store's block commit). The member is cleared as
     plan_unblock clears it (the owner's too: the hub's own act, role_checked), a park is opened
     as plan_unpark opens it, and the body gets `Lapsed (<date>): <member> hold set <since> by
@@ -343,14 +348,16 @@ def plan_lapse(snap, ctx, rid, member, since=None, who=None, legacy_from=condmod
         set_on, why = rec.get('parked_at'), 'parked with no question'
     else:
         legacy = (state == 'blocked' and member in rec.all('blocked_on')
-                  and not condmod.has_end(rec, member))
+                  and not condmod.has_end(rec, member, machinepaths.folders()[0]))
         note = rmod.hold_note(rec, member)
         set_on, why = (note.date, note.reason) if note else (None, 'no reason given')
     due = max(d for d in (condmod.lapse_day(since, legacy_from),
                           condmod.lapse_day(set_on, legacy_from)) if d)
-    if not legacy or ctx.date() < due:
+    asks = open_asks() if legacy and member == condmod.SEVERAL and open_asks else []
+    if not legacy or ctx.date() < due or asks:
         return Change({}, subject, ['%s: its %s hold %s: nothing lapses' % (
-            rid, member, 'lapses on %s' % due if legacy else 'has an end now, or is gone'),
+            rid, member, 'waits on %s, bound to it' % ', '.join(asks) if asks else
+            'lapses on %s' % due if legacy else 'has an end now, or is gone'),
             '  (no change)'])
     line = LAPSED % (ctx.date(), member, since or set_on or '-', who or '-', why)
     if member != condmod.PARKED:

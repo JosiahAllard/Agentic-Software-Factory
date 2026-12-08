@@ -279,7 +279,8 @@ def hold_end_error(rid, rec, members, until):
                 m, forms)
         given = until if until is not None and list(members) == [m] else None
         if given is None:
-            if condmod.has_end(rec, m):
+            # the folders the hub's job reads, so a line it never lifts is no end here either
+            if condmod.has_end(rec, m, machinepaths.folders()[0] if rec.all('until') else None):
                 continue
             return ('`%s --on %s` needs `--until` with its end, given alone on its own `--on`%s: '
                     '%s' % (rid, m, '' if m not in rec.all('blocked_on') else

@@ -31,12 +31,12 @@ _PARK_SAYS = {
     'parked': 'the record is parked: the hub adds no line to a park',
     'gone': 'the record is completed or gone: nothing waits on this %(noun)s',
     'not_found': 'the record is completed or gone: nothing waits on this %(noun)s',
-    'invalid': 'the backlog store refused to block the record: the PM handles it',
+    'invalid': 'the backlog store refused to block the record: its coordinator handles it',
     'store': 'the backlog store could not be written now: the hub tries again',
     'busy': 'another write on this machine held the backlog store: the hub tries again',
     'unavailable': 'this hub cannot write a backlog store: the hub tries again',
     'no_store': 'this repository names no backlog store the hub may write (.kit.json '
-                '"backlog".store): the PM handles it',
+                '"backlog".store): its coordinator handles it',
 }
 PARK_SAYS = {k: v % {'noun': 'question', 'end': 'answered'} for k, v in _PARK_SAYS.items()}
 # the codes a later park tries again (POST questions/file, and the hub's refile job:
@@ -85,8 +85,8 @@ def park_item(api, doc_id, via='hub'):
     owner, until the owner's act ends it, through the `record_park` view
     (kitlib.hubsite.recordwrite park, Session: hub-park: the hub as the owner's proxy), then mark
     the ask `park` {at, code, message} (code park's outcome, recordwrite.PARK_OUTCOMES, or the
-    failure's; message a fixed phrase, _park_says). The asker is the ask's `from` (`pm` when it
-    has none, as an approval never does). None for an ask that is gone, no longer asking
+    failure's; message a fixed phrase, _park_says). The asker is the ask's `from` (`an agent` when
+    it has none, as an approval never does). None for an ask that is gone, no longer asking
     (_asking), bound to no record, or parked already (a `park` whose code is not one to retry,
     PARK_RETRY); else {id, code, message, version, revision}, or {id, moved: true} when the ask
     changed before its mark. Under Api.record_lock: an ask withdrawn or ended meanwhile is read
@@ -208,7 +208,7 @@ def _sweep_asks(api):
     still there, and the unblock-conditions job ends its line (ask_gone). The lines come from the
     `record_asks` view. A line a person wrote is not dropped here: the unblock-conditions job
     ends it when its ask is one the store gave and deleted (ask_gone), and one whose ask is
-    missing is also reported in the third list, for the PM to clear by hand when the store
+    missing is also reported in the third list, for a coordinator to clear by hand when the store
     cannot account for it (an id it never gave). ([{id, record, unblocked}], [{id, code,
     message}], [{repo, id, q}])."""
     view = getattr(api.views, 'record_asks', None) if api.views is not None else None

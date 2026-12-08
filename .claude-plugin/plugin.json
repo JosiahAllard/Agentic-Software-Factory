@@ -10,7 +10,6 @@
     "./hosts/claude/shell/agents/docs-writer.md",
     "./hosts/claude/shell/agents/helper.md",
     "./hosts/claude/shell/agents/lander.md",
-    "./hosts/claude/shell/agents/pm.md",
     "./hosts/claude/shell/agents/senior-worker.md",
     "./hosts/claude/shell/agents/strong-worker.md",
     "./hosts/claude/shell/agents/test-runner.md",

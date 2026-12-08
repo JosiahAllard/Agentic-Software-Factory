@@ -91,8 +91,8 @@ class UserConfigTest(unittest.TestCase):
             self.assertIn(why, str(cm.exception))
 
     def test_guard_mark_roots_takes_marks_to_absolute_or_home_paths(self):
-        roots = {'pm': [{'path': self.home, 'mode': 'open', 'why': 'test'},
-                        {'path': '~/notes', 'mode': 'add-only'}, {'path': '~\\memo', 'mode': 'read-only'}],
+        roots = {'coordinator': [{'path': self.home, 'mode': 'open', 'why': 'test'},
+                                 {'path': '~/notes', 'mode': 'add-only'}, {'path': '~\\memo', 'mode': 'read-only'}],
                  'deep-worker': [], '_about': 'notes allowed'}
         self.write({'guard_mark_roots': roots})
         self.assertEqual(user.user_config(self.home)['guard_mark_roots'], roots)
@@ -107,12 +107,12 @@ class UserConfigTest(unittest.TestCase):
         ok = {'path': self.home, 'mode': 'open'}
         for body, why in (({'owner': [ok]}, "'owner' is not a session mark"),
                           ({'Subagent': [ok]}, "'Subagent' is not a session mark"),
-                          ({'pm': [{'path': 'memory', 'mode': 'open'}]}, 'must be an absolute path or ~/<path>'),
-                          ({'pm': [{'path': '~memory', 'mode': 'open'}]}, 'must be an absolute path or ~/<path>'),
-                          ({'pm': [{'path': self.home, 'mode': 'write'}]}, 'must be one of'),
-                          ({'pm': [{'path': self.home}]}, 'needs "mode"'),
-                          ({'pm': [dict(ok, roles=['pm'])]}, 'unknown key(s) roles'),
-                          ({'pm': ok}, 'must be a list'),
+                          ({'coordinator': [{'path': 'memory', 'mode': 'open'}]}, 'must be an absolute path or ~/<path>'),
+                          ({'coordinator': [{'path': '~memory', 'mode': 'open'}]}, 'must be an absolute path or ~/<path>'),
+                          ({'coordinator': [{'path': self.home, 'mode': 'write'}]}, 'must be one of'),
+                          ({'coordinator': [{'path': self.home}]}, 'needs "mode"'),
+                          ({'coordinator': [dict(ok, roles=['coordinator'])]}, 'unknown key(s) roles'),
+                          ({'coordinator': ok}, 'must be a list'),
                           ([ok], 'guard_mark_roots must be an object')):
             with self.subTest(why):
                 self.write({'guard_mark_roots': body})

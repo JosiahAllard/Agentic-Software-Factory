@@ -1,5 +1,5 @@
 """What Codex's start hooks add to the context (SessionStart, PostCompact, SubagentStart): the kit
-header (kitlib.hookrun.header) and, for a PM or a coordinator session, the shared start checks
+header (kitlib.hookrun.header) and, for a coordinator session, the shared start checks
 (kitlib.hoststart; from the Codex branch's session_adapter.py).
 
   text(event, kit, payload, environ, checks, lock_reader)   the context text
@@ -23,7 +23,7 @@ from kitlib.host import sessionmark
 from hosts.codex.adapter.events import absolute
 
 STATE_ENV = 'PM_KIT_CODEX_STATE'
-START_ROLES = ('pm', 'coordinator')
+START_ROLES = ('coordinator',)
 CHILD_NOTE = ('Codex note: this agent runs under its parent session\'s PM_KIT_ROLE mark, and Codex hooks cannot '
               'tell a child from its parent: the kit guard holds every call of a marked session, this one '
               'included, as an agent of that mark\'s role (off the main checkout, inside its own checkout\'s '

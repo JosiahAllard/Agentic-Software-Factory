@@ -1,4 +1,4 @@
-"""The owner's delegation list (docs/delegations.md): the operations the owner lets the PM run.
+"""The owner's delegation list (docs/delegations.md): the operations the owner lets a coordinator run.
 
 load() reads and checks `<PM repo>/.pm-kit/owner-delegations.json`; it runs and grants nothing.
 kitlib.delegations.run runs one operation on the owner's order (tools/delegated.py). It is not

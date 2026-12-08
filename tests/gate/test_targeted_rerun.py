@@ -115,7 +115,8 @@ COVERS = ('gate.py --rerun covers kit_tests, unittest, gradle and dotnet reports
 
 # A gradle or dotnet step's stand-in (`fake_runner.py gradle|dotnet`): its one test `the flaky
 # one` fails as test_flaky does (FLAKY_STATE `red`, or `once` then `done`); `compile` fails the
-# build before any test. The gradle one writes its JUnit XML under mod/build (git-ignored) and
+# build before any test; dotnet's `swap` fails it and stops, as dotnet_each stops at the first
+# failing project, then (`swapped`) passes it and fails a second project's test, Q.Tests. The gradle one writes its JUnit XML under mod/build (git-ignored) and
 # prints its report url; both print the console lines kitlib.gate.reports reads.
 FAKE_RUNNER = r'''import os
 import pathlib
@@ -123,10 +124,10 @@ import sys
 
 path, kind = os.environ.get('FLAKY_STATE', ''), sys.argv[1]
 now = open(path, encoding='utf-8').read().strip() if os.path.isfile(path) else ''
-if now == 'once':
+if now in ('once', 'swap'):
     with open(path, 'w', encoding='utf-8') as f:
-        f.write('done')
-red, mod = now in ('red', 'once'), os.path.join(os.getcwd(), 'mod')
+        f.write('done' if now == 'once' else 'swapped')
+red, mod = now in ('red', 'once', 'swap'), os.path.join(os.getcwd(), 'mod')
 if kind == 'gradle' and now == 'compile':
     print("* What went wrong:\nExecution failed for task ':mod:compileJava'.\n"
           '> Compilation failed; see the compiler error output for details.\n\nBUILD FAILED')
@@ -149,6 +150,13 @@ print('Test run for %s (.NETCoreApp,Version=v10.0)' % dll)
 print('  Failed P.Tests.FooTests.TheFlakyOne [1 s]' if red else '')
 print('%s!  - Failed: %5d, Passed: %5d, Skipped:     1, Total:     3, Duration: 1 s - '
       'P.Tests.dll (net10.0)' % ('Failed' if red else 'Passed', red, 2 - red))
+if now == 'swapped':
+    q = os.path.join(os.getcwd(), 'qproj', 'bin', 'Debug', 'net10.0', 'Q.Tests.dll')
+    print('Test run for %s (.NETCoreApp,Version=v10.0)' % q)
+    print('  Failed Q.Tests.BarTests.TheOtherOne [1 s]')
+    print('Failed!  - Failed:     1, Passed:     1, Skipped:     0, Total:     2, Duration: 1 s - '
+          'Q.Tests.dll (net10.0)')
+    sys.exit(1)
 print('' if red else 'gate_tiers dotnet: OK')
 sys.exit(int(red))
 '''
@@ -375,7 +383,8 @@ class ReportSteps(unittest.TestCase):
         self.assertEqual(rerun.report_steps(self.RED),
                          [('gradle', self.RED['steps'][1]['failures'])])
 
-    def test_a_report_class_passes_only_in_a_passing_step(self):
+    def test_a_report_class_passes_on_its_own_ids(self):
+        """Another test failing its step fails the step (the verdict), not the class."""
         d = tempfile.mkdtemp(prefix='kit-rerun-')
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
         log = os.path.join(d, 'dotnet.log')
@@ -386,7 +395,7 @@ class ReportSteps(unittest.TestCase):
                               'runner': 'dotnet', 'scope': 'P.Tests',
                               'report': {'dll': 'P.Tests.dll', 'fw': 'net10.0', 'total': 2,
                                          'skipped': 0}}])]
-        for status, tip in (('PASS', 'pass'), ('FAIL', 'fail')):
+        for status, tip in (('PASS', 'pass'), ('FAIL', 'pass')):
             with self.subTest(status):
                 got = rerun.judge_reports(d, whole, [{'name': 'dotnet', 'status': status,
                                                       'log': log}], 0.0)
@@ -396,6 +405,10 @@ class ReportSteps(unittest.TestCase):
                                         'control': 'not run', 'control_log': None}])
         got = rerun.judge_reports(d, whole, [], 0.0)
         self.assertEqual((got[0]['ids'], got[0]['tip']), ({'P.Tests.A.B': 'not run'}, 'fail'))
+        # a step rerun whole that fails on its exit alone, its reports all passing, is said
+        self.assertEqual(rerun.new_failures(d, {'steps': []}, [
+            {'name': 'dotnet', 'status': 'FAIL', 'log': log, 'reasons': ['exit 1']}], 0.0,
+            {'dotnet': ''}), ([], ['dotnet: FAIL with no failing test parsed']))
 
 
 class RerunCase(test_land.LandCase):
@@ -722,6 +735,10 @@ class Real(RerunCase):
         out = self.rerun(wt)
         self.assertEqual(out.code, G.FAILED, out.lines + out.said)
         self.assertTrue(out.lines[0].startswith('RERUN REAL'), out.lines)
+        # its log names no test: said, and nothing of it is counted
+        self.assertTrue(any(s.startswith('rerun whole, its failing tests cannot be named (after: ')
+                            for s in out.said), out.said)
+        self.assertEqual([c['cls'] for c in self.loaded(tip)[1][0]['classes']], ['flaky_mod.Case'])
         self.assertIn('said REAL', rerun.verify_flake(self.repo.root, tip))
         out = self.lander(BRANCH, self.main, tip).run()
         self.assertEqual(out.code, G.REFUSED, out.lines)
@@ -838,6 +855,28 @@ class DotnetStep(RerunCase):
         self.assertEqual([(c['runner'], c['ids']) for c in rr['classes']],
                          [('dotnet', {DOTNET_ID: 'ok'})])
         self.assertIsNone(rerun.verify_flake(self.repo.root, tip))
+
+    def test_a_test_the_red_run_never_reached_is_named_from_the_rerun_s_own_reports(self):
+        # the red run stopped at P's failure; its rerun passes P and fails Q, which it never ran
+        wt, tip = self.work('swap')
+        self.red(wt)
+        out = self.rerun(wt)
+        self.assertEqual(out.code, G.FAILED, out.lines + out.said)
+        self.assertTrue(out.lines[0].startswith('RERUN REAL'), out.lines)
+        rr = self.loaded(tip)[1][0]
+        self.assertEqual([(c['cls'], c['ids'], c['tip'], c['scope']) for c in rr['classes']], [
+            ('P.Tests.FooTests', {DOTNET_ID: 'ok'}, 'pass', 'proj'),
+            ('Q.Tests.BarTests', {'Q.Tests.BarTests.TheOtherOne': 'failed'}, 'fail', 'qproj')])
+        said = '\n'.join(out.said)
+        self.assertIn('PASS  P.Tests.FooTests at the tip', said)
+        self.assertNotIn('FAIL  P.Tests.FooTests', said)
+        self.assertIn('FAIL  Q.Tests.BarTests at the tip, failed in the step dotnet rerun whole, '
+                      'which its red run did not fail it in', said)
+        self.assertIn('failed in this rerun, not in its red run: Q.Tests.BarTests.TheOtherOne',
+                      out.lines)
+        # the add line is the passed red-run class's; a test that failed only here gets none
+        self.assertIn(' add FLAKE-%s ' % DOTNET_ID.split('.')[-2].upper(), out.lines[-1])
+        self.assertNotIn('BARTESTS', '\n'.join(out.lines))
 
 
 class Branch(RerunCase):

@@ -132,8 +132,6 @@ class Stop(unittest.TestCase):
         self.assertEqual(host.killed, [])
 
     def test_refusals(self):
-        self.refused('names the PM session', 'pm-session', windowed('pm-session'))
-        self.refused('names the PM session', 'x-a1', windowed('x-a1'), successor='Project Manager')
         self.refused('no surrounding spaces', ' x-a1', windowed('x-a1'))
         self.refused('--successor equals --name', 'x-a1', windowed('x-a1'), successor='x-a1')
         self.refused("successor 'x-a2' is not running", 'x-a1', windowed('x-a1'), successor='x-a2')
@@ -142,10 +140,6 @@ class Stop(unittest.TestCase):
         self.refused('PID 12 is not a claude.exe', 'x-a1', windowed('x-a1') + [session(11, 'x-a1')], pid=12)
         self.refused("own ancestor", 'x-a1', windowed('x-a1') + [{'Name': 'bash.exe', 'ProcessId': 50,
                                                                   'ParentProcessId': 10}], own_pid=50)
-
-    def test_the_pm_name_match_ignores_case_as_powershell_match_did(self):
-        self.refused('names the PM session', 'PM-Session', windowed('PM-Session'))
-        self.refused('names the PM session', 'x-a1', windowed('x-a1'), successor='old project manager')
 
     def break_the_log(self):
         os.rmdir(self.h.state)
@@ -178,43 +172,17 @@ class Stop(unittest.TestCase):
         self.assertEqual(host.killed, [(11, 1011)])
         self.assertTrue(out[0].endswith('(picked by --pid)'))
 
-    def test_the_pm_session_id_from_coordinators_json_is_refused_and_a_placeholder_ignored(self):
-        procs = windowed('x-a1')
-        procs[0]['CommandLine'] += ' --resume sid-1'
-        self.h.write_state('coordinators.json', {'pm_session_id': 'sid-1'})
-        self.refused('PID 10 is the PM session', 'x-a1', procs)
-        self.h.write_state('coordinators.json', {'pm_session_id': '<the PM session id>'})
-        host = self.host(procs)
-        stop.stop(self.h.settings, host, 'x-a1', dry_run=True)
-
-    def test_a_topic_session_whose_brief_path_carries_the_pm_session_id_is_not_the_pm(self):
-        sid = 'c0f2d19a-ff63-4379-9d0a-a20deb309391'
-        self.h.write_state('coordinators.json', {'pm_session_id': sid})
-        procs = windowed('topic-x')                     # launch.py topic: the brief in the PM's scratchpad
-        procs[0]['CommandLine'] += (" 'Read your brief Z:\\AgentTemp\\claude\\Z--pm\\%s\\scratchpad\\brief.md first'"
-                                    % sid)
-        out = stop.stop(self.h.settings, self.host(procs), 'topic-x', dry_run=True)
-        self.assertEqual(out[-1], 'DryRun: nothing stopped.')
-        for form in (" --resume '%s'", ' --resume %s', ' -r "%s"', ' --session-id=%s'):
-            pm = windowed('x-a1')
-            pm[0]['CommandLine'] += form % sid
-            self.refused('PID 10 is the PM session', 'x-a1', pm)
-
-    def test_a_pm_session_id_that_is_not_a_string_counts_as_unset(self):
-        for value in (None, 12345, ['sid-1']):
-            self.h.write_state('coordinators.json', {'pm_session_id': value})
-            host = self.host(windowed('x-a1'))
-            out = stop.stop(self.h.settings, host, 'x-a1')
-            self.assertEqual(host.killed, [(10, 1010), (20, 1020), (30, 1030)], value)
-            self.assertTrue(out[0].startswith("stopped 'x-a1'"), out)
-
-    def test_stop_refuses_the_pm_named_by_pm_name(self):
-        """An earlier pm-relaunch fork: its command line carries the old id, so stop knows it by pm_name."""
-        self.h.write_state('coordinators.json', {'pm_session_id': 'fork-sid-2', 'pm_name': 'pm-b'})
-        fork = {'Name': 'claude.exe', 'ProcessId': 90, 'ParentProcessId': 1, 'ExecutablePath': r'C:\bin\claude.exe',
-                'CommandLine': "claude --resume 'pm-sid-1' --fork-session --agent pm-kit:pm --autocompact 200000 "
-                               "--remote-control 'pm-b' -n 'pm-b' 'x'"}
-        self.refused('names the PM session', 'pm-b', [fork])
+    def test_an_old_coordinators_json_pm_entry_refuses_nothing(self):
+        """The retired PM role's pm_session_id and pm_name are read by nothing: a session resumed under
+        that id, named that name or named pm-session stops like any other."""
+        for name in ('x-a1', 'pm-session'):
+            self.h.write_state('coordinators.json', {'pm_session_id': 'sid-1', 'pm_name': name})
+            procs = windowed(name)
+            procs[0]['CommandLine'] += ' --resume sid-1'
+            host = self.host(procs)
+            out = stop.stop(self.h.settings, host, name)
+            self.assertEqual(host.killed, [(10, 1010), (20, 1020), (30, 1030)], name)
+            self.assertTrue(out[0].startswith("stopped '%s'" % name), out)
 
 
 

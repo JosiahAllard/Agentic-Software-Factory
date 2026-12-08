@@ -51,7 +51,7 @@ class Start(unittest.TestCase):
         self.assertEqual(seen, [('coordinator', 'C:/r', 'D:/notes/state.md')])
 
     def test_a_check_that_cannot_run_is_reported(self):
-        got = start.text('SessionStart', KIT, {'cwd': 'relative'}, {'PM_KIT_ROLE': 'pm'})
+        got = start.text('SessionStart', KIT, {'cwd': 'relative'}, {'PM_KIT_ROLE': 'coordinator'})
         self.assertIn('could not check: ValueError', got)
 
     def test_the_hook_output_is_codex_context(self):

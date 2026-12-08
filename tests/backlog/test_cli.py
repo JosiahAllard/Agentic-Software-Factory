@@ -314,16 +314,16 @@ class Cli(unittest.TestCase):
                  (rec('I', 'idle'), r'^I  idle  last 2026-11-07  ahead 3  session=x  IDLE 9.0 h'
                                     r'  -> backlog.py -C <checkout> release I --reason "<why>"$'),
                  (rec('I2', 'idle', None), r'session=none  IDLE 9.0 h  -> backlog.py -C <checkout> release I2 --reason "<why>"$'),
-                 (rec('E', 'far'), r'ahead 4  session=x  remote only  -> ask the PM'),
-                 (rec('F', 'main'), r'main checkout is on it  -> ask the PM'),
-                 (rec('G', 'bad name'), r'no branch name  -> ask the PM'),
-                 (rec('H', ''), r'no branch name  -> ask the PM')]
+                 (rec('E', 'far'), r'ahead 4  session=x  remote only  -> ask its coordinator'),
+                 (rec('F', 'main'), r'main checkout is on it  -> ask the owner \(hub.py questions add\)'),
+                 (rec('G', 'bad name'), r'no branch name  -> ask its coordinator'),
+                 (rec('H', ''), r'no branch name  -> ask its coordinator')]
         for r, want in table:
             self.assertRegex(orphans.render([r], view)[0], want)
         self.assertEqual(probed, ['dead', 'busy', 'busy', 'idle', 'idle'])      # only a branch with a worktree is probed
         gone = view._replace(on=None)
         self.assertRegex(orphans.render([rec('A', 'bare')], gone)[0],
-                         r'unreadable: git said no  -> ask the PM')
+                         r'unreadable: git said no  -> ask its coordinator')
         self.assertEqual(self.run_tool('list', '--orphans', '--area', 'docs')[0], 2)
 
     def test_list_orphans_reads_the_repository(self):

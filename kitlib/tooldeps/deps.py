@@ -305,84 +305,8 @@ class Graph(object):
         return self.dependents(name) if name in self.deps else set()
 
 
-def _is_test_module(name, tree):
-    if not name.startswith('test'):
-        return False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            for b in node.bases:
-                base = b.attr if isinstance(b, ast.Attribute) else getattr(b, 'id', '')
-                if base.endswith('TestCase'):
-                    return True
-    return False
-
-
 def _str_constants(tree):
     return [c.value for c in ast.walk(tree) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
-
-
-def python_c_code(tree):
-    """The str constants that are a `python -c` argument: the element after a '-c' constant in a
-    list, tuple or call, read through a Name to what it was assigned in this module (module-wide,
-    scope ignored, plain `name = ...` assignments only). None when some '-c' argument cannot be
-    resolved to str constants (a parameter, `+=`, an annotated or tuple/for/with target, an
-    attribute, a Name assigned from a Name, `[py, '-c'] + [code]`): the caller then falls back to
-    every str constant of the module, which only ever selects more tests."""
-    assigned, plain, stores = {}, {}, {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign):
-            for t in node.targets:
-                if isinstance(t, ast.Name):
-                    assigned.setdefault(t.id, []).append(node.value)
-                    plain[t.id] = plain.get(t.id, 0) + 1
-        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-            stores[node.id] = stores.get(node.id, 0) + 1
-        elif isinstance(node, ast.arg):
-            stores[node.arg] = stores.get(node.arg, 0) + 1
-    out = []
-    for node in ast.walk(tree):
-        seq = (node.elts if isinstance(node, (ast.List, ast.Tuple)) else
-               node.args if isinstance(node, ast.Call) else ())
-        for i, e in enumerate(seq):
-            if isinstance(e, ast.Constant) and e.value == '-c':
-                if i + 1 == len(seq):
-                    return None
-                nxt = seq[i + 1]
-                if isinstance(nxt, ast.Name):
-                    if stores.get(nxt.id, 0) != plain.get(nxt.id, 0):
-                        return None
-                    roots = assigned.get(nxt.id, [])
-                else:
-                    roots = [nxt]
-                found = [c for r in roots for c in _str_constants(r)]
-                if not found:
-                    return None
-                out += found
-    return out
-
-
-def module_edges(tree, names, imports_only=False):
-    """The modules in `names` (every name when None) that an ast references, by the rules in the
-    docstring. With `imports_only`, the file-name rule is left out: what is left are the edges
-    that load the module's code into the referencing process or its `python -c` child."""
-    out = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            out.update(a.name.split('.')[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module:
-                out.add(node.module.split('.')[0])
-        elif _dynamic_call(node):
-            out.add(_dynamic_call(node).split('.')[0])
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            s = node.value
-            base = re.split(r'[\\/]', s)[-1]          # the whole string, or what follows its last /
-            if base.endswith('.py') and not imports_only:
-                out.add(base[:-3])                    # kept only if it names a module, below
-    codes = python_c_code(tree)
-    for code in (_str_constants(tree) if codes is None else codes):
-        out.update(_IMPORT_IN_TEXT.findall(code))
-    return out if names is None else {m for m in out if m in names}
 
 
 def _runs_code(node):
@@ -432,56 +356,154 @@ def _py_file_base(s):
     return base[:-3] if base.endswith('.py') else None
 
 
-def text_reads(tree, names):
-    """The modules in `names` that an ast names by file name ONLY as the path of a text-mode
-    `open()` (the builtin, or io, codecs or tokenize's; the constant inside its first argument;
-    no mode, or a str mode without 'b'): the module reads that file's text, which never runs the
-    named module's imports. A module that imports runpy, calls exec, eval, compile or
-    source_to_code anywhere, calls any other open (a fixture's, a method) or imports another
-    module's open has none (it may run what it reads); a binary or non-literal mode, or a name any other constant
-    also spells (an argv, a copy list, data), is not one."""
-    if any(_risky_import(n) or _runs_code(n) or _opener(n) == 'other' for n in ast.walk(tree)):
-        return set()
-    inside = set()
-    for node in ast.walk(tree):
-        if not (_opener(node) == 'text' and node.args):
-            continue
-        mode = node.args[1] if len(node.args) > 1 else next(
-            (k.value for k in node.keywords if k.arg == 'mode'), None)
-        if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
-                                     and 'b' not in mode.value):
-            continue
-        inside.update(id(c) for c in ast.walk(node.args[0]) if isinstance(c, ast.Constant))
-    read, other = set(), set()
-    for c in ast.walk(tree):
-        if isinstance(c, ast.Constant) and isinstance(c.value, str):
-            m = _py_file_base(c.value)
+def _text_open_path(node):
+    """The path argument of a call `_opener` names 'text' when it opens in text mode (no mode, or a
+    str mode without 'b'), else None."""
+    if not node.args:
+        return None
+    mode = node.args[1] if len(node.args) > 1 else next(
+        (k.value for k in node.keywords if k.arg == 'mode'), None)
+    if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+                                 and 'b' not in mode.value):
+        return None
+    return node.args[0]
+
+
+class TreeFacts(object):
+    """What the scan's rules read from one parsed module, gathered in ONE `ast.walk` of it (a walk
+    per rule cost the scan most of its time on a large tools folder). Each rule checks every node on
+    its own: one Call can be a `python -c` sequence, an open and a call that runs code at once.
+    `is_test`: a class with a base ending TestCase (the module's name is the caller's half)."""
+
+    def __init__(self, tree):
+        self.imports = set()     # import / from (level 0) / literal import_module, __import__
+        self.strings = []        # (node, _py_file_base) of every str constant, docstrings included
+        self.docs = set()        # ids of the docstring constants
+        self.risky = False       # may run what it reads (see text_reads)
+        self.read_ids = set()    # ids of the constants inside a text-mode open's path argument
+        self.is_test = False
+        assigned, plain, stores, dash_c = {}, {}, {}, []
+        # One block per node type, each applying every rule that type can feed (the types are
+        # disjoint, so no rule is skipped for a node another rule matched).
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant):
+                if isinstance(node.value, str):
+                    self.strings.append((node, _py_file_base(node.value)))
+                continue
+            if isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    stores[node.id] = stores.get(node.id, 0) + 1
+                continue
+            if isinstance(node, ast.arg):
+                stores[node.arg] = stores.get(node.arg, 0) + 1
+            if isinstance(node, ast.Import):
+                self.imports.update(a.name.split('.')[0] for a in node.names)
+                self.risky = self.risky or _risky_import(node)
+            if isinstance(node, ast.ImportFrom):
+                if node.level == 0 and node.module:
+                    self.imports.add(node.module.split('.')[0])
+                self.risky = self.risky or _risky_import(node)
+            if isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        assigned.setdefault(t.id, []).append(node.value)
+                        plain[t.id] = plain.get(t.id, 0) + 1
+            if isinstance(node, (ast.List, ast.Tuple)):
+                self._dash_c(node.elts, dash_c)
+            if isinstance(node, ast.Call):
+                dyn = _dynamic_call(node)
+                if dyn:
+                    self.imports.add(dyn.split('.')[0])
+                self._dash_c(node.args, dash_c)
+                opener = _opener(node)
+                self.risky = self.risky or _runs_code(node) or opener == 'other'
+                path = _text_open_path(node) if opener == 'text' else None
+                if path is not None:
+                    self.read_ids.update(id(c) for c in ast.walk(path) if isinstance(c, ast.Constant))
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                body = node.body
+                if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                    self.docs.add(id(body[0].value))
+            if isinstance(node, ast.ClassDef) and any(
+                    (b.attr if isinstance(b, ast.Attribute) else getattr(b, 'id', '')).endswith('TestCase')
+                    for b in node.bases):
+                self.is_test = True
+        codes = self._python_c_code(dash_c, assigned, plain, stores)
+        self.c_imports = set()
+        for code in ([c.value for c, _b in self.strings] if codes is None else codes):
+            self.c_imports.update(_IMPORT_IN_TEXT.findall(code))
+
+    @staticmethod
+    def _dash_c(seq, out):
+        """Add to `out` the element after each '-c' constant in `seq` (None when '-c' is last)."""
+        for i, e in enumerate(seq):
+            if isinstance(e, ast.Constant) and e.value == '-c':
+                out.append(seq[i + 1] if i + 1 < len(seq) else None)
+
+    @staticmethod
+    def _python_c_code(dash_c, assigned, plain, stores):
+        """The str constants that are a `python -c` argument: the element after a '-c' constant in a
+        list, tuple or call, read through a Name to what it was assigned in this module (module-wide,
+        scope ignored, plain `name = ...` assignments only). None when some '-c' argument cannot be
+        resolved to str constants (a parameter, `+=`, an annotated or tuple/for/with target, an
+        attribute, a Name assigned from a Name, `[py, '-c'] + [code]`): the caller then falls back to
+        every str constant of the module, docstrings too, which only ever selects more tests."""
+        out = []
+        for nxt in dash_c:
+            if nxt is None:
+                return None
+            if isinstance(nxt, ast.Name):
+                if stores.get(nxt.id, 0) != plain.get(nxt.id, 0):
+                    return None
+                roots = assigned.get(nxt.id, [])
+            else:
+                roots = [nxt]
+            found = [c for r in roots for c in _str_constants(r)]
+            if not found:
+                return None
+            out += found
+        return out
+
+    def edges(self, names, imports_only=False):
+        """The modules in `names` (every name when None) the module references, by the rules in the
+        module docstring. With `imports_only`, the file-name rule is left out: what is left are the
+        edges that load the module's code into the referencing process or its `python -c` child."""
+        out = self.imports | self.c_imports
+        if not imports_only:
+            out |= {b for _c, b in self.strings if b is not None}
+        return out if names is None else {m for m in out if m in names}
+
+    def text_reads(self, names):
+        """The modules in `names` that the module names by file name ONLY as the path of a text-mode
+        `open()` (the builtin, or io, codecs or tokenize's; the constant inside its first argument;
+        no mode, or a str mode without 'b'): the module reads that file's text, which never runs the
+        named module's imports. A module that imports runpy, calls exec, eval, compile or
+        source_to_code anywhere, calls any other open (a fixture's, a method) or imports another
+        module's open has none (it may run what it reads); a binary or non-literal mode, or a name
+        any other constant also spells (an argv, a copy list, data), is not one."""
+        if self.risky:
+            return set()
+        read, other = set(), set()
+        for c, m in self.strings:
             if m in names:
-                (read if id(c) in inside else other).add(m)
-    return read - other
+                (read if id(c) in self.read_ids else other).add(m)
+        return read - other
+
+    def literal_tokens(self):
+        """Tokens inside the string literals the module's code uses - not docstrings, which name
+        files for the reader, not for the run."""
+        toks = set()
+        for c, _b in self.strings:
+            if id(c) not in self.docs:
+                toks.update(TOKEN.findall(c.value))
+        return toks
 
 
-def py_literal_tokens(tree):
-    """Tokens inside the string literals a .py file's code uses - not docstrings, which name
-    files for the reader, not for the run."""
-    docs = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            body = node.body
-            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
-                docs.add(id(body[0].value))
-    toks = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
-            toks.update(TOKEN.findall(node.value))
-    return toks
-
-
-def source_tokens(path, text, tree=None):
-    """The file names a source can act on: string literals for a .py that parses (`tree`), all
-    tokens of one that does not, non-comment text for a script."""
-    if path.endswith('.py') and tree is not None:
-        toks = py_literal_tokens(tree)
+def source_tokens(path, text, facts=None):
+    """The file names a source can act on: string literals for a .py that parses (its TreeFacts),
+    all tokens of one that does not, non-comment text for a script."""
+    if path.endswith('.py') and facts is not None:
+        toks = facts.literal_tokens()
     else:
         toks = TOKEN.findall(text if path.endswith('.py') else SCRIPT_COMMENT.sub('', text))
     return {t.rstrip('.') for t in toks}
@@ -561,21 +583,22 @@ def scan(tools_dir, cfg, root):
     names = {f[:-3] for f in os.listdir(tools_dir)
              if f.endswith('.py') and os.path.isfile(os.path.join(tools_dir, f))}
     declared_all = cfg['dynamic_imports']
-    deps, imports, reads, tests, trees, texts = {}, {}, {}, set(), {}, {}
+    deps, imports, reads, tests, facts, texts = {}, {}, {}, set(), {}, {}
     for name in names:
         text = _read(os.path.join(tools_dir, name + '.py')) or ''
         tree = _parse(text)
-        texts[name], trees[name] = text, tree
-        if tree is None:
+        f = TreeFacts(tree) if tree is not None else None
+        texts[name], facts[name] = text, f
+        if f is None:
             deps[name], imports[name], reads[name] = set(), set(), set()
             if name.startswith('test'):
                 tests.add(name)
             continue
         declared = set(declared_all.get(name, ((), ''))[0]) & names
-        deps[name] = (module_edges(tree, names) | declared) - {name}
-        imports[name] = (module_edges(tree, names, imports_only=True) | declared) - {name}
-        reads[name] = text_reads(tree, names) - imports[name] - {name}
-        if _is_test_module(name, tree):
+        deps[name] = (f.edges(names) | declared) - {name}
+        imports[name] = (f.edges(names, imports_only=True) | declared) - {name}
+        reads[name] = f.text_reads(names) - imports[name] - {name}
+        if name.startswith('test') and f.is_test:
             tests.add(name)
     for name in deps:
         if name not in tests:
@@ -586,10 +609,10 @@ def scan(tools_dir, cfg, root):
     if cfg['mentions'] == 'tokens':
         sources = {}
         for name in names:
-            tree = trees[name]
-            raw = set() if tree is None else module_edges(tree, None, imports_only=True)
+            f = facts[name]
+            raw = set() if f is None else f.edges(None, imports_only=True)
             raw |= set(declared_all.get(name, ((), ''))[0])
-            sources['%s/%s.py' % (tools_rel, name)] = (source_tokens('x.py', texts[name], tree), raw)
+            sources['%s/%s.py' % (tools_rel, name)] = (source_tokens('x.py', texts[name], f), raw)
         for rel in _source_files(root, cfg['sources'], cfg['skip_dirs']):
             if rel in sources:
                 continue
@@ -597,8 +620,9 @@ def scan(tools_dir, cfg, root):
             if text is None:
                 continue
             tree = _parse(text) if rel.endswith('.py') else None
-            raw = module_edges(tree, None, imports_only=True) if tree is not None else set()
-            sources[rel] = (source_tokens(rel, text, tree), raw)
+            f = TreeFacts(tree) if tree is not None else None
+            raw = f.edges(None, imports_only=True) if f is not None else set()
+            sources[rel] = (source_tokens(rel, text, f), raw)
     return Graph(deps, tests, imports, cfg=cfg, tools_rel=tools_rel, sources=sources, reads=reads)
 
 

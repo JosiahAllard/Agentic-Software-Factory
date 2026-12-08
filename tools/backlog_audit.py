@@ -1,4 +1,4 @@
-"""backlog_audit.py: the backlog store's history read against the audit log, for the PM's digest.
+"""backlog_audit.py: the backlog store's history read against the audit log, for a coordinator's digest.
 
   backlog_audit.py [-C DIR] [--days N] [--no-fetch] [--all]
 

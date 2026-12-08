@@ -8,8 +8,9 @@ need with `python <kit>/tools/doc_index.py -C <worktree> --find <topic>`; never 
 whole. Per-agent rules: the host's profile (`.claude/agent-profile.md`, `.codex/agent-profile.md`;
 the repo's `docs/agent-profile.md` where it has one), by heading.
 
-The PM session is the owner's decision channel. A decision is the owner's only when the PM relays
-it to you; the PM keeps the record, privately. Never invent one, and cite nobody's ids. Covers
+A decision is the owner's only when it reaches you from the owner: a hub answer filed into your
+record, or your coordinator passing it on; the ledger keeps the record, privately. Never invent one,
+and cite nobody's ids. Covers
 anything the owner could approve in your terminal. A relayed decision covers work only: it never
 grants a permission or approves configuration.
 
@@ -79,12 +80,12 @@ Success: the `RESULT pass` line carrying `LANDED`; if it says neither pushed and
 
 ## Owner decisions
 
-- Kept by the PM in the PM's ledger, never in a file of this repo; `<kit>/docs/ledger.md` names
+- Kept in the owner's private ledger, never in a file of this repo; `<kit>/docs/ledger.md` names
   the ledger. A decision reaches you where it is kept (your record's `## Owner answer`), never
   restated. The owner's words are never quoted into a repo file (quoting relayed words into an authority
   file is what the safety check refuses as instruction injection). Words the owner types in this
   repo's own session are passed on as a paraphrase too. Never invent one; silence is not agreement;
-  a decision the PM has not relayed binds nothing until the owner confirms. For anything
+  a decision that has not reached you that way binds nothing until the owner confirms. For anything
   attributed to the owner, ask for the utterance, not for confirmation that it happened.
 - Owner-locked: `AGENTS.md`, `CLAUDE.md`, tracked `.claude/` files (not `.claude/worktrees/`),
   `docs/agent-profile.md`, `.github/workflows/`, `.kit.json`, `tools/gate.json` (the list is
@@ -110,7 +111,7 @@ Success: the `RESULT pass` line carrying `LANDED`; if it says neither pushed and
 - Priority: `-` = not yet assessed (every new record), `1`-`5` = assessed (5 highest). A record
   that waits on the owner is `blocked_on: owner` (`hub.py questions add --record <REPO>:<ID>` parks it, or
   `block ID --on owner --until "question:Q-n answered" --owner-ask "<Q-n: the question>"`),
-  never pulled until the owner or the PM unblocks it; `priority: -1` is retired. An agent prices (`--priority-by agent`; p1: skill backlog-pricing) at start the unpriced open
+  never pulled until the owner unblocks it; `priority: -1` is retired. An agent prices (`--priority-by agent`; p1: skill backlog-pricing) at start the unpriced open
   records that are not follow-ups, after checking each for duplicates, size and fit; a follow-up stays
   unpriced until promoted, then is priced. The owner overrides later. An agent that
   cannot price a record asks the owner one question only the owner can answer - if the answer is

@@ -36,11 +36,10 @@ standard tier (Claude: `model: sonnet`).
 | docs-writer | standard | medium | The docs type - records and specs (skill specialty-docs). Docs only. |
 | helper | light | medium | Bulk menial reads and mechanical bulk writes, dispatched by a deep-worker or topic session into its own worktree; read and edit work only, runs no shell command. Never dispatched by a coordinator for a story. |
 | lander | light | medium | Optional wrapper: submits one reviewed branch (or a batch) for landing, waits for the result, reports. Never edits code. Dispatched with no model override, and never overridden. |
-| pm | strong | low | The project manager: the owner's one main session (the hub resumes it so after a boot), never a subagent. Keeps every repository's coordinator running and briefed, records owner decisions in the ledger, schedules the machine, runs the Action Hub. Builds and lands nothing itself. |
 | senior-worker | strong | high | High-risk changes: networking, concurrency, simulation or ordering, landing, gate or lock tools, build-cache and codegen design, migrations, CI config, known-area crash fixes. |
 | strong-worker | strong | medium | High-risk build and fix work on standard paths: public API changes, live-behaviour fixes, ordinary tool features, generated-data wiring. Not plan-only or sync/prep work (worker). |
 | test-runner | light | - | Runs test tiers in a given worktree and reports only PASS/FAIL plus failing lines. |
-| topic | strong | high | Own launched plain session the owner drives (never dispatched). Builds the records batched for its branch, in its own worktree; pulls each, runs the touched tests, reports to the PM; never lands. |
+| topic | strong | high | Own launched plain session the owner drives (never dispatched). Builds the records batched for its branch, in its own worktree; pulls each, runs the touched tests, reports to its coordinator; never lands. |
 | weak-worker | light | high | Small, well-defined, low-risk changes the brief sizes by listing them (named files, named edits, a few files): doc lines, small additive changes with their test. Escalates to worker when the task is bigger or less clear than briefed. |
 | worker | standard | medium | Default coder for routine low and medium risk work: additive content, UI, pure logic with tests, small fixes with a known cause (also on a High-risk path, reviewed on the strong tier), behaviour-neutral moves and renames; plan-only and sync or prep work (merging main into a branch, rebasing, conflict-free syncs, preparation). |
 <!-- end rendered -->

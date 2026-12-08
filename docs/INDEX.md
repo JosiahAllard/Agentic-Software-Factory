@@ -18,7 +18,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/modules/git-design.md` | low-level design: git and the fake git | changing git access | kw: design, lld, git, fake-git
 - `docs/modules/host-design.md` | low-level design: host contract, registry, attribution, host folders, boot | changing a host adapter or the contract | kw: design, lld, host, adapter, hosts.json, attribution
 - `docs/modules/content-design.md` | low-level design: roles and skills written once, render, roster, githooks | changing how content renders | kw: design, lld, content, roles, skills, render
-- `docs/modules/config-design.md` | low-level design: .kit.json, machine config, pointer, PM-data record, PM settings | changing config | kw: design, lld, config, kit-json, machine-config
+- `docs/modules/config-design.md` | low-level design: .kit.json, machine config, pointer, PM-data record, pm_start settings | changing config | kw: design, lld, config, kit-json, machine-config
 - `docs/modules/lock-design.md` | low-level design: the machine lock, its API and UIs | changing the lock | kw: design, lld, lock, machine-lock, lockui, lockmcp
 - `docs/modules/records-design.md` | low-level design: gate-OK record, landing lock, in flight, verdict entry, landed | changing a record's format or place | kw: design, lld, records, gate-ok, landing-lock, landed
 - `docs/modules/hub-design.md` | low-level design: hub client, shapes, server, jobs, MCP, automatic tasks | changing the Action Hub | kw: design, lld, hub, hubclient, hubsite, hubjobs
@@ -46,7 +46,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/action-hub.md` | Action Hub: the index of its topic docs, with every section title against the file that holds it | finding a hub section | kw: action-hub, hub, snapshot
 - `docs/hub-using.md` | Action Hub, the owner's page: its tabs and sections | reading what the hub page shows | kw: hub-using, hub, page, tabs, sections
 - `docs/hub-serving.md` | Action Hub, serving it: settings, health, restart, stale code, the store folder | running or restarting the hub server | kw: hub-serving, hub, serve, health, restart, stale-code, store
-- `docs/hub-pm.md` | Action Hub, for the PM: the hub.py verbs and who handles a pending item | the PM working the hub | kw: hub-pm, hub, pending, verbs, pm
+- `docs/hub-pm.md` | Action Hub, for agents: the hub.py verbs and who handles a pending item | an agent working the hub | kw: hub-pm, hub, pending, verbs, pm
 - `docs/hub-push.md` | Action Hub push notifications: who hears what, the timed jobs, the machine check, store upkeep | a push, a timed job, a machine set-up check or the store's upkeep | kw: hub-push, hub, push, notifications, timed-jobs, machine-check, store-upkeep
 - `docs/hub-questions.md` | Action Hub questions: fields, class, binding to a record, filing the answer, done by the hub, standing rules | asking or answering a question | kw: hub-questions, hub, questions, filing, binding, standing-rule
 - `docs/hub-records.md` | Action Hub inbox, to-dos, stories, repos, schedules and finding marks | a hub record other than a question | kw: hub-records, hub, inbox, todos, stories, repos, schedules, finding_marks
@@ -66,7 +66,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/content.md` | content/ and render_content: roles and skills written once, rendered per host with the specialty skills, the docs-writer tier and the plugin manifests (kit.json's version) and the kit header | editing an agent or a skill | kw: content, specialty, skills, roster, merge, render_content, roles, render, kit.json, manifest, header
 - `docs/coord-state.md` | coord_state.py: a coordinator's event log, on by default, and the state note rendered from it | reading or changing the event log, its note, or who appends | kw: coord_state, coord-state, coordstate, event log, judgments
 - `docs/daily-full.md` | daily_full | the nightly full run | kw: daily-full, nightly
-- `docs/delegations.md` | the owner's delegation list: location, schema 1, the hard exclusions E1 to E5, running one, known limits | reading or changing what the PM may run for the owner, or running it | kw: delegations, owner-delegations, exclusions, delegated, runner
+- `docs/delegations.md` | the owner's delegation list: location, schema 1, the hard exclusions E1 to E5, running one, known limits | reading or changing what a coordinator may run for the owner, or running it | kw: delegations, owner-delegations, exclusions, delegated, runner
 - `docs/doc-tools.md` | doc_budget, doc_index, codemap | finding or checking docs | kw: doc-tools, doc_index, doc_budget, codemap, find, section, stale
 - `docs/engineering-rulings.md` | engineering rulings | before a design choice | kw: rulings, engineering
 - `docs/gate.md` | gate.py: the index of its pages | running the gate | kw: gate, test, stash
@@ -104,9 +104,8 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/new-host.md` | adding a host: the hosts.json entry, adapter, shell, fixtures and the conformance suite | adding an AI platform | kw: new-host, host, adapter, conformance, hosts.json
 - `docs/new-worktree.md` | new_worktree | starting a task | kw: new-worktree, worktree
 - `docs/pm-data-branch.md` | PM data on a private branch of the kit repo | PM data | kw: pm-data, data-branch
-- `docs/pm-first-run.md` | PM first run | the first PM session | kw: pm-first-run
 - `docs/plugin-source.md` | the plugin's source: export of pushed kit main, refresh, migrate | installing or refreshing the plugin | kw: plugin-source, plugin, plugin_refresh, export, pm-kit-hooks
-- `docs/pm-start.md` | the retired PM session-start checklist: where each check went; the pm_start config | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
+- `docs/pm-start.md` | the pm_start config, and where the retired PM checklist's checks went | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
 - `docs/preflight.md` | preflight (with its --board) and checkout guard | starting any task | kw: preflight, board, checkout
 - `docs/stray-restore.md` | discard a main-checkout stray a branch already holds byte for byte | the gate reports main-checkout-stray | kw: stray-restore, stray, main-checkout-stray, restore
 - `docs/redfirst.md` | redfirst | proving a test fails first | kw: redfirst, red

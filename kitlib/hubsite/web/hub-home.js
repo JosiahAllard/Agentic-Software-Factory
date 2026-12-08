@@ -75,7 +75,7 @@
     const at = settle(groups.flatMap(g => g[1]));
     show([], el("h1", {id:"home-title", class:"home-title", text: "Today " + schDay(schNow())}), machineLine(),
       groups.length ? groups.flatMap(([title, rows]) => [el("h3", {class:"sch-group", text: title + " (" + rows.length + ")"}), ...rows.map(r => drawn(HOME_ROW[r[0]], r[1]))])
-        : el("div", {class:"empty"}, el("strong", {text: ready ? "Nothing waits on you" : NOT_READY}), ready ? "Open questions, approvals, hand steps and the PM's recent replies appear here." : NOT_READY_WHY));
+        : el("div", {class:"empty"}, el("strong", {text: ready ? "Nothing waits on you" : NOT_READY}), ready ? "Open questions, approvals, hand steps and the agents' recent replies appear here." : NOT_READY_WHY));
     pickDetail(at);
   }
 

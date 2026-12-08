@@ -26,11 +26,11 @@ Home is titled "Today <date>" and lists what waits on the owner in three groups:
 questions), Approvals (pending) and Hand steps (open to-dos). Each row opens its card in the detail pane. The machine strip sits
 under the title.
 
-- **Questions.** Two tabs. Questions: what the PM and the coordinators ask you, each with context,
+- **Questions.** Two tabs. Questions: what the coordinators and their agents ask you, each with context,
   options and a recommendation; pick one and add a note if you like. Its own tabs are Open,
-  Submitted (answered, not yet logged by the PM), Logged, Filed (only when a filed question exists;
+  Submitted (answered, not yet logged by its asker), Logged, Filed (only when a filed question exists;
   a filed answer sits there until its asker logs it), and Other (only when a question has another
-  status). Answers: the PM's replies to what you asked in a note, in Unread and Read tabs.
+  status). Answers: the agents' replies to what you asked in a note, in Unread and Read tabs.
 - **Approvals.** What an agent asked to run or change. Waiting (pending, each with Approve and Deny,
   which need a strong session) and Decided (approved, denied, used or expired, newest first, no
   buttons). The count is the pending ones.
@@ -103,10 +103,10 @@ push worker running, the hub's session watch from the snapshot's `watcher` field
 (docs/session-watch.md): "The hub's session watch is running.", "The hub's session watch has had no
 success for <age>." (or "... has had no recent success." with no age) or "No session watch runs on
 this hub." (`watcherText`). A second line gives the push status from the snapshot's `push` field: "Push delivery
-is up" or "is down" (with the state of the latest try to the PM), how many items are undelivered, or
+is up" or "is down" (with the state of the latest delivery try), how many items are undelivered, or
 "Push notifications are off on this hub server." when no worker runs. The page reads everything at once
 (`GET /api/v1/snapshot`), then waits for the next change (`GET /api/v1/wait`, about 55 seconds on the
-server), so what the PM writes shows without a reload. After a failed wait it reads again after a
+server), so what an agent writes shows without a reload. After a failed wait it reads again after a
 back-off (2 s doubling to 60 s, or the server's `Retry-After`). When the snapshot read before the
 wait answered, a failure of the wait (a tunnel or proxy cutting it, a 502 or 524) or of the read
 after it is tried again within 15 s, so the page still follows the hub by polling (`hubNextMs`). The tab

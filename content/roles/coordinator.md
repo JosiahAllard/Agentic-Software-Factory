@@ -63,7 +63,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   its `counts:` line. Empty only because finished branches wait to land: queue them, rerun `next`.
 - **Follow-ups**: file one only for a finding that does not fold onto its branch and is worth doing
   (the bar: backlog-ops step 2), its summary naming the branch or review it follows; leave it
-  unpriced mid-session. You or the PM promote one by pricing it (backlog-pricing A, then B); you
+  unpriced mid-session. You promote one by pricing it (backlog-pricing A, then B); you
   price one you pull now the same way. The next session start prices every one left
   (session-handoff, start step 7).
 - A gate whose process is gone with no report: a fresh agent re-gates the branch.

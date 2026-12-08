@@ -65,7 +65,7 @@ class PmRepoWrapper(unittest.TestCase):
 
     def test_every_other_mode_or_option_is_usage_and_runs_nothing(self):
         others = (['-OldKit', self.tmp], ['-Fresh'], ['-ManagedSettings'],
-                  ['-OwnerEmail', 'a@example.invalid'], ['-PmSettings', self.tmp],
+                  ['-OwnerEmail', 'a@example.invalid'],
                   ['-ConfigDir', self.tmp], ['-AgentTemp', self.tmp], ['-HomeDir', self.tmp],
                   ['-Desktop', self.tmp], ['-NoSweepTask'], ['-RegisterSweepTask'], ['-Shortcut'],
                   ['-Procwatch'], ['-ProcwatchKill'])

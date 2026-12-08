@@ -1,5 +1,5 @@
 """start --session KEY --account current|auto (kitlib/launcher/start.py start_entry,
-kitlib/launcher/accounts.py resolve_current): the PM starts a coordinator on the account it is on."""
+kitlib/launcher/accounts.py resolve_current): the owner starts a coordinator on the account it is on."""
 import io
 import os
 import unittest

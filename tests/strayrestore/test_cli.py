@@ -52,13 +52,13 @@ class TheCommandLine(Fixture):
         self.assertIn('codex.exe', out)
         self.assertEqual(self.get('docs/new.md'), b'new text\n')
 
-    def test_unmarked_and_pm_run(self):
+    def test_unmarked_and_coordinator_run(self):
         self.branch('kit/a', {'docs/new.md': b'new text\n'})
         self.put('docs/new.md', b'new text\n')
         code, out = run(['-C', self.top])
         self.assertEqual(code, 0, out)
         self.assertIn('DELETE    docs/new.md = refs/heads/kit/a', out)
-        code, out = run(['-C', self.top, '--apply'], {'PM_KIT_ROLE': 'pm'})
+        code, out = run(['-C', self.top, '--apply'], {'PM_KIT_ROLE': 'coordinator'})
         self.assertEqual(code, 0, out)
         self.assertIn('deleted   docs/new.md', out)
         self.assertFalse(os.path.exists(os.path.join(self.top, 'docs', 'new.md')))

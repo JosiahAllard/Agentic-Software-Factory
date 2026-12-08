@@ -35,7 +35,7 @@ READ_TOOLS = {"preflight", "landed", "review_pack", "worktree_paths", "lock_rele
               "checkout_guard", "agent_roster", "tool_deps"}
 READ_BACKLOG = {"next", "show", "list", "check", "landable", "stale"}
 READ_LEDGER = {"show", "grep", "check", "list", "standing", "rules", "conflicts"}
-COMMIT_LEDGER = {"add", "rule-drop", "rule-set"}   # the PM's ledger writes that take --commit/--push
+COMMIT_LEDGER = {"add", "rule-drop", "rule-set"}   # the coordinator's ledger writes that take --commit/--push
 OWNER_FLAGS = {"--owner-authored", "--owner-approved", "--owner-confirmed", "--owner-said"}
 
 
@@ -142,8 +142,8 @@ def _workflow(tool, args, role, review_verdict, cwd=None):
             raise ValueError("owner lock changes are unavailable; use the existing owner workflow")
         if mode in {"read", "lander"} and verb not in {"status", "stats"}:
             raise ValueError("read-only role cannot launch or stop jobs")
-    if tool == "ledger" and (not args or args[0] not in READ_LEDGER) and role != "pm":
-        raise ValueError("only the PM workflow records supplied rulings")
+    if tool == "ledger" and (not args or args[0] not in READ_LEDGER) and role != "coordinator":
+        raise ValueError("only the coordinator workflow records supplied rulings")
     if mode in {"read", "lander", "test"}:
         reading = tool in READ_TOOLS or (tool == "backlog" and _backlog_verb(args) in READ_BACKLOG) or \
                   (tool == "ledger" and bool(args) and args[0] in READ_LEDGER) or \

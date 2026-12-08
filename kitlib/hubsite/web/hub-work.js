@@ -228,7 +228,7 @@
     return hit ? named(hit) : ""; }
   const forRepo = (x, r) => !r || String(x.repo || "").toLowerCase() === "all" || canonRepo(x.repo).toLowerCase() === r.toLowerCase();
   const inB = x => forRepo(x, state.brepo);
-  // Every repo the PM knows (repos/), one per name whatever its case; the rows' own tags add no items, so every menu matches.
+  // Every repo the machine config knows (repos/), one per name whatever its case; the rows' own tags add no items, so every menu matches.
   function knownRepos(){
     const seen = new Map();
     for (const r of state.repos.map(d => d.name || d.id)) if (r && String(r).toLowerCase() !== "all" && !seen.has(String(r).toLowerCase())) seen.set(String(r).toLowerCase(), String(r));

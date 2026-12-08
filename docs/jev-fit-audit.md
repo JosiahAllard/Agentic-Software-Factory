@@ -27,7 +27,7 @@ The rows can overlap: one turn can carry a notification and a message. The total
 
 How each step was found:
 
-- A report check is a coordinator or PM call whose input carries a task notification.
+- A report check is a coordinator call whose input carries a task notification.
 - Triage is any call whose input carries a message from another session.
 - A dispatch pick is a call that starts a subagent.
 - Hub routing is a call to the hub tool or the hub server.

@@ -63,7 +63,7 @@ def item(d, state=None, version=False):
 def done_note(d):
     """` (done by the hub: <why>)` after a question the hub marked done once its asker had the
     filed answer (done_by, docs/hub-questions.md "Done by the hub"), ` (done: <why>)` after one its
-    asker or the PM marked done; nothing for any other document. The why on one line."""
+    asker marked done; nothing for any other document. The why on one line."""
     by, why = d.get('done_by'), d.get('done_why')
     why = ' '.join(why.split()) if isinstance(why, str) else ''
     if isinstance(by, str) and by.strip():

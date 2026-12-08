@@ -375,7 +375,7 @@ class Ledger(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner or the PM session fixes it. Instead: python -m json.tool "%s" '
+                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s" '
                                   % W.fwd(self.w.config_file), d.reason)
                     self.assertIn(why, d.reason)
                 # the main session is asked (the ledger may be at any path: rules.ledger_unread); reads stay open
@@ -935,7 +935,7 @@ class OwnerSetup(unittest.TestCase):
         ('bash', 'git diff -- tools/machine_setup.py kitlib/machinesetup/owner.py'),
         ('bash', 'python -m unittest discover -s tests/machinesetup -t .'),
         ('bash', 'python tools/backlog.py add --title "machine_setup.py --apply needs a note"'),
-        ('bash', 'python tools/machine_setup.py --pm-settings x -- --apply'),
+        ('bash', 'python tools/machine_setup.py --owner-email x -- --apply'),
     ]
 
     def setUp(self):
@@ -1406,7 +1406,7 @@ class PlainCommit(unittest.TestCase):
         return decide(shell(text, self.w.wt, sub), self.w.ctx(environ=environ or {}))
 
     def test_every_marked_session_is_held(self):
-        for mark in ('coordinator', 'pm', 'deep-worker', 'consultant'):
+        for mark in ('coordinator', 'deep-worker', 'consultant'):
             with self.subTest(mark):
                 d = self.decide('git commit -m x -- a.py', {context.ROLE_ENV: mark})
                 self.assertEqual(d and d.rule, 'git-plain-commit', d and d.reason)
@@ -1687,7 +1687,7 @@ class InterpreterGit(unittest.TestCase):
 
     def test_every_marked_session_is_held_and_the_owner_is_not(self):
         text = 'python -c "import subprocess; subprocess.run([\'git\', \'push\'])"'
-        for mark in ('coordinator', 'deep-worker', 'consultant', 'pm'):
+        for mark in ('coordinator', 'deep-worker', 'consultant'):
             with self.subTest(mark):
                 self.assert_refused(self.decide(text, environ={context.ROLE_ENV: mark}, sub=False), text)
         self.assertIsNone(self.decide(text, sub=False))

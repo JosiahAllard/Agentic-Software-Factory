@@ -15,12 +15,11 @@ from .claudehost import action, decide
 from .world import bash, event, ps
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
-PM = {context.ROLE_ENV: 'pm'}
 PLAIN = {context.ROLE_ENV: 'plain'}
 OWNER = {}
 
 # every session the rules hold: (label, subagent, environ)
-HELD = (('subagent', True, OWNER), ('coordinator', False, COORDINATOR), ('pm', False, PM),
+HELD = (('subagent', True, OWNER), ('coordinator', False, COORDINATOR),
         ('plain', False, PLAIN))
 
 

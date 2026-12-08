@@ -231,7 +231,7 @@ class PairingStore:
 
     def extend_routes(self, check, reply_check=None):
         """Private service port, set once: check(sender, recipient) is True opens a direction
-        that has no owner row (core/pmroutes.py, README "PM routes"). An owner row decides alone:
+        that has no owner row. An owner row decides alone:
         enabled passes, disabled refuses whatever check says. reply_check(replier, reader), when
         given, decides instead for reading a reply already recorded (require_reply_read). Runs
         under the store lock, so it must not wait on anything that waits on this store."""
@@ -446,7 +446,7 @@ class PairingStore:
             if type(sender) is not ChatBinding or type(recipient) is not ChatBinding:
                 raise PairingError('chat-not-observed')
             # The route row first: a route that is off is refused as such, whatever the
-            # chats' liveness. With no owner row, a route extension (PM routes) may open it.
+            # chats' liveness. With no owner row, a route extension may open it.
             if not self._route_open(sender, recipient):
                 raise PairingError('chat-route-not-selected')
             self._observed(sender)
@@ -457,7 +457,7 @@ class PairingStore:
         open and the reader observed live. The replier need not be observed now: its reply
         passed the full gate when it was recorded, and a chat between turns can fail its
         live check (a Codex chat whose turn moved on) or be withdrawn. With no owner row, the
-        route extension's reply_check decides (PM routes: PmRoutes.allows_reply)."""
+        route extension's reply_check decides."""
         with self._lock:
             self._ready()
             if type(replier) is not ChatBinding or type(reader) is not ChatBinding:

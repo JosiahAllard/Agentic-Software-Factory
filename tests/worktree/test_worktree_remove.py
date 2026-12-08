@@ -139,7 +139,7 @@ class Remove(RemoveCase):
         self.workstream('open', commits=1)
         rc, out = self.run_verb('remove', 'open')
         self.assertEqual(rc, 1, out)
-        self.assertIn("abandon  the supported route, run on the owner's or the PM's ruling", out)
+        self.assertIn("abandon  the supported route, run on the owner's ruling", out)
         self.assertIn('--tag archive/<name>', out)
         self.assertIn("in the owner's own terminal only (the Action Hub refuses these as a"
                       " to-do)", out)
@@ -1217,7 +1217,7 @@ class RemoveBranch(RemoveCase):
         self.orphan('open')
         rc, out = self.run_verb('remove_branch', 'kit/open')
         self.assertEqual(rc, 1, out)
-        self.assertIn("abandon  the supported route, run on the owner's or the PM's ruling", out)
+        self.assertIn("abandon  the supported route, run on the owner's ruling", out)
         self.assertIn('the Action Hub refuses it as a to-do', out)
         self.assertNotIn('git branch -D', out)
         self.assertIn('kit/open', self.branches())

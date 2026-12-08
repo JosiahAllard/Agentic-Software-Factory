@@ -14,7 +14,7 @@ Exit 0 when nothing is LEAVE (after --apply: nothing is left), 1 when something 
 error stopped --apply part way (the rest is LEAVE and the left lines still print) or the final
 git status failed (ERROR, and no left lines since git could not list them), 2 on a usage
 error, a refusal (the session's mark, a merge or rebase in progress) or a git failure before
-anything was touched. Run by the owner, the PM, a coordinator or the lander only (the session
+anything was touched. Run by the owner, a coordinator or the lander only (the session
 mark; an unmarked process under a Codex chat is not the owner: strayrestore.why_not).
 
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.strayrestore, prints and
@@ -74,7 +74,7 @@ def main(argv=None, environ=None):
     mark = sessionmark.mark(environ)
     why = sr.why_not(mark)
     if why:
-        print_safe('REFUSED: stray_restore.py runs for the owner, the PM, a coordinator or the '
+        print_safe('REFUSED: stray_restore.py runs for the owner, a coordinator or the '
                    'lander; %s' % why)
         return USAGE
     run = sr.apply(a.path, environ) if a.apply else sr.plan(a.path)

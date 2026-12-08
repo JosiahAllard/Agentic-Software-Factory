@@ -30,9 +30,9 @@ AUDIT_KINDS = {'UNAUDITED': 'store change(s) in %d days with no audit line',
                'UNMAPPED': 'audit line(s) in %d days whose role the role map does not list',
                'UNVERIFIED': 'answer line(s) in %d days the hub did not file or does not hold',
                'SESSIONLESS': 'audit line(s) in %d days written over MCP with no session'}
-# a hub question's status once the owner has answered it; `done`: the PM marked it handled with
+# a hub question's status once the owner has answered it; `done`: its asker marked it handled with
 # no ruling (hub.py questions done); `filed`: the hub wrote the answer into the bound record
-# itself, so the PM has no log step left before the unpark
+# itself, so no log step is left before the unpark
 ANSWERED = ('answered', 'filed', 'logged', 'done')
 
 
@@ -149,7 +149,7 @@ def answered(snap, cmd, questions=None):
                    'to cite' % (cmd, rec.stem))
         else:
             first = ('' if got in ('logged', 'filed') else
-                     'the PM logs the answer (hub.py questions log %s --if-version V), '
+                     'its coordinator logs the answer (hub.py questions log %s --if-version V), '
                      'then ' % q)
             fix = '%s%s unpark %s, giving the ruling it was logged as' % (first, cmd, rec.stem)
         out.append(Finding('answered-question', rec.stem,
@@ -174,7 +174,7 @@ def audit(root, cmd, home=None, now=None, run=audit_check.run):
         kind = line.split(' ', 1)[0]
         if kind in counts:
             counts[kind] += 1
-    fix = ('%s --days %d --no-fetch --all   (read the changes; the PM logs or explains each)'
+    fix = ('%s --days %d --no-fetch --all   (read the changes; a coordinator logs or explains each)'
            % (kitroot.command('backlog_audit', root), AUDIT_DAYS))
     out = [Finding('audit', kind, '%d %s' % (n, AUDIT_KINDS[kind] % AUDIT_DAYS), fix)
            for kind, n in counts.items() if n]

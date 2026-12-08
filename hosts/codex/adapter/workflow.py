@@ -141,7 +141,7 @@ def _run(task, tool, args, role, cwd, host):
 
 
 def prepare(task, coordinator_host):
-    """Create and claim once. Partial success stays visible for PM recovery."""
+    """Create and claim once. Partial success stays visible for the coordinator's recovery."""
     from kitlib.git import refs, repo
     from kitlib.config import load
     main = repo.main_checkout_toplevel(task.coordinator)
@@ -252,7 +252,7 @@ def handoff(task, expected_tip, reviewer_host):
 def recovery_plan(task):
     """Read-only shared-tool inspections after interruption; no automatic cleanup.
 
-    The PM decides release/abandon after inspecting these facts. Builders never
+    The coordinator decides release/abandon after inspecting these facts. Builders never
     close claims or remove potentially useful uncommitted work automatically.
     """
     return tuple(kit_adapter.plan(tool, args, task.coordinator, role='coordinator',

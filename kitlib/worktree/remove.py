@@ -473,7 +473,7 @@ def _remove_branch(ctx, branch):
         ctx.say('refused   branch %s holds UNLANDED work: %s commit(s) not in %s %s; nothing was'
                 ' deleted' % (branch, count if rc == 0 and count else 'an unknown number of',
                               up, base[:10]),
-                '  abandon  the supported route, run on the owner\'s or the PM\'s ruling: it keeps'
+                '  abandon  the supported route, run on the owner\'s ruling: it keeps'
                 ' the commits under the tag %s%s (--tag %s<name> for the tag a ruling names),'
                 ' then deletes the branch:' % (ARCHIVE, branch_slug(ctx, branch), ARCHIVE),
                 '             %s %s --branch --abandon "<why>"' % (s['tool'], branch),

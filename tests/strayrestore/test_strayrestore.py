@@ -409,11 +409,11 @@ class Unmerged(Fixture):
 
 class Roles(unittest.TestCase):
 
-    def test_only_the_owner_pm_coordinator_and_lander_may_run_it(self):
+    def test_only_the_owner_coordinator_and_lander_may_run_it(self):
         self.assertTrue(sr.allowed(None))
-        for mark in ('pm', 'coordinator', 'lander', 'PM'):
+        for mark in ('coordinator', 'lander', 'Coordinator'):
             self.assertTrue(sr.allowed(mark), mark)
-        for mark in ('deep-worker', 'strong-worker', 'marked-owner', ''):
+        for mark in ('pm', 'deep-worker', 'strong-worker', 'marked-owner', ''):     # pm: the retired PM role
             self.assertFalse(sr.allowed(mark), mark)
 
     def test_an_unmarked_codex_process_is_not_the_owner(self):

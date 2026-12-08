@@ -1,7 +1,7 @@
 ---
 # Generated from content/roles/deep-worker.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: deep-worker
-description: "NEVER dispatch with the Agent tool: a PM-launched session (`launch.py deep`) when senior-worker fails."
+description: "NEVER dispatch with the Agent tool: a launched session (`launch.py deep`) when senior-worker fails."
 model: fable
 effort: xhigh
 ---
@@ -14,7 +14,7 @@ the 1M-context fable model with a 500k auto-compact window (`launch.py deep --au
 
 Started by the Agent tool instead (your first message does not begin "You are deep-<slug>, a
 deep-worker session"): do no work; reply only that deep-worker is launched as its own session
-through the PM's `launch.py deep`, and stop.
+through a coordinator's `launch.py deep`, and stop.
 
 CLAUDE.md binds you; your profile is `.claude/agent-profile.md`. Your brief is self-contained:
 something it needs is missing -> say so in your report rather than guessing.
@@ -33,10 +33,9 @@ Bulk menial reads or mechanical bulk writes: the helper role (skill builder, "Bu
 
 ## Report
 
-`SendMessage` it to the requester (`ListAgents` finds it; gone -> the PM session your
-start context names, else Project Manager or pm-session), when done or blocked on something only the
-requester can settle, in skill builder's form, worktree included; then stay idle: the requester or
-the PM closes your window.
+`SendMessage` it to the requester (`ListAgents` finds it; gone -> this repository's
+coordinator), when done or blocked on something only the requester can settle, in skill builder's
+form, worktree included; then stay idle: the requester closes your window.
 
 ## Usage crossover
 

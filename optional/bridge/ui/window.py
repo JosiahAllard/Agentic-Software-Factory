@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from optional.bridge.core.hostpairs import REFUSED as HOST_PAIR_REFUSED
-from optional.bridge.core.owner import PARTLY_DONE,OwnerControls
+from optional.bridge.core.owner import OwnerControls
 from optional.bridge.core.pairing import PairingError
 
 REREAD_MS=5000
@@ -29,7 +29,7 @@ STALE=('chat-live-binding-unverified',)
 # fails is rolled back, and a lease whose log line fails is undone).
 BEFORE_WRITE=('invalid-selection-options','invalid-owner-selection','same-chat-selection',
     'owner-control-unverified','owner-decision-capacity','route-capacity','pairing-store-closed',
-    'writer-lease-unavailable','writer-lease-capacity','writer-lease-log-failed','pm-routes-unavailable')
+    'writer-lease-unavailable','writer-lease-capacity','writer-lease-log-failed')
 UNKNOWN=' Click Refresh to see what is connected now.'
 
 
@@ -47,8 +47,6 @@ def refusal(error):
     if type(error) is not PairingError:
         return 'Something failed ('+type(error).__name__+'); what was changed is not known.'+UNKNOWN
     reason=' (reason: '+code+')' if type(code) is str and code.replace('-','').isalnum() and len(code)<=64 else ''
-    if code==PARTLY_DONE:
-        return 'The connection is stopped, but a PM connection on it may not be.'+UNKNOWN
     if code in BEFORE_WRITE:
         return ('That was refused'+reason+'. Nothing was changed. Click Refresh, select the chats again and '
             'retry; a chat that is not listed must first make a bridge call.')
@@ -94,7 +92,7 @@ class Window:
         writers=ttk.Frame(frame)
         writers.pack(fill='x',pady=(0,12))
         # A writer lease: the first chat (an app chat with an active turn) carries
-        # delivery to the second for a chat of another app. It lasts until Stop, a PM revoke, a
+        # delivery to the second for a chat of another app. It lasts until Stop, an owner revoke, a
         # service restart, or either chat coming back as a different chat binding (a permission change).
         self.lend=ttk.Button(writers,text='Grant lease: first chat delivers to second for other apps',
             command=lambda:self._lease(True))
@@ -108,8 +106,8 @@ class Window:
         self.routes.pack(fill='x',pady=6)
         rows=ttk.Frame(frame)
         rows.pack(fill='x')
-        # Stops the connection, lease or PM route selected in the list by its references; a lease or
-        # PM route stops when a chat is no longer listed (closed, between turns or not yet rediscovered).
+        # Stops the connection or lease selected in the list by its references; a lease stops when a
+        # chat is no longer listed (closed, between turns or not yet rediscovered).
         self.stop_row=ttk.Button(rows,text='Stop selected connection',style='Act.TButton',
             command=self._stop_selected,state='disabled' if preview else 'normal')
         self.stop_row.pack(side='left')
@@ -118,10 +116,11 @@ class Window:
         self.status=tk.StringVar(value='Preview only. Connections are not changed.' if preview else 'No chat is connected just because it is listed.')
         ttk.Label(frame,textvariable=self.status,wraplength=960).pack(anchor='w',pady=(8,0))
         self._order=[]
-        self._rows={}  # list index -> ('owner'|'lease'|'pm', first reference, second reference)
+        self._rows={}  # list index -> ('owner'|'lease', first reference, second reference)
         self._checked={}  # row -> deliverable, from the last full refresh's live checks
         self.refresh()
-        # The PM makes routes while this window is open: re-read the list, without discovery.
+        # A lease ends while this window is open (a chat back with a different binding): re-read the
+        # list, without discovery.
         root.after(REREAD_MS,self._reread)
 
     def _selection(self,event=None):
@@ -187,11 +186,6 @@ class Window:
             self.routes.insert(tk.END,'Lease: '+self._title(writer)+' delivers to '+self._title(target)
                 +' for other apps, granted by you since '+_when(granted)
                 +('' if can_deliver(row,deliverable) else ' (a chat is closed, between turns or not listed; it cannot deliver)'))
-        for source,target,made,deliverable in self.owner.pm_routes(check=check):
-            row=('pm',source,target)
-            self._rows[self.routes.size()]=row
-            self.routes.insert(tk.END,self._title(source)+' → '+self._title(target)+', connected by the PM since '
-                +_when(made)+via(source,target)+('' if can_deliver(row,deliverable) else ' (cannot deliver now)'))
         self._checked=checked
         for index,row in tuple(self._rows.items()):
             if row in selected: self.routes.selection_set(index)
@@ -212,7 +206,7 @@ class Window:
         if self.preview: return
         rows=[self._rows[index] for index in self.routes.curselection() if index in self._rows]
         if len(rows)!=1:
-            self.status.set('Select one connection, lease or PM connection in the list to stop it.')
+            self.status.set('Select one connection or lease in the list to stop it.')
             return
         kind,first,second=rows[0]
         try:
@@ -220,14 +214,6 @@ class Window:
                 # This one direction; the other direction, if connected, is its own row.
                 self.owner.change(first,second,enabled=False,bidirectional=False)
                 self.status.set('That connection is stopped. The chats remain open.')
-            elif kind=='pm':
-                # Also keeps the PM from making it again; only Connect undoes that.
-                stopped=self.owner.stop_pm(first,second)
-                if not stopped.removed: self.status.set('That PM connection was already gone. Nothing was stopped.')
-                elif stopped.unblocked is None:
-                    self.status.set('That PM connection is stopped. The PM cannot make it again; Connect can.')
-                else: self.status.set('That PM connection is stopped, but the PM could make it again: '
-                    'the block was not saved ('+stopped.unblocked+').')
             elif self.owner.lease(first,second,enabled=False): self.status.set('That lease is stopped.')
             else: self.status.set('That lease was already gone or replaced. Nothing was stopped.')
         except Exception as error:

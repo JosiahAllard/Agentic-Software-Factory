@@ -118,12 +118,12 @@ class Price(TopCase):
         self.unchecked(lambda: self.verb('set', 'FOO', [('priority', ['3'])]), 'set-price-owner')
         self.assertEqual(self.get('FOO').get('priority'), '2')
 
-    def test_a_pm_price_is_written_with_no_ruling_beside_it(self):
-        # record.py no longer asks a `priority_by: pm` for a `priority_ruling`
+    def test_an_owner_price_is_written_with_no_ruling_beside_it(self):
+        # record.py asks no price for a `priority_ruling`
         self.seed(rec('FOO', **OWNER_PRICED))
-        self.checked('set', 'FOO', [('priority', ['3']), ('priority_by', ['pm'])])
+        self.checked('set', 'FOO', [('priority', ['3']), ('priority_by', ['owner'])])
         foo = self.get('FOO')
-        self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('3', 'pm'))
+        self.assertEqual((foo.get('priority'), foo.get('priority_by')), ('3', 'owner'))
         self.assertIsNone(foo.get('priority_ruling'))
 
     def test_a_reprice_that_keeps_a_records_pm_price_drops_its_old_ruling(self):

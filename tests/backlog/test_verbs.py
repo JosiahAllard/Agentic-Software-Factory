@@ -55,11 +55,11 @@ class Set(VerbCase):
         self.verb('set', 'FOO', [('priority', ['3']), ('priority_by', ['agent'])])
         self.assertEqual(self.get('FOO').get('priority'), '3')
 
-    def test_a_pm_price_records_no_ruling(self):
+    def test_an_agent_price_records_no_ruling(self):
         self.seed(rec('FOO'))
-        self.verb('set', 'FOO', [('priority', ['2']), ('priority_by', ['pm'])])
+        self.verb('set', 'FOO', [('priority', ['2']), ('priority_by', ['agent'])])
         foo = self.get('FOO')
-        self.assertEqual((foo.get('priority_by'), foo.get('priority_ruling')), ('pm', None))
+        self.assertEqual((foo.get('priority_by'), foo.get('priority_ruling')), ('agent', None))
 
     def test_an_owner_price_is_not_repriced_on_an_agents_word(self):
         self.seed(rec('FOO', **OWNER_PRICED))

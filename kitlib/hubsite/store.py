@@ -549,7 +549,7 @@ def approval_decided(doc, now):
     consumed, while it still counts at `now` (an aware datetime); else None. An approval counts
     until approvals.status_at expires it (approvals.approval_end: APPROVAL_LIFE_S after
     decided_at, APPROVED_TTL_S for an op one); a denial, which never expires there, for
-    approvals.DENIAL_PENDING_S after decided_at (the PM's ruling). A consumed,
+    approvals.DENIAL_PENDING_S after decided_at (the owner's ruling). A consumed,
     pending or expired one, a bad time and a naive `now` give None."""
     from kitlib.ownerfiles import approvals as ap   # local: no cycle needs it now; kept
     status = ap.status_at(doc, now)

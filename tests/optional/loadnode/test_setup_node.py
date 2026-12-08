@@ -175,13 +175,15 @@ class SetupNodeSh(unittest.TestCase):
         self.assertNotIn('folder', out)
         self.assertIn('would run: systemctl daemon-reload', out)
 
-    def run_script(self, *args):
+    def run_script(self, *args, **env):
+        base = dict(os.environ)
+        base.pop('SUDO_USER', None)         # a runner's own sudo must not pick the refusal
         r = subprocess.run([SHELL] + POSIX + [SCRIPT] + list(args), capture_output=True, text=True,
-                           timeout=60)
+                           timeout=60, env=dict(base, **env))
         return r.returncode, r.stdout + r.stderr
 
-    def refused(self, *args):
-        code, out = self.run_script(*args)
+    def refused(self, *args, **env):
+        code, out = self.run_script(*args, **env)
         self.assertEqual(code, 2, out)
         self.assertIn('REFUSED - ', out)
         return out
@@ -199,6 +201,10 @@ class SetupNodeSh(unittest.TestCase):
         self.assertIn('--admin-src 10.0.0.0/4 is not', self.refused('--admin-src', '10.0.0.0/4', IP, KEY))
         self.assertIn("main's address already", self.refused('--admin-src', IP, IP, KEY))
         self.assertIn('--kit-src needs a path', self.refused(IP, KEY, '--kit-src'))
+        # Run by sudo from pmnode itself (an installer that named the admin account pmnode): the
+        # setup would take that account's password and sudo, so it stops before any box check.
+        self.assertIn("you ran sudo as pmnode, the node's own account",
+                      self.refused('--dry-run', '--no-sudo-user-ssh', IP, KEY, SUDO_USER='pmnode'))
 
     def test_valid_arguments_still_refused_off_ubuntu_before_any_change(self):
         # Here (Windows, or a test box) the first box check stops it: no step runs.

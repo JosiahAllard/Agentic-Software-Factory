@@ -24,10 +24,12 @@ from .common import is_link
 
 NEW_LAYOUT = {'bom': False, 'crlf': False, 'final': True, 'indent': 2, 'ascii': False}
 # The machine config folder's ignore file: the private files (local.json, the hub's tokens, the
-# tick's state, the managed settings), backups, and this module's own temp files (_write_new).
+# tick's state, the managed settings, the load-node registry), backups, and this module's own
+# temp files (_write_new).
 IGNORE_FILE = '.gitignore'
 TMP_SUFFIX = '.move-tmp'
-GITIGNORE = 'local.json\nhub/\nauto-tasks/\nmanaged-settings.json\n*.bak*\n*%s\n' % TMP_SUFFIX
+GITIGNORE = ('local.json\nhub/\nauto-tasks/\nmanaged-settings.json\nload-nodes.json\n*.bak*\n*%s\n'
+             % TMP_SUFFIX)
 
 
 class Snapshot(object):

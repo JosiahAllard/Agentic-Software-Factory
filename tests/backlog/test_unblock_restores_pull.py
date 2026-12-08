@@ -1,8 +1,9 @@
 """An unblock that opens a record whose pull a `block` stopped gives the pull back while its branch
 still holds the stopped tip, unlanded (kitlib.backlog.plan_claim restore_pull, plan_hold
-plan_unblock and plan_answer; docs/backlog.md "Commands", the block/unblock row). A scope that
-collides with another live pull or folds into one's work is never restored: that is a lead's call
-(the pull-collision row). A record opened any other way (dependent_rewrites) gets a line that ends
+plan_unblock and plan_answer; docs/backlog.md "Commands", the block/unblock row), with its
+`pulled_session`. A scope that now collides with another live pull or folds into one's work, or
+whose fold cannot be told, is restored all the same and each overlap is named, on a `warning:`
+line and in the Unblocked body line. A record opened any other way (dependent_rewrites) gets a line that ends
 the stopped pull, so no later unblock revives it."""
 import os
 import unittest
@@ -18,6 +19,7 @@ OTHER = 'tools/other-branch'
 NEWCOMER = 'tools/newcomer'
 WHY = 'waits on the owner before it goes on'
 ASK = 'Q-101: keep the cap?'
+ENDS = {'owner': 'question:Q-101 answered', 'condition': 'date:2099-01-01 reached'}
 AT = '2026-10-24T04:40:00-07:00'
 
 
@@ -45,8 +47,12 @@ class RestoreCase(StoreCase):
         self.seed(priced(rid, state='pulled', pulled_at='2026-10-01', pulled_by=holder, **over))
 
     def block(self, rid='FOO', on=('owner',)):
-        kw = dict(owner_ask=ASK) if 'owner' in on else {}
-        return self.verb('block', rid, list(on), reason='%s: %s' % (ASK[:5], WHY), **kw)
+        """Block `rid` on each of `on` in turn, each with its end (ENDS)."""
+        for m in on:
+            kw = dict(owner_ask=ASK) if m == 'owner' else {}
+            change = self.verb('block', rid, [m], reason='%s: %s' % (ASK[:5], WHY),
+                               until=ENDS[m], **kw)
+        return change
 
     def unblock(self, rid='FOO', **kw):
         kw.setdefault('role_checked', True)
@@ -66,26 +72,53 @@ class RestoreCase(StoreCase):
         if why is not None:
             self.assertIn(why, r.body)
 
+    def assert_named(self, change, text):
+        """`text` is on a `warning:` line of `change` and in the record's Unblocked line, which
+        names every warning (restore_pull)."""
+        self.assertTrue(any(line.startswith('  warning: ') and text in line
+                            for line in change.lines), change.lines)
+        last = self.get('FOO').body.rstrip().split('\n')[-1]
+        self.assertTrue(last.startswith('Unblocked (%s): pull by %s restored at ' % (TODAY, OTHER)),
+                        last)
+        self.assertIn(text, last)
+
+    def assert_nothing_named(self, change):
+        self.assertFalse(any(line.startswith('  warning:') for line in change.lines))
+        self.assertTrue(self.get('FOO').body.rstrip().endswith(
+            'restored at %s.' % self.tip(OTHER)[:10]))
+
 
 class Unblock(RestoreCase):
 
     def test_a_live_branch_gets_its_pull_back(self):
-        self.pulled()
+        self.pulled(pulled_session='kit-a')
         self.block()
-        self.assertIsNone(self.get('FOO').get('pulled_by'))
+        self.assertEqual((self.get('FOO').get('pulled_by'), self.get('FOO').get('pulled_session')),
+                         (None, None))
         change = self.unblock()
         self.assert_pulled('FOO', OTHER)
+        self.assertEqual(self.get('FOO').get('pulled_session'), 'kit-a')
         self.assertIn('UNBLOCKED FOO - state: pulled, blocked_on: -', change.lines)
         self.assertIn('  pull restored - state: pulled, pulled_by: %s, pulled_at: %s'
                       % (OTHER, TODAY), change.lines)
+        self.assertFalse(any(line.startswith('  warning:') for line in change.lines))
         self.assertTrue(self.get('FOO').body.rstrip().endswith(
-            'Unblocked (%s): pull by %s restored.' % (TODAY, OTHER)))
+            'Unblocked (%s): pull by %s restored at %s.' % (TODAY, OTHER, self.tip(OTHER)[:10])))
+
+    def test_a_session_that_is_no_session_name_is_dropped(self):
+        body = ('Stopped on branch %s at %s, branch kept.\nBlocked on upstream:client (%s): %s\n'
+                'Stopped pull session: Not_A_Session' % (OTHER, self.tip(OTHER)[:10], TODAY, WHY))
+        self.seed(priced('FOO', state='blocked', blocked_on='upstream:client', body=body))
+        change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assertIsNone(self.get('FOO').get('pulled_session'))
+        self.assertIn('  pulled_session Not_A_Session dropped: not a session name', change.lines)
 
     def test_the_callers_own_branch_round_trips_to_its_pull(self):
         # block, unblock on the holder's own live branch: the pull is back.
         self.advance(BRANCH)
         self.pulled(holder=BRANCH)
-        self.block(on=('upstream:client',))
+        self.block(on=('condition',))
         self.unblock()
         self.assert_pulled('FOO', BRANCH)
 
@@ -101,9 +134,21 @@ class Unblock(RestoreCase):
     def test_work_on_top_of_the_stopped_tip_is_still_restored(self):
         self.pulled()
         self.block()
-        self.advance(OTHER, start=OTHER)
-        self.unblock()
+        stopped = self.tip(OTHER)
+        head = self.advance(OTHER, start=OTHER)
+        change = self.unblock()
         self.assert_pulled('FOO', OTHER)
+        self.assertIn('  resume on %s at %s (stopped at %s)' % (OTHER, head[:10], stopped[:10]),
+                      change.lines)
+
+    def test_a_stop_that_keeps_no_branch_writes_no_session_line(self):
+        self.pulled(pulled_session='kit-a')
+        self.repo.git('branch', '-D', OTHER)
+        self.block()
+        body = self.get('FOO').body
+        self.assertIn('Blocked on owner', body)
+        self.assertNotIn('Stopped on branch', body)
+        self.assertNotIn('Stopped pull session:', body)
 
     def test_a_dead_branch_opens_the_record_as_before(self):
         self.pulled()
@@ -173,21 +218,21 @@ class Unblock(RestoreCase):
 
     def test_only_the_last_unblock_restores(self):
         self.pulled()
-        self.block(on=('owner', 'upstream:client'))
+        self.block(on=('owner', 'condition'))
         change = self.unblock(on='owner', reason='Q-101 answered: keep the cap')
         r = self.get('FOO')
         self.assertEqual((r.get('state'), r.all('blocked_on'), r.get('pulled_by')),
-                         ('blocked', ['upstream:client'], None))
+                         ('blocked', ['condition'], None))
         self.assertFalse(any('restored' in line for line in change.lines))
-        self.unblock(on='upstream:client', reason='the client is back up now')
+        self.unblock(on='condition', reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 
     def test_a_second_block_of_a_blocked_record_still_restores(self):
         self.pulled()
         self.block()
-        self.verb('block', 'FOO', ['upstream:client'], reason='the client went down too')
+        self.block(on=('condition',))
         self.unblock(on='owner', reason='Q-101 answered: keep the cap')
-        self.unblock(on='upstream:client', reason='the client is back up now')
+        self.unblock(on='condition', reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 
     def test_unblock_by_the_owner_route_restores(self):
@@ -198,19 +243,7 @@ class Unblock(RestoreCase):
         self.unblock(role_checked=True)
         self.assert_pulled('FOO', OTHER)
 
-    def test_a_scope_collision_with_a_newer_pull_is_not_restored(self):
-        self.pulled(scope='area/shared/**')
-        self.block()
-        self.advance(NEWCOMER)
-        self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
-                         scope='area/shared/x.py'))
-        change = self.unblock()
-        self.assert_open('FOO', 'collides with area/shared/x.py already taken by BAR (in flight '
-                                'on %s); a lead may re-pull it (the pull-collision row).'
-                         % NEWCOMER)
-        self.assertTrue(any('not restored' in line and 'BAR' in line for line in change.lines))
-
-    def test_a_scope_that_folds_into_another_pulls_work_is_not_restored(self):
+    def test_a_scope_that_folds_into_another_pulls_work_is_restored_and_named(self):
         self.pulled(scope='area/foo/**')
         self.block()
         path = self.repo.worktree('newcomer', NEWCOMER)
@@ -218,9 +251,9 @@ class Unblock(RestoreCase):
         self.repo.commit('newcomer work', 'area/foo/x.py', cwd=path)
         self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
                          scope='area/bar/**'))
-        self.unblock()
-        self.assert_open('FOO', 'scope folds into %s' % NEWCOMER)
-        self.assertIn('a lead may re-pull it', self.get('FOO').body)
+        change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assert_named(change, 'scope folds into %s (' % NEWCOMER)
 
     def off_main_base(self):
         """A commit off main that added area/foo/shared.py, and one on it that changed the file:
@@ -244,8 +277,9 @@ class Unblock(RestoreCase):
         self.advance(NEWCOMER, start=base, tree_of=base)
         self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
                          scope='area/bar/**'))
-        self.unblock()
+        change = self.unblock()
         self.assert_pulled('FOO', OTHER)
+        self.assert_nothing_named(change)
 
     def test_a_change_after_the_shared_base_is_still_a_fold(self):
         base, later = self.off_main_base()
@@ -255,33 +289,56 @@ class Unblock(RestoreCase):
         self.advance(NEWCOMER, start=base, tree_of=later)
         self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
                          scope='area/bar/**'))
-        self.unblock()
-        self.assert_open('FOO', 'scope folds into %s' % NEWCOMER)
+        change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assert_named(change, 'scope folds into %s (' % NEWCOMER)
 
     def newcomer_pull(self, start='main'):
         self.advance(NEWCOMER, start=start)
         self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
                          scope='area/bar/**'))
 
-    def test_a_code_main_that_does_not_resolve_is_not_restored(self):
-        # The fold check cannot diff the other pull's branch: "cannot tell" is never "no overlap".
+    def test_a_branch_git_cannot_answer_for_is_restored_as_cannot_tell(self):
         self.pulled(scope='area/foo/**')
         self.block()
         self.newcomer_pull()
-        with mock.patch.object(plan_narrow, '_code_main', return_value=('origin/nosuch', '')):
-            self.unblock()
-        self.assert_open('FOO', 'cannot tell whether its scope folds into another pull\'s work '
-                                '(code main origin/nosuch does not resolve here')
-        self.assertIn('a lead may re-pull it', self.get('FOO').body)
+        real = plan_narrow._one_branch
 
-    def test_a_branch_with_no_shared_history_is_not_restored(self):
+        def one_branch(ctx, name, *args):
+            if name == NEWCOMER:
+                raise Failure('git broke reading the newcomer')
+            return real(ctx, name, *args)
+        with mock.patch.object(plan_narrow, '_one_branch', one_branch):
+            change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assert_named(change, "cannot tell whether its scope folds into %s's work (git could "
+                                  "not answer)" % NEWCOMER)
+        self.assertIn('    %s: git broke reading the newcomer' % NEWCOMER, change.lines)
+        self.assertNotIn('git broke', self.get('FOO').body)
+
+    def test_a_code_main_that_does_not_resolve_is_not_restored(self):
+        # Whether the stopped tip landed cannot be told: the record opens for a lead.
+        self.pulled(scope='area/foo/**')
+        self.block()
+        tip = self.tip(OTHER)
+        with mock.patch.object(plan_narrow, '_code_main', return_value=('origin/nosuch', '')):
+            change = self.unblock()
+        why = ('cannot tell whether its stopped tip %s landed: code main origin/nosuch does not '
+               'resolve here' % tip[:10])
+        self.assert_open('FOO', 'pull by %s not restored: %s.' % (OTHER, why))
+        self.assertIn('  pull by %s not restored: %s' % (OTHER, why), change.lines)
+
+    def test_a_branch_with_no_shared_history_is_restored_as_cannot_tell(self):
+        # The fold check cannot diff the other pull's branch: "cannot tell" is never "no overlap".
         self.pulled(scope='area/foo/**')
         self.block()
         tree = self.repo.git('rev-parse', 'main^{tree}')
         orphan = self.repo.git('commit-tree', tree, '-m', 'unrelated history')
         self.newcomer_pull(start=orphan)
-        self.unblock()
-        self.assert_open('FOO', 'shares no history with %s' % NEWCOMER)
+        change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assert_named(change, 'cannot tell whether its scope folds into another pull\'s work '
+                                  '(code main main shares no history with %s' % NEWCOMER)
 
     def test_a_later_block_of_the_opened_record_does_not_revive_the_old_pull(self):
         self.pulled()
@@ -291,7 +348,7 @@ class Unblock(RestoreCase):
         self.unblock()
         self.assert_open('FOO')
         self.repo.git('branch', OTHER, tip)   # the name comes back, at the very tip
-        self.block(on=('upstream:client',))
+        self.block(on=('condition',))
         self.unblock()
         self.assert_open('FOO')
 
@@ -346,8 +403,22 @@ class Answer(RestoreCase):
         self.assertIn('  owner blocker cleared - state: pulled', change.lines)
         body = self.get('FOO').body
         self.assertIn('## Owner answer (Action Hub, %s)' % AT, body)
-        self.assertTrue(body.rstrip().endswith('Unblocked (%s): pull by %s restored.'
-                                               % (TODAY, OTHER)))
+        self.assertTrue(body.rstrip().endswith('Unblocked (%s): pull by %s restored at %s.'
+                                               % (TODAY, OTHER, self.tip(OTHER)[:10])))
+
+    def test_the_answer_restores_over_a_newer_pulls_collision_and_names_it(self):
+        # KIT-CODEX-FULL-REVIEW-BRIDGE, 2026-12-08: a pull made while the record was blocked
+        # overlapped its scope; the answer must still give the branch its pull back.
+        self.pulled(scope='area/shared/**')
+        self.block()
+        self.advance(NEWCOMER)
+        self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
+                         scope='area/shared/x.py'))
+        change = self.answer()
+        self.assert_pulled('FOO', OTHER)
+        self.assertIn('  owner blocker cleared - state: pulled', change.lines)
+        self.assert_named(change, 'collides with area/shared/x.py already taken by BAR '
+                                  '(in flight on %s)' % NEWCOMER)
 
     def test_the_answer_opens_a_dead_pull(self):
         self.pulled()
@@ -358,10 +429,10 @@ class Answer(RestoreCase):
 
     def test_an_answer_that_leaves_a_blocker_restores_nothing(self):
         self.pulled()
-        self.block(on=('owner', 'upstream:client'))
+        self.block(on=('owner', 'condition'))
         self.answer()
         r = self.get('FOO')
-        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['upstream:client']))
+        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['condition']))
         self.unblock(reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 
@@ -403,7 +474,11 @@ class BlockedPull(unittest.TestCase):
         note = 'Stopped on branch kit/x at abcdef1234, branch kept.'
         self.assertEqual(
             plan_claim.blocked_pull('%s\nBlocked on owner (2026-10-01): R-1: why' % note),
-            ('kit/x', 'abcdef1234'))
+            ('kit/x', 'abcdef1234', None))
+        self.assertEqual(
+            plan_claim.blocked_pull('%s\nBlocked on owner (2026-10-01): R-1: why\n'
+                                    'Stopped pull session: kit-a' % note),
+            ('kit/x', 'abcdef1234', 'kit-a'))
         self.assertIsNone(plan_claim.blocked_pull('%s\nReleased (2026-10-01): why' % note))
         self.assertIsNone(plan_claim.blocked_pull(note))
         self.assertIsNone(plan_claim.blocked_pull('no note'))

@@ -47,9 +47,31 @@ class Rules(object):
 
 # --- the blocked_on closed set --------------------------------------------------------------------
 
-BLOCKED_ON_PLAIN = ('owner', 'live-client', 'deliberate', 'unmapped', '-')
+BLOCKED_ON_PLAIN = ('owner', 'live-client', 'condition', 'deliberate', 'unmapped', '-')
 BLOCKED_ON_PREFIXES = ('item:', 'tool:', 'upstream:', 'phase:')
-HELD_ORDER = ('owner', 'item', 'phase', 'tool', 'live-client', 'upstream', 'deliberate', 'unmapped')
+HELD_ORDER = ('owner', 'item', 'phase', 'tool', 'live-client', 'condition', 'upstream',
+              'deliberate', 'unmapped')
+# Members a record an older plugin wrote may still hold, which no write sets now: they name no end
+# a program checks (plan.hold_end_error refuses them, END_FORMS says what to write instead).
+RETIRED_PLAIN = ('deliberate', 'unmapped')
+RETIRED_PREFIXES = ('upstream:',)
+
+
+def retired(member):
+    """True for a member no write may set now (RETIRED_PLAIN, RETIRED_PREFIXES)."""
+    return member in RETIRED_PLAIN or member.startswith(RETIRED_PREFIXES)
+
+
+# What a hold is, when it is one (docs/backlog.md "block --until"): the `Instead:` of every
+# refusal of a hold with no end the kit checks. %(id)s the record, %(hub)s the hub tool.
+END_FORMS = ('every hold names its end. Instead: `block %(id)s --on item:<ID>` (another record '
+             'must close first); the owner, through a hub ask bound to the record, `%(hub)s '
+             'questions add --record <REPO>:%(id)s` (or `todos add`, `approvals add`: it parks the '
+             'record), or `block %(id)s --on owner --until "question:Q-n answered" --owner-ask '
+             '"<Q-n: ...>"`; or a condition a program checks, `block %(id)s --on condition '
+             '--until "<form>"` (`date:YYYY-MM-DD reached`, `record:<repo>:<ID> closed`, '
+             '`path:<path> exists`, kitlib/backlog/conditions.py). Nothing fits: it is not held; '
+             'leave it open to be offered, narrow it, or retire it')
 
 
 def blocked_on_error(v, rules):
@@ -86,11 +108,11 @@ BLOCK_NOTE = 'Blocked on '                  # the body line plan_block writes fo
 # start (it may follow a `Stopped on branch ...` line): the members, then the date. plan_claim
 # (BLOCKED_NOTE_RE) and plan_citations (_BLOCK_HEAD) read it through here.
 BLOCK_HEAD_RE = re.compile(re.escape(BLOCK_NOTE) + r'(.+?) \((\d{4}-\d{2}-\d{2})\): ')
-# The body lines that end a block's wait (plan_claim: restore_pull, stale_stop_note, plan_release).
-HOLD_ENDED = ('Unblocked (', 'Released (')
-# deliberate_note's answer: the note's date, its members (as written), its reason and the ruling
-# (R-, H-), Q- and T- ids the reason cites (A- ids are not judged: `next` reads no approvals).
-DeliberateNote = collections.namedtuple('DeliberateNote', 'date members reason ids')
+# The body lines that end a block's wait (plan_claim: restore_pull, stale_stop_note, plan_release;
+# `Lapsed (`: the hub's lapse of a hold with no end, plan_hold.plan_lapse).
+HOLD_ENDED = ('Unblocked (', 'Released (', 'Lapsed (')
+# hold_note's answer: the note's date, its members (as written) and its reason.
+HoldNote = collections.namedtuple('HoldNote', 'date members reason')
 
 
 def cites(text):
@@ -113,69 +135,20 @@ def hold_citations(rec):
     return out
 
 
-def deliberate_note(rec):
-    """The DeliberateNote of a `deliberate` hold that states no end (no `until: deliberate` line),
-    or None: the latest `Blocked on` line (BLOCK_HEAD_RE) whose members name `deliberate` and no
-    HOLD_ENDED line follows. None too when the record is not held on `deliberate`, or when that
-    hold was set with no reason (`set --blocked_on`), whose note there is none of."""
-    if 'deliberate' not in rec.all('blocked_on') or any(
-            m == 'deliberate' for m, _ in until_lines(rec)):
-        return None
+def hold_note(rec, member):
+    """The HoldNote of `rec`'s hold on `member`, or None: the latest `Blocked on` line
+    (BLOCK_HEAD_RE) whose members name `member` when no HOLD_ENDED line follows it. None too when
+    the hold was set with no reason (`set --blocked_on`, `block` with no `--reason`), which
+    writes no note."""
     lines = (rec.body or '').split('\n')
     for i in range(len(lines) - 1, -1, -1):
         m = BLOCK_HEAD_RE.match(lines[i])
-        if m is None or 'deliberate' not in [x.strip() for x in m.group(1).split(',')]:
+        if m is None or member not in [x.strip() for x in m.group(1).split(',')]:
             continue
         if any(line.startswith(HOLD_ENDED) for line in lines[i + 1:]):
             return None
-        reason = lines[i][m.end():]
-        ids = [c for c in dict.fromkeys(cites(reason)) if not c.startswith(('item:', 'A-'))]
-        return DeliberateNote(m.group(2), m.group(1), reason, ids)
+        return HoldNote(m.group(2), m.group(1), lines[i][m.end():])
     return None
-
-
-def block_citation_error(members, reason=None, owner_ask=None):
-    """None, or why `block --on <members>` may not be written: a `deliberate` member names nothing
-    it waits on, so it needs a `--reason` (citing an id is optional). An `owner` member is
-    owner_citation_error's: it needs the bound hub id."""
-    if 'deliberate' not in members or (reason and reason.strip()):
-        return None
-    return '`block --on deliberate` needs `--reason "<why, and what ends the hold>"`'
-
-
-# A hub question, to-do or approval id, any length, as conditions.py's forms read one (the hub
-# numbers them `%03d`, but a short id is still the id its `until` line names).
-HUB_CITE_RE = re.compile(r'(?<![A-Za-z0-9-])[QTA]-[0-9]+(?![A-Za-z0-9])')
-
-
-def owner_citation_error(rid, reason=None, owner_ask=None, hub='hub.py', stored=None):
-    """None, or why `block <rid> --on owner` may not be written: the owner's hold ends only on an
-    owner event, so `--reason` or `--owner-ask` (or `stored`, the `owner_ask` the record keeps)
-    must cite the Action Hub question, to-do or approval it waits on (Q-nnn, T-nnn or A-nnn). A
-    hub id in any of them is enough: an older stored ask that cites only the record never vetoes
-    a reason that cites the hub id. With no hub id, a cite of the record itself, or an item:<ID>
-    or R-nnnn alone, names nothing the hub clears, so the hold would stand until someone noticed
-    (docs/backlog.md "Commands")."""
-    texts = [t for t in (reason, owner_ask, stored) if t]
-    if any(HUB_CITE_RE.search(t) for t in texts):
-        return None
-    found = []
-    for t in texts:
-        found += [c for c in cites(t) if c not in found]
-    fix = owner_ask_fix(rid, hub)
-    if 'item:%s' % rid in found:
-        return ('`block %s --on owner` cites the record itself (`item:%s`): nothing ever ends '
-                'that hold. Instead: %s' % (rid, rid, fix))
-    return ('`block %s --on owner` cites no Action Hub question, to-do or approval (Q-nnn, '
-            'T-nnn or A-nnn)%s, so nothing the owner answers ends the hold. Instead: %s'
-            % (rid, ' (only %s)' % ', '.join(found) if found else '', fix))
-
-
-def owner_ask_fix(rid, hub='hub.py'):
-    """How an owner hold names what ends it: the hub ask bound to the record, then its id cited."""
-    return ('post the ask bound to the record, `%s questions add --record <REPO>:%s` (or '
-            '`todos add` / `approvals add` with `--record`), which parks it on the owner itself, '
-            'or cite that Q-nnn, T-nnn or A-nnn in `--reason` or `--owner-ask`' % (hub, rid))
 
 
 def blocker_kind(member):
@@ -193,8 +166,8 @@ ONE, AT_MOST_ONE, ONE_PLUS, ANY = '1', '0-1', '1+', '0+'
 # hold now, and -1 is refused with this pointer (docs/backlog.md "Fields").
 RETIRED_PRIORITY = '-1'
 OWNER_HOLD_FORM = ('asked bound to it, `%(hub)s questions add --record <REPO>:%(id)s` (which '
-                   'parks it), or `block %(id)s --on owner --owner-ask "<Q-nnn: the question>"` '
-                   'citing that hub id')
+                   'parks it), or `block %(id)s --on owner --until "question:Q-n answered" '
+                   '--owner-ask "<Q-n: the question>"`')
 RETIRED_PRIORITY_WHY = ('`priority: -1` is retired: a record awaiting the owner is '
                         + OWNER_HOLD_FORM % {'hub': 'hub.py', 'id': 'ID'})
 RULING_RE = re.compile(r'^R-[0-9]{4,}$')
@@ -230,7 +203,8 @@ def _priority(v, rules=None):
 def _priority_by(v, rules=None):
     if v in ('owner', 'pm', 'agent', '-'):
         return None
-    return '`%s` is not `owner`, `pm`, `agent` or `-`' % v
+    return ('`%s` is not `owner`, `pm`, `agent` or `-`. Instead: `--priority-by agent` (the '
+            'commit\'s Session: line already names the session)' % v)
 
 
 def _ruling(v, rules=None):

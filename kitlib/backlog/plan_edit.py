@@ -12,7 +12,7 @@ from . import policy
 from . import record as rmod
 from . import scope as smod
 from .errors import Failure, Refusal, Usage
-from .plan import (_text, branch_name_error, live_client_end_error, reason_error,
+from .plan import (_text, branch_name_error, hold_end_error, reason_error,
                    refuse_machine_paths, refuse_top, require, shared_of)
 from .store import Change
 from .store_read import id_refusal
@@ -31,7 +31,7 @@ WRITTEN_BY = {
     'preempt': '`pull --reason`', 'preempt_by': '`pull --reason`', 'preempt_at': '`pull --reason`',
     'pulled_at': '`pull`', 'pulled_by': '`pull`',
     'pulled_session': '`pull` (the caller\'s `--session`)',
-    'q': '`set-status parked [--q Q-nnn]`', 'parked_at': '`set-status parked [--q Q-nnn]`',
+    'q': '`set-status parked --q Q-nnn`', 'parked_at': '`set-status parked --q Q-nnn`',
     'review': '`add` from the Action Hub (the library\'s `review=`); a coordinator clears it with '
               '`clear-review ID --reason T`',
     'answer': 'the Action Hub, filing the owner\'s answer to a question bound to the record '
@@ -441,25 +441,21 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
         raise Refusal('`state: pulled` is entered only by `pull` and left only by `release`, which '
                       'record who has it; `set` does neither')
     if (rec.get('state') == 'parked') != (get('state') == ['parked']):
-        raise Refusal('`state: parked` is entered only by `set-status parked [--q Q-nnn]` and left '
+        raise Refusal('`state: parked` is entered only by `set-status parked --q Q-nnn` and left '
                       'only by `unpark`, which record the wait and its end')
     if not role_checked:
         refuse_top(rid, 'set', policy.sort('set', policy.given_of_set(changes, unset, body), rec))
-    if 'owner' in get('blocked_on') and ('blocked_on' in keys or 'owner_ask' in keys) and \
-            ('owner' not in rec.all('blocked_on') or get('owner_ask') != rec.all('owner_ask')):
-        # The same owner check as `block --on owner` (plan_block): a `set` that adds the owner
-        # hold, or rewrites its ask, cites the hub ask that ends it.
-        bad = rmod.owner_citation_error(rid, None, ' '.join(get('owner_ask')) or None,
-                                        hub=kitroot.command('hub'))
-        if bad:
-            raise Usage(bad.replace('`block %s --on owner`' % rid,
-                                    '`set %s` of an owner hold' % rid))
     if 'blocked_on' in keys:
-        # The same rule as `block --on live-client` (plan_block); `set` writes no `until`.
-        bad = live_client_end_error(rid, rec, get('blocked_on'), None)
-        if bad:
-            raise Usage('`set %s --blocked-on` writes no `until`, so it cannot add live-client: %s'
-                        % (rid, bad))
+        # The same rule as `block` (plan_block, plan.hold_end_error): every hold names its end,
+        # and `set` writes no `until`, so the one hold it adds is `item:<ID>`.
+        for m in [m for m in get('blocked_on') if m not in rec.all('blocked_on') + ['-']]:
+            bad = hold_end_error(rid, rec, [m], None)
+            if bad and rmod.retired(m):
+                raise Usage('`set %s --blocked-on %s`: %s' % (rid, m, bad))
+            if bad:
+                raise Usage('`set %s --blocked-on %s` writes no `until`, so it adds no hold but '
+                            '`item:<ID>`. Instead: `block %s --on %s --until "<condition>"`'
+                            % (rid, m, rid, m))
 
     new_by = dict(changes).get('priority_by', [None])[0]
     if 'priority' in keys and rmod.is_owner_held(rec) and new_by not in RULED_PRICE_BY:

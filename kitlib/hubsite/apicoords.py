@@ -16,13 +16,15 @@ own output, which can name a path on this machine: only the local owner (Request
 whole; any other caller's have each absolute path cut to `.../<its last part>`, as apifindings
 cuts a finding's. When the agent entries cannot be read, `coordinators_error` and no rows.
 
-POST coordinators/start (OWNER, and only the local owner: Request.full, never through the tunnel;
-the hub's own page sends via `web` too, so via is never what decides) takes {repo, account}: repo a
+POST coordinators/start (OWNER: the role alone decides, as for the owner's other writes, so the
+owner on this machine or through the tunnel, where only the Access-verified owner is OWNER;
+kitlib.hubsite.tunnel "Who may pass") takes {repo, account}: repo a
 repo GET coordinators lists with a key; account `auto` or one of launcher.accounts, compared as
 text (Settings.account_numbers()). The key is the repo's coordinator's, never taken from the caller.
 It queues `launch.py start --session KEY --account N` on the hub's restart job (Api.coord_start,
 set by serve.build: kitlib.hubjobs.coord_restart "Owner starts"), which runs it at once, and answers
-{queued: repo, key, account}. Refused: not the local owner `forbidden`; a repo not listed, or one with
+{queued: repo, key, account}, which names no path. Refused: an agent `forbidden` (the route's role);
+a repo not listed, or one with
 a `problem`, `invalid` field repo; an account not listed `invalid` field account; no restart job on
 this hub `unavailable`.
 """
@@ -103,9 +105,6 @@ def _outcome(v, req):
 
 
 def coordinators_start(api, req):
-    if not req.full:
-        raise HubError('forbidden', "starting a coordinator is the local owner's: open the hub on "
-                       'this machine, not through the tunnel')
     b = _fields(req, ('repo', 'account'), required=('repo', 'account'))
     repo, account = b.get('repo'), b.get('account')
     if not isinstance(repo, str):

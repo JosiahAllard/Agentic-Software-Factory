@@ -3408,7 +3408,7 @@ class SettingsTest(ApiCase):
 
 
 class CoordinatorsTest(ApiCase):
-    """GET coordinators (anybody's) and POST coordinators/start (the local owner's only):
+    """GET coordinators (anybody's) and POST coordinators/start (the owner's, here or through the tunnel):
     docs/hub-records.md "Coordinators"."""
 
     def setUp(self):
@@ -3470,12 +3470,15 @@ class CoordinatorsTest(ApiCase):
         self.start({'repo': 'Kit', 'account': 'auto'})
         self.assertEqual(self.started, [('kit', '1'), ('kit', 'auto')])
 
-    def test_only_the_local_owner_starts_one_whatever_via_says(self):
+    def test_the_owner_starts_one_through_the_tunnel_and_an_agent_on_no_listener(self):
         body = {'repo': 'Kit', 'account': '1'}
-        self.refused('forbidden', None, 'POST', '/coordinators/start', AGENT, body, via='web')
-        self.refused('forbidden', None, 'POST', '/coordinators/start', OWNER, body, via='tunnel')
-        self.refused('forbidden', None, 'POST', '/coordinators/start', OWNER, body, via='web', agent_words=True)
+        self.refused('forbidden', 'role', 'POST', '/coordinators/start', AGENT, body, via='web')
+        self.refused('forbidden', 'role', 'POST', '/coordinators/start', AGENT, body, via='tunnel', strong=True)
         self.assertEqual(self.started, [])
+        # the Access-verified owner, as the tunnel listener calls: strong, in an agent's wording
+        self.assertEqual(self.ok('POST', '/coordinators/start', OWNER, body, via='tunnel', strong=True,
+                                 agent_words=True)['queued'], 'Kit')
+        self.assertEqual(self.started, [('kit', '1')])
 
     def test_a_repo_or_account_not_listed_is_invalid(self):
         for body, field in (({'repo': 'Nope', 'account': '1'}, 'repo'), ({'repo': 'PM', 'account': '1'}, 'repo'),

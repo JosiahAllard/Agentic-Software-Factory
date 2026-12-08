@@ -5,6 +5,7 @@ from unittest import mock
 
 from kitlib.git import cmd
 from kitlib.host import registry
+from kitlib.backlog import check
 from kitlib.backlog import offer as omod
 from kitlib.backlog import opener
 from kitlib.backlog import plan as pmod
@@ -13,6 +14,7 @@ from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_read, store_ref
 from kitlib.backlog import unblocks
+from kitlib.backlog import views
 
 from tests.backlog import ownertree, test_cli
 from tests.backlog.helpers import TODAY, StoreCase, priced, rec, record_text
@@ -145,12 +147,32 @@ class BlockerRank(unittest.TestCase):
         self.assertEqual(u.why(s.get('LONE')), 'unblocks 1')
         self.assertIsNone(u.why(s.get('TOP')))
 
-    def test_an_unpriced_blocker_inherits_nothing_into_the_rank(self):
-        s = snap(rec('UNP'), held_on('TOP', 'UNP', priority='1'))
+    def test_an_unpriced_blocker_is_offered_at_the_best_price_it_holds_up(self):
+        # a blocker no one priced is never left unworked: it takes its dependents' best
+        s = snap(rec('UNP'), held_on('TOP', 'UNP', priority='1'), priced('MID', priority='2'),
+                 rec('LONE'))
         u = unblocks.Unblocks(s)
-        self.assertIsNone(u.effective(s.get('UNP')))
-        self.assertEqual(u.best['UNP'], (1, 'TOP'))
-        self.assertNotIn('UNP', omod.ranked(s))
+        self.assertEqual((u.effective(s.get('UNP')), u.best['UNP']), (1, (1, 'TOP')))
+        self.assertIsNone(u.effective(s.get('LONE')))       # holds nothing up: no rank
+        ranks = omod.ranked(s)
+        self.assertLess(ranks['UNP'], ranks['MID'])
+        self.assertNotIn('LONE', ranks)
+        self.assertEqual(omod.inherited(s.get('UNP'), u), (1, 'TOP'))
+        self.assertIsNone(omod.inherited(s.get('MID'), u))
+        self.assertEqual(omod.rank_label(s.get('UNP'), ranks), str(ranks['UNP']))
+        self.assertEqual(offer_ids(s)[0], ['UNP', 'MID'])
+        self.assertEqual(views.offer_why(s.get('UNP'), u),
+                         'unpriced; offered at p1 inherited from TOP (unblocks 1)')
+
+    def test_a_pull_of_an_unpriced_record_is_in_order_only_when_it_holds_up_priced_work(self):
+        pulled = dict(state='pulled', pulled_at='2026-10-01', pulled_by='b')
+        ok = snap(rec('UNP', **pulled), held_on('TOP', 'UNP', priority='1'))
+        self.assertEqual(check.check_pull_records(ok).findings, [])
+        bad = snap(rec('UNP', **pulled))
+        found = check.check_pull_records(bad).findings
+        self.assertEqual(len(found), 1)
+        self.assertIn('on an unpriced item (`priority: -`) that blocks no priced work',
+                      found[0].message)
 
 
 class NextOffer(unittest.TestCase):

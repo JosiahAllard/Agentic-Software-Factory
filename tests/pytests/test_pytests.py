@@ -711,6 +711,7 @@ AUDIT_FILES = {
     'tools/gate.py': 'import tool_deps\n',
     'tools/tool_deps.py': 'X = 1\n',
     'tools/codemap.py': 'X = 1\n',
+    'tools/log.py': 'X = 1\n',          # its name is inside the reach text `backlog,test_backlog`
     'tools/test_exit_status.py': 'import unittest\nimport gate\n\nclass T(unittest.TestCase):\n'
                                  '    def test_x(self):\n        pass\n',
     'tools/README.md': 'readme\n',
@@ -740,6 +741,13 @@ class AuditRepo(Fakes):
     def join(self, rel):
         return os.path.join(self.root, *rel.split('/'))
 
+    def graph(self):
+        """The fixture's tool_deps graph, as tools/pytests.py hands it to the runner."""
+        return tool_deps.scan(None, None, self.root)
+
+    def audit_of(self, module):
+        return child.Audit(module, self.root, tool_deps, child.unit_reach(self.graph(), module))
+
 
 class TheAudit(AuditRepo):
     """--audit: an unmapped real-tree read FAILs the unit; a mapped one passes."""
@@ -756,7 +764,7 @@ class TheAudit(AuditRepo):
 
     def test_an_unmapped_read_fails_the_unit(self):
         self.reader('test_reads_index', 'docs/INDEX.md')
-        code, out = self.run_modules(['test_reads_index'], audit=True)
+        code, out = self.run_modules(['test_reads_index'], audit=self.graph())
         self.assertEqual(code, 1, out)
         self.assertIn('[FAIL] audit: test_reads_index.R.test_read read docs/INDEX.md', out)
         self.assertIn('add a .kit.json tool_tests pinned / extra entry naming it', out)
@@ -770,12 +778,47 @@ class TheAudit(AuditRepo):
     def test_a_read_the_pinned_table_maps_to_the_module_passes(self):
         # A fake named like the module `pinned` names for this path.
         self.reader('test_backlog', 'docs/reference/BACKLOG_STORE.md')
-        code, out = self.run_modules(['test_backlog'], audit=True)
+        code, out = self.run_modules(['test_backlog'], audit=self.graph())
         self.assertIn('pytests: audit test_backlog: 0 unmapped', out)
         self.assertEqual(code, 0, out)
 
+    def test_the_child_audits_against_the_reach_the_runner_hands_it(self):
+        # backlog.py is in test_backlog's reach and gate.py is not; log.py is no module of the
+        # reach, though its name is inside the reach's text.
+        self.write('test_backlog', '''
+            import os, unittest
+
+            class R(unittest.TestCase):
+                def test_read(self):
+                    for name in ('backlog.py', 'gate.py', 'log.py'):
+                        with open(os.path.join(%r, 'tools', name)) as fh:
+                            fh.read(1)
+            ''' % self.root)
+        code, out = self.run_modules(['test_backlog'], audit=self.graph())
+        self.assertEqual(code, 1, out)
+        self.assertEqual(re.findall(r'^\[FAIL\] audit: \S+ read (\S+),', out, re.M),
+                         ['tools/gate.py', 'tools/log.py'], out)
+
+    def test_the_runner_hands_each_unit_its_modules_reach(self):
+        seen = {}
+
+        def fake(unit, audit, timeout, path=None, root=None):
+            seen[unit[0]] = audit
+            return unit, 'OK', 1, 0.1, 'Ran 1 tests in 0.1s\n\nOK\n'
+        names = ['test_exit_status', 'test_backlog.T']
+        runner.run(names, self.root, audit=self.graph(), out=io.StringIO(), runner=fake)
+        self.assertEqual(seen, {'test_exit_status': ['gate', 'test_exit_status', 'tool_deps'],
+                                'test_backlog.T': ['backlog', 'test_backlog']})
+        runner.run(names, self.root, out=io.StringIO(), runner=fake)
+        self.assertEqual(seen, {'test_exit_status': None, 'test_backlog.T': None})
+
+    def test_the_audit_takes_its_reach_and_scans_nothing(self):
+        with mock.patch.object(tool_deps, 'scan', side_effect=AssertionError('the child scanned')):
+            a = child.Audit('test_backlog', self.root, tool_deps, ['backlog', 'test_backlog'])
+        self.assertEqual(a.reach, {'backlog', 'test_backlog'})
+
     def test_the_hook_rules(self):
-        a = child.Audit('test_backlog', self.root, tool_deps)
+        a = self.audit_of('test_backlog')
         a.current = 'test_backlog.X.test_y'
         for rel in ('docs/reference/BACKLOG_STORE.md', 'tools/backlog.py', 'tools/README.md',
                     'tools/__pycache__/x.pyc', '.git/HEAD'):
@@ -792,7 +835,7 @@ class TheAudit(AuditRepo):
         os.rename(self.join('tools'), self.join('scripts'))
         with open(self.join('.kit.json'), 'w', encoding='utf-8') as fh:
             json.dump({'repo': {'tools_dir': 'scripts'}, 'tool_tests': AUDIT_TABLES}, fh)
-        a = child.Audit('test_backlog', self.root, tool_deps)
+        a = self.audit_of('test_backlog')
         a.current = 'test_backlog.X.test_y'
         a.hook('open', (self.join('scripts/backlog.py'), 'r', 0))
         self.assertEqual(a.findings, {})
@@ -800,7 +843,7 @@ class TheAudit(AuditRepo):
         self.assertEqual(sorted(a.findings), ['scripts/gate.py'])
 
     def test_a_whole_tree_class_reads_anything(self):
-        a = child.Audit('test_machine_paths', self.root, tool_deps)
+        a = self.audit_of('test_machine_paths')
         a.current = 'test_machine_paths.TheRealTree.test_x'
         a.hook('open', (self.join('docs/INDEX.md'), 'r', 0))
         self.assertEqual(a.findings, {})
@@ -811,7 +854,7 @@ class TheAudit(AuditRepo):
     def test_other_checkouts_and_a_scan_readers_non_py_reads(self):
         # .claude/worktrees/** is another checkout, never this tree's input; a module reaching
         # tool_deps may read tools/*.py, but README/json stay audited.
-        a = child.Audit('test_exit_status', self.root, tool_deps)  # its closure holds tool_deps (via gate)
+        a = self.audit_of('test_exit_status')  # its closure holds tool_deps (via gate)
         self.assertIn('tool_deps', a.reach)
         a.current = 'test_exit_status.X.test_y'
         for rel in ('.claude/worktrees/other/tools/gate.py', '.claude/worktrees/other/docs/x.md',
@@ -831,7 +874,7 @@ class TheAudit(AuditRepo):
                 def test_nothing(self):
                     pass
             ''' % self.root)
-        code, out = self.run_modules(['test_imports_a_read'], audit=True)
+        code, out = self.run_modules(['test_imports_a_read'], audit=self.graph())
         self.assertEqual(code, 1, out)
         self.assertIn('[FAIL] audit: test_imports_a_read (import) read docs/architecture.md', out)
 
@@ -859,7 +902,7 @@ class TheAudit(AuditRepo):
                 def test_b(self):
                     pass
             ''' % self.root)
-        code, out = self.run_modules(['test_machine_paths'], audit=True)
+        code, out = self.run_modules(['test_machine_paths'], audit=self.graph())
         self.assertEqual(code, 1, out)
         audit = [l for l in out.splitlines() if l.startswith('[FAIL] audit:')]
         self.assertEqual(len(audit), 1, out)
@@ -869,7 +912,7 @@ class TheAudit(AuditRepo):
         # The child puts the checkout's tools folder first; the fixture's tools/tool_deps.py
         # (X = 1, no scan) must not be the module the audit uses.
         self.reader('test_backlog', 'docs/reference/BACKLOG_STORE.md')
-        code, out = self.run_modules(['test_backlog'], audit=True)
+        code, out = self.run_modules(['test_backlog'], audit=self.graph())
         self.assertNotIn('AttributeError', out)
         self.assertEqual(code, 0, out)
 
@@ -1394,11 +1437,18 @@ class Usage(unittest.TestCase):
         self.assertIn('USAGE: ', err.getvalue())
 
     def test_a_child_command_runs_the_kits_entry_point_on_the_checkout(self):
-        cmd = runner.child_command(('test_backlog', 2, 4), True, 'R', path='P')
+        cmd = runner.child_command(('test_backlog', 2, 4), ['backlog', 'test_backlog'], 'R', path='P')
         self.assertEqual(cmd[1:], [os.path.join(KIT, 'tools', 'pytests.py'), '--child',
                                    'test_backlog', '-C', 'R', '--path', 'P', '--shard', '2/4',
-                                   '--audit'])
+                                   '--audit-reach', 'backlog,test_backlog'])
         self.assertEqual(cmd[0], sys.executable)
+
+    def test_a_child_given_audit_without_its_reach_is_usage(self):
+        # The runner sends a child --audit-reach; a bare --audit would audit nothing, silently.
+        out = io.StringIO()
+        self.assertEqual(cli.main(['--child', 'test_x', '-C', tempfile.gettempdir(), '--audit'],
+                                  out=out), 2)
+        self.assertTrue(out.getvalue().startswith('USAGE: '), out.getvalue())
 
 
 class SelectDefaultBase(Repo):

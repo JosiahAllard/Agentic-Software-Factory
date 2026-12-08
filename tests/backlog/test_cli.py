@@ -176,8 +176,8 @@ class Cli(unittest.TestCase):
         with mock.patch.object(classify, 'time', types.SimpleNamespace(time=lambda: later)), \
                 mock.patch.object(classify, 'run_probes', lambda ctx, machine, procs: run_probes(
                     ctx, lambda: ([], None), lambda: (([], 0, 1), None))):
-            rc, out = self.run_tool('block', 'FOO', '--on', 'upstream:client',
-                                    '--reason', 'its tree went quiet')
+            rc, out = self.run_tool('block', 'FOO', '--on', 'condition', '--until',
+                                    'date:2099-01-01 reached', '--reason', 'its tree went quiet')
         self.assertEqual(rc, 0, out)
         self.assertIn('its worktree is dead', out)
         self.assertIn('blocked', self.ok('show', 'FOO'))
@@ -283,9 +283,10 @@ class Cli(unittest.TestCase):
         nxt = out[out.index('NEXT ('):]
         self.assertLess(nxt.index('LOW'), nxt.index('MID'))
         self.assertIn('thing LOW  (unblocks 1, best p1: TOP)', nxt)
-        self.assertNotIn('UNP', nxt.split('counts:')[0].split('passed over')[0])
-        out = self.ok('list', '--needs-priority')
-        self.assertIn('thing UNP  [blocks priced work: 1, best p1: HELD]', out)
+        # UNP (unpriced) holds HELD (p1): it is offered at p1, and needs no price to be
+        self.assertIn('thing UNP  (unpriced; offered at p1 inherited from HELD (unblocks 1))', nxt)
+        self.assertLess(nxt.index('UNP'), nxt.index('MID'))
+        self.assertNotIn('UNP', self.ok('list', '--needs-priority'))
 
     def test_list_orphans_states_and_routes(self):
         def rec(i, branch, session='x'):
@@ -351,8 +352,8 @@ class Cli(unittest.TestCase):
     def test_park_list_parked_and_unpark(self):
         self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
         self.ok('add', 'BAR', '--summary', 'another thing', '--scope', 'docs/y.md', *ADD_FLAGS)
-        self.ok('set-status', 'FOO', 'parked')                  # no question yet
-        self.assertRegex(self.ok('list', '--status', 'parked'), r'FOO .*\[q \?, parked 0d\]')
+        self.ok('set-status', 'FOO', 'parked', '--q', 'Q-002')
+        self.assertRegex(self.ok('list', '--status', 'parked'), r'FOO .*\[q Q-002, parked 0d\]')
         self.ok('set-status', 'FOO', 'parked', '--q', 'Q-001')  # re-pointed on one
         out = self.ok('list', '--status', 'parked')
         self.assertRegex(out, r'FOO .*\[q Q-001, parked 0d\]')

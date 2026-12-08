@@ -116,7 +116,10 @@ class ReportLines(unittest.TestCase):
                                                          'home': 'N/A'}),
             ('**Checks:** `scope pass`, done-when: fail', {'scope': 'PASS', 'done-when': 'FAIL'}),
             ('Checks: scope PASS\nChecks: tests PASS', {'tests': 'PASS'}),
-            ('Checks: scope maybe, tests PASS', {'tests': 'PASS'}),   # a bad state is no id
+            ('Checks: scope maybe, tests PASS', {'scope': 'maybe', 'tests': 'PASS'}),   # a bad state as written
+            ('Checks: layering PASS (PASS conditional on 1, 2)', {'layering': 'PASS (PASS conditional on 1'}),
+            ('Checks: Scope **PASS**, layering PASS.', {'scope': '**PASS', 'layering': 'PASS'}),
+            ('Checks: reuse FAIL, reuse PASS', {'reuse': ('FAIL', 'PASS')}),        # an id given twice
             ('The checks: scope PASS', None),                          # not at the line start
             ('', None),
         ]
@@ -160,9 +163,17 @@ class ReportLines(unittest.TestCase):
         self.assertIsNone(V.checks_why(e, {'r1': (False, None, None), 'r2': (True, 'unread', None)}))
         why = V.checks_why(e, {'r1': (True, 'LAND', 'Verdict: LAND')})
         self.assertIn('the reviewer r1 gave no Checks: line (its final report)', why)
-        why = V.checks_why(e, {'r1': (True, 'LAND', ALL_CODE.replace(', layering PASS', ''))})
-        self.assertIn("the reviewer r1's Checks: line lacks layering", why)
-        self.assertIn('\nInstead: resume the reviewer r1', why)
+        self.assertIsNone(V.checks_why(e, {'r1': (True, 'LAND', ALL_CODE.replace('copies PASS', 'copies FAIL'))}))
+        for old, new, want in (
+                (', layering PASS', '', 'layering missing'),
+                ('layering PASS', 'layering N/A (tip 4e5d3b9003)',          # the kit's observed tail
+                 "layering: state 'N/A (tip 4e5d3b9003)' is not PASS, FAIL or N/A"),
+                ('layering PASS', 'layering PASS (PASS conditional on FIX-HERE 1, 2)',
+                 "layering: state 'PASS (PASS conditional on FIX-HERE 1' is not PASS, FAIL or N/A"),
+                ('scope PASS', 'scope FAIL, scope PASS', 'scope is given 2 times (FAIL, PASS)')):
+            why = V.checks_why(e, {'r1': (True, 'LAND', ALL_CODE.replace(old, new))}) or ''
+            self.assertIn("the reviewer r1's Checks: line has %s;" % want, why)
+            self.assertIn('\nInstead: resume the reviewer r1', why)
 
     def test_done_when_why_refuses_a_plain_land_over_unmet(self):
         unmet = ALL_CODE + '\nDone-when: X-1 (b) UNMET - no test'
@@ -227,7 +238,8 @@ class ReportLines(unittest.TestCase):
         for text, design in ((approve, ('C:/t/design v4.md', hexa)),
                              (other + '\n' + approve, ('C:/t/design v4.md', hexa)),
                              (approve.replace(line, '- **Design-file:** `C:/t/design v4.md` sha256:%s' % hexa.upper()),
-                              ('C:/t/design v4.md', hexa))):
+                              ('C:/t/design v4.md', hexa)),
+                             (approve.replace('layering PASS', 'layering PASS.'), ('C:/t/design v4.md', hexa))):
             self.assertEqual(go((True, 'pm-kit:analyst', text)), (design, None), text)
             self.assertEqual(go((True, 'analyst', text), writer=None), (design, None), text)
         self.assertEqual(go((True, 'analyst', approve), sha=None), (('C:/t/design v4.md', hexa), None))
@@ -250,6 +262,19 @@ class ReportLines(unittest.TestCase):
             ((True, 'analyst', approve.replace('scope PASS', 'scope FAIL')), {}, 'Checks: line has scope FAIL'),
             ((True, 'analyst', approve.replace('size PASS', 'size N/A')), {}, 'Checks: line has size N/A'),
             ((True, 'analyst', approve.replace(', layering PASS', '')), {}, 'Checks: line has layering missing'),
+            # the observed tails: a repository's design review and the kit's code review
+            ((True, 'analyst', approve.replace('layering PASS', 'layering PASS (PASS conditional on FIX-HERE 1, 2)')), {},
+             "Checks: line has layering: state 'PASS (PASS conditional on FIX-HERE 1' is not PASS, FAIL or N/A"),
+            ((True, 'analyst', approve.replace('layering PASS', 'layering N/A (tip 4e5d3b9003)')), {},
+             "Checks: line has layering: state 'N/A (tip 4e5d3b9003)' is not PASS, FAIL or N/A"),
+            ((True, 'analyst', approve.replace('layering PASS', 'layering FAIL (was PASS)')), {},
+             "Checks: line has layering: state 'FAIL (was PASS)' is not PASS, FAIL or N/A"),
+            ((True, 'analyst', ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', '')), {},   # the observed order
+             'the design review d1 has no Checks: line in its Branch: kit/b block'),
+            ((True, 'analyst', approve.replace('reuse PASS', 'reuse FAIL, reuse PASS')), {},
+             'Checks: line has reuse is given 2 times (FAIL, PASS)'),
+            ((True, 'analyst', approve.replace('scope PASS', 'scope PASS, scope PASS')), {},
+             'Checks: line has scope is given 2 times (PASS, PASS)'),
             ((True, 'analyst', approve.replace(line, '')), {}, 'has no Design-file: <absolute path> sha256:<hex>'),
             ((True, 'analyst', approve.replace(line, line[:-1])), {}, 'has no Design-file:'),
             ((True, 'analyst', approve.replace(hexa, hexb)), {},

@@ -7,8 +7,8 @@ to the coordinator of their repository, the rest to nobody, and its health shows
   make(sources) -> jobs.Job      the job, or None when the default host has no watcher readers
   SessionWatch(host, ...)        its run(ctx): one Watcher poll, and the push of its events
 
-Checks: BGFAIL, LOCKNOTICE, USAGE and RESET, IDLE and STOPPED, REMOTE, LIMIT, and the Watcher's
-own ERROR (a check that failed three times running). The plugin export and the hub's own stale
+Checks: BGFAIL, OVERRUN, LOCKNOTICE, USAGE and RESET, IDLE and STOPPED, REMOTE, LIMIT, and the
+Watcher's own ERROR (a check that failed three times running). The plugin export and the hub's own stale
 code are other jobs' events (`plugin-refresh behind`, `hub stale-code`). Config is the
 machine config's "pm_watch" keys: sessions_file (unset: every run is a Skip), alerts_dir,
 state_file.
@@ -19,9 +19,9 @@ first run is silent (REMOTE excepted); a hub restart reads it back, so nothing i
 reported twice. An unreadable one is a fresh baseline.
 
 Push: through ctx.event. An idle or stopped event of a session sessions.json gives a repo (not a
-coordinator: its own would wake itself) and a bgfail event whose alert names its repo (the line's
-`repo=`) are one push each, the word and `<repo>:<subject>` as the detail: to that repo's
-coordinator (kitlib.hubsite.push JOB_EACH). Any other event is as before, at most one push for
+coordinator: its own would wake itself) and a bgfail or overrun event whose alert names its repo
+(the line's `repo=`) are one push each, the word and `<repo>:<subject>` as the detail: to that
+repo's coordinator (kitlib.hubsite.push JOB_EACH). Any other event is as before, at most one push for
 all of them: its kind as the word (usage, reset, locknotice, remote, limit, error) and its
 subject (account, run or notice id, the failed check) as the detail, to nobody; a usage or reset event's detail is
 <account>:<window>:<percentage now> (`2:seven_day:96`; a reset is always the weekly window), in
@@ -73,8 +73,8 @@ def make(sources):
         host, settings=lambda: (getattr(sources, 'settings', None) or dict)()))
 
 
-ROUTED = ('idle', 'stopped', 'bgfail')     # the words pushed to a repo's coordinator
-_REPO = re.compile(r'BGFAIL run (\S+) repo=(\S+)')
+ROUTED = ('idle', 'stopped', 'bgfail', 'overrun')     # the words pushed to a repo's coordinator
+_REPO = re.compile(r'(?:BGFAIL|OVERRUN) run (\S+) repo=(\S+)')
 
 
 def pushes_of(events, repos):

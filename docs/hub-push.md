@@ -130,11 +130,11 @@ store's git push (the `push` setting).
   `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
-  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
-  `bgfail`, `idle`, `stopped`), each owed once per
+  `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
+  `bgfail`, `overrun`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
-  detail's first field names (`approval-expired`: of the expired approval's own repository). `idle` and
+  detail's first field names. `idle` and
   `stopped` (`<repo>:<session>`) go to a live coordinator only (`push.LIVE_ONLY`): with none live, or a
   host with no key-resolving `resolve`, they are dropped at once, logged, not retried. Every
   other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block
@@ -145,10 +145,11 @@ store's git push (the `push` setting).
   and writes nothing when the line is gone) and pushes `unblocked` with detail `<repo>:<ID>`. An `owner`
   hold keeps one line per ask: a met line of several drops only that line, with no push (the note says
   `line met, still held: <repo>:<ID>`), and the last one clears the member. An `approval:A-n decided`
-  line is met once the approval is approved, denied or consumed (`conditions.DECIDED`). One whose
-  approval expired undecided stays, and the job pushes `approval-expired`, detail `<repo>:<ID>:<A-n>`,
-  once per line while the hub runs (a hub restart pushes it again: a known limit); the push tells the
-  repository's coordinator to withdraw the approval, which drops the line, or to request a new one with `--record`. A
+  line is met once the approval is approved, denied or consumed (`conditions.DECIDED`). A to-do,
+  question or approval line whose ask will never be met ends the same way, with the reason
+  `<why>: <condition>` (`unblock_conditions.ask_gone`): an approval that expired undecided, or an ask
+  deleted from the hub store whose id the store's counter has reached (a store that never gave the id
+  cannot tell); the record comes back into `next`, and an owner hold still needed is asked again. A
   to-do, question or approval is read from its hub store document on disk, a record from the named
   repository's store, a plugin folder under `pluginsource` `export_dir`. Free text, a member the
   record is not blocked on, an `owner` member on anything but a to-do, a question or an approval
@@ -187,7 +188,7 @@ store's git push (the `push` setting).
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
   session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a
-  `bgfail` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
+  `bgfail` or `overrun` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
   (above); any other event is at most one a run, pushed to nobody: its kind (`limit`, `usage`, `reset`, `locknotice`, `remote`, `error`)
   with its subject (run or notice id, check) as the detail, `usage` and `reset` with
   `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with

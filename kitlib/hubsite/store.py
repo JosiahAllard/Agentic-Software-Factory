@@ -171,8 +171,9 @@ def _remove(path):
     fsreplace.remove(path, wait=REPLACE_S)
 
 
-def _set_aside_ids(root):
-    """{collection: [id]} of the documents in `<root>/_corrupt/`: an id there is never given."""
+def set_aside_ids(root):
+    """{collection: [id]} of the documents in `<root>/_corrupt/`: an id there is never given
+    (the store's counters here; kitlib.hubjobs.unblock_conditions reads it too)."""
     out = {}
     for rel in quarantine.listed(root):
         coll, _, name = rel.partition('/')
@@ -277,7 +278,7 @@ class Store(object):
         rev = meta.get('revision', 0)
         self._revision = rev if isinstance(rev, int) and not isinstance(rev, bool) else 0
         saved = meta.get('counters') if isinstance(meta.get('counters'), dict) else {}
-        set_aside = _set_aside_ids(self.root)
+        set_aside = set_aside_ids(self.root)
         for coll, prefix in schema.ID_PREFIX.items():
             n = saved.get(prefix, 0)
             n = n if isinstance(n, int) and not isinstance(n, bool) else 0

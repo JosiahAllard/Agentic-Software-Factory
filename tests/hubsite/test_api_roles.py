@@ -468,7 +468,7 @@ class RolesCase(unittest.TestCase):
                 ('GET', '/schedules'): ANY, ('POST', '/schedules'): OWNER,
                 # the owner's crossover mode and coordinator switches, as for schedules
                 ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
-                # who runs; only the local owner starts one (Request.full, never the tunnel)
+                # who runs; the owner starts one, here or through the tunnel
                 ('GET', '/coordinators'): ANY, ('POST', '/coordinators/start'): OWNER,
                 ('POST', '/records/{repo}'): OWNER, ('POST', '/records/{repo}/{id}/edit'): OWNER,
                 ('POST', '/records/{repo}/{id}/delete'): OWNER,

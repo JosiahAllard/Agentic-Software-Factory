@@ -12,7 +12,6 @@ from .claudehost import decide
 from .world import event
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
-PM = {context.ROLE_ENV: 'pm'}
 PLAIN = {context.ROLE_ENV: 'plain'}
 RULE = 'pm-data-audit'
 
@@ -52,7 +51,7 @@ class Writes(Base):
         self.refused(self.edit(os.path.join(self.audit, 'other.txt')))
 
     def test_every_marked_session_is_refused(self):
-        for env in (COORDINATOR, PM, PLAIN):
+        for env in (COORDINATOR, PLAIN):
             with self.subTest(env):
                 self.refused(self.edit(self.log, sub=False, env=env))
 

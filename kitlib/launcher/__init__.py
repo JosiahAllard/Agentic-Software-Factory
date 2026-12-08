@@ -1,4 +1,4 @@
-"""kitlib.launcher: start, hand off and stop the PM's long-running Claude sessions, each in its own
+"""kitlib.launcher: start, hand off and stop the kit's long-running Claude sessions, each in its own
 minimized window with Remote Control (docs/launcher.md). tools/launch.py is its command line.
 
   settings   the `launcher` machine-config object (state folder, repos, account folders)

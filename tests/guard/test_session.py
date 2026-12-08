@@ -21,7 +21,7 @@ from .world import bash, event, ps
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
-PM = {context.ROLE_ENV: 'pm'}
+DEEP = {context.ROLE_ENV: 'deep-worker'}
 PLAIN = {context.ROLE_ENV: 'plain'}          # a launcher mark no agent-session rule holds by default
 OWNER_EMAIL = 'owner@example.com'
 P = PLUGIN_NAME + ':'                 # kitlib.host.agentname.PREFIX (tests/host/test_agentname.py pins it)
@@ -59,7 +59,7 @@ class Mark(unittest.TestCase):
     def test_the_plugin_prefix_is_read_off_before_the_reserved_check(self):
         # docs/guard-fallback.md "Agent names": a mark with the kit plugin's prefix is the bare mark
         for value, out in ((P + 'coordinator', 'coordinator'), (P.upper() + 'Deep-Worker', 'Deep-Worker'),
-                           (' %s pm ' % P, 'pm'), (P + 'owner', 'marked-owner'), (P + P + 'OWNER', 'marked-OWNER'),
+                           (' %s deep-worker ' % P, 'deep-worker'), (P + 'owner', 'marked-owner'), (P + P + 'OWNER', 'marked-OWNER'),
                            (P + 'subagent', 'marked-subagent'), ('other:owner', 'other:owner')):
             with self.subTest(value):
                 self.assertEqual(sessionmark.mark({sessionmark.ENV: value}), out)
@@ -114,7 +114,7 @@ class LockMcpByMark(unittest.TestCase):
 
     def test_marked_and_subagent_sessions_are_denied(self):
         name = MCP_PREFIX + OWNER_ONLY[0]
-        for env, sub, who in (({}, True, 'subagent'), (PM, False, 'pm'), (COORDINATOR, False, 'coordinator'),
+        for env, sub, who in (({}, True, 'subagent'), (DEEP, False, 'deep-worker'), (COORDINATOR, False, 'coordinator'),
                               ({context.ROLE_ENV: 'owner'}, False, 'marked-owner')):
             with self.subTest(who):
                 d = decide(self.ev(name, sub), self.w.ctx(environ=env))
@@ -133,7 +133,7 @@ class LockMcpByMark(unittest.TestCase):
 
 class AgentSessions(unittest.TestCase):
     """kill-by-name and lock-state hold subagents and the marks in guard_agent_marks (default:
-    coordinator, deep-worker, consultant, pm); the owner's session and other marks
+    coordinator, deep-worker, consultant); the owner's session and other marks
     (plain) are exempt."""
 
     def setUp(self):
@@ -154,7 +154,7 @@ class AgentSessions(unittest.TestCase):
                 d = check(COORDINATOR)
                 self.assertEqual(d.verdict, 'deny')
                 self.assertTrue(d.reason.endswith(rules.tag(d.rule, 'main')), d.reason)
-                for mark in ('pm', 'deep-worker', 'consultant'):
+                for mark in ('deep-worker', 'consultant'):
                     self.assertEqual(check({context.ROLE_ENV: mark}).verdict, 'deny', mark)
                 self.assertIsNone(check(PLAIN))
                 self.assertIsNone(check({}))
@@ -166,7 +166,7 @@ class AgentSessions(unittest.TestCase):
     def test_a_plugin_prefixed_mark_is_held_as_the_bare_mark(self):
         # docs/guard-fallback.md "Agent names": without the strip these sessions would pass as unheld marks
         for check in (self.kill, self.edit_state):
-            for mark in (P + 'deep-worker', P + 'coordinator', P.upper() + 'PM', P + 'consultant'):
+            for mark in (P + 'deep-worker', P + 'coordinator', P.upper() + 'DEEP-WORKER', P + 'consultant'):
                 with self.subTest(check.__name__, mark=mark):
                     self.assertEqual(check({context.ROLE_ENV: mark}).verdict, 'deny')
             with self.subTest(check.__name__, mark='plain'):
@@ -200,11 +200,11 @@ class AgentSessions(unittest.TestCase):
         self.w.user_config({'guard_agent_marks': ['coordinator', 'plain']})
         self.assertEqual(self.kill(PLAIN).rule, 'kill-by-name')
         self.assertEqual(self.edit_state(PLAIN).rule, 'lock-state')
-        self.assertIsNone(self.kill(PM))
+        self.assertIsNone(self.kill(DEEP))
 
     def test_marks_compare_case_ignored(self):
         self.assertEqual(self.kill({context.ROLE_ENV: 'Coordinator'}).rule, 'kill-by-name')
-        self.assertEqual(self.kill({context.ROLE_ENV: 'PM'}).rule, 'kill-by-name')
+        self.assertEqual(self.kill({context.ROLE_ENV: 'DEEP-WORKER'}).rule, 'kill-by-name')
         self.w.user_config({'guard_agent_marks': ['Plain']})
         self.assertEqual(self.kill(PLAIN).rule, 'kill-by-name')
         self.assertIsNone(self.kill({context.ROLE_ENV: 'Coordinator'}))
@@ -263,7 +263,7 @@ class OwnerIdentity(unittest.TestCase):
 
     def test_denied(self):
         for shell, text in self.DENIED:
-            for env, sub, role in (({}, True, 'subagent'), (PM, False, 'main'), (COORDINATOR, False, 'main')):
+            for env, sub, role in (({}, True, 'subagent'), (DEEP, False, 'main'), (COORDINATOR, False, 'main')):
                 with self.subTest(text, env=env, sub=sub):
                     d = self.run_one(shell, text, env, sub)
                     self.assertIsNotNone(d, 'allowed')

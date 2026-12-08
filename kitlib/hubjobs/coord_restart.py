@@ -32,8 +32,8 @@ resets first among those under the limit, else its last account (docs/launcher.m
 
 Every EVERY_S the job lists the processes, reads sessions.json, stop.log and the usage files, and
 runs decide() for each coordinator entry (an agent entry) that kitlib.launcher.lookup.down_entries lists.
-A Start runs `<kit>/tools/launch.py start --session KEY --account N` as a child, the line the PM
-checklist prints, at most one per run. The job events it raises (ctx.event, detail `KEY:aN`; pushed
+A Start runs `<kit>/tools/launch.py start --session KEY --account N` as a child, the line launcher.md
+"Hub restart" gives, at most one per run. The job events it raises (ctx.event, detail `KEY:aN`; pushed
 to nobody, its health shows them):
 `restarted` (or `restarted-unchecked` when the account has no usage file, so its limit was not
 checked, as launch.py's own headroom check does), `over-limit`, `not-signed-in` and `gave-up`,
@@ -90,7 +90,7 @@ no boot kept and nothing is written. after-reboot logs to after-reboot.log itsel
 
 Owner switches. Each run reads the hub's settings/ documents once (HubReads.settings) and
 applies the owner's coordinator switches to sessions.json's `autostart` before anything reads it
-(kitlib.hubclient.ownersettings.apply): off is never started, and on with no PM fill hold on its
+(kitlib.hubclient.ownersettings.apply): off is never started, and on with no fill hold on its
 repo (fill_watch's fill-hold.json; an unreadable one keeps the wake rule, with a note) starts
 after a deliberate stop with no wake (decide's owner_on). The first run that sees a switch version
 new to it keeps it as `toggle_seen`, and a key switched on in it and down counts DOWN_RUNS at once,
@@ -352,7 +352,7 @@ def pace_hold(record, down_runs, now):
         return _hold('down %d of %d runs needed' % (down_runs, DOWN_RUNS))
     starts = recent_starts(record, now)
     if len(starts) >= START_CAP:
-        return _hold('%d starts in %d h already: left for the PM' % (len(starts), CAP_WINDOW_S // 3600),
+        return _hold('%d starts in %d h already: left for the owner' % (len(starts), CAP_WINDOW_S // 3600),
                      'gave-up')
     if starts:
         wait = BACKOFF_S[min(len(starts), len(BACKOFF_S)) - 1]
@@ -364,7 +364,7 @@ def pace_hold(record, down_runs, now):
 def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=None, claimed=False,
            owner_on=False):
     """The restart decision for one sessions.json entry. `claimed`: the usage crossover is moving
-    it. `owner_on`: the owner switched it on in the hub's Settings, with no PM fill hold on its
+    it. `owner_on`: the owner switched it on in the hub's Settings, with no fill hold on its
     repo: a deliberate stop does not hold it, wake or none. `live`: the names of the launched
     sessions running now; `record`: the job's {seen_at, account, starts} for it (or None);
     `last_stop`: epoch seconds of the newest stop.log line with no successor for a session of the
@@ -1086,7 +1086,7 @@ class RestartJob(object):
         return 'after a boot: launch.py after-reboot started (plain sessions; after-reboot.log)'
 
     def _owner_on(self, on_down, down, now, notes):
-        """The keys of `on_down` (switched on in the hub's Settings and down) with no PM fill hold
+        """The keys of `on_down` (switched on in the hub's Settings and down) with no fill hold
         on their repo (kitlib.hubjobs.fill_watch), the hold file read once and only when there
         is one; such a key needs no wake after a deliberate stop. A hold file that cannot be read
         gives none, with a note per key: the wake rule is kept (fails closed)."""

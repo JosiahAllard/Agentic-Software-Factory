@@ -58,7 +58,7 @@
     const parts = [head, el("h2", {text: d.title || "(untitled)"})];
     if (d.context) parts.push(el("p", {class:"ctx"}, ...linkText(d.context, d.repo)));
     const replies = inboxFor(d.id);
-    if (replies.length) parts.push(el("div", {class:"links"}, el("button", {class:"link", type:"button", text: (replies.some(m => !m.read) ? "New answer from the PM" : "The PM's answer") + (replies.length > 1 ? "s (" + replies.length + ")" : "") + " in the Inbox", onclick: () => goInbox(d.id)})));
+    if (replies.length) parts.push(el("div", {class:"links"}, el("button", {class:"link", type:"button", text: (replies.some(m => !m.read) ? "New answer" : "The answer") + (replies.length > 1 ? "s (" + replies.length + ")" : "") + " in the Inbox", onclick: () => goInbox(d.id)})));
     parts.push(refsLine(d.refs, "Refs: ", ", "));
 
     if (editable) {

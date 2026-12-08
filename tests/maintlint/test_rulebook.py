@@ -109,7 +109,7 @@ class RulebookFindings(unittest.TestCase):
         self.assertNotIn('Budget', got[0].fix)
         self.assertIn('2 possible', got[1].text)
         for f in got:
-            self.assertIn('the PM', f.fix)
+            self.assertIn('the owner', f.fix)
 
     def test_nothing_above_0_is_no_finding(self):
         self.assertEqual(ledger.findings({'rules': {'kit': 1},

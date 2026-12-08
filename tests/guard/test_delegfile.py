@@ -13,11 +13,10 @@ from .claudehost import decide
 from .world import bash, event, ps
 
 RULE = delegfile.RULE
-# (environ, subagent) of every session the rule holds: the pm, a coordinator, a plain-marked
-# session (one the write jail does not hold), a worker's mark, and a subagent
-SESSIONS = (({context.ROLE_ENV: 'pm'}, False), ({context.ROLE_ENV: 'coordinator'}, False),
-            ({context.ROLE_ENV: 'plain'}, False), ({context.ROLE_ENV: 'senior-worker'}, False),
-            ({}, True))
+# (environ, subagent) of every session the rule holds: a coordinator, a plain-marked session (one
+# the write jail does not hold), a worker's mark, and a subagent
+SESSIONS = (({context.ROLE_ENV: 'coordinator'}, False), ({context.ROLE_ENV: 'plain'}, False),
+            ({context.ROLE_ENV: 'senior-worker'}, False), ({}, True))
 OWNER = ({}, False)
 
 
@@ -368,7 +367,7 @@ class OwnerDelegations(unittest.TestCase):
         d = self.run_one(lambda sub: bash('rm %s' % W.fwd(self.pm_copy), self.w.wt, sub),
                          {context.ROLE_ENV: 'coordinator'}, False)
         self.assertIn('This session is marked coordinator.', d.reason)
-        self.assertIn('Ask the owner (through the PM) to change it.', d.reason)
+        self.assertIn('Ask the owner to change it.', d.reason)
         self.assertEqual(d.instead, 'python -m json.tool %s' % rules.quote(self.pm_copy))
 
 

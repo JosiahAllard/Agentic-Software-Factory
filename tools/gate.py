@@ -313,7 +313,7 @@ def guarded(fn, *args, **kw):
 
 def do_measure(a):
     if not a.out:
-        print('USAGE: --measure needs --out PATH (a proposal file for PM review)', file=sys.stderr)
+        print('USAGE: --measure needs --out PATH (a proposal file for the owner to review)', file=sys.stderr)
         return G.USAGE
     if a.days < 1:
         print('USAGE: --days must be at least 1', file=sys.stderr)

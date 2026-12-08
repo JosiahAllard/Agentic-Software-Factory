@@ -141,7 +141,6 @@ class FreshBase(unittest.TestCase):
         self.machine_config({'plugin': {'export_dir': self.export}})
         self.s1 = os.path.join(self.c1, 'settings.json')
         self.s2 = os.path.join(self.c2, 'settings.json')
-        self.pm = os.path.join(self.pmrepo, '.claude', 'settings.local.json')
         elsewhere = T.fwd(os.path.join(self.root, 'elsewhere'))
         self.doc2 = {
             'model': 'opus',
@@ -225,7 +224,7 @@ class Fresh(FreshBase):
         reads = []
         fake = self.host.guard_entry
         self.host.guard_entry = lambda kit: reads.append(kit) or fake(kit)
-        code, out = self.run_it(pm_settings=self.pm)
+        code, out = self.run_it()
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertEqual(reads, [self.kit])
 
@@ -242,23 +241,21 @@ class Fresh(FreshBase):
         self.assertGreaterEqual(len(reads), 2)                       # each account asked again
 
     def test_fresh_second_run_has_nothing_to_do(self):
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
+        code, out = self.run_it(apply=True)
         self.assertEqual(code, M.EXIT_OK, out)
         before = self.snapshot()
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
+        code, out = self.run_it(apply=True)
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertIn('machine-setup: nothing to do', out)
         self.assertEqual(self.snapshot(), before)
 
     def test_fresh_dry_run_writes_nothing(self):
-        T.touch(self.pm, '{}\n')
         before = self.snapshot()
-        code, out = self.run_it(pm_settings=self.pm)
+        code, out = self.run_it()
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertIn('DRY RUN', out)
         self.assertIn(' kit:        none (the default mode)', out)        # the old-kit header line
         self.assertIn('change(s) to make', out)
-        self.assertIn('+        "matcher": "startup|resume|compact"', out)  # the PM hook's diff
         self.assertIn('kitlib.pluginsource.refresh.ensure_export', out)
         tolerated = "-s user, the remove's failure tolerated; "
         self.assertIn('claude plugin install %s %sCLAUDE_CONFIG_DIR unset' % (PID, tolerated), out)
@@ -267,67 +264,6 @@ class Fresh(FreshBase):
         self.assertFalse(os.path.exists(self.s1))
         self.assertFalse(os.path.exists(self.export))
         self.assertEqual(self.host.fake.calls, [])
-
-    def test_fresh_pm_hook_goes_only_to_pm_settings_and_is_noted_without_it(self):
-        code, out = self.run_it(apply=True)
-        self.assertEqual(code, M.EXIT_OK, out)
-        self.assertIn('no --pm-settings', out)
-        self.assertIn('docs/pm-start.md "Hook (settings.json)"', out)
-        self.assertFalse(os.path.exists(self.pm))
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
-        self.assertEqual(code, M.EXIT_OK, out)
-        script = T.fwd(os.path.join(self.kit, 'boot', 'hook.py'))
-        self.assertEqual(load(self.pm), {'hooks': {'SessionStart': [{'matcher': 'startup|resume|compact', 'hooks': [
-            {'type': 'command', 'command': T.PYW, 'args': [script, 'claude', 'SessionStart', 'pm']}]}]}})
-        for s in (self.s1, self.s2):
-            self.assertNotIn(b'"pm"', T.readb(s))
-        before = self.snapshot()
-        code, out = self.run_it(apply=True, pm_settings=self.s2)
-        self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('is an account settings.json', out)
-        self.assertEqual(self.snapshot(), before)
-
-    def test_fresh_refuses_a_pm_session_start_hook_at_another_path(self):
-        other = T.fwd(os.path.join(self.root, 'old', 'hooks', 'pm_session_start.py'))
-        T.touch(self.pm, json.dumps({'hooks': {'SessionStart': [{'hooks': [
-            {'type': 'command', 'command': 'python "%s"' % other}]}]}}, indent=2) + '\n')
-        before = self.snapshot()
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
-        self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('a SessionStart hook already runs %s' % other, out)
-        self.assertIn('machine-setup: nothing changed', out)
-        self.assertEqual(self.snapshot(), before)
-
-    def test_fresh_refuses_the_pm_hook_already_in_the_sibling_or_an_account_settings(self):
-        """The kit's own PM hook (boot/hook.py claude SessionStart pm) in the PM repo's
-        .claude/settings.json (a session there loads it next to settings.local.json), or an old
-        pm_session_start.py in an account settings.json under any event: the checklist would run
-        twice, so --pm-settings is refused."""
-        entry = T.fwd(os.path.join(self.kit, 'boot', 'hook.py'))
-        sibling = os.path.join(self.pmrepo, '.claude', 'settings.json')
-        T.touch(sibling, json.dumps({'hooks': {'SessionStart': [{'hooks': [
-            {'type': 'command', 'command': T.PYW, 'args': [entry, 'claude', 'SessionStart', 'pm']}]}]}},
-            indent=2) + '\n')
-        script = entry + ' claude SessionStart pm'
-        before = self.snapshot()
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
-        self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('%s already runs %s; with --pm-settings the pm-start checklist would run twice' % (sibling, script),
-                      out)
-        self.assertEqual(self.snapshot(), before)
-        os.remove(sibling)
-        script = T.fwd(os.path.join(self.root, 'old', 'hooks', 'pm_session_start.py'))
-        doc = dict(self.doc2, hooks=dict(self.doc2['hooks'], UserPromptSubmit=[{'hooks': [
-            {'type': 'command', 'command': 'python "%s"' % script}]}]))
-        with open(self.s2, 'w', encoding='utf-8') as f:
-            json.dump(doc, f, indent=2)
-        before = self.snapshot()
-        code, out = self.run_it(apply=True, pm_settings=self.pm)
-        self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn('%s already runs %s; with --pm-settings' % (self.s2, script), out)
-        self.assertEqual(self.snapshot(), before)
-        code, out = self.run_it(apply=True)                          # without --pm-settings: no refusal
-        self.assertEqual(code, M.EXIT_OK, out)
 
     def test_fresh_plugin_from_the_export_once_per_account_after_settings_writes(self):
         code, out = self.run_it(apply=True)
@@ -664,7 +600,7 @@ class FreshTool(FreshBase):
         env.pop('CLAUDE_CONFIG_DIR', None)
         # A temp agent folder beside the temp home: the user environment's AGENT_TEMP may hold this
         # temp home, a folder the sweep (and so the setup) refuses.
-        args = ['-Fresh', '-PmSettings', self.pm, '-HomeDir', self.home, '-Desktop', desk,
+        args = ['-Fresh', '-HomeDir', self.home, '-Desktop', desk,
                 '-AgentTemp', os.path.join(self.root, 'agent-temp')]
         r = self.ps1(args, env=env)
         self.assertEqual(r.returncode, M.EXIT_OK, r.stdout + r.stderr)
@@ -684,17 +620,10 @@ class FreshTool(FreshBase):
         r = subprocess.run([sys.executable, T.TOOL, '--fresh', '--old-kit', self.root], capture_output=True, text=True)
         self.assertEqual(r.returncode, M.EXIT_USAGE)
         self.assertIn('not allowed with', r.stderr)
-        r = subprocess.run([sys.executable, T.TOOL, '--old-kit', self.root, '--pm-settings', self.pm],
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, M.EXIT_USAGE)
-        self.assertIn('--pm-settings goes with the default mode only', r.stderr)
         r = self.ps1(['-OldKit', self.root, '-Fresh'])
         self.assertEqual(r.returncode, M.EXIT_USAGE, r.stdout + r.stderr)
         self.assertIn('usage - give -OldKit <', r.stdout)
         self.assertIn('> or -Fresh, not both', r.stdout)
-        r = self.ps1(['-OldKit', self.root, '-PmSettings', self.pm])
-        self.assertEqual(r.returncode, M.EXIT_USAGE, r.stdout + r.stderr)
-        self.assertIn('-PmSettings goes with the default mode only', r.stdout)
         self.assertTrue(M.Context(self.home, self.kit).fresh)              # no mode: the default
         with self.assertRaises(ValueError):
             M.Context(self.home, self.kit, self.root, fresh=True)
@@ -709,15 +638,14 @@ class FreshTool(FreshBase):
             self.assertIn('REFUSED - no config folder at %s' % missing, r.stdout)
             self.assertIn(' kit:        none (the default mode)', r.stdout)
 
-    def test_wrapper_passes_fresh_and_pm_settings(self):
+    def test_wrapper_passes_fresh_home_and_config_dir(self):
         """A refusal that stops before anything is read (a missing config folder) proves -Fresh,
-        -PmSettings, -HomeDir and -ConfigDir reach the tool."""
+        -HomeDir and -ConfigDir reach the tool."""
         missing = os.path.join(self.home, '.claude-none')
-        r = self.ps1(['-Fresh', '-PmSettings', self.pm, '-HomeDir', self.home, '-ConfigDir', missing])
+        r = self.ps1(['-Fresh', '-HomeDir', self.home, '-ConfigDir', missing])
         self.assertEqual(r.returncode, M.EXIT_REFUSED, r.stdout + r.stderr)
         self.assertIn('REFUSED - no config folder at %s' % missing, r.stdout)
         self.assertIn(' kit:        none (the default mode)', r.stdout)   # the old-kit header line
-        self.assertIn('pm settings:    %s' % self.pm, r.stdout)
         self.assertIn('DRY RUN', r.stdout)
 
     def test_the_default_home_account_settings_are_untouched(self):
@@ -749,7 +677,7 @@ class FreshTool(FreshBase):
         self.addCleanup(sys.path.remove, os.path.dirname(T.TOOL))
         import machine_setup
         argv = ['--fresh', '--kit', self.kit, '--home', self.home, '--agent-temp', self.temp,
-                '--desktop', self.desk, '--pm-settings', self.pm, '--apply']
+                '--desktop', self.desk, '--apply']
         with mock.patch.object(extras, 'Host', lambda: self.host), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(machine_setup.main(argv), M.EXIT_OK)
         self.assertEqual(len(self.host.fake.calls), 6)

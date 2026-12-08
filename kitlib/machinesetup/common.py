@@ -56,7 +56,7 @@ class Plan(object):
     """A survey's changes, notes and refusals. lines() prints them grouped by section, in SECTIONS
     order; the default mode (no older kit clone) uses FRESH_SECTIONS, which adds a `plugin`
     section. The changes are made (run()) in the order the survey added them, not by section:
-    survey() adds each folder's settings write, then the PM hook, then the plugin changes, then
+    survey() adds each folder's settings write, then the plugin changes, then
     the owner's email, then the extras, so claude's write to a settings.json lands after the
     settings write the survey diffed, and the owner's email before the sweep key (both write the
     machine config)."""

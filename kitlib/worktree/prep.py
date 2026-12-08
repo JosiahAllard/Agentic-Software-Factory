@@ -30,7 +30,7 @@ Two steps, each idempotent, each a no-op when there is nothing to do:
 
 A repository already prepared costs two git calls (rev-parse, config --get) and one file read.
 Every failure (no git, not a repository, a read-only `.git`) is a line, never an exception: the
-callers (the PM session start, tools/new_worktree.py) go on.
+callers (tools/new_worktree.py) go on.
 """
 import os
 

@@ -374,7 +374,7 @@ class TheTemplate(RecordCase):
         self.assertEqual(got["blocked_on"], {"plain": ["-"], "prefixes": ["item:"]})
         self.assertEqual(got["efforts"], ["s", "m", "l", "-"])
         self.assertNotIn(brecord.RETIRED_PRIORITY, got["priorities"])
-        self.assertEqual(got["priority_by"], ["owner", "pm", "agent", "-"])
+        self.assertEqual(got["priority_by"], ["owner", "agent", "-"])
 
     def test_the_template_follows_the_repositorys_id_grammar_and_phases(self):
         repo = self.main_repo(A=record("A", "first"))

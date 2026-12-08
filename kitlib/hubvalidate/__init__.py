@@ -179,7 +179,7 @@ def _check_handstep(coll, doc_id, d, out):
         return                              # commands-type already says it
     if not d.get('commands'):
         out.append(_f(WARN, coll, doc_id, 'commands', 'handstep-commands',
-                      'an open to-do from the PM has no commands'))
+                      'an open agent to-do has no commands'))
 
 
 def _known_repos(repos):

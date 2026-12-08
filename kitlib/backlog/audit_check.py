@@ -1,5 +1,5 @@
 """The audit check (tools/backlog_audit.py; docs/backlog.md "Audit log"): the backlog store's
-history read against the audit log kitlib.backlog.audit writes, for the PM's digest. It writes
+history read against the audit log kitlib.backlog.audit writes, for a coordinator's digest. It writes
 no record, no log line and no file in the checkout. With `fetch` (the default) a ref or branch
 store is fetched first, as every backlog read is: that rewrites the local store ref, and the
 first time it may add the store's fetch refspec to the remote in .git/config

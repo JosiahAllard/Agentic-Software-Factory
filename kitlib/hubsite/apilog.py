@@ -14,7 +14,7 @@ carries the newest FEED_MAX. Every event is kept; none is ever pending or pushed
 changes or deletes one.
 
 Hand-offs (docs/hub-approvals.md "handoffs/C-NNN"). POST handoffs (AGENT) records that a session
-checkpointed and stands down, beside its ready reply to the PM (skill session-handoff): {from,
+checkpointed and stands down, its ready record (skill session-handoff): {from,
 kind, state_path}, all required. from is a session key checked as a question's is (a launcher
 session key, read now); kind is one of HANDOFF_KINDS (handoff, restart, stop: the word
 of the reply; checkin: a successor that has checked in, kitlib.launcher.handoff); state_path is
@@ -128,7 +128,7 @@ def _repo_name_of(api, repo_id):
     return name.strip().lower() if isinstance(name, str) and name.strip() else None
 
 
-# hand-offs ("Hand-offs"): the record a session writes beside its ready reply to the PM
+# hand-offs ("Hand-offs"): the ready record a session writes as it stands down
 _CONTROL = re.compile('[\x00-\x1f\x7f]')
 
 

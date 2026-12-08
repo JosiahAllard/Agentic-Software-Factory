@@ -25,7 +25,7 @@ from .test_jail import JailWorld
 from .test_rules import ROWS
 from .world import bash, ps
 
-PM = {context.ROLE_ENV: 'pm'}
+COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLACEHOLDER = re.compile(r'<[^<>\s][^<>]*>')
 BARE_CD = re.compile(r'^cd\s+("[^"]*"|\S+)\s*$')
 
@@ -148,7 +148,7 @@ CASES = [
      lambda w: bash('cp -t"%s" a.txt' % f(w.plain), w.wt, True), None, 'write-jail'),
     # the backlog store's branch: no delete form passes, so the Instead reads it
     ('git branch -D backlog on a branch store', branch_store_world,
-     lambda w: bash('git branch -D backlog', w.wt, False), PM, 'git-branch-force-delete'),
+     lambda w: bash('git branch -D backlog', w.wt, False), COORDINATOR, 'git-branch-force-delete'),
     # a subagent's push from the main checkout: the same push from its worktree
     ('git push of the PM data branch', pmdata_world,
      lambda w: bash('git -C "%s" push --no-verify private pmdata' % f(w.main), w.wt, True), None,

@@ -8,8 +8,7 @@ Claude Code gives it no `args` field. <host> is the default host (hosts.json), w
 are.
 
 In fresh mode (ctx.fresh, no older kit clone) none of that rewriting runs: the guard's entry is
-appended where it is absent (a missing settings.json is created), and survey_pm appends the PM
-SessionStart hook to ctx.pm_settings alone.
+appended where it is absent (a missing settings.json is created).
 
 Every path in a hook's `command` and `args` and in statusLine.command is read; one that resolves
 into the old kit clone is either in REMOVE (its hook goes; a group or event left empty goes too),
@@ -22,17 +21,16 @@ Paths through a tools link (repoint_links): machine setup makes no link (kitlib.
 reports the ones left), so a hook or statusLine path through `<config>/tools/<name>/...`, a name in
 links.TOOL_LINKS, is re-pointed to the kit file that link reached: `.../tools/usage/x.ps1` becomes
 `<kit>/optional/usage/x.ps1`. `<config>` is any config folder of the run or of the home. It runs in
-every mode and in the PM settings, so a status line keeps working once the link goes; a kit with no
+every mode, so a status line keeps working once the link goes; a kit with no
 such file is refused, named.
 
 Moved hook paths (docs/machine-setup.md "Moved hook paths"): a hook path to one of this kit's
 RETIRED hook scripts, in HOOKS (`<kit>/hosts/claude/shell/hooks/`) or in
 MOVED_HOOKS (`<kit>/claude/hooks/`, before the hosts/ move), is re-pointed to the kit's one hook
 entry, ENTRY, followed by the host and the script's words (RETIRED): `guard.py` becomes
-`boot/hook.py <host> PreToolUse`. This runs in every mode and in the PM settings too, so a settings
-file written before the one hook entry keeps its one guard entry and its PM hook. Any other name in
-those
-folders, or a kit with no ENTRY, is refused.
+`boot/hook.py <host> PreToolUse`. This runs in every mode too, so a settings file written before
+the one hook entry keeps its one guard entry. Any other name in those folders, or a kit with no
+ENTRY, is refused.
 """
 import copy
 import difflib
@@ -55,7 +53,6 @@ RETIRED = {
     'pm_session_start.py': ('SessionStart', 'pm'),
     'coordinator_session_start.py': ('SessionStart', 'coordinator'),
 }
-PM_WORDS = RETIRED['pm_session_start.py']
 REMOVE = ('no_root_search.py', 'main_checkout_redirect_guard.py')
 REPOINT = {
     'pm_session_start.py': ENTRY,
@@ -219,13 +216,10 @@ def _plan_write(plan, ctx, path, raw, layout, data, did):
 
 # Fresh mode (--fresh): append only. No entry is removed, re-pointed or reshaped, except a hook path
 # the hosts/ move changed (repoint_moved) and the guard's entry missing the onFailure the running
-# platform gives it (_guard_on_failure); a missing file is created in NEW_LAYOUT; the PM
-# SessionStart hook goes to --pm-settings alone. The kit SessionStart entries the kit plugin also
+# platform gives it (_guard_on_failure); a missing file is created in NEW_LAYOUT. The kit SessionStart entries the kit plugin also
 # runs are the plugin step's (plugin.py, plugin_edit), not this one's: in a folder that step owns
 # they get no twin note here.
 NEW_LAYOUT = {'bom': False, 'crlf': False, 'final': True, 'indent': 2, 'ascii': False, 'exact': True}
-PM_HOOK = ENTRY
-PM_MATCHER = 'startup|resume|compact'
 
 
 def _survey_fresh(plan, path, ctx):
@@ -422,129 +416,6 @@ def repoint_links(data, ctx):
     if isinstance(sl, dict) and isinstance(sl.get('command'), str):
         sl['command'] = _sub_links(sl['command'], ctx, dirs, 'statusLine.command', did, False)
     return did
-
-
-def survey_pm(plan, ctx):
-    """The PM SessionStart hook (docs/pm-start.md "Hook (settings.json)"), written to
-    ctx.pm_settings and nowhere else; a note when there is none."""
-    path = ctx.pm_settings
-    if not path:
-        plan.note('settings', 'no --pm-settings: the PM SessionStart hook is not written (add it by hand: '
-                              'docs/pm-start.md "Hook (settings.json)")')
-        return
-    if not os.path.isdir(os.path.dirname(path)):
-        plan.refuse('--pm-settings %s: its folder does not exist' % path)
-        return
-    for d in ctx.config_dirs:
-        acct = os.path.join(d, 'settings.json')
-        if norm(acct) == norm(path) or norm(os.path.realpath(acct)) == norm(os.path.realpath(path)):
-            plan.refuse('--pm-settings %s is an account settings.json; the PM hook goes only in the '
-                        'one settings file named' % path)
-            return
-    if not _pm_hook_elsewhere(plan, path, ctx):
-        return
-    got = _load(plan, path)
-    if got is None:
-        return
-    raw, layout, data = got
-    try:
-        did = repoint_moved(data, ctx) + repoint_links(data, ctx)
-    except ValueError as e:
-        plan.refuse('%s: %s' % (path, e))
-        return
-    want = os.path.join(ctx.kit, *PM_HOOK.split('/'))
-    ours = (norm(want), tuple([host_name()] + list(PM_WORDS)))
-    found = False
-    for h in _hooks(data, 'SessionStart'):
-        tok = _pm_call(h)
-        if tok is None:
-            continue
-        if _signature(h, ctx.home) == ours:
-            found = True
-            continue
-        plan.refuse('%s: a SessionStart hook already runs %s, not this kit\'s %s %s; two PM checklists '
-                    'would run (remove or re-point it by hand)' % (path, tok, PM_HOOK, ' '.join(ours[1])))
-        return
-    if found:
-        if did:
-            _plan_write(plan, ctx, path, raw, layout, data, did)
-        return
-    try:
-        exe = guard_entry(ctx)['PreToolUse'][0]['hooks'][0]['command']
-        if not isinstance(exe, str) or not exe.strip():
-            raise ValueError('its command is %r' % (exe,))
-    except (OSError, RuntimeError, ValueError, KeyError, IndexError, TypeError) as e:
-        plan.refuse('%s: cannot write the PM SessionStart hook: boot/hook.py --settings-entry gave no '
-                    'interpreter (%s)' % (path, e))
-        return
-    entry = {'SessionStart': [{'matcher': PM_MATCHER, 'hooks': [
-        {'type': 'command', 'command': exe, 'args': [want.replace('\\', '/')] + list(ours[1])}]}]}
-    if _append(plan, path, data, entry):
-        _plan_write(plan, ctx, path, raw, layout, data,
-                    did + ['add the PM SessionStart hook %s %s' % (PM_HOOK, ' '.join(ours[1]))])
-
-
-PM_SETTINGS_PAIR = ('settings.json', 'settings.local.json')
-
-
-def _pm_hook_elsewhere(plan, path, ctx):
-    """False after a refusal: a hook of any event already runs a pm_session_start.py in the other
-    file of path's .claude/settings.json and settings.local.json pair (a session there loads both)
-    or in an account settings.json (every session on that account loads it). The pm-start
-    checklist would then run twice in a session that loads it. An account settings.json that cannot be read is skipped
-    (the settings step refuses it); a sibling that cannot be read is refused."""
-    found = []
-    for name in PM_SETTINGS_PAIR:
-        other = os.path.join(os.path.dirname(path), name)
-        if norm(other) == norm(path) or not os.path.lexists(other):
-            continue
-        try:
-            with open(other, 'rb') as f:
-                _layout, data = read(f.read())
-        except (OSError, ValueError) as e:
-            plan.refuse('--pm-settings %s: cannot read %s to check it runs no PM hook already: %s'
-                        % (path, other, e))
-            return False
-        found += [(other, t) for t in _pm_tokens(data)]
-    for d in ctx.config_dirs:
-        acct = os.path.join(d, 'settings.json')
-        try:
-            with open(acct, 'rb') as f:
-                _layout, data = read(f.read())
-        except (OSError, ValueError):
-            continue
-        found += [(acct, t) for t in _pm_tokens(data)]
-    if not found:
-        return True
-    for where, tok in found:
-        plan.refuse('%s already runs %s; with --pm-settings the pm-start checklist would run twice in a '
-                    'session that loads it (remove it there by hand, or leave out --pm-settings)' % (where, tok))
-    return False
-
-
-def _pm_call(h):
-    """What the hook `h` runs when it runs a PM checklist: a pm_session_start.py (any kit's), or a
-    boot/hook.py with the PM words after its host (PM_WORDS); else None."""
-    toks = _tokens(h)
-    for i, t in enumerate(toks):
-        name = t.replace('\\', '/').rstrip('/').split('/')
-        if name[-1].lower() == 'pm_session_start.py':
-            return t
-        if name[-2:] == ['boot', 'hook.py'] and tuple(toks[i + 2:i + 2 + len(PM_WORDS)]) == PM_WORDS:
-            return ' '.join(toks[i:i + 2 + len(PM_WORDS)])
-    return None
-
-
-def _pm_tokens(data):
-    """What every hook of any event in `data` that runs a PM checklist runs (_pm_call)."""
-    hooks = data.get('hooks') if isinstance(data, dict) else None
-    out = []
-    for event in sorted(hooks) if isinstance(hooks, dict) else []:
-        for h in _hooks(data, event):
-            tok = _pm_call(h)
-            if tok is not None:
-                out.append(tok)
-    return out
 
 
 def _load(plan, path):
@@ -959,7 +830,7 @@ def plugin_edit(data, kit, home):
     it runs, normalised, and the words after it) is the signature of one of the kit plugin's own
     SessionStart hooks (plugin_hooks: ${CLAUDE_PLUGIN_ROOT} read as `kit`) and whose script is this
     kit's ENTRY. Today that is `boot/hook.py claude SessionStart` and `... SessionStart coordinator`;
-    the PM hook (`... SessionStart pm`, not in the plugin), another kit's hook and every other event
+    an old `... SessionStart pm` hook (not in the plugin), another kit's hook and every other event
     stay. Such an entry goes only when the plugin's matchers for that hook cover every source its own
     group's matcher does (matcher_sources: absent or empty is every source); otherwise it is kept, so
     a session source the plugin does not run it on (the coordinator hook on `clear`) still runs it.

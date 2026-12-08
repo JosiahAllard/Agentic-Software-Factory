@@ -1,9 +1,9 @@
-"""Nothing cites a ruling id any more; the ledger is the PM's private record.
+"""Nothing cites a ruling id any more; the ledger is the owner's private record.
 
 No tracked file has a line matching PATTERN (an `R-` or `H-<repo>-` id of 3 or more digits, the `R-nnnn` and `R-<id>`
 placeholders, the `<PM_LEDGER_PATH>` placeholder, `PM R-`, or the `--ruling` flag), unless the file is on
 ALLOWED, by path or by folder prefix (ending in `/`).
-- PRIVATE: the ledger itself, which is the PM's record and may name its own ids.
+- PRIVATE: the ledger itself, which is the owner's record and may name its own ids.
 - SELF: tests that must spell a pattern to test it.
 - GOING: code and docs that the ruling-cite removal clears on other branches; each entry goes with its branch.
 - The files named in test_scrub.H_FIXTURE_FILES may hold H-ids (and only H-ids) in their fixtures.
@@ -16,7 +16,7 @@ from tests.scrub.test_scrub import FIXTURE_FOLDERS, read_text, tracked_files, wi
 
 PATTERN = re.compile(r'\bR-[0-9]{3,}\b|\bH-[a-z0-9][a-z0-9-]*-[0-9]{3,}\b|\bR-nnn|\bR-<id>|<PM_LEDGER_PATH>|\bPM R-|--ruling\b')
 
-PRIVATE = 'the ledger, the PM\'s private record'
+PRIVATE = 'the ledger, the owner\'s private record'
 SELF = 'spells the pattern to test it'
 GOING = 'removed by another branch of the ruling-cite removal'
 FIXTURE = 'a fixture folder of tests/scrub/test_scrub.py FIXTURE_FOLDERS'

@@ -53,8 +53,8 @@ class UserPointer(LinuxCase):
                 self.jailed(self.sub(command, cwd=self.folder), command)
 
     def test_a_marked_session_there_is_refused_too(self):
-        pm = {context.ROLE_ENV: 'pm'}
-        self.jailed(self.write('Write', self.pointer, self.folder, sub=False, env=pm), 'pm Write')
+        coordinator = {context.ROLE_ENV: 'coordinator'}
+        self.jailed(self.write('Write', self.pointer, self.folder, sub=False, env=coordinator), 'coordinator Write')
 
     def test_a_temp_root_over_the_pointer_opens_nothing(self):
         env = {'AGENT_TEMP': posixpath.dirname(self.folder)}

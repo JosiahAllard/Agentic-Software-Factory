@@ -30,8 +30,8 @@ kitlib.hookrun.main.dispatch.
                        and SubagentStart), and at a SubagentStart of a dispatched kit role the
                        agent-start block after it (kitlib.agentstart, _agent_start); 'coordinator' the coordinator rules
                        (kitlib.coordinatorstart.render, checked in the payload's cwd) in a session
-                       marked coordinator, else nothing. Any other part is a ValueError (the PM
-                       checklist part 'pm' is gone; a machine whose PM settings still run it gets
+                       marked coordinator, else nothing. Any other part is a ValueError (the old
+                       checklist part 'pm' is gone; a settings file that still runs it gets
                        boot/hook.py's soft failure). A check that fails says so in the text; it
                        never raises. boot/hook.py writes it; tools/agent_view.py shows it.
   start_parts(event_name, role)   the parts a session of `role` runs at `event_name`: the plugin's

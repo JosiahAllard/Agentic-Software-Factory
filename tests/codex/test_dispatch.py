@@ -65,7 +65,7 @@ class KitAdapter(unittest.TestCase):
     def test_owner_lock_commands_and_abbreviated_force_are_refused(self):
         for args in (["division", "--set", "x"], ["hold", "whole"], ["stop", "id", "--forc"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
-                plan("machine_lock", args, ROOT, role="pm")
+                plan("machine_lock", args, ROOT, role="coordinator")
 
     def test_worker_can_run_locked_job_without_reimplementing_lock(self):
         result = plan("machine_lock", ["run", "--repo", "x", "--kind", "engine-test", "--", "python", "-m", "unittest"], ROOT, role="worker")
@@ -89,22 +89,22 @@ class KitAdapter(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     plan(tool, ["--provider", "claude", "--model", "gpt-6.1-sol"], ROOT, role="worker")
 
-    def test_a_pm_ledger_commit_needs_its_model(self):
-        planned = plan("ledger", ["add", "--commit", "--model", "gpt-6.1-sol"], ROOT, role="pm")
+    def test_a_coordinator_ledger_commit_needs_its_model(self):
+        planned = plan("ledger", ["add", "--commit", "--model", "gpt-6.1-sol"], ROOT, role="coordinator")
         self.assertEqual(planned.argv[2:], ("add", "--commit", "--model", "gpt-6.1-sol"))
         for args in (["add", "--comm", "--model", "gpt-6.1-sol"], ["add", "--commit"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
-                plan("ledger", args, ROOT, role="pm")
+                plan("ledger", args, ROOT, role="coordinator")
 
     def test_ledger_calls_carry_their_repo_and_prov_to_the_tool(self):
         add = ["add", "--repo", "kit", "--prov", "owner", "--commit", "--model", "gpt-6.1-sol"]
-        self.assertEqual(plan("ledger", add, ROOT, role="pm").argv[2:], tuple(add))
+        self.assertEqual(plan("ledger", add, ROOT, role="coordinator").argv[2:], tuple(add))
         listing = ["list", "--prov", "delegated", "--since", "2026-01-01", "--repo=kit"]
         self.assertEqual(plan("ledger", listing, ROOT, role="analyst").argv[2:], tuple(listing))
         for args in (["add", "--repo", "kit", "--prov", "owner", "--provider", "claude"],
                      ["list", "--pro", "owner"]):
             with self.subTest(args=args), self.assertRaises(ValueError):
-                plan("ledger", args, ROOT, role="pm")
+                plan("ledger", args, ROOT, role="coordinator")
 
     def test_lander_and_test_runner_cannot_mutate_backlog(self):
         for role in ("lander", "test-runner"):
@@ -115,14 +115,14 @@ class KitAdapter(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan("gate", ["--full"], ROOT, role="lander")
 
-    def test_ledger_write_is_pm_workflow_only_and_commit_flags_remain_blocked(self):
+    def test_ledger_write_is_coordinator_workflow_only_and_commit_flags_remain_blocked(self):
         with self.assertRaises(ValueError):
             plan("ledger", ["add"], ROOT, role="worker")
-        self.assertEqual(plan("ledger", ["add"], ROOT, role="pm").role, "pm")
+        self.assertEqual(plan("ledger", ["add"], ROOT, role="coordinator").role, "coordinator")
         with self.assertRaises(ValueError):
-            plan("ledger", ["add", "--comm"], ROOT, role="pm")
+            plan("ledger", ["add", "--comm"], ROOT, role="coordinator")
 
-    RULEBOOK_ROLES = ("analyst", "worker", "coordinator", "test-runner", "lander", "pm")
+    RULEBOOK_ROLES = ("analyst", "worker", "test-runner", "lander", "coordinator")
     RULE_DROP = ["rule-drop", "kit-tools.one-entry", "--repo", "kit", "--prov", "owner",
                  "--why", "superseded", "--source", "hub"]
     RULE_SET = ["rule-set", "--repos", "kit,game", "--book-title", "Kit", "--repo", "kit", "--prov",
@@ -140,30 +140,30 @@ class KitAdapter(unittest.TestCase):
             with self.subTest(role=role):
                 self.assertEqual(plan("ledger", args, ROOT, role=role).argv[2:], tuple(args))
 
-    def test_rule_drop_and_rule_set_are_pm_only(self):
+    def test_rule_drop_and_rule_set_are_coordinator_only(self):
         for args in (self.RULE_DROP, self.RULE_SET):
             for role in self.RULEBOOK_ROLES[:-1]:
                 with self.subTest(verb=args[0], role=role), self.assertRaises(ValueError):
                     plan("ledger", args, ROOT, role=role)
-            self.assertEqual(plan("ledger", args, ROOT, role="pm").argv[2:], tuple(args))
+            self.assertEqual(plan("ledger", args, ROOT, role="coordinator").argv[2:], tuple(args))
 
-    def test_pm_rule_drop_commits_with_its_model(self):
+    def test_a_coordinator_rule_drop_commits_with_its_model(self):
         args = self.RULE_DROP + ["--commit", "--model", "gpt-6.1-sol"]
-        self.assertEqual(plan("ledger", args, ROOT, role="pm").argv[2:], tuple(args))
+        self.assertEqual(plan("ledger", args, ROOT, role="coordinator").argv[2:], tuple(args))
         pushed = self.RULE_DROP + ["--push", "--model", "gpt-6.1-sol"]
-        self.assertEqual(plan("ledger", pushed, ROOT, role="pm").argv[2:], tuple(pushed))
+        self.assertEqual(plan("ledger", pushed, ROOT, role="coordinator").argv[2:], tuple(pushed))
 
-    def test_pm_rule_set_commits_with_its_model(self):
+    def test_a_coordinator_rule_set_commits_with_its_model(self):
         args = self.RULE_SET + ["--commit", "--model", "gpt-6.1-sol"]
-        self.assertEqual(plan("ledger", args, ROOT, role="pm").argv[2:], tuple(args))
+        self.assertEqual(plan("ledger", args, ROOT, role="coordinator").argv[2:], tuple(args))
 
     def test_a_rulebook_commit_keeps_the_commit_checks(self):
-        for role, args in (("pm", self.RULE_DROP + ["--commit"]),
-                           ("pm", self.RULE_DROP + ["--comm", "--model", "gpt-6.1-sol"]),
-                           ("pm", self.RULE_SET + ["--commit", "--provider", "claude", "--model", "gpt-6.1-sol"]),
-                           ("pm", ["rules", "--commit", "--model", "gpt-6.1-sol"]),
-                           ("pm", ["conflicts", "--push", "--model", "gpt-6.1-sol"]),
-                           ("coordinator", self.RULE_DROP + ["--commit", "--model", "gpt-6.1-sol"])):
+        for role, args in (("coordinator", self.RULE_DROP + ["--commit"]),
+                           ("coordinator", self.RULE_DROP + ["--comm", "--model", "gpt-6.1-sol"]),
+                           ("coordinator", self.RULE_SET + ["--commit", "--provider", "claude", "--model", "gpt-6.1-sol"]),
+                           ("coordinator", ["rules", "--commit", "--model", "gpt-6.1-sol"]),
+                           ("coordinator", ["conflicts", "--push", "--model", "gpt-6.1-sol"]),
+                           ("worker", self.RULE_DROP + ["--commit", "--model", "gpt-6.1-sol"])):
             with self.subTest(role=role, args=args), self.assertRaises(ValueError):
                 plan("ledger", args, ROOT, role=role)
 
@@ -220,7 +220,7 @@ class KitAdapter(unittest.TestCase):
     def test_shared_roster_write_and_unknown_tools_are_refused(self):
         for tool, args in (("agent_roster", ["--write"]), ("agent_roster", ["--w"]), ("../other", []), ("machine_setup", [])):
             with self.subTest(tool=tool), self.assertRaises(ValueError):
-                plan(tool, args, ROOT, role="pm")
+                plan(tool, args, ROOT, role="coordinator")
 
     def test_duplicate_expected_hashes_do_not_validate_the_first_value(self):
         for flag in ("--expect-main", "--expect-tip"):
@@ -250,7 +250,7 @@ class KitAdapter(unittest.TestCase):
         self.assertEqual(plan("ledger", ["show", "--repo", "label"], ROOT, role="analyst").role, "analyst")
 
     def test_dispatch_child_environment_scrubs_parent_marks_without_mutating_them(self):
-        parent = {"PATH": "keep", "PM_KIT_ROLE": "pm", "PM_KIT_SESSION_NAME": "parent",
+        parent = {"PATH": "keep", "PM_KIT_ROLE": "coordinator", "PM_KIT_SESSION_NAME": "parent",
                   "MACHINE_LOCK_RUN": "run", "CLAUDE_AGENT_MODEL": "model", "CLAUDE_CODE_X": "x"}
         runner = mock.Mock(return_value=SimpleNamespace(returncode=0))
         with mock.patch.dict(os.environ, parent, clear=True):

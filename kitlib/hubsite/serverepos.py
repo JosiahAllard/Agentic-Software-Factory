@@ -36,7 +36,7 @@ def _kit_key(repo_name, remote_ids, kit_root=None):
     """Api's kit_key() (kitlib.hubsite.api, "Skill edits"): the name repo_name gives the kit
     checkout's origin remote (`remote_ids`, a _RemoteIds), the session key of the kit's
     coordinator; '' when there is no checkout, no remote or no configured name, so a submitted
-    skill edit is the PM's."""
+    skill edit is pushed to nobody."""
     def kit_key():
         checkout = kit_checkout(kit_root)
         repo_id = remote_ids(checkout)[0] if checkout else None
@@ -95,7 +95,7 @@ class _RemoteIds(object):
     A remembered answer serves while both hold: the stat (mtime, size) of the repository's
     config is the one it was read under, so `git remote set-url` (which rewrites that file) is
     seen on the next read; and it is younger than REMOTE_TTL_S, or REMOTE_MISS_TTL_S for a failed
-    read (a git timeout under load must not send every decision to the PM for long). The config
+    read (a git timeout under load must not leave every decision unrouted for long). The config
     is <root>/.git/config, or for a checkout whose .git is a file (a linked worktree) the common
     dir's config, found from its `gitdir:` line and `commondir` file
     (kitlib.git.defaults.common_dir).
@@ -146,7 +146,7 @@ def _repo_name(backlog_views, session_keys=None, remote_ids=None):
     """Api's repo_name(repo_id) (kitlib.hubsite.api, "Routes"): the name of the configured
     repository whose origin remote is that repo_id, found as _checkout finds its root but with
     each root's remote remembered (`remote_ids`, a _RemoteIds; default a new one); None when
-    none is, so a decided approval is the PM's alone. When several configured names share that
+    none is, so a decided approval is pushed to nobody. When several configured names share that
     remote (the kit's folder name and its coordinator's key, say), the first that is one of
     session_keys() (the launcher's keys, read only then) is named, else the first."""
     remote_ids = remote_ids or _RemoteIds()

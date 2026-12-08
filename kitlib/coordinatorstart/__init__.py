@@ -49,7 +49,8 @@ ENG_LINE = ("ENG rulings: an engineering question (API shape, class versus recor
             "test strategy, which of several fixes, scope splits) goes to consultant-<repo> in one SendMessage (none "
             "running: start it, docs/engineering-rulings.md), then you keep working: "
             "ENG <repo> <item>: <question> | options: a) .. b) .. | rec: <x> | why: <one line>. "
-            "Owner-only, never an ENG (send it to the PM): anything that changes or supersedes an owner ruling; Realism and game feel "
+            "Owner-only, never an ENG (a hub question to the owner: hub.py questions add): anything that "
+            "changes or supersedes an owner ruling; Realism and game feel "
             "(what a player or bot may see or do, timings, detection risk); Security (permissions, settings, the "
             "classifier, credentials, hooks that guard owner files); Money and accounts (purchases, cloud credit, "
             "game accounts, bans); Go-live and live-client "
@@ -59,16 +60,16 @@ ENG_LINE = ("ENG rulings: an engineering question (API shape, class versus recor
 # Emitted only when coordinator_start.pricing_pass is true.
 PRICING_LINE = ("Pricing pass and backlog audit before your first dispatch: run "
                 "`python <kit>/tools/backlog.py -C <repo> list --needs-priority`. Check every unpriced open "
-                "record, follow-ups included (an owner story, a record from the PM's brief, a follow-up filed "
+                "record, follow-ups included (an owner story, a record from the owner's brief, a follow-up filed "
                 "from a finding on a branch, a review or a worker's report), for duplicates, size and fit "
                 "(skill backlog-pricing step A), then price each 1-5 (`set <ID> --priority <n> "
                 "--priority-by agent`; p1: skill backlog-pricing). Mid-session a follow-up stays unpriced "
-                "until you pull it, or you or the PM price it. `next` offers an unpriced record only when it "
+                "until you pull it, or you price it. `next` offers an unpriced record only when it "
                 "blocks priced work, at that price (`list --needs-priority` leaves those out); its banner counts it "
                 "under `unprioritised+open`, not under `held` (`held` = blocked). "
                 "A record that needs the owner (an owner-held area, a question only the owner "
-                "can answer) goes to the PM as one question; a pre-emption is yours (`pull <ID> --reason \"<why>\"`); "
-                "never ask the owner directly.")
+                "can answer) goes to the owner as one hub question (hub.py questions add); a pre-emption is yours "
+                "(`pull <ID> --reason \"<why>\"`).")
 
 
 def is_coordinator(env=None):
@@ -158,7 +159,7 @@ def hub_key(sessions, entry):
     """[the `hub key: <key>` line]: the sessions.json key of `entry` (find_entry's pick, the same
     object), the key this coordinator posts hub questions --from; its pending list is printed at
     start; it runs no background wait, as the hub pushes its answers and done to-dos
-    (docs/hub-pm.md "For the PM"). LookupError when no key holds it."""
+    (docs/hub-pm.md "For agents"). LookupError when no key holds it."""
     for k, v in sessions.items():
         if v is entry and not str(k).startswith("_"):
             return ["hub key: %s (hub.py questions add --from %s --record REPO:ID|--class C; its "
@@ -175,7 +176,7 @@ def cap(cfg, repo, today):
             if c.get("until") and i + 1 < len(caps):
                 return ["agent cap %s until %s, then %s" % (c["cap"], c["until"], caps[i + 1]["cap"])]
             return ["agent cap %s%s" % (c["cap"], " until %s" % c["until"] if c.get("until") else "")]
-    return ["agent cap: every configured period for %s has ended; ask the PM" % repo]
+    return ["agent cap: every configured period for %s has ended; ask the owner (hub.py questions add)" % repo]
 
 
 def landing_lock(entry, run=_run, read=_read, root=None):
@@ -376,9 +377,11 @@ def context(cfg, env=None, cwd=None, now=None, procs=None, run=_run, read=_read,
             try:
                 entry = entry_once()
             except (LookupError, ValueError) as e:     # no entry: say so, never guess a key
-                return ["hub key: unknown (%s); ask the PM for it" % str(e).strip("'\"")]
+                return ["hub key: unknown (%s); ask the owner for it (sessions.json is the owner's)"
+                        % str(e).strip("'\"")]
             if box["e"][1]:     # several entries match and the first was taken: it may not be ours
-                return ["hub key: unknown (several sessions entries match this repo); ask the PM for it"]
+                return ["hub key: unknown (several sessions entries match this repo); ask the owner for it "
+                        "(sessions.json is the owner's)"]
             return hub_key(box["s"], entry)
 
         def ledger():

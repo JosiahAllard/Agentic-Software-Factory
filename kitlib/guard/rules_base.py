@@ -431,7 +431,7 @@ def unowned_chat(event, ctx):
 
 def agent_session(event, ctx):
     """True for a subagent, or a session whose mark is one of guard_agent_marks (default AGENT_MARKS: coordinator,
-    deep-worker, consultant and pm), case ignored; a guard_agent_marks value replaces the default list. The rules only
+    deep-worker and consultant), case ignored; a guard_agent_marks value replaces the default list. The rules only
     agents are held to (kill by name, lock state, kit-json, the write jail, git-stash-shared) use it. The mark is
     compared without the kit plugin's prefix (kitlib.host.agentname.bare_mark), so a role_resolver that does not strip
     it fails closed too. On a host whose hooks carry no subagent identity (hosts.json capabilities
@@ -447,7 +447,7 @@ def agent_session(event, ctx):
 
 
 # every session kind the kit launcher marks but `plain` and other agents' names
-AGENT_MARKS = ('coordinator', 'deep-worker', 'consultant', 'pm')
+AGENT_MARKS = ('coordinator', 'deep-worker', 'consultant')
 
 
 def own_worktree(ctx, cwd, main_top=None):

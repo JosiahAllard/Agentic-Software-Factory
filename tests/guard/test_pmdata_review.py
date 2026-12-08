@@ -17,7 +17,7 @@ from kitlib.config import pmdata
 
 from . import claudehost
 from . import world as W
-from .test_pmdata_gaps import PLAIN, PM, ROOT, Base
+from .test_pmdata_gaps import COORD, PLAIN, ROOT, Base
 from .world import ps
 
 
@@ -83,7 +83,7 @@ class HomeByArithmetic(Base):
                      'select x in a; do git push private pmdata; done',
                      'for ((i=$n; i<2; i++)); do git push private pmdata; done'):
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
 
 class RemoteRewriteUnknownDirectory(Base):

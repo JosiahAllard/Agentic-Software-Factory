@@ -1,6 +1,6 @@
 ---
 name: backlog-pricing
-description: Use when you price a backlog record (PM or coordinator) - the checks that close or narrow it first, what each priority 1-5 means, tie-breaks, and who may close what.
+description: Use when you price a backlog record (coordinator) - the checks that close or narrow it first, what each priority 1-5 means, tie-breaks, and who may close what.
 ---
 
 # Backlog pricing

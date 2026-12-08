@@ -49,8 +49,6 @@ It writes nothing into any repository: a repository works with the kit with noth
                              of the launcher's accounts and orgs; with --old-kit, the first two)
            --owner-email EMAIL (default: the machine config's; with none, --apply in a console asks,
                              offering `git config user.email`, which is never stored unconfirmed)
-           --pm-settings FILE (default mode only: the settings file for the pm-start
-                             SessionStart hook, docs/pm-start.md "Hook")
            --agent-temp DIR (default: the machine config's agent_temp_sweep.dir, then the user
                              environment's AGENT_TEMP, then kit-temp at the root of the kit's drive)
            --no-sweep-task   do not register the agent-temp-sweep scheduled task (by default
@@ -94,7 +92,7 @@ from kitlib.machinesetup import repo as mrepo                       # noqa: E402
 
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ONLY = ('agent_email', 'main_branch', 'repo_name', 'stack', 'pm_data', 'private_remote')
-MACHINE_ONLY = ('config_dir', 'pm_settings', 'agent_temp', 'register_sweep_task', 'no_sweep_task',
+MACHINE_ONLY = ('config_dir', 'agent_temp', 'register_sweep_task', 'no_sweep_task',
                 'no_worktree_sweep', 'shortcut', 'procwatch', 'procwatch_kill',
                 'desktop', 'home')
 
@@ -116,8 +114,6 @@ def parser():
                            '--apply runs with sudo')
     p.add_argument('--owner-email', default=None, help="the owner's email (the machine config; with "
                    '--repo, .kit.json "owner".email)')
-    p.add_argument('--pm-settings', default=None,
-                   help='default mode: the settings file for the pm-start SessionStart hook')
     p.add_argument('--kit', default=None)
     p.add_argument('--config-dir', action='append', default=None)
     p.add_argument('--home', default=None)
@@ -201,14 +197,12 @@ def main(argv=None):
         return usage('give --no-sweep-task or --register-sweep-task, not both')
     if a.procwatch_kill and not a.procwatch:
         return usage('--procwatch-kill goes with --procwatch')
-    if a.pm_settings and a.old_kit is not None:
-        return usage('--pm-settings goes with the default mode only, not --old-kit')
     if a.old_kit is not None and not os.path.isdir(a.old_kit):
         return usage('no old kit folder at %s' % a.old_kit)
     home = a.home if a.home is not None else kuser.home_dir()       # the home fence applies to the default
     ctx = machinesetup.Context(home, a.kit, a.old_kit, config_dirs=a.config_dir,
                                agent_temp=a.agent_temp, desktop=a.desktop,
-                               pm_settings=a.pm_settings, sweep_task=not a.no_sweep_task,
+                               sweep_task=not a.no_sweep_task,
                                owner_email=a.owner_email, shortcut=True if a.shortcut else None,
                                procwatch=a.procwatch, procwatch_kill=a.procwatch_kill,
                                worktree_sweep=not a.no_worktree_sweep)

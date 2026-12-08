@@ -144,8 +144,8 @@ def agent_name(role):
 # Codex agent file carries no tool list, so these are prose only. INFERRED from the Codex branch's
 # hook allowlist and native tool names, not from a captured session (README.md "Not verified").
 # A capability Codex has no tool for, or whose tool hosts.codex.adapter.policy refuses a marked
-# session (agent spawning and messaging), says so and points to the PM.
-NOT_AVAILABLE = ' (not available to a Codex agent: ask the PM)'
+# session (agent spawning and messaging), says so and points to the agent's caller.
+NOT_AVAILABLE = ' (not available to a Codex agent: ask your caller)'
 TOOLS = {
     'read': 'read_file', 'search': 'Grep', 'find': 'Glob', 'edit': 'apply_patch', 'write': 'apply_patch',
     'bash': 'the shell tool', 'powershell': 'the shell tool',

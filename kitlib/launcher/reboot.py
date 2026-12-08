@@ -71,8 +71,8 @@ def run(settings, host, test=False, dry_run=False, say=None, permission_mode=Non
             log('test session already running')
             return out
         folder = host.home
-        cmd = 'claude --autocompact %d --remote-control %s -n %s' % (S.PM_AUTOCOMPACT, window.q(TEST_NAME),
-                                                                  window.q(TEST_NAME))
+        cmd = 'claude --autocompact %d --remote-control %s -n %s' % (S.DEFAULT_AUTOCOMPACT,
+                                                                  window.q(TEST_NAME), window.q(TEST_NAME))
         text = window.script(TEST_NAME, window.PLAIN, folder, cmd, None, host.env('AGENT_TEMP'))
         if dry_run:
             tell('would start %s in %s' % (TEST_NAME, folder))

@@ -344,7 +344,7 @@ class Check(unittest.TestCase):
                 why = self.refused('commands', commands=[cmd])
                 self.assertIn('coordinator work', why)
                 self.assertIn('worktree_remove.py <slug> --abandon "<why>"', why)
-                self.assertIn("on the owner's or the PM's ruling", why)
+                self.assertIn("on the owner's ruling", why)
         self.assertNotIn('--abandon', self.refused('commands', commands=['git push -f origin x']))
 
     def test_a_raw_ref_delete_also_names_the_coordinators_own_delete(self):

@@ -26,7 +26,6 @@ from .claudehost import decide
 from . import world as W
 from .world import bash, ps
 
-PM = {context.ROLE_ENV: 'pm'}
 COORD = {context.ROLE_ENV: 'coordinator'}
 PLAIN = {context.ROLE_ENV: 'plain'}             # a marked session the write jail does not hold
 ROOT = 'a' * 40
@@ -64,7 +63,7 @@ class Base(unittest.TestCase):
 
     def sessions(self):
         """(label, sub, environ) of every session but the owner's own."""
-        return (('subagent', True, None), ('pm', False, PM), ('coordinator', False, COORD))
+        return (('subagent', True, None), ('coordinator', False, COORD))
 
     def assert_denied(self, d, rule=None):
         self.assertIsNotNone(d, 'allowed')
@@ -128,18 +127,18 @@ class RemoteRewrite(Base):
 
     def test_powershell_and_a_named_checkout_too(self):
         d = self.decide('git -C "%s" remote set-url private %s' % (W.fwd(self.w.main), PUBLIC),
-                        environ=PM, shell=ps)
+                        environ=COORD, shell=ps)
         self.assert_denied(d, 'git-remote-rewrite')
         self.assertIn('git -C "%s" remote -v' % W.fwd(self.w.main), d.reason)
 
     def test_a_file_git_reads_counts_and_one_it_does_not_is_left_alone(self):
         cfg = W.fwd(os.path.join(self.w.main, '.git', 'config'))
-        self.assert_denied(self.decide('git config --file %s remote.private.url %s' % (cfg, PUBLIC), environ=PM),
+        self.assert_denied(self.decide('git config --file %s remote.private.url %s' % (cfg, PUBLIC), environ=COORD),
                            'git-remote-rewrite')
-        self.assert_denied(self.decide('git config -f %s remote.private.url %s' % (cfg, PUBLIC), environ=PM,
+        self.assert_denied(self.decide('git config -f %s remote.private.url %s' % (cfg, PUBLIC), environ=COORD,
                                        cwd=self.w.plain), 'git-remote-rewrite')
         other = W.fwd(os.path.join(self.w.temp, 'other.cfg'))
-        self.assertIsNone(self.decide('git config --file %s remote.private.url %s' % (other, PUBLIC), environ=PM))
+        self.assertIsNone(self.decide('git config --file %s remote.private.url %s' % (other, PUBLIC), environ=COORD))
 
     READS = (
         'git remote',
@@ -159,14 +158,14 @@ class RemoteRewrite(Base):
     def test_reads_and_other_keys_pass(self):
         for text in self.READS:
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
     def test_without_a_record_it_passes(self):
         os.remove(self.record)
         for text in ('git remote set-url private %s' % PUBLIC, 'git config remote.x.url y', 'git config --edit',
                      'git config --global url.a.insteadOf b'):
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
     def test_global_scope_without_a_record_is_judged_by_the_machine_config(self):
         os.remove(self.record)
@@ -175,9 +174,9 @@ class RemoteRewrite(Base):
                      'git config --system remote.private.url x', 'git config --global --edit',
                      'git config --global include.path /tmp/x.cfg'):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM, cwd=self.w.plain), 'git-remote-rewrite')
-        self.assertIsNone(self.decide('git config remote.x.url y', environ=PM, cwd=self.w.plain))
-        self.assertIsNone(self.decide('git config --global user.name x', environ=PM, cwd=self.w.plain))
+                self.assert_denied(self.decide(text, environ=COORD, cwd=self.w.plain), 'git-remote-rewrite')
+        self.assertIsNone(self.decide('git config remote.x.url y', environ=COORD, cwd=self.w.plain))
+        self.assertIsNone(self.decide('git config --global user.name x', environ=COORD, cwd=self.w.plain))
 
 
 class ConfigFileEnv(Base):
@@ -201,8 +200,8 @@ class ConfigFileEnv(Base):
                                   self.decide(push, sub=sub, environ=env))
 
     def test_powershell_too(self):
-        self.same(self.decide('$env:GIT_CONFIG_GLOBAL = "x"; git push private pmdata', environ=PM, shell=ps),
-                  self.decide('git push private pmdata', environ=PM, shell=ps))
+        self.same(self.decide('$env:GIT_CONFIG_GLOBAL = "x"; git push private pmdata', environ=COORD, shell=ps),
+                  self.decide('git push private pmdata', environ=COORD, shell=ps))
 
 
 class HomeConfig(Base):
@@ -235,8 +234,8 @@ class HomeConfig(Base):
         for text, shell in self.texts():
             with self.subTest(text=text):
                 self.assertIsNone(self.decide(text, shell=shell))
-        self.assertIsNone(self.decide('HOME=/tmp/h git status', environ=PM))
-        self.assertIsNone(self.decide('git push private pmdata', environ=PM))
+        self.assertIsNone(self.decide('HOME=/tmp/h git status', environ=COORD))
+        self.assertIsNone(self.decide('git push private pmdata', environ=COORD))
         os.remove(self.record)
         for text, shell in self.texts():
             with self.subTest(text=text, record=False):
@@ -256,10 +255,10 @@ class ComputedProgram(Base):
         # the refusal stands for a run the guard could not read: unreadable-kept, a deny by default
         for text in self.BASH:
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM), 'unreadable-kept')
+                self.assert_denied(self.decide(text, environ=COORD), 'unreadable-kept')
         for text in self.PS:
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM, shell=ps), 'unreadable-kept')
+                self.assert_denied(self.decide(text, environ=COORD, shell=ps), 'unreadable-kept')
         self.assert_denied(self.decide(self.BASH[0], environ={context.ROLE_ENV: 'deep-worker'}), 'unreadable-kept')
 
     def test_coordinator_too(self):
@@ -270,13 +269,13 @@ class ComputedProgram(Base):
         self.assertIsNone(self.decide(self.BASH[0]))
         self.assertIsNone(self.decide(self.PS[0], shell=ps))
         os.remove(self.record)
-        self.assertIsNone(self.decide(self.BASH[0], environ=PM))
+        self.assertIsNone(self.decide(self.BASH[0], environ=COORD))
 
     def test_call_operator_on_a_subexpression_is_a_computed_program(self):
         text = '& (Get-Command git) push --no-verify origin pmdata'
         self.assert_denied(self.decide(text, sub=True, shell=ps), 'unreadable-kept')
-        self.assert_denied(self.decide(text, environ=PM, shell=ps), 'unreadable-kept')
-        self.assert_denied(self.decide('& (gcm git) push --no-verify origin pmdata', environ=PM, shell=ps),
+        self.assert_denied(self.decide(text, environ=COORD, shell=ps), 'unreadable-kept')
+        self.assert_denied(self.decide('& (gcm git) push --no-verify origin pmdata', environ=COORD, shell=ps),
                            'unreadable-kept')
         self.assertIsNone(self.decide(text, shell=ps))
 
@@ -294,9 +293,9 @@ class LiteralProgram(Base):
             for label, sub, environ in self.sessions():
                 with self.subTest(text, session=label):
                     self.assert_denied(self.decide(text, sub, environ, shell=shell), 'git-push-pmdata')
-        self.assertIsNone(self.decide('B=git; $B status', environ=PM))
-        self.assertIsNone(self.decide("$B = 'git'; & $B status", environ=PM, shell=ps))
-        self.assertIsNone(self.decide("$B = 'git'; $B" + self.PUSH, environ=PM, shell=ps))     # no &: runs nothing
+        self.assertIsNone(self.decide('B=git; $B status', environ=COORD))
+        self.assertIsNone(self.decide("$B = 'git'; & $B status", environ=COORD, shell=ps))
+        self.assertIsNone(self.decide("$B = 'git'; $B" + self.PUSH, environ=COORD, shell=ps))     # no &: runs nothing
 
     def test_a_value_or_line_it_cannot_be_sure_of_is_kept(self):
         rows = [(t, bash) for t in ('B=$X; $B', 'B="GIT_DIR=x git"; $B', 'B=if; $B', 'B="gi\rt"; $B',
@@ -312,7 +311,7 @@ class LiteralProgram(Base):
                                    "$P = 'git'; cd x; & $P")]
         for text, shell in rows:
             with self.subTest(text):
-                self.assert_denied(self.decide(text + self.PUSH, environ=PM, shell=shell), 'unreadable-kept')
+                self.assert_denied(self.decide(text + self.PUSH, environ=COORD, shell=shell), 'unreadable-kept')
 
 
 class AliasAndCopyCut(Base):
@@ -320,9 +319,9 @@ class AliasAndCopyCut(Base):
     without a record of its own is not judged as a copy of the data (honest mistakes only)."""
 
     def test_builtins_and_unknown_names_pass(self):
-        self.assertIsNone(self.decide('git status', environ=PM))
-        self.assertIsNone(self.decide('git lfs ls-files', environ=PM))   # git's own error or git-lfs
-        self.assertIsNone(self.decide('git pu origin pmdata', environ=PM))
+        self.assertIsNone(self.decide('git status', environ=COORD))
+        self.assertIsNone(self.decide('git lfs ls-files', environ=COORD))   # git's own error or git-lfs
+        self.assertIsNone(self.decide('git pu origin pmdata', environ=COORD))
 
     def test_a_push_from_a_repository_without_a_record_passes(self):
         self.machine_pm_data()
@@ -352,14 +351,14 @@ class RemoteHelper(Base):
         os.remove(self.record)
         for text in self.DENIED:
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
     def test_on_a_line_the_parser_cannot_read(self):
         # the unclosed quote hides the helper from the parser: only fallback's patterns see it
         for text in ("echo 'x ; git-remote-https origin %s" % PUBLIC, "echo 'x ; git http-push %s pmdata" % PUBLIC,
                      "echo 'x ; git remote-ext origin x"):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM), 'git-push-pmdata')
+                self.assert_denied(self.decide(text, environ=COORD), 'git-push-pmdata')
 
 
 if __name__ == '__main__':

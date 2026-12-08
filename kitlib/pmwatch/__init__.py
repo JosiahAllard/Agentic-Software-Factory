@@ -2,7 +2,7 @@
 kitlib.hubjobs.session_watch).
 
 Each check turns the previous state and a fresh reading into event lines; the job polls a Watcher
-and pushes the lines to the PM. Event lines and state keys keep the names the retired
+and pushes the routed lines to a repository's coordinator. Event lines and state keys keep the names the retired
 standalone watcher gave them. Transcript reading is host-specific and lives in hosts/claude/adapter/claude_host.py.
 The package keeps its name for the machine config's `pm_watch` key (KEY: sessions_file, alerts_dir,
 state_file), which the job and kitlib.hubsite.push read through it.

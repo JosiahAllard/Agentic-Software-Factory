@@ -488,7 +488,7 @@ def plan_answer(snap, ctx, rid, qid, at, title, label, note=None, via=None, othe
     coordinator's `clear-review`. The same `qid` and `at` again changes nothing, and so does an
     `at` older than the record's line for `qid` (a stale re-file never overwrites a newer
     answer). A record that
-    is gone is NotFound: the hub leaves the answer to the PM."""
+    is gone is NotFound: the hub leaves the answer to its asker."""
     err = rmod._question(qid) if qid else 'no question id'
     if err:
         raise Usage('bad question `%s`: %s' % (qid, err))

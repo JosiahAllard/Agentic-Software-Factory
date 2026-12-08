@@ -12,8 +12,8 @@ client, but which no hold keeps out of the offer (docs/maint-lint.md "Backlog ch
 
 KEYWORDS, HOLD_MEMBERS, TEXT_FIELDS, record_text and keyword_hit are copied from
 the retired backlog_lint tool (the store reader's Record has the same `all`); its fix_hold is not: an owner
-hold names the hub ask that ends it (kitlib.backlog.plan.hold_end_error), which only the PM can
-post, so the fix printed here leaves the ask to them. Nothing here writes.
+hold names the hub ask that ends it (kitlib.backlog.plan.hold_end_error), which only its coordinator
+posts, so the fix printed here leaves the ask to them. Nothing here writes.
 """
 import re
 

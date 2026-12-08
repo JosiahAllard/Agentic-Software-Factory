@@ -1,4 +1,4 @@
-"""launch.py: start, hand off and stop the PM's long-running Claude sessions (docs/launcher.md).
+"""launch.py: start, hand off and stop the kit's long-running Claude sessions (docs/launcher.md).
 
   launch.py start (--repo NAME | --repo-path DIR | --session KEY) (--account N | --org N) [--home-worktree] [...]
   launch.py deep --repo-path DIR (--brief FILE | --brief-text TEXT) --requester NAME --slug SLUG [--home-worktree]

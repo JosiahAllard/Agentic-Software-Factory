@@ -226,7 +226,7 @@ class UnreadTest(_Case):
     through; a subagent's is denied; a path still held is denied as before. ledger.py refuses a
     broken config, so no ledger write of the kit's is asked."""
 
-    ROLES = ('owner', 'pm')
+    ROLES = ('owner', 'coordinator')
 
     def ctx(self, role='owner', **kw):
         return super().ctx(role_resolver=lambda action, environ: role, **kw)
@@ -266,11 +266,11 @@ class UnreadTest(_Case):
         self.bad_unread()
         for path in (os.path.join(self.pm, 'LEDGER.md'), os.path.join(self.pm, 'a.py')):
             self.assert_asked(self.write(path), path)
-        # outside the PM session's jail: the owner is asked, the PM session's write-jail refusal wins
+        # outside the coordinator's jail: the owner is asked, the coordinator's write-jail refusal wins
         work = os.path.join(self.work, 'notes.md')
         d = self.run_(self.write(work), 'owner')
         self.assertEqual((d.verdict, d.rule), ('ask', 'ledger'), d.reason)
-        self.assert_denied_as(self.write(work), 'pm', 'write-jail', work)
+        self.assert_denied_as(self.write(work), 'coordinator', 'write-jail', work)
 
     def test_bad_location_with_a_relative_pointer_asks_a_main_session(self):
         self.config({'ledger_path': 'LEDGER.md'})
@@ -373,7 +373,7 @@ class UnreadTest(_Case):
         from tests.guard.world import bash
         self.bad_unread()
         cmd = 'git -C "%s" rm notes.md' % self.work.replace('\\', '/')
-        d = self.run_(bash(cmd, self.pm), 'pm')         # the PM session's jail: its checkout, the PM repository
+        d = self.run_(bash(cmd, self.pm), 'coordinator')    # the coordinator's jail: its checkout, the PM repository
         self.assertIsNotNone(d, cmd)
         self.assertEqual(d.verdict, 'deny', d.reason)
         self.assertNotEqual(d.rule, 'ledger', d.reason)

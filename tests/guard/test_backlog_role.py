@@ -26,7 +26,6 @@ from .claudehost import decide
 from .world import event
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
-PM = {context.ROLE_ENV: 'pm'}
 PLAIN = {context.ROLE_ENV: 'plain'}
 OID = 'a' * 40
 
@@ -89,8 +88,8 @@ class Verbs(Base):
                 self.allowed(self.cmd(self.bl(args)))
 
     def test_a_top_row_is_refused_whatever_the_session(self):
-        for env in ({}, COORDINATOR, PM, {context.ROLE_ENV: 'owner'}, {context.ROLE_ENV: ''}):
-            for agent_type in ('worker', 'pm', 'owner', 'general-purpose'):
+        for env in ({}, COORDINATOR, {context.ROLE_ENV: 'owner'}, {context.ROLE_ENV: ''}):
+            for agent_type in ('worker', 'owner', 'general-purpose'):
                 with self.subTest(env=env, agent_type=agent_type):
                     d = self.refused(self.cmd(self.bl('set X-1 --priority 1'), agent_type, env=env))
                     self.assertIn('set X-1 --priority 1', d.reason)
@@ -136,7 +135,7 @@ class Verbs(Base):
 
     def test_a_session_only_agent_type_takes_no_top_row(self):
         # was test_a_session_only_role_named_by_a_subagent_is_unlisted
-        for agent_type in ('coordinator', 'pm', 'owner', 'deep-worker', 'consultant'):
+        for agent_type in ('coordinator', 'owner', 'deep-worker', 'consultant'):
             with self.subTest(agent_type):
                 self.allowed(self.cmd(self.bl('add --summary s'), agent_type))
                 self.refused(self.cmd(self.bl('set X-1 --priority 1'), agent_type))
@@ -151,7 +150,7 @@ class Verbs(Base):
         self.refused(self.cmd(self.bl('close X-1'), agentname.PREFIX + 'worker'))
 
     def test_a_main_session_is_the_tools_own_check(self):
-        for env in ({}, COORDINATOR, PM):
+        for env in ({}, COORDINATOR):
             with self.subTest(env=env):
                 self.allowed(self.cmd(self.bl('close X-1'), sub=False, env=env))
 
@@ -753,14 +752,14 @@ class HubWriterCode(Base):
 
     def test_every_agent_session_is_refused(self):
         for text in self.TEXTS:
-            for who, kw in (('pm', dict(sub=False, env=PM)), ('coordinator', dict(sub=False, env=COORDINATOR)),
+            for who, kw in (('coordinator', dict(sub=False, env=COORDINATOR)),
                             ('subagent', dict())):
                 with self.subTest(text=text, who=who):
                     d = self.refused(self.cmd(text, **kw), 'backlog-raw-write')
                     self.assertIn('Instead:', d.reason)
 
     def test_a_main_session_refusal_names_the_hub_filing(self):
-        d = self.refused(self.cmd(self.TEXTS[0], sub=False, env=PM), 'backlog-raw-write')
+        d = self.refused(self.cmd(self.TEXTS[0], sub=False, env=COORDINATOR), 'backlog-raw-write')
         self.assertIn('questions file', d.instead)
         self.assertIn('hub.py', d.instead)
         self.assertIn('recordwrite', d.reason.split('Instead:')[0])
@@ -771,7 +770,7 @@ class HubWriterCode(Base):
                 self.allowed(self.cmd(text, sub=False, env={}))
 
     def test_other_main_session_code_is_unchanged(self):
-        for env in (PM, COORDINATOR):
+        for env in (COORDINATOR,):
             for text in ('python -c "from kitlib.backlog import store"', 'python -m kitlib.backlog.migrate',
                          "python -c 'from kitlib.hubsite import serve'", 'python -c "print(1)"',
                          'python tools/hub.py questions file EX-1'):
@@ -789,7 +788,7 @@ class HubWriterCode(Base):
 
     def test_the_alias_and_multi_line_forms_are_refused(self):
         for text in self.ALIAS_TEXTS:
-            for who, kw in (('pm', dict(sub=False, env=PM)), ('subagent', dict())):
+            for who, kw in (('coordinator', dict(sub=False, env=COORDINATOR)), ('subagent', dict())):
                 with self.subTest(text=text, who=who):
                     self.refused(self.cmd(text, **kw), 'backlog-raw-write')
 
@@ -805,7 +804,7 @@ class HubWriterCode(Base):
                      "python - <<'EOF'\nfrom kitlib.hubsite import serve\nrecordwrite = 1\nEOF",
                      "python -c 'from kitlib.hubsite import recordwriter'"):
             with self.subTest(text):
-                self.allowed(self.cmd(text, sub=False, env=PM))
+                self.allowed(self.cmd(text, sub=False, env=COORDINATOR))
 
     # code that only reads the writer's file, by its path (seen refused live as backlog-raw-write)
     READS = ("python - <<'EOF'\nimport pathlib\n"
@@ -818,7 +817,7 @@ class HubWriterCode(Base):
 
     def test_code_that_only_reads_the_writer_s_file_passes(self):
         for text in self.READS:
-            for who, kw in (('pm', dict(sub=False, env=PM)), ('coordinator', dict(sub=False, env=COORDINATOR)),
+            for who, kw in (('coordinator', dict(sub=False, env=COORDINATOR)),
                             ('subagent', dict())):
                 with self.subTest(text=text, who=who):
                     self.allowed(self.cmd(text, **kw))
@@ -827,7 +826,7 @@ class HubWriterCode(Base):
         text = ("python - <<'EOF'\nimport pathlib\n"
                 "print(pathlib.Path('kitlib/hubsite/recordwrite.py').stat().st_size)\n"
                 "from kitlib.hubsite import recordwrite\nrecordwrite.answer(1)\nEOF")
-        for who, kw in (('pm', dict(sub=False, env=PM)), ('subagent', dict())):
+        for who, kw in (('coordinator', dict(sub=False, env=COORDINATOR)), ('subagent', dict())):
             with self.subTest(who=who):
                 self.refused(self.cmd(text, **kw), 'backlog-raw-write')
 
@@ -1038,7 +1037,6 @@ class FolderStore(Base):
         self.refused(self.write(self.target('X-1.md')), 'backlog-raw-write')
         self.refused(self.write(self.target('new', 'Y-2.md')), 'backlog-raw-write')
         self.refused(self.write(self.target('X-1.md'), sub=False, env=COORDINATOR), 'backlog-raw-write')
-        self.refused(self.write(self.target('X-1.md'), sub=False, env=PM), 'backlog-raw-write')
 
     def test_a_shell_write_into_the_store(self):
         rel = '/'.join(self.folder)

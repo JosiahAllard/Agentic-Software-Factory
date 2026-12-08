@@ -35,7 +35,7 @@ from kitlib.host import sessionmark
 from kitlib.lockmcp import SERVER_NAME
 
 from hosts.codex.adapter import content as codex_content
-from hosts.codex.adapter.sessions import EXE_ENV, native_codex
+from hosts.codex.adapter.sessions import EXE_ENV, exe_name, native_codex
 
 HOST = 'codex'
 # The lock MCP server's name, as the plugin's mcp.json registers it.
@@ -166,8 +166,7 @@ def plan(role, cwd, name, brief, model=None, effort=None, kit=None, classify=Non
 
 
 ROOT_ROLE = 'coordinator'
-ROOT_LEAD = ('Session label: %s. You are the kit coordinator (%s): your role is the developer_instructions of '
-             '%s; read it first. ')
+ROOT_LEAD = 'You are the kit coordinator (%s): your role is the developer_instructions of %s; read it first. '
 
 
 def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_exe=None):
@@ -175,16 +174,17 @@ def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_
     cli_host 'codex'): the native binary (native_codex: PM_KIT_CODEX_EXE, PATH, the desktop app;
     ValueError when there is none or it is a shim), hooks on and the shell marked as plan() marks a
     codex exec run, then `prompt` after a lead naming the rendered coordinator definition under the
-    stable `kit`. Quoted for the window's shell (kitlib.launcher.window.q)."""
+    stable `kit`. Quoted for the window's shell (kitlib.launcher.window.q). `name` is unused: the
+    window sets PM_KIT_SESSION_NAME (the launcher's builder signature names it for any host)."""
     from kitlib.launcher import window
     from kitlib import platform
     if effort is not None and effort not in EFFORTS:
         raise ValueError('invalid reasoning effort %r (known: %s)' % (effort, ', '.join(EFFORTS)))
     try:
         exe = window.q(native_codex(codex_exe))
-    except ValueError as e:     # its text names --codex-exe, which launch.py has not
-        raise ValueError('no usable Codex binary (%s); set %s to its absolute path' % (
-            str(e).split(';')[0], EXE_ENV)) from None
+    except ValueError:          # its text names --codex-exe, which launch.py has not
+        raise ValueError('no usable Codex binary; set %s to the absolute path of an existing %s (a .cmd or '
+                         '.bat shim is refused)' % (EXE_ENV, exe_name())) from None
     parts = ['& ' + exe if platform.NAME == 'windows' else exe, '--cd', window.q(folder)]
     overrides = [('features.hooks', True),
                  ('shell_environment_policy.set.%s' % sessionmark.ENV, ROOT_ROLE),
@@ -197,7 +197,7 @@ def root_command(name, prompt, folder, model=None, effort=None, kit=None, codex_
         parts += ['-c', window.q('model_reasoning_effort=' + toml_value(effort))]
     agent = codex_content.agent_name(ROOT_ROLE)
     toml = '%s/hosts/codex/shell/agents/%s.toml' % (str(kit or kit_root()).replace('\\', '/').rstrip('/'), agent)
-    parts.append(window.q(ROOT_LEAD % (name, agent, toml) + prompt))
+    parts.append(window.q(ROOT_LEAD % (agent, toml) + prompt))
     return ' '.join(parts)
 
 

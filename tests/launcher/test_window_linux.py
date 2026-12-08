@@ -74,7 +74,7 @@ class Linux(unittest.TestCase):
         # (sessionmark.child_environment): no PM_KIT_HOST nor a Codex thread id, the lock token kept.
         got = []
         with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex', 'CODEX_THREAD_ID': 't1',
-                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k'}):
+                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k', 'CLAUDE_X': 'c'}):
             tmux = FakeTmux()
             linuxwin.open_window('TEXT', 'n', run=tmux)
             linuxwin.open_window('TEXT', 'n', terminal=['xterm', '-e'],
@@ -85,6 +85,8 @@ class Linux(unittest.TestCase):
             self.assertNotIn('PM_KIT_HOST', env)
             self.assertEqual((env['MACHINE_LOCK_RUN'], env['KEEP_ME']), ('r:1:2', 'k'))
         self.assertNotIn('CODEX_THREAD_ID', tmux.calls[0][1]['env'])
+        self.assertEqual(tmux.calls[0][1]['env'].get('CLAUDE_X'), 'c')     # a Claude window keeps its own
+        self.assertNotIn('CLAUDE_X', codex.calls[0][1]['env'])
 
     def test_window_open_window_hands_a_cli_host_on(self):
         with mock.patch.object(linuxwin, 'open_window') as got:

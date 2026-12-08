@@ -690,7 +690,7 @@ class CodexRoot(Base):
             ('& ' if not window._linux() else '') + q(self.exe), '--cd', q(self.repo),
             '-c', q('features.hooks=true'), '-c', q('shell_environment_policy.set.PM_KIT_ROLE="coordinator"'),
             '-c', q('shell_environment_policy.set.PM_KIT_HOST="codex"'),
-            q('Session label: alpha-coordinator-codex. You are the kit coordinator (kit-coordinator): your role '
+            q('You are the kit coordinator (kit-coordinator): your role '
               'is the developer_instructions of C:/kit/hosts/codex/shell/agents/kit-coordinator.toml; read it '
               'first. go')])
 
@@ -766,7 +766,7 @@ class CodexRoot(Base):
             start.start_entry(self.h.settings, self.host, 'kc', account='2')
         out = start.start_entry(self.h.settings, self.host, 'kc', prompt='go')
         self.assertEqual(self.host.open_kw, [{'cli_host': 'codex'}])
-        self.assertIn("Session label: alpha-kc-codex.", self.host.opened[0])
+        self.assertIn("$env:PM_KIT_SESSION_NAME = 'alpha-kc-codex'", self.host.opened[0])
         self.assertIn("Read your standing brief b.md first. go", self.host.opened[0])
         self.assertIn('Recorded sessions.json kc : name=alpha-kc-codex', out)
         entry = self.h.read_state('sessions.json')['kc']

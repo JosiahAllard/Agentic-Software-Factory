@@ -83,32 +83,45 @@ def extra_of(entry):
     return by if isinstance(by, str) and by else None
 
 
-def host_note(entry):
-    """None for an entry of the default host (no `host`, or hosts.json's default named); else why
-    a Claude reader leaves it be: 'host <name>' (another host's root, a coordinator: launch.py start
-    --session starts it), "unknown host '<v>'", or 'host <name> without agent'."""
+UNKNOWN_HOST, NO_AGENT = 'unknown host', 'no agent'      # entry_host's problems
+
+
+def entry_host(entry):
+    """(host, problem) of a sessions.json entry, the one reading of its `host` field: (hosts.json's
+    default, None) with no `host`; (its value, UNKNOWN_HOST) for a value hosts.json does not name;
+    (its host, NO_AGENT) for another host's entry that is no coordinator (`agent`); else (its host,
+    None)."""
     from kitlib.host import registry
     h = entry.get(HOST) if isinstance(entry, dict) else None
     if h is None or h == registry.default():
-        return None
+        return registry.default(), None
     if not isinstance(h, str) or h not in registry.names():
+        return h, UNKNOWN_HOST
+    return h, (None if entry.get('agent') else NO_AGENT)
+
+
+def host_note(entry):
+    """None for an entry of the default host (entry_host); else why a Claude reader leaves it be:
+    'host <name>' (another host's root, a coordinator: launch.py start --session starts it),
+    "unknown host '<v>'", or 'host <name> without agent'."""
+    from kitlib.host import registry
+    h, problem = entry_host(entry)
+    if problem == UNKNOWN_HOST:
         return 'unknown host %r' % (h,)
-    return 'host %s' % h if entry.get('agent') else 'host %s without agent' % h
+    if problem == NO_AGENT:
+        return 'host %s without agent' % h
+    return None if h == registry.default() else 'host %s' % h
 
 
 def host_of(entry, key):
-    """The host whose CLI runs entry `key` (no `host`: hosts.json's default). LaunchError for a
-    host hosts.json does not name, and for another host's entry that is no coordinator (`agent`)."""
-    from kitlib.host import registry
-    note = host_note(entry)
-    if note is None:
-        return registry.default()
-    if note.startswith('unknown'):
-        raise LaunchError("sessions.json entry '%s': %s." % (key, note))
-    if note.endswith('without agent'):
-        raise LaunchError("sessions.json entry '%s': a %s entry must be a coordinator (`agent` set)."
-                          % (key, entry[HOST]))
-    return entry[HOST]
+    """The host whose CLI runs entry `key` (entry_host). LaunchError for a host hosts.json does not
+    name, and for another host's entry that is no coordinator (`agent`)."""
+    h, problem = entry_host(entry)
+    if problem == UNKNOWN_HOST:
+        raise LaunchError("sessions.json entry '%s': unknown host %r." % (key, h))
+    if problem == NO_AGENT:
+        raise LaunchError("sessions.json entry '%s': a %s entry must be a coordinator (`agent` set)." % (key, h))
+    return h
 
 
 def repo_coordinators(sessions):

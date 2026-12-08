@@ -197,7 +197,7 @@ class RootCommand(unittest.TestCase):
             "-c 'shell_environment_policy.set.PM_KIT_ROLE=\"coordinator\"'",
             "-c 'shell_environment_policy.set.PM_KIT_HOST=\"codex\"'",
             "--model 'gpt-5.5'", "-c 'model_reasoning_effort=\"ultra\"'",
-            "'Session label: alpha-coordinator-codex. You are the kit coordinator (kit-coordinator): your "
+            "'You are the kit coordinator (kit-coordinator): your "
             "role is the developer_instructions of C:/kit/hosts/codex/shell/agents/kit-coordinator.toml; "
             "read it first. go now'"]))
 

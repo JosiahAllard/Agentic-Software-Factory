@@ -182,7 +182,7 @@ def window_environment(cli_host=None):
     (cli_host None: the default host) by sessionmark.child_environment, the lock token kept. So a
     window opened from another host's session (a Codex root) gets neither its PM_KIT_HOST nor its
     session variables; a window of that host sets PM_KIT_HOST in its own script."""
-    return sessionmark.child_environment(os.environ, cli_host, preserve_lock=True)
+    return sessionmark.child_environment(os.environ, cli_host or registry.default(), preserve_lock=True)
 
 
 def open_window(text, run=subprocess.run, name=None, terminal=None, cli_host=None):

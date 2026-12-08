@@ -180,7 +180,8 @@ class OpenWindow(unittest.TestCase):
         # A Codex root's PM_KIT_HOST and thread id never reach the Claude window it opens; the
         # lock token and an ordinary variable do (sessionmark.child_environment).
         with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex', 'CODEX_THREAD_ID': 't1',
-                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k'}):
+                                          'MACHINE_LOCK_RUN': 'r:1:2', 'KEEP_ME': 'k', 'CLAUDE_X': 'c',
+                                          'CODEX_HOME': 'h'}):
             run = FakeRun()
             window.open_window(self.TEXT, run=run)
             codex = FakeRun()
@@ -190,7 +191,9 @@ class OpenWindow(unittest.TestCase):
         self.assertNotIn('PM_KIT_HOST', env)
         self.assertNotIn('CODEX_THREAD_ID', env)
         self.assertEqual((env['MACHINE_LOCK_RUN'], env['KEEP_ME']), ('r:1:2', 'k'))
+        self.assertEqual((env.get('CLAUDE_X'), 'CODEX_HOME' in env), ('c', False))   # scrubbed as a Claude child
         (_, kw), = codex.calls
+        self.assertEqual((kw['env'].get('CODEX_HOME'), 'CLAUDE_X' in kw['env']), ('h', False))
         self.assertNotIn('PM_KIT_HOST', kw['env'])     # its own script line sets it
         self.assertEqual(kw['env']['KEEP_ME'], 'k')
 

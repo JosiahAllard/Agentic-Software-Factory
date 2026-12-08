@@ -100,7 +100,8 @@ def parser():
     s.add_argument('--mcp', **MCP_ARG)
     s.add_argument('--host', choices=registry.names(),
                    help='the host whose coordinator root starts (default %s); another host refuses the '
-                   'Claude-only flags (docs/launcher.md "Another host")' % start.CLI_HOST)
+                   'flags only a %s session takes (docs/launcher.md "Another host")'
+                   % (start.CLI_HOST, start.CLI_HOST))
 
     d = sub.add_parser('deep', help='a deep-worker session')
     d.add_argument('--repo-path', required=True)

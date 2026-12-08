@@ -102,8 +102,8 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
-- **The coordinator root's mark (INFERRED).** `launch.py start --host codex` (docs/launcher.md
-  "Another host") opens a window that sets `PM_KIT_ROLE=coordinator` and `PM_KIT_HOST=codex` and
+- **The coordinator root's mark (INFERRED; owner-run check: KIT-CODEX-ROOT-LIVE-CHECK).**
+  `launch.py start --host codex` (docs/launcher.md "Another host") opens a window that sets `PM_KIT_ROLE=coordinator` and `PM_KIT_HOST=codex` and
   runs `codex` with hooks on and both set again by `shell_environment_policy.set`
   (`adapter/launcher.py` `root_command`); the script and command are pinned by tests only. Not yet
   run live: that its SessionStart hook shows "Shared start checks (coordinator)", and that a

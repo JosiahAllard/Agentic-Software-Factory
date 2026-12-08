@@ -144,7 +144,7 @@ class Stop(unittest.TestCase):
     def test_a_codex_roots_name_is_refused_and_nothing_stopped(self):
         # launch.py start --host codex names its window, not a claude.exe: stop finds none and refuses
         codex = [{'Name': 'codex.exe', 'ProcessId': 60, 'ParentProcessId': 61, 'ExecutablePath': 'C:/c/codex.exe',
-                  'CommandLine': "codex.exe --cd C:/r 'Session label: alpha-kc-codex. go'"},
+                  'CommandLine': "codex.exe --cd C:/r 'You are the kit coordinator. go'"},
                  {'Name': 'powershell.exe', 'ProcessId': 61, 'ParentProcessId': 1,
                   'CommandLine': "powershell.exe -NoExit -Command \"$env:PM_KIT_SESSION_NAME = 'alpha-kc-codex'\""}]
         self.refused("no claude.exe with --remote-control exactly 'alpha-kc-codex'", 'alpha-kc-codex', codex)

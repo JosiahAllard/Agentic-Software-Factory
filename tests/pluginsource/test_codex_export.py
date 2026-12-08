@@ -676,6 +676,8 @@ class RefreshTest(Base):
                                       own=(1234, 99), alive=lambda pid, ctime: False, copies=[step],
                                       in_use=lambda: plugin_prune.InUse(['x'], set(), []))
         self.assertEqual(code, 0, self.lines)
+        self.assertEqual(sorted(os.listdir(os.path.join(home, 'agents'))), ['kit-a.toml', 'kit-b.toml', 'worker.toml'],
+                         self.lines)
         self.assertEqual({r: read(os.path.join(home, 'agents', 'kit-%s.toml' % r)) for r in ('a', 'b')},
                          {r: role_file(r) for r in ('a', 'b')}, self.lines)
         self.assertEqual(read(os.path.join(home, 'agents', 'worker.toml')), 'name = "worker"\n')

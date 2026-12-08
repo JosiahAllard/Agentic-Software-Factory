@@ -93,9 +93,14 @@ class Case(unittest.TestCase):
     def flag(self):
         open(os.path.join(self.flags, 'flag'), 'w').close()
 
-    def write(self, root, rid, member, cond):
-        self.writes.append((rid, member, cond))
-        return recordwrite.condition_met(root, rid, member, cond)
+    def write(self, root, rid, member, cond, gone=None):
+        self.writes.append((rid, member, cond) + ((gone,) if gone else ()))
+        return recordwrite.condition_met(root, rid, member, cond, gone)
+
+    def counters(self, **top):
+        """The hub store's `_meta.json` id counters ({'Q': n, ...}): ids up to them were given."""
+        with open(os.path.join(self.hub, '_meta.json'), 'w', encoding='utf-8') as f:
+            json.dump({'revision': 1, 'counters': top}, f)
 
     def job(self, closed=None, today=TODAY):
         return U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
@@ -226,7 +231,7 @@ def aid(n):
 class Approvals(Case):
     """An `owner` line `approval:A-n decided` (the hub parks a record on a file approval bound
     to it): approved or denied ends it (conditions.DECIDED); pending holds; one expired
-    undecided holds and is pushed to the PM once per line per job (approval-expired)."""
+    undecided ends it too, as an ask gone (U.ASK_EXPIRED)."""
 
     def setUp(self):
         Case.setUp(self)
@@ -249,23 +254,22 @@ class Approvals(Case):
                   encoding='utf-8') as f:
             json.dump(d, f)
 
-    def test_decided_either_way_clears_and_an_expired_one_is_pushed_once_and_held(self):
+    def test_decided_either_way_or_expired_undecided_clears_and_pending_holds(self):
         ctx, job = Ctx(), self.job()
         job(ctx)
-        self.assertEqual(sorted(ctx.events), [(U.EXPIRED_EVENT, 'kit:EXP:%s' % aid(5)),
-                                              (U.EVENT, 'kit:APR'), (U.EVENT, 'kit:DEN')])
-        for rid in ('APR', 'DEN'):
-            self.assertEqual(self.get(rid).get('state'), 'open', rid)
-        for rid, n in (('EXP', 5), ('PEN', 6)):
+        self.assertEqual(sorted(ctx.events), [(U.EVENT, 'kit:APR'), (U.EVENT, 'kit:DEN'),
+                                              (U.EVENT, 'kit:EXP')])
+        for rid in ('APR', 'DEN', 'EXP'):
             r = self.get(rid)
-            self.assertEqual((r.get('state'), r.all('until')),
-                             ('blocked', ['owner approval:%s decided' % aid(n)]), rid)
+            self.assertEqual((r.get('state'), r.all('until')), ('open', []), rid)
+        self.assertIn('backlog: unblock EXP from owner: %s: approval:%s decided'
+                      % (U.ASK_EXPIRED, aid(5)), self.log()[0] + self.log()[1] + self.log()[2])
+        r = self.get('PEN')
+        self.assertEqual((r.get('state'), r.all('until')),
+                         ('blocked', ['owner approval:%s decided' % aid(6)]))
         again = Ctx()
         job(again)
-        self.assertEqual(again.events, [], 'pushed once per line while the job runs')
-        restarted = Ctx()
-        self.job()(restarted)           # a hub restart: a new job pushes it once more
-        self.assertEqual(restarted.events, [(U.EXPIRED_EVENT, 'kit:EXP:%s' % aid(5))])
+        self.assertEqual(again.events, [], 'a rerun writes and pushes nothing')
 
     def test_an_approval_line_on_another_member_ends_and_expires_the_same_way(self):
         self.seed(rec('LIV', state='blocked', blocked_on='live-client',
@@ -276,10 +280,8 @@ class Approvals(Case):
         ctx = Ctx()
         self.job()(ctx)
         self.assertIn((U.EVENT, 'kit:LIV'), ctx.events)
-        self.assertIn((U.EXPIRED_EVENT, 'kit:LXP:%s' % aid(5)), ctx.events)
-        self.assertEqual(self.get('LIV').get('state'), 'open')
-        self.assertEqual((self.get('LXP').get('state'), self.get('LXP').all('blocked_on')),
-                         ('blocked', ['live-client']))
+        self.assertIn((U.EVENT, 'kit:LXP'), ctx.events)
+        self.assertEqual([self.get(rid).get('state') for rid in ('LIV', 'LXP')], ['open', 'open'])
 
     def test_decided_is_the_approvals_decided_statuses(self):
         # kitlib.backlog may not import the hub, so its copy is pinned here
@@ -405,6 +407,63 @@ class Legacy(Case):
         self.assertEqual(self.get('OWNL').get('state'), 'blocked')
         note = self.job()(Ctx())                                # the next pass binds it
         self.assertIn('bound kit:OWNL (question:%s answered)' % qid, note)
+
+
+class AskGone(Case):
+    """A hub ask an `until` line waits on that will never be met ends the line as a met one does
+    (U.ask_gone): deleted from the hub store, when the store gave its id (its `_meta.json`
+    counter has reached it), or an approval that expired undecided (Approvals)."""
+
+    def test_a_deleted_question_or_to_do_bound_to_an_owner_hold_ends_it(self):
+        qid, tid = 'Q' + '-410', 'T' + '-411'
+        self.seed(rec('LIVE', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build? %s: run the check' % (qid, tid)))
+        self.doc('questions', qid, 'open')
+        self.doc('todos', tid, 'open')
+        self.counters(Q=420, T=420)
+        self.job()(Ctx())                   # the legacy step binds the hold to both asks
+        self.assertEqual(sorted(self.get('LIVE').all('until')),
+                         ['owner question:%s answered' % qid, 'owner todo:%s done' % tid])
+        os.remove(os.path.join(self.hub, 'questions', qid + '.json'))
+        ctx = Ctx()
+        note = self.job()(ctx)
+        self.assertEqual((note, ctx.events), ('line met, still held: kit:LIVE', []))
+        self.assertEqual(self.get('LIVE').all('until'), ['owner todo:%s done' % tid])
+        self.assertIn('backlog: unblock LIVE from owner: %s: question:%s answered'
+                      % (U.ASK_DELETED, qid), self.log()[0])
+        os.remove(os.path.join(self.hub, 'todos', tid + '.json'))
+        ctx = Ctx()
+        self.job()(ctx)
+        self.assertEqual(ctx.events, [(U.EVENT, 'kit:LIVE')])
+        r = self.get('LIVE')
+        self.assertEqual((r.get('state'), r.all('until')), ('open', []))
+        self.assertIn('%s: todo:%s done' % (U.ASK_DELETED, tid), self.log()[0])
+        self.assertIn('Session: hub-condition', self.log()[0])
+
+    def test_a_missing_ask_the_store_never_gave_is_not_told_and_holds(self):
+        qid = 'Q' + '-430'
+        self.seed(rec('ASK', until='owner question:%s answered' % qid, **OWNER))
+        for top in ({}, {'Q': 429}):        # no counter (a new or moved store), or below the id
+            if top:
+                self.counters(**top)
+            ctx = Ctx()
+            self.assertIsInstance(self.job()(ctx), jobs.Skip, top)
+            r = self.get('ASK')
+            self.assertEqual((r.get('state'), ctx.events), ('blocked', []), top)
+        self.counters(Q=430)
+        self.job()(Ctx())
+        self.assertEqual(self.get('ASK').get('state'), 'open')
+
+    def test_ask_gone_reads_only_a_hub_ask(self):
+        r = U.Readers(self.hub, self.plugins, None)
+        self.counters(Q=9, T=9)
+        self.assertIsNone(U.ask_gone(condmod.parse(FLAG), r))
+        self.assertIsNone(U.ask_gone(None, r))
+        self.assertEqual(U.ask_gone(condmod.parse('todo:T-3 done'), r), U.ASK_DELETED)
+        self.doc('todos', 'T-3', 'open')
+        self.assertIsNone(U.ask_gone(condmod.parse('todo:T-3 done'), r))
+        self.assertIsNone(U.ask_gone(condmod.parse('approval:%s decided' % aid(3)), r),
+                          'no approvals folder: cannot be told')
 
 
 class Watched(Case):

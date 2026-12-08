@@ -13,8 +13,8 @@ from .store import HubError
 # edited; an agent's to-do (todos_add) and a file approval (approvals_add) only when added. The
 # owner's act ends each: an answer (filed into the record), a to-do marked done or an approval
 # decided (either way: denied counts), which the hub's unblock-conditions job reads
-# (hubjobs.unblock_conditions); an approval that expires undecided keeps its line, and that
-# job pushes the coordinator of the approval's repository `approval-expired`.
+# (hubjobs.unblock_conditions), which also ends the line of an approval that expires undecided
+# or an ask gone from the hub store (ask_gone).
 ASKS = {
     'questions': ('question', 'question:%s answered', 'answered'),
     'todos': ('to-do', 'todo:%s done', 'done'),
@@ -205,7 +205,7 @@ def _sweep_asks(api):
     body says the hub parked it on that ask: a question, a to-do or an approval) that no owner
     act will ever end: the ask is gone from the hub, or bound now to another record or none
     (unpark_item, reason `ask withdrawn` on the last line). An approval that expired undecided is
-    still there and keeps its line (it is withdrawn to drop it). The lines come from the
+    still there, and the unblock-conditions job ends its line (ask_gone). The lines come from the
     `record_asks` view. A line a person wrote is never dropped, so an owner's hold never ends on
     the hub's word: one whose ask is gone is reported in the third list for the PM to clear by
     hand. ([{id, record, unblocked}], [{id, code, message}], [{repo, id, q}])."""

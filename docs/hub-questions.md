@@ -95,10 +95,9 @@ approval:A-n decided`, and the body line names the asker, `pm` for an approval. 
 any to-do edit and an `op` approval take no `record` (`invalid`, field `record`). The hub's
 `unblock-conditions` job ends the hold when the to-do is done or the approval is decided, approved or
 denied (docs/hub-push.md "Push notifications"); withdrawing or deleting the item drops its line. An approval that
-expires undecided keeps its line, and the job pushes `approval-expired` to the coordinator of its
-repository, which may then withdraw it. The refile job makes a failed park again and its full pass sweeps a gone item's
-line, for all three kinds. Known limits: a hub restart pushes an expired approval's line again, and a reopened to-do
-does not park its record again.
+expires undecided, or an item gone from the hub store, ends its line too (the job's `ask_gone`), so the
+record comes back into `next`. The refile job makes a failed park again and its full pass sweeps a gone item's
+line, for all three kinds. Known limit: a reopened to-do does not park its record again.
 
 #### Filing the answer
 The hub files the owner's answer to a bound question into the record itself, in this order

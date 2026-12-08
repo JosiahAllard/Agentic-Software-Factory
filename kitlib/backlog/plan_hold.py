@@ -223,22 +223,26 @@ def plan_unblock(snap, ctx, rid, on=None, reason=None, role_checked=False, line=
 CONDITION_MET = 'condition met: '      # the unblock reason plan_condition_met writes
 
 
-def plan_condition_met(snap, ctx, rid, member, cond):
+def plan_condition_met(snap, ctx, rid, member, cond, gone=None):
     """Clear blocker `member` of `rid` because its end condition `cond` is met: plan_unblock with
-    the reason `condition met: <cond>` (the commit subject). The caller checked the condition
+    the reason `condition met: <cond>` (the commit subject). `gone`: the hub ask `cond` waits on
+    will never be met (deleted, or an approval expired undecided:
+    kitlib.hubjobs.unblock_conditions.ask_gone), which ends it the same way, with the reason
+    `<gone>: <cond>`. The caller checked the condition
     (kitlib.hubjobs.unblock_conditions); this checks the record still holds it: `rid` blocked on
     `member`, with the line `until: <member> <cond>`. When it does not (an unblock or a re-block
     got there first), nothing is written, so a second run changes nothing. A condition that is
     not one of conditions.py's forms is refused, and so is any but an owner event on `owner`:
     only those clear the owner's hold (role_checked, the unblock-owner row: the owner's own act
-    ended it)."""
+    ended it, or the hub found the ask gone)."""
     if condmod.parse(cond) is None:
         raise Refusal('`%s`: `until: %s %s` is free text, which no program acts on; it is cleared '
                       'by hand with `unblock --on %s`' % (rid, member, cond, member))
     why = condmod.owner_error(member, cond)
     if why:
         raise Refusal('`%s`: %s' % (rid, why))
-    return plan_drop_until(snap, ctx, rid, member, cond, CONDITION_MET + cond,
+    return plan_drop_until(snap, ctx, rid, member, cond,
+                           '%s: %s' % (gone, cond) if gone else CONDITION_MET + cond,
                            role_checked=member == 'owner')
 
 

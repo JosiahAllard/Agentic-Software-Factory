@@ -145,10 +145,11 @@ store's git push (the `push` setting).
   and writes nothing when the line is gone) and pushes `unblocked` with detail `<repo>:<ID>`. An `owner`
   hold keeps one line per ask: a met line of several drops only that line, with no push (the note says
   `line met, still held: <repo>:<ID>`), and the last one clears the member. An `approval:A-n decided`
-  line is met once the approval is approved, denied or consumed (`conditions.DECIDED`). One whose
-  approval expired undecided stays, and the job pushes `approval-expired`, detail `<repo>:<ID>:<A-n>`,
-  once per line while the hub runs (a hub restart pushes it again: a known limit); the push tells the
-  repository's coordinator to withdraw the approval, which drops the line, or to request a new one with `--record`. A
+  line is met once the approval is approved, denied or consumed (`conditions.DECIDED`). A to-do,
+  question or approval line whose ask will never be met ends the same way, with the reason
+  `<why>: <condition>` (`unblock_conditions.ask_gone`): an approval that expired undecided, or an ask
+  deleted from the hub store whose id the store's counter has reached (a store that never gave the id
+  cannot tell); the record comes back into `next`, and an owner hold still needed is asked again. A
   to-do, question or approval is read from its hub store document on disk, a record from the named
   repository's store, a plugin folder under `pluginsource` `export_dir`. Free text, a member the
   record is not blocked on, an `owner` member on anything but a to-do, a question or an approval

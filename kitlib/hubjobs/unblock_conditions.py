@@ -21,8 +21,8 @@ one line per ask (conditions.SEVERAL, read as AND): a met line of several drops 
 and the hold stays, with no push (recordwrite.condition_met's "dropped"); its last line clears it.
 
 Never acted on: free text (not one of the forms), a member the record is not blocked on, an
-`owner` member with any condition but a to-do, a question or an approval (the owner's own act; the job never
-clears the owner's hold on its own reading), a condition holding a machine path
+`owner` member with any condition but a to-do, a question or an approval (the owner's own act, or
+that ask gone: no other reading clears the owner's hold), a condition holding a machine path
 (kitlib.machinepaths: the store refuses it in the unblock's reason), and a condition that cannot
 be told (a hub document, a store or the plugin export root that cannot be read, a path that is
 not on a local drive (on Linux, not absolute or starting with `//`) after its %VAR% expansion or has a `..` part: conditions.evaluate's None). A coordinator
@@ -30,11 +30,11 @@ learns of the opened record from coord_restart's backlog wake (a stopped coordin
 gained it is restarted); a live one gets no push of its own.
 
 An `approval:A-n decided` line is met when the approval is approved, denied or consumed
-(conditions.DECIDED). One whose approval expired undecided stays (the record stays blocked) and
-the job pushes `approval-expired` (EXPIRED_EVENT) to the coordinator of the approval's repository,
-detail `<repo>:<ID>:<A-n>`, once per
-line per hub run: the memory of what was pushed is not kept, so a hub restart pushes each such
-line once more (a known limit). Withdrawing the approval drops the line (kitlib.hubsite.api).
+(conditions.DECIDED). A hub ask that will never be met ends its line the same way, with the
+reason `<gone>: <condition>` (ask_gone): a to-do, question or approval deleted from the hub store
+(ASK_DELETED: the store's id counter has reached its id, so the store gave it), or an approval
+that expired undecided (ASK_EXPIRED). The record comes back into `next`, and an owner hold that
+is still needed is asked again.
 
 Where each condition is read: a to-do, question or approval, the hub store's document on disk
 (read only, `<store>/todos/<T-n>.json`, `<store>/questions/<Q-n>.json`,
@@ -71,7 +71,6 @@ from kitlib.hubsite import jobs
 NAME = 'unblock-conditions'
 EVERY_S = 300
 EVENT = 'unblocked'
-EXPIRED_EVENT = 'approval-expired'      # an `approval:` line's approval expired undecided
 NOTE_MAX = 200
 # A path condition is read only on a local drive (a drive letter, a colon, then a slash or a
 # backslash; on Linux, an absolute path not starting with `//`): a UNC path (`\\host\share`) would
@@ -94,6 +93,7 @@ class Readers(object):
         self.record_closed = record_closed
         self._today = today
         self._bound = None
+        self._counters = None
 
     def today(self):
         """The local day, `yyyy-mm-dd`: a `date:` condition and the legacy step's clock."""
@@ -112,11 +112,30 @@ class Readers(object):
         if coll is None or not self.hub_store or not os.path.isdir(os.path.join(self.hub_store, coll)):
             return None
         if not os.path.exists(os.path.join(self.hub_store, coll, hub_id + '.json')):
-            return condmod.ABSENT
+            return condmod.ABSENT if self._issued(hub_id) else None
         status = self._status(coll, hub_id)
         if status is None:
             return None
         return condmod.OPEN if status in ('open', 'pending') else condmod.ENDED
+
+    def _issued(self, hub_id):
+        """True when the hub store's id counter (`_meta.json` counters, read once a pass) has
+        reached `hub_id`'s number: the store gave that id, so its missing document was deleted.
+        False when the counter is lower or cannot be read: a store that is not the one that gave
+        the id (a new or moved store) never ends a hold on a document it never had."""
+        if self._counters is None:
+            meta = None
+            try:
+                with open(os.path.join(self.hub_store, '_meta.json'), encoding='utf-8-sig') as f:
+                    meta = json.load(f)
+            except (OSError, ValueError):
+                pass
+            got = meta.get('counters') if isinstance(meta, dict) else None
+            self._counters = got if isinstance(got, dict) else {}
+        top = self._counters.get(hub_id[:1])
+        number = hub_id[2:]
+        return (isinstance(top, int) and not isinstance(top, bool) and number.isdigit()
+                and int(number) <= top)
 
     def bound_asks(self, repo, rid):
         """The ids of the hub's open asks (questions, to-dos, approvals) bound to record `rid` of
@@ -222,8 +241,7 @@ class Readers(object):
 
     def approval_expired(self, aid, now=None):
         """True when approval `aid` is still stored `pending` and expired undecided
-        (kitlib.ownerfiles.approvals status_at at `now`, default the current time); its hold stays
-        and the job pushes once (EXPIRED_EVENT)."""
+        (kitlib.ownerfiles.approvals status_at at `now`, default the current time): ask_gone."""
         doc = self._doc('approvals', aid)
         if doc is None or doc.get('status') != 'pending':
             return False
@@ -261,6 +279,28 @@ def local_path(path):
     if len(ntpath.splitdrive(path)[0]) != 2:
         return False
     return '..' not in re.split(r'[\\/]', path)
+
+
+ASK_DELETED = 'ask deleted'                       # ask_gone's reasons, condition_met's `gone`
+ASK_EXPIRED = 'approval expired undecided'
+
+
+def ask_gone(cond, readers):
+    """Why the hub ask `cond` (a Condition) waits on will never be met, which ends its line as a
+    met one does: ASK_DELETED, its document is gone from the hub store (Readers.hub_status
+    ABSENT: the store gave the id and the document is not there), or ASK_EXPIRED, an
+    approval still stored pending past its life. None for any other condition, an ask that may
+    still be met, or one that cannot be told. Asked only of a line not met."""
+    from kitlib.backlog import conditions as condmod
+    if cond is None or cond.kind not in condmod.OWNER_KINDS:
+        return None
+    status = getattr(readers, 'hub_status', None)
+    if callable(status) and status(cond.target) == condmod.ABSENT:
+        return ASK_DELETED
+    expired = getattr(readers, 'approval_expired', None)
+    if cond.kind == 'approval' and callable(expired) and expired(cond.target):
+        return ASK_EXPIRED
+    return None
 
 
 def open_snapshot(root):
@@ -313,9 +353,9 @@ BIND_REASON = 'the open hub asks its owner hold cites'
 
 class UnblockJob(object):
     """One pass per run. `roots()` -> ([(repo, root)], notes): the stores to read; `readers()`
-    -> a fresh Readers for the pass; `write(root, rid, member, cond)` -> {"lines", "unblocked",
-    "dropped"} (recordwrite.condition_met); `snapshot(root)` -> (snapshot, store)
-    (open_snapshot); `bind(root, rid, conds, reason)` -> {"lines", "bound"} and `lapse(root, rid,
+    -> a fresh Readers for the pass; `write(root, rid, member, cond[, gone])` -> {"lines",
+    "unblocked", "dropped"} (recordwrite.condition_met; `gone`, ask_gone's reason);
+    `snapshot(root)` -> (snapshot, store) (open_snapshot); `bind(root, rid, conds, reason)` -> {"lines", "bound"} and `lapse(root, rid,
     member, since, who, open_asks)` -> {"lines", "lapsed"} (recordwrite's), the legacy step's
     writes."""
 
@@ -326,20 +366,6 @@ class UnblockJob(object):
         self.snapshot = snapshot or open_snapshot
         self.bind = bind
         self.lapse = lapse
-        # the (repo, rid, A-n) lines whose expiry this job has pushed: in memory, so a hub
-        # restart pushes each once more while its line stands (a known limit)
-        self.told = set()
-
-    def _expired(self, ctx, readers, repo, rid, cond):
-        """Push once (EXPIRED_EVENT, detail `<repo>:<ID>:<A-n>`) for an `approval:` line
-        whose approval expired undecided: the line stays and the record stays blocked."""
-        c = cond and cond.kind == 'approval'
-        check = getattr(readers, 'approval_expired', None)
-        if not c or not callable(check) or (repo, rid, cond.target) in self.told:
-            return
-        if check(cond.target):
-            self.told.add((repo, rid, cond.target))
-            ctx.event(EXPIRED_EVENT, '%s:%s:%s' % (repo, rid, cond.target))
 
     def _legacy(self, ctx, readers, repo, root, snap, store, out, folders=None):
         """The legacy step on one store (module docstring): bind, lapse, or note the day it
@@ -429,12 +455,11 @@ class UnblockJob(object):
                 if met is None and parsed.kind == 'resource':
                     unread.append('%s:%s: %s not told (%s)' % (
                         repo, rid, parsed.target, getattr(readers, 'why', None) or 'unknown'))
-                if met is False:
-                    self._expired(ctx, readers, repo, rid, parsed)
-                if met is not True:
+                gone = None if met is True else ask_gone(parsed, readers)
+                if met is not True and gone is None:
                     continue
                 try:
-                    out = write(root, rid, member, cond)
+                    out = write(root, rid, member, cond, gone) if gone else                         write(root, rid, member, cond)
                 except HubError as e:
                     failed.append('%s:%s: %s' % (repo, rid, e.message))
                     continue

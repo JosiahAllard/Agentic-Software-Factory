@@ -9,7 +9,9 @@ clears that member (plan_hold.plan_condition_met). The conditions it reads:
   todo:T-n done                the hub to-do T-n is done
   question:Q-n answered        the hub question Q-n is answered (filed, logged or done count too)
   approval:A-n decided         the hub approval A-n is decided: approved, denied or consumed
-                               (DECIDED); a request that expired undecided is never met
+                               (DECIDED); a request that expired undecided is never met,
+                               and the hub's job ends its line as an ask gone, as it does a
+                               to-do, question or approval deleted from the hub
   record:<repo>:<ID> closed    record ID is gone from repo's store: a commit removed it (close,
                                retire or delete)
   path:<path> exists|absent    the file or folder is there, or not; <path> is absolute, or starts
@@ -64,8 +66,8 @@ SEVERAL = 'owner'
 # set as audit_check.ANSWERED).
 ANSWERED = ('answered', 'filed', 'logged', 'done')
 # The stored hub approval statuses that hold the owner's decision (kitlib.ownerfiles.approvals): a
-# request still stored `pending` is not decided, however long ago it expired (the PM's ruling: an
-# expired, undecided approval keeps its hold).
+# request still stored `pending` is not decided, however long ago it expired; the hub's job ends
+# the line on one that expired undecided as an ask gone (hubjobs.unblock_conditions.ask_gone).
 DECIDED = ('approved', 'denied', 'consumed')
 
 Condition = collections.namedtuple('Condition', 'kind target state')

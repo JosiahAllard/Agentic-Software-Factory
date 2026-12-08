@@ -341,8 +341,8 @@ only parsing and printing.
   not, an unmarked chat is judged the owner). Observation only; it changes no host config. Codex area,
   sequenced with the Codex records in flight.
   Built: the canary (hosts/codex/adapter/mcp_canary.py, its shell script and
-  tests/codex/test_mcp_canary.py, merge e7010f07a); run once on 2026-12-08, codex-cli
-  0.167.0-alpha.4.1 ("Observed by the Codex canary").
+  tests/codex/test_mcp_canary.py, the merge of kit/mcp-codex-canary on 2026-12-07); run once on
+  2026-12-08, codex-cli 0.167.0-alpha.4.1 ("Observed by the Codex canary").
 - **F1 The read tools** (after the comfy work, F6, lands): kitlib/kitmcp on mcpwire's shell (it does not
   touch kitlib/mcpwire); the `kit` server and its entry; the four capabilities and their render; the
   `kit-mcp-grant` guard skeleton; the read tools; skill pointers (not hub-ops while Codex works it);

@@ -1,5 +1,6 @@
 """hosts.codex.adapter.launcher: launch plans for a kit role as its own Codex session (the role, its sandbox and instructions come from
 content/roles through the Codex renderer)."""
+import dataclasses
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,6 +46,16 @@ class Launcher(unittest.TestCase):
         self.assertIn("--no-daemon", result.argv)
         self.assertEqual(result.environment["PM_KIT_ROLE"], "worker")
         self.assertEqual(result.environment["PM_KIT_HOST"], "codex")
+
+    def test_an_account_default_tier_passes_no_model(self):
+        real = registry.host
+
+        def host(name, path=None):
+            h = real(name, path)
+            return dataclasses.replace(h, tiers=tuple((t, content.ACCOUNT_DEFAULT) for t, _ in h.tiers),
+                                       role_models=()) if name == "codex" else h
+        with mock.patch.object(content.registry, "host", host):
+            self.assertNotIn("--model", self.build().argv)
 
     def test_main_checkout_is_not_a_worker_assignment(self):
         with self.assertRaises(ValueError):

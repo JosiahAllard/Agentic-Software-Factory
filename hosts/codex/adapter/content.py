@@ -113,9 +113,8 @@ def mcp_servers(platform='windows'):
     command = hookrun.mcp_interpreter(platform)
     return {name: dict(server, command=command) for name, server in MCP_SERVERS.items()}
 
-# hosts.json's Codex tiers are all ACCOUNT_DEFAULT: every role runs on the account's configured
-# Codex model and differs by reasoning effort, as the Codex branch's roles.json had it. The owner
-# names models per tier in hosts.json (docs/ROSTER.md) when Codex models are chosen.
+# A tier or role hosts.json maps to ACCOUNT_DEFAULT runs on the account's configured Codex model
+# (docs/ROSTER.md); a tier also differs by reasoning effort.
 ACCOUNT_DEFAULT = 'account-default'
 TIER_EFFORT = {'light': 'low', 'standard': 'medium', 'strong': 'high', 'deep': 'xhigh'}
 # The role-policy modes that never get a writable Codex sandbox, whatever the role file's `sandbox`

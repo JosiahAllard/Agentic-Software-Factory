@@ -67,6 +67,20 @@ class Agents(unittest.TestCase):
         alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
         self.assertEqual(alpha['model'], dict(registry.host('codex').tiers)['deep'])
 
+    def test_an_account_default_tier_writes_no_model_line_and_names_the_tier_in_prose(self):
+        real = registry.host
+
+        def host(name, path=None):
+            h = real(name, path)
+            if name != 'codex':
+                return h
+            return dataclasses.replace(h, tiers=tuple((t, cc.ACCOUNT_DEFAULT) for t, _ in h.tiers), role_models=())
+        with mock.patch.object(cc.registry, 'host', host):
+            files = self.render(ROLE, BETA)
+        alpha = tomllib.loads(files['hosts/codex/shell/agents/kit-alpha.toml'].decode('utf-8'))
+        self.assertNotIn('model', alpha)
+        self.assertIn(' on strong-tier;', alpha['developer_instructions'])
+
     def test_a_compact_window_is_not_rendered(self):
         # No per-agent compact key is established for Codex (docs/content.md "Codex").
         plain = self.render(ROLE, BETA)
@@ -84,7 +98,8 @@ class Agents(unittest.TestCase):
                 self.assertEqual(got['developer_instructions'],
                                  cc.substitute_body(role, c.role_names()).replace('\r\n', '\n'))
                 host = registry.host('codex')
-                self.assertEqual(got['model'], dict(host.role_models).get(role.name, dict(host.tiers)[role.tier]))
+                model = dict(host.role_models).get(role.name, dict(host.tiers)[role.tier])
+                self.assertEqual(got.get('model'), None if model == cc.ACCOUNT_DEFAULT else model)
                 self.assertNotIn('{{', got['developer_instructions'])
 
     def test_only_the_coordinator_gains_a_lead_paragraph_and_its_own_inventory_tool(self):

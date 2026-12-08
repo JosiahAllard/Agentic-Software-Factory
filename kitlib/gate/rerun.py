@@ -1008,6 +1008,8 @@ def new_failures(top, red, results, since, cwds):
             continue
         got = cover_step(r, cwds.get(r['name']), top, since)
         uncovered += got['uncovered']
+        if not got['failures'] and not got['uncovered']:     # as uncovered_of says a red one
+            uncovered.append('%s: FAIL with no failing test parsed' % r['name'])
         fresh = [f for f in got['failures'] if _key(f) not in named]
         groups = {}
         for f in fresh:

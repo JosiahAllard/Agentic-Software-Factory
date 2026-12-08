@@ -405,6 +405,10 @@ class ReportSteps(unittest.TestCase):
                                         'control': 'not run', 'control_log': None}])
         got = rerun.judge_reports(d, whole, [], 0.0)
         self.assertEqual((got[0]['ids'], got[0]['tip']), ({'P.Tests.A.B': 'not run'}, 'fail'))
+        # a step rerun whole that fails on its exit alone, its reports all passing, is said
+        self.assertEqual(rerun.new_failures(d, {'steps': []}, [
+            {'name': 'dotnet', 'status': 'FAIL', 'log': log, 'reasons': ['exit 1']}], 0.0,
+            {'dotnet': ''}), ([], ['dotnet: FAIL with no failing test parsed']))
 
 
 class RerunCase(test_land.LandCase):

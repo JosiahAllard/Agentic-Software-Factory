@@ -7,8 +7,8 @@ import os
 import time
 import unittest
 
-from kitlib.backlog import check
 from kitlib.backlog import offer as omod
+from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog.errors import Refusal, Usage
 from kitlib.worktree import classify
@@ -16,6 +16,7 @@ from tests.backlog.helpers import BRANCH, TODAY, StoreCase, priced
 
 OTHER = 'tools/other-branch'
 WHY = 'its worktree went quiet days ago'
+LATER = 'date:2099-01-01 reached'                  # an end the hub never reaches in a test
 PULLED = dict(state='pulled', pulled_at=TODAY, preempt='2', preempt_by='R-9001',
               preempt_at=TODAY, displaced='BAR')
 
@@ -42,32 +43,33 @@ class Block(StoppedCase):
     def test_the_holder_blocks_its_own_pull_in_one_commit_keeping_the_branch(self):
         self.seed(priced('FOO', pulled_by=BRANCH, **PULLED))
         before, tip = self.commits(), self.tip(BRANCH)
-        change = self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+        change = self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assertEqual(self.commits(), before + 1)
         self.assertEqual(self.tip(BRANCH), tip)
         r = self.get('FOO')
-        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['upstream:client']))
+        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['condition']))
         self.assert_freed('FOO')
-        self.assertIn('Stopped on branch %s at %s, branch kept.\nBlocked on upstream:client (%s): %s\n'
+        self.assertIn('Stopped on branch %s at %s, branch kept.\nBlocked on condition (%s): %s\n'
                       % (BRANCH, tip[:10], TODAY, WHY), r.body)
         self.assertIn('  was pulled_by: %s' % BRANCH, change.lines)
 
-    def test_a_ruling_cited_in_the_reason_of_a_stopped_pull_keeps_the_hold(self):
-        # The Stopped line is its own body line, so the `Blocked on` line still starts one and
-        # record.hold_citations reads the ruling in it: check finds no void hold.
+    def test_a_ruling_cited_in_the_reason_of_a_stopped_pull_is_read_off_its_note(self):
+        # The Stopped line is its own body line, so the `Blocked on` line still starts one:
+        # record.hold_note and hold_citations (which the hub's legacy step reads) find it.
         self.seed(priced('FOO', pulled_by=BRANCH, **PULLED))
-        self.verb('block', 'FOO', ['deliberate'], reason='R-9234: until X')
-        snap = self.store.load()
-        self.assertEqual(snap.get('FOO').get('state'), 'blocked')
-        self.assertIn('Stopped on branch %s' % BRANCH, snap.get('FOO').body)
-        self.assertEqual(check.check_hold_citations(snap).warnings, [])
+        self.verb('block', 'FOO', ['condition'], reason='R-9234: until X', until=LATER)
+        r = self.store.load().get('FOO')
+        self.assertEqual(r.get('state'), 'blocked')
+        self.assertIn('Stopped on branch %s' % BRANCH, r.body)
+        self.assertEqual(rmod.hold_note(r, 'condition').members, 'condition')
+        self.assertIn('R-9234', rmod.hold_citations(r))
 
     def test_anybody_blocks_a_pull_whose_worktree_the_probe_finds_dead(self):
         self.repo.git('branch', OTHER)
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         asked = []
         self.ctx.liveness = lambda b: (asked.append(b), (None, self.tip(OTHER)))[1]
-        change = self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+        change = self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assertEqual(asked, [OTHER])
         self.assert_freed('FOO')
         self.assertIn('Stopped on branch %s at %s, branch kept.' % (OTHER, self.tip(OTHER)[:10]),
@@ -79,7 +81,7 @@ class Block(StoppedCase):
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         self.ctx.liveness = lambda b: ('active 1.0 h ago', None)
         with self.assertRaises(Refusal) as cm:
-            self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+            self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assertEqual(str(cm.exception),
                          '`FOO` is in flight (pulled by %s), and its tree is live: active 1.0 h '
                          'ago. Its holder blocks or releases it: from that branch, or as that '
@@ -94,7 +96,7 @@ class Block(StoppedCase):
         self.seed(priced('FOO', pulled_by=OTHER, session='kit', **PULLED))
         self.ctx.liveness = lambda b: ('active 1.0 h ago', None)
         with self.assertRaises(Refusal) as cm:
-            self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+            self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assertIn('(backlog.py -C <store> --session kit --as %s block FOO --on <member> '
                       '--reason "<why>")' % OTHER, str(cm.exception))
 
@@ -103,12 +105,12 @@ class Block(StoppedCase):
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         self.assertIsNone(self.ctx.liveness)
         with self.assertRaises(Refusal) as cm:
-            self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+            self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assertIn('a branch or worktree by that name exists', str(cm.exception))
 
     def test_a_dead_pull_blocks_with_no_stopped_line(self):
         self.seed(priced('FOO', pulled_by='tools/gone', **PULLED))
-        change = self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+        change = self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assert_freed('FOO')
         self.assertNotIn('Stopped on branch', self.get('FOO').body)
         self.assertIn('  was pulled_by: tools/gone (dead)', change.lines)
@@ -116,7 +118,7 @@ class Block(StoppedCase):
     def test_blocking_a_pulled_record_needs_a_reason(self):
         self.seed(priced('FOO', pulled_by=BRANCH, **PULLED))
         with self.assertRaises(Usage) as cm:
-            self.verb('block', 'FOO', ['upstream:client'])
+            self.verb('block', 'FOO', ['condition'], until=LATER)
         self.assertEqual(str(cm.exception), 'blocking a pulled record frees its scope: it needs '
                                             '`--reason T`, written to the body')
 
@@ -130,7 +132,7 @@ class Block(StoppedCase):
         self.ctx.liveness = lambda b: classify.branch_liveness(
             self.repo.root, b, now=time.time() + 3 * 24 * 3600, machine=lambda: ([], None),
             procs=lambda: (([], 0, 1), None))
-        self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+        self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.assert_freed('FOO')
         self.assertTrue(os.path.isdir(path))
         self.ctx.liveness = lambda b: classify.branch_liveness(
@@ -138,7 +140,7 @@ class Block(StoppedCase):
             procs=lambda: (([], 0, 1), None))
         self.seed(priced('BAR', pulled_by=OTHER, **PULLED))
         with self.assertRaises(Refusal) as cm:
-            self.verb('block', 'BAR', ['upstream:client'], reason=WHY)
+            self.verb('block', 'BAR', ['condition'], reason=WHY, until=LATER)
         self.assertIn('its tree is live: active', str(cm.exception))
 
 
@@ -222,7 +224,7 @@ class PullResume(StoppedCase):
         self.seed(priced('FOO', pulled_by=OTHER, **PULLED))
         tip = self.tip(OTHER)
         self.ctx.liveness = lambda b: (None, tip)
-        self.verb('block', 'FOO', ['upstream:client'], reason=WHY)
+        self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
         self.repo.git('branch', '-D', OTHER)
         self.verb('unblock', 'FOO')
         self.assertEqual(self.resume(self.verb('pull', 'FOO')),

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from kitlib.backlog import conditions as condmod
+from kitlib.backlog import plan as pmod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
@@ -28,6 +29,11 @@ FLAG = 'path:%%%s%%/flag exists' % VAR
 # than written out, which the owner-text scrub (tests/scrub) would read as a real record id.
 QID = 'Q' + '-4'
 OWNER = dict(state='blocked', blocked_on='owner', owner_ask='which build should ship?')
+# The job's clock in these tests (Readers today): a `date:` condition and the legacy step read it,
+# so a pass decides the same on any day the suite runs. A hold seeded here, with no block
+# commit, lapses LAPSE_DAYS after conditions.LEGACY_FROM.
+TODAY = '2026-12-08'
+LAPSES = condmod.lapse_day(None)
 
 
 class Ctx(object):
@@ -91,10 +97,10 @@ class Case(unittest.TestCase):
         self.writes.append((rid, member, cond))
         return recordwrite.condition_met(root, rid, member, cond)
 
-    def job(self, closed=None):
+    def job(self, closed=None, today=TODAY):
         return U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
                             lambda: U.Readers(self.hub, self.plugins,
-                                              closed or (lambda repo, rid: None)),
+                                              closed or (lambda repo, rid: None), today=today),
                             write=self.write)
 
     def get(self, rid):
@@ -133,7 +139,9 @@ class Pass(Case):
         before = self.tip()
         ctx = Ctx()
         note = self.job()(ctx)
-        self.assertEqual(note, 'unblocked kit:FOO, kit:QUX')
+        # OFF, OWN and TXT hold with no end the kit checks: the legacy step names their day
+        self.assertEqual(note, 'unblocked kit:FOO, kit:QUX; legacy holds lapse %s: kit:OFF, '
+                               'kit:OWN, kit:TXT' % LAPSES)
         self.assertEqual(sorted(ctx.events), [(U.EVENT, 'kit:FOO'), (U.EVENT, 'kit:QUX')])
         new = self.repo.git('rev-list', '%s..%s' % (before, smod.STORE_REF)).split()
         self.assertEqual(len(new), 2, 'one commit per cleared hold')
@@ -169,7 +177,7 @@ class Pass(Case):
                             reason='the flag came early, cleared by hand')
         tip, ctx = self.tip(), Ctx()
         job = U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
-                           lambda: U.Readers(self.hub, self.plugins, lambda repo, rid: None),
+                           lambda: U.Readers(self.hub, self.plugins, lambda repo, rid: None, today=TODAY),
                            write=self.write, snapshot=lambda root: stale)
         out = job(ctx)
         self.assertEqual(sorted(w[0] for w in self.writes), ['FOO', 'QUX'], 'both were tried')
@@ -293,6 +301,61 @@ class Approvals(Case):
         self.assertIsNone(U.Readers(None, self.plugins, None).approval_status(aid(3)))
 
 
+class Legacy(Case):
+    """The legacy step (conditions.legacy_end) through the real hub writes (recordwrite.bind and
+    lapse) under Session: hub-condition, with no role in the environment."""
+
+    def setUp(self):
+        Case.setUp(self)
+        # a hold's citations read hub ids of three digits or more (record.CITE_RE)
+        self.qid = 'Q' + '-400'
+        self.seed(rec('OWNQ', state='blocked', blocked_on='owner',
+                      owner_ask='%s: which build should ship?' % self.qid),
+                  rec('DEL', state='blocked', blocked_on='deliberate',
+                      body='Blocked on deliberate (2026-11-01): until the rework'),
+                  rec('DAY', state='blocked', blocked_on='condition',
+                      until='condition date:2026-12-01 reached'))
+        self.doc('questions', self.qid, 'open')
+
+    def test_an_owner_hold_is_bound_to_its_open_ask_and_ends_when_it_is_answered(self):
+        self.assertNotIn('PM_KIT_ROLE', os.environ)
+        ctx = Ctx()
+        note = self.job()(ctx)
+        self.assertEqual(note, 'unblocked kit:DAY; bound kit:OWNQ (question:%s answered); '
+                               'legacy holds lapse %s: kit:DEL' % (self.qid, LAPSES))
+        r = self.get('OWNQ')
+        self.assertEqual((r.get('state'), r.all('until')),
+                         ('blocked', ['owner question:%s answered' % self.qid]))
+        self.assertIn('Session: hub-condition', self.log()[0])
+        self.assertEqual(self.get('DAY').get('state'), 'open')      # its day came
+        tip, again = self.tip(), Ctx()
+        out = self.job()(again)                                     # bound once: no write
+        self.assertIsInstance(out, jobs.Skip)
+        self.assertEqual((self.tip(), again.events), (tip, []))
+        self.doc('questions', self.qid, 'answered')
+        self.job()(Ctx())
+        self.assertEqual(self.get('OWNQ').get('state'), 'open')
+
+    def test_a_hold_with_no_end_lapses_on_its_day(self):
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertIn('lapsed kit:DEL deliberate', note)
+        self.assertIn((U.EVENT, 'kit:DEL'), ctx.events)
+        r = self.get('DEL')
+        self.assertEqual(r.get('state'), 'open')
+        self.assertIn('Lapsed (%s): deliberate hold set ' % LAPSES, r.body)
+        self.assertEqual(self.get('OWNQ').all('until'), ['owner question:%s answered' % self.qid])
+
+    def test_a_hold_not_yet_due_is_not_lapsed_by_a_job_clock_ahead_of_the_write(self):
+        # the write checks the day again (plan_lapse): a job that reads a later day than the
+        # store's write writes nothing
+        with mock.patch.object(pmod.Context, 'date', lambda _self: TODAY):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertNotIn('lapsed', note)
+        self.assertEqual(self.get('DEL').get('state'), 'blocked')
+
+
 class Watched(Case):
 
     def test_watched_leaves_out_what_the_job_may_not_act_on(self):
@@ -358,7 +421,7 @@ class Faults(Case):
                 raise OSError('gone')
             return U.open_snapshot(root)
         job = U.UnblockJob(lambda: ([('bad', 'broken'), ('kit', self.repo.root)], []),
-                           lambda: U.Readers(self.hub, None, lambda repo, rid: None),
+                           lambda: U.Readers(self.hub, None, lambda repo, rid: None, today=TODAY),
                            write=self.write, snapshot=snapshot)
         ctx = Ctx()
         with self.assertRaises(U.ConditionsFailed) as got:
@@ -444,7 +507,7 @@ class Readers(Case):
         job = U.UnblockJob(lambda: ([('kit', self.repo.root)], []),
                            lambda: U.Readers(self.hub, self.plugins,
                                              U.RecordReader(Settings({'kit': self.repo.root}),
-                                                            snapshot=counted)),
+                                                            snapshot=counted), today=TODAY),
                            write=self.write, snapshot=counted)
         note = job(Ctx())
         self.assertIsInstance(note, jobs.Skip)      # FOO is open: the condition is not met

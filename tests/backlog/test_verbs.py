@@ -11,6 +11,7 @@ from tests.home import machine_config
 
 OWNER_PRICED = dict(priority='2', priority_by='owner', priority_ruling='R-9001')
 OWNER_BLOCKED = dict(state='blocked', blocked_on='owner', owner_ask='which one?')
+LATER = 'date:2099-01-01 reached'      # an end the hub never reaches in a test
 
 
 class VerbCase(StoreCase):
@@ -135,24 +136,25 @@ class BlockUnblock(VerbCase):
         # A second block once wiped the first's blockers.
         self.seed(rec('FOO'), rec('BAR'), rec('BAZ'))
         self.verb('block', 'FOO', ['item:BAR'])
-        change = self.verb('block', 'FOO', ['upstream:client'])
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['item:BAR', 'upstream:client'])
-        self.assertIn('  blocked_on: item:BAR -> item:BAR, upstream:client', change.lines)
-        self.verb('block', 'FOO', ['upstream:client', 'item:BAZ'])
+        change = self.verb('block', 'FOO', ['condition'], until=LATER)
+        self.assertEqual(self.get('FOO').all('blocked_on'), ['item:BAR', 'condition'])
+        self.assertIn('  blocked_on: item:BAR -> item:BAR, condition', change.lines)
+        self.verb('block', 'FOO', ['condition', 'item:BAZ'])
         self.assertEqual(self.get('FOO').all('blocked_on'),
-                         ['item:BAR', 'upstream:client', 'item:BAZ'])
+                         ['item:BAR', 'condition', 'item:BAZ'])
         for m in ('item:BAR', 'item:BAZ'):
             self.verb('unblock', 'FOO', on=m, reason='that blocker is done now')
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['upstream:client'])
+        self.assertEqual(self.get('FOO').all('blocked_on'), ['condition'])
         self.verb('unblock', 'FOO')
         self.assertEqual((self.get('FOO').get('state'), self.get('FOO').get('blocked_on')),
                          ('open', '-'))
 
     def test_a_block_on_members_it_already_has_changes_nothing(self):
         self.seed(rec('FOO'), rec('BAR'))
-        self.verb('block', 'FOO', ['item:BAR', 'upstream:client'])
-        change = self.verb('block', 'FOO', ['upstream:client'])
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['item:BAR', 'upstream:client'])
+        self.verb('block', 'FOO', ['item:BAR'])
+        self.verb('block', 'FOO', ['condition'], until=LATER)
+        change = self.verb('block', 'FOO', ['condition'])
+        self.assertEqual(self.get('FOO').all('blocked_on'), ['item:BAR', 'condition'])
         self.assertIn('  (no change)', change.lines)
 
     def test_block_refusals(self):
@@ -163,7 +165,7 @@ class BlockUnblock(VerbCase):
                 self.verb('block', 'FOO', members)
         # A pulled record blocks only with a reason (tests/backlog/test_block_stopped.py).
         with self.assertRaises(Usage) as cm:
-            self.verb('block', 'BAR', ['upstream:client'])
+            self.verb('block', 'BAR', ['condition'], until=LATER)
         self.assertIn('needs `--reason T`', str(cm.exception))
 
     def test_the_owners_hold_is_released_only_by_unblock_with_the_role_check(self):
@@ -172,13 +174,13 @@ class BlockUnblock(VerbCase):
         with self.assertRaises(Refusal) as cm:
             self.verb('unblock', 'FOO')
         self.assertIn('`unblock-owner`', str(cm.exception))
-        self.verb('block', 'FOO', ['upstream:client'])
+        self.verb('block', 'FOO', ['condition'], until=LATER)
         r = self.get('FOO')
         self.assertEqual((r.all('blocked_on'), r.get('hold_ruling'), r.get('owner_ask')),
-                         (['owner', 'upstream:client'], None, 'which one?'))
+                         (['owner', 'condition'], None, 'which one?'))
         self.verb('unblock', 'FOO', on='owner', reason='the owner answered it', role_checked=True)
         r = self.get('FOO')
-        self.assertEqual((r.all('blocked_on'), r.get('hold_ruling')), (['upstream:client'], None))
+        self.assertEqual((r.all('blocked_on'), r.get('hold_ruling')), (['condition'], None))
 
 
 class PullRelease(VerbCase):

@@ -13,11 +13,11 @@ from unittest import mock
 
 import kitlib.backlog as backlog
 from kitlib.backlog import errors, opener
-from kitlib.backlog import ledger as lmod
 from kitlib.backlog import plan as pmod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
+from kitlib.ledger import read as ledger_read
 from tests.backlog.helpers import StoreCase, TODAY, rec, record_text
 from tests.gitfixture import TempRepo, fixture_env, rmtree
 
@@ -62,8 +62,7 @@ class OpenStore(unittest.TestCase):
         self.assertEqual((ctx.liveness, ctx.quiet), (None, None))
 
     def test_the_context_is_built_without_a_ledger(self):
-        self.assertFalse(hasattr(lmod, 'Ledger'))
-        with mock.patch.object(lmod, 'read_entries') as read_entries:
+        with mock.patch.object(ledger_read, 'read_entries') as read_entries:
             ctx = opener.open_store(self.repo.root, fetch=False, probes=opener.NO_PROBES)
         read_entries.assert_not_called()
         self.assertIsInstance(ctx, pmod.Context)
@@ -119,17 +118,17 @@ class Planner(StoreCase):
 
     def test_block_carries_the_reason(self):
         self.seed(rec('FOO'))
-        change = self.write(args('block', id='FOO', on=['upstream:client'], owner_ask=None,
-                                 ruling=None, reason=WHY, until=None))
-        self.assertEqual(change.subject, 'backlog: block FOO on upstream:client: %s' % WHY)
+        change = self.write(args('block', id='FOO', on=['condition'], owner_ask=None,
+                                 ruling=None, reason=WHY, until='date:2099-01-01 reached'))
+        self.assertEqual(change.subject, 'backlog: block FOO on condition: %s' % WHY)
         self.assertTrue(self.get('FOO').body.rstrip('\n').endswith(
-            'Blocked on upstream:client (%s): %s' % (TODAY, WHY)))
+            'Blocked on condition (%s): %s' % (TODAY, WHY)))
 
     def test_block_carries_the_until(self):
         self.seed(rec('FOO'))
-        self.write(args('block', id='FOO', on=['upstream:client'], owner_ask=None, ruling=None,
+        self.write(args('block', id='FOO', on=['condition'], owner_ask=None, ruling=None,
                         reason=None, until='todo:T-7 done'))
-        self.assertEqual(self.get('FOO').all('until'), ['upstream:client todo:T-7 done'])
+        self.assertEqual(self.get('FOO').all('until'), ['condition todo:T-7 done'])
 
     def test_unblock_clears_the_named_blocker_with_its_reason(self):
         self.seed(rec('FOO', state='blocked', blocked_on=['item:BAR', 'upstream:client']), rec('BAR'))

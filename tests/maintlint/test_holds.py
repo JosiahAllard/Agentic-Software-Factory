@@ -62,9 +62,11 @@ class Findings(unittest.TestCase):
                                   priced('CCC')), CMD)
         self.assertEqual([(f.check, f.key) for f in got],
                          [('keyword-hold', 'AAA'), ('keyword-hold', 'BBB')])
-        self.assertEqual(got[0].fix, CMD + ' block AAA --on owner --reason "<what it waits on and'
-                         ' until when, citing the Action Hub Q-nnn, T-nnn or A-nnn that ends it'
-                         ' (post it with hub.py questions add --record <REPO>:AAA)>"')
+        # an owner hold names its end too: the hub's park, or a posted question's answer
+        self.assertEqual(got[0].fix, 'hub.py questions add --record <REPO>:AAA (the hub parks the'
+                         ' record until it is answered), or, for a question already posted, ' + CMD
+                         + ' block AAA --on owner --until "question:Q-n answered" --owner-ask'
+                         ' "<Q-n: the question>"')
         # a form the block plan takes: a live-client block names its end
         self.assertEqual(got[1].fix, 'hub.py todos add --record <REPO>:BBB --title "<the live step'
                          ' the owner does>" (the hub holds the record until it is done), or, for a'

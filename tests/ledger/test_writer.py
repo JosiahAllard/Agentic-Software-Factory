@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from kitlib import ledger
-from kitlib.backlog import ledger as backlog_ledger
+from kitlib.ledger import read as ledger_read
 from kitlib.ledger import fmt, write
 
 # One spelling is one file only where the file system folds case; elsewhere another spelling is another file.
@@ -296,7 +296,7 @@ class OlderItemsLineTest(Base):
         with open(self.path, 'w', encoding='utf-8', newline='\n') as f:
             f.write(fmt.template_text().rstrip('\n') + '\n\n' + old)
         self.assertEqual(fmt.validate(self.text()), [])
-        found, why = backlog_ledger.read_entries(self.path)
+        found, why = ledger_read.read_entries(self.path)
         self.assertIsNone(why)
         self.assertEqual(found[rid(1)].items, ('T3', 'EX-UNLOCKS'))
         self.assertEqual((found[rid(1)].repo, found[rid(1)].kind), ('alpha', 'selected'))
@@ -367,7 +367,7 @@ class RetireTest(Base):
         self.assertIn('## %s | %s | alpha | selected\nRetired: superseded - replaced (see %s)\n'
                       % (rid(1), WHEN, rid(2)), text)
         self.assertEqual(fmt.validate(text), [])
-        found, _ = backlog_ledger.read_entries(self.path)
+        found, _ = ledger_read.read_entries(self.path)
         self.assertEqual(found[rid(1)].retired, ('superseded', rid(2)))
         self.assertEqual(ledger.list_rulings(text, 'selected', '2000-01-01'),
                          ['%s | 2026-10-06 | Second.' % rid(2)])

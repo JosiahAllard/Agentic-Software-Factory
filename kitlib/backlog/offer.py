@@ -7,7 +7,6 @@ first, and a comparison that cannot be decided is a collision, never a clearance
 import re
 
 from kitlib.git import cmd, refs
-from kitlib.ledger import fmt
 
 from . import record as rmod
 from . import scope as smod
@@ -187,8 +186,9 @@ def is_ranked(rec):
 def rank_key(rec, held):
     """Preempt, pin, then `resume` (an unparked record: above priority, never a pin), the
     effective priority (the best of its own and its dependents', `held` an unblocks.Unblocks),
-    then more dependents first, its own priority, effort, id (docs/backlog.md "next: the
-    rank"). `rec` is banded (is_ranked)."""
+    then more dependents first, its own priority (an unpriced one, which inherits its rank, after
+    every band: UNPRICED_OWN), effort, id (docs/backlog.md "next: the rank"). `rec` has an
+    effective priority (held.effective is not None)."""
     pin = rec.get('pin')
     pinned = pin is not None and rmod._pin(pin) is None
     resume = rec.get('resume')
@@ -196,23 +196,44 @@ def rank_key(rec, held):
     effort = rec.get('effort')
     if effort not in EFFORT_ORDER:
         effort = '-'
+    own = int(rec.get('priority')) if rmod.is_band(rec.get('priority')) else UNPRICED_OWN
     return (0 if rec.has('preempt') else 1, 0 if pinned else 1, int(pin) if pinned else 0,
             0 if resumed else 1, held.effective(rec), -held.count.get(rec.stem, 0),
-            int(rec.get('priority')), EFFORT_ORDER[effort], rec.id)
+            own, EFFORT_ORDER[effort], rec.id)
 
 
-def ranked(snap):
-    """`{id: rank}` over every banded record, 1-based. Blocked and pulled records rank too. The
-    dependents graph is built once a call (unblocks.Unblocks)."""
-    held = umod.Unblocks(snap)
-    order = sorted((r for r in snap.readable if is_ranked(r)), key=lambda r: rank_key(r, held))
+UNPRICED_OWN = 6        # rank_key's own priority of an unpriced record: after a priced peer
+
+
+def ranked(snap, held=None):
+    """`{id: rank}` over every record with an effective priority (unblocks.Unblocks.effective:
+    a banded one, or an unpriced one holding up priced work), 1-based. Blocked and pulled
+    records rank too. The dependents graph is built once a call, or given as `held`."""
+    held = held or umod.Unblocks(snap)
+    order = sorted((r for r in snap.readable if held.effective(r) is not None),
+                   key=lambda r: rank_key(r, held))
     return {r.id: i for i, r in enumerate(order, 1)}
+
+
+def offerable(rec, ranks):
+    """Whether `next` may offer `rec`: pullable, or unpriced and open with a rank inherited from
+    the priced work it holds up (`ranks` from ranked)."""
+    bucket = classify(rec)[0]
+    return bucket == PULLABLE or (bucket == UNPRIORITISED_OPEN and rec.id in ranks)
+
+
+def inherited(rec, held):
+    """`(priority, id)` of the priced dependent an unpriced `rec` takes its rank from, or None
+    when `rec` is priced or holds up no priced work."""
+    if rmod.is_band(rec.get('priority')):
+        return None
+    return held.best.get(rec.stem)
 
 
 def rank_label(rec, ranks):
     if rec.has('preempt'):
         return '*'
-    return str(ranks.get(rec.id, '-')) if is_ranked(rec) else '-'
+    return str(ranks[rec.id]) if rec.id in ranks else '-'
 
 
 # --- in flight ------------------------------------------------------------------------------------
@@ -498,8 +519,10 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
             return False
         return not (unmet is not None and unmet(r))
 
-    # Every pullable record is banded, so `ranks` holds it: no second rank_key pass.
-    candidates = sorted((r for r in snap.readable if classify(r)[0] == PULLABLE),
+    # Every pullable record is banded, and an unpriced open one is a candidate only when it holds
+    # up priced work (it inherits that price, unblocks.Unblocks.effective), so `ranks` holds
+    # each: no second rank_key pass.
+    candidates = sorted((r for r in snap.readable if offerable(r, ranks)),
                         key=lambda r: ranks[r.id])
     mine_by_id = {r.id: r for r in candidates if own(r)}
     ordered = []
@@ -852,8 +875,8 @@ def cites_hub(recs):
 
 
 def hub_once(read=None):
-    """A `hub()` that asks `read()` (default hub_statuses) at most once, so releasable_holds and
-    stale_holds in one `next` share one hub read."""
+    """A `hub()` that asks `read()` (default hub_statuses) at most once, so the reads of one
+    `next` share one hub read."""
     got = []
 
     def hub():
@@ -863,9 +886,10 @@ def hub_once(read=None):
     return hub
 
 
-def releasable_holds(snap, session, history, hub=None):
+def releasable_holds(snap, session, history, hub=None, today=None):
     """`([(rec, RELEASABLE line)], note)`: the held records of `session` whose cited end is met
-    (conditions.releasable). `hub()` -> `(items, why)` (default `hub_statuses`) is asked only
+    (conditions.releasable; a `date:` end against `today`, `yyyy-mm-dd`). `hub()` -> `(items,
+    why)` (default `hub_statuses`) is asked only
     when one of them cites a hub id; a hub that cannot be read gives the one `note` line
     (HUB_NOTE), and then only `item:` ends are judged. `history(rid)` is the store's
     (Context.history)."""
@@ -885,7 +909,7 @@ def releasable_holds(snap, session, history, hub=None):
         restore = _restore(rec, ended, snap.rules)
         merged = False
         for member, why, reason in cmod.releasable(rec, lambda i: (statuses.get(i) or (None,))[0],
-                                                   closed):
+                                                   closed, today):
             rank = rank_label(rec, ranks)
             if restore and not merged and member in ['item:%s' % o for o in restore[0]]:
                 merged = True
@@ -897,100 +921,52 @@ def releasable_holds(snap, session, history, hub=None):
     return out, note
 
 
-# --- stale deliberate holds (`next`, `list --blocked`) --------------------------------------------
+# --- lapsed holds and root holds (`next`) ---------------------------------------------------------
 
-LEDGER_NOTE = 'stale holds: ledger not read (%s); ruling cites not checked'
-
-
-def held_records(snap, session=None):
-    """The held records `next` judges for stale holds: `session`'s under `--session`, every held
-    record without one (as `list --blocked` lists them)."""
-    return sorted((r for r in snap.records if r.readable and classify(r)[0] == HELD
-                   and (session is None or r.get('session') == session)), key=lambda r: r.id)
+LAPSED_LINE = 'LAPSED %s rank %s: %s; re-block it with an end or work it'
+ROOT_SHOWN = 5          # `next` prints this many ROOT HOLD lines
 
 
-def stale_holds(recs, hub, held_since, today, ledger=None):
-    """`({rid: [(id, why)]}, notes)`: for each record of `recs` held on `deliberate` with no
-    `until` (record.deliberate_note), the ids its note cites that have ended since the hold was
-    written (conditions.stale). Flagged, never released. A `deliberate` hold with no `until`,
-    not held on the owner too, that is due for review (conditions.aged against `today`, ISO; a
-    hold with no usable note is due) also gets a last `(None, why)` entry.
+def lapsed_note(rec):
+    """The `Lapsed (` body line (plan_hold.plan_lapse) that ended `rec`'s last hold, or None when
+    its last hold line (a `Blocked on` line or one that ends a hold, record.HOLD_ENDED) is not one."""
+    for line in reversed((rec.body or '').split('\n')):
+        if rmod.BLOCK_HEAD_RE.match(line):
+            return None
+        if line.startswith(rmod.HOLD_ENDED):
+            return line if line.startswith('Lapsed (') else None
+    return None
 
-    `hub()` -> `(items, why)` (hub_once) is asked only when a note cites a Q- or T- id, and the
-    ledger (`ledger()` -> `(entries, why)`, default kitlib.backlog.ledger.read_all) only when one
-    cites an R- or H- id: one read each, whatever the count of records. `held_since(rid, members)`
-    is the epoch of the store commit that wrote the note (Store.blocked_at), asked only for an id
-    that ended on the note's own day; a Failure there is no time, so no flag. A source that cannot be
-    read flags nothing it would have told and gives one note line (HUB_NOTE, LEDGER_NOTE)."""
-    from . import conditions as cmod
-    from . import ledger as lmod
-    from .errors import Failure
-    cands = [(r, n) for r, n in ((r, rmod.deliberate_note(r)) for r in recs) if n and n.ids]
-    notes, items, entries, by = [], {}, None, {}
-    if any(not fmt.is_id(i) for _r, n in cands for i in n.ids):
-        items, why = hub()
-        if items is None:
-            items = {}
-            notes.append(HUB_NOTE % why)
-    if any(fmt.is_id(i) for _r, n in cands for i in n.ids):
-        entries, why = (ledger or lmod.read_all)()
-        if entries is None:
-            notes.append(LEDGER_NOTE % why)
+
+def lapsed_lines(snap, session, ranks):
+    """`next`'s LAPSED lines: each open record (of `session`, or every one without it) whose last
+    hold the hub lapsed for having no end (lapsed_note), by id. It shows until the record is
+    pulled or held again, so a hold the hub ended is never dropped unseen."""
+    out = []
+    for rec in sorted(snap.readable, key=lambda r: r.id):
+        if rec.get('state') != 'open' or (session is not None and rec.get('session') != session):
+            continue
+        note = lapsed_note(rec)
+        if note:
+            out.append(LAPSED_LINE % (rec.id, rank_label(rec, ranks), note))
+    return out
+
+
+def root_lines(snap, held=None, top=ROOT_SHOWN):
+    """`next`'s ROOT HOLD lines (unblocks.Unblocks.roots): each held or parked record that priced
+    work waits on through `item:` holds, with its own hold and what it holds up, at most `top`."""
+    held = held or umod.Unblocks(snap)
+    out = []
+    for rec, best, count in held.roots(snap)[:top]:
+        if rec.get('state') == 'parked':
+            on = 'parked%s' % (' on %s' % rec.get('q') if rec.get('q') else '')
         else:
-            by = lmod.superseded_by(entries)
-    out = {}
-    for rec, note in cands:
-        named = set(lmod.ruling_ids(note.reason))
-
-        def ruling(rid, named=named):
-            if entries is None or named & lmod.later(entries, by, rid):
-                return None
-            return lmod.ended(entries, by, rid)
-
-        def since(rec=rec, note=note):
-            try:
-                return held_since(rec.id, note.members)
-            except Failure:
-                return None
-        found = cmod.stale(note, items.get, since, ruling)
-        if found:
-            out[rec.id] = found
-    for rec in recs:
-        if ('deliberate' in rec.all('blocked_on') and not rmod.is_owner_held(rec)
-                and not any(m == 'deliberate' for m, _c in rmod.until_lines(rec))):
-            note = rmod.deliberate_note(rec)
-            why = cmod.aged(note.date if note else None, today)
-            if why:
-                out.setdefault(rec.id, []).append((None, why))
-    return out, notes
-
-
-AGED_SHOWN = 5          # `next` prints this many aged-only STALE HOLD lines, then one overflow line
-
-
-def stale_text(found):
-    """`stale hold: <id> ended (<why>)[, ...]`: what a stale hold's line and row say; an entry
-    with no id (an aged hold, conditions.aged) says its why alone."""
-    return 'stale hold: ' + ', '.join('%s ended (%s)' % f if f[0] else f[1] for f in found)
-
-
-def stale_line(rec, rank, found):
-    """`next`'s STALE HOLD line: what ended or is due, and the renew and release commands
-    (flagged, never released)."""
-    return ('STALE HOLD %s (rank %s): %s -> renew: block %s --on deliberate --reason "<what holds '
-            'it now>"; or release: unblock %s --on deliberate --reason "<why>"'
-            % (rec.id, rank, stale_text(found), rec.id, rec.id))
-
-
-def aged_only(snap, stale):
-    """The ids of `stale` whose every entry is an aged one (no id), oldest note first (no or
-    invalid date first), ties by id: the lines `next` caps at AGED_SHOWN."""
-    def key(rid):
-        note = rmod.deliberate_note(snap.get(rid))
-        from . import conditions as cmod
-        return (note.date if note and cmod.parse_date(note.date) else '', rid)
-    return sorted((rid for rid, found in stale.items() if all(f[0] is None for f in found)),
-                  key=key)
+            on = ', '.join(m for m in rec.all('blocked_on') if m != '-')
+        until = '; '.join(rec.all('until'))
+        out.append('ROOT HOLD %s on %s%s blocks best p%d: %s (%d record%s)'
+                   % (rec.id, on, ' until %s' % until if until else '', best[0], best[1], count,
+                      '' if count == 1 else 's'))
+    return out
 
 
 def ended_reader(snap, history):
@@ -1442,8 +1418,9 @@ def pass_counts(passed):
     return len(passed), [(k, counts[k]) for k, _ in kinds]
 
 
-def not_offered_why(rec, passed, session=None):
-    """Why `rec` is not in the offer, named."""
+def not_offered_why(rec, passed, session=None, ranks=None):
+    """Why `rec` is not in the offer, named. `ranks` (ranked): an unpriced record in it holds up
+    priced work, so it is offerable and its reason is the offer's."""
     bucket, why = classify(rec)
     if bucket == HELD:
         return 'it is held on %s' % ', '.join(rec.all('blocked_on'))
@@ -1452,8 +1429,9 @@ def not_offered_why(rec, passed, session=None):
     if bucket == REVIEW:
         return ('it is marked for review (review: %s): `clear-review %s --reason T` first'
                 % (rec.get('review'), rec.id))
-    if bucket == UNPRIORITISED_OPEN:
-        return 'it is unprioritised, so it has no rank and is never offered'
+    if bucket == UNPRIORITISED_OPEN and rec.id not in (ranks or {}):
+        return ('it is unprioritised and blocks no priced work, so it has no rank and is never '
+                'offered')
     if bucket == UNCLASSIFIED:
         return 'it cannot be classified: %s' % why
     for p in passed:        # only an owned record is passed over (a successor's included)

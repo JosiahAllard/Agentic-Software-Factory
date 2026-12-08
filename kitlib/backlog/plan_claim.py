@@ -21,7 +21,8 @@ from .store import Change
 
 def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batch=False):
     """Take an open record and record the branch. One in `next`'s offer pulls plainly; one
-    outside it (an unpriced one among them: `next` never offers it) needs `--reason` and records `preempt` and the `displaced` offer, computed
+    outside it (an unpriced one among them, unless it blocks priced work: `next` offers that at
+    its price) needs `--reason` and records `preempt` and the `displaced` offer, computed
     here. In the offer means in `next`'s offer as the caller's branch prints it (its own pulls
     left out, so a record overlapping only them is offered) or as `next` prints it without a
     branch (current_offer).
@@ -112,7 +113,8 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         raise Refusal('`%s` is not in `next`\'s offer - %s. An out-of-order pull is a pre-emption: '
                       'a lead runs `pull %s --reason "<why>"` (recorded); a worker stops and '
                       'reports%s'
-                      % (rid, omod.not_offered_why(rec, passed, ctx.session), rid,
+                      % (rid, omod.not_offered_why(rec, passed, ctx.session,
+                                                   omod.ranked(snap)), rid,
                          '. Its %s with a live pull, so it is %s'
                          % ('scope collides' if hits else 'resource collides', override)
                          if hits or full else '') + unnarrowed)

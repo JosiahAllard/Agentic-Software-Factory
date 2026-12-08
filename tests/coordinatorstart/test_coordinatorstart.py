@@ -65,7 +65,7 @@ class RenderTest(unittest.TestCase):
                      "for duplicates, size and fit (skill backlog-pricing step A), then price each 1-5",
                      "--priority-by agent",
                      "Mid-session a follow-up stays unpriced until you pull it, or you or the PM price it",
-                     "`next` never offers an unpriced record",
+                     "`next` offers an unpriced record only when it blocks priced work, at that price",
                      "under `unprioritised+open`, not under `held` (`held` = blocked)",
                      "goes to the PM", "never ask the owner directly"):
             self.assertIn(want, line)

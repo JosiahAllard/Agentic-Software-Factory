@@ -19,7 +19,7 @@ import datetime
 import re
 
 from kitlib.git import cmd, refs
-from kitlib import machinepaths
+from kitlib import kitroot, machinepaths
 
 from . import conditions as condmod
 from . import offer as omod
@@ -261,32 +261,35 @@ def clears_owner_blocker(rec, after):
     return 'owner' in rec.all('blocked_on') and 'owner' not in after
 
 
-# `live-client` waits on the owner being present (docs/backlog.md "Resources"): a write that adds
-# it, or gives it a new end, names that end in a form the unblock-conditions job reads, so the
-# hold clears by itself. `set` writes no `until`, so a `set` that adds it is always refused.
-LIVE_CLIENT = 'live-client'
-LIVE_CLIENT_NEEDS_END = (
-    '`block %s --on live-client` needs an end the unblock-conditions job reads, given alone on '
-    'its own `--on`: any `--until` form that job reads (kitlib/backlog/conditions.py), such as '
-    '`--until "todo:T-n done"`, `--until "question:Q-n answered"`, `--until "approval:A-n '
-    'decided"` (the owner\'s act) or `--until "resource:<name> free"`. A live run an '
-    'agent may start is no hold: `requires: live-run`, and `uses:` when accounts are scarce '
-    '(docs/backlog.md "Resources")')
-
-
-def live_client_end_error(rid, rec, members, until):
-    """None, or why a write giving `rec` the blockers `members` with the one end `until` (None:
-    no end; `set` gives none) leaves a live-client hold with no end the job reads: live-client is
-    among `members` and either new to the record or given an end, and the end is not one
-    conditions.parse reads for live-client alone."""
-    if LIVE_CLIENT not in members:
-        return None
-    if LIVE_CLIENT in rec.all('blocked_on') and until is None:
-        return None
-    if list(members) == [LIVE_CLIENT] and until is not None and \
-            condmod.parse(' '.join(until.split())) is not None:
-        return None
-    return LIVE_CLIENT_NEEDS_END % rid
+def hold_end_error(rid, rec, members, until):
+    """None, or why a write giving `rec` the blockers `members`, with the one end `until` (None:
+    none given; `set` gives none), leaves a hold with no end a program checks (docs/backlog.md
+    "block --until"). An `item:` member needs none: it lifts when the item closes. A retired
+    member (record.retired: `deliberate`, `upstream:`, `unmapped`) is refused, new or not. Any
+    other needs `until` in one of conditions.py's forms, an owner event for `owner`, given alone
+    on its own `--on`; with no `until`, only a member the record already holds with such an end
+    (conditions.has_end) passes, so a re-block never rewrites a legacy hold."""
+    hub = kitroot.command('hub')
+    forms = rmod.END_FORMS % {'id': rid, 'hub': hub}
+    for m in members:
+        if m.startswith('item:'):
+            continue
+        if rmod.retired(m):
+            return '`%s` names nothing the kit checks the end of (a retired member): %s' % (
+                m, forms)
+        given = until if until is not None and list(members) == [m] else None
+        if given is None:
+            if condmod.has_end(rec, m):
+                continue
+            return ('`%s --on %s` needs `--until` with its end, given alone on its own `--on`%s: '
+                    '%s' % (rid, m, '' if m not in rec.all('blocked_on') else
+                            ' (the hold it has names no end the kit checks)', forms))
+        given = ' '.join(given.split())
+        if condmod.parse(given) is None:
+            return '`--until %s` is free text, which no program checks: %s' % (given, forms)
+        if m == condmod.SEVERAL and condmod.kind_of(given) not in condmod.OWNER_KINDS:
+            return condmod.owner_error(m, given)
+    return None
 
 
 def refuse_machine_paths(field, *texts):

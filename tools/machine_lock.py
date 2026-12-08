@@ -19,7 +19,7 @@ Everything it shows or changes goes through kitlib.lock.api. Exit codes: 0 done,
 command's own code for run, 1 no such record or not stopped, 2 usage or refused, 6 busy
 (--no-wait), 8 --max-wait ran out, 10 the lock cannot be had (fail closed; with --node NAME,
 the node could not be used: nothing ran), 11 a hold keeps it out, 12 the hold cannot be used.
-A run on a load node also: 9 the connection to the node was lost (the job runs on there: the
+A run on a load node also: 9 the connection to the node was lost (the job may still run there: the
 follow and stop lines are said), 13 the job succeeded but its artifacts did not all come (none
 was copied in), 14 the node started the job but it ended there with no exit code of its own or
 could not be followed (it is never run again here).

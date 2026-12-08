@@ -42,7 +42,9 @@ to run from `pmnode`, since it takes an existing `pmnode`'s password and sudo aw
 line, locks sshd and the firewall (ufw) to main's address, installs Python 3.14 (from the
 deadsnakes PPA, beside the system Python) and the kit at `/opt/pm-kit`, and adds a `user@.service`
 drop-in that delegates the cpu, cpuset, io and memory cgroup controllers to users, so the node's
-jobs can be contained and pinned. Its options (the header lists them): `--kit-src` for the kit tar
+jobs can be contained and pinned, and turns linger on for `pmnode` (`loginctl enable-linger`), so
+its systemd manager, and the jobs in it, keep running after main's ssh session ends. A changed
+drop-in reaches a manager that is already running only when it restarts (the next boot). Its options (the header lists them): `--kit-src` for the kit tar
 or folder (the kit arrives only this way; re-run with it to update the kit), `--allow-user` for an
 account that keeps ssh login (the account running sudo must be one, or give up ssh with
 `--no-sudo-user-ssh`), `--admin-src` for another address that may reach port 22, and `--dry-run`.
@@ -134,8 +136,8 @@ other failure sends it to main, where it would run twice.
 
 When the connection drops, main reattaches from the last whole frame it had, after 2, 4, 8, 16
 and then every 30 seconds. It keeps trying for `--reattach` seconds (default 120) from the last
-data it got. Past that the job is LOST: it keeps running on the node, and main says the lines to
-pick it up:
+data it got. Past that the job is LOST: it may still run on the node (setup-node.sh turns linger
+on, so a drop of main's ssh does not end it), and main says the lines to pick it up:
 
 ```
 node.py follow NODE JOB [-C DIR] [--artifact GLOB]...   stream it to its end, fetch, clean
@@ -403,7 +405,7 @@ lock holds it, and its exit code comes back as the run's.
 | 1 | | a node did not answer; for stop, the node refused |
 | 2 | usage: an unknown node or kind, a repository not opted in, uncommitted changes for `--node NAME`, a bad glob, a start main checks as the node would refuse (a `--note` over 200 characters, a wait over 7 days), a kit checkout gated with `--node NAME` | usage, or a registry that is missing, invalid or not ignored by git |
 | 6 | the node was busy (with `--node NAME`) | |
-| 9 | LOST: the connection did not come back; the job runs on | |
+| 9 | LOST: the connection did not come back; the job may still run there | |
 | 10 | the node could not be used before the job started: unreachable, host key, push, start refused, a kit too old for the run verbs (or for `gate`, the gate verb); nothing ran | |
 | 13 | the job succeeded but its artifacts did not all come, or could not all be copied into the checkout (none was) | |
 | 14 | the node started the job, but it ended there with no exit code of its own (its runner vanished, the node lost it) or could not be followed; or the start request went out and no reply came back, so the job may still be running there; the follow and stop lines are said, as for 9, and it is never run again, on main or by a rerun | |

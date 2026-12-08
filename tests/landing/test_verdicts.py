@@ -239,7 +239,14 @@ class ReportLines(unittest.TestCase):
                              (other + '\n' + approve, ('C:/t/design v4.md', hexa)),
                              (approve.replace(line, '- **Design-file:** `C:/t/design v4.md` sha256:%s' % hexa.upper()),
                               ('C:/t/design v4.md', hexa)),
-                             (approve.replace('layering PASS', 'layering PASS.'), ('C:/t/design v4.md', hexa))):
+                             (approve.replace('layering PASS', 'layering PASS.'), ('C:/t/design v4.md', hexa)),
+                             # a repository's observed shape: one block, Design-file above Branch, list dashes
+                             ('Re-review: I approve it.\n- %s\n- Branch: kit/b\n- %s\n- Design: APPROVE'
+                              % (line, ALL_DESIGN), ('C:/t/design v4.md', hexa)),
+                             (approve.replace(line + '\n', '') + '\n' + line, ('C:/t/design v4.md', hexa)),
+                             # one block, so its Checks line may sit above its Branch line
+                             (ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', ''),
+                              ('C:/t/design v4.md', hexa))):
             self.assertEqual(go((True, 'pm-kit:analyst', text)), (design, None), text)
             self.assertEqual(go((True, 'analyst', text), writer=None), (design, None), text)
         self.assertEqual(go((True, 'analyst', approve), sha=None), (('C:/t/design v4.md', hexa), None))
@@ -269,13 +276,17 @@ class ReportLines(unittest.TestCase):
              "Checks: line has layering: state 'N/A (tip 4e5d3b9003)' is not PASS, FAIL or N/A"),
             ((True, 'analyst', approve.replace('layering PASS', 'layering FAIL (was PASS)')), {},
              "Checks: line has layering: state 'FAIL (was PASS)' is not PASS, FAIL or N/A"),
-            ((True, 'analyst', ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', '')), {},   # the observed order
+            # two blocks: kit/a's lines after its Design: line are kit/a's, never kit/b's
+            ((True, 'analyst', other + '\n' + ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', '')), {},
              'the design review d1 has no Checks: line in its Branch: kit/b block'),
+            ((True, 'analyst', other + '\n' + line + '\n' + approve.replace(line + '\n', '')), {},
+             "the design review d1's Branch: kit/b block has no Design-file: <absolute path> sha256:<hex> line"),
             ((True, 'analyst', approve.replace('reuse PASS', 'reuse FAIL, reuse PASS')), {},
              'Checks: line has reuse is given 2 times (FAIL, PASS)'),
             ((True, 'analyst', approve.replace('scope PASS', 'scope PASS, scope PASS')), {},
              'Checks: line has scope is given 2 times (PASS, PASS)'),
-            ((True, 'analyst', approve.replace(line, '')), {}, 'has no Design-file: <absolute path> sha256:<hex>'),
+            ((True, 'analyst', approve.replace(line, '')), {},
+             "the design review d1's Branch: kit/b block has no Design-file: <absolute path> sha256:<hex> line"),
             ((True, 'analyst', approve.replace(line, line[:-1])), {}, 'has no Design-file:'),
             ((True, 'analyst', approve.replace(hexa, hexb)), {},
              'changed since its review: sha256:%s reviewed, sha256:%s now' % (hexb, hexa)),
@@ -290,6 +301,9 @@ class ReportLines(unittest.TestCase):
     def test_branch_block_splits_a_report_by_its_branch_lines(self):
         for text, want in (
                 ('Branch: kit/b\nDesign: APPROVE', ['Branch: kit/b\nDesign: APPROVE']),
+                # one Branch: line: the report whole is its block
+                ('x\nDesign-file: f\nBranch: kit/b\nDesign: APPROVE', ['x\nDesign-file: f\nBranch: kit/b\nDesign: APPROVE']),
+                ('x\nBranch: kit/a\ny', []),
                 ('Design: REVISE\nBranch: kit/a\nx\nBranch: kit/b\ny', ['Branch: kit/b\ny']),
                 ('Branch: kit/b\nx\nBranch: kit/a\ny', ['Branch: kit/b\nx']),
                 ('Branch: kit/b\nBranch: kit/a\nBranch: kit/b', ['Branch: kit/b', 'Branch: kit/b']),

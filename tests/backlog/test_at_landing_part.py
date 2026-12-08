@@ -3,7 +3,6 @@ makes the landing close only what its `Closes:` lines name and release every oth
 branch holds pulled (kitlib.backlog.at_landing.close_landed; docs/backlog-store.md "Closing at
 landing"). Without such a line the branch's pulls close as before. Scratch repositories with a
 ref store and with the PM data branch's folder store, landed by kitlib.landing.lander.Lander."""
-import itertools
 import os
 import unittest
 from unittest import mock
@@ -20,16 +19,34 @@ from tests.landing import test_land_store as tls
 from tests.landing.test_land_store import BRANCH, StoreLandCase, pulled
 
 TRAILERS = 'Co-Authored-By: Test Model <noreply@anthropic.com>'
-# The NOTE on an id a standing Closes line and a Part-of line both name (close_landed).
-BOTH = ('both a Closes line and a Part-of line of its commits, and no later Part-of line takes '
-        'the Closes line back')
+# The NOTE on an id a Closes line and a Part-of line both name (close_landed).
+BOTH = 'both a Closes line and a Part-of line of its commits, so '
 
 
 def release_reason(merge, branch=BRANCH):
     return 'part landed %s (a Part-of line of %s); the rest is not done' % (merge, branch)
 
 
+def split_shape(repo, wt, catch_up):
+    """The branch in `wt` shaped as a split/p3-shadow range: a `Part-of: FOO` commit,
+    a `Closes: FOO` commit, the base merged in (`catch_up()` moves it and gives the ref to merge),
+    a review fix with `Part-of: FOO`, then a `Part-of: FOO` tip. Its tip. Each commit adds a file
+    in FOO's scope (pulled: `area/foo/**`)."""
+    def step(name, message):
+        path = 'area/foo/%s.py' % name
+        repo.write(path, '%s\n' % name, root=wt)
+        repo.commit('%s\n\n%s\n' % (message, TRAILERS), path, cwd=wt)
+    step('p1', 'step 1\n\nPart-of: FOO')
+    step('p3', 'step 3\n\nCloses: FOO')
+    repo.git('merge', '-q', '--no-edit', catch_up(), cwd=wt)
+    step('fix', 'review fixes\n\nPart-of: FOO')
+    step('tip', 'step 4\n\nPart-of: FOO')
+    return repo.head(wt)
+
+
 class PartLanding(StoreLandCase):
+    """The helpers the landing classes below share; no tests of its own (one class of them all
+    neared the 300 s unit timeout)."""
 
     def branch_with(self, message, name='feature', path='a.py'):
         """kit/<name> with one commit, adding `path`, whose message is `message`: its tip."""
@@ -63,6 +80,17 @@ class PartLanding(StoreLandCase):
         self.assertEqual(rec.get('state'), 'open')
         self.assertIsNone(rec.get('pulled_by'))
         self.assertIsNone(rec.get('pulled_at'))
+
+    def main_moves(self):
+        """main moves on the remote by a commit of its own: the ref a branch merges to catch up."""
+        self.repo.write('b.py', 'y = 1\n')
+        self.main = self.repo.commit('main moves\n\n%s\n' % TRAILERS, 'b.py')
+        self.repo.git('push', '-q', 'origin', 'main')
+        return 'main'
+
+
+class PartOfReleases(PartLanding):
+    """Which records a branch's Part-of lines release and which still close."""
 
     def test_a_part_of_line_releases_the_record_its_branch_holds(self):
         self.seed(pulled('FOO'), pulled('QUX', by='kit/other'), priced('BAZ'))
@@ -148,6 +176,10 @@ class PartLanding(StoreLandCase):
         self.assertEqual(self.notes(out), [])
         self.assertEqual(at_landing.part_trailers(self.repo.root, tip, base), ((True, []), None))
 
+
+class ClosesWithPartOf(PartLanding):
+    """An ID a Closes line names closes, whatever Part-of lines name it too."""
+
     def test_an_id_in_closes_and_part_of_is_closed_with_a_note(self):
         self.seed(pulled('FOO'))
         out = self.land(self.branch_with('fix\n\nPart-of: FOO\nCloses: FOO\n%s\n' % TRAILERS))
@@ -184,32 +216,26 @@ class PartLanding(StoreLandCase):
         self.assertIn('was not closed', both[0])
         self.assertNotIn('closed, not released', both[0])
 
-    def test_a_later_part_of_line_takes_back_an_earlier_closes_line(self):
-        # Closes: FOO, then main merged into the branch, then commit.py's remedy: an empty commit
-        # whose only line is Part-of: FOO. No history rewrite, and FOO is released, not closed.
+    def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
+        # The split/p3-shadow shape: Part-of, Closes, main merged in, Part-of, Part-of.
         self.seed(pulled('FOO'), priced('BAZ'))
-        wt = self.repo.worktree('feature')
-        self.repo.write('a.py', 'x = 1\n', root=wt)
-        self.repo.commit('too soon\n\nCloses: FOO\n%s\n' % TRAILERS, 'a.py', cwd=wt)
-        self.repo.write('b.py', 'y = 1\n')
-        self.main = self.repo.commit('main moves\n\n%s\n' % TRAILERS, 'b.py')
-        self.repo.git('push', '-q', 'origin', 'main')
-        self.repo.git('merge', '-q', '--no-edit', 'main', cwd=wt)
-        self.repo.git('commit', '-q', '--allow-empty', '-m',
-                      'not done yet\n\nPart-of: FOO\n%s\n' % TRAILERS, cwd=wt)
-        tip = self.repo.head(wt)
-        self.assertEqual(at_landing.standing_closes_trailers(self.repo.root, tip, self.main),
-                         ([], None))
+        tip = split_shape(self.repo, self.repo.worktree('feature'), self.main_moves)
         self.assertEqual(at_landing.closes_trailers(self.repo.root, tip, self.main),
-                         (['FOO'], None))       # the raw list, which reopen reads
+                         (['FOO'], None))
         out = self.land(tip)
-        self.assertEqual(self.stems(), ['BAZ', 'FOO'])
-        self.assert_open('FOO')
-        self.assertEqual(self.started(out, 'closed'), [], out.lines)
-        self.assertEqual([l.split()[1] for l in self.started(out, 'released')], ['FOO'],
-                         out.lines)
+        self.assertEqual((self.stems(), self.subjects()[0]),
+                         (['BAZ'], 'closes FOO: landed %s' % out.merge))
+        self.assertEqual([l.split()[1] for l in self.started(out, 'closed')], ['FOO'], out.lines)
+        self.assertEqual(self.started(out, 'released'), [], out.lines)
+        notes = self.notes(out)
+        self.assertEqual(len(notes), 1, out.lines)
+        self.assertIn(BOTH + 'it was closed, not released', notes[0])
         self.assertEqual(self.warnings(out), [])
-        self.assertEqual(self.notes(out), [])
+
+
+class PartOfReadRange(PartLanding):
+    """Which commits' Part-of lines a landing reads (per branch, not main's), records held
+    elsewhere, unreadable lines and the close_landed call."""
 
     def test_a_stacked_batch_reads_part_of_only_from_the_branch_that_carries_it(self):
         # kit/other starts at a1, kit/feature's `Part-of: ONE` commit, and lands after it: its
@@ -291,8 +317,7 @@ class PartLanding(StoreLandCase):
         # still close; the WARNING says its Part-of lines were not read either.
         self.seed(pulled('FOO'))
         tip = self.branch_with('fix\n\nPart-of: FOO\n%s\n' % TRAILERS)
-        with mock.patch.object(at_landing, 'standing_closes_trailers',
-                               return_value=(None, 'boom')):
+        with mock.patch.object(at_landing, 'closes_trailers', return_value=(None, 'boom')):
             out = self.land(tip)
         self.assertEqual(self.stems(), [])
         warn = self.warnings(out)
@@ -413,51 +438,6 @@ class PartOfValues(unittest.TestCase):
                          ['EX-1 and more', 'EX-2'])
         self.assertEqual(at_landing.trailer_values(message, at_landing.CLOSES_KEY), ['EX-3'])
         self.assertEqual(at_landing.closes_values(message), ['EX-3'])
-
-
-def _c(sha, parents, *lines):
-    """One (sha, parents, message) of at_landing.standing_closes, its message `lines`."""
-    return (sha, list(parents), 'subject\n\n%s\n%s\n' % ('\n'.join(lines), TRAILERS))
-
-
-class StandingCloses(unittest.TestCase):
-    """at_landing.standing_closes: a later Part-of line takes back an earlier Closes line, by the
-    parent links alone. Each graph is fed in every order (child first, parent first, shuffled),
-    so neither the list's order nor any date can decide it."""
-
-    def standing(self, commits):
-        got = set(tuple(sorted(at_landing.standing_closes(list(p))))
-                  for p in itertools.permutations(commits))
-        self.assertEqual(len(got), 1, got)
-        return list(got.pop())
-
-    def test_the_latest_line_naming_an_id_decides_it(self):
-        cases = [
-            ('closes then part-of', [], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['a'], 'Part-of: X')]),
-            ('part-of then closes', ['X'], [
-                _c('a', ['m'], 'Part-of: X'), _c('b', ['a'], 'Closes: X')]),
-            ('closes only', ['X'], [_c('a', ['m'], 'Closes: X'), _c('b', ['a'])]),
-            ('one commit names both', ['X'], [
-                _c('a', ['m'], 'Part-of: X', 'Closes: X'), _c('b', ['a'])]),
-            ('closes, part-of, closes', ['X'], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['a'], 'Part-of: X'),
-                _c('c', ['b'], 'Closes: X')]),
-            ('two closes, then part-of one id', ['Y'], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['a'], 'Closes: X, Y'),
-                _c('c', ['b'], 'Part-of: X')]),
-            ('parallel lines stay closes', ['X'], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['m'], 'Part-of: X'),
-                _c('j', ['b', 'a'])]),
-            ('through a merge', [], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['m']), _c('j', ['b', 'a']),
-                _c('c', ['j'], 'Part-of: X')]),
-            ('part-of another id', ['X'], [
-                _c('a', ['m'], 'Closes: X'), _c('b', ['a'], 'Part-of: Y')]),
-        ]
-        for name, want, commits in cases:
-            with self.subTest(name):
-                self.assertEqual(self.standing(commits), want)
 
 
 if __name__ == '__main__':

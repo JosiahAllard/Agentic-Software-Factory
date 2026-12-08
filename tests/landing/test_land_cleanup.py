@@ -1,5 +1,6 @@
 """kitlib.landing.cleanup: after a verified landing the landed branch goes - its remote branch, its
-worktree (kitlib.worktree.remove, never forced) and its local branch (`git branch -d`). What main
+worktree (kitlib.worktree.remove, never forced) and its local branch (at the tip found landed,
+on a staging landing too). What main
 does not contain, a worktree with work in it and a worktree in use are kept and named, and the
 landing stands. Also the one-time sweep (`land.py --sweep-landed`) and the flags of both entry
 points (docs/gate-landing.md "Landing"; docs/gate-landing-policy.md "Branch cleanup").
@@ -199,14 +200,14 @@ class AfterLanding(CleanupCase):
         self.assertEqual((entry['worktree'], entry['local_branch']), ('removed', 'deleted'))
 
     def kill_the_delete_and_the_read_after_it(self, branch):
-        """A patch of cmd._run under which `git branch -d` exits 1 having printed nothing (a git
-        ended from outside, refs.KILLED_SHAPE), and so does every later rev-parse of the branch;
-        every other git runs as before. That read said "gone"."""
+        """A patch of cmd._run under which the branch delete (`git update-ref ... -d`) exits 1
+        having printed nothing (a git ended from outside, refs.KILLED_SHAPE), and so does every
+        later rev-parse of the branch; every other git runs as before. That read said "gone"."""
         real = cmd.spawner()
         tried = []
 
         def run(argv, cwd=None, input=None, timeout=None, env=None):
-            if argv[1] == 'branch' and '-d' in argv:
+            if argv[1] == 'update-ref' and '-d' in argv:
                 tried.append(argv)
                 return 1, b'', b''
             if tried and argv[1] == 'rev-parse' and argv[-1].startswith('refs/heads/' + branch):
@@ -225,9 +226,11 @@ class AfterLanding(CleanupCase):
         with patch:
             out = self.lander(BRANCH, self.main, tip).run()
         entry = self.assert_landed(out)[BRANCH]
-        self.assertTrue(tried, 'the cleanup ran no branch -d')
+        self.assertTrue(tried, 'the cleanup ran no branch delete')
         self.assertEqual(entry['worktree'], 'removed', out.lines)
         self.assert_kept_unread(entry, out.lines, tip)
+        # the removed tree is not named kept for its branch's failure
+        self.assertEqual([k for k in entry['kept'] if k.startswith('worktree')], [], out.lines)
 
     def test_a_red_landing_removes_nothing(self):
         wt, tip = self.pushed('feature', {'RED': 'x\n'})
@@ -259,6 +262,28 @@ class AfterLanding(CleanupCase):
         self.assertIn('boom', warn[0])
         self.assertIn('--sweep-landed', warn[0])
         self.assertTrue(os.path.isdir(wt))
+
+
+class OnStaging(CleanupCase):
+    """A landing onto a staging branch: the main checkout stays on main, which never holds the
+    landed tip, so the local branch's landed check is the staging merge's, not the checkout's
+    HEAD."""
+    KIT = {'staging': {'branch': 'staging'}}
+
+    def setUp(self):
+        CleanupCase.setUp(self)
+        self.repo.git('push', '-q', 'origin', 'main:refs/heads/staging')
+        self.repo.git('fetch', '-q', 'origin')
+
+    def test_a_staging_landing_removes_all_three(self):
+        wt, tip = self.pushed('feature', {'a.py': 'x = 1\n'})
+        out = self.lander(BRANCH, self.main, tip).run()
+        entry = self.assert_landed(out)[BRANCH]
+        self.assertEqual(self.repo.git('rev-parse', 'refs/heads/main'), self.main)
+        self.assertEqual((entry['remote_branch'], entry['worktree'], entry['local_branch'],
+                          entry['kept']), ('deleted', 'removed', 'deleted', []), out.lines)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(self.local(BRANCH), '')
 
 
 @windows_only('the holder probes are Windows ones')

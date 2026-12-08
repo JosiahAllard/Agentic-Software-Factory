@@ -12,11 +12,13 @@ on its own:
                   so a branch someone pushed to since is refused and kept. Then ls-remote must
                   show it gone.
   worktree        removed by kitlib.worktree.remove (the `worktree_remove.py` checks, in order:
-                  workstream folder, landed in <remote>/<main>, nothing holding it, no
+                  workstream folder, landed in <remote>/<work base>, nothing holding it, no
                   uncommitted, untracked or unlisted ignored file, no link inside; then `git
-                  worktree remove`, never forced), which then deletes the local branch with
-                  `git branch -d`
-  local branch    with no worktree: `git branch -d`, never -D
+                  worktree remove`, never forced), which then deletes the local branch at the
+                  tip it found landed (kitlib.worktree.remove.delete_branch)
+  local branch    with no worktree: remove.delete_branch at the tip found landed, never -D. Not
+                  `git branch -d`: it judges the main checkout's HEAD, which a landing onto a
+                  staging branch never moves
 
 Never forced. A tip main does not contain, a worktree with work in it, a worktree in use and a
 refusal from git are kept, and the reason is named; the landing stands whatever is kept.
@@ -173,7 +175,7 @@ def clean_branch(ctx, branch, landed, apply=True, git_env=None, remote_sha=None,
             said, ctx.out = [l for l in ctx.out if l.strip()], []
             gone = not os.path.isdir(path)
             e['worktree'] = REMOVED if gone else KEPT
-            if code != remove_checks.OK or not gone:
+            if not gone:        # a removed tree whose branch delete failed: named once, below
                 why = _first_refusal(said)
                 keep('worktree %s' % path, why)
                 lines.extend('           ' + l.strip() for l in said if why not in l)
@@ -182,13 +184,13 @@ def clean_branch(ctx, branch, landed, apply=True, git_env=None, remote_sha=None,
             if now is None:
                 keep('local branch', why)
             elif now and gone:
-                keep('local branch', _first_refusal([l for l in said if 'branch -d' in l]
-                                                    or said))
+                keep('local branch', _first_refusal(
+                    [l for l in said if l.startswith('failed    branch ')] or said))
             elif now:
                 keep('local branch', 'it is checked out in the kept worktree')
         else:
             ctx.out = []
-            remove.delete_branch(ctx, branch, False)
+            remove.delete_branch(ctx, branch, False, tip)
             said, ctx.out = list(ctx.out), []
             now, why = _left(ctx, branch)
             e['local_branch'] = DELETED if now == '' else KEPT

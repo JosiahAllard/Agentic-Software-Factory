@@ -385,8 +385,8 @@ class Outcomes(ApplyCase):
         path = self.workstream('done')
         self.land('kit/done')
 
-        def refused(ctx, branch, keep, removed=True):
-            ctx.say('failed    git branch -d %s exited 1: faked' % branch)
+        def refused(ctx, branch, keep, tip, removed=True):
+            ctx.say('failed    branch %s was not deleted: faked' % branch)
             return remove_checks.REFUSED
         with mock.patch.object(remove, 'delete_branch', refused):
             rc, out, data = self.run_apply()

@@ -171,6 +171,26 @@ BRANCH_AND_LAND = [
     ('git', ['branch', '-d', 'kit/nope']),
     ('git', ['update-ref', 'refs/heads/tmp', 'HEAD']),
     ('git', ['update-ref', '-d', 'refs/heads/tmp']),
+    # kitlib.worktree.remove.delete_at: a compare-and-swap delete, then the branch's section
+    ('git', ['update-ref', 'refs/heads/kit/y-z', 'HEAD']),
+    ('git', ['config', 'branch.kit/y-z.remote', 'origin']),
+    ('git', ['config', 'branch.kit/y-z.merge', 'refs/heads/kit/y-z']),
+    ('git', ['config', '--get-regexp', r'^branch\.kit/y\-z\.']),        # re.escape's pattern
+    ('git', ['update-ref', '--no-deref', '-d', 'refs/heads/kit/y-z', 'HEAD~1']),    # moved: no
+    ('git', ['update-ref', '-d', 'refs/heads/kit/y-z', 'HEAD~1']),
+    ('git', ['update-ref', '--no-deref', '-d', 'refs/heads/kit/y-z', 'HEAD']),
+    ('git', ['update-ref', '--no-deref', '-d', 'refs/heads/kit/y-z', 'HEAD']),      # gone: no
+    ('git', ['config', '--remove-section', 'branch.kit/y-z']),
+    ('git', ['config', '--get-regexp', r'^branch\.kit/y\-z\.']),        # read back: gone
+    ('git', ['config', '--get', 'branch.kit/y-z.remote']),
+    ('git', ['config', '--remove-section', 'branch.kit/y-z']),            # no such section
+    ('git', ['config', '--remove-section']),
+    ('git', ['update-ref', 'refs/heads/tmp', 'HEAD']),
+    ('git', ['symbolic-ref', 'refs/heads/alias', 'refs/heads/tmp']),
+    ('git', ['update-ref', '--no-deref', '-d', 'refs/heads/alias', 'HEAD']),
+    ('git', ['rev-parse', '--verify', '-q', 'refs/heads/alias']),
+    ('git', ['rev-parse', '--verify', '-q', 'refs/heads/tmp']),
+    ('git', ['update-ref', '-d', 'refs/heads/tmp']),
     ('git', ['tag', 't1']),
     ('git', ['rev-parse', 't1']),
     ('git', ['config', '--get', 'user.name']),

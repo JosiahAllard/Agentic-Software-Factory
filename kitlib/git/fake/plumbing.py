@@ -334,7 +334,13 @@ def config_cmd(ctx, args):
                 target.lower() in ('nul', '/dev/null'):
             raise Unsupported('git config writing to the null device')
         if opts.get('remove-section'):
-            raise Unsupported('git config --remove-section')
+            if len(pos) != 1:
+                raise GitExit(129, 'error: wrong number of arguments, should be 1\n')
+            section, _, sub = pos[0].partition('.')     # `branch.kit/x`: [branch "kit/x"]
+            if not _config.rename_section(target, section, sub or None, None):
+                raise GitExit(128, 'fatal: no such section: %s\n' % pos[0])
+            _after_write(ctx)
+            return 0
         if opts.get('rename-section'):
             raise Unsupported('git config --rename-section')
         if opts.get('unset') or opts.get('unset-all'):
@@ -495,7 +501,9 @@ def update_ref(ctx, args):
         try:
             _refs.delete(repo, name, old, deref=deref)
         except GitExit as e:
-            raise GitExit(e.rc, _wrap_update(e.err, name, 'delete_ref'))
+            # git's `update-ref -d` reports a refused delete (refs_delete_ref) and exits 1
+            err = e.err[len('fatal: '):] if e.err.startswith('fatal: ') else e.err
+            raise GitExit(1, 'error: ' + err) if e.rc == 128 else e
         return 0
     if len(pos) not in (2, 3):
         raise GitExit(129, 'usage: git update-ref [<options>] <refname> <new-oid> [<old-oid>]\n')

@@ -18,7 +18,7 @@ would refuse, a lock that cannot be read). Node 'main' runs it here. A node's na
 that node or refuses (EXIT_USAGE) when it cannot.
 
 Once a node has started the job it never runs here: a failure after that is
-job.EXIT_AFTER_START (job.EXIT_LOST when the connection did not come back, the job running on).
+job.EXIT_AFTER_START (job.EXIT_LOST when the connection did not come back, the job may still run there).
 A failure before the start, or the node's lock refusing it as busy, runs it here under auto.
 Nothing here prints: `say(text)` gets every line and `out(bytes)` the job's own output.
 """

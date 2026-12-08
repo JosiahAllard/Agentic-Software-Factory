@@ -150,7 +150,7 @@ Every live Claude Code session publishes a registry record, `<config folder>/ses
 - A record alone is never proof that a session runs: `launch.py stop` leaves its record behind, and the pipe changes on every restart. A record counts only while its pid runs with the record's creation time (`pipes.is_live`).
 - `pipes.json` is a hint and an audit, never the truth: a sender resolves the live record at send time and uses `pipes.json` only to choose between two live sessions of one name. No token is ever written to it. Two launchers writing at once can drop one entry (the last write wins); the sender's registry scan still finds that session.
 
-- On Linux, Claude Code's `procStart` is a `ps -o lstart` text, a UTC second, which `pipes.live_ctime` matches against the kit's creation time. A pid reused within the same second as the recorded one cannot be told apart (`kitlib/launcher/pipes.py` docstring).
+- On Linux, Claude Code 2.1.339's `procStart` is the process's `/proc` starttime ticks as digits, which `pipes.live_ctime` matches against the low 64 bits of the kit's creation time (boot id above the ticks) and then returns the whole creation time. The ticks carry no boot id: a record left from an earlier boot whose pid now runs a process started at the very same tick after boot reads as live. The 2.1.323 bundle wrote a `ps -o lstart` text, a UTC second, matched through the same creation time; there a pid reused within the same second cannot be told apart (`kitlib/launcher/pipes.py` docstring).
 
 Tests: tests/launcher/test_pipes.py.
 

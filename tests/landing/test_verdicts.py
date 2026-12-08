@@ -240,7 +240,7 @@ class ReportLines(unittest.TestCase):
                              (approve.replace(line, '- **Design-file:** `C:/t/design v4.md` sha256:%s' % hexa.upper()),
                               ('C:/t/design v4.md', hexa)),
                              (approve.replace('layering PASS', 'layering PASS.'), ('C:/t/design v4.md', hexa)),
-                             # the observed retribution shape: one block, Design-file above Branch, list dashes
+                             # a repository's observed shape: one block, Design-file above Branch, list dashes
                              ('Re-review: I approve it.\n- %s\n- Branch: kit/b\n- %s\n- Design: APPROVE'
                               % (line, ALL_DESIGN), ('C:/t/design v4.md', hexa)),
                              (approve.replace(line + '\n', '') + '\n' + line, ('C:/t/design v4.md', hexa)),

@@ -364,42 +364,38 @@ def report_head(word):
 # A report's verdict line starts `Verdict:` at the line start, markdown decoration allowed
 # (`**Verdict:** LAND`, a list dash, backticks: `Verdict: SEND BACK` in code quotes). VERDICT_HEAD_RE
 # finds such a line (kitlib.landing.verdicts.report_head, the rule every report line shares);
-# VERDICT_RE reads its verdict, LAND WITH FOLLOW-UP tried before LAND.
+# VERDICT_RE reads its verdict by the alternative that matched (any spacing between the words),
+# LAND WITH FOLLOW-UP tried before LAND; a LAND followed by `with` and no follow-up matches none.
 VERDICT_HEAD_RE = report_head('verdict')
 VERDICT_RE = re.compile(VERDICT_HEAD_RE.pattern + r'[*_`\s]*'
-                        r'(land\s+with\s+follow[- ]?up|land|send\s+back)(?![\w-])', re.IGNORECASE)
+                        r'(?:(?P<cond>land\s+with\s+follow(?:-|\s+)?up)|(?P<land>land(?!\s+with(?![\w-])))'
+                        r'|(?P<back>send\s+back))(?![\w-])', re.IGNORECASE)
 # A verdict word in the text after the verdict read: `Verdict: LAND or SEND BACK` names two.
 OTHER_VERDICT_RE = re.compile(r'(?<![\w-])(land|send\s+back)(?![\w-])', re.IGNORECASE)
+# A follow-up word after a plain LAND (`Verdict: LAND (with follow-up X)`): a conditional
+# approval not spelled as one, so it is read as no verdict rather than as LAND.
+FOLLOW_UP_WORD_RE = re.compile(r'(?<![\w-])follow(?:-|\s+)?ups?(?![\w-])', re.IGNORECASE)
 
 
-def report_verdict(text, *, strict=False):
+def report_verdict(text):
     """The verdict of the last `Verdict:` line of `text` (VERDICT_HEAD_RE), spelled LAND, LAND
-    WITH FOLLOW-UP or SEND BACK whatever its case; None when there is no such line, or the last
-    one names no verdict (VERDICT_RE) or more than one (a verdict word after the one read,
-    OTHER_VERDICT_RE: `Verdict: LAND or SEND BACK`). An earlier line never stands in for the last
-    one: a last line that cannot be read gives None. Strict snapshots require a complete
-    decision after normalizing horizontal spacing. The default preserves legacy readings."""
+    WITH FOLLOW-UP or SEND BACK whatever its case and spacing; None when there is no such line,
+    or the last one names no verdict (VERDICT_RE: `LAND WITH` and no follow-up names none), more
+    than one (a verdict word after the one read, OTHER_VERDICT_RE: `Verdict: LAND or SEND BACK`),
+    or a plain LAND with a follow-up word after it (FOLLOW_UP_WORD_RE). An earlier line never
+    stands in for the last one: a last line that cannot be read gives None. Every host reads a
+    report with this one function. Pure."""
     found = None
     for line in (text or '').splitlines():
         if not VERDICT_HEAD_RE.match(line):
             continue
-        if strict:
-            line = re.sub(r'[ \t]+', ' ', line)
         m = VERDICT_RE.match(line)
-        if not m or OTHER_VERDICT_RE.search(line, m.end()):
+        if (not m or OTHER_VERDICT_RE.search(line, m.end())
+                or (m.group('land') and FOLLOW_UP_WORD_RE.search(line, m.end()))):
             found = None
             continue
-        said = m.group(1).upper()
-        if strict:
-            if said in ('LAND WITH FOLLOWUP', 'LAND WITH FOLLOW UP'):
-                said = 'LAND WITH FOLLOW-UP'
-            tail = line[m.end():]
-            if said == 'SEND BACK':
-                tail = tail.partition(' - ')[0]
-            found = said if said in (*ve.VERDICTS, 'SEND BACK') and not tail.strip(' *_`') else None
-            continue
-        found = ('LAND WITH FOLLOW-UP' if said.startswith('LAND WITH')
-                 else 'SEND BACK' if said.startswith('SEND') else 'LAND')
+        found = ('LAND WITH FOLLOW-UP' if m.group('cond')
+                 else 'SEND BACK' if m.group('back') else 'LAND')
     return found
 
 

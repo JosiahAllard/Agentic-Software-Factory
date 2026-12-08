@@ -4,7 +4,7 @@ writes; kitlib.worktree.remove removes and kitlib.worktree.remove_abandon abando
 
 `check(top)` acts on the MAIN checkout of the repository `top` is in (the main checkout or any
 linked worktree) and returns Outcome(code, lines). Nothing here prints. The checks, in order, are
-the PM tool's:
+the old repository tool's:
 
 - the target: under `"repo".worktrees_dir` or another registered host's worktree folder
   (kitlib.worktree.hostdirs; homes_of: a folder reached through a junction is not one), not
@@ -326,7 +326,7 @@ def merge_check(ctx, key, registered_path, seen=None):
     named = handle(ctx, registered_path)
     lines = ['refused   %s holds UNLANDED work: %s has %s commit(s) not in %s %s;'
              ' nothing was removed' % (registered_path, name, count, up, base[:10]),
-             '  abandon  the supported route, run on the owner\'s or the PM\'s ruling: it keeps the'
+             '  abandon  the supported route, run on the owner\'s ruling: it keeps the'
              ' commits under the tag %s%s (--tag %s<name> for the tag a ruling names), then'
              ' removes the tree:' % (ARCHIVE, slug, ARCHIVE),
              '             %s %s --abandon "<why>"' % (s['tool'], named),

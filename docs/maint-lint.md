@@ -36,7 +36,7 @@ A skipped run writes the skip marker `skipped.json` beside `result.json`, whole:
 `{"at": "<UTC time, %Y-%m-%dT%H:%M:%SZ>", "code": <lock exit>, "reason": "busy|timeout|hold"}`.
 `slot.read_skip(<result.json path>)` reads it as that dict, or None. A run that writes
 `result.json` removes the marker, so a marker present means the last scheduled run was skipped and
-`result.json` is older than it. There is no PM event and no retry before the next scheduled run.
+`result.json` is older than it. There is no push event and no retry before the next scheduled run.
 
 ## Evidence, never age
 
@@ -63,7 +63,7 @@ class.
 `kitlib/maintlint/holds.py` and `kitlib/maintlint/backlog.py`:
 - `keyword-hold`: an offerable record whose summary, requires or expect names the owner's go or a
   live client, but which no hold keeps out of the offer. The body is not read. A live-client hit on a record with a `uses:` line is no finding: the resource keeps it out of the offer while taken, and `blocked_on: live-client` stays for work that needs the owner present (docs/backlog.md "Resources"). The fix for an owner hit is a `block --on owner`
-  whose reason the PM writes, because an owner hold must cite what it waits on. For a live-client hit it is the owner's to-do bound to the record (`hub.py todos add --record <REPO>:<ID>`, which holds it until done), or, for a to-do already posted, `block <ID> --on live-client --until "todo:T-n done"`, since a live-client block must name its end (docs/backlog.md "Resources"); for a live-client hit in a repository that declares resources and whose store has a `uses:` line (none: the config is not read) it also names `set <ID> --uses <resource>`.
+  whose reason the coordinator writes, because an owner hold must cite what it waits on. For a live-client hit it is the owner's to-do bound to the record (`hub.py todos add --record <REPO>:<ID>`, which holds it until done), or, for a to-do already posted, `block <ID> --on live-client --until "todo:T-n done"`, since a live-client block must name its end (docs/backlog.md "Resources"); for a live-client hit in a repository that declares resources and whose store has a `uses:` line (none: the config is not read) it also names `set <ID> --uses <resource>`.
 - `unpriced`: the records `backlog.py needs-priority` lists.
 - `dead-pull`: a pull with no branch by its `pulled_by` (`offer.in_flight_split`). A failed git
   probe gives a note and no finding.
@@ -75,7 +75,7 @@ class.
   Hub (status answered, logged or done). The hub's questions are read, read-only, with the agent token
   through `kitlib.hubclient.client`, as `tools/hub.py` reads them, and only when a record is parked.
   The fix is `unpark <ID>`, giving the ruling it was logged as (the ledger entry whose Source names
-  the question; the hub keeps no id), after the PM logs the answer when it is not logged yet; for a question the PM marked done (`hub.py questions done`), `unpark
+  the question; the hub keeps no id), after its asker logs the answer when it is not logged yet; for a question its asker marked done (`hub.py questions done`), `unpark
   <ID>` alone, with no ruling to cite. No ruling id is shown. A hub that cannot be asked gives a NOT CHECKED note.
 - `audit`: `kitlib.backlog.audit_check.run` over 7 days, with no fetch. It gives one count finding
   per kind (UNAUDITED, UNKNOWN, UNMAPPED, UNVERIFIED, SESSIONLESS), for example "12 store change(s) in 7 days with no audit
@@ -145,7 +145,7 @@ repository's, or not fetched), counted.
 
 The counts are read through `rulebook.load` and `rulebook.conflicts`, not parsed again; a rulebook
 that does not parse is a note, and no rulebook folder gives zeros.
-Each of `over_cap` and `conflict_pairs` above 0 is also a finding for the PM,
+Each of `over_cap` and `conflict_pairs` above 0 is also a finding for the owner,
 whose ledger it is: `ledger-over-cap` (fix: `ledger.py rules --all`, then
 `rule-drop`, or a shorter rule with `add --rule`) and `ledger-rule-conflicts` (fix: `ledger.py conflicts`, which
 shows what a rule is set against). Overrides are information only. The text carries numbers and

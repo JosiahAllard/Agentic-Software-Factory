@@ -628,7 +628,7 @@ def record_template(name, root):
             "blocked_on": {"plain": ["-"], "prefixes": ["item:"]},
             "efforts": ["s", "m", "l", "-"],
             "priorities": ["1", "2", "3", "4", "5", "-"],
-            "priority_by": ["owner", "pm", "agent", "-"]}
+            "priority_by": ["owner", "agent", "-"]}
 
 
 def repo_list(names, pm_root, paths=None):

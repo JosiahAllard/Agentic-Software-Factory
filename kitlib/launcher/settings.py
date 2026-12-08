@@ -3,7 +3,7 @@
 each comes from this object, and a missing one is an error that says which key to set.
 
   state_dir           absolute folder holding sessions.json and coordinators.json (the launched
-                      sessions and the PM's record of them) and the launcher's logs
+                      sessions and the coordinators' record of them) and the launcher's logs
   repos               {name: absolute folder}: what a sessions.json entry's "repo" and
                       `launch.py start --repo` resolve to
   accounts            {"<n>": [config folder, ...]}: a Claude account's config folders, first

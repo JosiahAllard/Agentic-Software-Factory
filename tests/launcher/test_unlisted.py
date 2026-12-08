@@ -93,7 +93,8 @@ class RoundTrip(Base):
         current = (start.CONSULTANT_PROMPT % fields).replace("'", "''")
         text = self.consultant()
         self.assertIn(current, text)
-        text = text.replace(current, (old % dict(fields, pm=start.PM_REF)).replace("'", "''"))
+        pm = "the PM (ListAgents shows its session as 'Project Manager' in the desktop app)"
+        text = text.replace(current, (old % dict(fields, pm=pm)).replace("'", "''"))
         found, never = self.classify(rows(text, 715, 'consultant-alpha'))
         self.assertEqual(never, {})
         s, = found['consultant-alpha']

@@ -1,5 +1,5 @@
 """kitlib.maintlint.ledger: the decision ledger as counts, and a finding per count above 0
-(docs/maint-lint.md "Ledger counts"). The ledger is the PM's private record: no entry id, rule key
+(docs/maint-lint.md "Ledger counts"). The ledger is the owner's private record: no entry id, rule key
 or rule text leaves this module, so the page and result.json carry numbers and rulebook file names
 only. The module stands alone; dropping it drops the counts and their findings and nothing else.
 
@@ -11,8 +11,8 @@ only. The module stands alone; dropping it drops the counts and their findings a
                              rulebook.conflicts finds sharing content words, and the repo rules
                              that override a shared rule
   findings(counts)           one count finding per count above 0 (overrides are information, not
-                             a finding), its fix the PM's ledger.py steps (the PM's alone: the
-                             ledger is theirs); numbers and file names only
+                             a finding), its fix the owner's ledger.py steps (the owner's alone: a
+                             rule is an owner ruling); numbers and file names only
 """
 import os
 
@@ -69,7 +69,7 @@ def counts(home=None, user_config=_user_config):
 
 
 def findings(got):
-    """The counts of counts() as findings, for the PM (the ledger is the PM's to change)."""
+    """The counts of counts() as findings, for the owner (the ledger's rules are the owner's to change)."""
     from . import Finding
     if not got:
         return []
@@ -80,13 +80,13 @@ def findings(got):
         out.append(Finding('ledger-over-cap', 'over_cap',
                            '%d rulebook file(s) over their cap of %d bytes: %s'
                            % (len(over), rulebook.MAX_BYTES, ', '.join(over)),
-                           '%s rules --all   (the PM: drop, merge or shorten rules with rule-drop'
+                           '%s rules --all   (the owner: drop, merge or shorten rules with rule-drop'
                            ' and add --rule)' % tool))
     n = got.get('conflict_pairs', 0)
     if n:
         out.append(Finding('ledger-rule-conflicts', 'conflict_pairs',
                            '%d possible conflicting rule pair(s) across the rulebooks' % n,
                            '%s conflicts --repo <repo> --topic <topic> --key <key> --text "<rule>"'
-                           '   (the PM: read the rules a rule is set against, then merge or drop)'
+                           '   (the owner: read the rules a rule is set against, then merge or drop)'
                            % tool))
     return out

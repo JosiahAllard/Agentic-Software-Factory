@@ -1,7 +1,7 @@
 """The one place that says a running hub server needs a restart because hub code newer than it has
 landed (docs/hub-serving.md "Stale code"). The server knows its own start stamp
 (kitlib/hubsite/serve.py Hub._watch_code), so it alone decides `stale`; GET health and GET
-snapshot carry `code` = state(stale), and the PM checklist and the page's banner read that object
+snapshot carry `code` = state(stale), and the page's banner reads that object
 through notice(); a server that will not restart itself raises the job event `hub stale-code`
 (kitlib.hubsite.serve; pushed to nobody). Nothing here restarts anything. A server run by
 its scheduled task restarts itself (kitlib/hubsite/selfrestart.py) and shows `stale` only when

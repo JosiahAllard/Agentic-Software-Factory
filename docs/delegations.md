@@ -1,6 +1,6 @@
 # The owner's delegation list
 
-`kitlib.delegations` reads the list of operations the owner lets the PM run for them. `load()` only reads and checks the list; it runs, grants and writes nothing. The runner, `kitlib/delegations/run.py` with its entry point `tools/delegated.py`, runs one listed operation on the owner's order ("Running" below).
+`kitlib.delegations` reads the list of operations the owner lets a coordinator run for them. `load()` only reads and checks the list; it runs, grants and writes nothing. The runner, `kitlib/delegations/run.py` with its entry point `tools/delegated.py`, runs one listed operation on the owner's order ("Running" below).
 
 ## Where it is
 
@@ -92,10 +92,10 @@ python -I <kit>/tools/delegated.py request D-nnn [--arg NAME=VALUE]... --title T
 
 Only `-I` protects the runner's own interpreter: it keeps every `PYTHON*` variable and the user site folder out before any code runs. Without `-I` (or `-E`), `tools/delegated.py` also refuses when any `PYTHON*` variable is set, before it imports anything but `os` and `sys`. That refusal is a backstop, not the guard: `site` has already run by then (Known limits).
 
-The PM runs it after the owner has ordered the run. The run line is `run D-nnn name=value ...`, with the arguments sorted by name. The owner orders one run in one of three ways:
+A coordinator runs it after the owner has ordered the run. The run line is `run D-nnn name=value ...`, with the arguments sorted by name. The owner orders one run in one of three ways:
 
-- On the hub: the PM asks a question with the run line as one option's label, the owner chooses it, and the PM logs the answer (an owner ledger entry whose Source names the question, then `hub.py questions log`, which takes no ruling id). `--trigger Q-nnnn`. The operation must list `hub-answer` and be reversible.
-- In a session: the PM logs the owner's ruling with the run line as its Decides. `--trigger <that ledger id>`. The operation must list `owner-session`.
+- On the hub: the coordinator asks a question with the run line as one option's label, the owner chooses it, and the coordinator logs the answer (an owner ledger entry whose Source names the question, then `hub.py questions log`, which takes no ruling id). `--trigger Q-nnnn`. The operation must list `hub-answer` and be reversible.
+- In a session: the coordinator logs the owner's ruling with the run line as its Decides. `--trigger <that ledger id>`. The operation must list `owner-session`.
 - On the hub, as an approval: `delegated.py request` asks for the run, the owner approves it on the hub, and `--approval hub:A-nnn` runs it. The operation must list `hub-approval` ("Hub approvals").
 
 `run(op, pairs, trigger, cfg)` checks, in this order, and refuses at the first failure with nothing run and nothing written:
@@ -162,8 +162,8 @@ How the hub uses a file approval is different: it writes no ledger entry. The hu
 - Retiring a run's `delegated` entry re-arms its trigger and anchor. The 24 h bound on the order limits how long that lasts.
 - A repo that keeps its log in its own checkout (`docs/ledger.md` "Files") cannot have a delegated run: the runner has no worktree to write into, so it refuses ("Running" step 4). Its runs wait until a run can write on a branch.
 - A read through a worktree branched before a repo moved its log in-repo still resolves to the `ledger_dir` copy; only the write is refused (`docs/ledger.md` "Files").
-- The run's `delegated` entry is not committed. Discarding the ledger file's change (a checkout, a restore or a stash of it) removes the entry and re-arms its trigger and anchor; the 24 h bound on the order still applies. Until the entry is committed, the ledger file has an uncommitted change, so the PM's next `ledger.py add --commit` refuses.
-- The PM writes `typed` entries with `ledger.py add`, so an agent the PM runs can write an owner-session order and run it itself. Only the 24 h bound and the one run per order limit that. The runner checks that an owner entry names the run, not who wrote it.
+- The run's `delegated` entry is not committed. Discarding the ledger file's change (a checkout, a restore or a stash of it) removes the entry and re-arms its trigger and anchor; the 24 h bound on the order still applies. Until the entry is committed, the ledger file has an uncommitted change, so the next `ledger.py add --commit` refuses.
+- A coordinator writes `typed` entries with `ledger.py add`, so an agent it runs can write an owner-session order and run it itself. Only the 24 h bound and the one run per order limit that. The runner checks that an owner entry names the run, not who wrote it.
 - The hub order check trusts whatever listens on `127.0.0.1:<port>`. With the hub down, an agent's own listener there could serve a forged logged answer; the check that one live owner ledger entry names the question is then all that is left.
 - Whether an agent can read the hub owner token, and that an unmarked window counts as the owner, are not settled here.
 - An agent that can write the user's registry `Path` (HKCU `Environment`, or the `Volatile Environment` values it is filled from), or a folder already on the machine or user PATH, can still put its own `.exe` in place of the operation's program.

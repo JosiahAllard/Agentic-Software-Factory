@@ -43,7 +43,7 @@ class Agents(unittest.TestCase):
             'developer_instructions': 'Read .codex/agent-profile.md and AGENTS.md in .codex/worktrees; "quote" \\ back.\n'
                                       'Trailer <noreply@openai.com>. Run as `python <kit>/hosts/codex/shell/scripts/'
                                       'launch.py --role kit-beta` on ' + tiers['strong'] + '; ask by send_message (not available '
-                                      'to a Codex agent: ask the PM), edit with apply_patch, in .codex/ and ~/.codex.\n'})
+                                      'to a Codex agent: ask your caller), edit with apply_patch, in .codex/ and ~/.codex.\n'})
         beta = files['hosts/codex/shell/agents/kit-beta.toml']
         self.assertIn(b'\r\n', beta, 'the role file\'s line endings')
         beta = tomllib.loads(beta.decode('utf-8'))

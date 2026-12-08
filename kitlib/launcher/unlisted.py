@@ -6,7 +6,7 @@ their windows, so the hub's usage crossover can start each one again on another 
       sessions {key: [Session]}: every session that can be crossed, by its crossing key;
       never {name: (reason, account)}: every other live session, with why it is never crossed
       (REASONS) and the account its window names (None when unknown).
-      `skip`: the names to leave out (the sessions.json entries' sessions, the PM); `keys`: the
+      `skip`: the names to leave out (the sessions.json entries' sessions); `keys`: the
       sessions.json keys (an unlisted session whose key is one of them is never crossed).
 
 A session is read from its window, the powershell.exe parent (on Linux the `/bin/bash -c` parent,
@@ -107,15 +107,13 @@ def _val(m):
 
 def _pattern(template):
     """A regex for a start.py first message: each %(field)s a named group (a repeated one must be
-    the same text), %(pm)s any text (start names the PM live), anything after the template allowed
+    the same text), anything after the template allowed
     (the check-in and home notes)."""
     parts = re.split(r'%\((\w+)\)s', template)
     out, seen = [], set()
     for i, part in enumerate(parts):
         if i % 2 == 0:
             out.append(re.escape(part))
-        elif part == 'pm':
-            out.append('.*?')
         elif part in seen:
             out.append('(?P=%s)' % part)
         else:

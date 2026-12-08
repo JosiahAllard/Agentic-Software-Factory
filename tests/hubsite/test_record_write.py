@@ -150,10 +150,10 @@ class Edit(Case):
         self.assertEqual(self.field('OLD', 'priority_ruling'), [])
         self.assertTrue(any(FIRST + ' dropped' in line for line in out['lines']), out['lines'])
 
-    def test_a_pm_price_is_written_with_no_ruling(self):
+    def test_an_owner_price_is_written_with_no_ruling(self):
         out = recordwrite.edit(self.repo.root, 'FOO', self.read('FOO')['version'],
-                               [('priority', ['2']), ('priority_by', ['pm'])])
-        self.assertEqual(self.field('FOO', 'priority_by'), ['pm'])
+                               [('priority', ['2']), ('priority_by', ['owner'])])
+        self.assertEqual(self.field('FOO', 'priority_by'), ['owner'])
         self.assertEqual(self.field('FOO', 'priority_ruling'), [])
         self.assertFalse(any(ASKS in line for line in out['lines']), out['lines'])
 

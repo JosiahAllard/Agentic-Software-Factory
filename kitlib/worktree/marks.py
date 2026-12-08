@@ -280,7 +280,7 @@ def mark(top, branch, why, cwd=None, liveness=None, environ=None, now=None):
     if not on:
         return _refuse(ctx, 'no worktree is on %s: a stale mark is for a worktree the nightly sweep'
                             ' abandons. A branch with no worktree is abandoned by hand, on the'
-                            ' PM\'s word: %s %s --branch --abandon "<why>"'
+                            ' owner\'s word: %s %s --branch --abandon "<why>"'
                        % (branch, s['tool'], branch))
     if len(on) > 1:
         return _refuse(ctx, 'branch %s is checked out at %s' % (

@@ -12,7 +12,7 @@ from .world import bash
 
 OWNER = ({}, False)
 SUB = ({}, True)
-PM = ({context.ROLE_ENV: 'pm'}, False)
+COORDINATOR = ({context.ROLE_ENV: 'coordinator'}, False)
 
 
 class Base(unittest.TestCase):
@@ -86,22 +86,22 @@ class PmRepositoryCopy(Base):
             fh.write('{"schema": 1, "operations": {}}\n')
 
     def test_checkout_index_one_letter_all(self):
-        self.assert_rule('git checkout-index --a', self.w.data, delegfile.RULE, sessions=(SUB, PM))
-        self.assert_rule('git checkout-index --al -f', self.w.data, delegfile.RULE, sessions=(SUB, PM))
+        self.assert_rule('git checkout-index --a', self.w.data, delegfile.RULE, sessions=(SUB, COORDINATOR))
+        self.assert_rule('git checkout-index --al -f', self.w.data, delegfile.RULE, sessions=(SUB, COORDINATOR))
 
     def test_clean_no_dry_run_after_n(self):
         for text in ('git clean -fn --no-dry-run', 'git clean -n -f --no-d'):
-            self.assert_rule(text, self.w.data, delegfile.RULE, sessions=(SUB, PM))
+            self.assert_rule(text, self.w.data, delegfile.RULE, sessions=(SUB, COORDINATOR))
 
     def test_clean_no_dry_run_after_n_in_the_config_folder(self):
         # a path in .pm-kit that is not the list: delegfile.git leaves it, git_config holds the folder
         self.assert_rule('git clean -fn --no-dry-run .pm-kit/config.json', self.w.data, 'machine-config',
-                         sessions=(SUB, PM))
-        self.assert_not_rule('git clean -fn .pm-kit/config.json', self.w.data, 'machine-config', sessions=(SUB, PM))
+                         sessions=(SUB, COORDINATOR))
+        self.assert_not_rule('git clean -fn .pm-kit/config.json', self.w.data, 'machine-config', sessions=(SUB, COORDINATOR))
 
     def test_clean_dry_run_stays_open(self):
         for text in ('git clean -fn', 'git clean -fn .pm-kit', 'git clean --dry-run -f'):
-            self.assert_not_rule(text, self.w.data, delegfile.RULE, sessions=(SUB, PM))
+            self.assert_not_rule(text, self.w.data, delegfile.RULE, sessions=(SUB, COORDINATOR))
 
 
 if __name__ == '__main__':

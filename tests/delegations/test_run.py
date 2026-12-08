@@ -336,7 +336,7 @@ class Triggers(Fixture):
     def test_a_delegated_entry_is_no_order(self):
         rid = self.add()
         lwrite.add(self.ledger, 'kit', 'delegated', 'q', 'a', 'run D-001 name=alpha',
-                   'under %s: by the PM' % rid, when=stamp(datetime.timedelta(minutes=30)),
+                   'under %s: by its coordinator' % rid, when=stamp(datetime.timedelta(minutes=30)),
                    repos=self.cfg['ledger_repos'], split=True)
         self.refused("is not the owner's", trigger='H-kit-0002')
 

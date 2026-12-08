@@ -5,7 +5,7 @@ description: Use when you build or fix on a branch - as worker, senior-worker, s
 
 # Builder
 
-Caller: coordinator (deep-worker: requester; topic: PM).
+Caller: coordinator (deep-worker: requester; topic: the coordinator its brief names).
 
 ## Flow
 

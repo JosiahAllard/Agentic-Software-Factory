@@ -308,7 +308,7 @@ class StrayRefCleanup(SharedRefBase):
                  ('coordinator subagent', lambda: self.worker(text, agent_type='coordinator')),
                  ('lander', lambda: self.worker(text, cwd=self.w.main, agent_type='lander'))]
         calls += [(env[tj.context.ROLE_ENV], lambda env=env: self.session(text, env))
-                  for env in (tj.DEEP, tj.CONSULTANT, tj.PM)]
+                  for env in (tj.DEEP, tj.CONSULTANT)]
         for label, call in calls:
             with self.subTest(label):
                 d = self.refused(call())
@@ -474,7 +474,7 @@ class SharedRefSessions(SharedRefBase):
     """Which sessions the rule holds."""
 
     def test_coordinator_and_other_jailed_marks_are_held(self):
-        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT, tj.PM):
+        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT):
             for cwd in (self.w.main, self.w.wt):
                 with self.subTest(env=env, cwd=cwd):
                     self.refused(self.session('git update-ref refs/heads/main HEAD~1', env, cwd))

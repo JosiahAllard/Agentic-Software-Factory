@@ -3,7 +3,7 @@
 # Linux twin of installer/machine-setup.ps1, and a wrapper the same way: the work is
 # tools/machine_setup.py. It writes nothing into any repository.
 #
-#   sh installer/machine-setup.sh [--owner-email EMAIL] [--pm-settings FILE] [--config-dir DIR]...
+#   sh installer/machine-setup.sh [--owner-email EMAIL] [--config-dir DIR]...
 #                                 [--agent-temp DIR] [--no-sweep-task] [--shortcut] [--apply]
 #   sudo sh installer/machine-setup.sh --pm-repo PATH [--apply]
 #   sudo sh installer/machine-setup.sh --delegation [--apply]
@@ -42,7 +42,7 @@ n=$#
 while [ "$n" -gt 0 ]; do
     arg=$1; shift; n=$((n - 1))
     case $arg in
-        --owner-email|--pm-settings|--config-dir|--agent-temp|--home)
+        --owner-email|--config-dir|--agent-temp|--home)
             [ "$n" -gt 0 ] || usage "$arg needs a value"
             other="$other $arg"
             set -- "$@" "$arg" "$1"; shift; n=$((n - 1)) ;;

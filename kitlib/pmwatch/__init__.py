@@ -2,7 +2,7 @@
 kitlib.hubjobs.session_watch).
 
 Each check turns the previous state and a fresh reading into event lines; the job polls a Watcher
-and pushes the lines to the PM. Event lines and state keys keep the names the retired
+and pushes the routed lines to a repository's coordinator. Event lines and state keys keep the names the retired
 standalone watcher gave them. Transcript reading is host-specific and lives in hosts/claude/adapter/claude_host.py.
 The package keeps its name for the machine config's `pm_watch` key (KEY: sessions_file, alerts_dir,
 state_file), which the job and kitlib.hubsite.push read through it.
@@ -479,8 +479,7 @@ def _watched(sessions):
 
 def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=None):
     """The REMOTE check for Watcher: check(lost) -> (lines, lost), over rc_events for the names in
-    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles) and the PM's
-    (kitlib.launcher.stop.PM_RC_NAME: the PM has no sessions.json entry). reader(dirs) gives the host's session records
+    sessions.json (`sessions` a SessionsFile; watched_sessions with its toggles). reader(dirs) gives the host's session records
     (on Claude, hosts.claude.adapter.claude_host.rc_records); dirs() the registry folders (default:
     every configured account's, kitlib.launcher.pipes.registry_dirs, read again on each call);
     ctime(pid) the process creation time; rc_pids() the running sessions' --remote-control names.
@@ -488,7 +487,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
     The check's `limit` attribute is the LIMIT check over the same sessions and records (limit_check;
     accounts() default: account_folders of the launcher settings, read again on each call), which
     the Watcher picks up, so every builder of the REMOTE check gets LIMIT too."""
-    from kitlib.launcher import lookup, pipes, settings as launcher_settings, stop
+    from kitlib.launcher import lookup, pipes, settings as launcher_settings
     from kitlib.proc import listing, process
     if dirs is None:
         dirs = lambda: pipes.registry_dirs(launcher_settings.load())
@@ -503,7 +502,7 @@ def rc_check(sessions, reader, dirs=None, ctime=None, rc_pids=None, accounts=Non
         return pipes.is_live({"pid": r.get("pid"), "procStart": r.get("proc_start")}, ctime)
 
     def names():
-        return set(_watched(sessions)) | {stop.PM_RC_NAME}
+        return set(_watched(sessions))
 
     def check(lost):
         return rc_events(names(), reader(dirs()), alive, rc_pids, list(lost or []), time.time())

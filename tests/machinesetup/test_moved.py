@@ -148,17 +148,6 @@ class MovedHooks(unittest.TestCase):
                 if n != 'settings.json':
                     os.remove(os.path.join(self.acct, n))          # the .bak, for the next round
 
-    def test_the_pm_hook_is_repointed_not_refused(self):
-        pm = os.path.join(self.root, 'pmrepo', '.claude', 'settings.local.json')
-        self.settings_with(pm, {'SessionStart': [{'matcher': settings.PM_MATCHER, 'hooks': [
-            {'type': 'command', 'command': T.PYW, 'args': [T.fwd(self.old('pm_session_start.py'))]}]}]})
-        plan = M.Plan(M.Plan.FRESH_SECTIONS)
-        settings.survey_pm(plan, self.ctx(fresh=True, pm_settings=pm))
-        self.apply(plan)
-        self.assertEqual(self.args(pm, 'SessionStart'), [self.now('pm_session_start.py')])
-        plan = M.Plan(M.Plan.FRESH_SECTIONS)
-        settings.survey_pm(plan, self.ctx(fresh=True, pm_settings=pm))
-        self.assertEqual((plan.changes, plan.refusals), ([], []), 'the re-pointed hook is the PM hook')
     def spaced_kit(self):
         """Move the kit to a folder whose name holds a space; the shell splits an unquoted path there."""
         self.kit = os.path.join(self.root, 'kit dir')

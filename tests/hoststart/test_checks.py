@@ -10,13 +10,14 @@ from kitlib.proc import listing
 
 
 class Checks(unittest.TestCase):
-    def test_pm_gets_the_machine_config_check_only_and_no_claude_discovery(self):
-        # the pm checklist is gone: no standing, eng_review, handoff or reminders row
+    def test_a_retired_pm_mark_gets_no_checks_and_no_claude_discovery(self):
+        # the PM role is retired: a leftover pm mark is no lead, so it gets no start checks
+        reader = mock.Mock(side_effect=AssertionError('must not read'))
         with mock.patch.object(listing, 'list_processes', side_effect=AssertionError('wrong host')):
-            rows = hoststart.shared_checks('pm', os.getcwd(), config_lines=lambda: ['machine config: x'],
+            rows = hoststart.shared_checks('pm', os.getcwd(), config_lines=reader, lock_reader=reader,
                     now=datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc))
-        self.assertEqual([r for r in rows if not r.startswith(('machine:', 'sessions:'))],
-                         ['machine config: x'])
+        self.assertEqual(rows, ())
+        reader.assert_not_called()
 
     def test_coordinator_reuses_cap_and_reports_missing_role_liveness(self):
         with mock.patch.object(coordinatorstart, 'cap', return_value=['agent cap 4']) as cap:
@@ -27,14 +28,16 @@ class Checks(unittest.TestCase):
         self.assertTrue(any('duplicate-coordinator check unavailable' in row for row in rows))
 
     def test_machine_errors_are_reported_as_errors_not_free_resources(self):
-        rows = hoststart.shared_checks('pm', os.getcwd(), lock_reader=lambda: {})
+        rows = hoststart.shared_checks('coordinator', os.getcwd(), lock_reader=lambda: {},
+                                       coordinator_config={}, machine_config={})
         self.assertTrue(any('could not check machine' in row for row in rows))
         self.assertFalse(any('0 runs' in row for row in rows))
 
     def test_session_errors_do_not_turn_into_empty_inventory(self):
         host = mock.Mock()
         host.sessions.side_effect = RuntimeError('proxy closed')
-        rows = hoststart.shared_checks('pm', os.getcwd(), session_host=host)
+        rows = hoststart.shared_checks('coordinator', os.getcwd(), session_host=host,
+                                       coordinator_config={}, machine_config={})
         self.assertTrue(any('proxy closed' in row for row in rows))
         self.assertFalse(any('0 records' in row for row in rows))
 

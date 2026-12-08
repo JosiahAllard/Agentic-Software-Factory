@@ -52,13 +52,16 @@ def state(branch, v):
 def route(st, rid):
     """What stops the pull, as the `backlog.py` call: `release` by anyone (a dead pull, or an
     `IDLE` one the quiet probe found quiet), a release refused unless quiet (`NO WORKTREE` and
-    `live:`, since the probe's text does not tell what `quiet_hold` will refuse), or the PM."""
+    `live:`, since the probe's text does not tell what `quiet_hold` will refuse), the owner when
+    the main checkout is on its branch (a hub question), or else its coordinator."""
     plain = 'backlog.py -C <checkout> release %s --reason "<why>"' % rid
     if st in (NO_BRANCH, DEAD) or st.startswith(IDLE + ' '):
         return plain
     if st == NO_TREE or _working(st):
         return plain + ' (refused unless quiet: 4 h, no process, lock or queued verdict)'
-    return 'ask the PM'
+    if st == MAIN:
+        return 'ask the owner (hub.py questions add)'
+    return 'ask its coordinator'
 
 
 def _working(st):
@@ -91,7 +94,7 @@ def lines(ctx, snap):
     names, why = ctx.live_branches(snap)
     trees, twhy = gitrepo.worktrees(ctx.root)
     # Only the pulled branches are checked; a git that cannot answer leaves a branch non-local
-    # (`remote only`, whose route is the PM).
+    # (`remote only`, whose route is its coordinator).
     local = {b for b in {r.get('pulled_by') for r in recs} & (names or set())
              if refs.ref_commit('refs/heads/%s' % b, ctx.root)[0]}
     on = None if trees is None else {t.branch for t in trees[1:] if t.branch}

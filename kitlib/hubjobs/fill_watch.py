@@ -122,8 +122,8 @@ not JSON, another JSON type) is moved to `<launcher.state_dir>/_corrupt/` and re
 (kitlib.fs.quarantine.read_json), the run's note naming where it went first: the same as removing
 the file, it nudges every live coordinator once again and restarts each `since` (the auto-pull's
 timer). A JSON object that does not hold that shape, or a file that cannot be read or moved,
-raises LaunchError before anything is sent or written: a failed run, which the runner pushes to
-the PM as `failing` at the third. It is never read as empty.
+raises LaunchError before anything is sent or written: a failed run, which the runner raises
+as `failing` at the third. It is never read as empty.
 
 A coordinator the usage crossover is moving (usage_crossover.claims, the hold coord-restart reads)
 is never nudged, and what was told it stays as it was: it was told to checkpoint and stand down.
@@ -141,9 +141,8 @@ there; a key with no live coordinator drops all; a claimed, unread or unreached 
 Outcomes (kitlib.hubsite.jobs): a nudge is a success whose note names the keys; nothing to nudge
 is a Skip. A store or cap that cannot be read is a note. A sessions.json or crossover state that
 cannot be read (LaunchError), or a process listing that times out or fails (RuntimeError, OSError),
-is a Skip with a note: never a failure, so the runner never pushes `failing` to the PM for them.
-An auto-pull is a success whose note names it; one that raises is a note. Nothing goes to the
-PM here.
+is a Skip with a note: never a failure, so the runner never raises `failing` for them.
+An auto-pull is a success whose note names it; one that raises is a note.
 """
 import copy
 import datetime

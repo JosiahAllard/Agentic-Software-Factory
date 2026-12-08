@@ -158,7 +158,7 @@ def todos_edit(api, req):
         _still_open(doc_id, d, 'edited')
         # the text an agent gives is judged by the rules its add was (todo_steps)
         changes = todo_steps(changes, judge=True)
-    if d.get('pm_ack'):             # the PM read the old text: the changed one is pending again
+    if d.get('pm_ack'):             # its creator read the old text: the changed one is pending again
         changes['pm_ack'] = False
     return api.change('todos', doc_id, d, changes, req, {'status': d.get('status')})
 

@@ -1,16 +1,13 @@
 """Stopping one session and closing its window (docs/launcher.md "Stop").
 
-The PM runs it only after a successor is running and has checked in; handoff --recycle prints the
+It runs only after a successor is running and has checked in; handoff --recycle prints the
 exact line. The name is matched against claude.exe's --remote-control argument exactly, as a whole
 token. Refused (REFUSED: ..., nothing stopped):
-  - a name or successor naming the PM session (pm-session, Project Manager, or coordinators.json's
-    pm_name);
   - a name with surrounding spaces, or a successor equal to the name;
   - a successor that is not running;
   - no match; several matches, unless --pid picks one; a --pid that is not one of them;
-  - a match that is the PM session (its name, or coordinators.json's pm_session_id as its --resume
-    or --session-id value; the id elsewhere in the line, as in a brief path, is not the PM);
   - a match that is this process's own ancestor (the caller).
+coordinators.json's pm_session_id and pm_name, from the retired PM role, are not read.
 It stops the matched claude.exe, then its parent window only when that parent is powershell.exe
 whose script (plain or -EncodedCommand) carries the same name quoted as the window writes it, and
 that window's conhost.exe when the window is its only child. Never by window title alone. Each
@@ -33,11 +30,8 @@ from kitlib import platform
 from kitlib.launcher import linuxwin, lookup, pipes, state, window
 from kitlib.launcher.settings import LaunchError
 
-PM_RC_NAME = 'pm-session'
 LOG = 'stop.log'
 _ENC = re.compile(r'(?:^|\s)-(?:EncodedCommand|enc|ec)\s+([A-Za-z0-9+/=]+)', re.I)
-# the session id a claude command line runs as: the value of --resume (-r) or --session-id
-_SID = re.compile(r"""(?:^|\s)(?:--resume|-r|--session-id)(?:=|\s+)(?:"([^"]*)"|[%s]([^%s]*)[%s]|(\S+))""" % ((window.QUOTES,) * 3))
 
 
 class Refused(LaunchError):
@@ -57,26 +51,8 @@ def _image():
     return 'claude' if platform.NAME == 'linux' else 'claude.exe'
 
 
-def runs_as(cmd, sid):
-    """True when cmd resumes or starts session `sid` (the --resume/-r or --session-id value), not
-    when the id only appears elsewhere: a topic session's brief path in the PM's scratchpad folder
-    carries the PM's session id. Used by plan's PM session refusal."""
-    return any(next((g for g in m.groups() if g is not None), None) == sid
-               for m in _SID.finditer(cmd or ''))
-
-
-def _pm_named(n):
-    """Case-insensitive, as stop-session.ps1's -match was."""
-    low = (n or '').lower()
-    return bool(low) and (PM_RC_NAME.lower() in low or 'project manager' in low)
-
-
-def plan(procs, name, successor=None, pid=0, own_pid=None, pm_session_id=None, pm_name=None):
-    """(target, window, conhost, successor rows, lines) for a stop, or Refused. pm_name:
-    coordinators.json's pm_name (its command line carries the old session id, not pm_session_id)."""
-    for n in (name, successor):
-        if _pm_named(n) or (pm_name and n == pm_name):
-            raise Refused("'%s' names the PM session; never stopped." % n)
+def plan(procs, name, successor=None, pid=0, own_pid=None):
+    """(target, window, conhost, successor rows, lines) for a stop, or Refused."""
     if not name or name.strip() != name:
         raise Refused('--name must be the exact session name, no surrounding spaces.')
     for n in (name, successor):
@@ -108,9 +84,6 @@ def plan(procs, name, successor=None, pid=0, own_pid=None, pm_session_id=None, p
                       % (len(hits), _image(), name, lookup.pids(hits)))
     target = hits[0]
     tpid = int(target['ProcessId'])
-    if ((lookup.rc_name(target.get('CommandLine')) or '').startswith(PM_RC_NAME)
-            or (pm_session_id and runs_as(target.get('CommandLine'), pm_session_id))):
-        raise Refused('PID %d is the PM session.' % tpid)
     by_pid = {int(p['ProcessId']): p for p in procs if p.get('ProcessId') is not None}
     cur, seen = by_pid.get(int(own_pid)) if own_pid is not None else None, set()
     while cur is not None and int(cur['ProcessId']) not in seen:
@@ -152,19 +125,8 @@ def stop(settings, host, name, successor=None, pid=0, dry_run=False, procs=None,
     """Stop one session; the lines it says. Refused for a refusal; LaunchError when the session
     could not be stopped. A stop.log write that fails does not undo the stop: its message goes to
     warn(text) (the CLI prints it on stderr), or, with no warn, is the last line said."""
-    coordinators = None
-    try:
-        coordinators = state.read_coordinators(settings)
-    except LaunchError:
-        coordinators = None
-    pm_id = (coordinators or {}).get('pm_session_id') if isinstance(coordinators, dict) else None
-    if not isinstance(pm_id, str) or pm_id.startswith('<'):
-        pm_id = None                                # unset, not a string, or the example file's placeholder
-    pm_name = (coordinators or {}).get('pm_name') if isinstance(coordinators, dict) else None
-    if not isinstance(pm_name, str) or pm_name.startswith('<'):
-        pm_name = None
     rows = host.processes() if procs is None else procs
-    target, win, con, succ, (what, wtext) = plan(rows, name, successor, pid, host.own_pid(), pm_id, pm_name)
+    target, win, con, succ, (what, wtext) = plan(rows, name, successor, pid, host.own_pid())
     if dry_run:
         out = ['DryRun: would stop ' + what, 'DryRun: would stop ' + wtext]
         if successor:

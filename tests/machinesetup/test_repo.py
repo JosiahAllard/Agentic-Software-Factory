@@ -530,7 +530,7 @@ class Cli(Base):
         self.assertFalse(os.path.exists(os.path.join(self.root, '.kit.json')))
 
     def test_machine_options_are_usage_with_repo_and_repo_options_without(self):
-        for args, said in ((['--repo', self.root, '--pm-settings', 'x'], '--pm-settings goes with the machine setup'),
+        for args, said in ((['--repo', self.root, '--agent-temp', 'x'], '--agent-temp goes with the machine setup'),
                            (['--agent-email', AGENT], '--agent-email goes with --repo only'),
                            (['--repo', self.root, '--old-kit', self.root], 'not allowed with')):
             r = subprocess.run([sys.executable, TOOL] + args, capture_output=True, text=True)

@@ -57,7 +57,7 @@ Rules, in the order they are checked:
                    repo.push_block; push --no-verify, send-pack, http-push, a remote helper or a git alias for one in
                    a repository with a PM data record, and any push from a copy of PM data without one; a remote
                    repointed (git-remote-rewrite) in a repository with one; all in any session but the owner's own
-  git-shared-ref   git update-ref by an agent session (a subagent or a jailed mark but pm) from any checkout, of a ref
+  git-shared-ref   git update-ref by an agent session (a subagent or a jailed mark) from any checkout, of a ref
                    other than refs/tmp/<name>, a per-worktree ref, or in a linked worktree its HEAD and the branch
                    checked out there (never a guarded main); a ref or a repository the text does not name is refused
                    too. A coordinator's main session may also delete a stray ref (refs/ outside refs/heads, refs/tags,

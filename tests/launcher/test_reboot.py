@@ -234,7 +234,7 @@ class SaidAsItHappens(unittest.TestCase):
         self.assertTrue(out[-1].startswith('started %s' % reboot.TEST_NAME), out)
         self.assertIn('minimized', out[-1])
         self.assertIn('taskbar', out[-1])
-        self.assertIn(' --autocompact %d ' % start.PM_AUTOCOMPACT, host.opened[0])
+        self.assertIn(' --autocompact %d ' % start.DEFAULT_AUTOCOMPACT, host.opened[0])
 
     def test_a_refused_test_window_is_logged_not_raised(self):
         h = Home(self)

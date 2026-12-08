@@ -64,10 +64,10 @@ class RenderTest(unittest.TestCase):
                      "Check every unpriced open record, follow-ups included",
                      "for duplicates, size and fit (skill backlog-pricing step A), then price each 1-5",
                      "--priority-by agent",
-                     "Mid-session a follow-up stays unpriced until you pull it, or you or the PM price it",
+                     "Mid-session a follow-up stays unpriced until you pull it, or you price it",
                      "`next` offers an unpriced record only when it blocks priced work, at that price",
                      "under `unprioritised+open`, not under `held` (`held` = blocked)",
-                     "goes to the PM", "never ask the owner directly"):
+                     "goes to the owner as one hub question (hub.py questions add)"):
             self.assertIn(want, line)
         # Withdrawn wording: no pass at all, unpriced called held, the capped-offer and duplicate triggers.
         for gone in ("No start-up pricing pass", "is held", "stay held", "held is not waiting",
@@ -403,7 +403,8 @@ class ContextTest(unittest.TestCase):
         text = self.build({}, read=reader(files))
         self.assertIn("2 sessions entries match repo alpha; took the first", text)
         self.assertEqual([l for l in text.splitlines() if "hub key" in l],
-                         ["- hub key: unknown (several sessions entries match this repo); ask the PM for it"])
+                         ["- hub key: unknown (several sessions entries match this repo); ask the owner for it "
+                          "(sessions.json is the owner's)"])
 
     def test_no_entry_gives_hub_key_unknown_and_every_other_check_still_runs(self):
         for kw in ({"cwd": ROOT + "/zzz"}, {"cwd": "C:/elsewhere"}, {"pm_cfg": {}}):

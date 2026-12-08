@@ -1,7 +1,7 @@
 """A proposed kinds table from the machine lock's run history (`gate.py --measure`).
 
-Sizes change only by a PM-reviewed commit: propose() returns a new table and the entry writes it
-to a file the PM reviews, never over the live kitlib/lock/kinds.json.
+Sizes change only by an owner-reviewed commit: propose() returns a new table and the entry writes it
+to a file the owner reviews, never over the live kitlib/lock/kinds.json.
 
 Per kind, over its finished runs (history `how` "done") in the last `days`:
   fewer than MIN_RUNS (the lock's history_min_runs) runs: the entry is kept as it is
@@ -223,7 +223,7 @@ def write_proposal(out, days, say=None, store=None, live=None):
     except OSError as e:
         return _refused('cannot tell whether %s is the live kinds table: %s' % (out, e))
     if same:
-        return _refused('%s is the live kinds table; sizes change only by a PM-reviewed commit'
+        return _refused('%s is the live kinds table; sizes change only by an owner-reviewed commit'
                         % live)
     try:
         with open(live, encoding='utf-8') as f:

@@ -203,8 +203,9 @@ def _priority(v, rules=None):
 def _priority_by(v, rules=None):
     if v in ('owner', 'pm', 'agent', '-'):
         return None
-    return ('`%s` is not `owner`, `pm`, `agent` or `-`. Instead: `--priority-by agent` (the '
-            'commit\'s Session: line already names the session)' % v)
+    return ('`%s` is not `owner`, `agent` or `-` (`pm`, from the retired PM role, is read on old '
+            'records only). Instead: `--priority-by agent` (the commit\'s Session: line already names '
+            'the session)' % v)
 
 
 def _ruling(v, rules=None):
@@ -597,7 +598,7 @@ def _cross_field(rec):
                         'so `priority_by` must be `-`, not `%s`' % (priority, by)))
         if is_band(priority) and by == '-':
             add(Finding(SCHEMA, path, rec.line_of('priority_by'), '`priority: %s` was set by '
-                        'somebody - `priority_by` is `owner`, `pm` or `agent`' % priority))
+                        'somebody - `priority_by` is `owner` or `agent` (`pm` on an old record)' % priority))
     if rec.has('priority_per') and not is_band(priority):
         add(Finding(SCHEMA, path, rec.line_of('priority_per'), '`priority_per` cites the '
                     'decision a band was taken from, and this record carries no band'))

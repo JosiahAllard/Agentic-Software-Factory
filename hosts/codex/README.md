@@ -12,7 +12,7 @@ plugin and the agent roles (docs/plugin-source.md "Codex").
 | Part | Where | State |
 |---|---|---|
 | Registry entry | `hosts.json` `codex` | Windows and Linux; hooks PreToolUse, SessionStart, PostCompact, SubagentStart; no ask; no subagent identity in hooks; MCP; skills; TOML agents |
-| Hook entry | the plugin `pm-kit-hooks` (`shell/hooks-plugin/`, fixed bytes, not rendered): its stub `pm_kit_hook.py` runs `boot/hook.py codex <event>`, the kit's one entry, from the `pm-kit` export Codex installed beside it (docs/plugin-source.md "Codex hooks plugin") | no call passes before boot (`fast_path: none`: a Codex chat is never the owner, so even a tool `hosts.json` `hook.guarded_tools` leaves out goes to the guard); every PreToolUse goes through `kitlib.hookrun.main` (`ADAPTER.DEADLINE`, 7 s for the whole call, boot included) with Codex's parse, screen and render; a start event adds the kit header (and a PM's or coordinator's start checks, `ADAPTER.start_text`) |
+| Hook entry | the plugin `pm-kit-hooks` (`shell/hooks-plugin/`, fixed bytes, not rendered): its stub `pm_kit_hook.py` runs `boot/hook.py codex <event>`, the kit's one entry, from the `pm-kit` export Codex installed beside it (docs/plugin-source.md "Codex hooks plugin") | no call passes before boot (`fast_path: none`: a Codex chat is never the owner, so even a tool `hosts.json` `hook.guarded_tools` leaves out goes to the guard); every PreToolUse goes through `kitlib.hookrun.main` (`ADAPTER.DEADLINE`, 7 s for the whole call, boot included) with Codex's parse, screen and render; a start event adds the kit header (and a coordinator's start checks, `ADAPTER.start_text`) |
 | Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools, `apply_patch` through the shell, calls the guard cannot fully judge (no named shell, cmd.exe, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused |
 | Agents | `shell/agents/kit-<role>.toml` | every role, rendered from `content/` (`python tools/render_content.py`), each agent file opening with the generated-file line; the skills are not copied: Codex loads `content/skills/` and each `content/packs/<pack>/skills/` from the export; the guard refuses a hand edit (docs/guard-jail-roles.md "Generated files"); a plugin cannot carry them, so the Codex refresh step copies them into `<CODEX_HOME>\agents` when `pm-kit` is current or added, and removes a retired role it wrote, never touching another file there (`adapter/plugin_install.py` `install_agents`) |
 | Manifests | `shell/plugin.json`, `shell/mcp.json`; the hooks plugin's `shell/hooks-plugin/hooks/hooks.json` | `plugin.json` and `mcp.json` rendered from `kit.json`; the plugin export places `shell/plugin.json` at `.codex-plugin/plugin.json`, stamped, and its paths (`./content/skills/`, each pack's `./content/packs/<pack>/skills/` that holds a skill, `mcp.json`) are from the export folder's root (docs/plugin-source.md "Codex"); it names no hooks. The hooks plugin is written by hand and pinned, held equal to the renderer's `hooks()` (tests/pluginsource/test_codex_hooks.py) |
@@ -21,6 +21,7 @@ plugin and the agent roles (docs/plugin-source.md "Codex").
 | Kit MCP | `shell/mcp/kit_server.py kit` | the kit's read tools (docs/modules/kitmcp-design.md), server `kit`, approved as the lock's (`default_tools_approval_mode`, not verified); `adapter/policy.py` opens exactly those tools to a marked session (`kit_read_call`) |
 | Sessions | `adapter/sessions.py` | read-only app-server reads (`ADAPTER.sessions()`) |
 | Design review reader | `adapter/rollouts.py` | `ADAPTER.agent_review()`, which the guard's `design-first` and `verdict.py add` judge the design review pointer (docs/guard-rules.md `design-first`) with: the thread's rollout under `<CODEX_HOME>/sessions/` (`.jsonl` or `.jsonl.zst`), its kit role from a spawned child's `agent_role` (checked against its spawn record), its final report the last turn's `last_agent_message`. A hand-started session records no role, so its review is refused; so is a rollout that cannot be read (no `compression.zstd`, a partial frame while the thread runs) |
+| Code review reader | `adapter/rollouts.py` | `ADAPTER.agent_code_review()`: one snapshot per reviewer thread, read once, that `verdict.py add` checks the reviewer's model (`agent_models`) and final `Verdict:` line (`agent_verdict`, the shared `kitlib.landing.verdicts.report_verdict`) from (docs/gate-landing-policy.md "Strict paths"). Verified only for the observed shape: one unarchived paginated analyst rollout with no fork, a header of known keys and a non-empty `cli_version`, a finished last turn, and a file that does not change while read. Any other link, fork, header key, unfinished turn or changing file is unverifiable, and an unverifiable review is refused |
 | Runtime broker | `adapter/runtime.py`, `dispatch.py`, `controller.py`, `launcher.py`, `workflow.py` | runs kit tools in a bound native thread's sandbox, every call held as an agent of the bound role with the role policy on; launch, controller and landing execution refuse |
 | Native checks | `shell/scripts/runtime_probe.py`, `command_canary.py`, `permissions_canary.py`, `workflow_canary.py`, `mcp_canary.py` (the MCP server facts, docs/mcp-port.md F0) | run by hand against an installed `codex.exe`; none runs in the gate |
 
@@ -35,7 +36,7 @@ Codex's hooks carry no child identity: a child's payload names its parent's sess
 inherits the parent's `PM_KIT_ROLE`. So the kit holds every edit, shell and MCP call of a **marked**
 session as an agent of its mark's role (`kitlib.hookrun.main`, agent `unidentified`): the
 main-checkout rule and the write jail apply to it as to a subagent on any host, and the role policy
-by its mode. A Codex PM or coordinator therefore cannot edit the main checkout or land from it:
+by its mode. A Codex coordinator therefore cannot edit the main checkout or land from it:
 stricter than the default host, where a launched lead's main session may. An **unmarked** chat, the one no launcher started,
 skips the hook policy but not the shared rules, and the guard holds it two ways (docs/guard-fallback.md
 "Session mark"):
@@ -90,7 +91,15 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
 - **Runtime.** The branch's canaries passed on that binary against fixtures; the native local Git
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
-  role never gets a writable sandbox on Codex, whatever its role file says for another host.
+  role the kit launches (`adapter/launcher.py`) never gets a writable sandbox on Codex, whatever its
+  role file says for another host. An analyst spawned inside a Codex session instead inherits that
+  session's sandbox (Code reviews).
+- **Code reviews.** The code review reader is checked against fixtures cut from real CLI
+  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. A CLI 0.174 rollout
+  is refused: its pre-turn opening is not supported yet. An analyst runs its parent's sandbox and
+  approval, whatever its role file says, so a review is read-only only under a read-only parent. No
+  review has yet gone through an installed client and `verdict.py add`. A High-risk or
+  strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
 

@@ -88,7 +88,7 @@ class Render(unittest.TestCase):
             'docs', 'docx', 'google-workspace', 'import-memory', 'morning', 'pdf', 'pptx', 'skill-creator',
             'xlsx')]
         self.assertEqual(got['skillOverrides'], {n: 'user-invocable-only' for n in list(bundled) + synced})
-        self.assertIn('Artifact', got['permissions']['deny'])     # the PM's alone: it starts with no settings
+        self.assertIn('Artifact', got['permissions']['deny'])
 
     def test_every_server_the_cut_denies_is_one_mcp_can_take_back(self):
         servers = [e for e in claude_content.SESSION_CUT if e.startswith('mcp__')]
@@ -232,12 +232,6 @@ class Launch(Base):
                          brief=self.brief, account='1', plan=False)
         self.assertIn(sessionsettings.MISSING % self.rendered, out)
         self.assertNotIn('--settings', self.opened())
-
-    def test_a_pm_starts_with_no_settings_and_refuses_mcp(self):
-        start.start(self.h.settings, self.host, repo='alpha', account='1', agent='pm-kit:pm')
-        self.assertNotIn('--settings', self.opened())
-        with self.assertRaisesRegex(LaunchError, '--mcp is not for the PM'):
-            start.start(self.h.settings, self.host, repo='alpha', account='1', agent='pm-kit:pm', mcp=['hub'])
 
     def test_a_folder_git_cannot_place_keeps_every_pack_on(self):
         self.host.session_spec = self.spec._replace(packs=PACKS)

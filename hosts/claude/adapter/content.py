@@ -79,7 +79,7 @@ PACK_DESCRIPTION = ("The PM kit's %s pack as a Claude Code plugin (docs/content.
 ENTRY = 'boot/hook.py'
 # The plugin's hooks: (event, matcher or None, the part boot/hook.py runs or None). The kit header
 # runs at every session and subagent start; the coordinator rules at a session's start, resume or
-# compact. The guard (PreToolUse) and the PM checklist are in settings (kitlib.machinesetup).
+# compact. The guard (PreToolUse) is in settings (kitlib.machinesetup).
 HOOKS = (
     ('SessionStart', 'startup|resume|clear|compact', None),
     ('SessionStart', 'startup|resume|compact', 'coordinator'),
@@ -117,8 +117,7 @@ def _plugin_deny(server, plugin=None):
 USER_MCP = {'suno': 'mcp__suno'}
 # SESSION_CUT: the tools and MCP servers it starts without, each a permissions.deny entry, a bare
 # tool name or an MCP server's entry from _plugin_deny or USER_MCP, so mcp_deny_names() gives it
-# and `launch.py --mcp <server>` can take it back. Artifact is the PM's alone: the PM never starts
-# with these settings (kitlib.launcher.start gives a PM role none).
+# and `launch.py --mcp <server>` can take it back.
 SESSION_CUT = ('Artifact', 'NotebookEdit', 'ReportFindings', 'ScheduleWakeup', 'SendFeedback', 'Workflow',
                _plugin_deny('blender'), _plugin_deny('comfy'), USER_MCP['suno'])
 # The bundled skills hidden from the model (still /name to the owner); the artifact-* ones go with

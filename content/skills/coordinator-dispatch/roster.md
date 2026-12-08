@@ -35,4 +35,4 @@ Not installed: weak-worker -> the worker; strong-worker -> the worker raised to 
 
 ## Deep-worker requests
 
-Never a subagent dispatch. Write a self-contained brief file, then message the PM: the brief path, your session name as requester, and a slug; say in status when and why. The PM runs `python <kit>/tools/launch.py deep --plan` first. The session approves its design with you and reports to you by message; review its branch like any other, then tell the PM to stop it (`python <kit>/tools/launch.py stop --name deep-<slug>`).
+Never a subagent dispatch. Write a self-contained brief file, then start it yourself: `python <kit>/tools/launch.py deep --repo-path <repo> --brief <file> --requester <your session name> --slug <slug> --plan` first, then the same without `--plan`; say in status when and why. The session approves its design with you and reports to you by message; review its branch like any other, then stop it (`python <kit>/tools/launch.py stop --name deep-<slug>`).

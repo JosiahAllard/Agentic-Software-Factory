@@ -23,7 +23,7 @@ from kitlib.config import pointer as kpointer
 from kitlib.guard import rules
 
 from . import world as W
-from .test_pmdata_gaps import COORD, PLAIN, PM, PUBLIC, Base
+from .test_pmdata_gaps import COORD, PLAIN, PUBLIC, Base
 from .world import bash, ps
 
 
@@ -32,12 +32,12 @@ class AliasConfigCut(Base):
     a line that moves the user config or not, is left to git."""
 
     def test_builtins_and_unknown_names_pass(self):
-        self.assertIsNone(self.decide('HOME=C:/tmp/h git status', environ=PM))
-        self.assertIsNone(self.decide('git -c color.ui=never log -1', environ=PM))
+        self.assertIsNone(self.decide('HOME=C:/tmp/h git status', environ=COORD))
+        self.assertIsNone(self.decide('git -c color.ui=never log -1', environ=COORD))
         for text in ('git pu origin pmdata', 'HOME=C:/tmp/h git pu origin pmdata',
                      'git -c include.path=C:/tmp/x.cfg pu origin pmdata'):
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
 
 class ConfigPrefixes(Base):
@@ -55,17 +55,17 @@ class ConfigPrefixes(Base):
                      'git config --sys remote.private.url %s' % PUBLIC,
                      'git config --glob --ed'):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM, cwd=self.w.plain), 'git-remote-rewrite')
+                self.assert_denied(self.decide(text, environ=COORD, cwd=self.w.plain), 'git-remote-rewrite')
 
     def test_a_file_named_by_an_abbreviation_or_attached_is_judged(self):
         for text in ('git config --fil %s remote.private.url %s' % (self.cfg(), PUBLIC),
                      'git config --fil=%s remote.private.url %s' % (self.cfg(), PUBLIC),
                      'git config -f%s remote.private.url %s' % (self.cfg(), PUBLIC)):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM, cwd=self.w.plain), 'git-remote-rewrite')
+                self.assert_denied(self.decide(text, environ=COORD, cwd=self.w.plain), 'git-remote-rewrite')
 
     def test_edit_abbreviated(self):
-        self.assert_denied(self.decide('git config --ed', environ=PM), 'git-remote-rewrite')
+        self.assert_denied(self.decide('git config --ed', environ=COORD), 'git-remote-rewrite')
         self.assert_denied(self.decide('git config --edi', environ=COORD), 'git-remote-rewrite')
 
     def test_hooks_path_with_an_abbreviated_option(self):
@@ -74,7 +74,7 @@ class ConfigPrefixes(Base):
                           ('git config --glo core.hooksPath C:/x', temp_repo),
                           ('git config --sy core.hooksPath C:/x', temp_repo)):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM, cwd=cwd), 'git-hooks-path')
+                self.assert_denied(self.decide(text, environ=COORD, cwd=cwd), 'git-hooks-path')
 
     def test_reads_and_other_files_pass(self):
         other = W.fwd(os.path.join(self.w.temp, 'other.cfg'))
@@ -83,8 +83,8 @@ class ConfigPrefixes(Base):
                      'git config -f%s remote.private.url %s' % (other, PUBLIC),
                      'git config --glo user.name x'):
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
-        self.assertIsNone(self.decide('git config -f%s core.hooksPath C:/x' % other, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
+        self.assertIsNone(self.decide('git config -f%s core.hooksPath C:/x' % other, environ=COORD))
 
 
 class HomeByBuiltin(Base):
@@ -97,7 +97,7 @@ class HomeByBuiltin(Base):
                      'for ((i=$n; i<2; i++)); do git push private pmdata; done',
                      'printf %s HOME; git push private pmdata'):
             with self.subTest(text):
-                self.assertIsNone(self.decide(text, environ=PM))
+                self.assertIsNone(self.decide(text, environ=COORD))
 
 
 class HomeByCmdSet(Base):
@@ -107,7 +107,7 @@ class HomeByCmdSet(Base):
         for text in ('cmd /c "set HOME=C:/h&& git push private pmdata"',
                      'cmd.exe /c "set USERPROFILE=C:\\h& git push private pmdata"'):
             with self.subTest(text):
-                self.assert_denied(self.decide(text, environ=PM), 'git-push-pmdata')
+                self.assert_denied(self.decide(text, environ=COORD), 'git-push-pmdata')
                 self.assertIsNone(self.decide(text))
 
 
@@ -118,16 +118,15 @@ class ConfigComputed(Base):
     def test_a_computed_config_word_counts_as_a_write(self):
         for text, shell in (('git config $K', bash), ('git config "$K"', bash), ('git config --add $K', bash),
                             ('git config @a', ps), ('git config $k', ps), ('git remote @a', ps)):
-            for label, env in (('pm', PM), ('coordinator', COORD)):
-                with self.subTest(text=text, session=label):
-                    self.assert_denied(self.decide(text, environ=env, shell=shell), 'git-remote-rewrite')
+            with self.subTest(text=text, session='coordinator'):
+                self.assert_denied(self.decide(text, environ=COORD, shell=shell), 'git-remote-rewrite')
             with self.subTest(text=text, session='owner'):
                 self.assertIsNone(self.decide(text, shell=shell))
 
     def test_a_quoted_at_sign_and_no_record_pass(self):
-        self.assertIsNone(self.decide("git config '@a'", environ=PM, shell=ps))
+        self.assertIsNone(self.decide("git config '@a'", environ=COORD, shell=ps))
         os.remove(self.record)
-        self.assertIsNone(self.decide('git config $K', environ=PM))
+        self.assertIsNone(self.decide('git config $K', environ=COORD))
 
 
 class MachineRecordUnreadable(Base):
@@ -140,7 +139,7 @@ class MachineRecordUnreadable(Base):
         os.remove(self.record)
         gone = os.path.join(self.w.base, 'gone')
         self.w.user_config({'pm_data': {'path': gone}})
-        d = self.decide('git push origin kit/wt', environ=PM)
+        d = self.decide('git push origin kit/wt', environ=COORD)
         self.assert_denied(d, 'git-push-pmdata')
         self.assertNotIn('init --adopt', d.reason)
         g = '"%s"' % W.fwd(gone)
@@ -154,7 +153,7 @@ class MachineRecordUnreadable(Base):
         # the real locate, under the test fence's pointer: one naming no folder is BAD, so the
         # machine config cannot be read and pm_data names no path; the refusal takes the pointer's
         with mock.patch.dict(os.environ, {kpointer.FENCE_ENV: gone}):
-            d = self.decide('git push origin kit/wt', environ=PM)
+            d = self.decide('git push origin kit/wt', environ=COORD)
             self.assert_denied(d, 'git-push-pmdata')
             self.assertIn('no folder at', d.reason)
             self.assertIn('worktree unlock "%s"' % W.fwd(gone), d.instead)
@@ -193,7 +192,7 @@ class CallSubexpression(Base):
             with self.subTest(label):
                 self.assert_denied(self.decide(self.TEXT, sub=sub, environ=env, shell=ps), 'unreadable-kept')
         # an unclean line too (the unclosed quote): the fallback judges it the same way
-        self.assert_denied(self.decide(self.TEXT + "; echo 'x", environ=PM, shell=ps), 'unreadable-kept')
+        self.assert_denied(self.decide(self.TEXT + "; echo 'x", environ=COORD, shell=ps), 'unreadable-kept')
 
 
 class UnknownDirectory(Base):

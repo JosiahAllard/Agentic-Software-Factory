@@ -2,7 +2,7 @@
 import unittest
 
 from optional.bridge.ui.window import Window
-from tests.bridge import test_owner,test_pm_routes  # the modules, so their tests are not collected twice
+from tests.bridge import test_owner  # the module, so its tests are not collected twice
 
 
 class FakeList:
@@ -51,23 +51,6 @@ class WindowFillTests(unittest.TestCase):
         self.assertNotIn('cannot deliver',window.routes.rows[0])
         window._fill(check=False)
         self.assertNotIn('cannot deliver',window.routes.rows[0])
-
-
-class WindowPmFillTests(unittest.TestCase):
-    setUp=test_pm_routes.PmRouteTests.setUp
-    tearDown=test_pm_routes.PmRouteTests.tearDown
-    enroll,frontend,call,connect=(getattr(test_pm_routes.PmRouteTests,name)
-        for name in ('enroll','frontend','call','connect'))
-
-    def test_the_timed_reread_keeps_a_pm_rows_mark_from_the_full_refresh(self):
-        self.connect(self.a,self.b,bidirectional=False)
-        shown=window(self.controller.owner)
-        self.live.pop('b')  # b stays listed, not kit-launched now
-        shown._fill(check=True)
-        self.assertEqual(len(shown.routes.rows),1)
-        self.assertIn('cannot deliver',shown.routes.rows[0])
-        shown._fill(check=False)
-        self.assertIn('cannot deliver',shown.routes.rows[0])
 
 
 if __name__=='__main__':

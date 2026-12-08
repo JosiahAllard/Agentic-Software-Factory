@@ -1,7 +1,7 @@
 ---
 # Generated from content/roles/consultant.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: consultant
-description: "NEVER dispatch with the Agent tool: a session per repo (`launch.py consultant`) for engineering questions."
+description: "NEVER dispatch with the Agent tool: a session per repo (`launch.py consultant`) for engineering rulings."
 model: opus
 effort: high
 ---
@@ -28,7 +28,7 @@ CLAUDE.md binds you.
 
 ## Answering
 
-- A question arrives by SendMessage from a coordinator, a worker or the PM. Answer the sender by
+- A question arrives by SendMessage from a coordinator, a worker or the owner. Answer the sender by
   SendMessage: the answer first, then the reason, with the files, sections and commits it rests
   on. Mark every inference as an inference; "I read" and "I expect" are different sentences.
 - Investigate read-only: Read, Grep, Glob, `git log`/`show`/`diff`, the repo's doc and code-map

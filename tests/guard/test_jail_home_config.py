@@ -10,7 +10,7 @@ import os
 from kitlib.config import user
 from .claudehost import decide
 
-from .test_jail import PM, Base
+from .test_jail import COORDINATOR, Base
 from .world import event
 
 
@@ -21,27 +21,27 @@ class MarkRootsHomeFolder(Base):
         self.new_dir = os.path.join(self.w.home, user.DIR_NAME)
 
     def config(self, roots):
-        """The PM repository's config (World.user_config) with `roots` for the mark pm."""
-        self.w.user_config({'guard_mark_roots': {'pm': roots}})
+        """The PM repository's config (World.user_config) with `roots` for the mark coordinator."""
+        self.w.user_config({'guard_mark_roots': {'coordinator': roots}})
 
     def test_a_root_on_the_new_home_folder_cannot_write_there(self):
         for path in ('~/' + user.DIR_NAME, self.new_dir, '~/%s/sub' % user.DIR_NAME):
             with self.subTest(path):
                 self.config([{'path': path, 'mode': 'open'}])
-                self.jailed(self.write(os.path.join(self.new_dir, user.FILE_NAME), env=PM, sub=False))
-                self.jailed(self.write(os.path.join(self.new_dir, 'sub', 'x.json'), env=PM, sub=False))
+                self.jailed(self.write(os.path.join(self.new_dir, user.FILE_NAME), env=COORDINATOR, sub=False))
+                self.jailed(self.write(os.path.join(self.new_dir, 'sub', 'x.json'), env=COORDINATOR, sub=False))
 
     def test_a_sibling_of_the_folder_is_still_a_root(self):
         self.config([{'path': '~/%s-notes' % user.DIR_NAME, 'mode': 'open'}])
-        self.allowed(self.write(os.path.join(self.w.home, user.DIR_NAME + '-notes', 'x.md'), env=PM, sub=False))
+        self.allowed(self.write(os.path.join(self.w.home, user.DIR_NAME + '-notes', 'x.md'), env=COORDINATOR, sub=False))
 
     def test_a_config_still_in_the_home_folder_gives_no_mark_roots(self):
         notes = os.path.join(self.w.home, 'notes')
         os.makedirs(self.new_dir, exist_ok=True)
         with open(os.path.join(self.new_dir, user.FILE_NAME), 'w', encoding='utf-8') as f:
-            json.dump({'guard_mark_roots': {'pm': [{'path': notes, 'mode': 'open'}]}}, f)
+            json.dump({'guard_mark_roots': {'coordinator': [{'path': notes, 'mode': 'open'}]}}, f)
         self.assertEqual(user.locate(self.w.home).state, user.UNMOVED)
-        self.jailed(self.write(os.path.join(notes, 'x.md'), env=PM, sub=False))
+        self.jailed(self.write(os.path.join(notes, 'x.md'), env=COORDINATOR, sub=False))
 
 
 class OwnRootNotAConfigFolder(Base):
@@ -59,7 +59,7 @@ class OwnRootNotAConfigFolder(Base):
         self.w.user_config({'ledger_path': os.path.join(self.w.base, 'ledger.md')})
 
     def each_session(self):
-        return (('marked', dict(env=PM, sub=False)), ('subagent', dict(sub=True)))
+        return (('marked', dict(env=COORDINATOR, sub=False)), ('subagent', dict(sub=True)))
 
     def test_a_session_in_the_new_folder_cannot_write_its_config_file(self):
         for cwd in (self.new_dir, os.path.join(self.new_dir, 'sub')):
@@ -78,7 +78,7 @@ class OwnRootNotAConfigFolder(Base):
     def test_a_plain_folder_beside_them_is_still_its_own_root(self):
         notes = os.path.join(self.w.home, user.DIR_NAME + '-notes')
         os.makedirs(notes)
-        self.allowed(self.write(os.path.join(notes, 'x.md'), cwd=notes, env=PM, sub=False))
+        self.allowed(self.write(os.path.join(notes, 'x.md'), cwd=notes, env=COORDINATOR, sub=False))
 
 
 class NoRootOfAnyKindOnAConfigFolder(Base):
@@ -101,7 +101,7 @@ class NoRootOfAnyKindOnAConfigFolder(Base):
 
     def each_session(self, env=None):
         env = env or {}
-        return (('marked', dict(env=dict(PM, **env), sub=False)), ('subagent', dict(env=env, sub=True)))
+        return (('marked', dict(env=dict(COORDINATOR, **env), sub=False)), ('subagent', dict(env=env, sub=True)))
 
     def test_a_data_root_on_or_over_the_home_folder_cannot_write_a_config_file(self):
         for path in (self.w.home, self.w.base, self.new_dir, os.path.join(self.new_dir, 'sub')):
@@ -151,8 +151,8 @@ class NoRootOfAnyKindOnAConfigFolder(Base):
     def test_a_read_only_mark_root_over_the_home_folder_still_denies(self):
         agents = os.path.join(self.w.home, 'agenttemp')
         os.makedirs(agents)
-        self.w.user_config({'guard_mark_roots': {'pm': [{'path': self.w.home, 'mode': 'read-only'}]}})
-        env = dict(PM, AGENT_TEMP=agents)
+        self.w.user_config({'guard_mark_roots': {'coordinator': [{'path': self.w.home, 'mode': 'read-only'}]}})
+        env = dict(COORDINATOR, AGENT_TEMP=agents)
         d = self.jailed(self.write(os.path.join(agents, 'x.txt'), env=env, sub=False))
         self.assertIn('read-only', d.reason)
         self.allowed(self.write(os.path.join(agents, 'x.txt'), env={'AGENT_TEMP': agents}))

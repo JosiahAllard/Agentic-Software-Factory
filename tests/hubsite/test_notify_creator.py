@@ -1,5 +1,5 @@
 """kitlib.hubsite.api pending: an item is for the session that created it (its `from` key) until
-that session handles it. Nothing hands it to the PM, however long it waits and whether or not its
+that session handles it. Nothing hands it to anyone else, however long it waits and whether or not its
 session still runs (docs/hub-pm.md "Who handles a pending item").
 """
 import threading

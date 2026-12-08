@@ -9,8 +9,7 @@
   `hub.store`, else `hub/` in the PM data worktree (docs/pm-data-branch.md). `--store PATH` serves a
   scratch copy with git sync off and no push notifications. The server needs no `hub` key: without one
   every default holds, so a trial run with `--store` never writes the key; the owner writes it only for
-  the live store. The PM session-start checklist (docs/pm-start.md) runs its
-  site checks with the key's settings or the defaults; writing the key does not switch it.
+  the live store.
 - `hub.py serve` raises itself to normal priority at start (`kitlib.proc.process.raise_to_normal`), never lowering it or going above normal: the autostart task runs at Task Scheduler's default priority 7, below normal, and the git calls it starts would inherit that and starve while runs keep every core busy. A raise that fails is one NOTE line.
 - `hub.py status` prints the running server's health, one line each: `revision N`, `store ...`,
   `store: damaged files set aside in _corrupt/ (remove once read): ...` while the store's
@@ -94,8 +93,8 @@
   The warning: one error line in the hub log and a `code` object, `{"stale", "restart"}`, in GET
   health (the local listener; the tunnel's fixed health carries none) and GET snapshot
   (`kitlib.hubclient.codestale`). `restart` is the owner's to-do: `python <kit>/tools/hub.py restart`,
-  or, with no autostart task, `hub.py stop` then `hub.py serve`. Three places show it: the page's
-  banner (`#codeerr`), a `hub: WARN` line in the PM session-start checklist (docs/pm-start.md), and, once the
+  or, with no autostart task, `hub.py stop` then `hub.py serve`. Two places show it: the page's
+  banner (`#codeerr`) and, once the
   server will not restart itself onto the new code, the `hub stale-code` job event (pushed to nobody), once
   per process (docs/hub-push.md "Timed jobs"). `hub.py status` prints it as
   its `code:` line. `web/` (`index.html`, `hub.css` and the `hub-*.js` scripts) is read from disk per request (`httpd.static_file`), so a

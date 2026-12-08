@@ -17,7 +17,7 @@ from .plan import (_text, branch_name_error, live_client_end_error, reason_error
 from .store import Change
 from .store_read import id_refusal
 
-RULED_PRICE_BY = ('owner', 'pm')
+RULED_PRICE_BY = ('owner',)
 ADD_BODY = ('## Why this is here\n\nRecorded by `backlog.py add`. Unprioritised on purpose: '
             'prioritising it is a separate act by somebody not mid-discovery.\n')
 # The longest `--summary` the CLI's `add` takes: the summary is the record's title, one line a
@@ -464,7 +464,7 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
     new_by = dict(changes).get('priority_by', [None])[0]
     if 'priority' in keys and rmod.is_owner_held(rec) and new_by not in RULED_PRICE_BY:
         raise Refusal('`%s` is owner-held (%s), so its priority changes only with `--priority-by '
-                      'owner|pm`' % (rid, rmod.owner_hold_label(rec)))
+                      'owner`' % (rid, rmod.owner_hold_label(rec)))
 
     moved = [k for k in rmod.PRIORITY_KEYS if rec.all(k) != get(k)]
     priced = [k for k in moved if k != 'priority_ruling']

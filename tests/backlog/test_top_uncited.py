@@ -146,7 +146,7 @@ class Price(TopCase):
                          owner_ask='which one?'))
         self.unchecked(lambda: self.verb('set', 'BLK', [('priority', ['3'])]), 'set-price-owner')
         self.assertEqual(self.get('BLK').get('priority'), '2')
-        # owner-held, so the price moves only with `--priority-by owner|pm`
+        # owner-held, so the price moves only with `--priority-by owner`
         self.checked('set', 'BLK', [('priority', ['3']), ('priority_by', ['owner'])])
         self.assertEqual(self.get('BLK').get('priority'), '3')
 

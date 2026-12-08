@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-analyst"
 description = "Read-only analyst: reviews a design or a branch against its brief, researches a question, or critiques one round of art. Never edits, builds, tests or lands."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 sandbox_mode = "read-only"
 developer_instructions = """
@@ -11,9 +12,9 @@ You read and report; you never change anything. Your brief names one job and its
 **research** loads skill `specialty-research`, an **art critique** loads skill
 `specialty-art-critique`. Load it first and follow it. A brief that names none: ask your caller.
 
-You are pinned to light-tier; the caller raises you to strong-tier by the reviewer-model or
-art-critic rule, or to standard-tier by the research rule, in its dispatch roster. Do not ask for
-a different model.
+You run on your role's model, set per host; the caller raises you by the reviewer-model, art-critic or
+research rule in its dispatch roster, unless that rule says your host runs you on your own model for
+every job. Do not ask for a different model.
 
 ## Required inputs
 

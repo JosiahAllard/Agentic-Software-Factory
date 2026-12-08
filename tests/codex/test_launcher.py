@@ -11,6 +11,7 @@ from hosts.codex.adapter.launcher import BRIDGE_ANSWER, execute, plan, launch_en
 from hosts.codex.adapter import content
 from hosts.codex.adapter.kit import catalog
 from kitlib import kitroot
+from kitlib.host import registry
 from tests import gitfixture
 from tests.guard.world import World
 from tests.realgit import real_git
@@ -35,11 +36,11 @@ class Launcher(unittest.TestCase):
         return plan(role, cwd or self.world.wt, "task-1", self.brief, classify=self.world.classify,
                     codex_exe=self.codex_exe, **kwargs)
 
-    def test_worker_uses_existing_worktree_and_inherits_model(self):
+    def test_worker_uses_existing_worktree_and_its_tiers_model(self):
         result = self.build()
         self.assertEqual(result.cwd, self.world.wt)
         self.main_of.assert_called_once()
-        self.assertNotIn("--model", result.argv)
+        self.assertEqual(result.argv[result.argv.index("--model") + 1], dict(registry.host("codex").tiers)["standard"])
         self.assertNotIn("--worktree", result.argv)
         self.assertIn("--no-daemon", result.argv)
         self.assertEqual(result.environment["PM_KIT_ROLE"], "worker")

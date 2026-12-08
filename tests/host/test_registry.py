@@ -218,11 +218,15 @@ class Validation(Case):
         del data['claude']['role_models']
         self.assertEqual(registry.host('claude', self.put(data)).role_models, ())
 
-    def test_the_kit_runs_deep_worker_on_fable_on_claude_alone(self):
+    def test_the_kit_runs_deep_worker_on_fable_on_claude_and_the_analyst_on_codexs_strong_model(self):
         hosts = registry.load()
         self.assertEqual(dict(hosts['claude'].role_models), {'deep-worker': 'fable'})
-        self.assertEqual({n: h.role_models for n, h in hosts.items() if n != 'claude'},
-                         {n: () for n in hosts if n != 'claude'})
+        codex = hosts['codex']
+        self.assertEqual(dict(codex.role_models)['analyst'], dict(codex.tiers)['strong'])
+        self.assertEqual(dict(codex.tiers)['strong'], dict(codex.tiers)['deep'])
+        self.assertEqual(set(dict(codex.role_models)), {'analyst'})
+        self.assertEqual({n: h.role_models for n, h in hosts.items() if n not in ('claude', 'codex')},
+                         {n: () for n in hosts if n not in ('claude', 'codex')})
 
     def test_the_hook_data_is_read_and_matches_names_and_prefixes(self):
         hook = registry.host('claude', self.put(kit_hosts())).hook

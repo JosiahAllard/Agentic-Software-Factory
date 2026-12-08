@@ -3,10 +3,10 @@ that is built takes its primitives from its module (BUILT); every other primitiv
 raises PlatformUnsupported naming itself and its area. Never a primitive that silently does less
 (docs/modules/base-design.md "Contract"). Every area is built, so no stub is bound today."""
 from kitlib.platform import PlatformUnsupported, api
-from kitlib.platform.linux import cpu, hardware, locks, process
+from kitlib.platform.linux import cpu, hardware, locks, process, system
 
 # area -> the module that provides its primitives
-BUILT = {'process': process, 'hardware': hardware, 'affinity': cpu, 'files': locks}
+BUILT = {'process': process, 'hardware': hardware, 'affinity': cpu, 'files': locks, 'system': system}
 
 
 def _stub(name, area, slice_number):

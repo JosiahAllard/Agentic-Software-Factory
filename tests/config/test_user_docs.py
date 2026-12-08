@@ -189,7 +189,7 @@ class DocTest(unittest.TestCase):
 
 
 class MoveDocTest(unittest.TestCase):
-    """docs/kit-json.md "Moving the machine config folder" and "The PM repo pointer" say what the
+    """docs/kit-json.md "Moving the machine config folder" and "The data repo pointer" say what the
     kit does now: the PM repository is read, the session start names a home leftover with its
     remove command and the integrity line, and a copy that still reads the home folder is listed."""
 
@@ -207,9 +207,9 @@ class MoveDocTest(unittest.TestCase):
 
     def test_the_move_section_names_the_session_start_lines(self):
         from kitlib.config import copies
-        from kitlib.pmstart import configcheck
+        from kitlib.coordinatorstart import configcheck
         move = self.sections()['Moving the machine config folder']
-        self.assertIn('`kitlib.pmstart.configcheck`', move)
+        self.assertIn('`kitlib.coordinatorstart.configcheck`', move)
         self.assertIn(configcheck.LEFTOVER.split(' (')[0], move)
         self.assertIn("Remove-Item -LiteralPath '<file>'", move)
         for line in (configcheck.NEVER, configcheck.DIRTY, configcheck.NOT_OWNER):
@@ -219,7 +219,7 @@ class MoveDocTest(unittest.TestCase):
         self.assertNotIn('FALLBACK', move)
 
     def test_the_pointer_section_says_the_kit_reads_through_it(self):
-        pointer = self.sections()['The PM repo pointer']
+        pointer = self.sections()['The data repo pointer']
         self.assertNotIn('Nothing reads it for config yet', pointer)
         self.assertIn('The kit reads the machine config through it', pointer)
 

@@ -478,6 +478,11 @@ def build(settings, sources, log=None):
             api.refile_later = refiler.kick
         if timed is not None:
             api.jobs_status = timed.status   # GET health `jobs` (Api.jobs_seen)
+            # the restart job's owner starts (kitlib.hubjobs.coord_restart "Owner starts"): it
+            # publishes its hooks on sources as it is made; the kick runs it now
+            sources.run_job = timed.run_now
+            api.coord_start = getattr(sources, 'coord_start', None)
+            api.coord_starts = getattr(sources, 'coord_starts', None)
         hub = Hub(settings, store, api, views, creds, listeners, sync, views_b, notes, log,
                   tunnel=said, stopping=stopping, push=pusher, jobs=timed,
                   tokens=sources.tokens, code=stamp_folders(sources.jobs))

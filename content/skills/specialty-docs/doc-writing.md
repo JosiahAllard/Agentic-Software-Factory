@@ -32,4 +32,4 @@
 6. Then find every doc that asserted its absence: grep the CONCEPT (every file naming the feature) and read the hits, never only the phrases you just edited (an unlock command once left several "no unlock command" claims behind).
 7. Keep kinds of evidence apart: a passing unit or adapter test, a metadata check and observed behaviour in a real install are different claims; never collapse them into "it works".
 
-Details: the repo's doc rules (`python <kit>/tools/doc_index.py -C <worktree> --find docs`).
+Details: the repo's doc rules (`python <kit>/tools/doc_index.py -C <worktree> --find docs`; tool `doc_find` first, entries only; CLI fallback).

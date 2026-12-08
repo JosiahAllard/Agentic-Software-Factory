@@ -10,11 +10,13 @@ from unittest import mock
 
 from kitlib import coordinatorstart
 from kitlib.config import ConfigError
+from kitlib.git import cmd as gitcmd
 from kitlib.host.registry import PLUGIN_NAME
 from kitlib.lock import api
 from kitlib.records import landing
 from tests.home import machine_config
 from tests.lock.helpers import OWNER, StoreCase
+from tests.platform import fakeproc
 from tests.realgit import real_git
 
 # the coordinator rules hook as the plugin's hooks.json runs it (boot/hook.py, its coordinator part)
@@ -51,23 +53,18 @@ class RenderTest(unittest.TestCase):
             out = coordinatorstart.render(env=COND, path=p, live=False)
         self.assertEqual(out, "Coordinator session start:\n- one\n- two")
 
-    def test_pricing_line_prices_at_start_and_leaves_follow_ups_unpriced(self):
+    def test_pricing_line_prices_every_unpriced_record_at_start(self):
         with tempfile.TemporaryDirectory() as d:
             p = write(os.path.join(d, "c.json"), json.dumps({"coordinator_start": {"pricing_pass": True}}))
             out = coordinatorstart.render(env=COND, path=p, live=False)
         self.assertEqual(len(out.splitlines()), 2, out)   # the heading and one line
         line = out.splitlines()[1]
-        self.assertTrue(line.startswith("- Pricing pass and backlog audit before your first dispatch, "
-                                        "follow-up records excepted"), line)
+        self.assertTrue(line.startswith("- Pricing pass and backlog audit before your first dispatch: run"), line)
         for want in ("python <kit>/tools/backlog.py -C <repo> list --needs-priority",
-                     "A follow-up record (filed from a finding on a branch, a review or a worker's report; "
-                     "a new one says so in its summary) stays unpriced until you or the PM promote it",
-                     "Check every other unpriced open record (an owner story, a record from the PM's brief) "
-                     "for duplicates, size and fit",
+                     "Check every unpriced open record, follow-ups included",
+                     "for duplicates, size and fit (skill backlog-pricing step A), then price each 1-5",
                      "--priority-by agent",
-                     "then price it 1-5", "Promote a follow-up at any time by pricing it",
-                     "When `next --all` lists fewer startable records than you have free slots",
-                     "price only those you pull now; never a sweep",
+                     "Mid-session a follow-up stays unpriced until you pull it, or you or the PM price it",
                      "`next` never offers an unpriced record",
                      "under `unprioritised+open`, not under `held` (`held` = blocked)",
                      "goes to the PM", "never ask the owner directly"):
@@ -75,7 +72,7 @@ class RenderTest(unittest.TestCase):
         # Withdrawn wording: no pass at all, unpriced called held, the capped-offer and duplicate triggers.
         for gone in ("No start-up pricing pass", "is held", "stay held", "held is not waiting",
                      "`next` offers fewer items", "duplicates or replaces a priced one", "each unpriced",
-                     "work set", "this set"):
+                     "work set", "this set", "never a sweep", "follow-up records excepted"):
             self.assertNotIn(gone, line)
         # "held" only where it is true: the banner's group, twice, and "owner-held".
         self.assertEqual(line.count("held"), 3, line)
@@ -263,6 +260,13 @@ class MachineTest(StatusCase):
             coordinatorstart.machine(ENTRY, run, reader({}), NOW, "H")
 
 
+class RunTest(unittest.TestCase):
+    def test_a_path_with_a_byte_cp1252_lacks_is_read_as_utf8(self):
+        run = fakeproc.bytes_run(b'C:/x/\xc3\x81rbol/.git\n')     # C3 81: 0x81 is undefined in cp1252
+        with mock.patch.object(gitcmd, 'subprocess_run', run):
+            self.assertEqual(coordinatorstart._run(['git', 'rev-parse']), 'C:/x/\xc1rbol/.git\n')
+
+
 class OthersTest(unittest.TestCase):
     def procs(self):
         rc = '"C:/tools/claude.exe" --remote-control "%s" -n x'
@@ -312,7 +316,8 @@ class ContextTest(unittest.TestCase):
         empty = os.path.join(tempfile.gettempdir(), "coordinatorstart-test-no-notes")   # never holds a note
         base = dict(env={"CLAUDE_CONFIG_DIR": "C:/u/.claude-ex2", "AGENT_TEMP": empty, "TEMP": empty},
                     cwd=ROOT + "/alpha", now=NOW,
-                    procs=[], run=run, read=reader(files), kit="H", pid=1, pm_cfg=self.PM, machine_cfg={})
+                    procs=[], run=run, read=reader(files), kit="H", pid=1, pm_cfg=self.PM, machine_cfg={},
+                    repo_checks=())     # the repo checks read no folder here: tests/coordinatorstart/test_repochecks.py
         base.update(kw)
         return coordinatorstart.context(dict(dict(repos_root=ROOT), **cfg), **base)
 
@@ -419,7 +424,7 @@ class ContextTest(unittest.TestCase):
             text = coordinatorstart.context(
                 {"repos_root": ROOT, "cap": {"alpha": [{"cap": 4}]}},
                 env={"AGENT_TEMP": d}, cwd=ROOT + "/alpha", now=NOW, procs=[], run=lambda a, timeout=10: "G",
-                kit="H", pid=1, pm_cfg={"sessions_file": p}, machine_cfg={})
+                kit="H", pid=1, pm_cfg={"sessions_file": p}, machine_cfg={}, repo_checks=())
         self.assertIn("- agent cap 4", text)
 
     def test_repos_root_comes_from_the_config(self):

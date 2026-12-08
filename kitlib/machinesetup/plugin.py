@@ -22,8 +22,15 @@ Only folders in the refresh set (kitlib.launcher.accounts.account_folders) are i
 --config-dir folder outside it would never be updated by tools/plugin_refresh.py or pm_start, so it
 is a note giving the hand commands, and the export change is still made for them.
 
+Each pack plugin (registry.plugin_ids past the core; docs/content.md "Packs") follows the core:
+the migrate installs it too (kitlib.pluginsource.refresh.pack_steps), unless its enabledPlugins
+entry is false or any other value but true, which is a note and left alone (an install writes it
+true). A refresh-set folder whose core is enabled and migrated but whose install record lacks a
+pack the export's marketplace lists gets one change of its own (_install_packs: a refresh of that
+folder, which installs it).
+
 After the installs, each refresh-set folder whose plugin is enabled (before this run, or by its
-install change) gets one more change (_plan_settings, edit_settings): the machine-lock tools' allow
+install change) gets one more change (_plan_settings, edit_settings): the kit plugin's MCP tools' allow
 rules and the drop of the kit SessionStart entries the plugin also runs (settings.plugin_edit),
 re-read and recomputed on the file the CLI left, with its own .bak.
 """
@@ -81,9 +88,13 @@ def survey(plan, ctx):
     candidates, outside = _split(candidates, ctx.home)
     for d in outside:
         plan.note('plugin', _outside_note(d, s.export_dir))
-    todo = []
+    todo, pack_todo = [], []
+    ids = plugin_refresh.pack_ids(s.export_dir)
     for d, path, have in candidates:
+        missing = _missing_packs(plan, d, path, ids)
         if have is True and plugin_state.migrated(state, d):
+            if missing:
+                pack_todo.append((d, path, missing))
             continue
         if have is True:
             plan.note('plugin', '%s: the kit plugin is enabled but was not installed from the export '
@@ -91,16 +102,20 @@ def survey(plan, ctx):
                                 'from the export. The old copy in its plugins cache is left: '
                                 'docs/plugin-source.md "Migrating"' % d)
         todo.append((d, path))
-    runner = ctx.host.plugin_runner(ctx.home) if todo else None
-    if todo and (runner is None or not runner.available()):
+    runner = ctx.host.plugin_runner(ctx.home) if todo or pack_todo else None
+    if (todo or pack_todo) and (runner is None or not runner.available()):
         for d, path in todo:
-            wait = '' if enabled(path, pid) is True else ('; the lock tools\' allow rules and the kit '
+            wait = '' if enabled(path, pid) is True else ('; the MCP tools\' allow rules and the kit '
                                                          'SessionStart hook drop wait for it')
             plan.note('plugin', '%s: the kit plugin is not enabled and no claude CLI is on PATH; once it '
                                 'is, run %s%s' % (d, plugin_refresh.migrate_cmd(d), wait))
-        todo = []
+        cli = registry.default_profile().cli_program
+        for d, path, missing in pack_todo:
+            plan.note('plugin', '%s: the pack plugin %s is not installed and no %s CLI is on PATH; once '
+                                'it is, run %s --folder "%s"' % (d, ', '.join(missing), cli, plugin_layout.refresh_cmd(), d))
+        todo, pack_todo = [], []
     edits = [(d, path) for d, path, have in candidates if have is True or (d, path) in todo]
-    if not todo and not outside:                 # an outside folder's hand steps need the export
+    if not todo and not pack_todo and not outside:   # an outside folder's hand steps need the export
         _plan_settings(plan, ctx, edits, pid)
         return
     sha, _why = plugin_layout.tracking_main(ctx.kit, s.remote)
@@ -121,7 +136,33 @@ def survey(plan, ctx):
                  lambda d=d, path=path, bak=bak: _install(ctx, s, runner, d, path, pid, bak),
                  undo='copy "%s" over "%s"; to run it again: %s (it removes the marketplace first, its '
                       'failure tolerated)' % (bak, path, plugin_refresh.migrate_cmd(d)))
+    for d, path, missing in pack_todo:
+        bak = free_name('%s.machine-setup-%s-pack.bak' % (path, ctx.today))
+        steps = '; '.join('%s plugin install %s -s user' % (registry.default_profile().cli_program, p)
+                          for p in missing)
+        plan.add('plugin', '%s: install the kit pack plugin %s from the export (a refresh of this folder: %s; '
+                           'settings.json backed up first: %s)' % (d, ', '.join(missing), steps, os.path.basename(bak)),
+                 lambda d=d, path=path, missing=missing, bak=bak: _install_packs(ctx, s, runner, d, path, missing, bak),
+                 undo='copy "%s" over "%s"; to run it again: %s --folder "%s"'
+                      % (bak, path, plugin_layout.refresh_cmd(), d))
     _plan_settings(plan, ctx, edits, pid)
+
+
+def _missing_packs(plan, d, path, ids):
+    """The pack plugin ids of `ids` (those the export's marketplace lists) account folder `d`
+    (settings.json at `path`) should get: each one its install record lacks, past one its
+    enabledPlugins entry sets to anything but true (a note, left alone: an install writes it true)."""
+    from kitlib.launcher import accounts
+    missing = []
+    for pack in ids:
+        have = enabled(path, pack)
+        if have is not ABSENT and have is not True:
+            if have is not None:
+                plan.note('plugin', '%s: enabledPlugins["%s"] is %s; left as is' % (path, pack, json.dumps(have)))
+            continue
+        if accounts.installed_path(d, pack) is None:
+            missing.append(pack)
+    return missing
 
 
 def owns_settings(d, path, ctx):
@@ -165,7 +206,7 @@ def _plan_settings(plan, ctx, folders, pid):
             continue
         what = []
         if added:
-            what.append('add %d allow rules for the lock tools (%s)' % (len(added), ', '.join(added)))
+            what.append('add %d allow rules for the kit plugin\'s MCP tools (%s)' % (len(added), ', '.join(added)))
         if dropped:
             what.append('remove %d kit %s entries the plugin runs (%s)'
                         % (len(dropped), settings.REPLACED_EVENT, '; '.join(sorted(set(dropped)))))
@@ -203,7 +244,7 @@ def edit_settings(kit, home, path, bak, pid):
     a JSON object whose enabledPlugins[pid] is true; settings.plugin_edit's result is written through
     settings._write (`bak` first, then a replace), or nothing when it changes nothing."""
     if enabled(path, pid) is not True:
-        raise RuntimeError('enabledPlugins["%s"] in %s is not true; the lock tools\' allow rules and the kit '
+        raise RuntimeError('enabledPlugins["%s"] in %s is not true; the MCP tools\' allow rules and the kit '
                            '%s entries are left' % (pid, path, settings.REPLACED_EVENT))
     with open(path, 'rb') as f:
         raw = f.read()
@@ -241,13 +282,38 @@ def _is_default(d, home):
     return accounts.is_default(d, home)
 
 
-def _install(ctx, s, runner, d, path, pid, bak):
-    from kitlib.pluginsource import refresh as plugin_refresh
+def _backup(path, bak):
     if os.path.isfile(path):
         with open(path, 'rb') as f:
             raw = f.read()
         with open(bak, 'xb') as f:
             f.write(raw)
+
+
+def _install_packs(ctx, s, runner, d, path, missing, bak):
+    """The pack install change: a refresh of folder `d` (its pack_steps install each missing pack),
+    settings.json copied to `bak` first; RuntimeError when it fails or leaves a pack not installed
+    or not enabled."""
+    from kitlib.launcher import accounts
+    from kitlib.pluginsource import refresh as plugin_refresh
+    _backup(path, bak)
+    lines = []
+    rc = plugin_refresh.refresh(ctx.kit, s, [d], lines.append, apply=True, runner=runner)
+    if rc != 0:
+        bad = [l for l in lines if l.startswith(('REFUSED', 'FAILED'))] or lines[-1:]
+        raise RuntimeError('; '.join(bad) or 'the refresh exited %d' % rc)
+    absent = [p for p in missing if accounts.installed_path(d, p) is None]
+    if absent:
+        raise RuntimeError('the refresh exited 0, but %s has no install record of %s' % (d, absent[0]))
+    off = [p for p in missing if enabled(path, p) is not True]
+    if off:
+        raise RuntimeError('the refresh exited 0, but enabledPlugins["%s"] in %s is not true (does the '
+                           'export list the pack?)' % (off[0], path))
+
+
+def _install(ctx, s, runner, d, path, pid, bak):
+    from kitlib.pluginsource import refresh as plugin_refresh
+    _backup(path, bak)
     lines = []
     rc = plugin_refresh.refresh(ctx.kit, s, [d], lines.append, apply=True, migrate=True, runner=runner)
     if rc != 0:

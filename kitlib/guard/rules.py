@@ -141,7 +141,7 @@ from .rules_edit import (BLIND_BRANCH_INSTEAD, DEV_DRIVE, DOS_WILDCARDS, GATE_RE
                          ledger_git_held, ledger_git_moves, ledger_git_path_form, ledger_git_tree_form,
                          ledger_git_unread, ledger_glob, ledger_guarded, ledger_instead, ledger_kind, ledger_rule,
                          ledger_unread, ledger_what, ledger_wide_binds, lock_state, lock_state_dir, machine_config,
-                         machine_config_folder, machine_config_refusal, main_checkout, marked_not_pm, new_worktree,
+                         machine_config_folder, machine_config_refusal, main_checkout, new_worktree,
                          only_new, outer_shell, pm_data_unknown, prefix_end, session_mark, short_parts, stream_free,
                          switch_creates_here, unplaced, unplaced_branch_instead, unprefixed, whole_line,
                          worktree_alternative, write_jail)
@@ -200,7 +200,7 @@ from .rules_gitref import (BRANCH_FLAGS, BRANCH_VALUES, CHECKOUT_FLAGS, CHECKOUT
                            cleanup_session, fetch_dst_ref, fetch_refs, git_branch_delete, git_shared_push,
                            git_shared_ref, git_shared_ref_forms, git_worktree_remove, history_tool_refs, main_names,
                            notes_refs, per_worktree_ref, pull_refs, rebase_refs, ref_delete_hint, ref_name_ok,
-                           remote_refs, replace_refs, scratch_ref, shared_ref_held, stale_mark_word, stray_ref,
+                           remote_refs, replace_refs, scratch_ref, stale_mark_word, stray_ref,
                            symbolic_ref_refs, tag_refs, worktree_add_refs)
 
 
@@ -210,8 +210,8 @@ def decide(event, ctx=None, environ=None, profile=None, review=None):
     """The Decision on the kitlib.host.Action `event`: 'allow', or the first rule's deny or ask. With no `ctx`, a context.Ctx of
     `environ` (default os.environ) and the host `profile` (a HostProfile or a callable returning one) is built here, so its reads
     fail inside decide. The shared rules judge first, so a call they refuse is refused as it always was; a call they allow or ask
-    then meets the role policy (kitlib.guard.rolepolicy; its refusal wins over an ask), which is off for a role whose .kit.json
-    entry names no mode, and, when it adds write-jail roots, the shared rules again. Each refusal meets its rule's mode
+    then meets the role policy (kitlib.guard.rolepolicy; its refusal wins over an ask): its always-on kit-mcp-grant, then the
+    rest, off for a role whose .kit.json entry names no mode, and, when it adds write-jail roots, the shared rules again. Each refusal meets its rule's mode
     (kitlib.guard.modes): an allow that a warn-mode rule refused carries the warnings (rule WARNED, reason WARNING plus each
     refusal's reason), each quoting at most CITE_MAX characters of a shell call's text (refuse, cited). `review`, the hook
     adapter's review reader maker, is set as ctx.review when given (context.Ctx.agent_review)."""

@@ -3,6 +3,7 @@ import re
 import unittest
 
 from kitlib.launcher import window
+from kitlib.proc import console
 from tests.launcher.fakes import windows_text
 
 
@@ -19,17 +20,13 @@ class ClaudeCommand(unittest.TestCase):
         c = window.claude_command
         self.assertEqual(c('n', 'p', 'a', permission_mode=None),
                          "claude --agent a --permission-mode auto --remote-control 'n' -n 'n' 'p'")
-        self.assertEqual(c('n', 'p', resume='sid', permission_mode=None),
-                         "claude --resume 'sid' --remote-control 'n' -n 'n' 'p'")
-        self.assertEqual(c('n', 'p', 'a', resume='sid', fork=True),
-                         "claude --resume 'sid' --fork-session --agent a --remote-control 'n' -n 'n' 'p'")
 
     def test_a_given_mode_replaces_the_default(self):
         got = window.claude_command('n', "it's", 'a', 'm', 'high', 5, add_dir='d', permission_mode='acceptEdits')
         self.assertEqual(got, self.DEFAULT.replace('--permission-mode auto', '--permission-mode acceptEdits'))
         self.assertEqual(got.count('--permission-mode'), 1)
-        self.assertEqual(window.claude_command('n', 'p', resume='sid', permission_mode='default'),
-                         "claude --resume 'sid' --permission-mode default --remote-control 'n' -n 'n' 'p'")
+        self.assertEqual(window.claude_command('n', 'p', permission_mode='default'),
+                         "claude --permission-mode default --remote-control 'n' -n 'n' 'p'")
 
     def test_an_unknown_mode_raises(self):
         for bad in ('', 'yolo', 'AUTO', 'bypassPermissions', 'dontAsk'):
@@ -149,7 +146,8 @@ class OpenWindow(unittest.TestCase):
         (argv, kw), = run.calls
         self.assertEqual(argv[:4], ['powershell', '-NoProfile', '-NonInteractive', '-Command'])
         self.assertEqual(argv[4], window.runner_script(self.TEXT))
-        self.assertEqual((kw['timeout'], kw['capture_output'], kw['text']), (60, True, True))
+        self.assertEqual((kw['timeout'], kw['capture_output'], kw['errors']), (60, True, 'replace'))
+        self.assertEqual(kw['encoding'], console.output_encoding(kw['creationflags']))
 
     def test_a_failed_open_is_a_runtime_error(self):
         with self.assertRaisesRegex(RuntimeError, r'powershell exit 1\): boom'):

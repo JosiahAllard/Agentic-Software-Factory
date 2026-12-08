@@ -17,7 +17,7 @@ No architecture review after build: code review checks approved design.
 
 ## B. Code review (after the build)
 
-1. Brief, approved design, exact diff range, touched-test results, log paths; `python <kit>/tools/review_pack.py -C <worktree> <branch>`.
+1. Brief, approved design, exact diff range, touched-test results, log paths; `python <kit>/tools/review_pack.py -C <worktree> <branch>` (tool `review_pack` first; CLI fallback).
 2. Scope, yourself: `git diff --stat <merge-base>..<branch>` vs brief. File outside: finding, unless report names fold-in (skill builder, design rule 7).
 3. Who reviews, every risk and size: fresh analyst, skill `specialty-review`, code review, never author, "Reviewer model" tier, after `python <kit>/tools/land.py -C <main checkout> <branch> --check-strict` (read-only; `STRICT`: strong-tier reviewer, lone landing). `verdict.py add` refuses your own id or the coordinator type as reviewer.
 4. Look for: specialty-review "Code review", steps 4-7: Done-when MET/UNMET, defects, thin clean tests, copies, over-building.

@@ -1,5 +1,6 @@
 """kitlib.hubsite.skilledits: the checks of a skill edit, the owner's new text for one kit skill's
-source (content/skills/<name>/SKILL.md), which an agent commits (docs/hub-skill-pages.md "skill_edits/E-NNN").
+source (content/skills/<name>/SKILL.md, a pack's content/packs/<pack>/skills/<name>/SKILL.md),
+which an agent commits (docs/hub-skill-pages.md "skill_edits/E-NNN").
 
   MAX_BYTES                  the most UTF-8 bytes an edit's text may hold
   git_blob(data)             the git blob id of bytes `data`: what `git hash-object` gives
@@ -9,13 +10,22 @@ source (content/skills/<name>/SKILL.md), which an agent commits (docs/hub-skill-
   why_not(text, current, folder)
                              why `text` cannot replace the skill source `current` (str or None)
                              of folder `folder`, or None when it can
-  source_path(name)          the skill's source path in the kit repository, with / separators
+  source_path(name, pack=None)
+                             the skill's source path in the kit repository, with / separators: a
+                             core skill's, or pack `pack`'s
+  tree_args(rev)             the git arguments that list the skill folders' files at `rev`
+                             (ls-tree), which the caller runs
+  source_in_tree(name, listing)
+                             (path, blob) of skill `name`'s SKILL.md in that listing's output, or
+                             None when it holds none or two: the folder is the tree's at that rev
   BRANCH                     the shape of a branch name the done route takes
 
 Nothing here reads a file, runs git, prints or exits.
 """
 import hashlib
 import re
+
+from kitlib import content as kcontent
 
 MAX_BYTES = 65536
 BRANCH = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$')
@@ -73,5 +83,22 @@ def why_not(text, current, folder):
     return None
 
 
-def source_path(name):
-    return 'content/skills/%s/SKILL.md' % name
+def source_path(name, pack=None):
+    return '%s/SKILL.md' % kcontent.skill_dir(name, pack)
+
+
+def tree_args(rev):
+    return ['ls-tree', '-r', '--end-of-options', rev, '--', kcontent.SKILLS_REL, kcontent.PACKS_DIR_REL]
+
+
+def source_in_tree(name, listing):
+    hits = []
+    for line in (listing or '').splitlines():
+        meta, tab, path = line.partition('\t')
+        parts = meta.split()
+        if not tab or len(parts) != 3 or parts[1] != 'blob' or not is_blob(parts[2]):
+            continue
+        got = kcontent.skill_of(path)
+        if got is not None and got[0] == name and path == source_path(name, got[1]):
+            hits.append((path, parts[2]))
+    return hits[0] if len(hits) == 1 else None

@@ -1,16 +1,16 @@
-"""The three design files in a linked worktree's git dir (docs/guard-rules.md `design-first`): their
+"""The two design files in a linked worktree's git dir (docs/guard-rules.md `design-first`): their
 names, formats and readers. git removes them with the worktree.
 
   POINTER    kit-design-review: the design reviewer's agent id, one token of UTF-8, at most
              POINTER_MAX bytes, whitespace around it ignored (read_pointer). The coordinator writes
-             it with its Write tool after the analyst's design review says APPROVE. It is no
-             approval: the guard judges the report the id leads to.
+             it with its Write tool after the analyst's design review says APPROVE, or through the
+             kit-coord tool design_review_publish (write_pointer, after
+             kitlib.landing.verdicts.publish_design judged it). It is no approval: the guard judges
+             the report the id leads to.
   PASS_FILE  kit-design-pass: the guard's design-first writes it when that report approves the branch
              and the design file it names still has the hash reviewed (write_pass, read_pass). JSON
              {"reviewer", "branch", "file", "sha256"}, one entry, replaced on each pass: a cache, so
              a later source write reads no transcript.
-  OLD_FILE   kit-design.json: the old approval `verdict.py design` wrote, read only (read_old) while
-             worktrees approved that way remain. Nothing writes it now.
 
 GUARD_OWNED: the files no tool call may write (rule design-record, kitlib.guard.rules_edit).
 file_sha256(path): a design file's sha256, or why it has none. Nothing here prints.
@@ -22,8 +22,7 @@ import stat
 
 POINTER = 'kit-design-review'
 PASS_FILE = 'kit-design-pass'
-OLD_FILE = 'kit-design.json'
-GUARD_OWNED = (PASS_FILE, OLD_FILE)
+GUARD_OWNED = (PASS_FILE,)
 POINTER_MAX = 256                   # bytes
 HASH_MAX = 1024 * 1024              # the largest design file file_sha256 hashes
 PASS_KEYS = ('reviewer', 'branch', 'file', 'sha256')
@@ -39,6 +38,28 @@ def read_pointer(git_dir):
     except (OSError, UnicodeDecodeError):
         return None
     return words[0] if len(words) == 1 else None
+
+
+def pointer_token_why(rid):
+    """Why `rid` cannot be the pointer's one token (not a string, empty, holding whitespace, longer
+    than POINTER_MAX bytes of UTF-8), or None when it can."""
+    if not isinstance(rid, str) or not rid or rid.split() != [rid]:
+        return 'the reviewer must be one agent id, with no whitespace'
+    if len(rid.encode('utf-8')) > POINTER_MAX:
+        return 'the reviewer id is longer than %d bytes' % POINTER_MAX
+    return None
+
+
+def write_pointer(git_dir, rid):
+    """Replace `<git_dir>/POINTER` with the one token `rid` alone, no newline, so a POINTER_MAX
+    token still reads back (atomic, as write_pass).
+    ValueError when pointer_token_why refuses `rid`; OSError when it cannot be written. Never
+    writes PASS_FILE."""
+    why = pointer_token_why(rid)
+    if why:
+        raise ValueError(why)
+    from kitlib.fs import atomic
+    atomic.write_text(os.path.join(git_dir, POINTER), rid)
 
 
 def read_pass(git_dir):
@@ -61,17 +82,6 @@ def write_pass(git_dir, reviewer, branch, file, sha256):
     from kitlib.fs import atomic
     values = dict(zip(PASS_KEYS, (reviewer, branch, file, sha256)))
     atomic.write_text(os.path.join(git_dir, PASS_FILE), json.dumps(values, indent=1, sort_keys=True) + '\n')
-
-
-def read_old(git_dir):
-    """The branch the old approval `<git_dir>/OLD_FILE` names, or None when it names none (missing,
-    unreadable, not an object, no non-empty string `branch`)."""
-    try:
-        with open(os.path.join(git_dir, OLD_FILE), encoding='utf-8') as f:
-            branch = json.load(f).get('branch')
-    except (OSError, ValueError, RecursionError, AttributeError):
-        return None
-    return branch if isinstance(branch, str) and branch else None
 
 
 def file_sha256(path):

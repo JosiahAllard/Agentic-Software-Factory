@@ -75,7 +75,7 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 `hub_handoff_ready` records a session's hand-off beside its ready reply to the PM (skill
 session-handoff), as `tools/hub.py handoffs add` does (docs/hub-approvals.md "handoffs/C-NNN"): `kind`
 is the reply's word, or `checkin` from a successor that has read its note and taken over,
-`state_path` its state note path and `from` the session's own launcher key (`pm` for the PM), which
+`state_path` its state note path and `from` the session's own launcher key, which
 the hub checks as a question's `from`. The hub stamps the time; `GET /handoffs` reads each session's
 newest record.
 
@@ -120,7 +120,7 @@ and `hub_inbox_post` is a name in printable ASCII (`api._agent_from`).
 question that is neither answered nor filed, a logged one included.
 
 The `record` of `hub_ask` and `hub_question_edit` is `{repo, id}`, both required: the backlog
-record the question is about (the kit's own records are bound under the PM repository's folder name, `<pm-folder>:<ID>`); `null` on `hub_question_edit`
+record the question is about (the kit's own records are bound under the data repo's folder name, `<pm-folder>:<ID>`); `null` on `hub_question_edit`
 unbinds it. A `record` that is no object is refused before any call (`invalid`, field `record`);
 the hub then reads the record and refuses what it cannot bind, failing closed when it cannot read
 it (docs/hub-questions.md "A question bound to a record").

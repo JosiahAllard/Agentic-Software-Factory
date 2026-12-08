@@ -16,7 +16,7 @@ changes or deletes one.
 Hand-offs (docs/hub-approvals.md "handoffs/C-NNN"). POST handoffs (AGENT) records that a session
 checkpointed and stands down, beside its ready reply to the PM (skill session-handoff): {from,
 kind, state_path}, all required. from is a session key checked as a question's is (a launcher
-session key, read now, or `pm`); kind is one of HANDOFF_KINDS (handoff, restart, stop: the word
+session key, read now); kind is one of HANDOFF_KINDS (handoff, restart, stop: the word
 of the reply; checkin: a successor that has checked in, kitlib.launcher.handoff); state_path is
 the absolute path of the state note, on one line. The hub sets `at`.
 GET handoffs (ANY) gives the newest record of each session (newest_handoffs: the highest id per
@@ -29,7 +29,6 @@ import os
 import re
 
 from kitlib import hubvalidate
-from kitlib.hubclient.push import PM_KEY
 
 from . import schema
 from .apibase import (
@@ -169,7 +168,6 @@ def handoffs_add(api, req):
     if _CONTROL.search(path) or _SURROGATE.search(path) or not os.path.isabs(path):
         raise _invalid('state_path is the absolute path of your state note, on one line, not %s'
                        % ascii(path[:200]), 'state_path')
-    # the PM's own hand-off is `pm` whether or not sessions.json names it (the usage crossover)
-    b['from'] = _session_from(api, _text(b, 'from').strip(), 'a hand-off record', also=(PM_KEY,))
+    b['from'] = _session_from(api, _text(b, 'from').strip(), 'a hand-off record')
     b.update(state_path=path, at=api.clock())
     return api.add('handoffs', b, req)

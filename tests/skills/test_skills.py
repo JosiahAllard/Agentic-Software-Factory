@@ -6,6 +6,9 @@ from pathlib import Path
 from tests.shipped import ROOT, frontmatter, violations
 
 SKILLS = ROOT / "content" / "skills"      # every host ships these (docs/content.md)
+# the creative pack's skills: shipped as the pack (docs/content.md "Packs"), the same rules
+PACK_SKILLS = ROOT / "content" / "packs" / "creative" / "skills"
+PACKED = {"specialty-3d-assets", "specialty-art-critique", "specialty-rigging", "specialty-sound", "specialty-tech-art"}
 GODOT_SKILL = ROOT / "templates" / "stacks" / "godot" / ".claude" / "skills"
 EXPECTED = {"backlog-ops", "backlog-pricing", "branch-review", "branch-sync", "builder", "coordinator-dispatch",
             "flaky-test-triage", "hub-ops", "ledger-ops", "land-branch", "machine-lock-run", "mutation-testing", "session-handoff",
@@ -30,6 +33,16 @@ EXTRA_FILES = {"coordinator-dispatch": ["roster.md", "creative.md", "upkeep.md"]
 # one repo's own: never shipped in the plugin (docs/shipping.md, "Stays repo-local")
 REPO_LOCAL = {"worktree-start"}
 REPO_LOCAL_SUFFIX = "-train-eval"     # the training-and-evaluation workflow skill
+
+
+def skill_dir(name):
+    """The folder of kit skill `name`: the creative pack's, or the core's."""
+    return (PACK_SKILLS if name in PACKED else SKILLS) / name
+
+
+def skill_mds():
+    """Every .md of every kit skill, core and pack."""
+    return sorted(SKILLS.glob("*/*.md")) + sorted(PACK_SKILLS.glob("*/*.md"))
 
 # kit-only paths, in an agent file and in a skill (which every host ships byte for byte, docs/content.md),
 # as `<kit>/...`, the kit's folder the kit header names; PLUGIN_RX catches the plugin-root variable; and
@@ -71,23 +84,24 @@ def _shipped_text(p):
 
 
 def _shipped_text_files():
-    return (list(SKILLS.glob("*/*.md")) + list(GODOT_SKILL.glob("*/SKILL.md"))
+    return (skill_mds() + list(GODOT_SKILL.glob("*/SKILL.md"))
             + list((ROOT / "hosts" / "claude" / "shell" / "agents").glob("*.md")))
 
 
 class SkillFilesTest(unittest.TestCase):
     def test_set_is_complete(self):
-        self.assertEqual({p.name for p in SKILLS.iterdir() if p.is_dir()}, EXPECTED)
+        self.assertEqual({p.name for p in SKILLS.iterdir() if p.is_dir()}, EXPECTED - PACKED)
+        self.assertEqual({p.name for p in PACK_SKILLS.iterdir() if p.is_dir()}, PACKED)
         self.assertFalse(EXPECTED & REPO_LOCAL)
         self.assertFalse([n for n in EXPECTED if n.endswith(REPO_LOCAL_SUFFIX)])
 
     def test_each_skill_is_one_skill_md_plus_listed_references(self):
         for name in EXPECTED:
-            self.assertEqual(sorted(p.name for p in (SKILLS / name).iterdir()),
+            self.assertEqual(sorted(p.name for p in skill_dir(name).iterdir()),
                              sorted(["SKILL.md"] + EXTRA_FILES.get(name, [])), name)
 
     def test_frontmatter_parses(self):
-        files = [SKILLS / n / "SKILL.md" for n in EXPECTED] + list(GODOT_SKILL.glob("*/SKILL.md"))
+        files = [skill_dir(n) / "SKILL.md" for n in EXPECTED] + list(GODOT_SKILL.glob("*/SKILL.md"))
         self.assertEqual(len(files), len(EXPECTED) + 1)
         for p in files:
             fm = frontmatter(p.read_text(encoding="utf-8"))
@@ -97,6 +111,7 @@ class SkillFilesTest(unittest.TestCase):
 
     def test_no_repo_or_owner_specifics(self):
         self.assertEqual(violations(SKILLS), [])
+        self.assertEqual(violations(PACK_SKILLS), [])
         self.assertEqual(violations(GODOT_SKILL), [])
 
     def test_kit_tools_named_exist(self):
@@ -133,7 +148,7 @@ class SkillFilesTest(unittest.TestCase):
     def test_skills_are_host_neutral(self):
         """A kit skill is the same bytes on every host (docs/content.md), so it says nothing only one
         host understands: no plugin-root variable, no host's dispatch prefix, no token, no host folder."""
-        for p in sorted(SKILLS.glob("*/*.md")):
+        for p in skill_mds():
             text = p.read_text(encoding="utf-8")
             for needle, fix in HOST_ONLY:
                 self.assertNotIn(needle, text, f"{p.parent.name}/{p.name} says {needle!r}: {fix}")
@@ -144,7 +159,7 @@ class SkillFilesTest(unittest.TestCase):
         (docs/content.md "Specialty skills")."""
         self.assertEqual({n for n in EXPECTED if n.startswith("specialty-")}, set(SPECIALTY_MIN))
         for name, minimum in SPECIALTY_MIN.items():
-            text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+            text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             body = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", text, flags=re.S)
             first = next(ln for ln in body.splitlines() if ln.strip() and not ln.startswith("#"))
             self.assertTrue(first.startswith("Dispatch: "), f"{name}: first body line {first!r}")
@@ -157,13 +172,13 @@ class SkillFilesTest(unittest.TestCase):
         for name, extras in EXTRA_FILES.items():
             if not name.startswith("specialty-"):
                 continue
-            text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+            text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             for extra in extras:
                 self.assertIn(f"`{extra}`", text, f"{name}/SKILL.md never names its {extra}")
         for name in CREATIVE:
-            text = (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
+            text = (skill_dir(name) / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn(f"`../{CREATIVE_HOME}/creative.md`" if name != CREATIVE_HOME else "`creative.md`", text, name)
-            self.assertTrue((SKILLS / CREATIVE_HOME / "creative.md").is_file())
+            self.assertTrue((skill_dir(CREATIVE_HOME) / "creative.md").is_file())
 
     def test_repo_owned_doc_name_passes_though_kit_has_it(self):
         with tempfile.TemporaryDirectory() as d:

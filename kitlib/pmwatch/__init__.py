@@ -5,7 +5,7 @@ Each check turns the previous state and a fresh reading into event lines; the jo
 and pushes the lines to the PM. Event lines and state keys keep the names the retired
 standalone watcher gave them. Transcript reading is host-specific and lives in hosts/claude/adapter/claude_host.py.
 The package keeps its name for the machine config's `pm_watch` key (KEY: sessions_file, alerts_dir,
-state_file), which the job, kitlib.pmstart and kitlib.hubsite.push read through it.
+state_file), which the job and kitlib.hubsite.push read through it.
 """
 import collections
 import json
@@ -163,7 +163,9 @@ def alert_events(seen, alerts_dir):
         except (OSError, ValueError):
             continue
         reason = " ".join(str(a.get("reason") or a.get("how") or "failed").split())
-        ev.append("BGFAIL run %s %s" % (a.get("id") or n[:-5], reason))
+        repo = a.get("repo")
+        where = " repo=%s" % repo if isinstance(repo, str) and repo and " " not in repo else ""
+        ev.append("BGFAIL run %s%s %s" % (a.get("id") or n[:-5], where, reason))
         now.append(n)
     return ev, now
 
@@ -229,6 +231,21 @@ def watched_sessions(sessions, toggles=None):
         d = ownersettings.apply(d, toggles)
     return sorted({v["name"] for v in d.values() if isinstance(v, dict) and v.get("name")
                    and v.get("autostart") is not False})
+
+
+def session_repos(sessions):
+    """{name: repo} of the sessions.json entries that are not coordinators (no `agent`, key not
+    `_`-prefixed: the test kitlib.hubclient.ownersettings.apply and fill_watch.is_coordinator
+    use) and name a repo, so a coordinator's own events are never routed to its coordinator.
+    Empty if the file is unreadable."""
+    try:
+        with open(sessions, encoding="utf-8-sig") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {v["name"]: v["repo"] for k, v in (d.items() if isinstance(d, dict) else ())
+            if not k.startswith("_") and isinstance(v, dict) and not v.get("agent")
+            and v.get("name") and isinstance(v.get("repo"), str) and v["repo"]}
 
 
 _STOP_MARK, _SUCC_MARK = " stopped '", "; successor '"

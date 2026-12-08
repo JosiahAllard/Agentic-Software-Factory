@@ -234,6 +234,14 @@ MARK_BODY = {'fingerprint': FINDING['fingerprint'], 'status': 'dismissed'}
 SCHEDULE_BODY = {'task': 'maint-lint', 'repo': 'r', 'cadence': 'daily', 'at': '04:00'}
 # a switch for the one agent entry RolesCase's coordinator_entries gives
 SETTINGS_BODY = {'setting': 'coordinator', 'key': 'kit', 'value': 'on'}
+START_BODY = {'repo': 'r', 'account': '1'}
+ACCOUNTS = [{'n': '1', 'signed_in': True}]
+
+
+def queued(key, account):
+    """Api.coord_start as serve.build sets it from the restart job: queued, nothing run."""
+
+
 ADD_BODY = {'repo': URL, 'title': 't', 'head': None, 'branch': 'kit/x',   # head: setUpModule
             'files': [{'path': 'new.md', 'base_blob': None, 'content': 'x\n'}]}
 
@@ -278,7 +286,7 @@ ROWS = {
     ('POST', '/landings'): (None, {'repo': 'r', 'branch': 'kit/x', 'tip': 'a' * 40,
                                    'main': 'b' * 40}, None),
     ('GET', '/handoffs'): (None, None, None),
-    ('POST', '/handoffs'): (None, {'from': 'pm', 'kind': 'stop', 'state_path': r'C:\t\s.md'},
+    ('POST', '/handoffs'): (None, {'from': 'kit', 'kind': 'stop', 'state_path': r'C:\t\s.md'},
                             None),
     ('GET', '/pages'): (None, None, None),
     ('POST', '/pages'): (None, {'id': 'plan-1', 'title': 't', 'html': '<p>x</p>', 'from': 'kit'},
@@ -291,6 +299,8 @@ ROWS = {
     ('POST', '/schedules'): (seed_repo, SCHEDULE_BODY, None),
     ('GET', '/settings'): (None, None, None),
     ('POST', '/settings'): (None, SETTINGS_BODY, None),
+    ('GET', '/coordinators'): (None, None, None),
+    ('POST', '/coordinators/start'): (None, START_BODY, None),
     ('GET', '/findings'): (None, None, None),
     ('GET', '/finding_marks'): (None, None, None),
     ('POST', '/finding_marks'): (None, MARK_BODY, None),
@@ -395,15 +405,18 @@ class RolesCase(unittest.TestCase):
         self.addCleanup(store.close)
         doc_id = seed(store) if seed else 'X-1'
         # `kit` is the one session key, and the coordinator of the approvals' repository
-        return store, api.Api(store, views=Views(), clock=CLOCK, approval_key=lambda: KEY,
-                              session_keys=lambda: {'kit'}, repo_name=lambda repo: 'kit',
-                              coordinators=dict,
-                              checkout=lambda repo: GIT[0].root, lock=LockDoor(),
-                              schedule_repos=lambda: [('r', root, 'r')],
-                              coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
-                              tick_seen=lambda: None, tick_state=lambda: {},
-                              kit_blob=lambda branch, path: skilledits.git_blob(
-                                  SKILL_EDIT.encode('utf-8'))), doc_id
+        a = api.Api(store, views=Views(), clock=CLOCK, approval_key=lambda: KEY,
+                    session_keys=lambda: {'kit'}, repo_name=lambda repo: 'kit',
+                    coordinators=dict,
+                    checkout=lambda repo: GIT[0].root, lock=LockDoor(),
+                    schedule_repos=lambda: [('r', root, 'r')],
+                    coordinator_entries=lambda: [('kit', {'repo': 'r', 'agent': True})],
+                    processes=list, launcher_accounts=lambda: list(ACCOUNTS),
+                    tick_seen=lambda: None, tick_state=lambda: {},
+                    kit_blob=lambda branch, skill: (skilledits.source_path(skill), skilledits.git_blob(
+                        SKILL_EDIT.encode('utf-8'))))
+        a.coord_start = queued
+        return store, a, doc_id
 
     def test_every_route_has_a_role_and_a_row(self):
         self.assertTrue(api.ROUTES)
@@ -455,6 +468,8 @@ class RolesCase(unittest.TestCase):
                 ('GET', '/schedules'): ANY, ('POST', '/schedules'): OWNER,
                 # the owner's crossover mode and coordinator switches, as for schedules
                 ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
+                # who runs; only the local owner starts one (Request.full, never the tunnel)
+                ('GET', '/coordinators'): ANY, ('POST', '/coordinators/start'): OWNER,
                 ('POST', '/records/{repo}'): OWNER, ('POST', '/records/{repo}/{id}/edit'): OWNER,
                 ('POST', '/records/{repo}/{id}/delete'): OWNER,
                 ('POST', '/records/{repo}/{id}/unblock'): OWNER,

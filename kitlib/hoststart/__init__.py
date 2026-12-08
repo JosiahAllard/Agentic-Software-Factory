@@ -1,15 +1,14 @@
 """Read-only startup checks reusable by session-host adapters.
 
-Reuse the PM/coordinator check functions, without invoking Claude process discovery,
+Reuse the coordinator check functions (and the machine config check for a PM mark), without invoking Claude process discovery,
 automatic kit updates, a watcher, or any installation/scheduling operation.
 """
 import datetime
 import os
 
-from kitlib import coordinatorstart, pmstart
-from kitlib.config import pm as pmconfig
+from kitlib import coordinatorstart
 from kitlib.config import user as kuser
-from kitlib.pmstart import configcheck
+from kitlib.coordinatorstart import configcheck
 
 
 def _rows(checks):
@@ -60,28 +59,23 @@ def machine_lines(snapshot):
             'snapshot before assigning resources' % (snapshot['revision'], len(runs), len(entries), len(holds))]
 
 
-def shared_checks(role, cwd, repo_name=None, state_note=None, now=None, pm_config=None,
+def shared_checks(role, cwd, repo_name=None, state_note=None, now=None,
                   coordinator_config=None, lock_reader=None, session_host=None, machine_config=None,
                   config_lines=None):
     """A tuple of check lines. Missing connections/configuration are reported, never guessed.
     `machine_config`: the machine config the coordinator's ledger line reads (default
     kitlib.config.user.user_config(), read only for a coordinator with a repo_name; one that
     cannot be read gives the rulebook line's "unknown" row, and any other error reading it is a 'could not check ledger' row).
-    `config_lines`: the machine config check, right after the standing lines for both roles (default
-    kitlib.pmstart.configcheck.lines)."""
+    `config_lines`: the machine config check, right after the standing lines for a coordinator and
+    alone for a pm mark, which has no checklist of its own any more (default
+    kitlib.coordinatorstart.configcheck.lines)."""
     if role not in {'pm', 'coordinator'}:
         return ()
     now = now or datetime.datetime.now().astimezone()
     rows, checks = [], []
     config_check = ('machine_config', config_lines or configcheck.lines)
     if role == 'pm':
-        cfg = pm_config if pm_config is not None else _config(pmconfig.load_config, 'PM', rows)
-        checks += [('standing', lambda: pmstart.standing(cfg)), config_check,
-                   ('eng_review', lambda: pmstart.eng_review(cfg))]
-        if cfg.get('memory_dir'):
-            checks.append(('handoff', lambda: pmstart.handoff(cfg)))
-        if cfg.get('reminders_file'):
-            checks.append(('reminders', lambda: pmstart.reminders(cfg, now.date())))
+        checks.append(config_check)
     else:
         cfg = coordinator_config if coordinator_config is not None else _config(coordinatorstart.load_config, 'coordinator', rows)
         checks += [('standing', lambda: coordinatorstart.context(cfg, live=False).splitlines()),

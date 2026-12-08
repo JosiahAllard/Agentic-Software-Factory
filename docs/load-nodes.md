@@ -10,9 +10,9 @@ command) and `kitlib/loadnode/box.py` are the node's.
 
 ## The registry
 
-The owner's list of nodes is `<PM repo>/.pm-kit/load-nodes.json`. It names machines and accounts
-on the owner's network, so it is never committed: `node.py` refuses it unless git says the PM
-repository ignores it.
+The owner's list of nodes is `<data repo>/.pm-kit/load-nodes.json`. It names machines and accounts
+on the owner's network, so it is never committed: `node.py` refuses it unless git says the data
+repo ignores it.
 
 ```json
 {"version": 1,

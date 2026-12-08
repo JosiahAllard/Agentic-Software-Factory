@@ -1,5 +1,5 @@
 """Who may lift a branch's gate-run budget (docs/guard-jail-roles.md "Gate allow"): `gate.py allow` is the
-owner's and the coordinator's (or the PM's), so every subagent and every other marked main session
+owner's and the coordinator's, so every subagent and every other marked main session
 is refused it (gate-allow), in every spelling the guard reads a kit tool run in."""
 import os
 import unittest
@@ -99,7 +99,8 @@ class GateAllow(unittest.TestCase):
             self.each(self.refused, agent_type='worker', env=mark(m))
 
     def test_another_marked_main_session_is_refused(self):
-        for m in ('deep-worker', 'consultant', 'plain', 'pm-kit:deep-worker', 'worker', 'conductor'):
+        for m in ('deep-worker', 'consultant', 'plain', 'pm-kit:deep-worker', 'worker', 'conductor',
+                  'pm', 'PM', 'Pm-Kit:pm'):
             self.each(self.refused, sub=False, env=mark(m))
 
     def test_the_refusal_names_the_session(self):
@@ -117,8 +118,8 @@ class GateAllow(unittest.TestCase):
     def test_the_owner_may_allow(self):
         self.each(self.passed, sub=False, env={})
 
-    def test_a_coordinator_or_pm_main_session_may_allow(self):
-        for m in ('coordinator', 'pm', 'pm-kit:coordinator', 'PM', 'Pm-Kit:pm'):
+    def test_a_coordinator_main_session_may_allow(self):
+        for m in ('coordinator', 'pm-kit:coordinator', 'Pm-Kit:Coordinator'):
             self.each(self.passed, sub=False, env=mark(m))
 
     # ------------------------------------------------------------ not a gate.py allow run
@@ -157,10 +158,10 @@ class GateAllow(unittest.TestCase):
 
     def test_an_unidentified_call_is_judged_by_its_mark(self):
         text = 'python tools/gate.py allow %s' % ARGS
-        for m in ('coordinator', 'pm', 'pm-kit:coordinator', None):
+        for m in ('coordinator', 'pm-kit:coordinator', None):
             with self.subTest(mark=m):
                 self.passed(self.codex(text, m), text)
-        for m in ('deep-worker', 'consultant', 'plain'):
+        for m in ('deep-worker', 'consultant', 'plain', 'pm'):
             with self.subTest(mark=m):
                 d = self.codex(text, m)
                 self.refused(d, text)

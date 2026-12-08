@@ -5,7 +5,7 @@ description: Use when a load-sensitive or timing-dependent test fails intermitte
 
 # Flaky test triage
 
-1. Actual failing lines, repo's known-flakes list: `python <kit>/tools/doc_index.py -C <worktree> --find flaky`, profile's "Known flakes".
+1. Actual failing lines, repo's known-flakes list: `python <kit>/tools/doc_index.py -C <worktree> --find flaky` (tool `doc_find` first, entries only; CLI fallback), profile's "Known flakes".
 2. Failing case's own duration (JUnit XML `time=`, runner timing) first.
 3. Expiry AT budget: event never came; satisfied late: slow work. Duration vs nominal cost: ~34x = dropped event; ~1.3x (Windows' 15.6 ms timer granularity) = genuine slowness.
 4. Before a timeout change: deadline, nominal cost, polling cadence, machine load.

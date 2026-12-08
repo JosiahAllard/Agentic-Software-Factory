@@ -14,6 +14,9 @@ What is rendered, by path (case folded, as Windows reads it):
   hosts/<host>/shell/skills/**     a skill's copy: the same file under content/skills/
   hosts/<host>/shell/boot/**       the plugin's copy of a boot file: the same file under boot/
   hosts/<host>/shell/hosts.json    the plugin's copy of hosts.json's entry: hosts.json
+  hosts/<host>/shell/packs/**      a pack's plugin manifest (<pack>/.<host>-plugin/plugin.json and
+                                   its platform files): content/packs.json, kit.json, hosts.json and
+                                   the host's renderer
   hosts/<host>/shell/plugin.json, mcp.json, mcp.linux.json, hooks/hooks.json,
   hooks/hooks.linux.json, and .<host>-plugin/plugin.json, plugin.linux.json and
   marketplace.json at the root     a plugin manifest: kit.json, hosts.json and the host's renderer
@@ -29,6 +32,7 @@ from kitlib.content import oncommit
 
 ROLES = 'content/roles/'
 SKILLS = 'content/skills/'
+PACKS = 'content/packs.json'
 MANIFESTS = {('plugin.json',), ('mcp.json',), ('mcp.linux.json',), ('hooks', 'hooks.json'),
              ('hooks', 'hooks.linux.json')}
 # in a host's .<host>-plugin folder at the root
@@ -95,6 +99,8 @@ def source(top, rel):
         return 'boot/' + '/'.join(rest)
     if low[3:] == ('hosts.json',):
         return 'hosts.json'
+    if kind == 'packs':
+        return PACKS + ', ' + _manifest_source(host)
     if low[3:] in MANIFESTS:
         return _manifest_source(host)
     # the settings file a launched session starts with (docs/launcher.md "Session settings")

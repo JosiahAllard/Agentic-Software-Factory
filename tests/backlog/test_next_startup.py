@@ -12,6 +12,7 @@ import sys
 import unittest
 from unittest import mock
 
+from kitlib.backlog import plan
 from kitlib.config import pmdata
 from kitlib.git import cmd
 from kitlib.git import repo as gitrepo
@@ -91,13 +92,13 @@ class NextStartup(unittest.TestCase):
     def test_next_reads_the_live_branches_through_the_context(self):
         tool = load_tool()
         seen = []
-        real = tool.pmod.Context.live_branches
+        real = plan.Context.live_branches
 
         def spy(ctx, snap):
             seen.append(snap)
             return real(ctx, snap)
 
-        with mock.patch.object(tool.pmod.Context, 'live_branches', spy), \
+        with mock.patch.object(plan.Context, 'live_branches', spy), \
                 contextlib.redirect_stdout(io.StringIO()):
             rc = tool.main(['-C', self.wt, '--no-fetch', 'next'])
         self.assertEqual(rc, 0)

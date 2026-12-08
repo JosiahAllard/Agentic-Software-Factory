@@ -344,7 +344,7 @@ def named_runs(event, ctx, parsed, cwd, role, level=0):
     if backlogrole._judged_subagent(event):
         checks.append((backlogrole.ROLE_RULE, BACKLOG_NAME, backlogrole.runs,
                        'names tools/backlog.py where the guard cannot read the run (%s), so it may be a row only the owner '
-                       'or the PM may take (roles.py TOP) or a raw store write. ' + backlogrole.LITERAL_WHY,
+                       'may take (roles.py TOP) or a raw store write. ' + backlogrole.LITERAL_WHY,
                        backlogrole.literal_form(ctx)))
     if rules.subagent(event) and not gaterole.may_allow(event, ctx):
         checks.append((gaterole.RULE, GATE_ALLOW_NAME, gaterole.shell,
@@ -454,7 +454,7 @@ def check(event, ctx, cwd, role, parsed):
             continue
         if rule == 'owner-tool' and rules.is_owner_session(event, ctx):
             continue
-        if rule == 'git-shared-ref' and not rules.shared_ref_held(event, ctx):
+        if rule == 'git-shared-ref' and not rules.agent_session(event, ctx):
             continue
         if rule == 'git-push-pmdata' and (rules.is_owner_session(event, ctx) or (
                 pat != XARGS_BARE_GIT and not rules.pmdata_recorded(ctx, where or cwd))):

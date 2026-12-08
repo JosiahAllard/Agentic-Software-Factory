@@ -42,7 +42,7 @@
       "ScheduleWakeup",
       "SendFeedback",
       "Workflow",
-      "mcp__plugin_pm-kit_blender",
+      "mcp__plugin_pm-kit-creative_blender",
       "mcp__suno"
     ]
   }

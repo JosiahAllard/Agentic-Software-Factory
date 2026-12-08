@@ -191,10 +191,10 @@ class Load(unittest.TestCase):
         self.assertIn('does not exist', str(cm.exception))
         with self.assertRaises(registry.RegistryError) as cm:
             registry.load(None, FakeCall(0))
-        self.assertIn('no PM repository', str(cm.exception))
+        self.assertIn('no data repo', str(cm.exception))
 
 
-@real_git('git check-ignore on the PM repo: the fake lacks check-ignore')
+@real_git('git check-ignore on the data repo: the fake lacks check-ignore')
 class IgnoredOnRealGit(unittest.TestCase):
 
     def setUp(self):

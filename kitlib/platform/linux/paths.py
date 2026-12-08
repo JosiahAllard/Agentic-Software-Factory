@@ -117,16 +117,16 @@ def _read_one(path):
     except FileNotFoundError:
         return None
     except OSError as e:
-        return None, 'cannot read the PM repo pointer %s: %s' % (path, e)
+        return None, 'cannot read the data repo pointer %s: %s' % (path, e)
     try:
         text = data.decode('utf-8')
     except UnicodeDecodeError:
-        return None, 'the PM repo pointer %s is not UTF-8 text' % path
+        return None, 'the data repo pointer %s is not UTF-8 text' % path
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
-        return None, 'the PM repo pointer %s is empty' % path
+        return None, 'the data repo pointer %s is empty' % path
     if len(lines) > 1:
-        return None, ('the PM repo pointer %s holds %d lines: it is one line, the PM repository '
+        return None, ('the data repo pointer %s holds %d lines: it is one line, the data repo '
                       'path' % (path, len(lines)))
     return lines[0], None
 
@@ -140,7 +140,7 @@ def read_pointer():
     try:
         user_file = pointer_files()[1]
     except OSError as e:
-        return None, 'cannot find the user PM repo pointer file: %s' % e
+        return None, 'cannot find the user data repo pointer file: %s' % e
     got = _read_one(user_file)
     return got if got is not None else (None, None)
 

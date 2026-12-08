@@ -208,20 +208,32 @@
   }
 
   // ---- Settings: the owner's crossover mode and coordinator switches, which the hub's jobs read on their next run
-  // (docs/hub-records.md "settings/<setting>"). They are not in the snapshot: GET /settings reads them each time the
-  // section is shown and after each save. POST /settings, the owner's route, sets one, pinned to the version read; a
-  // refusal (conflict: changed meanwhile; invalid) is said under the control it came from, and the section reads again.
+  // (docs/hub-records.md "settings/<setting>"), one switch per repo, and the coordinators running now with a start per
+  // repo (docs/hub-records.md "Coordinators"). They are not in the snapshot: GET /settings and GET /coordinators read
+  // them each time the section is shown and after each save or start. POST /settings, the owner's route, sets one,
+  // pinned to the version read; POST /coordinators/start (the local owner's) queues a start; a refusal (conflict:
+  // changed meanwhile; invalid; forbidden) is said under the control it came from, and the section reads again.
   const MODES = ["notify", "normal", "full"];
   const SWITCH_TEXT = { on: "On", off: "Off", default: "Default (restarts after a crash or a wake only)" };
   // got: GET /settings's answer; said: the last save's answer by setting id ("usage_crossover", "coordinator-<key>").
-  const sets = { got: null, err: "", read: false, busy: false, said: new Map() };
+  // coords: GET /coordinators's answer (null: not read, or it failed: coordsErr).
+  const sets = { got: null, err: "", read: false, busy: false, said: new Map(), coords: null, coordsErr: "" };
   async function readSettings(){
     if (sets.busy) return;
     sets.busy = true;
     try { sets.got = await hub.call("GET", "/settings"); sets.err = ""; }
     catch (e) { sets.err = (e && e.message) || "no reason given"; }
+    try { sets.coords = await hub.call("GET", "/coordinators"); sets.coordsErr = ""; }
+    catch (e) { sets.coords = null; sets.coordsErr = (e && e.message) || "no reason given"; }
     finally { sets.busy = false; sets.read = true; }
     if (state.section === "settings") render();
+  }
+  async function startCoordinator(repo, account){
+    const id = "start-" + repo;
+    sets.said.delete(id);
+    try { await hub.post("/coordinators/start", {repo, account}); sets.said.set(id, "Queued: the hub starts it now. It shows under Running once its window is open."); }
+    catch (e) { sets.said.set(id, "Not started: " + ((e && e.message) || "no reason given")); }
+    await readSettings();
   }
   async function saveSetting(id, body, version){
     sets.said.delete(id);
@@ -241,17 +253,36 @@
       onchange: e => saveSetting("usage_crossover", {setting: "usage_crossover", value: e.target.value}, m.version)},
       ...MODES.map(v => el("option", {value: v, text: v})));
     mode.value = m.value || "";
+    const c = sets.coords || {}, accounts = Array.isArray(c.accounts) ? c.accounts : [];
+    const running = Array.isArray(c.running) ? c.running : [], queued = Array.isArray(c.queued) ? c.queued : [];
+    const starter = r => {
+      if (!r.repo || !r.key || !sets.coords) return null;
+      const pick = el("select", {id: "set-start-" + r.repo + "-account", "aria-label": "Account to start " + r.repo + "'s coordinator on", disabled: !ready},
+        el("option", {value: "auto", text: "auto (the launcher picks)"}),
+        ...accounts.map(a => el("option", {value: String(a.n), text: "account " + a.n + (a.signed_in ? "" : " (not signed in)"), disabled: !a.signed_in})));
+      const last = (c.last_start || {})[r.repo];
+      return el("div", {class: "act"}, pick,
+        el("button", {type: "button", id: "set-start-" + r.repo, text: queued.includes(r.repo) ? "Queued" : "Start",
+          disabled: !ready || queued.includes(r.repo) || running.some(x => x.key === r.key), onclick: () => startCoordinator(r.repo, pick.value)}),
+        last ? el("p", {class: "sch-line", id: "set-start-" + r.repo + "-last", text: "Last start from here: account " + last.account + ", " + (last.code === 0 ? "started" : "failed: " + ((last.lines || []).slice(-1)[0] || "exit " + last.code))}) : null);
+    };
     const row = r => {
+      if (!r.key) return el("div", {class: "setrow", id: "set-repo-" + r.repo},
+        el("strong", {text: String(r.repo)}), el("p", {class: "gone", text: String(r.problem || "no coordinator")}));
       const id = "coordinator-" + r.key, set = v => saveSetting(id, {setting: "coordinator", key: r.key, value: v}, r.version);
       return el("div", {class: "setrow", id: "set-" + id},
-        el("strong", {text: String(r.key) + (r.repo ? " (" + r.repo + ")" : "")}),
+        el("strong", {text: String(r.repo || r.key)}),
         el("span", {class: "chip", id: "set-" + id + "-state", text: SWITCH_TEXT[r.state] || String(r.state)}),
         el("p", {class: "sch-line", text: setFrom(r)}),
         el("div", {class: "act"},
           el("button", {type: "button", id: "set-" + id + "-on", text: "On", disabled: !ready || r.state === "on", onclick: () => set("on")}),
           el("button", {type: "button", id: "set-" + id + "-off", text: "Off", disabled: !ready || r.state === "off", onclick: () => set("off")})),
-        setSaid(id));
+        setSaid(id), starter(r), setSaid("start-" + r.repo));
     };
+    const runRow = x => el("div", {class: "setrow", id: "run-" + x.key},
+      el("strong", {text: String(x.repo)}),
+      el("p", {class: "sch-line", text: x.session + (x.by ? " (started by " + x.by + ")" : "") + " · account " + (x.account || "?") +
+        (x.since ? " · since " + when(new Date(x.since * 1000).toISOString()) : "")}));
     show([], el("h3", {class: "sch-group", text: "Usage crossover"}),
       sets.err ? el("p", {class: "gone", role: "status", text: "The settings could not be read: " + sets.err}) : null,
       !sets.got ? el("div", {class: "empty"}, el("strong", {text: "Reading the settings…"})) : [
@@ -259,6 +290,10 @@
         m.error ? el("p", {class: "gone", text: m.error}) : null, setSaid("usage_crossover"),
         el("h3", {class: "sch-group", text: "Coordinators"}),
         g.coordinators_error ? el("p", {class: "gone", text: g.coordinators_error}) : null,
-        ...(rows.length ? rows.map(row) : [el("div", {class: "empty"}, el("strong", {text: "No coordinators in sessions.json"}))])]);
+        ...(rows.length ? rows.map(row) : [el("div", {class: "empty"}, el("strong", {text: "No repo has a coordinator in sessions.json"}))]),
+        el("h3", {class: "sch-group", text: "Running coordinators"}),
+        sets.coordsErr ? el("p", {class: "gone", role: "status", text: "The running coordinators could not be read: " + sets.coordsErr}) : null,
+        c.running_error ? el("p", {class: "gone", text: c.running_error}) : null,
+        ...(running.length ? running.map(runRow) : sets.coords ? [el("div", {class: "empty", id: "run-none"}, el("strong", {text: "No coordinator is running"}))] : [])]);
   }
 

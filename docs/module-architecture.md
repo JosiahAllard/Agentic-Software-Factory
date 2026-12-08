@@ -32,13 +32,12 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | hubvalidate | services | - | `kitlib/hubvalidate` | The Action Hub's data shapes |
 | landed | services | `records` | `kitlib/landed` | Has a commit landed |
 | launcher | services | `hubclient`, `ledger` | `kitlib/launcher` | Long-running sessions |
-| ledger | services | - | `kitlib/ledger` | The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file |
+| ledger | services | - | `kitlib/ledger` | The rulings ledger and the rulebooks (the standing rules) |
 | lock | services | - | `kitlib/lock` | The machine lock |
 | lockui | services | `lock` | `kitlib/lockui` | The schedule window's model and actions, over `lock.api` only |
 | machinepaths | services | - | `kitlib/machinepaths` | The repo checks, one each |
 | modulemap | services | `lock`, `records` | `kitlib/modulemap` | The module map |
-| ownerfiles | services | `hubvalidate`, `hubclient` | `kitlib/ownerfiles` | Owner-only paths |
-| pending | services | `ledger` | `kitlib/pending` | The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file |
+| ownerfiles | services | `hubvalidate`, `hubclient`, `modulemap` | `kitlib/ownerfiles` | Owner-only paths |
 | pieces | services | - | `kitlib/pieces` | The repo checks, one each |
 | pluginsource | services | `launcher` | `kitlib/pluginsource` | The kit's export of pushed main |
 | pytests | services | - | `kitlib/pytests` | The test tools |
@@ -63,22 +62,22 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | agentview | guard | `guard`, `hookrun` | `kitlib/agentview` | Everything one role is given and held to on one host |
 | guard | guard | - | `kitlib/guard` | The tool-call guard and the pre-push check |
 | hookrun | guard | `guard` | `kitlib/hookrun` | The one hook runner behind `boot/hook.py`, and the kit header every session and subagent is given |
-| agentstart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
+| agentstart | apps | `pmwatch`, `coordinatorstart`, `hoststart`, `machinesetup`, `autotasks` | `kitlib/agentstart` | The PM watcher and the session starts |
 | autotasks | apps | - | `kitlib/autotasks` | The automatic tasks the hub schedules |
 | blendermcp | apps | - | `kitlib/blendermcp` | The MCP servers |
 | comfymcp | apps | - | `kitlib/comfymcp` | The MCP servers |
-| coordinatorstart | apps | `pmwatch`, `pmstart`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
-| hoststart | apps | `pmwatch`, `pmstart`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
+| coordinatorstart | apps | `pmwatch`, `machinesetup`, `autotasks` | `kitlib/coordinatorstart` | The PM watcher and the session starts |
+| hoststart | apps | `pmwatch`, `coordinatorstart`, `machinesetup`, `autotasks` | `kitlib/hoststart` | The PM watcher and the session starts |
 | hubbacklog | apps | - | `kitlib/hubbacklog` | The Action Hub server |
-| hubjobs | apps | `hubsite`, `pmwatch` | `kitlib/hubjobs` | The Action Hub server |
+| hubjobs | apps | `hubsite`, `pmwatch`, `machinesetup` | `kitlib/hubjobs` | The Action Hub server |
 | hubmcp | apps | - | `kitlib/hubmcp` | The MCP servers |
 | hubsite | apps | `hubbacklog`, `autotasks`, `maintlint`, `pmwatch` | `kitlib/hubsite` | The Action Hub server |
 | kitcmd | apps | - | `kitlib/kitcmd` | Install |
+| kitmcp | apps | - | `kitlib/kitmcp` | The MCP servers |
 | lockmcp | apps | - | `kitlib/lockmcp` | The MCP servers |
 | machinesetup | apps | `stackskill`, `autotasks` | `kitlib/machinesetup` | Install |
 | maintlint | apps | - | `kitlib/maintlint` | The maintenance lint |
 | pmdata | apps | - | `kitlib/pmdata` | Install |
-| pmstart | apps | `pmwatch`, `machinesetup`, `autotasks` | `kitlib/pmstart` | The PM watcher and the session starts |
 | pmwatch | apps | `machinesetup`, `autotasks` | `kitlib/pmwatch` | The PM watcher and the session starts |
 | redfirst | apps | - | `kitlib/redfirst` | Red-first evidence runs |
 | stackskill | apps | - | `kitlib/stackskill` | Install |
@@ -169,15 +168,22 @@ None: no module is open to every other.
 | content | git | build | same layer (facts): content's row names git |
 | content | host | build | same layer (facts): content's row names host |
 | content | proc | build | facts uses base |
+| coordinatorstart | allowrules | build | apps uses services |
+| coordinatorstart | autotasks | build | same layer (apps): coordinatorstart's row names autotasks |
 | coordinatorstart | backlog | build | apps uses work |
 | coordinatorstart | config | build | apps uses facts |
 | coordinatorstart | git | build | apps uses facts |
 | coordinatorstart | host | build | apps uses facts |
+| coordinatorstart | hubclient | build | apps uses services |
 | coordinatorstart | kitlib-root | build | apps uses base |
 | coordinatorstart | launcher | build | apps uses services |
-| coordinatorstart | pmstart | build | same layer (apps): coordinatorstart's row names pmstart |
+| coordinatorstart | ledger | build | apps uses services |
+| coordinatorstart | machinesetup | build | same layer (apps): coordinatorstart's row names machinesetup |
+| coordinatorstart | pluginsource | build | apps uses services |
 | coordinatorstart | proc | build | apps uses base |
 | coordinatorstart | records | build | apps uses services |
+| coordinatorstart | schedtask | build | apps uses base |
+| coordinatorstart | worktree | build | apps uses work |
 | coordstate | config | build | work uses facts |
 | coordstate | fs | build | work uses base |
 | coordstate | gate | build | same layer (work): coordstate's row names gate |
@@ -269,21 +275,21 @@ None: no module is open to every other.
 | hosts | hubclient | build | entry uses services |
 | hosts | hubmcp | build | entry uses apps |
 | hosts | kitlib-root | build | entry uses base |
+| hosts | kitmcp | build | entry uses apps |
 | hosts | landing | build | entry uses work |
 | hosts | launcher | build | entry uses services |
 | hosts | lock | build | entry uses services |
 | hosts | lockmcp | build | entry uses apps |
 | hosts | machinesetup | build | entry uses apps |
+| hosts | mcpwire | build | entry uses base |
 | hosts | platform | build | entry uses base |
 | hosts | pluginsource | build | entry uses services |
-| hosts | pmstart | build | entry uses apps |
 | hosts | proc | build | entry uses base |
 | hosts | records | build | entry uses services |
 | hosts | worktree | build | entry uses work |
 | hoststart | config | build | apps uses facts |
 | hoststart | coordinatorstart | build | same layer (apps): hoststart's row names coordinatorstart |
 | hoststart | git | build | apps uses facts |
-| hoststart | pmstart | build | same layer (apps): hoststart's row names pmstart |
 | hubbacklog | backlog | build | apps uses work |
 | hubbacklog | config | build | apps uses facts |
 | hubbacklog | git | build | apps uses facts |
@@ -303,12 +309,14 @@ None: no module is open to every other.
 | hubjobs | launcher | build | apps uses services |
 | hubjobs | lock | build | apps uses services |
 | hubjobs | machinepaths | build | apps uses services |
+| hubjobs | machinesetup | build | same layer (apps): hubjobs's row names machinesetup |
 | hubjobs | ownerfiles | build | apps uses services |
 | hubjobs | platform | build | apps uses base |
 | hubjobs | pluginsource | build | apps uses services |
 | hubjobs | pmwatch | build | same layer (apps): hubjobs's row names pmwatch |
 | hubjobs | proc | build | apps uses base |
 | hubjobs | records | build | apps uses services |
+| hubjobs | schedtask | build | apps uses base |
 | hubjobs | staging | build | apps uses work |
 | hubjobs | worktree | build | apps uses work |
 | hubmcp | config | build | apps uses facts |
@@ -342,6 +350,23 @@ None: no module is open to every other.
 | kitcmd | proc | build | apps uses base |
 | kitlib-root | platform | build | same layer (base): kitlib-root's row names platform |
 | kitlib-root | proc | build | same layer (base): kitlib-root's row names proc |
+| kitmcp | backlog | build | apps uses work |
+| kitmcp | config | build | apps uses facts |
+| kitmcp | content | build | apps uses facts |
+| kitmcp | docs | build | apps uses services |
+| kitmcp | gate | build | apps uses work |
+| kitmcp | git | build | apps uses facts |
+| kitmcp | host | build | apps uses facts |
+| kitmcp | kitlib-root | build | apps uses base |
+| kitmcp | landed | build | apps uses services |
+| kitmcp | landing | build | apps uses work |
+| kitmcp | ledger | build | apps uses services |
+| kitmcp | lock | build | apps uses services |
+| kitmcp | mcpwire | build | apps uses base |
+| kitmcp | modulemap | build | apps uses services |
+| kitmcp | preflight | build | apps uses work |
+| kitmcp | reviewpack | build | apps uses work |
+| kitmcp | worktree | build | apps uses work |
 | landed | config | build | services uses facts |
 | landed | git | build | services uses facts |
 | landed | records | build | same layer (services): landed's row names records |
@@ -401,6 +426,7 @@ None: no module is open to every other.
 | machinepaths | git | build | services uses facts |
 | machinesetup | allowrules | build | apps uses services |
 | machinesetup | autotasks | build | same layer (apps): machinesetup's row names autotasks |
+| machinesetup | content | build | apps uses facts |
 | machinesetup | config | build | apps uses facts |
 | machinesetup | fs | build | apps uses base |
 | machinesetup | git | build | apps uses facts |
@@ -429,6 +455,7 @@ None: no module is open to every other.
 | mcp | blendermcp | build | entry uses apps |
 | mcp | host | build | entry uses facts |
 | mcp | hubmcp | build | entry uses apps |
+| mcp | kitmcp | build | entry uses apps |
 | mcp | lockmcp | build | entry uses apps |
 | modulemap | config | build | services uses facts |
 | modulemap | fs | build | services uses base |
@@ -438,6 +465,7 @@ None: no module is open to every other.
 | modulemap | records | build | same layer (services): modulemap's row names records |
 | opt-agenttemp | config | build | entry uses facts |
 | opt-agenttemp | machinesetup | build | entry uses apps |
+| opt-agenttemp | platform | build | entry uses base |
 | opt-agenttemp | proc | build | entry uses base |
 | opt-bridge | host | build | entry uses facts |
 | opt-bridge | kitlib-root | build | entry uses base |
@@ -451,18 +479,18 @@ None: no module is open to every other.
 | opt-loadnode | kitlib-root | build | entry uses base |
 | opt-loadnode | loadnode | build | entry uses work |
 | opt-loadnode | lock | build | entry uses services |
+| opt-procwatch | config | build | entry uses facts |
 | opt-procwatch | platform | build | entry uses base |
-| opt-procwatch | pmstart | build | entry uses apps |
 | opt-usage | config | build | entry uses facts |
+| opt-usage | platform | build | entry uses base |
 | ownerfiles | config | build | services uses facts |
 | ownerfiles | content | build | services uses facts |
 | ownerfiles | git | build | services uses facts |
 | ownerfiles | hubclient | build | same layer (services): ownerfiles's row names hubclient |
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
-| pending | fs | build | services uses base |
-| pending | git | build | services uses facts |
-| pending | ledger | build | same layer (services): pending's row names ledger |
+| ownerfiles | modulemap | build | same layer (services): ownerfiles's row names modulemap |
 | pieces | config | build | services uses facts |
+| pluginsource | content | build | services uses facts |
 | pluginsource | config | build | services uses facts |
 | pluginsource | fs | build | services uses base |
 | pluginsource | git | build | services uses facts |
@@ -475,23 +503,6 @@ None: no module is open to every other.
 | pmdata | config | build | apps uses facts |
 | pmdata | git | build | apps uses facts |
 | pmdata | kitlib-root | build | apps uses base |
-| pmstart | allowrules | build | apps uses services |
-| pmstart | autotasks | build | same layer (apps): pmstart's row names autotasks |
-| pmstart | config | build | apps uses facts |
-| pmstart | git | build | apps uses facts |
-| pmstart | host | build | apps uses facts |
-| pmstart | hubclient | build | apps uses services |
-| pmstart | kitlib-root | build | apps uses base |
-| pmstart | launcher | build | apps uses services |
-| pmstart | ledger | build | apps uses services |
-| pmstart | machinesetup | build | same layer (apps): pmstart's row names machinesetup |
-| pmstart | platform | build | apps uses base |
-| pmstart | pluginsource | build | apps uses services |
-| pmstart | pmwatch | build | same layer (apps): pmstart's row names pmwatch |
-| pmstart | proc | build | apps uses base |
-| pmstart | records | build | apps uses services |
-| pmstart | schedtask | build | apps uses base |
-| pmstart | worktree | build | apps uses work |
 | pmwatch | config | build | apps uses facts |
 | pmwatch | git | build | apps uses facts |
 | pmwatch | hubclient | build | apps uses services |
@@ -613,12 +624,10 @@ None: no module is open to every other.
 | tools | maintlint | build | entry uses apps |
 | tools | modulemap | build | entry uses services |
 | tools | ownerfiles | build | entry uses services |
-| tools | pending | build | entry uses services |
 | tools | pieces | build | entry uses services |
 | tools | platform | build | entry uses base |
 | tools | pluginsource | build | entry uses services |
 | tools | pmdata | build | entry uses apps |
-| tools | pmstart | build | entry uses apps |
 | tools | pmwatch | build | entry uses apps |
 | tools | preflight | build | entry uses work |
 | tools | proc | build | entry uses base |

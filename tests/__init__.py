@@ -62,7 +62,7 @@ INSTALL_PM_START_KEYS = ('sessions_file', 'repos', 'hub_url')
 def install_config(cfg):
     """The install-name keys of a machine config `cfg` (user_config's dict) and nothing else:
     {'scrub_patterns', 'machine_path_folders', 'pm_start': the INSTALL_PM_START_KEYS it sets
-    (kitlib.pmstart known_repos reads sessions_file and repos), 'cap': coordinator_start's cap}.
+    (kitlib.config.pm.known_repos, the hub's, reads sessions_file and repos), 'cap': coordinator_start's cap}.
     These are what tests/scrub/test_generic.py install_names,
     tests/shipped.py install_patterns and tests/scrub/test_builtin.py configured_folders read."""
     pm = cfg['pm_start'] or {}

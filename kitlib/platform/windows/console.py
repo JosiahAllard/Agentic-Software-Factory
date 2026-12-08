@@ -95,6 +95,7 @@ def _k32():
         k.AttachConsole.restype = wintypes.BOOL
         k.GetConsoleWindow.argtypes = ()
         k.GetConsoleWindow.restype = ctypes.c_void_p
+        k.GetOEMCP.restype = k.GetConsoleOutputCP.restype = wintypes.UINT
         _kernel32 = k
     return _kernel32
 
@@ -111,6 +112,29 @@ def has_console():
     from ctypes import wintypes
     one = (wintypes.DWORD * 1)()
     return _k32().GetConsoleProcessList(one, 1) != 0
+
+
+def output_encoding(flags=0):
+    """The codec of what PowerShell, started with creationflags `flags`, writes to a pipe: the
+    output code page of the console it ends up on. A CREATE_NEW_CONSOLE or CREATE_NO_WINDOW start
+    (the console wrapper's), or any start from a process with no console, puts it on a new
+    console, which starts at the OEM code page whatever this process's is (measured for
+    CREATE_NEW_CONSOLE and CREATE_NO_WINDOW); otherwise it shares this process's console and
+    writes in that one's output code page (65001 after `chcp 65001`). A DETACHED_PROCESS child
+    has no console at all and its code page is not measured: no kit site reads such a child's
+    output, and the OEM answer CONSOLE_CHOICE gives it is no claim about one.
+    Native console tools (schtasks, icacls) write the OEM code page always: their readers use
+    the stdlib 'oem' codec. Text in either is never the locale code page subprocess's text=True
+    reads, so a non-ASCII character comes back wrong or kills the reader. Off Windows it is the
+    locale codec, what text=True reads, and kernel32 is never asked."""
+    import kitlib.platform
+    if kitlib.platform.NAME != 'windows':
+        import locale
+        return locale.getpreferredencoding(False)
+    k = _k32()
+    if flags & CONSOLE_CHOICE or not has_console():
+        return 'cp%d' % k.GetOEMCP()
+    return 'cp%d' % k.GetConsoleOutputCP()
 
 
 def _alloc_no_window():

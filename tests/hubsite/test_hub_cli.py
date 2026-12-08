@@ -1891,15 +1891,15 @@ class WriteCase(VerbCase):
                          [('M-001', False, 'the answer')])
 
     def test_a_hand_off_is_recorded_and_each_sessions_newest_listed(self):
-        state = os.path.join(self.home, 'state-pm.md')
+        state = os.path.join(self.home, 'state-kit.md')
         self.assertEqual(self.ok('handoffs'), [])
         self.assertEqual(self.ok('handoffs', 'add', '--kind', 'handoff', '--state', state,
-                                 '--from', 'pm'), ['RECORDED C-001'])
+                                 '--from', 'kit'), ['RECORDED C-001'])
         self.assertEqual(self.ok('handoffs', 'add', '--kind', 'stop', '--state', state,
-                                 '--from', 'pm'), ['RECORDED C-002'])
+                                 '--from', 'kit'), ['RECORDED C-002'])
         got = self.ok('handoffs')
         self.assertEqual(len(got), 1, got)
-        self.assertTrue(got[0].startswith('C-002 stop from=pm at='), got)
+        self.assertTrue(got[0].startswith('C-002 stop from=kit at='), got)
         self.assertTrue(got[0].endswith(' ' + state), got)
         self.assertEqual(self.ok('handoffs', '--from', 'kit-9'), [])
         code, out, err = self.run_cli('handoffs', 'add', '--kind', 'stop', '--state', state,
@@ -1907,7 +1907,7 @@ class WriteCase(VerbCase):
         self.assertEqual((code, out), (1, ''))
         self.assertIn('not a session the hub knows', err)
         code, out, err = self.run_cli('handoffs', 'add', '--kind', 'pause', '--state', state,
-                                      '--from', 'pm')
+                                      '--from', 'kit')
         self.assertEqual((code, out), (2, ''))
 
     def test_a_page_is_published_listed_and_shown(self):
@@ -1987,8 +1987,8 @@ class SkillEditCase(VerbCase):
         self.repo.commit('new', src)
         self.repo.git('checkout', '-q', 'main')
         self.blob = lambda t: skilledits.git_blob(t.encode('utf-8'))
-        self.hub.api.kit_blob = lambda branch, path: self.repo.git(
-            'rev-parse', '--verify', '--quiet', '%s:%s' % (branch, path), check=False) or None
+        self.hub.api.kit_blob = lambda branch, skill: skilledits.source_in_tree(
+            skill, self.repo.git(*skilledits.tree_args(branch), check=False))
         self.assertEqual(self.hub.store.add('skill_edits', {
             'status': 'submitted', 'skill': 'builder', 'text': self.NEW,
             'base_blob': self.blob(self.OLD)}).id, 'E-001')
@@ -2012,6 +2012,24 @@ class SkillEditCase(VerbCase):
         d = self.item()
         self.assertEqual((d['status'], d['branch'], d['blob']),
                          ('committed', 'kit/edit', self.blob(self.NEW)))
+
+    def test_done_finds_a_pack_skills_folder_in_the_branchs_tree(self):
+        from kitlib.hubsite import skilledits
+        from kitlib.hubsite.cli import pages
+        src = 'content/packs/creative/skills/specialty-sound/SKILL.md'
+        self.repo.git('checkout', '-q', 'kit/edit')
+        self.repo.write(src, self.NEW)
+        self.repo.commit('a pack skill', src)
+        self.repo.git('checkout', '-q', 'main')
+        self.assertEqual(pages.blob_at(self.repo.root, 'kit/edit', 'specialty-sound'), self.blob(self.NEW))
+        self.assertEqual(pages.blob_at(self.repo.root, 'kit/edit', 'builder'), self.blob(self.NEW))
+        self.assertEqual(skilledits.source_in_tree('specialty-sound', self.repo.git(*skilledits.tree_args('kit/edit'))),
+                         (src, self.blob(self.NEW)))
+        for rev, skill in (('main', 'specialty-sound'), ('kit/edit', 'nope')):
+            with self.subTest(rev=rev, skill=skill):
+                with self.assertRaises(huberrors.ServeError) as cm:
+                    pages.blob_at(self.repo.root, rev, skill)
+                self.assertIn("skill %s's SKILL.md" % skill, str(cm.exception))
 
     def test_done_on_a_branch_without_the_text_is_refused_and_nothing_changes(self):
         err = self.refused('skill-edit', 'done', 'E-001', '--branch', 'main', '--checkout',

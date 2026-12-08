@@ -308,7 +308,7 @@ class StrayRefCleanup(SharedRefBase):
                  ('coordinator subagent', lambda: self.worker(text, agent_type='coordinator')),
                  ('lander', lambda: self.worker(text, cwd=self.w.main, agent_type='lander'))]
         calls += [(env[tj.context.ROLE_ENV], lambda env=env: self.session(text, env))
-                  for env in (tj.DEEP, tj.CONSULTANT)]
+                  for env in (tj.DEEP, tj.CONSULTANT, tj.PM)]
         for label, call in calls:
             with self.subTest(label):
                 d = self.refused(call())
@@ -325,8 +325,8 @@ class StrayRefCleanup(SharedRefBase):
         d = self.refused(self.session('git update-ref -d refs/scratch/a', tj.DEEP, self.w.main))
         self.assertIn('your coordinator deletes it', d.reason)
 
-    def test_the_pm_the_owner_and_an_unheld_mark_are_unchanged(self):
-        for env in (tj.PM, {}, tj.PLAIN, tj.OLD_MARK):
+    def test_the_owner_and_an_unheld_mark_are_unchanged(self):
+        for env in ({}, tj.PLAIN, tj.OLD_MARK):
             with self.subTest(env=env):
                 self.allowed(self.session('git update-ref -d refs/scratch/a', env, self.w.main))
                 self.allowed(self.session('git update-ref -d refs/tags/v1', env, self.w.main))
@@ -474,15 +474,15 @@ class SharedRefSessions(SharedRefBase):
     """Which sessions the rule holds."""
 
     def test_coordinator_and_other_jailed_marks_are_held(self):
-        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT):
+        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT, tj.PM):
             for cwd in (self.w.main, self.w.wt):
                 with self.subTest(env=env, cwd=cwd):
                     self.refused(self.session('git update-ref refs/heads/main HEAD~1', env, cwd))
                     self.refused(self.session('git update-ref -d refs/heads/kit/sib', env, cwd))
                     self.allowed(self.session('git update-ref refs/tmp/x HEAD', env, cwd))
 
-    def test_pm_owner_and_plain_sessions_are_not(self):
-        for env in (tj.PM, {}, tj.PLAIN):
+    def test_owner_and_plain_sessions_are_not(self):
+        for env in ({}, tj.PLAIN):
             with self.subTest(env=env):
                 self.allowed(self.session('git update-ref refs/heads/main HEAD~1', env, self.w.main))
                 self.allowed(self.session('git update-ref -d refs/heads/kit/sib', env, self.w.main))

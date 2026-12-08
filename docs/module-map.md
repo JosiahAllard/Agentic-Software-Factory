@@ -214,7 +214,9 @@ and `same_layer` names), the messaging modules, the allowed edges with their `wh
 and the ratchets (from, to, what they count, goal and `goal_reason`, record). It holds no counts
 or ceilings, so it changes only when the map does. `--page --write` writes it to the file
 `modules.page` names, in a linked worktree only (`kitlib.git.checkout.write_text`); with no
-`page` key it is exit 2.
+`page` key it is exit 2. When the hub applies an owner approval that changes the map, it commits
+the page the approved map gives right after the approved commit (docs/hub-approvals.md
+"Applying"), so the branch needs no page commit of its own.
 
 With `page` set, `--check` fails a page that is missing or does not match the map (line endings
 aside) with `PAGE STALE  <page> does not exist|does not match the map: run module_map.py --page

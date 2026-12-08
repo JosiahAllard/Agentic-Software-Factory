@@ -26,8 +26,14 @@ before the reserved check: `<plugin>:coordinator` is the coordinator's mark, `<p
         own next tool, whose lock the shared lock verifies); then `additions`. Names are compared
         without case, as Windows does. So a marked parent on one host cannot hand its role or its
         session to a child on another.
+
+  remote_control_name(cmd), rc_name(cmd)
+        a launched session's name from its command line: the --remote-control value, else (rc_name)
+        the -n value. They live here, below the launcher, so the machine lock can read a session's
+        name from its process too (kitlib.lock.store.session_host); kitlib.launcher.lookup uses them.
 """
 import os
+import re
 
 from kitlib.host import agentname
 
@@ -50,6 +56,25 @@ def mark(environ=None):
 
 SESSION_NAME_ENV = 'PM_KIT_SESSION_NAME'
 LOCK_PREFIX = 'MACHINE_LOCK_'
+
+_RC = re.compile(r"""(?:^|\s)--remote-control(?:\s+|=)(?:"([^"]*)"|'([^']*)'|(\S+))""")
+_N = re.compile(r"""(?:^|\s)-n\s+(?:"([^"]*)"|'([^']*)'|(\S+))""")
+
+
+def remote_control_name(cmd):
+    """The --remote-control value of a session's command line, or None (rc_name uses it too)."""
+    m = _RC.search(cmd or "")
+    return next((g for g in m.groups() if g), None) if m else None
+
+
+def rc_name(cmd):
+    """The session's name: its --remote-control value, else, for a session launched without it
+    (launch.py start --no-remote-control), its -n value; None for neither."""
+    n = remote_control_name(cmd)
+    if n:
+        return n
+    m = _N.search(cmd or '')
+    return next((g for g in m.groups() if g), None) if m else None
 
 
 def child_environment(environ, host=None, additions=None, preserve_lock=False, registry_path=None):

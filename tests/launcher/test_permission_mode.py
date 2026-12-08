@@ -1,5 +1,5 @@
 """--permission-mode on the verbs that start a session (start, deep, consultant, topic, handoff,
-pm-relaunch, pm-crossover, after-reboot): the flag reaches window.session_command; with none given every command is as before."""
+after-reboot): the flag reaches window.session_command; with none given every command is as before."""
 import io
 import os
 import sys
@@ -12,13 +12,12 @@ from kitlib.git import repo as gitrepo
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), 'tools'))
 import launch                                                       # noqa: E402
-from kitlib.launcher import handoff, relaunch, start, window        # noqa: E402
+from kitlib.launcher import handoff, start, window                  # noqa: E402
 from tests.launcher.fakes import FakeHost, Home, session          # noqa: E402
 from tests.launcher.test_start import Base                         # noqa: E402
 
 FLAG = ' --permission-mode '
-VERBS = (['start', '--repo', 'alpha', '--account', '1'], ['pm-relaunch', '--name', 'x'],
-         ['pm-crossover', '--account', '1'], ['after-reboot'],
+VERBS = (['start', '--repo', 'alpha', '--account', '1'], ['after-reboot'],
          ['deep', '--repo-path', 'r', '--brief-text', 'b', '--requester', 'q', '--slug', 's'],
          ['consultant', '--repo-path', 'r'],
          ['topic', '--worktree', 'w', '--brief', 'b', '--slug', 's'],
@@ -39,26 +38,6 @@ class Parsing(unittest.TestCase):
                 with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
                     launch.parser().parse_args(verb + ['--permission-mode', mode])
                 self.assertEqual(e.exception.code, 2)
-
-
-class Commands(unittest.TestCase):
-    def test_fork_and_crossover_commands_are_unchanged_without_the_flag(self):
-        fork = relaunch.fork_command('sid', 'n', 'c.json')
-        self.assertNotIn(FLAG, fork)
-        self.assertEqual(fork, relaunch.fork_command('sid', 'n', 'c.json', None))
-        cross = relaunch.crossover_command('n', 'p')
-        self.assertNotIn(FLAG, cross)
-        self.assertEqual(cross, window.session_command('n', 'p', 'pm-kit:pm', autocompact=start.PM_AUTOCOMPACT).replace(FLAG + 'auto', '', 1))
-
-    def test_every_pm_command_passes_the_pm_window(self):
-        for cmd in (relaunch.fork_command('sid', 'n', 'c.json'), relaunch.crossover_command('n', 'p')):
-            self.assertIn(' --autocompact %d ' % start.PM_AUTOCOMPACT, cmd)
-
-    def test_an_explicit_mode_is_in_both(self):
-        self.assertIn(FLAG + 'acceptEdits', relaunch.fork_command('sid', 'n', 'c.json', 'acceptEdits'))
-        cross = relaunch.crossover_command('n', 'p', 'auto')
-        self.assertEqual(cross.count(FLAG), 1)
-        self.assertIn(FLAG + 'auto', cross)
 
 
 class Start(unittest.TestCase):
@@ -85,12 +64,11 @@ class Reboot(unittest.TestCase):
         for mode in (None, 'acceptEdits'):
             h = Home(self)
             h.write_state('sessions.json', {'alpha': dict(T.ALPHA), 'beta': dict(T.BETA)})
-            h.write_state('coordinators.json', dict(T.PM, pm_folder=h.root))
             host = FakeHost(h.root)
             reboot.run(h.settings, host, permission_mode=mode)
             texts[mode] = host.opened
             self.assertTrue(host.opened)
-        self.assertEqual((len(texts[None]), len(texts['acceptEdits'])), (3, 3))     # alpha, beta, the PM resume
+        self.assertEqual((len(texts[None]), len(texts['acceptEdits'])), (2, 2))     # alpha and beta
         self.assertFalse([t for t in texts[None] if FLAG + 'acceptEdits' in t])
         self.assertTrue(all(FLAG + 'acceptEdits' in t for t in texts['acceptEdits']))
 
@@ -135,14 +113,13 @@ class OtherVerbs(Base):
 class Run(unittest.TestCase):
     """tools/launch.py run() hands the parsed mode to the verb's function (a dropped keyword stays red)."""
     def test_the_mode_reaches_each_verbs_function(self):
-        cases = (('deep', (start, 'deep'), VERBS[4]), ('consultant', (start, 'consultant'), VERBS[5]),
-                 ('topic', (start, 'topic'), VERBS[6]), ('handoff', (handoff, 'handoff'), VERBS[7]),
-                 ('start', (start, 'start'), VERBS[0]), ('pm-relaunch', (relaunch, 'relaunch'), VERBS[1]),
-                 ('pm-crossover', (relaunch, 'crossover'), VERBS[2]))
+        cases = (('deep', (start, 'deep'), VERBS[2]), ('consultant', (start, 'consultant'), VERBS[3]),
+                 ('topic', (start, 'topic'), VERBS[4]), ('handoff', (handoff, 'handoff'), VERBS[5]),
+                 ('start', (start, 'start'), VERBS[0]))
         for verb, (mod, fn), argv in cases:
             for mode in (None, 'acceptEdits'):
                 args = launch.parser().parse_args(argv + (['--permission-mode', mode] if mode else []))
-                with mock.patch.object(mod, fn, return_value=[]) as m,                         mock.patch.object(launch, 'push_delivery', return_value=None):
+                with mock.patch.object(mod, fn, return_value=[]) as m:
                     launch.run(args, object(), object())
                 self.assertEqual(m.call_args.kwargs.get('permission_mode'), mode, verb)
 

@@ -100,69 +100,18 @@ def _posix_owner_refusal(p):
 
 # ------------------------------------------------------------------ Windows security (ctypes)
 
-_API = []
 _ME = []
-
-
-def _win():
-    """advapi32 and kernel32 with every signature this module calls declared."""
-    if _API:
-        return _API[0]
-    import ctypes
-    from ctypes import wintypes
-    advapi = ctypes.WinDLL('advapi32', use_last_error=True)
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    vp, dw, h = ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE
-    kernel.GetCurrentProcess.restype = h
-    kernel.GetCurrentProcess.argtypes = []
-    kernel.CloseHandle.argtypes = [h]
-    kernel.LocalFree.argtypes = [vp]
-    kernel.LocalFree.restype = vp
-    advapi.OpenProcessToken.argtypes = [h, dw, ctypes.POINTER(h)]
-    advapi.OpenProcessToken.restype = wintypes.BOOL
-    advapi.GetTokenInformation.argtypes = [h, ctypes.c_int, vp, dw, ctypes.POINTER(dw)]
-    advapi.GetTokenInformation.restype = wintypes.BOOL
-    advapi.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, dw, ctypes.POINTER(vp),
-                                             vp, vp, vp, ctypes.POINTER(vp)]
-    advapi.GetNamedSecurityInfoW.restype = dw
-    advapi.ConvertSidToStringSidW.argtypes = [vp, ctypes.POINTER(wintypes.LPWSTR)]
-    advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
-
-    class Api(object):
-        pass
-    api = Api()
-    api.ctypes, api.wintypes, api.advapi, api.kernel = ctypes, wintypes, advapi, kernel
-    _API.append(api)
-    return api
-
-
-def _sid_text(api, sid):
-    """The `S-1-...` form of a SID pointer, or None."""
-    out = api.wintypes.LPWSTR()
-    if not api.advapi.ConvertSidToStringSidW(sid, api.ctypes.byref(out)):
-        return None
-    try:
-        return out.value
-    finally:
-        api.kernel.LocalFree(api.ctypes.cast(out, api.ctypes.c_void_p))
 
 
 def owner_sid(path):
     """`(owner SID text, None)` or `(None, why)` for a file or folder. The tests' seam."""
     if platform.NAME != 'windows':
         return None, 'the owner check is Windows only'
-    api = _win()
-    ctypes = api.ctypes
-    owner, sd = ctypes.c_void_p(), ctypes.c_void_p()
-    rc = api.advapi.GetNamedSecurityInfoW(path, 1, 1, ctypes.byref(owner), None, None, None,
-                                          ctypes.byref(sd))     # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION
-    if rc != 0:
-        return None, 'GetNamedSecurityInfoW returned %d' % rc
+    from kitlib.platform.windows import pipe
     try:
-        text = _sid_text(api, owner) if owner.value else None
-        return (text, None) if text else (None, 'no owner SID')
-    finally:
-        api.kernel.LocalFree(sd)
+        return pipe.path_owner_sid(path), None
+    except platform.ProcError as exc:
+        return None, exc.code
 
 
 def user_sid():
@@ -171,21 +120,9 @@ def user_sid():
         return _ME[0], None
     if platform.NAME != 'windows':
         return None, 'the owner check is Windows only'
-    api = _win()
-    ctypes, wintypes = api.ctypes, api.wintypes
-    token = wintypes.HANDLE()
-    if not api.advapi.OpenProcessToken(api.kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
-        return None, 'OpenProcessToken failed (%d)' % ctypes.get_last_error()
+    from kitlib.platform.windows import pipe
     try:
-        need = wintypes.DWORD()
-        api.advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(need))   # TokenUser
-        buf = ctypes.create_string_buffer(need.value)
-        if not api.advapi.GetTokenInformation(token, 1, buf, need, ctypes.byref(need)):
-            return None, 'GetTokenInformation failed (%d)' % ctypes.get_last_error()
-        text = _sid_text(api, ctypes.c_void_p.from_buffer(buf).value)   # TOKEN_USER: the SID pointer first
-    finally:
-        api.kernel.CloseHandle(token)
-    if not text:
-        return None, 'no user SID'
-    _ME.append(text)
-    return text, None
+        _ME.append(pipe.process_sids(os.getpid())[0])
+    except platform.ProcError as exc:
+        return None, exc.code
+    return _ME[0], None

@@ -37,13 +37,14 @@ from kitlib.lock.run import expected_end
 from kitlib.lock.run_end import request_stop
 from kitlib.lock.store import (EXIT_BUSY, EXIT_HOLD, EXIT_REQUIRE, EXIT_RESERVED, EXIT_USAGE,
                                ID_RE, LockError, Store, actor_host, caller, iso, memory_now, owns,
-                               parse_iso, public, read_json, read_record, utc_now)
+                               parse_iso, public, read_json, read_record, session_host, utc_now)
 from kitlib.proc import process
 
 SCHEMA_VERSION = 1
 POOLS = lay.POOLS
 ERROR_CODES = ("invalid", "forbidden", "not_found", "conflict", "busy", "store")
 OWNER_ACTIONS = ("set_division", "set_games", "set_game_mode", "move_to_top")
+SUCCESSOR = "successor stop"            # how a successor's stop request's `why` begins
 
 
 class ApiError(Exception):
@@ -86,14 +87,16 @@ def is_owner(actor):
         return False                    # fail closed
 
 
-def authorize(actor, action, target=None, settings=None):
+def authorize(actor, action, target=None, settings=None, succession=None):
     """None when actor may do `action` to `target` (a hold or run record, or a hold spec), else
     the reason; actor is who() it is. The owner may do everything. An agent may make agent
-    holds, edit and end its own agent holds (store.owns), end its own runs, and end a scheduled
+    holds, edit and end its own agent holds (store.owns), end its own runs, end a scheduled
     run (`scheduled`, run.scheduled) that is overdue by the lock's `settings` (stale.overdue;
-    with no settings it may not). Ending another session's run or the owner's own, owner and
-    game holds, the division and the games list are the owner's (a run whose wrapper has died is
-    reaped by the lock itself, not ended by anyone)."""
+    with no settings it may not), and end a run booked by an earlier session of its own launcher
+    lineage when `succession` (the fact kitlib.launcher.handoff.succession gives) holds against
+    what the lock reads itself (_successor_refusal). Ending another session's run or the owner's
+    own, owner and game holds, the division and the games list are the owner's (a run whose
+    wrapper has died is reaped by the lock itself, not ended by anyone)."""
     if is_owner(actor):
         return None
     if not isinstance(actor, dict):
@@ -113,14 +116,61 @@ def authorize(actor, action, target=None, settings=None):
         if (target or {}).get("role") == "owner":
             return _owner_run_refusal(target, settings)
         mine = actor_host(actor)
-        return ("run %s (%s/%s) belongs to another session: it was booked under session %s, "
-                "agent host %s; you are session %s, agent host %s, which is not among its "
-                "ancestors (a run is its agent host's, never its session id's); only the owner "
-                "ends another session's run" % (
-                    target["id"], target.get("repo"), target.get("slug"), target.get("session"),
-                    _hosts_text(target.get("hosts")), actor.get("session"),
-                    _hosts_text([mine] if mine else None)))
+        why = ("run %s (%s/%s) belongs to another session: it was booked under session %s, "
+               "agent host %s; you are session %s, agent host %s, which is not among its "
+               "ancestors (a run is its agent host's, never its session id's); only the owner, "
+               "or a successor of its booking session through machine_lock.py stop, ends another "
+               "session's run" % (
+                   target["id"], target.get("repo"), target.get("slug"), target.get("session"),
+                   _hosts_text(target.get("hosts")), actor.get("session"),
+                   _hosts_text([mine] if mine else None)))
+        if succession is None:
+            return why
+        not_successor = _successor_refusal(actor, target, succession)
+        return None if not_successor is None else "%s; not a successor stop: %s" % (why, not_successor)
     return "unknown action %s" % action
+
+
+def _pair(v):
+    """[pid, ctime] as ints, or None for anything else."""
+    try:
+        return [int(v[0]), int(v[1])] if isinstance(v, (list, tuple)) and len(v) == 2 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _successor_refusal(actor, target, fact):
+    """None when `fact` (kitlib.launcher.handoff.succession) makes the actor a successor of run
+    `target`'s booking session, else which check failed. The lock trusts the fact's launcher
+    lineage (kit entries are honest, as set_owner_check's hook) and binds it to its own reads:
+    the actor's outermost agent host [pid, ctime] and that host's own session name
+    (store.session_host, given in the actor as session_host and session_name) must be the fact's
+    live session, and the run's recorded booking session name (session_name) and repo the fact's."""
+    if not isinstance(fact, dict):
+        return "no succession was read"
+    if fact.get("error"):
+        return str(fact["error"])
+    booked = target.get("session_name")
+    if not booked:
+        return ("run %s records no booking session name: it was booked before successor stops, "
+                "or with no agent host surely live" % target.get("id"))
+    name = actor.get("session_name")
+    if not name:
+        return "your outermost agent host has no session name the lock can read"
+    host = _pair(actor.get("session_host"))
+    if host is None or host != _pair(fact.get("host")):
+        return ("your outermost agent host %s is not the launcher's live session %s, %s"
+                % (_hosts_text([host] if host else None), fact.get("name"),
+                   _hosts_text([fact.get("host")] if fact.get("host") else None)))
+    if name != fact.get("name"):
+        return "your session is named %s, not %s" % (name, fact.get("name"))
+    if fact.get("succeeds") != booked:
+        return "the succession is of %s, but the run was booked by %s" % (fact.get("succeeds"), booked)
+    repo = target.get("repo")
+    if not (isinstance(repo, str) and isinstance(fact.get("repo"), str)
+            and repo.casefold() == fact["repo"].casefold()):
+        return "the run is of repo %s, the succession of %s" % (repo, fact.get("repo"))
+    return None
 
 
 def _owner_run_refusal(target, settings):
@@ -146,8 +196,8 @@ def _hosts_text(hosts):
                      for h in hosts)
 
 
-def _check(actor, action, target=None, settings=None):
-    why = authorize(actor, action, target, settings)
+def _check(actor, action, target=None, settings=None, succession=None):
+    why = authorize(actor, action, target, settings, succession)
     if why:
         raise ApiError("forbidden", why)
 
@@ -695,13 +745,18 @@ def set_game_mode(actor, enabled, store=None):
     return _write(store, go)
 
 
-def end_run(actor, rid, store=None):
+def end_run(actor, rid, store=None, succession=None):
     """Asks a live run to end (its stop request: a waiting run leaves the queue, a held run's
     tree is ended, a background run gets settings.bg_stop_grace_s to checkpoint). It does not
     wait. result: {id, requested}, and overdue: true when only authorize's overdue grant allowed
     it (an agent ending a scheduled run past its bar, not its own): its stop request then
     carries `why`, which names the asker's agent host, and nothing may force the run to end
-    (kitlib.gate.stop). A record that cannot be read (_active_record) is the store error, never
+    (kitlib.gate.stop). `succession` (kitlib.launcher.handoff.succession's fact; machine_lock.py
+    stop passes it after a forbidden answer) asks authorize's successor grant: the actor's
+    outermost agent host and its name are read then (store.session_host; a test store's actor
+    carries them), and a stop it allows returns successor: true, with a `why` that begins
+    SUCCESSOR and names the session, its agent host, the run's booking session, the launcher key
+    and the check-in. A record that cannot be read (_active_record) is the store error, never
     "no live run"."""
     def go(store):
         me = who(actor, store)
@@ -709,17 +764,27 @@ def end_run(actor, rid, store=None):
         d = _active_record(store, rid)
         if not d or not store.run_live(d):
             raise ApiError("not_found", "no live run %s" % rid, "id")
-        _check(me, "end_run", d, store.settings)
+        if succession is not None and not store.testing and not is_owner(me) and not owns(me, d):
+            host, name = session_host(me.get("ancestors"))
+            me = dict(me, session_host=host, session_name=name)
+        _check(me, "end_run", d, store.settings, succession)
         by = "owner" if is_owner(me) else me.get("name") or me.get("session")
-        why = None
-        if not is_owner(me) and not owns(me, d):    # authorize's one other grant
-            host = actor_host(me)
-            why = "scheduled run %s; asked by agent host %s, session %s" % (
-                stale_mod.overdue(d, store.settings)[1], _hosts_text([host] if host else None),
-                me.get("session"))
+        why, flag = None, {}
+        if not is_owner(me) and not owns(me, d):    # authorize's other grants
+            if d.get("role") == "owner":
+                host = actor_host(me)
+                why = "scheduled run %s; asked by agent host %s, session %s" % (
+                    stale_mod.overdue(d, store.settings)[1], _hosts_text([host] if host else None),
+                    me.get("session"))
+                flag = {"overdue": True}
+            else:
+                why = "%s: session %s (agent host %s) succeeds %s, which booked it; key %s, check-in %s" % (
+                    SUCCESSOR, succession.get("name"), _hosts_text([me.get("session_host")]),
+                    d.get("session_name"), succession.get("key"), succession.get("checkin"))
+                flag = {"successor": True}
         if not request_stop(store, rid, by, me.get("session"), why=why):
             raise ApiError("not_found", "no live run %s" % rid, "id")
-        return dict({"id": rid, "requested": True}, **({"overdue": True} if why else {}))
+        return dict({"id": rid, "requested": True}, **flag)
     return _write(store, go)
 
 

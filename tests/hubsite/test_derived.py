@@ -269,41 +269,60 @@ class SkillsTests(Tmp):
         self.put('s/builder/extra.md', 'not a skill file')
         self.put('s/stray.txt', 'a file, not a skill folder')
         os.makedirs(os.path.join(self.d, 's', 'empty'))
-        return os.path.join(self.d, 's')
+        self.put('p/art/SKILL.md', '---\nname: art\ndescription: Draws.\n---\n\nDraw.\n')
+        self.put('p/builder/SKILL.md', '---\nname: builder\ndescription: The second.\n---\n\nNo.\n')
+        return [(os.path.join(self.d, 's'), 'content/skills'),
+                (os.path.join(self.d, 'p'), 'content/packs/creative/skills')]
 
-    def test_the_list_is_the_sources_names_and_descriptions_with_no_body(self):
+    def test_the_list_is_every_folders_names_descriptions_and_sources_with_no_body(self):
         got = derived.skills(self.tree())
         self.assertTrue(got['available'])
-        self.assertEqual(got['skills'], [{'name': 'bare', 'description': ''},
-                                         {'name': 'builder', 'description': 'Builds.'}])
+        self.assertEqual(got['skills'], [
+            {'name': 'art', 'description': 'Draws.', 'source': 'content/packs/creative/skills/art/SKILL.md'},
+            {'name': 'bare', 'description': '', 'source': 'content/skills/bare/SKILL.md'},
+            {'name': 'builder', 'description': 'Builds.', 'source': 'content/skills/builder/SKILL.md'}])
 
     def test_one_skill_has_its_body_and_only_a_listed_name_is_read(self):
-        root = self.tree()
-        got = derived.skill(root, 'builder')
-        self.assertEqual((got['name'], got['description']), ('builder', 'Builds.'))
+        dirs = self.tree()
+        got = derived.skill(dirs, 'builder')
+        self.assertEqual((got['name'], got['description']), ('builder', 'Builds.'))   # the first folder's
         self.assertEqual(got['body'].replace('\r\n', '\n'), '# Builder\n\nStep one.')
-        self.assertEqual(derived.skill(root, 'bare')['body'], 'no frontmatter')
+        self.assertEqual(derived.skill(dirs, 'bare')['body'], 'no frontmatter')
+        self.assertEqual(derived.skill(dirs, 'art')['body'].replace('\r\n', '\n'), 'Draw.')
+        self.assertEqual(derived.skill_source(dirs, 'art')['name'], 'art')
         self.put('secret/SKILL.md', 'outside')
         for bad in ('empty', 'nope', '..', '../secret', '..' + os.sep + 'secret', 's', 'stray.txt', '', None, 7):
             with self.subTest(name=bad):
-                self.assertIsNone(derived.skill(root, bad))
-        self.assertIsNone(derived.skill(os.path.join(self.d, 'nope'), 'builder'))
+                self.assertIsNone(derived.skill(dirs, bad))
+                self.assertIsNone(derived.skill_source(dirs, bad))
+        self.assertIsNone(derived.skill([(os.path.join(self.d, 'nope'), 'content/skills')], 'builder'))
 
-    def test_missing_folder_is_not_available(self):
-        got = derived.skills(os.path.join(self.d, 'nope'))
-        self.assertFalse(got['available'])
-        self.assertIn('reason', got)
+    def test_no_folder_that_can_be_listed_is_not_available(self):
+        for dirs in ([(os.path.join(self.d, 'nope'), 'content/skills')], [], None):
+            with self.subTest(dirs=dirs):
+                got = derived.skills(dirs)
+                self.assertFalse(got['available'])
+                self.assertIn('reason', got)
+        got = derived.skills([(os.path.join(self.d, 'nope'), 'content/skills')] + self.tree()[1:])
+        self.assertEqual([s['name'] for s in got['skills']], ['art', 'builder'])
 
-    def test_the_server_reads_the_kits_content_skills_never_a_rendered_copy(self):
+    def test_the_server_reads_the_kits_skill_folders_never_a_rendered_copy(self):
+        from kitlib import content
         from kitlib.hubsite import servesources
-        got = derived.skills(servesources.skills_dir())
+        root = servesources.kitroot.root()
+        dirs = servesources.skills_dirs()
+        self.assertEqual(dirs, tuple((os.path.join(root, *rel.split('/')), rel)
+                                     for rel, _pack in content.skill_folders(root)))
+        self.assertEqual(dirs[:2], ((os.path.join(root, 'content', 'skills'), 'content/skills'),
+                                    (os.path.join(root, 'content', 'packs', 'creative', 'skills'),
+                                     'content/packs/creative/skills')))
+        got = derived.skills(dirs)
         self.assertTrue(got['available'], got)
-        self.assertEqual(servesources.skills_dir(), os.path.join(servesources.kitroot.root(), 'content', 'skills'))
         by = {s['name']: s for s in got['skills']}
-        self.assertIn('builder', by)
-        self.assertEqual(sorted(by['builder']), ['description', 'name'])
+        self.assertEqual(sorted(by['builder']), ['description', 'name', 'source'])
         self.assertTrue(by['builder']['description'])
-        one = derived.skill(servesources.skills_dir(), 'builder')
+        self.assertEqual(by['specialty-sound']['source'], 'content/packs/creative/skills/specialty-sound/SKILL.md')
+        one = derived.skill(dirs, 'builder')
         self.assertTrue(one['body'].startswith('# Builder'))
         self.assertNotIn('name: builder', one['body'])
 

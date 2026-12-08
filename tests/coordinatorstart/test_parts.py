@@ -165,7 +165,8 @@ class CommandPartsTest(unittest.TestCase):
                 mock.patch.object(parts, "store_root", lambda r: r), \
                 mock.patch.object(parts.backlog_next, "__defaults__", (None, lambda r: r)):
             lines = coordinatorstart._start_parts({"repos_root": "D:/src"}, box, lambda: ENTRY_ALPHA,
-                                                  {"AGENT_TEMP": t}, coordinatorstart._run, None, "H", 5)
+                                                  {"AGENT_TEMP": t}, coordinatorstart._run, None, "H", 5,
+                                                  health=dict)      # no hub asked (MachineCheckPartTest)
         text = "\n".join(lines)
         self.assertIn("C half-done", text)                 # exit 1 with output was parsed
         self.assertNotIn("could not read worktrees", text)
@@ -232,6 +233,44 @@ class RunAllTest(unittest.TestCase):
         self.assertEqual(out["b"], ["could not read b: no key"])
         self.assertEqual(out["c"], ["ok"])
 
+    def test_a_malformed_hub_value_is_named_by_key_not_shown(self):
+        # red first: the raise's own text went out, the owner's value with it
+        from kitlib.hubclient import settings as hubsettings
+        value = 'Bad Team owner@example.org'
+
+        def health():
+            return hubsettings.settings({'access': {'team': value, 'aud': 'x', 'emails': []}})
+        [(name, lines)] = parts.run_all([("hub", health)])
+        self.assertEqual(len(lines), 1)
+        self.assertIn('hub.access.team must be an Access team name', lines[0])
+        self.assertNotIn('owner@example.org', lines[0])
+
+    def test_a_part_that_answers_no_lines_answered(self):
+        # red first: an empty answer read as "no answer within N s"
+        self.assertEqual(parts.run_all([("quiet", lambda: []), ("none", lambda: None)]),
+                         [("quiet", []), ("none", [])])
+
+
+class MachineCheckPartTest(unittest.TestCase):
+    """parts.machine_check: the hub machine-check job's note (docs/hub-push.md "Timed jobs"), shown
+    only when it does not start with "ok" (kitlib.hubjobs.machine_check.note's contract)."""
+
+    def health(self, block):
+        return lambda: {"jobs": {"machine-check": block, "other": {"note": "x"}}}
+
+    def test_a_note_not_starting_with_ok_is_the_line(self):
+        self.assertEqual(parts.machine_check(self.health({"note": "2 problem(s): a; b"})),
+                         ["machine check (hub, GET /health): 2 problem(s): a; b"])
+
+    def test_an_ok_note_no_note_no_job_or_no_jobs_gives_no_line(self):
+        for got in (self.health({"note": "ok (7 checks)"}), self.health({"note": None}), self.health({}),
+                    self.health("junk"), lambda: {"jobs": {}}, lambda: {}, lambda: None):
+            self.assertEqual(parts.machine_check(got), [])
+
+    def test_the_job_name_is_the_hubs(self):
+        from kitlib.hubjobs import machine_check as mc
+        self.assertEqual(parts.MACHINE_JOB, mc.NAME)
+
 
 class ContextPartsTest(unittest.TestCase):
     def test_context_carries_all_four_parts_and_a_hanging_one_does_not_stop_the_start(self):
@@ -258,7 +297,7 @@ class ContextPartsTest(unittest.TestCase):
             text = coordinatorstart.context(
                 {"repos_root": "D:/src"}, env={"AGENT_TEMP": t, "PM_KIT_SESSION_NAME": NAME}, cwd="D:/src/alpha",
                 procs=[], run=run, read=read, kit="H", pid=1, pm_cfg={"sessions_file": "S.json"}, machine_cfg={},
-                deadline=0.5)
+                deadline=0.5, repo_checks=())
             release.set()
         self.assertLess(time.monotonic() - t0, 3)
         self.assertIn("  | the tail", text)

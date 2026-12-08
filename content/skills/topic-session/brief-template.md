@@ -9,7 +9,7 @@ Build these records on one branch, `<branch>`:
 - `<ID>`: <...>
 - A split or a new class is never small and never set by the docs: report its design (parts, one job each, dependency direction, net size) and have it reviewed before you build it. Checks you add never replace a skill's.
 
-Read each record first: `python <kit>/tools/backlog.py -C <worktree> show <ID>`. <The design or page the owner approved, if any, to verify against.>
+Read each record first: `python <kit>/tools/backlog.py -C <worktree> show <ID>` (tool `backlog_show` first; CLI fallback). <The design or page the owner approved, if any, to verify against.>
 
 ## Not clashing with the coordinator
 

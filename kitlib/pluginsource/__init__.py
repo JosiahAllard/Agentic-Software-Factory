@@ -4,8 +4,8 @@ installs from (docs/plugin-source.md; docs/modules/install-design.md "Packages a
   layout    where the export is and its marker: the settings, the export root, the marker, the
             live pointer, the marketplace file's path; RefreshError and StateError
   export    writing one: the tracked files at a commit, stamped, and the marketplace file
-  state     each account's state: state.json, the pending flags, the account folders, the
-            session start's lines
+  state     each account's state: state.json, the pending flags, the account folders and the
+            marketplace paths
   prune     pruning old export folders and plugin cache versions, by what is in use
   refresh   the refresh under its lock and ensure_export
 

@@ -49,14 +49,14 @@ DRAFT = {
                     {'kind': 'file-exists', 'path': 'Q:/srv/app/ops/rebuild.ps1'}],
                 undo='rebuild again from the previous main',
                 trigger=['owner-session', 'hub-answer', 'standing:after-landing']),
-        base_op(id='D-003', what='Start a coordinator the start checklist lists as not running.',
+        base_op(id='D-003', what='Start a coordinator the owner names.',
                 repo='*',
                 command='python <kit>/tools/launch.py start --session {session} --account {account}',
                 args=[{'name': 'session', 'pattern': '^[a-z0-9-]{1,40}$'},
                       {'name': 'account', 'pattern': '^[0-9]$'}],
-                preconditions=[{'kind': 'checklist-line', 'text': 'not running'}],
+                preconditions=[{'kind': 'file-exists', 'path': 'Q:/srv/app/coordinators.txt'}],
                 undo='launch.py stop --name <name>',
-                trigger=['standing:pm-start-checklist']),
+                trigger=['owner-session']),
     ],
     'never': ['elevation', 'settings and rules files'],
 }
@@ -115,7 +115,7 @@ class Location(Home):
             self.addCleanup(user.forget)
             with self.assertRaises(delegations.DelegationMissing) as cm:
                 self.load()
-        self.assertIn('no PM repo pointer', str(cm.exception))
+        self.assertIn('no data repo pointer', str(cm.exception))
 
     def test_a_machine_config_that_cannot_be_read_refuses(self):
         # still in the home folder with the pointer set: UNMOVED, an error, never "nothing"
@@ -274,6 +274,8 @@ class Schema(Home):
     def test_triggers(self):
         self.assertIn('must not be empty', self.refused_op(trigger=[]))
         self.assertIn('must be one of', self.refused_op(trigger=['cron']))
+        # the PM start checklist and its trigger and precondition are gone
+        self.assertIn('must be one of', self.refused_op(trigger=['standing:pm-start-checklist']))
         self.assertIn('twice', self.refused_op(trigger=['owner-session', 'owner-session']))
 
     def test_hub_approval_is_a_trigger_and_needs_no_reversible(self):
@@ -295,6 +297,8 @@ class Schema(Home):
 
     def test_preconditions(self):
         self.assertIn('.kind must be one of', self.refused_op(preconditions=[{'kind': 'process-running'}]))
+        self.assertIn('.kind must be one of', self.refused_op(preconditions=[{'kind': 'checklist-line',
+                                                                              'text': 'x'}]))
         self.assertIn('needs "path"', self.refused_op(preconditions=[{'kind': 'file-exists'}]))
         msg = self.refused_op(preconditions=[{'kind': 'branch-landed', 'repo_path': 'srv/app',
                                               'branch': 'main'}])
@@ -461,7 +465,7 @@ class HappyPath(Home):
                                    '--account', '{account}'))
         self.assertEqual([a.name for a in d3.args], ['session', 'account'])
         self.assertEqual(delegations.check_arg(d3.args[1], '3'), [])
-        self.assertEqual(d3.trigger, ('standing:pm-start-checklist',))
+        self.assertEqual(d3.trigger, ('owner-session',))
         self.assertEqual(got.operations[1].preconditions[0],
                          (('branch', '{branch}'), ('kind', 'branch-landed'), ('repo_path', 'Q:/srv/app')))
 

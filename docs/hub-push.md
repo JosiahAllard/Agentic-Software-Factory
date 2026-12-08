@@ -100,13 +100,9 @@ store's git push (the `push` setting).
   checked against the record's creation time, and never logged or stored. The hub publishes no registry
   record of its own and gets no receipt: `written` means the bytes reached the pipe, not that the session
   read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
-  `ambiguous`. The key `pm` (an older hub's outbox entry) is found at send time from the registry alone (sessions.json and
-  `launch.py` play no part, so a PM run in the desktop app counts): the live record whose `sessionId`
-  is coordinators.json's `pm_session_id`; else a live record named `Project Manager` in any case (a
-  desktop session the owner named `Project manager` is found); else one named `pm-session` (any case;
-  `peer.py` `HubPush.resolve`). So with that id stale and both a launcher `pm-session` and a desktop
-  `Project manager` live, the desktop one receives. A session of any other name is not found: the
-  push is `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
+  `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any
+  other name (`peer.py` `HubPush.resolve`), and with no live session of that name the push is
+  `no-live-session`. Whether a desktop session wakes on a push is unproven; a session also reads `pending
   --for <key>` at each start, which catches what a push missed.
 - The session watch: every `push.WATCHER_POLL_S` (30 s) the worker's thread reads the health block of
   the `session-watch` job, the one session watcher (docs/session-watch.md), through `Api.jobs_seen`.
@@ -122,7 +118,8 @@ store's git push (the `push` setting).
   `kitlib.hubjobs.machine_sources`, which hands the makers to `servesources.machine_sources(jobs=)`. The
   machine's server runs them all, a scratch store (`--store`) none; one whose module
   will not import or whose `make` raises is a start-up note and the hub serves without it. The plugin
-  refresh is one (docs/plugin-source.md "Hub refresh"). The server adds one job of its own, `refile`
+  refresh is one (docs/plugin-source.md "Hub refresh"), and the machine check (`machine-check`,
+  "Machine check" below), whose note starts with `ok` exactly when it found nothing. The server adds one job of its own, `refile`
   (`kitlib.hubsite.refile`, every 30 s, made by `serve.build` before the makers' jobs whenever the hub has a
   backlog view), which files bound answers and parks bound asks again (docs/hub-questions.md
   "Filing the answer"). At a job's third failure in a row the job raises
@@ -133,10 +130,13 @@ store's git push (the `push` setting).
   `coord-restart`'s boot step (`launch.py after-reboot`, its boot record) runs first and is reported in the Skip note. A job may raise a word of its own with `ctx.event(word, detail=None)`;
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
-  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`), each owed once per
+  `approval-expired`, `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
+  `bgfail`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
-  detail's first field names (`approval-expired`: of the expired approval's own repository). Every
+  detail's first field names (`approval-expired`: of the expired approval's own repository). `idle` and
+  `stopped` (`<repo>:<session>`) go to a live coordinator only (`push.LIVE_ONLY`): with none live, or a
+  host with no key-resolving `resolve`, they are dropped at once, logged, not retried. Every
   other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block
   shows it. `unblock-conditions` (`kitlib/hubjobs/unblock_conditions.py`, every 300 s) reads
   each `launcher.repos` repository's store with no fetch and, on each blocked record, each `until`
@@ -186,23 +186,28 @@ store's git push (the `push` setting).
   says a new staging tip clears it. A hand-run `promote.py --hunt` on a red already pushed posts no item, a culprit found
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
-  session checks every 60 s, first at 30 s, and raises at most one event a run, pushed to nobody: one event as its kind
-  (`idle`, `stopped`, `limit`, `usage`, `reset`, `bgfail`, `locknotice`, `remote`, `error`) with its
-  subject (session, run or notice id, check) as the detail, `usage` and `reset` with
+  session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a
+  `bgfail` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
+  (above); any other event is at most one a run, pushed to nobody: its kind (`limit`, `usage`, `reset`, `locknotice`, `remote`, `error`)
+  with its subject (run or notice id, check) as the detail, `usage` and `reset` with
   `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with
   times).
   `usage-crossover` (`kitlib/hubjobs/usage_crossover.py`, every 300 s, first at 60 s, before
   `coord-restart`'s first run) moves a session to another account as its account nears the weekly
-  limit, the PM included: a fresh PM on the target through `launch.py pm-crossover`, and a
-  launched consultant or deep-worker with no sessions.json entry through hand-off files
+  limit, and a launched consultant or deep-worker with no sessions.json entry through hand-off files
   (docs/launcher.md "Usage crossover"); `unmanaged`'s detail is `<name>:<reason>`. It is on `notify` until the owner sets
   the mode in the hub's Settings, or `launcher.usage_crossover` (the hub's wins; docs/hub-records.md "settings/<setting>"). Its words, pushed to nobody (its health shows them): `crossing`, `would-cross`,
   `crossed`, `cross-cleared`, `cross-failed`, `stalled`, `no-ready`, `no-checkin`, `no-room`,
-  `pm-limit`, `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
+  `unmanaged`. It reads the hub's own hand-off records through `Sources.handoffs`, which
   `serve.build` sets to the newest of each session. A `no-room` detail may end in `:signin:aN`
   (accounts left out for a sign-in) and `:login:aN` (a login crossing: that account's login ends
   soon). An account whose login ended or ends within 3 days, or that a `no-checkin` marked, gets one
   urgent hub to-do with its login command (`hub.py todos add --command`, from `usage-crossover`).
+  `linux-vm-sweep` (`kitlib/hubjobs/linux_vm_sweep.py`, every 900 s, Windows only;
+  docs/linux-support-plan.md "Running tests on the reference VM") runs `linux_vm.py sweep`, at most
+  360 s: it stops the reference VM when a run that died left it on (the kit started it, no run
+  holds it). A stop is a success with its line as the note; nothing to do or a busy VM lock is a
+  skip; a failed Hyper-V call or queue read is a failure. It raises no words.
   `plugin-refresh` (`kitlib.hubsite.plugin_job`, docs/plugin-source.md "Hub refresh") raises
   `behind`, pushed to nobody, once for each kit main when the export is not at it and the job
   will not refresh it: detail `<main sha12>:<why>`, `why` one of `no-export` (no export yet) and
@@ -258,6 +263,79 @@ store's git push (the `push` setting).
 
 Tests: tests/hubsite/test_push.py, tests/host/test_claude_peer.py, tests/launcher/test_pipes.py,
 tests/hubsite/test_page.py (the note beside a to-do's note box).
+
+### Machine check
+
+The timed job `machine-check` (`kitlib/hubjobs/machine_check.py`, every 900 s) checks this
+machine's set-up, read only, and says what it found in its health block's `note` (GET /health
+`jobs`; `hub status` shows it cut to `JOB_NOTE_MAX`). These checks were the PM session-start
+checklist's until it was retired; the hub runs them now for every session kind. Each run reads the
+machine config of the hub's home.
+
+- The note starts with `ok` exactly when every check passed: `ok (<n> checks)`. Otherwise it is
+  `<n> problem(s): <line>; <line>`, its first word the count, cut to 1500 characters (`NOTE_MAX`).
+- The coordinator start reads it (`kitlib.coordinatorstart.parts` `machine_check`, one of its
+  parallel parts): a note that does not start with `ok` is one line, `machine check (hub, GET
+  /health): <note>`; an `ok` note, no note yet or no such job is no line; a hub that cannot be
+  reached is the part's `could not read machine check: ...` line. The `ok` prefix is the whole
+  contract between the two parts; a test on each side pins it (tests/hubjobs/test_machine_check.py,
+  tests/coordinatorstart/test_parts.py `MachineCheckPartTest`).
+- A problem is a finding, never a job failure, so it never counts toward `failing`. A check that
+  raises is the problem line `could not check <name>: <Type>: <reason>`, its reason
+  `kitlib.config.types.failure_text`, which drops a rejected config value (`, not '<value>'`).
+- No push, no event, no state file.
+- The hub's autostart task runs in the owner's desktop session (an interactive logon,
+  `kitlib.hubsite.autostart`), so the foreground lock it reads is the owner's; its `TEMP` and `TMP`
+  are a snapshot from the hub's start.
+
+The checks, in order:
+
+- `marketplace`: the pm-kit marketplace of each migrated account folder
+  (`plugins/known_marketplaces.json` `installLocation`) and the machine's managed settings
+  (`extraKnownMarketplaces` source path), against the plugin export
+  (`kitlib.pluginsource.state.marketplace_mismatches`): one `pm-kit marketplace ... is <path>, not
+  the export <root>` line per place that points elsewhere. A missing file or entry is no line; no
+  export state is no line (plugin-refresh reports that, and a folder not migrated or behind:
+  docs/plugin-source.md "Behind warnings").
+- `plugin_enabled`: one line naming every account folder whose `settings.json` has no
+  `enabledPlugins["pm-kit@pm-kit"]`, with `python "<kit>/tools/machine_setup.py" --apply`
+  (docs/machine-setup.md "Default mode"). `false` is the owner's choice and is silent; a
+  `settings.json` that is not a JSON object is its own `could not check the pm-kit plugin in
+  <folder>` line. Each pack plugin the export's marketplace lists (`kitlib.pluginsource.refresh`
+  `pack_ids`; docs/content.md "Packs") gets a `pm-kit pack plugin <id>: not enabled in ...` line
+  of its own, naming the folders whose core is enabled but whose `settings.json` has no entry for
+  the pack (`false` is again silent), with the same command.
+- `agent_temp`: a line for each missing part of the agents' temp folder set-up
+  (docs/machine-setup.md "Extras"): `AGENT_TEMP` unset (`kitlib.config.user.agent_temp_value`: this
+  process, then the user environment), no `agent_temp_sweep` in the machine config, and the
+  `agent-temp-sweep` task not registered (`kitlib.schedtask.read.task_registered`). A task query
+  that fails any other way (access denied, the time limit, no `schtasks`) is `could not check the
+  agent temp sweep task ...`, never "not registered".
+- `cdrive`: one line, `on the C: drive: <item> (<path>; <hint>), ...`, naming each folder that
+  resolves to the C: drive: `TEMP`, `TMP`, the pip, npm, nuget (packages and http cache), dotnet
+  CLI, gradle and uv caches (each by its variable, else its default under `%LOCALAPPDATA%` or
+  `%USERPROFILE%`; the dotnet CLI home only when set), and each account folder's transcripts (its
+  `projects/` folder, resolved through links, so a junction to another drive is not a hit; hint
+  "move the account folder"). It reads the hub process's environment only and runs no subprocess;
+  a relative path or a default whose base variable is unset is skipped.
+- `console_tasks`: one line for each action of a kit scheduled task whose program is a console
+  program (`python.exe`, `py.exe`, `powershell.exe`, `pwsh.exe`, `cmd.exe`, `bash.exe`;
+  `kitlib/hubjobs/_consoletasks.py` `CONSOLE`): such a task opens a window each time it runs, and
+  its program should be `pythonw.exe` with the carrier `tools\no_window.py` (docs/daily-full.md
+  "The schedule"). The actions come from `schtasks /Query /XML ONE`. A kit task is one with a name
+  the kit registers (the launcher's sign-in task, `agent-temp-sweep`, a name ending
+  `-worktree-sweep` or `-daily-full`) or an action with a word that is an absolute path inside a
+  kit folder (`is_kit`, `kit_roots`: this kit, the live checkout an export runs for, and the folder
+  that holds every export). A `pythonw.exe` program is never flagged. `schtasks` output is read as
+  bytes: UTF-16 goes to the XML parser as is; single-byte text is read in the OEM code page, its
+  declaration dropped unless it names a single-byte encoding (`xml_input`). Windows only.
+- `foreground_lock`: one line while the live foreground lock timeout is not 0, with the command
+  the owner runs in their own PowerShell window (docs/windows-token-leak.md "Keep it after every
+  logon"). Windows only.
+- `kit_currency`: one line when the kit checkout is not current (docs/pm-data-branch.md "The kit
+  checkout"). Check only: no fetch and no merge.
+
+Tests: tests/hubjobs/test_machine_check.py, tests/hubjobs/test_consoletasks.py.
 
 ### Store upkeep
 

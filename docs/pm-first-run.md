@@ -21,7 +21,7 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
 3. **Turn on the plugin** (hand step; docs/install.md "Per Claude account").
    Success: `ListSkills` shows each skill named in docs/shipping.md once.
 
-4. **Write the user config.** Create `<config-dir>/config.json`, in the PM repository's `.pm-kit` (docs/kit-json.md "Machine config keys"), holding a JSON object,
+4. **Write the user config.** Create `<config-dir>/config.json`, in the data repo's `.pm-kit` (docs/kit-json.md "Machine config keys"), holding a JSON object,
    with `ledger_dir` (the folder for the owner's rulings) and `ledger_repos` set, or `ledger_path` for one file (docs/ledger.md "Configuration"). Paths must be
    absolute; in JSON write Windows paths with `/` or `\\`.
    Success: `python -c "from kitlib.config import user;user.user_config()"`, run in `<kit>`,
@@ -42,8 +42,8 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
    key, the folder's permissions and the sweep task line (docs/machine-setup.md "Extras").
    It refuses a folder the sweep would refuse, such as `%LOCALAPPDATA%\Temp`. The owner applies it
    with `--apply`, which also registers the sweep task after printing a dry run of the sweep
-   (`--no-sweep-task` leaves it out). Success: the PM checklist prints no `agent_temp` lines
-   (docs/pm-start.md "Agent temp (`agent_temp`)").
+   (`--no-sweep-task` leaves it out). Success: the hub's machine-check note names no `agent_temp`
+   problem (docs/hub-push.md "Machine check").
 
 6. **Turn on the guard** (hand step): the PreToolUse entry that
    `python <kit>/boot/hook.py claude --settings-entry` prints goes in the account's settings
@@ -53,19 +53,19 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
    On a machine with no older kit clone, steps 3, 5a, 6 and 7's hook are one owner command instead,
    which also stores the owner's email in the machine config: from `<kit>`,
    `powershell -NoProfile -File installer\machine-setup.ps1 -OwnerEmail <owner's commit email>
-   -PmSettings <PM repo>\.claude\settings.local.json` prints the plan, and the same command with
+   -PmSettings <data repo>\.claude\settings.local.json` prints the plan, and the same command with
    `-Apply` makes it (docs/machine-setup.md "Default mode"). It writes nothing into any
    repository. It still runs as a hand step: the
    owner reviews the dry run and runs `-Apply`. Steps 3 and 6's success checks still apply. Step
    7's hook needs the file's folder to exist; create the rest of step 7's files either way.
 
 7. **Turn on the PM checklist.** Create the files it reads: a sessions file, a reminders file
-   holding `[]`. The one hand-off file, `HANDOFF.md` in the PM repository, is created on the first
-   hand-off and edited in place after that (docs/pm-start.md "Hand-off file"); the PM repository
+   holding `[]`. The one hand-off file, `HANDOFF.md` in the data repo, is created on the first
+   hand-off and edited in place after that (docs/pm-start.md "Hand-off file"); the data repo
    git-ignores it, so it is never committed. The sessions file is `sessions.json` in
    `launcher.state_dir` (docs/launcher.md "State files"): start it from
-   `docs/launcher.sessions.example.json`, or from `{}` until step 11. Put that folder inside the PM
-   repository (the hub server's backlog view finds the repository from the sessions file's folder,
+   `docs/launcher.sessions.example.json`, or from `{}` until step 11. Put that folder inside the data
+   repo (the hub server's backlog view finds the repository from the sessions file's folder,
    `kitlib.hubsite.servesources` `_repo_pairs`, and fails outside a git repo). Fill `pm_start` in the user config with their paths
    (docs/pm-start.md "Config"); set `pm_watch.sessions_file` to the same file, for the hub's
    session-watch job (docs/session-watch.md "Config"), which reads no usage without the machine
@@ -74,13 +74,13 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
    settings only the PM session loads (machine setup's `-PmSettings` above writes it).
    Success: the next PM session starts with "PM session start checklist", not "no pm_start
    config ... checklist skipped".
-   Then give the PM repository, and each repository in `launcher.repos`, its agent memory folder:
+   Then give the data repo, and each repository in `launcher.repos`, its agent memory folder:
    `python <kit>/tools/kit_stubs.py memory -C <repo>` prints the `autoMemoryDirectory` it would add
    to `.claude/settings.local.json` (`<the main checkout's drive>/Agent-memory/<repo folder name>`;
    `kitlib/machinesetup/memory.py`), and the owner runs the same command with `--apply`, which adds it only
    when neither that file nor `.claude/settings.json` has the key. The key is a machine path, so it
    goes in the git-ignored local file: there is nothing to commit. Set
-   `pm_start.memory_dir` to the PM repository's folder (docs/pm-start.md "Config"). A machine
+   `pm_start.memory_dir` to the data repo's folder (docs/pm-start.md "Config"). A machine
    config key to put the folder elsewhere does not exist yet: the drive's root is used.
    Success: the session start has no `memory (...)` or `pm_start.memory_dir` line.
 
@@ -119,7 +119,7 @@ home folder, all absolute. A hand step changes the owner's own settings: give it
 12. **Check the repositories on the hub.** The hub server reads the known repositories live (from
     the sessions file, so step 11 comes first, plus `pm_start.repos`) and each one's backlog
     (docs/hub-records.md "repos/<name>", docs/hub-views.md "Views read live").
-    A repository that is not a sibling of the PM repository needs `pm_start.repo_paths`, else its
+    A repository that is not a sibling of the data repo needs `pm_start.repo_paths`, else its
     backlog does not show.
     Success: each repository shows in the hub's backlog menu.
 

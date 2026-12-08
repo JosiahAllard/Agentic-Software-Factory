@@ -32,7 +32,7 @@ Logic: `kitlib/ledger/files.py` (`of_config`, `path_of`, `readable`, `others`, `
 - **The frozen ledger:** with `ledger_dir` set, the `ledger_path` file, if any, holds the `R-nnnn` entries written before the split. `show`, `grep`, `list` and `check` read it; `add` and `retire` never write it, and `retire R-nnnn` is refused.
 - **`ledger_dir` unset:** `ledger_path` is the one ledger, `all` included.
 - **Routing:** an `H-<repo>-nnnn` id is in `<repo>`'s file and an `R-nnnn` id in the `ledger_path` file (`path_of`). Reading every file means the frozen ledger first, then each repository's file in `ledger_repos` order (`readable`). A repository's file that does not exist yet holds no entries.
-- **Coordinator start:** with `ledger_dir` set, the coordinator's session start names its repository's file as the reference for how that repository works (`kitlib.coordinatorstart.ledger_lines`; a host adapter's start, such as `hosts/codex/adapter/start.py`, through `kitlib.hoststart.shared_checks`). The repository's name is matched against `ledger_repos` lower-cased with every `_` as `-` (`ledger_name`); a name not there gets the folder and the names instead. A machine config that cannot be read, or one with no `ledger_dir`, adds no ledger-file line (nor does it need the sessions entry). The file is named, never opened. A `rulebooks` line always follows (`kitlib.pmstart.rulebook_lines`, which `ledger_lines` calls): the rules folder, each rulebook present with its rule count, and `tools/ledger.py rules --repo <folder>`; with no ledger configured, or no rulebook file, it says none, and with a machine config that cannot be read it says unknown (the machine config line has the cause). The PM's start checklist carries the same line with `rules --all` (docs/pm-start.md).
+- **Coordinator start:** with `ledger_dir` set, the coordinator's session start names its repository's file as the reference for how that repository works (`kitlib.coordinatorstart.ledger_lines`; a host adapter's start, such as `hosts/codex/adapter/start.py`, through `kitlib.hoststart.shared_checks`). The repository's name is matched against `ledger_repos` lower-cased with every `_` as `-` (`ledger_name`); a name not there gets the folder and the names instead. A machine config that cannot be read, or one with no `ledger_dir`, adds no ledger-file line (nor does it need the sessions entry). The file is named, never opened. A `rulebooks` line always follows (`kitlib.coordinatorstart.rulebook_lines`, which `ledger_lines` calls): the rules folder, each rulebook present with its rule count, and `tools/ledger.py rules --repo <folder>`; with no ledger configured, or no rulebook file, it says none, and with a machine config that cannot be read it says unknown (the machine config line has the cause). With the repository unknown (no `ledger_dir` and no sessions entry) the line names `rules --all`.
 
 ## CLI
 
@@ -91,9 +91,9 @@ Cases that lock a ledger out, and the fix for each:
 
 The keys are in the machine config (docs/kit-json.md "Machine config keys"):
 
-- `ledger_dir` (in the PM repo config, relative to the PM repo root or absolute): the folder of the per-repository files ("Files"). It needs `ledger_repos`.
+- `ledger_dir` (in the data repo config, relative to the data repo root or absolute): the folder of the per-repository files ("Files"). It needs `ledger_repos`.
 - `ledger_repos`: the repository names. With `ledger_dir`, each name's file; without it, the repo columns `add --repo` accepts besides `all`, and unset any lower-case name is accepted. A name outside the list is a usage error, and `check` reports an entry with one.
-- `ledger_path` (in the PM repo config, relative to the PM repo root or absolute): the one-file ledger, or with `ledger_dir` the frozen one.
+- `ledger_path` (in the data repo config, relative to the data repo root or absolute): the one-file ledger, or with `ledger_dir` the frozen one.
 
 ## A new ledger
 

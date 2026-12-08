@@ -4,23 +4,19 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kitlib import hoststart, pmstart, coordinatorstart
+from kitlib import hoststart, coordinatorstart
 from kitlib.config import ConfigError
 from kitlib.proc import listing
 
 
 class Checks(unittest.TestCase):
-    def test_pm_reuses_checks_and_never_runs_automatic_update_or_claude_discovery(self):
-        with mock.patch.object(pmstart, 'standing', return_value=['standing rule: test']) as standing, \
-             mock.patch.object(pmstart, 'reminders', return_value=['reminder']) as reminders, \
-             mock.patch.object(pmstart, 'kit_sync', side_effect=AssertionError('must not mutate')), \
-             mock.patch.object(listing, 'list_processes', side_effect=AssertionError('wrong host')):
-            cfg = {'standing': ['test'], 'reminders_file': 'configured'}
-            rows = hoststart.shared_checks('pm', os.getcwd(), pm_config=cfg,
+    def test_pm_gets_the_machine_config_check_only_and_no_claude_discovery(self):
+        # the pm checklist is gone: no standing, eng_review, handoff or reminders row
+        with mock.patch.object(listing, 'list_processes', side_effect=AssertionError('wrong host')):
+            rows = hoststart.shared_checks('pm', os.getcwd(), config_lines=lambda: ['machine config: x'],
                     now=datetime.datetime(2026, 10, 12, tzinfo=datetime.timezone.utc))
-        standing.assert_called_once_with(cfg)
-        self.assertIn('reminder', rows)
-        self.assertEqual(reminders.call_args.args[1], datetime.date(2026, 10, 12))
+        self.assertEqual([r for r in rows if not r.startswith(('machine:', 'sessions:'))],
+                         ['machine config: x'])
 
     def test_coordinator_reuses_cap_and_reports_missing_role_liveness(self):
         with mock.patch.object(coordinatorstart, 'cap', return_value=['agent cap 4']) as cap:
@@ -31,14 +27,14 @@ class Checks(unittest.TestCase):
         self.assertTrue(any('duplicate-coordinator check unavailable' in row for row in rows))
 
     def test_machine_errors_are_reported_as_errors_not_free_resources(self):
-        rows = hoststart.shared_checks('pm', os.getcwd(), pm_config={}, lock_reader=lambda: {})
+        rows = hoststart.shared_checks('pm', os.getcwd(), lock_reader=lambda: {})
         self.assertTrue(any('could not check machine' in row for row in rows))
         self.assertFalse(any('0 runs' in row for row in rows))
 
     def test_session_errors_do_not_turn_into_empty_inventory(self):
         host = mock.Mock()
         host.sessions.side_effect = RuntimeError('proxy closed')
-        rows = hoststart.shared_checks('pm', os.getcwd(), pm_config={}, session_host=host)
+        rows = hoststart.shared_checks('pm', os.getcwd(), session_host=host)
         self.assertTrue(any('proxy closed' in row for row in rows))
         self.assertFalse(any('0 records' in row for row in rows))
 

@@ -688,7 +688,7 @@ class Creator(Case):
         said = srv.TOOLS["hub_ask"][1]["properties"]["record"]
         self.assertEqual((said["type"], said["required"]), ("object", ["repo", "id"]))
         # the kit's own records are under the PM repository's folder name, never 'pm'
-        self.assertIn("the PM repository's folder name", said["description"])
+        self.assertIn("the data repo's folder name", said["description"])
         self.assertIn("hub_view view 'repos'", said["description"])
         self.assertNotIn("records: pm", said["description"])
         self.assertIn("null unbinds",

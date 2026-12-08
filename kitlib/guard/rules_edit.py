@@ -19,7 +19,7 @@ from . import modes
 from . import paths
 from . import shell as sh
 from .rules_base import (ASK, LEDGER_GLOB_CHARS, UNPLACED, agent_session, bare, fwd, is_owner_session, kit_tool,
-                         lock_tool, own_worktree, owner_host, quote, refuse, subagent, tag)
+                         lock_tool, own_worktree, quote, refuse, subagent, tag)
 from .rules_owner import hub_real, hub_secret_edit, hub_session
 from .rules_run import is_root
 from .rules_gitcore import (GIT_LONG_VALUES, _canon_long, _opts, clean_dry_run, git_call_judged, restore_index_only,
@@ -204,8 +204,9 @@ def _short_path(path):
     """GetShortPathNameW of `path`, or None when it does not resolve (a missing path)."""
     try:
         import ctypes
+        from kitlib.platform import dll
         buf = ctypes.create_unicode_buffer(1024)
-        n = ctypes.WinDLL('kernel32').GetShortPathNameW(path, buf, len(buf))
+        n = dll.windll('kernel32').GetShortPathNameW(path, buf, len(buf))
     except (ImportError, OSError, AttributeError, ValueError):
         return None
     return buf.value if 0 < n < len(buf) else None
@@ -326,23 +327,12 @@ def ledger_wide_binds(event, ctx):
     """Whether the ledger rule's wider refusals hold the session of `event`: a folder above a held
     path or a wildcard that can name one (ledger_rule's `above`), git that rewrites a tree holding
     the ledger (ledger_git_tree_form), and a writing git call in a place the guard cannot tell.
-    The one place their sessions are chosen: a marked session but the PM's (marked_not_pm), so
-    a subagent, a `plain` or other agent's mark and an unknown mark are bound (fail closed); the
-    owner's unmarked session and the PM's pass. Whether to widen them is the owner's open
+    The one place their sessions are chosen: every session but the owner's (is_owner_session), so
+    a subagent, any mark, an unknown mark included, and an unmarked chat on a host that never runs
+    the owner's session are bound (fail closed). Whether to widen them is the owner's open
     question: `return True` here binds every session, as the rest of the ledger rule does (only
     ledger.py writes the ledger); that change is made here alone."""
-    return marked_not_pm(event, ctx)
-
-
-def marked_not_pm(event, ctx):
-    """True for a marked session but the PM's: a subagent, or a main session whose launcher mark
-    (without the kit plugin's prefix, case ignored) is anything but the owner's and `pm`, an
-    unknown mark included, and an unmarked chat on a host that never runs the owner's session
-    (owner_host: Codex). False for the owner's unmarked session and the PM's."""
-    if subagent(event):
-        return True
-    who = agentname.bare_mark(str(ctx.session_role(event) or context.OWNER)).lower()
-    return who != 'pm' and (who != context.OWNER or not owner_host(ctx))
+    return not is_owner_session(event, ctx)
 
 
 def ledger_git_tree_form(sub, args, short, longs, xargs=False):
@@ -713,8 +703,7 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
 
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
-    `design-first`): the old approval (design_review.read_old) naming the branch passes; so does the pass record
-    (design_review.read_pass) when it holds the pointer's reviewer, the branch and the design file's hash now and the
+    `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
     writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
     (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
@@ -730,8 +719,6 @@ def design_first(event, ctx, target, role, what, code=False):
     from kitlib.records import design_review as dr
     branch, git_dir, writer = ctx._head_branch(target)[0], place.git_dir, getattr(event, 'agent', None)
     if branch:
-        if dr.read_old(git_dir) == branch:
-            return None
         rid, done = dr.read_pointer(git_dir), dr.read_pass(git_dir)
         if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
                 dr.file_sha256(done['file'])[0] == done['sha256']:
@@ -816,7 +803,7 @@ def _git_dir_item(target, names):
 
 def design_record(event, ctx, target, role, what):
     """Any session's literal write of a design record the guard owns (records.design_review.GUARD_OWNED:
-    the pass record design-first writes itself, the old approval nothing writes now) in a git dir
+    the pass record design-first writes itself) in a git dir
     (_git_dir_item), the owner's own included: a forged one would let source writes through with no
     review read. The pointer, kit-design-review, is not one of them (docs/guard-rules.md
     `design-record`)."""
@@ -827,10 +814,10 @@ def design_record(event, ctx, target, role, what):
     if gitdir is None:
         return None
     return refuse('design-record', role, '%s: %s is the design record %s, which only the guard\'s design-first '
-                  'writes (kit-design-pass) or nothing writes now (kit-design.json); one written by hand '
+                  'writes (kit-design-pass); one written by hand '
                   'would let source writes through with no design review read. To name a design review, write '
                   'the design reviewer\'s agent id, alone, to the file this command names; the guard writes %s '
-                  'itself, and %s is no longer written:' % (what, fwd(target), name, dr.PASS_FILE, dr.OLD_FILE),
+                  'itself:' % (what, fwd(target), name, dr.PASS_FILE),
                   'git --git-dir "%s" rev-parse --git-path %s' % (fwd(gitdir), dr.POINTER))
 
 
@@ -924,7 +911,7 @@ def kit_json(event, ctx, target, role, what):
 
 
 MACHINE_CONFIG = 'machine-config'
-MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the PM repository '
+MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine config folder the data repo '
                       'carries (docs/machine-setup.md): its config sets the guard\'s rules for every session on this '
                       'machine and its hub folder holds the hub\'s tokens, so only the owner changes it.')
 

@@ -181,7 +181,7 @@ class KeptDenies(World):
 
     def test_every_session_is_refused_a_design_record_write(self):
         gd = os.path.join(self.w.main, '.git', 'worktrees', 'wt')
-        for name in ('kit-design-pass', 'kit-design.json'):
+        for name in ('kit-design-pass',):
             rec = os.path.join(gd, name)
             for role in ('owner', 'coordinator', 'topic', 'subagent'):
                 sub = role == 'subagent'

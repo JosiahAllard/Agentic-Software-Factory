@@ -72,7 +72,7 @@ class Profile(unittest.TestCase):
 
     def test_the_windows_lookup_is_not_asked(self):
         on_linux(self, '/home/u')
-        with mock.patch.object(user, '_windows_profile', side_effect=AssertionError('Windows asked')):
+        with mock.patch.object(user.windows_paths, 'profile', side_effect=AssertionError('Windows asked')):
             self.assertEqual(user.real_profile(), '/home/u')
 
 
@@ -150,19 +150,20 @@ class PointerFiles(unittest.TestCase):
         os.makedirs(self.machine)               # a folder where the file goes
         value, why = paths.read_pointer()
         self.assertIsNone(value)
-        self.assertIn('cannot read the PM repo pointer %s' % self.machine, why)
+        self.assertIn('cannot read the data repo pointer %s' % self.machine, why)
 
     def test_no_profile_and_no_machine_file_is_bad(self):
         on_linux(self, KeyError('uid not found'))
         value, why = paths.read_pointer()
         self.assertIsNone(value)
-        self.assertIn('cannot find the user PM repo pointer file', why)
+        self.assertIn('cannot find the user data repo pointer file', why)
         write(self.machine, '/srv/pm\n')
         self.assertEqual(paths.read_pointer(), ('/srv/pm', None))
 
     def test_the_registry_reader_reads_the_files_on_linux(self):
         write(self.user_file, '/srv/pm\n')
-        with mock.patch.object(pointer, '_winreg', side_effect=AssertionError('registry read')):
+        with mock.patch.object(pointer.registry_io, 'read_value',
+                               side_effect=AssertionError('registry read')):
             self.assertEqual(pointer.registry(), ('/srv/pm', None))
             with mock.patch.object(user, 'fenced', return_value=False):
                 self.assertEqual(pointer.read_raw(), ('/srv/pm', None))

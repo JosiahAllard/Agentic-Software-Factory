@@ -281,9 +281,10 @@ class CarrierTest(_Folder):
 
     def test_the_program_gets_agent_temp_as_temp_and_tmp(self):
         """Under pythonw, as a task runs it: AGENT_TEMP (missing, so the carrier makes it) is the
-        carried program's TEMP and TMP, though the carrier's own TEMP is elsewhere."""
+        carried program's TMPDIR, TEMP and TMP, though the carrier's own (a decoy TMPDIR, as Git
+        Bash sets one, included) are elsewhere."""
         agent_temp = os.path.join(self.dir, "agent-temp")
-        self.env.update(AGENT_TEMP=agent_temp, TEMP=self.dir, TMP=self.dir)
+        self.env.update(AGENT_TEMP=agent_temp, TMPDIR=self.dir, TEMP=self.dir, TMP=self.dir)
         out = os.path.join(self.dir, "temp.json")
         code = ("import json, os, sys, tempfile; json.dump({'TEMP': os.environ.get('TEMP'), "
                 "'TMP': os.environ.get('TMP'), 'gettempdir': tempfile.gettempdir()}, "
@@ -384,15 +385,16 @@ class CarrierTest(_Folder):
 
 class AgentTempEnvTest(_Folder):
     """kitlib.proc.spawn.agent_temp_env and the environment carry hands the program: AGENT_TEMP
-    as TEMP and TMP, else the environment unchanged; never a change to the one given, never an
-    exception. Every folder is under the test's own temp folder."""
+    as TMPDIR, TEMP and TMP, else the environment unchanged; never a change to the one given, never
+    an exception. Every folder is under the test's own temp folder."""
 
     def test_temp_and_tmp_become_agent_temp_which_is_made(self):
         agent_temp = os.path.join(self.dir, "a", "b")
-        given = {"AGENT_TEMP": agent_temp, "TEMP": r"C:\elsewhere", "TMP": r"C:\elsewhere", "X": "1"}
+        given = {"AGENT_TEMP": agent_temp, "TMPDIR": r"C:\elsewhere", "TEMP": r"C:\elsewhere",
+                 "TMP": r"C:\elsewhere", "X": "1"}
         before = dict(given)
         env = spawn.agent_temp_env(given)
-        self.assertEqual(env, dict(before, TEMP=agent_temp, TMP=agent_temp))
+        self.assertEqual(env, dict(before, TMPDIR=agent_temp, TEMP=agent_temp, TMP=agent_temp))
         self.assertTrue(os.path.isdir(agent_temp))
         self.assertEqual(given, before)                       # the one given is never changed
         self.assertIsNot(env, given)

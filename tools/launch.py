@@ -13,8 +13,6 @@
   launch.py usage
   launch.py fill-hold [(--repo NAME | --machine) (--reason TEXT [--until ISO] | --clear)]
   launch.py after-reboot [--test] [--dry-run]
-  launch.py pm-relaunch --name NEW [--wait SECONDS]
-  launch.py pm-crossover --account N [--name NEW] [--state FILE] [--wait SECONDS] [--what-if]
   launch.py install-autostart [--what-if]   retired: refuses (the hub restarts agents)
 
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.launcher, prints and exits.
@@ -23,6 +21,7 @@ gets a PM_KIT_ROLE mark. Exit codes: 0 done; 1 refused or failed; 2 a stop refus
 usage; 130 Ctrl+C.
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -32,7 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from kitlib import kitroot                                         # noqa: E402
 from kitlib.config.types import ConfigError                       # noqa: E402
 from kitlib.pluginsource import layout                             # noqa: E402
-from kitlib.launcher import accounts, handoff, pushdelivery, reboot, relaunch, sessionsettings, settings as S, start, stop, usage, window  # noqa: E402
+from kitlib.launcher import accounts, handoff, reboot, sessionsettings, settings as S, start, stop, usage, window  # noqa: E402
 from kitlib.launcher.host import Host                               # noqa: E402
 
 USAGE = 2
@@ -191,30 +190,34 @@ def parser():
     w.add_argument('--until', help='it ends at this ISO time (local without an offset); omitted: until cleared')
     w.add_argument('--clear', action='store_true', help='end the hold')
 
-    r = sub.add_parser('after-reboot', help='start every plain session, then resume the PM (the hub runs it after a boot)')
+    r = sub.add_parser('after-reboot', help='start every plain session (the hub runs it after a boot)')
     r.add_argument('--test', action='store_true', help="start only an 'autostart-test' session")
     r.add_argument('--dry-run', action='store_true')
     r.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
 
-    f = sub.add_parser('pm-relaunch', help='fork the running PM into a new window with a new Remote Control name')
-    f.add_argument('--name', required=True, help='the new session and Remote Control name')
-    f.add_argument('--wait', type=int, default=relaunch.WAIT_S,
-                   help="seconds to wait for the fork's own session id (default %(default)s)")
-    f.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
-
-    x = sub.add_parser('pm-crossover',
-                       help='start a fresh PM on another account from its hand-off file and make it the PM')
-    x.add_argument('--account', required=True, help='the account the new PM starts on')
-    x.add_argument('--name', help='the new session and Remote Control name (default pm-a<N>)')
-    x.add_argument('--state', type=existing_file, help="the PM's hand-off file the new PM reads first")
-    x.add_argument('--wait', type=int, default=relaunch.WAIT_S,
-                   help="seconds to wait for the new PM's session id (default %(default)s)")
-    x.add_argument('--what-if', action='store_true')
-    x.add_argument('--permission-mode', **PERMISSION_MODE_ARG)
-
     i = sub.add_parser('install-autostart', help='retired: refuses, registers nothing (the hub restarts agents)')
     i.add_argument('--what-if', action='store_true')
+
+    public = '{%s}' % ','.join(sub.choices)
+    c = sub.add_parser('succession')        # hidden: machine_lock.py stop's, not a person's (main)
+    c.add_argument('--booking', required=True)
+    c.add_argument('--repo', required=True)
+    sub.metavar = public                    # usage and -h list the public commands only
     return p
+
+
+def succession(a, host):
+    """The hidden `succession`: the successor fact machine_lock.py stop asks for
+    (kitlib.launcher.handoff.succession, docs/lock-api.md "A successor's stop"), one JSON object
+    on stdout. Exit 0 a fact; 1 {error}, also when the launcher or hub settings cannot be read."""
+    try:
+        from kitlib.hubclient import client, settings as hub_settings    # only here
+        fact = handoff.succession(a.booking, a.repo, S.load(host.home),
+                                  client.hub_client(hub_settings.load(home=host.home).port))
+    except Exception as e:          # noqa: BLE001 - any failure is an {error}: the lock refuses
+        fact = {'error': 'cannot read the launcher or the hub: %s: %s' % (type(e).__name__, e)}
+    print(json.dumps(fact, sort_keys=True))
+    return 1 if 'error' in fact else 0
 
 
 SESSION_EXCLUSIVE = (('org', '--org'), ('brief', '--brief'), ('name', '--name'), ('agent', '--agent'),
@@ -229,33 +232,27 @@ def session_conflicts(a):
             if getattr(a, attr) is not None and getattr(a, attr) is not False]    # --autocompact 0 counts
 
 
-def push_delivery(settings):
-    """The host adapter's hub push delivery over the launcher's settings
-    (kitlib.launcher.pushdelivery), or None when there is none: pm-relaunch and pm-crossover then
-    say the stand-down is the owner's to send. A missing _host, an adapter that will not import
-    (or has no ADAPTER) counts as none; any other fault surfaces."""
-    try:
-        import _host
-    except ModuleNotFoundError as e:
-        if e.name != '_host':
-            raise
-        return None
-    return pushdelivery.push_delivery(_host.adapter_module, settings, catch=(ImportError, AttributeError))[0]
-
-
 def session_spec():
     """The sessionsettings.Spec of start.CLI_HOST's renderer, or None when its adapter will not
     import or its renderer lacks session_settings_rel() or mcp_deny_names() (kitlib.host.content
     ContentRenderer): sessions then start with no --settings and --mcp is refused. Its kit is the stable kit, the
-    kit checkout this tool's (layout.default_kit: an export's file goes at the next refresh)."""
+    kit checkout this tool's (layout.default_kit: an export's file goes at the next refresh). Its packs
+    are this kit's content/packs.json, each with its plugin id (kitlib.host.registry.pack_plugin_id);
+    a packs.json that does not parse is a LaunchError."""
     try:
         import _host
         r = _host.adapter_module(start.CLI_HOST).ADAPTER.content().renderer()
         rel, mcp_deny = r.session_settings_rel, r.mcp_deny_names
     except (ImportError, AttributeError):
         return None
+    from kitlib import content as kcontent
+    from kitlib.host import registry
+    try:
+        packs = {p.name: (registry.pack_plugin_id(p.name), p.mcp) for p in kcontent.load_packs(kitroot.root())}
+    except (kcontent.ContentError, KeyError) as e:
+        raise S.LaunchError("the kit's %s: %s" % (kcontent.PACKS_REL, e)) from None
     stable, _ = layout.default_kit(kitroot.root())
-    return sessionsettings.Spec(rel(), mcp_deny(), stable)
+    return sessionsettings.Spec(rel(), mcp_deny(), stable, packs)
 
 
 def run(a, settings, host):
@@ -311,17 +308,6 @@ def run(a, settings, host):
     if a.cmd == 'after-reboot':
         return reboot.run(settings, host, a.test, a.dry_run, say=lambda l: print(l, flush=True),
                           permission_mode=a.permission_mode)
-    if a.cmd == 'pm-relaunch':
-        if a.wait < 1:
-            raise S.LaunchError('--wait must be at least 1 second.')
-        return relaunch.relaunch(settings, host, a.name, push_delivery(settings), a.wait,
-                                  permission_mode=a.permission_mode)
-    if a.cmd == 'pm-crossover':
-        if a.wait < 1:
-            raise S.LaunchError('--wait must be at least 1 second.')
-        return relaunch.crossover(settings, host, a.account, a.name, a.state,
-                                  None if a.what_if else push_delivery(settings), a.wait, a.what_if,
-                                  permission_mode=a.permission_mode)
     if a.cmd == 'install-autostart':
         raise S.LaunchError(reboot.AUTOSTART_RETIRED)                                    # always refuses
     raise AssertionError(a.cmd)
@@ -329,10 +315,12 @@ def run(a, settings, host):
 
 def main(argv=None, host=None):
     a = parser().parse_args(argv)
-    if host is None:
-        host = Host()
-        host.session_spec = session_spec()
+    if a.cmd == 'succession':
+        return succession(a, host or Host())
+    fresh, host = host is None, host or Host()
     try:
+        if fresh:
+            host.session_spec = session_spec()
         settings = S.load(host.home)
         lines = run(a, settings, host)
     except stop.Refused as e:

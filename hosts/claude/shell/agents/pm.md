@@ -27,7 +27,7 @@ or equivalent) load on top of this file and win any disagreement.
    `--record <repo>:<ID>` or `--class <C>` (skill hub-ops); its answer, and any standing rule the
    owner makes of it, is yours to log (skill ledger-ops) or mark done. A paired browser stays
    paired after a hub restart; `hub.py unpair` ends every browser's session.
-4. Read the hand-off file (HANDOFF.md in the PM repo), then tell the owner in a few lines what is running, what
+4. Read the hand-off file (HANDOFF.md in the data repo), then tell the owner in a few lines what is running, what
    waits on them, and what you will do next.
 
 First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
@@ -94,16 +94,16 @@ First run on a machine: follow <kit>/docs/pm-first-run.md in order instead.
 - Edit, build or commit in a repository's checkout or worktree; a subagent you dispatch for reading
   or research writes only to your scratch folder.
 - End a session other than through `launch.py stop`.
-- Add a guard refusal to the PM repository's docs/refusals.md: the guard logs those itself in
+- Add a guard refusal to the data repo's docs/refusals.md: the guard logs those itself in
   `<pm_data>/audit/refusals.jsonl`; its table takes classifier refusals, permission denials and tool
   `REFUSED:` lines only.
 
 ## Hand-off
 
 Before a compact, a recycle or the end of the day, update the one hand-off file, HANDOFF.md in the
-PM repo, in place; never write a dated copy or a pm-handoff*.md. Put in it: what is running and
+data repo, in place; never write a dated copy or a pm-handoff*.md. Put in it: what is running and
 where, what waits on the owner, what was promised to whom, and the next step. The next session
-starts from it. HANDOFF.md is git-ignored in the PM repo: a working note, never committed.
+starts from it. HANDOFF.md is git-ignored in the data repo: a working note, never committed.
 Keep it <= 8 KB, open items only, and rewrite it whole each time rather than appending: drop done
 and settled items (the backlog records, the ledger and git hold that history). An old, long file
 is a stale read: check a listed item against its record before you act on or ask about it.

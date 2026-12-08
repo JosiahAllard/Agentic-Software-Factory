@@ -48,8 +48,7 @@ A branch's design review is named, not recorded: the coordinator writes the appr
 id to kit-design-review in the git dir of the linked worktree that has the branch checked out
 (kitlib.records.design_review, which git removes with the worktree). design_go judges the report that
 id leads to, for the guard before a source write (kitlib.guard.rules_edit.design_first,
-docs/guard-rules.md `design-first`) and, through design_approval, for add(); an old approval
-(read_design, kit-design.json) is still read while worktrees approved that way remain.
+docs/guard-rules.md `design-first`) and, through design_approval, for add().
 
 Residual race (inference, not tested): two callers that find the same stale lock at once can
 both remove it, the second removing the lock the first just made; that needs a holder to have
@@ -676,41 +675,47 @@ def design_path(root, branch, name):
     return None
 
 
-def read_design(root, branch):
-    """The old design approval of `branch` (records.design_review.OLD_FILE, which `verdict.py design`
-    wrote before it was removed), or None when there is none, it cannot be read, or it is not one
-    for `branch`. VerdictError when git gives no answer."""
-    path = design_path(root, branch, dr.OLD_FILE)
-    try:
-        with open(path or '', encoding='utf-8') as f:
-            got = json.load(f)
-    except (OSError, ValueError, RecursionError):
-        return None
-    keys = ('branch', 'design_reviewer_id', 'session')
-    if not isinstance(got, dict) or not all(isinstance(got.get(k), str) for k in keys) or got['branch'] != branch:
-        return None
-    return got
-
-
 def design_approval(root, branch, reader):
     """Whether `branch` has an approved design review, for add(): `(reviewer, None)`, else `(None, why)`.
     The review kit-design-review names in the branch's linked worktree (records.design_review) is
     judged by design_go without the writer and the file hash (every guarded source write checked the
     hash; the design file may be gone by landing time), `reader` the host's review reader (None:
-    NO_READER). Failing that, an old approval (read_design) passes unless its reviewer is the
-    session that recorded it (names_session). VerdictError when git gives no answer."""
+    NO_READER). VerdictError when git gives no answer."""
     path = design_path(root, branch, dr.POINTER)
     rid = dr.read_pointer(os.path.dirname(path)) if path else None
     said = (reader(rid) if reader is not None else NO_READER) if rid else None
     _, why = design_go(rid, said, branch)
-    if why is None:
-        return rid, None
-    old = read_design(root, branch)
-    if old is None:
+    return (rid, None) if why is None else (None, why)
+
+
+def publish_design(worktree, rid, reader):
+    """Publish `rid`'s design review into the linked worktree `worktree` (the kit-coord tool
+    design_review_publish; docs/mcp-port.md F3): the worktree's branch, judged by design_go with
+    checks a-i as the guard's design-first runs them (the design file's hash included, no writer),
+    `reader` the host's review reader (None: NO_READER); on a pass the pointer is written
+    (records.design_review.write_pointer), never the pass record. `(lines to show, None)`, or
+    `(None, why)` when it refuses or git gives no answer (nothing written)."""
+    why = dr.pointer_token_why(rid)
+    if why:
         return None, why
-    if names_session(old['design_reviewer_id'], old['session']):
-        return None, 'its old design approval is the coordinator\'s own (%s)' % old['session']
-    return old['design_reviewer_id'], None
+    branch, why = refs.current_branch(worktree)
+    if branch is None:
+        return None, 'git cannot tell the branch of %s: %s' % (worktree, why)
+    if not branch:
+        return None, 'the worktree %s has a detached HEAD: a design review approves a branch' % worktree
+    path, why = repo.git_path(worktree, dr.POINTER)
+    if path is None:
+        return None, 'git cannot name the git dir of %s: %s' % (worktree, why)
+    said = (reader(rid) if reader is not None else NO_READER) if rid else None
+    design, why = design_go(rid, said, branch, sha=dr.file_sha256)
+    if why:
+        return None, 'not published: %s' % why
+    try:
+        dr.write_pointer(os.path.dirname(path), rid)
+    except OSError as e:
+        return None, '%s cannot be written: %s' % (path, e)
+    return ['published %s: %s (branch %s, design %s sha256:%s)' % (
+        dr.POINTER, rid, branch, design[0], design[1])], None
 
 
 def _git_diff(cwd, args, base, tip):

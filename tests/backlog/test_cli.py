@@ -12,6 +12,7 @@ import types
 import unittest
 from unittest import mock
 
+from kitlib.backlog import opener
 from kitlib.backlog import orphans
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
@@ -457,7 +458,7 @@ class OpenerProbes(unittest.TestCase):
         verbs = (['block', 'FOO', '--on', 'upstream:client', '--reason', 'its tree went quiet'],
                  ['set-status', 'FOO', 'parked'],
                  ['release', 'FOO', '--reason', 'its tree went quiet'])
-        with mock.patch.object(BACKLOG, 'open_store', opened):
+        with mock.patch.object(opener, 'open_store', opened):
             for verb in verbs:
                 rc, out, err = inproc.run_main(BACKLOG.main, ['-C', home, '--no-fetch'] + verb,
                                                env, home)

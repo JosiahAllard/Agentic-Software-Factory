@@ -316,7 +316,7 @@ class Store(StoreCase):
 
 class ClearPath(StoreCase):
     """`set ID --unset K` clears a key no verb writes (plan_edit.UNWRITTEN); writing one stays refused.
-    Clearing `resume` is the owner's and the PM's (`set-price-owner`)."""
+    Clearing `resume` is the owner's alone (`set-price-owner`)."""
     remote = False
 
     def setUp(self):

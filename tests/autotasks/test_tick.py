@@ -178,7 +178,7 @@ class Place(Base):
             self.schedules = [sched()]
             code, lines = self.go()
         self.assertEqual((code, self.started), (T.EXIT_FAILED, []))
-        self.assertIn('no PM repo pointer', lines[0])
+        self.assertIn('no data repo pointer', lines[0])
         self.assertIn('nothing started', lines[0])
         self.assertFalse(os.path.lexists(os.path.join(self.home, '.pm-kit')))
 
@@ -258,7 +258,7 @@ class Place(Base):
                     UNIGNORED(self.pm)
 
 
-@real_git('git check-ignore on the PM repo: the fake lacks check-ignore')
+@real_git('git check-ignore on the data repo: the fake lacks check-ignore')
 class Ignored(unittest.TestCase):
     def setUp(self):
         self.repo = gitfixture.TempRepo(branch='main')

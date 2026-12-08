@@ -15,10 +15,12 @@ from kitlib.backlog import offer as omod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
+from kitlib.host import registry
 from kitlib.ledger import read as lread
 
-from tests.backlog import test_cli
+from tests.backlog import ownertree, test_cli
 from tests.backlog.helpers import TODAY, priced, rec, record_text
+from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog.test_offer import snap
 
 
@@ -102,14 +104,14 @@ class Releasable(unittest.TestCase):
 
 class ReleasableHolds(unittest.TestCase):
 
-    def test_the_line_names_the_pm_for_an_owner_hold(self):
+    def test_the_line_names_the_owner_for_an_owner_hold(self):
         s = snap(owner_held('AAA', 'Q-5 first', until='owner question:Q-5 answered'),
                  priced('BBB'))
         out, note = omod.releasable_holds(s, None, lambda rid: None,
                                           hub=lambda: ({'Q-5': ('answered', None)}, None))
         self.assertIsNone(note)
         self.assertEqual([line for _, line in out], [
-            'RELEASABLE AAA (rank 1): owner cites Q-5 answered -> the PM\'s (unblock-owner): '
+            'RELEASABLE AAA (rank 1): owner cites Q-5 answered -> the owner\'s (unblock-owner): '
             '`unblock AAA --on owner --reason "Q-5 answered"`'])
 
     def test_the_hub_is_not_asked_when_nothing_cites_an_id(self):
@@ -502,6 +504,9 @@ class NextCli(unittest.TestCase):
     run_tool = test_cli.Cli.run_tool
     ok = test_cli.Cli.ok
 
+    def test_the_module_runs_on_the_owner_s_tree(self):
+        self.assertIs(registry.ancestor_images, ownertree.images)
+
     def publish(self, texts):
         backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
         backend.publish(smod.Store(backend, rmod.Rules()).load(), texts, 'seed\n')
@@ -528,7 +533,7 @@ class NextCli(unittest.TestCase):
         self.hub(fake)
         out = self.ok('next')
         self.assertIn('held 1: 1 owner  (1 releasable, below)', out)
-        self.assertIn('RELEASABLE AAA (rank 1): owner cites Q-1635 answered -> the PM\'s '
+        self.assertIn('RELEASABLE AAA (rank 1): owner cites Q-1635 answered -> the owner\'s '
                       '(unblock-owner): `unblock AAA --on owner --reason "Q-1635 answered"`', out)
         self.assertIn('counts: 1 offered | 1 pullable | 0 passed over | 1 releasable | 0 narrow',
                       out)

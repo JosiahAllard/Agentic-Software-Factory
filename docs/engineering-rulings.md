@@ -29,4 +29,4 @@ The asker keeps working: an engineering question never parks an item for long.
 
 ## Kit pieces
 - **Coordinator standing line:** `kitlib.coordinatorstart.ENG_LINE` carries the filing format, the consultant as recipient, and the owner-only list. The coordinator's start adds it only when `coordinator_start.eng_filing` is `true` in the machine config; absent or any other value adds nothing.
-- **`eng_review`:** a list of strings (items, areas or record prefixes) under `pm_start` in the machine config. `kitlib.pmstart.eng_review` is a checklist line at every PM start: the flags when set; no line while the key is absent or the list is empty; "could not check eng_review" when the value is anything but a list of non-empty strings.
+- **`eng_review`:** a list of strings (items, areas or record prefixes) under `pm_start` in the machine config. `kitlib.coordinatorstart.eng_review` is a line at every coordinator start: the flags when set; no line while the key is absent or the list is empty; "could not check eng_review" when the value is anything but a list of non-empty strings.

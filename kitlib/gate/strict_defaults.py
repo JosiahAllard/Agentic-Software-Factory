@@ -4,7 +4,7 @@ A branch that changes a path matching one of these globs lands only with a
 strong reviewer who is not its author and a --full --fresh merged gate, and
 never in a batch. land.py reads this file from main, never from the branch.
 Every host's hook entries and rendered agents are strict (hosts/<name>/shell/),
-and so is the content they are rendered from (content/roles, content/skills). boot/ (the pre-import
+and so is the content they are rendered from (content/roles, content/skills, content/packs). boot/ (the pre-import
 check every entry runs) and each host's adapter (its hook payloads become the guard's Actions there)
 are strict as the guard is.
 """
@@ -29,4 +29,5 @@ STRICT_DEFAULTS = (
     'hosts/*/shell/agents/**',
     'content/roles/**',
     'content/skills/**',
+    'content/packs/**',
 )

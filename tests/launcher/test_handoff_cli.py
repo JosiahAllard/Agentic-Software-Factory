@@ -11,7 +11,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 from kitlib.launcher import handoff, reboot
-from kitlib.launcher import host as hostmod
 from tests.home import machine_config
 from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
 
@@ -78,21 +77,17 @@ class Handoff(unittest.TestCase):
 
 
 class AfterReboot(unittest.TestCase):
-    def test_skips_running_stems_autostart_off_and_a_running_desktop_app(self):
+    def test_skips_running_stems_and_autostart_off(self):
         windows_text(self)
         h = Home(self)
         h.write_state('sessions.json', {'alpha': dict(ALPHA, agent=False), 'helper': dict(HELPER, autostart=False)})
-        h.write_state('coordinators.json', {'pm_session_id': 's1', 'pm_folder': h.root, 'pm_account': 1})
-        app = {'Name': 'claude.exe', 'ProcessId': 5, 'ParentProcessId': 1,
-               'ExecutablePath': 'C:' + chr(92) + 'WindowsApps' + chr(92) + 'claude.exe', 'CommandLine': None}
-        host = FakeHost(h.root, [session(9, 'alpha-coord-a2-r2'), app])
+        host = FakeHost(h.root, [session(9, 'alpha-coord-a2-r2')])
         out = reboot.run(h.settings, host)
         self.assertEqual(host.opened, [])
         self.assertIn('alpha already running, skipped', out)
         self.assertIn('helper autostart off, skipped', out)
-        self.assertIn('desktop app running, pm-session skipped', out)
         with open(os.path.join(h.state, 'after-reboot.log'), encoding='utf-8') as f:
-            self.assertIn('desktop app running', f.read())
+            self.assertIn('helper autostart off', f.read())
 
     def test_dry_run_starts_and_writes_nothing(self):
         h = Home(self)
@@ -102,15 +97,6 @@ class AfterReboot(unittest.TestCase):
         self.assertTrue(any(line.startswith('would start alpha-coord-a1 (alpha)') for line in out))
         self.assertEqual((host.opened, host.slept), ([], []))
         self.assertFalse(os.path.exists(os.path.join(h.state, 'after-reboot.log')))
-
-
-class UserEnv(unittest.TestCase):
-    def test_an_expand_sz_value_is_expanded_and_others_kept(self):
-        def expand(v):
-            return v.replace('%USERPROFILE%', '/home/u')
-        self.assertEqual(hostmod.expand_value('%USERPROFILE%/t', True, expand), '/home/u/t')
-        self.assertEqual(hostmod.expand_value('%USERPROFILE%/t', False, expand), '%USERPROFILE%/t')
-        self.assertEqual(hostmod.expand_value(5, True, expand), 5)
 
 
 class Cli(unittest.TestCase):
@@ -221,6 +207,28 @@ class Cli(unittest.TestCase):
                     self.assertIn('nothing registered', err)
                     self.assertIn("Unregister-ScheduledTask -TaskName 'Claude coordinators after reboot'", err)
                     self.assertEqual(out, '')
+
+    def test_the_hidden_succession_prints_its_fact_as_json_and_exits_by_it(self):
+        # docs/lock-api.md "A successor's stop": machine_lock.py stop reads this, a person never does.
+        argv = ['succession', '--booking', 'lineage-a1', '--repo', 'repo-a']
+        fact = {'name': 'lineage-a2', 'host': [7, 1.5], 'succeeds': 'lineage-a1', 'repo': 'repo-a',
+                'key': 'lineage', 'checkin': 'h1'}
+        for answer, want in ((fact, 0), ({'error': 'no check-in of lineage'}, 1)):
+            with self.subTest(code=want), mock.patch.object(handoff, 'succession', return_value=answer) as read, \
+                    mock.patch('kitlib.hubclient.client.hub_client'):
+                code, out, _, _ = self.main(argv)
+            self.assertEqual((code, json.loads(out)), (want, answer))
+            self.assertEqual(read.call_args[0][:2], ('lineage-a1', 'repo-a'))
+        with mock.patch('kitlib.hubclient.client.hub_client', side_effect=OSError('no token')):
+            code, out, _, _ = self.main(argv)
+        self.assertEqual((code, json.loads(out)), (1, {'error': 'cannot read the launcher or the hub: '
+                                                                'OSError: no token'}))
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as e:
+            launch.main(['succession', '--repo', 'repo-a'], FakeHost(self.h.root))
+        self.assertEqual(e.exception.code, 2)
+        text = launch.parser().format_help()
+        self.assertNotIn('succession', text)
+        self.assertIn('{start,', text)
 
     def test_usage_errors_exit_2(self):
         with redirect_stderr(io.StringIO()):

@@ -104,9 +104,20 @@ class KitTable(unittest.TestCase):
 
     def test_a_new_skill_runs_the_docs_tests(self):
         # the selection row is kept although no docs test reads skills now; removing it is the owner's call
-        picked = self.select('content/skills/new-skill/SKILL.md')
-        self.assertIsNot(picked, ALL)
-        self.assertIn('docs', picked)
+        for path in ('content/skills/new-skill/SKILL.md', 'content/packs/creative/skills/new-skill/SKILL.md'):
+            with self.subTest(path):
+                picked = self.select(path)
+                self.assertIsNot(picked, ALL)
+                self.assertIn('docs', picked)
+
+    def test_a_skill_file_runs_the_tests_that_read_every_skill_folder(self):
+        # tests/agents/test_agents and tests/templates/test_templates read the skills through
+        # kitlib.content.skill_folders, a helper call the listing rule cannot see
+        for path in ('content/skills/builder/notes.md', 'content/packs/creative/skills/specialty-sound/notes.md'):
+            picked = self.select(path)
+            for name in ('content', 'skills', 'host', 'tests.agents.test_agents', 'tests.templates.test_templates'):
+                with self.subTest(path=path, name=name):
+                    self.assertIn(name, picked)
 
     def test_a_kitlib_leaf_runs_the_conformance_suite_and_the_kitlib_listers(self):
         # the kitlib/** row names the HostConformance subclasses (tests/host/conformance.py

@@ -161,7 +161,7 @@ class States(AnswerCase):
             self.answer('FOO', role_checked=False)
         text = str(cm.exception)
         self.assertIn('unblock-owner', text)
-        self.assertIn("needs the owner's or the PM's role", text)
+        self.assertIn("needs the owner's role", text)
         self.assertIn('owner blocker', text)
         self.assertNotIn('tools/backlog.py', text)
         r = self.get('FOO')

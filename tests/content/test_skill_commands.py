@@ -1,6 +1,6 @@
 """Every kit command a skill or role shows exists, with the flags it shows (docs/content.md).
 
-For each kit tool command in content/skills/**.md, content/roles/*.md and
+For each kit tool command in content/skills/**.md, content/packs/*/skills/**.md, content/roles/*.md and
 content/default-profile.md: it is written `python <kit>/tools/<name>.py`, never a bare
 `python tools/<name>.py` or another folder's copy (docs/install.md "Ported repo tools"); the kit
 has tools/<name>.py; the command shows `-C` when that
@@ -19,6 +19,8 @@ import os
 import re
 import unittest
 
+from kitlib import content
+
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS = os.path.join(KIT_ROOT, 'tools')
 # a tool whose parser is a module beside it: its options are read there
@@ -34,8 +36,9 @@ PROSE_END = re.compile(r'[,;()]')
 
 def content_files(root=KIT_ROOT):
     out = []
-    for base, sub in (('content', 'skills'), ('content', 'roles')):
-        top = os.path.join(root, base, sub)
+    folders = [rel for rel, _pack in content.skill_folders(root)] + ['content/roles']
+    for rel in folders:
+        top = os.path.join(root, *rel.split('/'))
         for d, _, files in os.walk(top):
             out.extend(os.path.join(d, f) for f in files if f.endswith('.md'))
     out.append(os.path.join(root, 'content', 'default-profile.md'))    # the roles' fallback profile

@@ -12,28 +12,6 @@ from kitlib import platform
 from kitlib.config import user as kuser
 from kitlib.launcher import lookup, window
 
-UPTIME = '/proc/uptime'         # Linux: seconds since boot, first field
-
-
-def _user_env(name):
-    """A user environment variable from the registry (HKCU\\Environment), or None."""
-    if platform.NAME != 'windows':
-        return None
-    try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
-            v, kind = winreg.QueryValueEx(k, name)
-        v = expand_value(v, kind == winreg.REG_EXPAND_SZ, winreg.ExpandEnvironmentStrings)
-    except OSError:
-        return None
-    return v if isinstance(v, str) and v else None
-
-
-def expand_value(v, is_expand_sz, expand):
-    """A REG_EXPAND_SZ value with its %VAR% references expanded, as .NET's
-    GetEnvironmentVariable(name, 'User') returned it; any other value as it is."""
-    return expand(v) if is_expand_sz and isinstance(v, str) else v
-
 
 class Host(object):
     def __init__(self, home=None, environ=None):
@@ -44,7 +22,7 @@ class Host(object):
     def env(self, name):
         """The process value, then the user's registry value: a process started before the owner
         set a user variable still holds the old environment."""
-        return self.environ.get(name) or _user_env(name)
+        return self.environ.get(name) or kuser.user_env(name)
 
     def processes(self):
         return lookup.list_processes()
@@ -98,18 +76,10 @@ class Host(object):
 
     def uptime_minutes(self):
         """Minutes since boot; inf when that cannot be read (or off Windows and Linux)."""
-        if platform.NAME == 'linux':
-            try:
-                with open(UPTIME, encoding='ascii') as f:
-                    return float(f.read().split()[0]) / 60.0
-            except (OSError, ValueError, IndexError):
-                return float('inf')
-        if platform.NAME != 'windows':
+        try:
+            return platform.uptime_minutes()
+        except platform.PlatformUnsupported:
             return float('inf')
-        import ctypes
-        f = ctypes.windll.kernel32.GetTickCount64
-        f.restype = ctypes.c_ulonglong
-        return f() / 60000.0
 
     def sleep(self, seconds):
         time.sleep(seconds)

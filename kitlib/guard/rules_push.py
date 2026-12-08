@@ -204,9 +204,9 @@ def data_copy(event, ctx, where, role, what):
         return refuse('git-push-pmdata', role, '%s: the repository %s has no %s of its own, and the guard cannot read '
                       'the machine\'s PM data record to tell whether it holds PM data (%s), so it fails closed. When '
                       'the data worktree folder was deleted (docs/pm-data-branch.md "Failure modes"), the owner '
-                      're-adds it from the PM repository\'s main checkout, one git command at a time (pm_data.py init '
-                      'refuses while the PM-repo pointer is set):' % (what, fwd(where), pmdata.FILE_NAME, why),
-                      'git -C "<PM repo main checkout>" worktree unlock %s, then worktree remove %s, worktree add '
+                      're-adds it from the data repo\'s main checkout, one git command at a time (pm_data.py init '
+                      'refuses while the data repo pointer is set):' % (what, fwd(where), pmdata.FILE_NAME, why),
+                      'git -C "<data repo main checkout>" worktree unlock %s, then worktree remove %s, worktree add '
                       '%s <data branch>, worktree lock --reason "PM data" %s' % (path, path, path, path))
     return None
 

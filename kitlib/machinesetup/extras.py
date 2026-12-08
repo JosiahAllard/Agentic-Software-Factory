@@ -15,13 +15,9 @@ import re
 import subprocess
 import sys
 
-try:
-    import winreg
-except ImportError:                                                  # not Windows
-    winreg = None
-
 from kitlib import autotasks, platform
 from kitlib.platform.linux import schedule
+from kitlib.platform.windows import registry as winreg_io
 from kitlib.proc.job import no_window_flags
 from kitlib.proc.spawn import CARRIER
 from kitlib.schedtask import host as schedhost
@@ -126,7 +122,8 @@ class Host(schedhost.Host):
                  % tuple(_ps_quote(x) for x in (path, target, args, workdir, description)))
 
     def icacls(self, args):
-        r = subprocess.run(['icacls'] + list(args), capture_output=True, text=True, creationflags=no_window_flags(0))
+        r = subprocess.run(['icacls'] + list(args), capture_output=True, encoding='oem',
+                           errors='replace', creationflags=no_window_flags(0))
         if r.returncode != 0:
             raise RuntimeError('icacls exit %d: %s' % (r.returncode, (r.stdout + r.stderr).strip()))
         return r.stdout
@@ -137,11 +134,8 @@ class Host(schedhost.Host):
     def env_get(self, name):
         if platform.NAME == 'linux':
             return env_file_get(env_file(), name)
-        if winreg is None:
-            return None
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
-                return winreg.QueryValueEx(k, name)[0]
+            return winreg_io.read_value('HKCU', 'Environment', name)[0]
         except OSError:
             return None
 
@@ -153,12 +147,9 @@ class Host(schedhost.Host):
     def user_path(self):
         """(raw value, winreg type) of the user Path (HKCU\\Environment), %VAR% unexpanded; (None,
         None) when it is unset. Read only. Not env_get's expanded read, so a write keeps it."""
-        if winreg is None:
-            return None, None
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as k:
-                value, kind = winreg.QueryValueEx(k, 'Path')
-        except FileNotFoundError:
+            value, kind = winreg_io.read_value('HKCU', 'Environment', 'Path')
+        except (FileNotFoundError, platform.PlatformUnsupported):
             return None, None
         if not isinstance(value, str):
             raise ValueError('HKCU\\Environment Path is not a string (type %d)' % kind)
@@ -168,15 +159,9 @@ class Host(schedhost.Host):
         """Write the user Path through winreg as `kind` (REG_EXPAND_SZ keeps %VAR% entries; .NET's
         SetEnvironmentVariable would write REG_SZ), then broadcast WM_SETTINGCHANGE so programs
         started later from Explorer see it. A Report line when the broadcast fails."""
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment', 0, winreg.KEY_SET_VALUE) as k:
-            winreg.SetValueEx(k, 'Path', 0, kind, value)
+        winreg_io.write_value('HKCU', 'Environment', 'Path', kind, value)
         try:
-            import ctypes
-            from ctypes import wintypes
-            result = wintypes.DWORD(0)
-            # HWND_BROADCAST, WM_SETTINGCHANGE, "Environment", SMTO_ABORTIFHUNG, 5 s
-            ok = ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, 'Environment', 0x0002, 5000,
-                                                          ctypes.byref(result))
+            ok = winreg_io.broadcast_environment_change()
         except (ImportError, AttributeError, OSError) as e:
             return Report(['the PATH change was not broadcast (%s): sign out and in to see it' % e])
         if not ok:
@@ -228,12 +213,9 @@ class Host(schedhost.Host):
     def is_admin(self):
         """Whether this process runs elevated, so it may write under Program Files (on Linux:
         as root)."""
-        if platform.NAME == 'linux':
-            return os.geteuid() == 0
         try:
-            import ctypes
-            return bool(ctypes.windll.shell32.IsUserAnAdmin())
-        except (ImportError, AttributeError, OSError):
+            return platform.is_admin()
+        except platform.PlatformUnsupported:
             return False
 
     def git_email(self, kit):

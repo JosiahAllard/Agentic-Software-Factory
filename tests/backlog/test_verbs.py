@@ -211,8 +211,8 @@ class PullRelease(VerbCase):
         for rid in ('UNP', 'BLK', 'MIN', 'REQ'):
             with self.assertRaises(Refusal, msg=rid):
                 self.verb('pull', rid)
-        # no role releases the owner's hold by pulling it (Owner gates): the owner or the PM
-        # unblocks it first
+        # no role releases the owner's hold by pulling it (Owner gates): the owner unblocks it
+        # first
         with self.assertRaises(Refusal) as cm:
             self.verb('pull', 'MIN', reason='the owner said go', may_collide=True)
         self.assertIn('Unblock it', str(cm.exception))

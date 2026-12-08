@@ -1,6 +1,6 @@
 # Ledger design
 
-Low-level design of `kitlib/ledger` and `kitlib/pending`. The high-level design is ARCHITECTURE.md ("Data ownership") and wins on a conflict.
+Low-level design of `kitlib/ledger`. The high-level design is ARCHITECTURE.md ("Data ownership") and wins on a conflict.
 
 ## Contract
 
@@ -10,7 +10,6 @@ Low-level design of `kitlib/ledger` and `kitlib/pending`. The high-level design 
 - **One reader** (`ledger.read`): every consumer of entries reads through it.
 - **One writer at a time**: a write holds the ledger's write lock; a busy lock is a refusal, not a wait without end.
 - **No ruling id leaves the ledger.** Tracked files, commit messages and hub text paraphrase a ruling; the scrub fails an id in a tracked file.
-- **The pending-steps file** (`pending`) is the owner's flat numbered list of hand steps, edited by the PM under the same kind of write lock.
 - `ledger` commits its own file through git with the trailers `attribution` gives; it does not import `commit`.
 
 ## Packages and files
@@ -20,8 +19,8 @@ Low-level design of `kitlib/ledger` and `kitlib/pending`. The high-level design 
 | `ledger/files.py`, `safepath.py` | Which file holds what, from the machine config; the path checks |
 | `ledger/fmt.py`, `read.py`, `write.py` | The format; the one reader; add, retire, show, grep |
 | `ledger/rulebook.py` | The rulebooks |
+| `ledger/views.py` | The reads (`rules`, `list`, `show`) as lines, and the configured files they read |
 | `ledger/audit.py`, `precommit.py`, `vcs.py` | The whole-ledger check; the opt-in pre-commit check; commit and push of the ledger file |
-| `pending/` | The pending-steps file |
 
 ## State
 
@@ -37,8 +36,8 @@ A new standing rule: an entry with its tag, through `ledger.py`; never a hand ed
 
 ## Tests
 
-`tests/ledger`, `tests/pending`.
+`tests/ledger`.
 
 ## Reference
 
-docs/ledger.md, docs/pending.md, docs/engineering-rulings.md.
+docs/ledger.md, docs/engineering-rulings.md.

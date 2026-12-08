@@ -1,11 +1,15 @@
 """tools/ledger.py with `ledger_dir` set (docs/ledger.md "Files"): arguments, routing and exit codes.
 The logic is tests/ledger/test_split.py's. Ids are built by rid(n) and hid(repo, n) (tests/scrub)."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
+from tests import inproc
 from tests.home import machine_config
 from kitlib.ledger import fmt
 from tests.gitfixture import TempRepo, fixture_env
@@ -134,6 +138,29 @@ class ReadTest(Base):
                           '%s | 2026-10-06 | Alpha rule.' % hid('alpha', 1), '%s | 2026-10-06 | Pm rule.' % hid('pm', 1)])
         self.assertEqual(self.ok('list', '--prov', 'selected', '--since', '2026-10-06', '--repo', 'pm').splitlines(),
                          ['%s | 2026-10-06 | Old rule for all.' % rid(1), '%s | 2026-10-06 | Pm rule.' % hid('pm', 1)])
+
+    def test_list_usage_paths_stay_apart(self):
+        """A malformed --prov (argparse's choices) or --since (views.FilterUsage) leaves through
+        the parser, a SystemExit; an unknown --repo on the split ledger is main's Usage, returned.
+        Both print `USAGE:` (Parser.error writes it too), so only the in-process call tells them
+        apart; catching every Usage in the list branch would send the --repo one through the parser."""
+        tool = inproc.load_tool('ledger')
+        rows = ((['--prov', 'nope', '--since', '2026-10-06'], 'parser', "invalid choice: 'nope'"),
+                (['--prov', 'selected', '--since', 'yesterday'], 'parser', 'since must be YYYY-MM-DD'),
+                (['--prov', 'selected', '--since', '2026-10-06', '--repo', 'gamma'], 'main',
+                 "USAGE: --repo 'gamma' is not one of ledger_repos (alpha, pm)"))
+        for args, path, want in rows:
+            with self.subTest(args=args):
+                err = io.StringIO()
+                with mock.patch.dict(os.environ, {'USERPROFILE': self.home, 'HOME': self.home}), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    try:
+                        got = ('main', tool.main(['list'] + args))
+                    except SystemExit as exc:
+                        got = ('parser', exc.code)
+                self.assertEqual(got, (path, 2), err.getvalue())
+                self.assertIn('USAGE: ', err.getvalue())
+                self.assertIn(want, err.getvalue())
 
     def test_check_covers_every_file(self):
         out = self.ok('check', '--base', 'none')

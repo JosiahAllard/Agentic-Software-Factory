@@ -42,8 +42,7 @@
       linked worktree's git dir names, its report read through the ADAPTER's optional
       agent_review() (Claude: hosts.claude.adapter.agent_models.agent_review; Codex:
       hosts.codex.adapter.rollouts.agent_review; a host without one refuses) and judged as the guard judges it (verdicts.design_go, docs/guard-rules.md
-      `design-first`) but for the design file's hash; else an old approval (kit-design.json) that
-      names a reviewer other than the session that recorded it.
+      `design-first`) but for the design file's hash.
       Each refusal prints `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).
       A High-risk verdict whose --reviewer-model is not a strong-tier model (hosts.json "tiers",
       or a full model id naming one) prints `REFUSED: ...` and an `Instead:` line naming a fresh

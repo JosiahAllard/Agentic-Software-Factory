@@ -7,9 +7,11 @@ import subprocess
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
+from kitlib.hubjobs import _memory_recycle as M
 from kitlib.hubjobs import coord_restart as C
 from kitlib.hubsite import jobs
 from kitlib.launcher import settings as lsettings
@@ -1529,6 +1531,598 @@ class ChildFlags(unittest.TestCase):
         self.assertEqual(run_kw['creationflags'], 0x08000000)
         self.assertEqual(popen_kw['creationflags'], 0x08000000)
         self.assertIs(popen_kw.get('start_new_session', False), False)
+
+
+STATE_NOTE = r'C:\notes\kit-state.md'
+
+
+def ready_rec(kind, n, at, key='kit'):
+    """A hand-off record as the hub's newest_handoffs gives it."""
+    return {'id': 'C-%03d' % n, 'from': key, 'kind': kind, 'state_path': STATE_NOTE, 'at': iso(at)}
+
+
+class ReadyJob(JobBase):
+    """Ready records (docs/launcher.md "Hub restart"): the hub's newest hand-off records
+    `self.newest` ({key: record}; `self.reread`, when set, runs on every read after the first),
+    the transcript writes `self.wrote` ({name: epoch}) and the processes' pid and creation time
+    `self.born` ({name: (pid, epoch)}), over WakeJob's backlog and stop (its tests not run again).
+    The hub reads are a namespace of HubReads' fields, so each test is red on an assertion at the base."""
+
+    OLD, NEW = 'kit-coord-a1', 'kit-coord-a1-r2'
+    backlog, stop = WakeJob.backlog, WakeJob.stop
+
+    def setUp(self):
+        self.offer, self.reads = set(), []
+        self.newest, self.wrote, self.docs, self.reread, self.reads_newest = {}, {}, {}, None, 0
+        self.born = {self.OLD: (10, NOW - 3600)}
+        self.finder = lambda: self.wrote.get
+        self.box = Ctx()                    # every run's events
+        super().setUp()
+        self.live = [self.OLD]
+
+    def new_job(self):
+        return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
+                            kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
+                            backlog=self.backlog, hub=types.SimpleNamespace(
+                                pending=None, settings=lambda: self.docs, handoffs=self.handoffs, finder=self.finder,
+                                deliver=None))      # no memory recycle (MemoryJob's)
+
+    def procs(self):
+        return [dict(proc(n), ProcessId=self.born[n][0], Created=iso(self.born[n][1])) for n in self.live]
+
+    def handoffs(self):
+        self.reads_newest += 1
+        if self.reads_newest > 1 and self.reread:
+            self.reread()
+        return {k: dict(v) for k, v in self.newest.items()}
+
+    def asked(self, kind='restart', n=5, at_ago=600, wrote_after=10):
+        self.newest['kit'] = ready_rec(kind, n, self.now - at_ago)
+        self.wrote[self.OLD] = self.now - at_ago + wrote_after
+
+    def ready(self):
+        return self.records().get('kit', {}).get('ready')
+
+    def mark(self):
+        """The ready record, which must be there."""
+        ready = self.ready()
+        self.assertIsNotNone(ready, 'no ready record')
+        return ready
+
+    def argv(self, i):
+        """The i-th child's launch.py arguments, which must have run."""
+        self.assertGreater(len(self.calls), i, 'child %d never ran' % i)
+        return self.calls[i][2:]
+
+    def go(self, runs=1):
+        for i in range(runs):
+            if i:
+                self.now += 300
+            note = self.run_job(self.box)
+        return getattr(note, 'note', note)          # a run that acted on nothing is a Skip
+
+    def recycled(self, moved=True):
+        """A restart record taken and its successor up, sessions.json moved when `moved`."""
+        self.asked()
+        self.go()
+        if moved:
+            self.sessions['kit']['name'] = self.NEW
+            self.write('sessions.json', self.sessions)
+        self.born[self.NEW] = (11, self.now + 20)
+        self.live = [self.OLD, self.NEW]
+        self.now += 300
+
+    def test_a_restart_record_recycles_then_stops_the_old_once_its_successor_checked_in(self):
+        seen = []
+
+        def child(argv, cwd):
+            seen.append(self.mark()['c'])
+            return self.child(argv, cwd)
+        self.job.child = child
+        self.recycled()
+        self.assertEqual(self.argv(0), ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
+        self.assertEqual(seen, [5], 'taken before the child')
+        self.assertNotIn('starts', self.records()['kit'], 'a recycle is no crash start')
+        self.go()
+        self.assertEqual(len(self.calls), 1, 'waiting for its check-in')
+        self.newest['kit'] = ready_rec('checkin', 6, self.now)
+        self.now += 300
+        self.go()
+        self.assertEqual(self.argv(1), ['stop', '--name', self.OLD, '--successor', self.NEW, '--pid', '10'])
+        self.live = [self.NEW]
+        self.now += 300
+        self.go(2)
+        self.assertEqual(len(self.calls), 2, 'a record is taken once')
+        self.assertNotIn('kind', self.mark())
+        self.assertEqual(self.box.events, [])
+
+    def test_a_stop_record_stops_it_with_no_successor_and_a_new_record_wakes_it(self):
+        self.asked('stop')
+        self.go()
+        self.assertEqual(self.argv(0), ['stop', '--name', self.OLD, '--pid', '10'])
+        self.stop(after=0)                  # launch.py stop's line: no successor
+        self.live = []
+        self.now += 300
+        self.go(3)
+        self.assertEqual(len(self.calls), 1, 'held as a deliberate stop')
+        self.assertNotIn('kind', self.mark())
+        self.offer = {'EX-B'}
+        self.now += 300
+        self.go()
+        self.assertEqual(self.argv(1)[:5], ['start', '--session', 'kit', '--account', '1'])
+        self.assertIn('--prompt', self.argv(1))
+
+    def test_an_open_crossing_holds_the_record(self):
+        self.write('usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW - 600}}})
+        self.asked()
+        self.assertIn("kit: ready to restart (C-005): the usage crossover has a crossing open", self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+        self.write('usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW - 3 * 3600}}})
+        self.assertIn("kit: ready to restart (C-005): the usage crossover has a crossing open", self.go())  # past the 2 h claim
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_record_older_than_the_session_is_taken_and_ignored(self):
+        self.asked(at_ago=7200)
+        self.go(2)
+        self.assertEqual((self.calls, self.box.events), ([], []))
+        self.assertEqual(self.mark()['c'], 5)
+
+    def test_a_record_waits_for_a_quiet_transcript(self):
+        self.asked(at_ago=40)               # written 30 s ago, 10 s after its record
+        self.assertIn('not quiet yet', self.go())
+        self.assertEqual(self.calls, [])
+        self.now += 300
+        self.go()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_record_the_session_wrote_after_is_stale_and_a_restart_says_gave_up_once(self):
+        self.asked(at_ago=1200, wrote_after=600)
+        self.go(2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.mark()['c'], 5)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.asked('stop', 6, at_ago=1200, wrote_after=600)
+        self.go(2)
+        self.assertEqual((self.calls, len(self.box.events)), ([], 1), 'a stale stop is only a note')
+        self.assertEqual(self.mark()['c'], 6)
+
+    def test_a_stop_record_of_a_key_the_owner_switched_on_leaves_it_running(self):
+        self.docs = {'coordinator-kit': {'setting': 'coordinator', 'key': 'kit', 'value': 'on', 'version': 1}}
+        self.asked('stop')
+        self.assertIn('kit: ready to stop, owner on: left running', self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_newer_record_or_a_crossing_seen_just_before_the_claim_takes_nothing(self):
+        crossing = {'crossings': {'kit': {'phase': 'asked', 'phase_at': NOW}}}
+        for reread in (lambda: self.newest.update(kit=ready_rec('restart', 6, self.now - 30)),
+                       lambda: self.write('usage-crossover.json', crossing)):
+            self.reads_newest, self.reread = 0, reread
+            self.asked()
+            self.assertIn('kit: changed before it was taken', self.go())
+            self.assertEqual(self.calls, [])
+            self.assertIsNone(self.ready())
+
+    def test_nothing_is_taken_while_the_hub_closes(self):
+        self.asked()
+        self.box.stop.set()
+        self.assertIn('the hub is closing', self.go())
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(self.ready())
+
+    def test_a_checkin_hidden_by_a_newer_record_still_stops_the_old(self):
+        self.recycled()
+        self.newest['kit'] = ready_rec('restart', 7, self.now - 60)
+        self.go()
+        self.assertEqual(self.argv(1)[:3], ['stop', '--name', self.OLD])
+
+    def test_a_reused_pid_is_never_stopped(self):
+        self.recycled()
+        self.born[self.OLD] = (10, self.now - 100)
+        self.newest['kit'] = ready_rec('checkin', 6, self.now - 60)
+        self.go()
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn('kind', self.mark())
+
+    def test_a_successor_up_with_sessions_json_not_moved_is_moved(self):
+        self.recycled(moved=False)
+        self.assertIn('kit: sessions.json moved to %s' % self.NEW, self.go())
+        with open(os.path.join(self.state, 'sessions.json'), encoding='utf-8') as f:
+            self.assertEqual(json.load(f)['kit']['name'], self.NEW)
+
+    def test_no_checkin_in_the_crossovers_wait_says_gave_up_once_and_stops_nothing(self):
+        self.recycled()
+        self.go(5)                          # 25 min after the start: still waiting
+        self.assertEqual(self.box.events, [])
+        self.now += 300
+        self.go(3)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_host_with_no_transcript_reader_holds(self):
+        self.finder = None
+        self.job = self.new_job()
+        self.asked()
+        self.assertIn('no transcript reader', self.go())
+        self.assertEqual(self.calls, [])
+
+    def test_a_failed_recycle_is_a_failure_not_retried_and_says_gave_up_once(self):
+        self.code = 1
+        self.asked()
+        with self.assertRaises(C.StartFailed):
+            self.go()
+        self.assertEqual(self.mark()['kind'], 'restart')
+        self.code = 0
+        self.now += 300
+        self.go(3)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertNotIn('kind', self.mark())
+
+    def test_the_seventh_recycle_in_a_day_is_not_acted_on(self):
+        self.write(C.STATE_FILE, {'kit': {'ready': {'c': 4, 'recycles': [NOW - 3600 * i for i in range(1, 7)]}}})
+        self.asked()
+        self.go(2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.box.events, [('gave-up', 'kit:a1')])
+        self.assertEqual(self.mark()['c'], 5)
+
+    def test_the_steps_that_end_a_taken_record_or_leave_it_untaken(self):
+        taken = lambda kind, **more: dict({'c': 5, 'kind': kind, 'old': self.OLD, 'pid': 10, 'at': iso(self.now - 600),
+                                           'created': iso(self.born[self.OLD][1]), 'account': '1'}, **more)
+        tries, out = len(C.BACKOFF_S), lambda ready: {'kit': {'ready': ready}}
+        cases = (                 # (name, the kept ready record, gave-up said, a note, whether it stays taken)
+            ('a stop waits out the backoff of its refused try', taken('stop', stop_tries=1, stop_retry_at=NOW + 100),
+             False, 'backoff after a refused stop', True),
+            ('a stop refused STOP_TRIES times is given up', taken('stop', stop_tries=tries, stop_retry_at=NOW - 1),
+             True, 'refused %d times' % tries, False),
+            ('no successor in the crossovers wait leaves the old session', taken(
+                'restart', new=self.NEW, start_at=NOW - 400), True, 'no successor %s in 300 s' % self.NEW, False),
+            ('a stop whose old session is gone clears', taken('stop'), False, 'stopped', False))
+        for name, ready, gave_up, note, stays in cases:
+            with self.subTest(name):
+                self.calls, self.box.events = [], []
+                if name.endswith('gone clears'):
+                    self.born[self.OLD] = (99, self.born[self.OLD][1])      # its pid is another process now
+                self.write(C.STATE_FILE, out(ready))
+                self.assertIn(note, self.go())
+                self.assertEqual(self.calls, [])
+                self.assertEqual(self.box.events, [('gave-up', 'kit:a1')] if gave_up else [])
+                self.assertEqual('kind' in self.mark(), stays)
+        with self.subTest('a restart is held while autostart is off'):
+            self.born[self.OLD] = (10, self.born[self.OLD][1])
+            self.write(C.STATE_FILE, {})
+            self.calls, self.box.events = [], []
+            self.sessions['kit']['autostart'] = False
+            self.write('sessions.json', self.sessions)
+            self.asked()
+            self.assertIn('autostart off', self.go())
+            self.assertEqual(self.calls, [])
+            self.assertIsNone(self.ready())
+
+
+
+MB = 1 << 20
+
+
+def kid(pid, created, parent=10):
+    """A process in a session's tree: not a session (no session image), under `parent`."""
+    return {'Name': 'bash.exe', 'ProcessId': pid, 'ParentProcessId': parent, 'Created': iso(created),
+            'CommandLine': 'bash -c make'}
+
+
+class MemoryJob(JobBase):
+    """The memory recycle (docs/launcher.md "Hub restart", Memory recycle) over ReadyJob's hub reads
+    with a deliver: the messages sent `self.sent` [(name, text)], the extra rows of the session's
+    tree `self.kids`, private memory `self.mem` ({pid: MB}; a pid absent is unread) and the verdict
+    queue's answer `self.queue` (queued_landing's). ReadyJob's tests are not run again."""
+
+    OLD, NEW = ReadyJob.OLD, ReadyJob.NEW
+    backlog, stop = WakeJob.backlog, WakeJob.stop
+    handoffs, asked, ready, argv, go = ReadyJob.handoffs, ReadyJob.asked, ReadyJob.ready, ReadyJob.argv, ReadyJob.go
+
+    def setUp(self):
+        self.offer, self.reads = set(), []
+        self.newest, self.docs, self.reread, self.reads_newest = {}, {}, None, 0
+        self.born = {self.OLD: (10, NOW - 3600)}
+        self.wrote = {self.OLD: NOW - 2 * M.IDLE_S}
+        self.finder = lambda: self.wrote.get
+        self.sent, self.kids, self.mem, self.queue, self.queried = [], [], {10: 1500}, None, []
+        self.box = Ctx()
+        super().setUp()
+        self.live = [self.OLD]
+        for target, name, value in (
+                (M.platform, 'private_bytes', lambda pid: None if pid not in self.mem else self.mem[pid] * MB),
+                (M, 'queued_landing', self.queued)):
+            p = mock.patch.object(target, name, value, create=target is M.platform)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def new_job(self):
+        return C.RestartJob(self.settings, procs=self.procs, child=self.child, clock=lambda: self.now,
+                            kit=self.tmp, uptime=lambda: self.uptime, detached=self.detached,
+                            backlog=self.backlog, hub=types.SimpleNamespace(
+                                pending=None, settings=lambda: self.docs, handoffs=self.handoffs,
+                                finder=self.finder, deliver=self.deliver))
+
+    def procs(self):
+        return ReadyJob.procs(self) + [dict(k) for k in self.kids]
+
+    def deliver(self, name, text):
+        self.sent.append((name, text))
+        return True
+
+    def queued(self, settings, entry, name):
+        self.queried.append(name)
+        return self.queue
+
+    def memory(self):
+        """The memory mark kept in coord-restart.json, None when there is none."""
+        try:
+            return self.records().get('kit', {}).get('memory')
+        except FileNotFoundError:
+            return None
+
+    def test_an_idle_coordinator_over_the_limit_is_asked_and_asked_again_only_after_a_write_and_quiet(self):
+        self.assertIn('kit: memory 1500 MB over 1024 MB, idle: asked to restart', self.go())
+        self.assertEqual([n for n, _t in self.sent], [self.OLD])
+        text = self.sent[0][1]
+        for part in ('1500 MB', '1024 MB', 'session-handoff', '--from kit', 'Otherwise post nothing'):
+            self.assertIn(part, text)
+        self.assertEqual(self.memory(), {'pid': 10, 'created': iso(NOW - 3600), 'asked_at': NOW, 'mb': 1500})
+        self.assertEqual(self.queried, [self.OLD])
+        self.assertIn('asked already, no write since', self.go(2))
+        self.assertEqual(len(self.sent), 1, 'declined: no second ask without a write')
+        self.wrote[self.OLD] = self.now
+        self.now += 300
+        self.assertIn('busy (transcript)', self.go())
+        self.now += M.IDLE_S
+        self.go()
+        self.assertEqual(len(self.sent), 2, 'a write, then IDLE_S of quiet, asks again')
+        self.assertEqual(self.memory()['asked_at'], self.now)
+
+    def test_a_failed_delivery_keeps_the_mark_and_waits_for_the_next_write(self):
+        def not_written(name, text):
+            self.sent.append((name, text))
+            return False
+        self.deliver = not_written
+        self.job = self.new_job()
+        self.assertIn('idle: ask not delivered', self.go())
+        self.assertEqual(self.memory()['asked_at'], NOW)
+        self.assertIn('asked already, no write since', self.go(3))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_the_tree_counts_its_children_but_not_an_older_process_under_its_pid(self):
+        self.mem = {10: 600, 20: 300, 21: 200, 22: 5000}
+        self.kids = [kid(20, NOW - 3598), kid(21, NOW - 3590, parent=20), kid(22, NOW - 7200)]
+        self.assertIn('kit: memory 1100 MB over 1024 MB, idle: asked to restart', self.go())
+        del self.mem[21]                        # a child gone between the listing and the read
+        self.assertIn('kit: memory 900 MB under 1024 MB', self.go())
+
+    def test_a_busy_coordinator_is_noted_and_not_asked(self):
+        cases = (('its transcript was written lately', lambda: self.wrote.update({self.OLD: self.now - 60}),
+                  'busy (transcript)'),
+                 ('it has no transcript', lambda: self.wrote.clear(), 'busy (transcript)'),
+                 ('a work process runs', lambda: self.kids.append(kid(20, self.now - 120)), 'busy (work process)'),
+                 ('a verdict of its own waits to land', lambda: setattr(self, 'queue', 'queued landing'),
+                  'busy (queued landing)'),
+                 ('its queue cannot be read', lambda: setattr(self, 'queue', 'queue unread'), 'busy (queue unread)'))
+        for name, make_busy, note in cases:
+            with self.subTest(name):
+                self.wrote, self.kids, self.queue = {self.OLD: self.now - 2 * M.IDLE_S}, [], None
+                make_busy()
+                self.assertIn('kit: memory 1500 MB over 1024 MB, %s' % note, self.go())
+                self.assertEqual((self.sent, self.memory()), ([], None))
+
+    def test_under_the_limit_or_unread_is_only_noted_and_the_limit_is_the_setting(self):
+        self.mem = {10: 1000}
+        self.assertIn('kit: memory 1000 MB under 1024 MB', self.go())
+        self.mem = {20: 5000}
+        self.assertIn('kit: memory not read', self.go())
+        self.assertEqual(self.sent, [])
+        self.mem = {10: 1000}
+        self.settings.memory_recycle_mb = 900
+        self.assertIn('kit: memory 1000 MB over 900 MB, idle: asked to restart', self.go())
+
+    def test_what_another_path_holds_is_neither_asked_nor_noted(self):
+        def two_sessions():
+            self.born['kit-coord-a2'] = (12, NOW - 60)
+            self.live = [self.OLD, 'kit-coord-a2']
+
+        def autostart_off():
+            self.sessions['kit']['autostart'] = False
+            self.write('sessions.json', self.sessions)
+        cases = (
+            ('a crossing is open', lambda: self.write(
+                'usage-crossover.json', {'crossings': {'kit': {'phase': 'asked', 'phase_at': self.now - 600}}})),
+            ('the recycle cap is full', lambda: self.write(C.STATE_FILE, {'kit': {'ready': {
+                'c': 4, 'recycles': [self.now - 3600 * i for i in range(1, C.RECYCLE_CAP + 1)]}}})),
+            ('autostart is off', autostart_off),
+            ('two sessions of the stem run', two_sessions),
+            ('a ready record is taken', lambda: self.write(C.STATE_FILE, {'kit': {'ready': {
+                'c': 5, 'kind': 'restart', 'old': self.OLD, 'pid': 10, 'at': iso(self.now - 600),
+                'created': iso(NOW - 3600), 'account': '1', 'new': self.NEW, 'start_at': self.now - 100}}})),
+            ('a restart record newer than the session is not judged yet', lambda: self.asked(at_ago=40)),
+            ('a handoff record is newer than the session', lambda: self.newest.update(
+                kit=ready_rec('handoff', 5, self.now - 600))))
+        passes = (('nothing holds it', lambda: None),
+                  ('a handoff record is older than the session', lambda: self.newest.update(
+                      kit=ready_rec('handoff', 5, NOW - 7200))))
+        for name, hold in cases + passes:
+            with self.subTest(name):
+                self.write('usage-crossover.json', {'crossings': {}})
+                self.write(C.STATE_FILE, {})
+                self.sessions['kit'] = dict(ENTRY)
+                self.write('sessions.json', self.sessions)
+                self.live, self.newest, self.sent = [self.OLD], {}, []
+                self.wrote = {self.OLD: self.now - 2 * M.IDLE_S}
+                hold()
+                note = self.go()
+                if (name, hold) in passes:
+                    self.assertIn('kit: memory 1500 MB over 1024 MB, idle: asked to restart', note)
+                    continue
+                self.assertNotIn('memory', note)
+                self.assertEqual(self.sent, [])
+
+    def test_an_entry_that_is_no_coordinator_is_never_read(self):
+        reads = []
+        self.born['plain-a1'] = (13, NOW - 3600)        # sessions.json's plain entry, running
+        for name, entry in (('no agent', dict(ENTRY, agent=False)), ('no stem', {k: v for k, v in ENTRY.items() if k != 'stem'})):
+            with self.subTest(name):
+                self.born[self.OLD] = (10, NOW - 3600)
+                self.sessions['kit'] = entry
+                self.write('sessions.json', self.sessions)
+                self.live = [self.OLD, 'plain-a1']
+                with mock.patch.object(M, 'tree_mb', lambda tree: reads.append(tree) or 5000):
+                    note = self.go()
+                self.assertNotIn('memory', note)
+                self.assertEqual((reads, self.sent), ([], []))
+
+    def test_a_restart_record_after_the_hubs_ask_waits_while_a_work_process_runs(self):
+        self.write(C.STATE_FILE, {'kit': {'memory': {'pid': 10, 'created': iso(NOW - 3600), 'asked_at': NOW - 1200,
+                                                     'mb': 1500}}})
+        self.asked()                            # posted 600 s ago, after the ask
+        self.kids = [kid(20, self.now - 120)]
+        self.assertIn('kit: a work process runs in the session the hub asked: decided on the next run', self.go())
+        self.assertEqual((self.calls, self.ready()), ([], None))
+        self.kids = []
+        self.now += 300
+        self.go()
+        self.assertEqual(self.argv(0), ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
+
+    def test_a_restart_record_the_hub_did_not_ask_for_is_taken_with_a_work_process_running(self):
+        self.write(C.STATE_FILE, {'kit': {'memory': {'pid': 10, 'created': iso(NOW - 3600), 'asked_at': NOW - 300,
+                                                     'mb': 1500}}})
+        self.asked()                            # posted 600 s ago, before the ask
+        self.kids = [kid(20, self.now - 120)]
+        self.go()
+        self.assertEqual(self.argv(0), ['handoff', '--session', 'kit', '--recycle', '--state', STATE_NOTE])
+
+
+class MemoryParts(unittest.TestCase):
+    """kitlib.hubjobs._memory_recycle's reads."""
+
+    def test_queued_landing_reads_the_queue_of_the_entrys_repo(self):
+        s = types.SimpleNamespace(repos={'kit': 'top'})
+        with mock.patch('kitlib.git.repo.common_dir', return_value=('common', None)), \
+                mock.patch('kitlib.coordstate.render.main_as_fetched', return_value=('main', None)), \
+                mock.patch('kitlib.coordstate.render.queued_for') as queued:
+            for got, want in ((([{'id': 1}], None), 'queued landing'), (([], None), None),
+                              ((None, 'unreadable'), 'queue unread')):
+                queued.return_value = got
+                self.assertEqual(M.queued_landing(s, ENTRY, 'kit-coord-a1'), want, got)
+            queued.assert_called_with('common', 'kit-coord-a1', 'main')
+        self.assertEqual(M.queued_landing(types.SimpleNamespace(repos={}), ENTRY, 'kit-coord-a1'), 'queue unread')
+
+    def test_hub_asked_is_a_restart_posted_after_the_ask_of_that_process(self):
+        live = types.SimpleNamespace(pid=10, created='c')
+        mark = {'pid': 10, 'created': 'c', 'asked_at': NOW}
+        rec = lambda kind, at: {'kind': kind, 'at': iso(at)}
+        self.assertTrue(M.hub_asked(mark, live, rec('restart', NOW + 1)))
+        for m, r in ((mark, rec('restart', NOW - 1)), (mark, rec('stop', NOW + 1)), (mark, None),
+                     (dict(mark, created='other'), rec('restart', NOW + 1)), (None, rec('restart', NOW + 1))):
+            self.assertFalse(M.hub_asked(m, live, r), (m, r))
+
+
+class OwnerStart(JobBase):
+    """Owner starts (POST coordinators/start): queued on the job, run as the run's one start, and
+    its record written only when the child exits 0."""
+
+    HELD = {'kind': 'pace', 'at': NOW - 600}
+
+    def setUp(self):
+        super().setUp()
+        self.live = ['kit-coord-a1']
+        self.write(C.STATE_FILE, {'kit': {'started_at': NOW - 9000, 'starts': [NOW - 9000],
+                                          'held': self.HELD}})
+
+    def argv(self, key, account):
+        return C.start_argv(self.tmp, key, account)
+
+    def test_a_queued_start_runs_launch_start_and_records_the_new_session(self):
+        self.job.request('kit', '2')
+        self.assertEqual(self.job.asked_view()['queued'], ['kit'])
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertIn('kit: started by the owner on account 2', note)
+        rec = self.records()['kit']
+        self.assertEqual(rec['started_at'], NOW)
+        self.assertNotIn('held', rec)
+        self.assertEqual(rec['starts'], [NOW - 9000], 'an owner start is not paced')
+        view = self.job.asked_view()
+        self.assertEqual(view['queued'], [])
+        self.assertEqual(view['last']['kit'], {'account': '2', 'at': NOW, 'code': 0, 'lines': ['said']})
+
+    def test_a_refused_start_leaves_the_record_alone(self):
+        self.code = 1                           # launch.py refuses: the account is not signed in
+        self.live = []                          # down: no sighting rewrites the record either
+        self.job.request('kit', '2')
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertIn("kit: the owner's start on account 2 failed (exit 1): said", note)
+        self.assertEqual(self.records()['kit'], {'started_at': NOW - 9000, 'starts': [NOW - 9000],
+                                                 'held': self.HELD})
+        self.assertEqual(self.job.asked_view()['last']['kit']['code'], 1)
+        self.assertEqual(self.job._fails, 0, "a refused start is not the job's failure")
+
+    def test_a_start_that_cannot_run_is_said_and_writes_nothing(self):
+        self.code = OSError('no python')
+        self.job.request('kit', 'auto')
+        self.assertIn("kit: the owner's start on account auto failed (exit None)", self.run_job())
+        self.assertEqual(self.records()['kit']['started_at'], NOW - 9000)
+
+    def test_an_owner_start_is_the_runs_one_start(self):
+        self.sessions['other'] = dict(ENTRY, name='other-a1', stem='other')
+        self.write('sessions.json', self.sessions)
+        self.live = ['kit-coord-a1']
+        self.run_job()                          # other down once
+        self.job._down['other'] = C.DOWN_RUNS
+        self.job.request('kit', '1')
+        self.now += 300
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '1')])
+        self.assertIn('other: down; decided on the next run (one start per run)', note)
+
+    def test_the_owners_key_down_is_started_once_and_not_counted(self):
+        self.live = []
+        self.job.request('kit', '2')
+        self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '2')])
+        self.assertNotIn('kit', self.job._down)
+
+    def test_a_start_asked_while_a_run_goes_is_run_before_it_ends(self):
+        listed = []
+
+        def procs():
+            if not listed:
+                self.job.request('kit', '1')    # the owner clicks while the run lists processes
+            listed.append(1)
+            return [proc('kit-coord-a1')]
+        self.job.procs = procs
+        self.write(C.STATE_FILE, {})
+        note = self.run_job()
+        self.assertEqual(self.calls, [self.argv('kit', '1')])
+        self.assertIn('kit: started by the owner on account 1', note)
+        self.assertNotIsInstance(note, jobs.Skip)
+
+    def test_make_publishes_the_start_hook_which_queues_and_kicks_the_job(self):
+        ran = threading.Event()
+
+        class S(object):
+            home = self.tmp
+            run_job = staticmethod(lambda name: ran.set())
+        src = S()
+        with mock.patch.object(lsettings, 'load', lambda home=None: self.settings):
+            C.make(src)
+        src.coord_start('kit', '2')
+        self.assertTrue(ran.wait(5))
+        self.assertEqual(src.coord_starts()['queued'], ['kit'])
+
+    def test_an_extra_is_left_down_as_started_by_its_coordinator(self):
+        sessions = {'trainer': dict(ENTRY, name='trainer-a1', stem='trainer', by='kit')}
+        self.assertEqual(C.not_running(sessions, set()), [('trainer', 'started by kit')])
 
 
 if __name__ == '__main__':

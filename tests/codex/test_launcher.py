@@ -7,7 +7,7 @@ import tomllib
 import unittest
 from unittest import mock
 
-from hosts.codex.adapter.launcher import execute, plan, launch_environment, require_host_worktree
+from hosts.codex.adapter.launcher import BRIDGE_ANSWER, execute, plan, launch_environment, require_host_worktree
 from hosts.codex.adapter import content
 from hosts.codex.adapter.kit import catalog
 from kitlib import kitroot
@@ -82,6 +82,8 @@ class Launcher(unittest.TestCase):
                 key, value = result.argv[i + 1].split("=", 1)
                 parsed[key] = tomllib.loads("v=" + value)["v"]
         self.assertTrue(Path(parsed["mcp_servers.machine-lock.args"][0]).is_file())
+        # The owner's decision: the read-only lock server runs under codex exec's approval policy never.
+        self.assertEqual(parsed["mcp_servers.machine-lock.default_tools_approval_mode"], "approve")
         self.assertNotIn("${PLUGIN_ROOT}", str(parsed))
         self.assertTrue(parsed["features.hooks"])
         self.assertFalse(parsed["features.unified_exec"])
@@ -93,6 +95,7 @@ class Launcher(unittest.TestCase):
     def test_brief_is_passed_verbatim_and_no_bypass_flags_are_added(self):
         result = self.build()
         self.assertTrue(result.prompt.endswith(self.brief.read_text()))
+        self.assertIn(BRIDGE_ANSWER, result.prompt.split("Assigned brief follows verbatim:")[0])
         self.assertEqual(result.argv[-1], "-")
         self.assertNotIn("--dangerously-bypass-hook-trust", result.argv)
         self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", result.argv)

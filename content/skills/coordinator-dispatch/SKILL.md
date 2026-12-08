@@ -1,6 +1,6 @@
 ---
 name: coordinator-dispatch
-description: Use as a coordinator before any dispatch - pulling the record, the worktree, writing a brief, choosing the role and tier, a creative (art, 3D, sound) brief, assigning shared resources or a measurement, requesting a deep-worker session, continuing or resuming agents, and the daily prune and weekly tool-set upkeep runs.
+description: Use as a coordinator before any dispatch - pulling the record, the worktree, writing a brief, choosing the role and tier, assigning shared resources or a measurement, requesting a deep-worker session, continuing or resuming agents, and the daily prune and weekly tool-set upkeep runs.
 ---
 
 # Coordinator: dispatch
@@ -34,10 +34,10 @@ Fields:
 Rules:
 - Extra checks, overridden steps only; never restates or shortens a skill checklist. No-tests brief keeps skill builder's "Delete stale tests" (commit names current cover).
 - Repo brief template (`--find brief`) followed.
-- Review (analyst): `python <kit>/tools/review_pack.py -C <repo> <branch>` first, + approved design.
+- Review (analyst): tool `review_pack` first (CLI fallback: `python <kit>/tools/review_pack.py -C <repo> <branch>`), + approved design.
 - Docs-writer: keyword lines `ID | status | area | keywords | ref`, max 300 chars (`specialty-docs` `doc-writing.md`, "Findings and doc edits").
 - Owner-approved change: author asks from worktree (skill hub-ops, step 5), files at approval's base; hub commits on approval, author never.
-- Specialty (`specialty-*` in `<kit>/content/skills/`): "Load skill `<name>` first"; role >= its `Dispatch:` minimum. Creative: `creative.md` beside this file, first.
+- Specialty (`specialty-*` in `<kit>/content/skills/`; the creative ones in `<kit>/content/packs/creative/skills/`): "Load skill `<name>` first"; role >= its `Dispatch:` minimum. Creative: `creative.md` beside this file, first.
 
 ## Which role, which tier
 
@@ -57,7 +57,7 @@ Rules:
 - Busy agent may miss queued message: resend in full.
 - Background run dies with agent: replacement reads logs first; before resume/replace check its jobs, lock runs, ports, worktree.
 - Few long-running agents.
-- **Agents that die together** (API error, usage limit): shared resources first (orphans, stale locks, ports, main vs remote); continue each with short summary, most valuable first. Usage limit: tell PM, wait.
+- **Agents that die together** (API error, usage limit): shared resources first (orphans, stale locks, ports, main vs remote); continue each with short summary, most valuable first. Usage limit: wait.
 - Host planner may lack write tool: plan in report. Never assume one host's agents, tools, file names on another.
 
 ## Upkeep

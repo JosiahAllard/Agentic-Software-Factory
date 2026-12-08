@@ -19,7 +19,8 @@ conformance suite pins to what the host writes:
                            part its start_parts(event, role) names (default: the plain hook alone),
                            the call boot/hook.py makes, past the header, for a session marked with
                            the role (optional: unknown without start_text)
-  Skills                   content/skills, when the host has skills (hosts.json)
+  Skills                   content/skills and each pack's content/packs/<pack>/skills, when the
+                           host has skills (hosts.json)
   Repo profile             the `profile_path` token in `repo` (and `coordinator_profile_path` when
                            the role's body names it); no profile_path file: the kit's
                            content/default-profile.md, the roles' fallback
@@ -236,8 +237,8 @@ def skills(content, role, host, renderer, brief):
     if listed is not None and 'skill' not in role.capabilities:
         lines.append('its tool list has no %s tool: it cannot load these' % (tool or 'skill'))
     if brief:
-        lines.append('%d, in %s/: %s' % (len(content.skills), kcontent.SKILLS_REL,
-                                          ', '.join(s.name for s in content.skills)))
+        lines.append('%d, in %s: %s' % (len(content.skills), ', '.join(f + '/' for f in kcontent.skill_folders_of(content)),
+                                         ', '.join(s.name for s in content.skills)))
         return Section('Skills', lines)
     for s in content.skills:
         m = DESCRIPTION.search(dict(s.files).get('SKILL.md', b'').decode('utf-8', 'replace'))
@@ -358,7 +359,7 @@ def switches(kit, repo, role, ctx=None):
 
 
 SESSION_ROWS = 'as its session'
-TOP_ROWS = 'may not (owner or PM only; the guard refuses it)'
+TOP_ROWS = 'may not (owner only; the guard refuses it)'
 NO_ROWS = 'may not (no role may)'
 
 
@@ -397,7 +398,7 @@ def _subagent_backlog(named):
         say = TOP_ROWS if action in top else NO_ROWS if not row.allowed and not row.when else SESSION_ROWS
         answers.setdefault(say, []).append('%s (%s)' % (action, ', '.join(row.verbs) or 'a raw write'))
     lines = ['as a dispatched subagent (%s): its session\'s rows (the tool judges it by its session\'s mark), '
-             'except the owner\'s and the PM\'s own rows, which the guard refuses where it reads the run' % named]
+             'except the owner\'s own rows, which the guard refuses where it reads the run' % named]
     lines.extend('%s: %s' % (say, ', '.join(answers[say])) for say in (SESSION_ROWS, TOP_ROWS, NO_ROWS)
                  if say in answers)
     lines.append('each action\'s risk and who may take it: kitlib/backlog/roles.py ACTIONS')

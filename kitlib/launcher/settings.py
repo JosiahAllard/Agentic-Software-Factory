@@ -12,14 +12,13 @@ each comes from this object, and a missing one is an error that says which key t
   orgs                {"<n>": config folder}: organization sign-ins (`--org n`)
   coordinator_agent   the agent file a coordinator session runs as, bare or with the kit plugin's
                       prefix (kitlib.host.agentname); unset: coordinator
-  pm_resume_beside_desktop
-                      true: after-reboot resumes the PM session even while the desktop app or an
-                      unnamed Claude session runs (reboot.resume_pm); unset or false: it skips
   terminal            Linux: the terminal command a window opens in, as a list of words, with
                       `/bin/bash -c <script>` appended (kitlib.launcher.linuxwin); unset: a
                       detached tmux session
   usage_crossover     how far the hub's usage crossover job goes (kitlib.hubjobs.usage_crossover):
                       notify, normal or full; unset: notify, which stops and starts nothing
+  memory_recycle_mb   the private memory (MB, a positive integer) over which the hub asks an idle
+                      coordinator to recycle itself (kitlib.hubjobs._memory_recycle); unset: 1024
 """
 import os
 import re
@@ -35,8 +34,10 @@ DEFAULT_COORDINATOR_AGENT = 'coordinator'
 _NUM = re.compile(r'^[1-9][0-9]?$')
 # an agent name, bare or with the kit plugin's prefix (the same pattern as window.AGENT)
 _AGENT = re.compile(r'^(?:%s)?[A-Za-z0-9_-]+$' % re.escape(agentname.PREFIX))
+# pm_resume_beside_desktop is retired and read by nothing; it stays known so a config that still sets it loads.
 KNOWN = ('state_dir', 'repos', 'accounts', 'orgs', 'coordinator_agent', 'pm_resume_beside_desktop',
-         'terminal', 'usage_crossover')
+         'terminal', 'usage_crossover', 'memory_recycle_mb')
+DEFAULT_MEMORY_RECYCLE_MB = 1024
 NOTIFY, NORMAL, FULL = 'notify', 'normal', 'full'   # usage_crossover's values
 CROSSOVER_MODES = (NOTIFY, NORMAL, FULL)
 
@@ -102,9 +103,6 @@ def check(obj):
     ag = obj.get('coordinator_agent')
     if ag is not None and (not isinstance(ag, str) or not _AGENT.match(ag)):
         errs.append('launcher.coordinator_agent must be an agent name, not %r' % (ag,))
-    pr = obj.get('pm_resume_beside_desktop')
-    if pr is not None and not isinstance(pr, bool):
-        errs.append('launcher.pm_resume_beside_desktop must be true or false, not %r' % (pr,))
     term = obj.get('terminal')
     if term is not None and (not isinstance(term, list) or not term
                              or not all(isinstance(w, str) and w.strip() for w in term)):
@@ -113,6 +111,9 @@ def check(obj):
     if uc is not None and uc not in CROSSOVER_MODES:
         errs.append('launcher.usage_crossover must be one of %s, not %r'
                     % (', '.join(CROSSOVER_MODES), uc))
+    mb = obj.get('memory_recycle_mb')
+    if mb is not None and (type(mb) is not int or mb < 1):
+        errs.append('launcher.memory_recycle_mb must be a positive whole number of MB, not %r' % (mb,))
     return errs
 
 
@@ -130,9 +131,9 @@ class Settings(object):
         self.accounts = {str(k): list(v) for k, v in (obj.get('accounts') or DEFAULT_ACCOUNTS).items()}
         self.orgs = {str(k): v for k, v in (obj.get('orgs') or {}).items()}
         self.coordinator_agent = obj.get('coordinator_agent') or DEFAULT_COORDINATOR_AGENT
-        self.pm_resume_beside_desktop = obj.get('pm_resume_beside_desktop') is True
         self.terminal = list(obj['terminal']) if obj.get('terminal') else None
         self.usage_crossover = obj.get('usage_crossover') or NOTIFY
+        self.memory_recycle_mb = obj.get('memory_recycle_mb') or DEFAULT_MEMORY_RECYCLE_MB
 
     def expand(self, folder):
         """A configured folder made absolute: ~ is the home folder."""

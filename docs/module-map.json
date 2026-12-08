@@ -17,7 +17,6 @@
    "layer": "apps",
    "same_layer": [
     "pmwatch",
-    "pmstart",
     "coordinatorstart",
     "hoststart",
     "machinesetup",
@@ -141,7 +140,6 @@
    "layer": "apps",
    "same_layer": [
     "pmwatch",
-    "pmstart",
     "machinesetup",
     "autotasks"
    ]
@@ -280,7 +278,6 @@
    "layer": "apps",
    "same_layer": [
     "pmwatch",
-    "pmstart",
     "coordinatorstart",
     "machinesetup",
     "autotasks"
@@ -311,7 +308,8 @@
    "layer": "apps",
    "same_layer": [
     "hubsite",
-    "pmwatch"
+    "pmwatch",
+    "machinesetup"
    ]
   },
   "hubmcp": {
@@ -359,6 +357,13 @@
     "proc"
    ]
   },
+  "kitmcp": {
+   "paths": [
+    "kitlib/kitmcp"
+   ],
+   "why": "The MCP servers",
+   "layer": "apps"
+  },
   "landed": {
    "paths": [
     "kitlib/landed"
@@ -397,7 +402,7 @@
    "paths": [
     "kitlib/ledger"
    ],
-   "why": "The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file",
+   "why": "The rulings ledger and the rulebooks (the standing rules)",
    "layer": "services"
   },
   "loadnode": {
@@ -534,17 +539,8 @@
    "layer": "services",
    "same_layer": [
     "hubvalidate",
-    "hubclient"
-   ]
-  },
-  "pending": {
-   "paths": [
-    "kitlib/pending"
-   ],
-   "why": "The rulings ledger and the rulebooks (the standing rules); the owner's pending-steps file",
-   "layer": "services",
-   "same_layer": [
-    "ledger"
+    "hubclient",
+    "modulemap"
    ]
   },
   "pieces": {
@@ -577,18 +573,6 @@
    ],
    "why": "Install",
    "layer": "apps"
-  },
-  "pmstart": {
-   "paths": [
-    "kitlib/pmstart"
-   ],
-   "why": "The PM watcher and the session starts",
-   "layer": "apps",
-   "same_layer": [
-    "pmwatch",
-    "machinesetup",
-    "autotasks"
-   ]
   },
   "pmwatch": {
    "paths": [
@@ -1166,6 +1150,18 @@
   },
   {
    "from": "coordinatorstart",
+   "to": "allowrules",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
+   "to": "autotasks",
+   "kind": "build",
+   "why": "same layer (apps): coordinatorstart's row names autotasks"
+  },
+  {
+   "from": "coordinatorstart",
    "to": "backlog",
    "kind": "build",
    "why": "apps uses work"
@@ -1190,6 +1186,12 @@
   },
   {
    "from": "coordinatorstart",
+   "to": "hubclient",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
    "to": "kitlib-root",
    "kind": "build",
    "why": "apps uses base"
@@ -1202,9 +1204,21 @@
   },
   {
    "from": "coordinatorstart",
-   "to": "pmstart",
+   "to": "ledger",
    "kind": "build",
-   "why": "same layer (apps): coordinatorstart's row names pmstart"
+   "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
+   "to": "machinesetup",
+   "kind": "build",
+   "why": "same layer (apps): coordinatorstart's row names machinesetup"
+  },
+  {
+   "from": "coordinatorstart",
+   "to": "pluginsource",
+   "kind": "build",
+   "why": "apps uses services"
   },
   {
    "from": "coordinatorstart",
@@ -1217,6 +1231,18 @@
    "to": "records",
    "kind": "build",
    "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
+   "to": "schedtask",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "coordinatorstart",
+   "to": "worktree",
+   "kind": "build",
+   "why": "apps uses work"
   },
   {
    "from": "coordstate",
@@ -1766,6 +1792,12 @@
   },
   {
    "from": "hosts",
+   "to": "kitmcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "hosts",
    "to": "landing",
    "kind": "build",
    "why": "entry uses work"
@@ -1796,6 +1828,12 @@
   },
   {
    "from": "hosts",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "entry uses base"
+  },
+  {
+   "from": "hosts",
    "to": "platform",
    "kind": "build",
    "why": "entry uses base"
@@ -1805,12 +1843,6 @@
    "to": "pluginsource",
    "kind": "build",
    "why": "entry uses services"
-  },
-  {
-   "from": "hosts",
-   "to": "pmstart",
-   "kind": "build",
-   "why": "entry uses apps"
   },
   {
    "from": "hosts",
@@ -1847,12 +1879,6 @@
    "to": "git",
    "kind": "build",
    "why": "apps uses facts"
-  },
-  {
-   "from": "hoststart",
-   "to": "pmstart",
-   "kind": "build",
-   "why": "same layer (apps): hoststart's row names pmstart"
   },
   {
    "from": "hubbacklog",
@@ -1970,6 +1996,12 @@
   },
   {
    "from": "hubjobs",
+   "to": "machinesetup",
+   "kind": "build",
+   "why": "same layer (apps): hubjobs's row names machinesetup"
+  },
+  {
+   "from": "hubjobs",
    "to": "ownerfiles",
    "kind": "build",
    "why": "apps uses services"
@@ -2003,6 +2035,12 @@
    "to": "records",
    "kind": "build",
    "why": "apps uses services"
+  },
+  {
+   "from": "hubjobs",
+   "to": "schedtask",
+   "kind": "build",
+   "why": "apps uses base"
   },
   {
    "from": "hubjobs",
@@ -2201,6 +2239,108 @@
    "to": "proc",
    "kind": "build",
    "why": "same layer (base): kitlib-root's row names proc"
+  },
+  {
+   "from": "kitmcp",
+   "to": "backlog",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "config",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "content",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "docs",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "gate",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "git",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "host",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
+   "to": "kitlib-root",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "kitmcp",
+   "to": "landed",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "landing",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "ledger",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "lock",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "mcpwire",
+   "kind": "build",
+   "why": "apps uses base"
+  },
+  {
+   "from": "kitmcp",
+   "to": "modulemap",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "kitmcp",
+   "to": "preflight",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "reviewpack",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "worktree",
+   "kind": "build",
+   "why": "apps uses work"
   },
   {
    "from": "landed",
@@ -2558,6 +2698,12 @@
   },
   {
    "from": "machinesetup",
+   "to": "content",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "machinesetup",
    "to": "config",
    "kind": "build",
    "why": "apps uses facts"
@@ -2726,6 +2872,12 @@
   },
   {
    "from": "mcp",
+   "to": "kitmcp",
+   "kind": "build",
+   "why": "entry uses apps"
+  },
+  {
+   "from": "mcp",
    "to": "lockmcp",
    "kind": "build",
    "why": "entry uses apps"
@@ -2777,6 +2929,12 @@
    "to": "machinesetup",
    "kind": "build",
    "why": "entry uses apps"
+  },
+  {
+   "from": "opt-agenttemp",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
   },
   {
    "from": "opt-agenttemp",
@@ -2858,21 +3016,27 @@
   },
   {
    "from": "opt-procwatch",
-   "to": "platform",
+   "to": "config",
    "kind": "build",
-   "why": "entry uses base"
+   "why": "entry uses facts"
   },
   {
    "from": "opt-procwatch",
-   "to": "pmstart",
+   "to": "platform",
    "kind": "build",
-   "why": "entry uses apps"
+   "why": "entry uses base"
   },
   {
    "from": "opt-usage",
    "to": "config",
    "kind": "build",
    "why": "entry uses facts"
+  },
+  {
+   "from": "opt-usage",
+   "to": "platform",
+   "kind": "build",
+   "why": "entry uses base"
   },
   {
    "from": "ownerfiles",
@@ -2905,26 +3069,20 @@
    "why": "same layer (services): ownerfiles's row names hubvalidate"
   },
   {
-   "from": "pending",
-   "to": "fs",
+   "from": "ownerfiles",
+   "to": "modulemap",
    "kind": "build",
-   "why": "services uses base"
-  },
-  {
-   "from": "pending",
-   "to": "git",
-   "kind": "build",
-   "why": "services uses facts"
-  },
-  {
-   "from": "pending",
-   "to": "ledger",
-   "kind": "build",
-   "why": "same layer (services): pending's row names ledger"
+   "why": "same layer (services): ownerfiles's row names modulemap"
   },
   {
    "from": "pieces",
    "to": "config",
+   "kind": "build",
+   "why": "services uses facts"
+  },
+  {
+   "from": "pluginsource",
+   "to": "content",
    "kind": "build",
    "why": "services uses facts"
   },
@@ -2999,108 +3157,6 @@
    "to": "kitlib-root",
    "kind": "build",
    "why": "apps uses base"
-  },
-  {
-   "from": "pmstart",
-   "to": "allowrules",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "autotasks",
-   "kind": "build",
-   "why": "same layer (apps): pmstart's row names autotasks"
-  },
-  {
-   "from": "pmstart",
-   "to": "config",
-   "kind": "build",
-   "why": "apps uses facts"
-  },
-  {
-   "from": "pmstart",
-   "to": "git",
-   "kind": "build",
-   "why": "apps uses facts"
-  },
-  {
-   "from": "pmstart",
-   "to": "host",
-   "kind": "build",
-   "why": "apps uses facts"
-  },
-  {
-   "from": "pmstart",
-   "to": "hubclient",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "kitlib-root",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "pmstart",
-   "to": "launcher",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "ledger",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "machinesetup",
-   "kind": "build",
-   "why": "same layer (apps): pmstart's row names machinesetup"
-  },
-  {
-   "from": "pmstart",
-   "to": "platform",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "pmstart",
-   "to": "pluginsource",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "pmwatch",
-   "kind": "build",
-   "why": "same layer (apps): pmstart's row names pmwatch"
-  },
-  {
-   "from": "pmstart",
-   "to": "proc",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "pmstart",
-   "to": "records",
-   "kind": "build",
-   "why": "apps uses services"
-  },
-  {
-   "from": "pmstart",
-   "to": "schedtask",
-   "kind": "build",
-   "why": "apps uses base"
-  },
-  {
-   "from": "pmstart",
-   "to": "worktree",
-   "kind": "build",
-   "why": "apps uses work"
   },
   {
    "from": "pmwatch",
@@ -3830,12 +3886,6 @@
   },
   {
    "from": "tools",
-   "to": "pending",
-   "kind": "build",
-   "why": "entry uses services"
-  },
-  {
-   "from": "tools",
    "to": "pieces",
    "kind": "build",
    "why": "entry uses services"
@@ -3855,12 +3905,6 @@
   {
    "from": "tools",
    "to": "pmdata",
-   "kind": "build",
-   "why": "entry uses apps"
-  },
-  {
-   "from": "tools",
-   "to": "pmstart",
    "kind": "build",
    "why": "entry uses apps"
   },

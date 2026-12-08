@@ -1102,12 +1102,12 @@ class RefDeleteHint(MainGit):
 
     def test_another_ref_delete_shows_the_ref(self):
         m, wt = self.main, W.fwd(self.w.wt)
-        pm, coordinator = 'the PM\'s to delete', 'a coordinator\'s to delete'
-        for text, ref, who in (('git -C "%s" update-ref -d refs/tags/v1' % m, 'refs/tags/v1', pm),
+        owner, coordinator = 'the owner\'s to delete', 'a coordinator\'s to delete'
+        for text, ref, who in (('git -C "%s" update-ref -d refs/tags/v1' % m, 'refs/tags/v1', owner),
                                ('git -C "%s" update-ref -d refs/remotes/origin/x' % m, 'refs/remotes/origin/x',
                                 coordinator),
-                               ('git -C "%s" update-ref -d "$R"' % m, '<ref>', pm),
-                               ('git -C "%s" update-ref -d refs/heads/' % m, 'refs/heads/', pm)):
+                               ('git -C "%s" update-ref -d "$R"' % m, '<ref>', owner),
+                               ('git -C "%s" update-ref -d refs/heads/' % m, 'refs/heads/', owner)):
             with self.subTest(text):
                 d = self.jailed(self.git_at(text, self.w.wt), 'git-shared-ref')
                 self.assertIn('Instead: git -C "%s" show-ref %s [' % (wt, ref), d.reason)

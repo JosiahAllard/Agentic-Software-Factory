@@ -27,33 +27,12 @@ from kitlib.git import cmd
 from kitlib.git import repo as gitrepo
 from kitlib.host import registry
 from kitlib.ledger import rulebook
-from kitlib.launcher import home, lookup, pipes, sessionsettings, state, stop, window
+from kitlib.launcher import home, lookup, pipes, sessionsettings, state, window
 from kitlib.launcher.settings import LaunchError
 
-# the PM session's live name depends on how it was started: 'Project Manager' in the desktop app, and the
-# --remote-control name reboot resumes it under (stop.PM_RC_NAME) when the launcher ran it; a SendMessage must
-# match one of them. sessions.json holds no PM entry (the PM is coordinators.json's pm_session_id), so a first
-# message that names the PM (deep-worker, consultant, topic, reboot) names both (hosts/claude/adapter/peer.py
-# PM_NAMES is the same pair)
-PM_NAME = stop.PM_RC_NAME
+# the PM's live name in the desktop app; PM_REF names it
 PM_DESKTOP_NAME = 'Project Manager'
-PM_REF = ("the PM (ListAgents shows its session as '%s' in the desktop app, or '%s' when the launcher resumed it)"
-          % (PM_DESKTOP_NAME, PM_NAME))
-PM_REF_RELAUNCHED = ("the PM (ListAgents shows its session as '%s', the name launch.py pm-relaunch gave it; else '%s' "
-                     "or '%s')")
-
-
-def pm_ref(settings):
-    """How a first message names the PM: PM_REF, or, when coordinators.json's pm_name is set (not a
-    placeholder), that name first (pm-relaunch's fork). An unreadable coordinators.json is PM_REF."""
-    try:
-        cfg = state.read_coordinators(settings) or {}
-    except (LaunchError, OSError):
-        return PM_REF
-    name = cfg.get('pm_name') if isinstance(cfg, dict) else None
-    if not isinstance(name, str) or not name or name.startswith('<'):
-        return PM_REF
-    return PM_REF_RELAUNCHED % (name, PM_DESKTOP_NAME, PM_NAME)
+PM_REF = "the PM (ListAgents shows its session as '%s' in the desktop app)" % PM_DESKTOP_NAME
 DEFAULT_PROMPT = ('Start up now: run your start-up routine, read your state note (in the '
                   '<repo slug>-coordinator subfolder of the agent temp folder, AGENT_TEMP else TEMP, as '
                   'state-<your session name>.md), then continue the queue in the state note.')
@@ -216,8 +195,9 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
     session is a plain session marked window.TOPIC (topic). permission_mode None: the window's own
     default (window.session_command); else one of window.PERMISSION_MODES. A host with a
     `session_spec` (sessionsettings.Spec; launch.py sets it) starts the session with --settings:
-    the rendered file, or with `mcp` (MCP server names) a file of this session's own, written only
-    when the window opens and removed when opening it fails."""
+    the rendered file, or with `mcp` (MCP server names) or a pack the main checkout's .kit.json
+    turns off (packs_off) a file of this session's own, written only when the window opens and
+    removed when opening it fails."""
     if autocompact is None:
         autocompact = DEFAULT_AUTOCOMPACT
     if bool(repo) == bool(repo_path):
@@ -238,8 +218,6 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
                   'begin.' % brief) if brief else default_prompt
     elif brief:
         prompt = 'Read your standing brief %s first. ' % brief + prompt
-    if PM_REF in prompt:                       # a first message that names the PM names it as PM_REF: the live name here
-        prompt = prompt.replace(PM_REF, pm_ref(settings))
     if predecessor:
         prompt = predecessor_text(predecessor, role == window.COORDINATOR) + prompt
     repo_label = repo or os.path.basename(os.path.normpath(folder))
@@ -252,7 +230,7 @@ def start(settings, host, repo=None, repo_path=None, account=None, org=None, pro
         if add_dir:
             prompt += HOME_NOTE % (start_in, add_dir)
             folder = start_in
-    settings_path, settings_data = _session_settings(host, mcp, name, out, role)
+    settings_path, settings_data = _session_settings(host, mcp, name, out, role, folder)
     command = window.claude_command(name, prompt, run_as(agent), model, effort, autocompact, add_dir=add_dir,
                                    remote_control=remote_control, permission_mode=permission_mode,
                                    settings=settings_path)
@@ -333,8 +311,8 @@ def home_folder(host, folder, name, whatif=False):
 def entry_start_args(settings, key, entry, account, prompt, predecessor=None, name=None, any_brief=False):
     """start() keyword arguments for a sessions.json entry: its repo, its stem as the name, its
     brief, and no agent for a plain entry. The brief goes to an agent entry only (a hand-off: a
-    plain entry's prompt names its brief already), or to any entry with one when any_brief (after
-    a reboot, as after-reboot.ps1 passed -Brief)."""
+    plain entry's prompt names its brief already), or to any entry with one when any_brief (reboot.py's
+    one-shot, after a boot)."""
     args = dict(repo=entry.get('repo'), account=account, name=name or '%s-a%s' % (entry['stem'], account),
                 prompt=prompt, predecessor=predecessor)
     if entry.get('agent'):
@@ -350,11 +328,32 @@ def entry_start_args(settings, key, entry, account, prompt, predecessor=None, na
     return args
 
 
-def _session_settings(host, mcp, name, out, role=None):
-    """(the --settings file, the JSON start writes there or None) for a session `name`: none for a
-    PM (`role` window.PM: like its relaunch and after-reboot starts, it keeps every tool; `mcp` is
+def packs_off(host, packs, folder):
+    """(the packs of `packs` the .kit.json of `folder`'s MAIN checkout turns off, sorted; that
+    checkout's folder name) (docs/launcher.md "Session settings"): a branch's own .kit.json never
+    flips a pack. A folder git cannot place in a checkout turns none off; a .kit.json that cannot be
+    read is a LaunchError."""
+    from kitlib import config as kconfig
+    if not packs:
+        return [], None
+    place = host.place(folder)
+    main = (gitrepo.main_checkout_toplevel(folder, place)
+            if place.kind in (gitrepo.MAIN, gitrepo.LINKED) else None)
+    if not main:
+        return [], None
+    try:
+        section = kconfig.load(main).section('packs')
+    except kconfig.ConfigError as e:
+        raise LaunchError('cannot tell which packs %s turns off: %s' % (kconfig.config_path(main), e)) from None
+    return sorted(p for p in packs if section.get(p) is False), os.path.basename(os.path.normpath(main))
+
+
+def _session_settings(host, mcp, name, out, role=None, folder=None):
+    """(the --settings file, the JSON start writes there or None) for a session `name` in `folder`:
+    none for a PM (`role` window.PM: it keeps every tool; `mcp` is
     refused), when the host has no session_spec (a refusal when `mcp` asks for servers) or the
-    rendered file is missing (said in `out`)."""
+    rendered file is missing (said in `out`). A pack the main checkout turns off (packs_off) gives
+    the session a file of its own with that pack's plugin off."""
     if role == window.PM:
         if mcp:
             raise LaunchError('--mcp is not for the PM: it starts with no session settings, so every MCP server is on.')
@@ -364,11 +363,13 @@ def _session_settings(host, mcp, name, out, role=None):
         if mcp:
             raise LaunchError('--mcp needs the session settings, which this launcher has none of.')
         return None, None
+    off, repo_name = packs_off(host, spec.packs, folder) if folder else ([], None)
     path, missing = sessionsettings.resolve(spec)
     if missing:
         out.append(missing)
         return None, None
-    return sessionsettings.plan(spec, path, mcp, agent_temp(host), name, int(pipes.launch_ms(host.now())))
+    return sessionsettings.plan(spec, path, mcp, agent_temp(host), name, int(pipes.launch_ms(host.now())),
+                                off, repo_name)
 
 
 def start_entry(settings, host, key, account=None, prompt=None, whatif=False, home_worktree=False,

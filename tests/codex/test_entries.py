@@ -68,7 +68,7 @@ class Entries(unittest.TestCase):
         from kitlib.guard import refusal_log
         value, _ = pointer.registry()             # the machine's real PM repository, read before any fence
         if not value:
-            self.skipTest('no PM repository pointer on this machine: no real log to protect')
+            self.skipTest('no data repo pointer on this machine: no real log to protect')
         real = refusal_log.log_path(value)
 
         probe = 'fence-probe-%d' % os.getpid()     # names this test's children in any line they write
@@ -150,6 +150,19 @@ class Entries(unittest.TestCase):
         self.assertIn('hub_pending', names)
         from kitlib import hubmcp
         self.assertFalse(names & set(hubmcp.OWNER_ONLY))
+
+    def test_the_kit_server_lists_the_read_tools(self):
+        requests = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
+                    {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}]
+        r = self.run_entry(PLUGIN, MCP + 'kit_server.py', '\n'.join(json.dumps(q) for q in requests) + '\n',
+                           ('kit',))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        first, second = [json.loads(line) for line in r.stdout.splitlines()]
+        self.assertEqual(first['result']['serverInfo']['name'], 'kit')
+        from kitlib.kitmcp import read
+        self.assertEqual([t['name'] for t in second['result']['tools']], list(read.TOOLS))
+        bad = self.run_entry(PLUGIN, MCP + 'kit_server.py', args=('kit-land',))
+        self.assertEqual((bad.returncode, bad.stdout), (2, ''), bad.stderr)
 
     def test_the_blender_server_lists_its_tools_and_starts_no_blender(self):
         requests = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},

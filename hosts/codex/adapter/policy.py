@@ -8,7 +8,8 @@ only by the shared rules, which count it as an agent session and never as the ow
 
   screen(action, environ) -> Decision or None
     host-tool         a tool call outside ALLOWED_TOOLS (kind other), or an MCP tool other than the
-                      lock's read tools: an unknown tool may act in ways no guard rule sees. Agent
+                      lock's read tools and the kit read server's (kit_read_call): an unknown tool
+                      may act in ways no guard rule sees. Agent
                       spawning and messaging tools are outside it until a child's role reaches its
                       hooks (README.md "Not verified").
     host-shell-patch  a shell command that runs apply_patch: a patch sent through the shell is not
@@ -86,6 +87,19 @@ def lock_read_call(tool):
     return isinstance(tool, str) and tool.startswith(prefix) and tool[len(prefix):] in lock_read_tools()
 
 
+def kit_read_call(tool):
+    """True for one of the kit read server's tools (kitlib.kitmcp.read.TOOLS) under that server's own
+    name (kitlib.lockmcp.tool_prefix for Codex with server `kit`: mcp__kit__<tool>), never another
+    server's tool of the same name. The read server is open to every caller (docs/mcp-port.md).
+    The tool module is imported only for a call under that name."""
+    from kitlib import lockmcp
+    prefix = lockmcp.tool_prefix('codex', server='kit')
+    if not (isinstance(tool, str) and tool.startswith(prefix)):
+        return False
+    from kitlib.kitmcp import read
+    return tool[len(prefix):] in read.TOOLS
+
+
 def patch_in_shell(action):
     """The apply_patch program a shell Action runs, or None."""
     from kitlib.guard import commands, commands_nested, rules
@@ -116,10 +130,10 @@ def screen(action, environ):
         return _deny('host-tool', '%s is not a tool the kit has reviewed for a Codex agent session: no guard '
                      'rule can see what it does.' % (action.tool or 'This tool'),
                      'return the operation to the PM, who can do it or add the tool to the kit\'s review', action)
-    if action.kind == 'mcp' and not lock_read_call(action.tool):
+    if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)):
         return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only the '
-                     'machine lock\'s read tools here.' % action.tool,
-                     'read the lock with its read tools, or return the operation to the PM', action)
+                     'machine lock\'s and the kit server\'s read tools here.' % action.tool,
+                     'use those read tools, or return the operation to the PM', action)
     if action.kind == 'shell':
         found = patch_in_shell(action)
         if found:

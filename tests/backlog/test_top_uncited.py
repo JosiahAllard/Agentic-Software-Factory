@@ -1,6 +1,6 @@
 """The owner gates kitlib/backlog/roles.py's TOP rows hold (docs/backlog.md "Owner gates"): a
 write tools/backlog.py's role check sorted into `set-price-owner`, `unblock-owner`, `close-held`
-or `retire-priced` is the owner's and the PM's, and the role check decides it; no
+or `retire-priced` is the owner's alone, and the role check decides it; no
 verb takes a cited id. The plan writes such a move only when its caller says the role check ran
 (`role_checked=True`: kitlib/backlog/opener.py for the CLI, kitlib/hubsite/recordwrite.py for
 the owner's routes); every other caller (a landing's close, a library caller) is refused, naming
@@ -146,7 +146,7 @@ class Price(TopCase):
                          owner_ask='which one?'))
         self.unchecked(lambda: self.verb('set', 'BLK', [('priority', ['3'])]), 'set-price-owner')
         self.assertEqual(self.get('BLK').get('priority'), '2')
-        # owner-held, so the price moves only with `--priority-by owner|pm`
+        # owner-held, so the price moves only with `--priority-by owner`
         self.checked('set', 'BLK', [('priority', ['3']), ('priority_by', ['owner'])])
         self.assertEqual(self.get('BLK').get('priority'), '3')
 

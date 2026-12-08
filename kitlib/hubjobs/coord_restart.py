@@ -20,6 +20,15 @@ resets first among those under the limit, else its last account (docs/launcher.m
   RestartJob(settings, ...)          its run(ctx): the boot one-shot, then read the state, decide
                                      each entry, start one
   boot_action(record, uptime_s, now) RUN, MARK or None: what the boot one-shot does, pure
+  ready_step(key, entry, live, ready, newest, crossing, quiet, owner_on, now)
+                                     -> _crossover_decide.Decision: a running coordinator's next
+                                     step on its own `restart` or `stop` hand-off record, pure
+  deliverer(sources)                 deliver(name, text) -> True when the hub's push wrote the
+                                     message or may have: this job's and the usage crossover's
+  count_stop(c, now), transcript_ages(finder, names, now), finish_move(settings, key, target, new)
+                                     a stop counted with its backoff, transcript ages by name, the
+                                     sessions.json move a hand-off left undone: this job's and the
+                                     usage crossover's
 
 Every EVERY_S the job lists the processes, reads sessions.json, stop.log and the usage files, and
 runs decide() for each coordinator entry (an agent entry) that kitlib.launcher.lookup.down_entries lists.
@@ -41,7 +50,7 @@ Held, never started: a live session of the entry's stem (any account or recycle,
 hub moving this very session (kitlib.hubjobs.usage_crossover claims, which lapse: a bad
 usage-crossover.json fails the run as a bad state file does); a deliberate stop, meaning a
 stop.log line with no successor for a session of the stem (`launch.py stop --name X` without
---successor, the PM's step on a `ready to stop:` reply) newer than the last time the job saw the
+--successor, this job's step on a `stop` record, Ready records) newer than the last time the job saw the
 coordinator alive, or with no sighting at all; a coordinator seen down on fewer than DOWN_RUNS runs
 in a row (a hand-off gets time to start it first); START_CAP starts in
 CAP_WINDOW_S already; a start sooner than BACKOFF_S after the last.
@@ -72,7 +81,7 @@ reading under the limit still starts there.
 
 The hub is the only thing that restarts agents (the launcher's sign-in task is retired,
 docs/launcher.md "Autostart"). After a boot it also runs, once, `launch.py after-reboot` as a
-detached windowless child: it starts the plain sessions and resumes the PM, and leaves the
+detached windowless child: it starts the plain sessions, and leaves the
 coordinators to this job. It runs once per boot, at any uptime: on the hub process's first run
 whose boot (now - uptime) is not the one kept, so a late sign-in still gets it and a hub restart in
 the same boot does not. With no boot kept at all (a first install, a lost file) and the machine up
@@ -91,14 +100,65 @@ A run's note names every agent entry (sessions.json `agent` true, key not `_`-pr
 not running, neither its name nor another session of its stem live (not_running): one the job
 decides on gets its own `KEY: <reason>`; one it never restarts is in one `left down: KEY
 (autostart off), ...` note, with the first reason that holds, tested in this order: `no name`
-(its liveness cannot be read, so it is tested first), `no stem`, `autostart off`. The note says
-`every coordinator is running` only when there is none.
+(its liveness cannot be read, so it is tested first), `no stem`, `started by <key>` (an entry with
+`by`, an extra its own coordinator starts: down_entries never lists it, so the job never starts it),
+`autostart off`. The note says `every coordinator is running` only when there is none.
+
+Owner starts. The hub's Settings page asks for a repo's coordinator on an account (POST
+coordinators/start, the local owner's: kitlib.hubsite.apicoords); make publishes
+`sources.coord_start(key, account)`, which queues it (RestartJob.request: newest per key wins) and
+runs the job at once through `sources.run_job` (serve sets it: jobs.Jobs.run_now) on a thread of its
+own, and `sources.coord_starts()`, what is queued and each key's last outcome. A run takes one
+queued request (the oldest) before the down loop, and it is that run's one start: the down loop
+starts nothing and the ready pass is skipped. A request that arrives while a run is going (run_now
+refuses then) is taken at that run's end when the run started nothing, else by the next run. Its
+child is `launch.py start --session KEY --account N` (start_argv, run_child), which refuses a stem
+already running or an account not signed in. Only a child that exits 0 writes the record:
+`started_at` now (the new session's start, owner_since's baseline, so an owner answer pending
+before it wakes it no more) and `held` dropped; `starts` is left alone (the owner's start counts
+toward no cap or backoff) and the key's down count is cleared. A child that fails is in its outcome
+and the run's note, never a job failure, and is not retried.
+
+Ready records. A run that starts no down coordinator then reads the hub's newest hand-off record of
+each running coordinator (HubReads.handoffs) and acts on one record of kind `restart` (`launch.py
+handoff --session KEY --recycle --state <its state_path>`, then, once its successor has checked
+in, `launch.py stop --name OLD --pid P --successor NEW`) or `stop` (`launch.py stop --name OLD --pid
+P`, so stop.log holds it as a deliberate stop and the wake starts it again), at most one child per
+run, decided by ready_step. Acted on only when: its C-number is above the last one taken; one
+process of the stem runs, created before the record's `at`; the usage crossover has no crossing open
+for the key, of any age (usage_crossover.open_crossings; the down path's claims lapse after 2 h) (the crossover asks for these records itself); the transcript has been quiet
+_crossover_decide.QUIET_S; and the session has not written since the record, READY_SLACK_S allowed
+(a session resumed after it: the record is stale, taken and ignored). A `restart` also needs autostart not off
+and fewer than RECYCLE_CAP recycles in CAP_WINDOW_S; a `stop` on a key the owner switched on is
+never acted on (left running idle, noted). The crossings and the record are read again just before
+the claim, which is written before the child: a record is taken once. A recycle is no crash start:
+not in `starts`, no cap or backoff. The old session is matched by pid and creation time; its stop
+is retried after _crossover_decide.BACKOFF_S, given up after STOP_TRIES refusals. Its successor up
+but sessions.json not moved: the move is written (finish_move). A check-in is any newer record of the
+key whose `at` is after the successor's creation. `gave-up` (detail KEY:aN) once per claim: a stale
+`restart`, the recycle cap, no successor in START_WAIT_S or no check-in in WAIT_CHECKIN_S
+(_crossover_decide's, as the crossover waits; never a stop), a stop refused to the end.
+A failed child is a failure (health), not retried.
+
+Memory recycle (kitlib.hubjobs._memory_recycle). A run that started nothing, took no owner start and
+acted on no ready record then asks each running coordinator whose session's process tree holds more
+private memory than launcher.memory_recycle_mb, and that is idle, to checkpoint and post a `restart`
+ready record (HubReads.deliver), which the ready pass above recycles. Its read order, what counts as
+busy and when it asks again are in that module's docstring. A `restart` record posted after the
+hub's ask of that same process is claimed only while no work process runs in the session's tree
+(_memory_recycle.work_rows): the record's transcript check cannot see a command the session started
+after posting it.
 
 State kept across hub restarts, in <launcher.state_dir>/coord-restart.json:
-{key: {seen_at, started_at, account, starts, held, toggle_seen}}: the last time a session of the stem was seen
+{key: {seen_at, started_at, account, starts, held, toggle_seen, ready, memory}}: the last time a session of the stem was seen
 running, when it started (its process's creation time), the account it ran on, the epoch seconds of the job's own starts, the wake baseline of the
-deliberate stop it is held on (dropped once it is seen running), and the version of the owner's
-switch for it the job last saw (Owner switches); and BOOT_KEY: {boot_at}, the
+deliberate stop it is held on (dropped once it is seen running), the version of the owner's
+switch for it the job last saw (Owner switches), and the ready record taken: {c, recycles, account,
+gave[, kind, at, state_path, old, pid, created, new, start_at, stop_tries, stop_retry_at]}: its
+C-number, the recycles in CAP_WINDOW_S, the account, `gave-up` OWED or TOLD, and while it is acted
+on its kind, time and state note, the old session's name, pid and creation time, the successor's
+name and start, the stop count and backoff (only {c, recycles, account, gave} once done), and the memory recycle's
+last ask {pid, created, asked_at, mb}; and BOOT_KEY: {boot_at}, the
 boot (epoch seconds) after-reboot last ran for. The down count and what was pushed are in memory
 only, so a hub restart waits DOWN_RUNS runs again.
 """
@@ -109,6 +169,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 from kitlib import kitroot, platform, pmwatch
@@ -137,13 +198,16 @@ START_TIMEOUT_S = 180          # launch.py start opens a window and polls ~20 s 
 STATE_FILE = 'coord-restart.json'
 STOP_LOG = 'stop.log'
 _STOP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) stopped '([^']*)' .*; successor '([^']*)'")
-_ACCOUNT = re.compile(r'-a(\d+)(?:-r\d+)?\Z')
 STAMP_S = 1                    # stop.log stamps are whole seconds (pmwatch.stop_log_reader's allowance)
 DETAIL_MAX = 64                # kitlib.hubclient.push field(): a header field's length
 _STAMP = '%Y-%m-%d %H:%M:%S'
 _FIRST = ('restarted', 'restarted-unchecked', 'gave-up', 'over-limit', 'not-signed-in')
 
 WAKE_IDS_SHOWN = 5             # record ids a wake's reason names before "+N more"
+READY_KINDS = ('restart', 'stop')   # the hand-off records the job acts on (Ready records)
+READY_SLACK_S = 120            # a transcript write this long after the record is its own reply's turn
+RECYCLE_CAP = 6                # recycles per entry in CAP_WINDOW_S
+OWED, TOLD = 'owed', 'told'    # a ready record's `gave`: its gave-up is to be pushed, or was
 
 # signed_in: a live login (accounts.signed_in); usage: its usage-status data or None; login_end: the
 # epoch its login ends (None: not known); signin: the crossover's to-do reason or None
@@ -153,8 +217,12 @@ AccountState = collections.namedtuple('AccountState', 'signed_in usage login_end
 Wake = collections.namedtuple('Wake', 'reason ids then', defaults=('run backlog next',))
 OWNER_KINDS = ('question', 'approval')    # the pending items that are an answer or a decision
 # what the job reads from the hub: pending(key, entry) its owner items, settings() the store's
-# settings/ documents; either None: none
-HubReads = collections.namedtuple('HubReads', 'pending settings')
+# settings/ documents, handoffs() the newest hand-off record per key (None: no read yet), finder()
+# the host's name -> newest transcript write function, deliver(name, text) a message to a live
+# session (deliverer; the memory recycle's); any None: none
+HubReads = collections.namedtuple('HubReads', 'pending settings handoffs finder deliver',
+                                  defaults=(None, None, None))
+OUTCOME_LINES = 5              # an owner start's last output lines kept for the page
 
 
 class BacklogUnread(Exception):
@@ -182,13 +250,11 @@ def _hold(reason, word=None, account=None):
     return Decision(False, reason, account, word)
 
 
-of_stem = lookup.of_stem          # it lives in kitlib.launcher.lookup; usage_crossover calls it as C.of_stem
-
-
-def name_account(name):
-    """The N of a <stem>-a<N>[-r<k>] name, as text, or None."""
-    m = _ACCOUNT.search(name or '')
-    return m.group(1) if m else None
+# they live in kitlib.launcher.lookup (the hub's running view reads them too); the crossover and
+# the fill watch call them through this module
+of_stem = lookup.of_stem
+name_account = lookup.name_account
+row_created = lookup.row_created
 
 
 def last_account(entry, record):
@@ -349,8 +415,9 @@ def decide(key, entry, live, record, last_stop, down_runs, accounts, now, wake=N
 def not_running(sessions, live):
     """[(key, reason)], sorted by key, of each agent entry in `sessions` (a dict whose `agent` is
     true, key not `_`-prefixed) whose name is not in `live` and no session of whose stem is:
-    reason `no name`, `no stem`, `autostart off` or `down` (the job decides on it), in that order
-    of test. An entry with no name is never taken as running: its liveness cannot be read."""
+    reason `no name`, `no stem`, `started by <key>` (an extra its coordinator starts, never the
+    job: state.extra_of), `autostart off` or `down` (the job decides on it), in that order of
+    test. An entry with no name is never taken as running: its liveness cannot be read."""
     out = []
     for key in sorted(sessions):
         e = sessions[key]
@@ -359,7 +426,9 @@ def not_running(sessions, live):
         name, stem = e.get('name'), e.get('stem')
         if name and (name in live or (stem and any(of_stem(n, stem) for n in live))):
             continue
+        by = state.extra_of(e)
         out.append((key, 'no name' if not name else 'no stem' if not stem
+                    else 'started by %s' % by if by
                     else 'autostart off' if e.get('autostart') is False else 'down'))
     return out
 
@@ -402,6 +471,145 @@ def stem_stop(stops, stem):
     """The newest of `stops` (stop_times) for a session of `stem`, or None."""
     hits = [t for n, t in stops.items() if of_stem(n, stem)]
     return max(hits) if hits else None
+
+
+def ready_step(key, entry, live, ready, newest, crossing, quiet, owner_on, now):
+    """The next step on a coordinator's own `restart` or `stop` record (Ready records), a
+    _crossover_decide.Decision: START (the recycle) or STOP_OLD on a record not yet taken; then
+    FINISH, STOP_OLD, CLEAR (done or given up; `word` gave-up) or HOLD (`note` None: nothing to do).
+    `live`: the stem's live sessions (_crossover_decide.Live); `ready`: its record's `ready`; `newest`:
+    its newest hand-off record or None; `crossing`: the usage crossover has one open for it; `quiet`:
+    () -> seconds since its transcript was written (None: not found, D.UNREADABLE), itself None
+    when the host has no reader; `owner_on`: the owner switched it on. Reads nothing else."""
+    from kitlib.hubjobs import _crossover_decide as D    # it imports this module
+    ready = ready or {}
+    if 'kind' in ready:
+        return _ready_taken(key, entry, live, ready, newest, now)
+    if (newest or {}).get('kind') not in READY_KINDS or D.c_number(newest) <= ready.get('c', -1):
+        return _ready_hold(None)
+    kind = newest['kind']
+    what = 'ready to %s (%s)' % (kind, newest.get('id'))
+    if crossing:
+        return _ready_hold('%s: the usage crossover has a crossing open, so it is the crossover\'s' % what)
+    if len(live) != 1:
+        return _ready_hold('%s: %d sessions of its stem running, not one' % (what, len(live)))
+    at, born = item_epoch(newest), row_created({'Created': live[0].created})
+    if at is None or born is None:
+        return _ready_hold('%s: the record\'s or the session\'s time is unknown' % what)
+    if born >= at:
+        return D.Decision(D.CLEAR, '%s: older than the running session: not acted on' % what)
+    if kind == 'stop' and owner_on:
+        return _ready_hold('ready to stop, owner on: left running')
+    if kind == 'restart' and entry.get('autostart') is False:
+        return _ready_hold('%s: autostart off' % what)
+    if kind == 'restart' and len(D.recent(ready.get('recycles'), now)) >= RECYCLE_CAP:
+        return D.Decision(D.CLEAR, '%s: %d recycles in %d h already: left running'
+                          % (what, RECYCLE_CAP, CAP_WINDOW_S // 3600), word='gave-up')
+    if quiet is None:
+        return _ready_hold('%s: the host has no transcript reader: left running' % what)
+    q = quiet()
+    if q is None or q == D.UNREADABLE:
+        return _ready_hold('%s: its transcript was not found or not read, so not quiet' % what)
+    if now - q > at + READY_SLACK_S:
+        return D.Decision(D.CLEAR, '%s: stale, the session wrote after it: not acted on' % what,
+                          word='gave-up' if kind == 'restart' else None)
+    if q < D.QUIET_S:
+        return _ready_hold('%s: its transcript is not quiet yet' % what)
+    return D.Decision(D.START if kind == 'restart' else D.STOP_OLD, what)
+
+
+def _ready_hold(note, word=None):
+    from kitlib.hubjobs import _crossover_decide as D
+    return D.Decision(D.HOLD, note, word=word)
+
+
+def _ready_taken(key, entry, live, ready, newest, now):
+    """ready_step on a record already taken: the old session matched by pid and creation time, as
+    _crossover_decide._phase_step does, so a reused pid is never stopped."""
+    from kitlib.hubjobs import _crossover_decide as D
+    old = [l for l in live if (l.pid, l.created) == (ready.get('pid'), ready.get('created'))]
+    if ready['kind'] == 'stop':
+        if not old:
+            return D.Decision(D.CLEAR, 'ready to stop: %s stopped' % ready.get('old'))
+        return _stop_given_up(D._stop_or_wait(key, ready, now, D.STOP_OLD, 'ready to stop: stop %s'
+                                              % ready.get('old')))
+    new = ready.get('new')
+    up = [l for l in live if l.name == new]
+    if not old:
+        return D.Decision(D.CLEAR, 'recycled: its old session has gone' if up else 'both sessions have gone')
+    waited = now - ready.get('start_at', now) >= D.START_WAIT_S
+    if not up:
+        if waited:
+            return D.Decision(D.CLEAR, 'no successor %s in %d s: the old session stays' % (new, D.START_WAIT_S),
+                              word='gave-up')
+        return _ready_hold('waiting for its successor %s' % new)
+    if entry.get('name') != new:
+        return D.Decision(D.FINISH, 'its successor %s is up, sessions.json not moved' % new)
+    born = row_created({'Created': up[0].created})
+    if D.c_number(newest) > ready['c'] and born is not None and (item_epoch(newest) or -math.inf) > born:
+        return _stop_given_up(D._stop_or_wait(key, ready, now, D.STOP_OLD, 'its successor %s checked in' % new))
+    if now - ready.get('start_at', now) >= D.WAIT_CHECKIN_S:     # the crossover's wait for a check-in
+        return _ready_hold('no check-in from %s in %d min: the old session stays' % (new, D.WAIT_CHECKIN_S // 60),
+                           'gave-up')
+    return _ready_hold('waiting for the check-in of %s' % new)
+
+
+def _stop_given_up(d):
+    """_crossover_decide._stop_or_wait's Decision with its give-up said as this job says it."""
+    from kitlib.hubjobs import _crossover_decide as D
+    if d.action == D.CLEAR:
+        return D.Decision(D.CLEAR, 'its stop was refused %d times: left running' % D.STOP_TRIES, word='gave-up')
+    return d
+
+
+def count_stop(c, now):
+    """A stop counted in `c`, with its backoff set, before the child: a refusal waits it out
+    (_crossover_decide._stop_or_wait reads both)."""
+    tries = int(c.get('stop_tries') or 0) + 1
+    c.update(stop_tries=tries, stop_retry_at=now + BACKOFF_S[min(tries, len(BACKOFF_S)) - 1])
+
+
+def transcript_ages(finder, names, now):
+    """{name: seconds since its transcript was written} of these sessions, read by name through
+    `finder` (the host's newest_finder()): _crossover_decide.UNREADABLE for one that could not be
+    read, none for one with no transcript found."""
+    from kitlib.hubjobs import _crossover_decide as D
+    out = {}
+    for name in sorted(names):
+        try:
+            t = finder(name)
+        except OSError:
+            out[name] = D.UNREADABLE
+            continue
+        if t is not None:
+            out[name] = now - t
+    return out
+
+
+def deliverer(sources):
+    """deliver(name, text) -> True when the hub's push wrote the message to the live session `name`
+    or may have (WRITTEN, UNCERTAIN), False otherwise and while the hub has no push worker:
+    sources.push is read at each call, since the hub sets it after the jobs are made."""
+    from kitlib.hubclient import push
+
+    def deliver(name, text):
+        if sources.push is None:
+            return False
+        return sources.push.deliver(name, text).state in (push.WRITTEN, push.UNCERTAIN)
+    return deliver
+
+
+def finish_move(settings, key, target, new):
+    """The sessions.json (and coordinators.json) move a hand-off that started `new` on account
+    `target` left undone, on both read again here: record_move writes each whole. False when the
+    entry is gone."""
+    from kitlib.launcher import handoff
+    sessions = state.read_sessions(settings)
+    entry = dict(state.entries(sessions)).get(key)
+    if entry is None:
+        return False
+    handoff.record_move(settings, sessions, state.read_coordinators(settings) or None, key, entry, target, new)
+    return True
 
 
 def boot_action(record, uptime_s, now):
@@ -565,14 +773,6 @@ def owner_items(pending, key):
     return [i for i in items if i.get('kind') in OWNER_KINDS and i.get('from') == key]
 
 
-def row_created(row):
-    """A process row's Created (ISO, kitlib.proc.listing.list_processes) as epoch seconds, or None."""
-    try:
-        return datetime.datetime.fromisoformat(row.get('Created') or '').timestamp()
-    except (AttributeError, TypeError, ValueError):
-        return None
-
-
 def run_child(argv, cwd):
     """(exit code, output lines) of one windowless child, waited for up to START_TIMEOUT_S
     (subprocess.TimeoutExpired past it)."""
@@ -584,7 +784,8 @@ def run_child(argv, cwd):
 
 
 class StartFailed(Exception):
-    """A `launch.py start` child that exited non-zero or did not end in time."""
+    """A launch.py child (start, or a ready record's handoff or stop) that exited non-zero or did
+    not end in time."""
 
 
 def make(sources):
@@ -594,11 +795,38 @@ def make(sources):
         s.state_dir()
     except LaunchError:
         return None                     # no launcher state on this machine: nothing to restart
-    # sources.pending and .settings are read at each run: the hub sets them once its Api is built
+    from kitlib.hubjobs import session_watch
+    try:
+        finder = getattr(session_watch.host_module(), 'newest_finder', None)
+    except (ImportError, AttributeError, OSError, ValueError):     # registry.RegistryError
+        finder = None
+
+    def handoffs():
+        read = getattr(sources, 'handoffs', None)
+        return None if read is None else read()
+
+    # sources.pending, .settings and .handoffs are read at each run: the hub sets them once its Api is built
     job = RestartJob(s, hub=HubReads(
         lambda key, entry: owner_items(getattr(sources, 'pending', None), key),
-        lambda: (getattr(sources, 'settings', None) or dict)()))
+        lambda: (getattr(sources, 'settings', None) or dict)(), handoffs, finder, deliverer(sources)))
+
+    def coord_start(key, account):
+        """Queue an owner start and run the job now (Owner starts)."""
+        job.request(key, account)
+        run = getattr(sources, 'run_job', None)
+        if run is not None:
+            threading.Thread(target=_run_quiet, args=(run,), name='hub-coord-start', daemon=True).start()
+
+    sources.coord_start = coord_start
+    sources.coord_starts = job.asked_view
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)
+
+
+def _run_quiet(run):
+    try:
+        run(NAME)
+    except Exception:           # noqa: BLE001 - a thread's raise would reach no one; run_now counts
+        pass                    # a run's own raise as the job's failure
 
 
 class RestartJob(object):
@@ -608,9 +836,11 @@ class RestartJob(object):
     `uptime()` seconds since boot (default uptime_s), `detached(argv, cwd)` the after-reboot
     start (default spawn_detached), `backlog(key, entry)` the ids the coordinator is offered
     (default offered_ids with the run's session_liveness; BacklogUnread when unread), `hub` a
-    HubReads: `pending(key, entry)` the entry's pending owner answers and decided approvals (OwnerUnread when unread) and `settings()` the store's
-    settings/ documents (the owner's coordinator switches); default HubReads(None, None), no
-    pending item and no switch; make gives the hub's."""
+    HubReads: `pending(key, entry)` the entry's pending owner answers and decided approvals (OwnerUnread when unread), `settings()` the store's
+    settings/ documents (the owner's coordinator switches), `handoffs()` the newest hand-off
+    records and `finder()` the host's transcript reader (Ready records), `deliver(name, text)` the
+    memory recycle's message; default HubReads(None, None), no pending item, no switch, no ready
+    pass and no memory recycle; make gives the hub's."""
 
     def __init__(self, settings, procs=None, child=None, clock=None, kit=None, uptime=None, detached=None,
                  backlog=None, hub=None):
@@ -618,6 +848,7 @@ class RestartJob(object):
         self.hub = hub or HubReads(None, None)
         self.pending = self.hub.pending or (lambda key, entry: [])
         self._session_live = None       # this run's session liveness (_run), for the wake
+        self._listed = []               # this run's process rows (_run), for the ready pass's work check
         self.backlog = backlog or (lambda key, entry: offered_ids(
             settings, key, entry, session_live=self._session_live))
         self.procs = procs or list_processes
@@ -631,6 +862,57 @@ class RestartJob(object):
         self._told = {}                 # key: the word pushed while it has been down
         self._fails = 0                 # failures in a row, the framework's count (Skips keep it)
         self._carry = []                # a start's push kept for the next run (_run)
+        self._ask_lock = threading.Lock()
+        self._asked = {}                # key: (account text, asked at): owner starts queued
+        self._outcome = {}              # key: the last owner start's {account, at, code, lines}
+
+    def request(self, key, account):
+        """Queue the owner's start of entry `key` on `account` (text: a number or `auto`); the
+        newest per key wins. The caller has checked both (kitlib.hubsite.apicoords)."""
+        with self._ask_lock:
+            self._asked[key] = (str(account), self.clock())
+
+    def asked_view(self):
+        """{queued: [key, ...], last: {key: {account, at, code, lines}}}: a copy, for the page."""
+        with self._ask_lock:
+            return {'queued': sorted(self._asked), 'last': {k: dict(v) for k, v in self._outcome.items()}}
+
+    def _take_asked(self):
+        """(key, account) of the oldest queued owner start, removed from the queue, or None."""
+        with self._ask_lock:
+            if not self._asked:
+                return None
+            key = min(self._asked, key=lambda k: (self._asked[k][1], k))
+            return key, self._asked.pop(key)[0]
+
+    def _owner_start(self, records, now, notes):
+        """Run one queued owner start (Owner starts): the key started, or None when none was
+        queued. Its record is written only when the child exits 0."""
+        got = self._take_asked()
+        if got is None:
+            return None
+        key, account = got
+        try:
+            code, lines = self.child(start_argv(self.kit, key, account), self.kit)
+        except subprocess.TimeoutExpired:
+            code, lines = None, ['did not end in %d s' % START_TIMEOUT_S]
+        except OSError as e:
+            code, lines = None, ['could not start: %s' % e]
+        lines = list(lines or [])[-OUTCOME_LINES:]
+        with self._ask_lock:
+            self._outcome[key] = {'account': account, 'at': now, 'code': code, 'lines': lines}
+        if code == 0:
+            rec = records.setdefault(key, {})
+            rec['started_at'] = now     # the new session: a sighting replaces it with its Created
+            rec.pop('held', None)
+            self._write_records(records)
+            self._down.pop(key, None)
+            self._told.pop(key, None)
+            notes.append('%s: started by the owner on account %s' % (key, account))
+        else:
+            notes.append('%s: the owner\'s start on account %s failed (exit %s): %s'
+                         % (key, account, code, (lines or ['no output'])[-1]))
+        return key
 
     def __call__(self, ctx):
         try:
@@ -661,6 +943,7 @@ class RestartJob(object):
         except subprocess.TimeoutExpired as e:     # not a failure: no push, the next run lists again
             skip = skip_timed_out(e)
             return jobs.Skip('; '.join(x for x in (booted, skip.note) if x))
+        self._listed = listed
         rows = lookup.launched(listed)
         live = {lookup.rc_name(p.get('CommandLine')) for p in rows}
         live.discard(None)
@@ -688,6 +971,7 @@ class RestartJob(object):
                 self._told.pop(key, None)
         stops = accts = None
         notes, started, owed = ([booted] if booted else []), None, []
+        asked = self._owner_start(records, now, notes)   # an owner start is this run's one start
         owner_on = self._owner_on([k for k in down if toggles.get(k)       # the ones the loop may start
                                    and not any(of_stem(n, down[k]['stem']) for n in live)], down, now, notes)
         for key in sorted(down):
@@ -696,10 +980,12 @@ class RestartJob(object):
                 self._down.pop(key, None)
                 self._told.pop(key, None)
                 continue
+            if key == asked:            # the owner's start this run: no down count, nothing decided
+                continue
             self._down[key] = self._down.get(key, 0) + 1
             if key in fresh_on:     # just switched on: the next run is this one (docs/launcher.md)
                 self._down[key] = max(self._down[key], DOWN_RUNS)
-            if started is not None:
+            if started is not None or asked is not None:
                 notes.append('%s: down; decided on the next run (one start per run)' % key)
                 continue
             if stops is None:
@@ -724,6 +1010,15 @@ class RestartJob(object):
                 notes.append('%s: start left for the next run (the hub is closing)' % key)
                 continue
             started = (key, d, entry)
+        acted = False
+        if started is None and asked is None:
+            acted, moved = self._ready_pass(ctx, sessions, rows, records, toggles,
+                                            usage_crossover.open_crossings(self.settings), now, notes)
+            changed = changed or moved
+        if started is None and asked is None and not acted and not ctx.stop.is_set():
+            from kitlib.hubjobs import _memory_recycle as M     # it imports this module
+            acted = M.memory_pass(self.settings, self.hub, self._write_records, sessions, listed, records,
+                                  now, notes)
         idle = not_running(sessions, live)
         left = ['%s (%s)' % kr for kr in idle if kr[1] != 'down']
         if left:
@@ -747,10 +1042,19 @@ class RestartJob(object):
         elif self._carry:
             owed = self._carry + owed
             self._carry = []
-        self._tell(ctx, owed)
+        gave = [(k, r['ready']) for k, r in sorted(records.items())
+                if isinstance(r.get('ready'), dict) and r['ready'].get('gave') == OWED]
+        owed += [(k, _hold(None, 'gave-up', g.get('account'))) for k, g in gave if k not in dict(owed)]
+        told = self._tell(ctx, owed)
+        for k, g in gave:
+            if k in told:
+                g['gave'] = TOLD
+                changed = True
+        if started is None and asked is None and not acted:
+            asked = self._owner_start(records, now, notes)    # asked while this run was going
         if changed:
             self._write_records(records)
-        if started is None and not booted:
+        if started is None and asked is None and not booted and not acted:
             # every idle entry is in notes: a `down` one through the loop, the rest left down
             return jobs.Skip('; '.join(notes) or 'every coordinator is running')
         return '; '.join(notes)
@@ -779,7 +1083,7 @@ class RestartJob(object):
             self._write_records(records)
         if action == MARK:
             return None
-        return 'after a boot: launch.py after-reboot started (plain sessions and the PM; after-reboot.log)'
+        return 'after a boot: launch.py after-reboot started (plain sessions; after-reboot.log)'
 
     def _owner_on(self, on_down, down, now, notes):
         """The keys of `on_down` (switched on in the hub's Settings and down) with no PM fill hold
@@ -828,25 +1132,139 @@ class RestartJob(object):
 
     def _start(self, key, d, entry):
         prompt = wake_prompt(d.wake, entry.get('state')) if d.wake else None
-        argv = start_argv(self.kit, key, d.account, prompt)
+        self._child_run(start_argv(self.kit, key, d.account, prompt),
+                        'launch.py start --session %s --account %s' % (key, d.account))
+
+    def _child_run(self, argv, what):
+        """Run one launch.py child; StartFailed, naming it `what`, when it cannot start, exits
+        non-zero or does not end in START_TIMEOUT_S."""
         try:
             code, lines = self.child(argv, self.kit)
         except subprocess.TimeoutExpired:
-            raise StartFailed('launch.py start --session %s did not end in %d s' % (key, START_TIMEOUT_S))
+            raise StartFailed('%s did not end in %d s' % (what, START_TIMEOUT_S))
         except OSError as e:
-            raise StartFailed('launch.py start --session %s could not start: %s' % (key, e))
+            raise StartFailed('%s could not start: %s' % (what, e))
         if code != 0:
-            raise StartFailed('launch.py start --session %s --account %s exited %s: %s'
-                              % (key, d.account, code, (lines or ['no output'])[-1]))
+            raise StartFailed('%s exited %s: %s' % (what, code, (lines or ['no output'])[-1]))
+
+    def _ready_pass(self, ctx, sessions, rows, records, toggles, crossings, now, notes):
+        """(acted, records changed): ready_step for each coordinator entry with a live session of
+        its stem or a record taken, and its step done (acted: a child or a sessions.json move); at
+        most one child (a recycle or a stop).
+        Nothing without a hand-off read (HubReads.handoffs). A gave-up is kept as OWED in the record."""
+        if self.hub.handoffs is None:
+            return False, False
+        from kitlib.hubjobs import _crossover_decide as D      # it imports this module
+        newest = self.hub.handoffs()
+        if newest is None:
+            notes.append('ready records not read: the hub gives no hand-off read yet')
+            return False, False
+        lives = [D.Live(n, p.get('ProcessId'), p.get('Created'))
+                 for n, p in ((lookup.rc_name(p.get('CommandLine')), p) for p in rows) if n]
+        find = self.hub.finder() if self.hub.finder else None
+        acted = child = changed = False
+        for key, entry in state.entries(sessions):
+            if not entry.get('agent') or not entry.get('stem'):
+                continue
+            rec = records.get(key) or {}
+            ready = rec.get('ready') if isinstance(rec.get('ready'), dict) else {}
+            live = [l for l in lives if of_stem(l.name, entry['stem'])]
+            if not live and 'kind' not in ready:
+                continue
+            name = live[0].name if live else None
+            quiet = None if find is None else (lambda name=name: transcript_ages(find, [name], now).get(name))
+            d = ready_step(key, entry, live, ready, newest.get(key), key in crossings, quiet,
+                           toggles.get(key) is True, now)
+            if d.note:
+                notes.append('%s: %s' % (key, d.note))
+            if d.action == D.HOLD:
+                if d.word and 'kind' in ready and not ready.get('gave'):
+                    ready['gave'] = OWED
+                    changed = True
+            elif d.action == D.CLEAR:
+                taken = 'kind' in ready
+                mark = {'c': ready['c'] if taken else D.c_number(newest.get(key)),
+                        'recycles': D.recent(ready.get('recycles'), now),
+                        'account': ready.get('account') or (name_account(name) if name else None)}
+                # owed until pushed; once per claim: a taken record whose gave-up was told owes no second
+                if ready.get('gave') == OWED or (d.word and not (taken and ready.get('gave') == TOLD)):
+                    mark['gave'] = OWED
+                records.setdefault(key, {})['ready'] = mark
+                changed = True
+            elif d.action == D.FINISH:
+                if finish_move(self.settings, key, ready['account'], ready['new']):
+                    notes.append('%s: sessions.json moved to %s' % (key, ready['new']))
+                    acted = True
+            elif child or ctx.stop.is_set():
+                notes.append('%s: left for the next run (%s)' % (
+                    key, 'one child per run' if child else 'the hub is closing'))
+            elif d.action == D.START and self._working(rec, live[0], newest.get(key)):
+                notes.append('%s: a work process runs in the session the hub asked: decided on the next run' % key)
+            elif 'kind' in ready:
+                count_stop(ready, now)
+                self._write_records(records)        # before the child: a refusal waits out its backoff
+                acted = child = True
+                self._ready_child(D.STOP_OLD, key, ready)
+            else:
+                taken = self._take(key, entry, live[0], newest.get(key), ready, now)
+                if taken is None:
+                    notes.append('%s: changed before it was taken: decided on the next run' % key)
+                    continue
+                records.setdefault(key, {})['ready'] = taken
+                self._write_records(records)        # the claim, before the child
+                acted = child = True
+                self._ready_child(d.action, key, taken)
+        return acted, changed
+
+    def _working(self, rec, live, record):
+        """True when `record` is a `restart` the memory recycle asked `live` for and a work process
+        runs in its tree (Memory recycle)."""
+        from kitlib.hubjobs import _memory_recycle as M     # it imports this module
+        return M.hub_asked(rec.get('memory'), live, record) and bool(M.work_rows(self._listed, live))
+
+    def _take(self, key, entry, old, record, ready, now):
+        """The ready record taken: the crossings and the hand-off record read again first, so a
+        crossing opened or a newer record since the run began takes nothing (None). A stop is
+        counted here, before its child."""
+        from kitlib.hubjobs import _crossover_decide as D
+        from kitlib.hubjobs import usage_crossover      # it imports this module
+        from kitlib.launcher import handoff
+        again = (self.hub.handoffs() or {}).get(key)
+        if key in usage_crossover.open_crossings(self.settings) or D.c_number(again) != D.c_number(record):
+            return None
+        acct = str(entry.get('account'))       # what `handoff --recycle` keeps
+        taken = {'c': D.c_number(record), 'kind': record['kind'], 'at': record.get('at'), 'old': old.name,
+                 'pid': old.pid, 'created': old.created, 'account': acct, 'state_path': record.get('state_path'),
+                 'recycles': D.recent(ready.get('recycles'), now)}
+        if record['kind'] == 'restart':
+            taken.update(new=handoff.successor_name(entry, acct, True), start_at=now)
+            taken['recycles'].append(now)
+        else:
+            count_stop(taken, now)
+        return taken
+
+    def _ready_child(self, action, key, ready):
+        """The recycle (`launch.py handoff --recycle`) or the old session's stop (with its
+        successor after a recycle), as one child."""
+        from kitlib.hubjobs import _crossover_decide as D
+        from kitlib.hubjobs import usage_crossover
+        if action == D.START:
+            path = ready.get('state_path')
+            argv = usage_crossover.launch_argv(self.kit, 'handoff', '--session', key, '--recycle',
+                                               *(['--state', path] if path else []))
+            self._child_run(argv, 'launch.py handoff --session %s --recycle' % key)
+            return
+        self._child_run(usage_crossover.stop_argv(self.kit, ready['old'], ready['pid'], ready.get('new')),
+                        'launch.py stop --name %s' % ready['old'])
 
     def _tell(self, ctx, owed):
         """Push one event for this run's `owed` [(key, Decision)]: the first word by _FIRST,
-        detail every key of that word that fits. Only those are marked told: the hub keeps one
-        owed push per job, so a second event would replace the first."""
+        detail every key of that word that fits. Only those are told, the keys returned (marked in
+        _told while down): the hub keeps one owed push per job, so a second event would replace the first."""
         if not owed:
-            return
+            return []
         word = min((d.word for _, d in owed), key=lambda w: _FIRST.index(w) if w in _FIRST else len(_FIRST))
-        detail = None
+        detail, told = None, []
         for key, d in owed:
             if d.word != word:
                 continue
@@ -854,8 +1272,11 @@ class RestartJob(object):
             if detail is not None and len(detail) + 1 + len(item) > DETAIL_MAX:
                 continue
             detail = item if detail is None else detail + '.' + item
-            self._told[key] = word
+            told.append(key)
+            if key in self._down:       # a running key's (a ready record's) is kept in its record
+                self._told[key] = word
         ctx.event(word, detail)
+        return told
 
     def _note_sightings(self, sessions, live, records, now, created=None):
         """Record seen_at, the account and started_at (the earliest creation time of the stem's

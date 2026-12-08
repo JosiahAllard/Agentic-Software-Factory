@@ -475,7 +475,7 @@ def git(event, ctx, cmd, inv, role):
     elif sub == 'bisect' and not (pos[:1] and pos[0].text in BISECT_READS):
         why = 'may check out another commit\'s version'
     if why is not None:
-        return refusal(event, ctx, role, '%s runs in the PM repository %s and %s' % (text, rules.fwd(top), why),
+        return refusal(event, ctx, role, '%s runs in the data repo %s and %s' % (text, rules.fwd(top), why),
                        copy)
     return git_config(event, ctx, role, text, top, gc.dir, sub, short, longs, args, pos)
 
@@ -504,7 +504,7 @@ def git_config(event, ctx, role, text, top, base, sub, short, longs, args, pos):
         hit = False
     if not hit:
         return None
-    return rules.machine_config_refusal(event, ctx, role, '%s runs in the PM repository %s and changes a file in %s'
+    return rules.machine_config_refusal(event, ctx, role, '%s runs in the data repo %s and changes a file in %s'
                                         % (text, rules.fwd(top), rules.quote(folder)), folder)
 
 

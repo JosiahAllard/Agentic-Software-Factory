@@ -320,7 +320,7 @@ class PmData(unittest.TestCase):
         # makes pm_data (kitlib.pmdata.init.pointer_line). Under the fence no pointer is set.
         self.assertFalse(os.path.isfile(user.config_file(self.home)), out)
         self.assertIn('pointer   owner step, in an elevated terminal: ', out)
-        self.assertIn(' --pm-repo "%s" --apply sets the PM repo pointer to the data worktree' % self.data,
+        self.assertIn(' --pm-repo "%s" --apply sets the data repo pointer to the data worktree' % self.data,
                       out)
         # The target got no data branch: the branch is the kit's.
         self.assertEqual(self.target.git('branch', '--list', 'pmdata'), '')

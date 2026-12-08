@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from optional.bridge.core.messages import DeliveryError,launch_mark
+from kitlib.platform import dll
 from kitlib.platform.windows.pipe import bind,local_free,process_image,process_sids
 from kitlib.platform.windows.process import (PROCESS_QUERY_LIMITED_INFORMATION,SYNCHRONIZE,
     WAIT_TIMEOUT,close,command_line,handle_ctime,open_process,proc_ctime,process_parents)
@@ -38,7 +39,7 @@ def arguments(pid,creation):
     line=command_line(pid,creation)
     if type(line) is not str or not line or len(line)>16384:
         raise DeliveryError('frontend-command-unavailable')
-    parse=bind(ctypes.WinDLL('shell32',use_last_error=True),'CommandLineToArgvW',
+    parse=bind(dll.windll('shell32',use_last_error=True),'CommandLineToArgvW',
         [w.LPCWSTR,ctypes.POINTER(ctypes.c_int)],ctypes.POINTER(w.LPWSTR))
     count=ctypes.c_int()
     result=parse(line,ctypes.byref(count))

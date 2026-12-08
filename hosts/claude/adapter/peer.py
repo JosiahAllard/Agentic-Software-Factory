@@ -8,8 +8,9 @@ under a cc-socks folder (its messagingSocketPath either way). A message is two J
 it: an auth frame carrying the session's peer token, then a user frame whose content is
 wrapped in <cross-session-message from-mode="prompting">, each < and > of its text sent as ‹ and ›
 so no text closes the wrapper. The session takes it as its next
-prompt. A live probe proved this with no sender endpoint, so the hub publishes no
-registry entry of its own and gets no receipt back: `written` means the bytes reached the pipe.
+prompt. A push names no sender (no `from`), so the session has no address to reply to: the hub
+listens nowhere, publishes no registry entry of its own and gets no receipt back: `written` means
+the bytes reached the pipe.
 
   HubPush(settings)     ClaudeAdapter.push()'s object; settings is kitlib.launcher.settings
     deliver(recipient, text)   push.Sent(state, name, session, ambiguous); state is one of
@@ -22,8 +23,10 @@ registry entry of its own and gets no receipt back: `written` means the bytes re
                         cc-socks folder Claude Code itself would listen in (SOCK_DIRS, SOCK_NAME)
   canonical_address(value)  canonical_socket on Linux, else canonical_pipe
   sender_address(pipe)  the `from` address of a sender's pipe
-  message_frames(token, sender, text, msg_id, mode)   the two frames, as objects (unchecked)
-  build_packet(token, source_pipe, text)   the two frames, checked, as bytes; < and > become ‹ and ›
+  message_frames(token, sender, text, msg_id, mode)   the two frames, as objects (unchecked); a
+                        sender None names no `from`
+  build_packet(token, text)   the two frames of a push, which names no sender, checked, as bytes;
+                        < and > become ‹ and ›
   write_once(pipe, pid, creation, packet, timeout)   one write, the state: on Windows by the
                         hidden helper (peer_worker.py) in a kill-on-close job; on Linux in this
                         process, through kitlib.platform.linux.unixsock.connect (the server's
@@ -51,7 +54,6 @@ from pathlib import Path
 import posixpath
 import queue
 import re
-import secrets
 import subprocess
 import sys
 import threading
@@ -68,13 +70,11 @@ from kitlib.launcher.settings import LaunchError
 
 PIPE = re.compile(r'\\\\\.\\pipe\\(?:(LOCAL)\\)?(cc-msg-[A-Za-z0-9_-]+)\Z', re.I)
 LOCAL_PIPE = re.compile(r'\\\\\.\\pipe\\(?:LOCAL\\)?[A-Za-z0-9_-]{1,160}\Z', re.I)
-SOURCE_PREFIX = r'\\.\pipe\LOCAL\cc-msg-kit-hub-'
 # Linux: the folders and names Claude Code's own socket check takes (2.1.323); a uid in the folder
-# must be this user's. A source address is a path under a root folder nobody but root can make.
+# must be this user's.
 SOCK_DIRS = (re.compile(r'/tmp/cc-socks(?:-(0|[1-9][0-9]*))?\Z'),
              re.compile(r'/run/user/(0|[1-9][0-9]*)/cc-socks\Z'))
 SOCK_NAME = re.compile(r'(?:[0-9]+(?:-[0-9a-f]{8})?|[0-9a-f]{1,16})\.sock\Z')
-SOURCE_SOCK_PREFIX = '/pm-kit/kit-hub-'
 TOKEN_LEN = 32
 ANGLES = str.maketrans({'<': '‹', '>': '›'})     # build_packet: no text closes the wrapper
 MAX_PACKET_BYTES = 256 * 1024
@@ -136,14 +136,6 @@ def encode_frame(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode('utf-8') + b'\n'
 
 
-def source_pipe():
-    """A fresh sender address nobody listens on: the hub takes no receipt. On Linux a socket path
-    under /pm-kit, a root folder only root could make."""
-    if platform.NAME == 'linux':
-        return SOURCE_SOCK_PREFIX + secrets.token_hex(8) + '.sock'
-    return SOURCE_PREFIX + secrets.token_hex(8)
-
-
 def sender_address(pipe):
     """The `from` address a frame names for a sender's pipe."""
     return 'uds:' + quote(pipe, safe=':_/.-')
@@ -151,18 +143,23 @@ def sender_address(pipe):
 
 def message_frames(token, sender, text, msg_id, mode='prompting'):
     """The wire format, as two objects: the auth frame, then the user frame carrying text as a
-    cross-session message from `sender` (sender_address) in `mode`. Unchecked: the caller
-    validates and encodes (build_packet here, the optional bridge's Claude half)."""
-    frame = {'msgV': 1, 'msg_id': msg_id, 'uuid': msg_id, 'type': 'user', 'priority': 'next',
-             'from': sender, 'message': {'role': 'user', 'content':
-             '<cross-session-message from="' + sender + '" from-mode="' + mode + '">\n' + text
-             + '\n</cross-session-message>'}}
+    cross-session message from `sender` (sender_address) in `mode`. A sender None names no
+    `from`, in the frame or the wrapper: the message has no address to reply to. Unchecked: the
+    caller validates and encodes (build_packet here, the optional bridge's Claude half)."""
+    frame = {'msgV': 1, 'msg_id': msg_id, 'uuid': msg_id, 'type': 'user', 'priority': 'next'}
+    attrs = ' from-mode="' + mode + '"'
+    if sender is not None:
+        frame['from'] = sender
+        attrs = ' from="' + sender + '"' + attrs
+    frame['message'] = {'role': 'user', 'content': '<cross-session-message' + attrs + '>\n' + text
+                        + '\n</cross-session-message>'}
     return {'type': 'auth', 'token': token}, frame
 
 
-def build_packet(token, source, text):
-    """The auth frame, then the user frame carrying text as a cross-session message from
-    `source` (a pipe name) in prompting mode. Each < and > in text goes as ‹ and › (ANGLES), so
+def build_packet(token, text):
+    """The auth frame, then the user frame carrying text as a cross-session message in prompting
+    mode that names no sender: the hub listens nowhere, so a session that replied to a sender
+    address would fail (ENOENT on Linux). Each < and > in text goes as ‹ and › (ANGLES), so
     it cannot close the wrapper and a push text may still hold a <placeholder> or a prompt's >.
     A bad token or a text that is no str is a ValueError."""
     if type(token) is not str or len(token) != TOKEN_LEN:
@@ -170,7 +167,7 @@ def build_packet(token, source, text):
     if type(text) is not str:
         raise ValueError('push text must be a str')
     return b''.join(encode_frame(f) for f in
-                    message_frames(token, sender_address(source), text.translate(ANGLES),
+                    message_frames(token, None, text.translate(ANGLES),
                                    str(uuid.uuid4())))
 
 
@@ -478,7 +475,7 @@ class HubPush(object):
         if creation is None:                # it ended since resolve
             return push.Sent(push.NOT_WRITTEN, target.name, session, target.ambiguous)
         try:
-            packet = build_packet(read_token(target.folder, rec), source_pipe(), text)
+            packet = build_packet(read_token(target.folder, rec), text)
         except ValueError:
             return push.Sent(push.NOT_WRITTEN, target.name, session, target.ambiguous)
         try:

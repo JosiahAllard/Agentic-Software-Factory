@@ -262,6 +262,7 @@ None: no module is open to every other.
 | hosts | attribution | build | entry uses facts |
 | hosts | backlog | build | entry uses work |
 | hosts | blendermcp | build | entry uses apps |
+| hosts | comfymcp | build | entry uses apps |
 | hosts | config | build | entry uses facts |
 | hosts | content | build | entry uses facts |
 | hosts | coordinatorstart | build | entry uses apps |
@@ -352,6 +353,7 @@ None: no module is open to every other.
 | kitlib-root | proc | build | same layer (base): kitlib-root's row names proc |
 | kitmcp | backlog | build | apps uses work |
 | kitmcp | config | build | apps uses facts |
+| kitmcp | content | build | apps uses facts |
 | kitmcp | docs | build | apps uses services |
 | kitmcp | gate | build | apps uses work |
 | kitmcp | git | build | apps uses facts |
@@ -452,10 +454,12 @@ None: no module is open to every other.
 | maintlint | records | build | apps uses services |
 | maintlint | worktree | build | apps uses work |
 | mcp | blendermcp | build | entry uses apps |
+| mcp | comfymcp | build | entry uses apps |
 | mcp | host | build | entry uses facts |
 | mcp | hubmcp | build | entry uses apps |
 | mcp | kitmcp | build | entry uses apps |
 | mcp | lockmcp | build | entry uses apps |
+| mcp | mcpwire | build | entry uses base |
 | modulemap | config | build | services uses facts |
 | modulemap | fs | build | services uses base |
 | modulemap | git | build | services uses facts |

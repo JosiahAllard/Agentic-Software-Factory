@@ -359,7 +359,7 @@ def switches(kit, repo, role, ctx=None):
 
 
 SESSION_ROWS = 'as its session'
-TOP_ROWS = 'may not (owner or PM only; the guard refuses it)'
+TOP_ROWS = 'may not (owner only; the guard refuses it)'
 NO_ROWS = 'may not (no role may)'
 
 
@@ -398,7 +398,7 @@ def _subagent_backlog(named):
         say = TOP_ROWS if action in top else NO_ROWS if not row.allowed and not row.when else SESSION_ROWS
         answers.setdefault(say, []).append('%s (%s)' % (action, ', '.join(row.verbs) or 'a raw write'))
     lines = ['as a dispatched subagent (%s): its session\'s rows (the tool judges it by its session\'s mark), '
-             'except the owner\'s and the PM\'s own rows, which the guard refuses where it reads the run' % named]
+             'except the owner\'s own rows, which the guard refuses where it reads the run' % named]
     lines.extend('%s: %s' % (say, ', '.join(answers[say])) for say in (SESSION_ROWS, TOP_ROWS, NO_ROWS)
                  if say in answers)
     lines.append('each action\'s risk and who may take it: kitlib/backlog/roles.py ACTIONS')

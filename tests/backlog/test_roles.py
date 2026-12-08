@@ -21,7 +21,7 @@ READ_ONLY = ('analyst', 'test-runner', 'consultant')
 ROLES = ('owner', 'pm', 'coordinator', 'deep-worker', 'lander', 'docs-writer') + \
     BUILDERS + READ_ONLY
 CPO = ('coordinator', 'pm', 'owner')
-TOP = ('owner', 'pm')
+TOP = ('owner',)
 OWN = dict.fromkeys(BUILDERS + ('deep-worker',), 'own-pull')
 
 # action: (risk, roles always allowed, {role: the fact it needs}); one entry per design row
@@ -55,7 +55,7 @@ VERBS = {'next', 'show', 'list', 'check', 'stale', 'landable', 'find', 'add', 's
          'unblock',
          'pull', 'release', 'close', 'retire', 'delete', 'clear-review', 'set-status', 'unpark',
          'retarget', 'migrate', 'catch-up'}
-# `uncite --apply` takes the retarget row; roles.py's row names it, so the owner and the PM may apply it.
+# `uncite --apply` takes the retarget row; roles.py's row names it, so the owner may apply it.
 # The flag stays so a roles.py whose row lacks it still fails closed (no role may apply it).
 UNCITE_ROW = 'uncite' in R.ACTIONS['retarget'].verbs
 if UNCITE_ROW:
@@ -84,7 +84,6 @@ class RolesTest(unittest.TestCase):
                 self.assertEqual(name in R.SESSION_ONLY, entry.run == 'session')
         known = set(roster) | set(content.ALIASES) | {R.OWNER}
         self.assertLessEqual(set(R.ROLES), known)
-        self.assertIn(R.PM, roster)
         # test-runner's mode is `test`: read-only for the backlog, as the role policy holds its checkout
         self.assertEqual(roster['test-runner'].mode, 'test')
         self.assertIn('test-runner', R.READ_ONLY)
@@ -118,14 +117,6 @@ class RolesTest(unittest.TestCase):
         self.assertEqual(r.role_of('worker', True), None)
         self.assertTrue(r.allows('retarget', r.role_of('owner', False)))
         self.assertFalse(r.allows('add', r.role_of('worker', True)))
-
-    def test_a_top_role_stays_session_only_whatever_its_file_says(self):
-        """pm's file losing `run: session` does not hand a subagent named pm the TOP rows."""
-        entries = [e._replace(run=None) if e.name == 'pm' else e for e in content.roster(R.KIT)]
-        r = self.reloaded(entries)
-        self.assertIn('pm', r.SESSION_ONLY)
-        self.assertEqual(r.role_of('pm', True), None)
-        self.assertEqual(r.role_of('pm', False), 'pm')
 
     def test_every_design_row_and_backlog_verb_is_present(self):
         self.assertEqual(set(R.ACTIONS), set(DESIGN))
@@ -225,9 +216,9 @@ OWNER_BLOCKED = dict(state='blocked', blocked_on='owner', owner_ask='which one?'
 
 
 class CoordinatorPrice(unittest.TestCase):
-    """A coordinator, like the PM, prices 1-5 on an unpriced record, as an agent or recording an
-    owner-given price (`priority_by: owner`, BACKLOG-LOOSEN-GATES); a reprice of an owner's or
-    the PM's price and a price on a record blocked on the owner stay the owner's and the PM's. The rows are sorted as
+    """A coordinator prices 1-5 on an unpriced record, as an agent or recording an owner-given
+    price (`priority_by: owner`, BACKLOG-LOOSEN-GATES); a reprice of an owner's price and a price
+    on a record blocked on the owner stay the owner's. The rows are sorted as
     tools/backlog.py's check sorts them (policy.sort over the record it reads) and judged by
     roles.allows."""
 
@@ -241,9 +232,9 @@ class CoordinatorPrice(unittest.TestCase):
                 self.assertEqual(rows, ['set-price', 'set-other'])
                 self.assertIsNone(policy.refusal('coordinator', rows))
 
-    def test_a_coordinator_may_not_reprice_an_owner_or_pm_price(self):
-        """The three logged refusals (docs/refusals.md in the PM repo, 2026-10-24 and -25) were
-        this case: `--priority N --priority-by agent` on a record the PM had already priced."""
+    def test_a_coordinator_may_not_reprice_an_owner_price(self):
+        """`--priority N` (as an agent or bare) or a cleared price on a record the owner priced is
+        set-price-owner, the owner's alone (roles.TOP, PRICED_BY_OWNER)."""
         for by in TOP:
             for band in BANDS:
                 with self.subTest(by=by, band=band):
@@ -267,12 +258,14 @@ class CoordinatorPrice(unittest.TestCase):
     def test_a_coordinator_reprices_an_agent_price(self):
         """An agent price is set-price, the leads' row, whoever set it: `priority_by: agent`
         does not say which session priced, so a coordinator may move it within 1-5 (with or
-        without `--priority-by agent`) or clear it."""
-        rec = _rec(priority='3', priority_by='agent')
-        for given in (_price('1', 'agent'), _price('4', 'agent'), _price('5'), _price('-')):
-            self.assertIsNone(self.refusal('coordinator', given, rec), given)
+        without `--priority-by agent`) or clear it. So is a `priority_by: pm` price: the PM role is
+        gone, and only the owner's price is the owner's (roles.PRICED_BY_OWNER)."""
+        for by in ('agent', 'pm'):
+            rec = _rec(priority='3', priority_by=by)
+            for given in (_price('1', 'agent'), _price('4', 'agent'), _price('5'), _price('-')):
+                self.assertIsNone(self.refusal('coordinator', given, rec), (by, given))
 
-    def test_the_pm_and_the_owner_keep_every_price_and_builders_take_none(self):
+    def test_the_owner_keeps_every_price_and_builders_take_none(self):
         recs = (_rec(**UNPRICED), _rec(priority='3', priority_by='agent'),
                 _rec(priority='3', priority_by='pm'), _rec(priority='3', priority_by='owner'),
                 _rec(**dict(UNPRICED, **OWNER_BLOCKED)))
@@ -316,18 +309,18 @@ class CoordinatorPriceCli(unittest.TestCase):
         self.ok(None, 'add', rid, '--summary', 'a thing to do', '--scope', 'tools/%s.py' % rid.lower(),
                 *ADD_FLAGS)
 
-    def test_a_coordinator_prices_an_unpriced_record_once_and_never_over_the_pm(self):
+    def test_a_coordinator_prices_an_unpriced_record_once_and_never_over_the_owner(self):
         self.add('FOO')
         self.add('BAR')
         self.ok('coordinator', 'set', 'FOO', '--priority', '3', '--priority-by', 'agent')
         out = self.ok(None, 'show', 'FOO')
         self.assertIn('priority: 3\n', out)
         self.assertIn('priority_by: agent\n', out)
-        self.ok(None, 'set', 'BAR', '--priority', '2', '--priority-by', 'pm')
+        self.ok(None, 'set', 'BAR', '--priority', '2', '--priority-by', 'owner')
         rc, out, err = self.run_tool('coordinator', 'set', 'BAR', '--priority', '4',
                                      '--priority-by', 'agent')
         self.assertEqual(rc, 2, out + err)
-        self.assertIn('REFUSED: the backlog action `set-price-owner` (risk medium) is for owner, pm; '
+        self.assertIn('REFUSED: the backlog action `set-price-owner` (risk medium) is for owner; '
                       "this session's role is coordinator", out + err)
         self.assertIn('priority: 2\n', self.ok(None, 'show', 'BAR'))
 

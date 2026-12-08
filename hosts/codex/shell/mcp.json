@@ -35,6 +35,21 @@
         "PM_KIT_BLENDER"
       ]
     },
+    "comfy": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "hosts/codex/shell/mcp/comfy_server.py"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "PM_KIT_ROOT",
+        "COMFY_URL",
+        "AGENT_TEMP",
+        "KIT_MACHINE_LOCK",
+        "MACHINE_LOCK_RUN"
+      ]
+    },
     "kit": {
       "type": "stdio",
       "command": "python",

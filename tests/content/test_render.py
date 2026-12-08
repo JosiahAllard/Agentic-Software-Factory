@@ -186,7 +186,7 @@ class ManifestTest(unittest.TestCase):
         `python`); plugin.json, the Windows file, keeps `python`. Nothing else differs."""
         windows = self.load('.claude-plugin', 'plugin.json')
         linux = self.load('.claude-plugin', 'plugin.linux.json')
-        self.assertEqual(sorted(linux['mcpServers']), ['hub', 'kit', 'machine-lock'])
+        self.assertEqual(sorted(linux['mcpServers']), ['hub', 'kit', 'kit-coord', 'machine-lock'])
         for name, server in windows['mcpServers'].items():
             self.assertEqual(server['command'], 'python')
             self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
@@ -195,7 +195,7 @@ class ManifestTest(unittest.TestCase):
     def test_the_creative_pack_is_a_plugin_of_its_own_beside_the_core(self):
         """The pack manifest (docs/content.md "Packs"): its own name, the kit's version, the skills the
         export places beside it and the pack's plugin servers only: suno is a user-scope server
-        (USER_MCP), never a plugin's. Its blender argument climbs from the pack root to the kit's own
+        (USER_MCP), never a plugin's. Each server's argument climbs from the pack root to the kit's own
         mcp/ file, and the Linux file differs in the interpreter alone."""
         kit = content.load_kit(KIT_ROOT)
         root = os.path.join(KIT_ROOT, *claude_content.pack_root('creative').split('/'))
@@ -203,23 +203,25 @@ class ManifestTest(unittest.TestCase):
         linux = self.load(*claude_content.manifest_rel('linux', claude_content.pack_root('creative')).split('/'))
         self.assertEqual((windows['name'], windows['version'], windows['skills']),
                          (registry.PACK_PLUGINS['creative'], kit['version'], ['./skills/']))
-        self.assertEqual(sorted(windows['mcpServers']), ['blender'])
+        self.assertEqual(sorted(windows['mcpServers']), ['blender', 'comfy'])
         self.assertNotIn('suno', linux['mcpServers'])
-        arg = windows['mcpServers']['blender']['args'][0]
-        self.assertTrue(arg.startswith('${CLAUDE_PLUGIN_ROOT}/'))
-        self.assertEqual(os.path.normcase(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))),
-                         os.path.normcase(os.path.join(KIT_ROOT, 'mcp', 'blender_server.py')))
-        self.assertTrue(os.path.isfile(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))))
-        self.assertEqual(linux['mcpServers']['blender'], dict(windows['mcpServers']['blender'], command='python3'))
+        for server in ('blender', 'comfy'):
+            arg = windows['mcpServers'][server]['args'][0]
+            self.assertTrue(arg.startswith('${CLAUDE_PLUGIN_ROOT}/'))
+            self.assertEqual(os.path.normcase(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))),
+                             os.path.normcase(os.path.join(KIT_ROOT, 'mcp', server + '_server.py')))
+            self.assertTrue(os.path.isfile(os.path.normpath(arg.replace('${CLAUDE_PLUGIN_ROOT}', root))))
+            self.assertEqual(linux['mcpServers'][server], dict(windows['mcpServers'][server], command='python3'))
         self.assertEqual(dict(linux, mcpServers=None), dict(windows, mcpServers=None))
 
     def test_a_pack_server_is_denied_and_granted_under_its_own_plugin(self):
-        """Claude names a plugin server's tools mcp__plugin_<plugin>_<server>: blender is the pack's."""
-        self.assertEqual(claude_content.server_plugin('blender'), registry.PACK_PLUGINS['creative'])
+        """Claude names a plugin server's tools mcp__plugin_<plugin>_<server>: blender and comfy are the pack's."""
         self.assertEqual(claude_content.server_plugin('hub'), registry.PLUGIN_NAME)
         settings = self.load('hosts', 'claude', 'shell', 'session-settings.json')
-        self.assertIn('mcp__plugin_pm-kit-creative_blender', settings['permissions']['deny'])
-        self.assertNotIn('mcp__plugin_pm-kit_blender', settings['permissions']['deny'])
+        for server in ('blender', 'comfy'):
+            self.assertEqual(claude_content.server_plugin(server), registry.PACK_PLUGINS['creative'])
+            self.assertIn('mcp__plugin_pm-kit-creative_' + server, settings['permissions']['deny'])
+            self.assertNotIn('mcp__plugin_pm-kit_' + server, settings['permissions']['deny'])
 
     def test_load_kit_refusals(self):
         root = tempfile.mkdtemp()

@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from hosts.claude.adapter import content as claude_content
+from kitlib import content as kcontent
 from kitlib.git import repo as gitrepo
 from kitlib.launcher import sessionsettings, start, unlisted, window
 from kitlib.launcher.settings import LaunchError
@@ -19,9 +20,13 @@ from tests.launcher.fakes import NOW
 from tests.launcher.test_unlisted import Base, rows
 
 HUB, BLENDER = 'mcp__plugin_pm-kit_hub', 'mcp__plugin_pm-kit-creative_blender'
+COMFY = 'mcp__plugin_pm-kit-creative_comfy'
 CUT = ('Read', 'NotebookEdit', HUB, BLENDER)
 CREATIVE = 'pm-kit-creative@pm-kit'
-PACKS = {'creative': (CREATIVE, ('blender', 'suno'))}
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# The creative pack's servers are read from content/packs.json, so a server added there is covered here
+# without a second list; its plugin id stays written out.
+PACKS = {'creative': (CREATIVE, {p.name: p.mcp for p in kcontent.load_packs(REPO)}['creative'])}
 
 
 def role(capabilities=(), all_tools=False):
@@ -61,7 +66,7 @@ class Render(unittest.TestCase):
     def test_each_kit_server_has_its_plugin_deny_entry_and_each_user_server_its_own(self):
         self.assertEqual(claude_content.mcp_deny_names(),
                          dict({n: 'mcp__plugin_pm-kit_%s' % n for n in claude_content.MCP_SERVERS},
-                              blender=BLENDER, suno='mcp__suno'))     # blender is in the creative pack's plugin
+                              blender=BLENDER, comfy=COMFY, suno='mcp__suno'))  # blender and comfy: the creative pack's plugin
 
     def test_an_mcp_capability_never_lifts_its_servers_session_deny(self):
         c = types.SimpleNamespace(roles=[role(['mcp-blender', 'mcp-suno'])])
@@ -120,7 +125,7 @@ class Files(unittest.TestCase):
 
     def test_an_unknown_server_is_refused_naming_the_known_ones(self):
         path, _ = sessionsettings.resolve(self.spec)
-        with self.assertRaisesRegex(LaunchError, r'--mcp nope: no such MCP server \(known: blender, hub'):
+        with self.assertRaisesRegex(LaunchError, r'--mcp nope: no such MCP server \(known: blender, comfy, hub'):
             sessionsettings.plan(self.spec, path, ['nope'], self.root, 'n', 7)
 
     def test_a_file_already_there_is_never_this_launchs(self):
@@ -143,7 +148,8 @@ class Files(unittest.TestCase):
     def test_a_server_of_a_pack_off_is_refused(self):
         spec = self.spec._replace(packs=PACKS)
         path, _ = sessionsettings.resolve(spec)
-        for server in ('blender', 'suno'):
+        self.assertLessEqual({'blender', 'comfy', 'suno'}, set(PACKS['creative'][1]))     # never a vacuous loop
+        for server in PACKS['creative'][1]:
             with self.assertRaisesRegex(LaunchError, "--mcp %s: %s is in the creative pack, which alpha's "
                                                      r"\.kit\.json turns off" % (server, server)):
                 sessionsettings.plan(spec, path, ['hub', server], self.root, 'n', 7, ['creative'], 'alpha')

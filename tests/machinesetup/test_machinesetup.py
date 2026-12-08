@@ -852,9 +852,10 @@ class ChangeReports(unittest.TestCase):
         self.assertLess(lines.index('  would remove a'), lines.index('done: register'))
 
 
-# the lock's three read tools and the whole kit read server (docs/mcp-port.md Q5)
+# the lock's three read tools, the whole kit read server (docs/mcp-port.md Q5) and the kit
+# coordinator server (F3, allowed once its stage is built)
 LOCK_RULES = ['mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
-              'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit']
+              'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit', 'mcp__plugin_pm-kit_kit-coord']
 PLUGIN_HOOKS_JSON = os.path.join(KIT, 'hosts', 'claude', 'shell', 'hooks', 'hooks.json')
 
 
@@ -969,10 +970,10 @@ class PluginEdit(unittest.TestCase):
     def test_allow_rules_are_appended_once_in_order(self):
         data = {'permissions': {'allow': ['Bash(git status)', LOCK_RULES[1]], 'deny': ['x']}}
         new, added, dropped, kept = self.edit(data)
-        self.assertEqual(added, [LOCK_RULES[0], LOCK_RULES[2], LOCK_RULES[3]])
+        self.assertEqual(added, [LOCK_RULES[0]] + LOCK_RULES[2:])
         self.assertEqual(dropped, [])
         self.assertEqual(new['permissions'], {'allow': ['Bash(git status)', LOCK_RULES[1], LOCK_RULES[0],
-                                                        LOCK_RULES[2], LOCK_RULES[3]], 'deny': ['x']})
+                                                        *LOCK_RULES[2:]], 'deny': ['x']})
         again, added, dropped, kept = self.edit(new)
         self.assertEqual((again, added, dropped, kept), (new, [], [], []))
         new, added, _, _ = self.edit({})
@@ -1053,7 +1054,7 @@ class PluginSettings(unittest.TestCase):
         install = max(i for i, l in enumerate(done) if 'enable the kit plugin' in l)
         edit = min(i for i, l in enumerate(done) if 'MCP tools' in l)
         self.assertLess(install, edit)
-        self.assertIn('add 4 allow rules for the kit plugin\'s MCP tools (%s) and remove 2 kit SessionStart entries the '
+        self.assertIn('add 5 allow rules for the kit plugin\'s MCP tools (%s) and remove 2 kit SessionStart entries the '
                       'plugin runs (hook.py claude SessionStart; hook.py claude SessionStart coordinator)'
                       % ', '.join(LOCK_RULES), out)
         before = self.fx.snapshot()
@@ -1067,7 +1068,7 @@ class PluginSettings(unittest.TestCase):
         code, out = self.fx.run_it()
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertEqual(self.fx.snapshot(), before)
-        self.assertIn('%s: after the kit plugin is enabled, add 4 allow rules for the kit plugin\'s MCP tools' % self.fx.s2, out)
+        self.assertIn('%s: after the kit plugin is enabled, add 5 allow rules for the kit plugin\'s MCP tools' % self.fx.s2, out)
         self.assertIn('remove 2 kit SessionStart entries the plugin runs', out)
         self.assertIn('backup: settings.json.machine-setup-%s-plugin-settings.bak' % TODAY, out)
         diff = [l.strip() for l in out.splitlines()]                 # the diff on the file as it is now

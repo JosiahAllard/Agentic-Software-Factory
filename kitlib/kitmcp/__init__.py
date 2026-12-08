@@ -1,9 +1,12 @@
 """The kit's own MCP servers (docs/mcp-port.md; docs/modules/kitmcp-design.md): the kit's tools as
 MCP tools, each calling the kitlib function its CLI calls, over the kitlib.mcpwire shell.
 
-  server.py   Server(tools), the one server over a tool module: the session read once at start,
-              the error results, refusal(exc) and checkout(args)
+  server.py   Server(tools), the one server over a tool module: the session (and, for a write
+              server, the role's ceiling) read once at start, the error results, refusal(exc) and
+              checkout(args)
   read.py     the `kit` server's read tools (F1): TOOLS and a handler per tool
+  coord.py    the `kit-coord` server's coordinator tools (F3): worktree_new, worktree_remove,
+              design_review_publish
 
 The server names are kitlib.host.content.KIT_SERVERS, never restated here. SERVERS maps each name
 that is built to its tool module's import path; a KIT_SERVERS name it does not hold is not built
@@ -12,7 +15,7 @@ kitlib.lockmcp.tool_prefix(host, server=<name>) + the tool.
 """
 import importlib
 
-SERVERS = {'kit': 'kitlib.kitmcp.read'}
+SERVERS = {'kit': 'kitlib.kitmcp.read', 'kit-coord': 'kitlib.kitmcp.coord'}
 
 
 def tool_module(name):

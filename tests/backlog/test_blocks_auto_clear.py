@@ -213,7 +213,7 @@ class LeadUntilOnOwner(unittest.TestCase):
 
     def test_a_lead_never_ends_a_hold_set_by_hand(self):
         # review finding 1: `owner` held by hand (no `until: owner` line) keeps its own end, as
-        # the hub's park leaves it; only the owner or the PM schedules it
+        # the hub's park leaves it; only the owner schedules it
         self.seed()
         self.ok(None, 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?')
         shown = self.ok(None, 'show', 'FOO')
@@ -222,21 +222,20 @@ class LeadUntilOnOwner(unittest.TestCase):
                                     'until A-103 is decided', '--until', form)
             self.assertEqual(rc, 2, out)
             self.assertIn('held on the owner by hand', out)
-            self.assertIn('The owner or the PM sets it (the backlog action `unblock-owner`', out)
+            self.assertIn('The owner sets it (the backlog action `unblock-owner`', out)
         self.assertEqual(self.ok(None, 'show', 'FOO'), shown)       # nothing written
-        self.ok('pm', 'block', 'FOO', '--on', 'owner', '--reason', 'until A-103 is decided',
+        self.ok(None, 'block', 'FOO', '--on', 'owner', '--reason', 'until A-103 is decided',
                 '--until', LEAD_FORMS[2])
         self.assertIn('until: owner %s' % LEAD_FORMS[2], self.ok(None, 'show', 'FOO'))
 
-    def test_the_owner_and_the_pm_are_unchanged(self):
+    def test_the_owner_is_unchanged(self):
         self.seed()
-        for mark in ('pm', None):
-            self.ok(mark, 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
-                    '--until', LEAD_FORMS[0])
-            rc, out = self.run_tool(mark, 'block', 'FOO', '--on', 'owner', '--reason',
-                                    'until A-103 is decided', '--until', 'record:Kit:BAR closed')
-            self.assertEqual(rc, 2, out)
-            self.assertIn('`owner` ends only on an owner event', out)   # USAGE, not the role
+        self.ok(None, 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
+                '--until', LEAD_FORMS[0])
+        rc, out = self.run_tool(None, 'block', 'FOO', '--on', 'owner', '--reason',
+                                'until A-103 is decided', '--until', 'record:Kit:BAR closed')
+        self.assertEqual(rc, 2, out)
+        self.assertIn('`owner` ends only on an owner event', out)   # USAGE, not the role
         self.assertIn('until: owner todo:T-101 done', self.ok(None, 'show', 'FOO'))
 
 

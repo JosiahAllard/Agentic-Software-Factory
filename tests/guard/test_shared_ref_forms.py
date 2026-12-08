@@ -231,13 +231,13 @@ class Sessions(SharedRefBase):
               'git fast-import')
 
     def test_coordinator_and_other_jailed_marks_are_held(self):
-        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT):
+        for env in (tj.COORDINATOR, tj.DEEP, tj.CONSULTANT, tj.PM):
             for text in self.WRITES:
                 with self.subTest(text, env=env):
                     self.refused(self.session(text, env))
 
-    def test_the_pm_the_owner_and_an_unheld_mark_are_not(self):
-        for env in (tj.PM, {}, tj.PLAIN):
+    def test_the_owner_and_an_unheld_mark_are_not(self):
+        for env in ({}, tj.PLAIN):
             for text in self.WRITES:
                 with self.subTest(text, env=env):
                     d = self.session(text, env)

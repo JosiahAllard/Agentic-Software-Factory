@@ -197,6 +197,22 @@ def base_commit(base):
     return low if gitrefs.is_sha(low) else None
 
 
+def check_args(branch, existing, base):
+    """Why create() should not be asked for `branch` (`existing`: resume it) from `base` (a branch
+    name, a full commit hash or None), or None: the argument checks tools/new_worktree.py and the
+    kit-coord tool worktree_new share. Pure."""
+    if not branch_ok(branch, existing):
+        return ('%r is not a %s branch name: <area>/<slug>, ASCII letters, digits, _ . -, each part '
+                'starting with a %s' % (branch, 'resumable' if existing else 'new',
+                                        'letter or digit (area lowercase)' if existing
+                                        else 'lowercase letter or digit'))
+    if base is not None and (not base.strip() or base.startswith('-')):
+        return '--base needs a branch name or a full commit hash'
+    if existing and base_commit(base):
+        return '--base COMMIT starts a new branch: --existing resumes one at its own tip'
+    return None
+
+
 def approval_base(value, client=None):
     """`(base commit, None)` of the owner approval `value` (hub:A-<n>), or `(None, why)`. The hub
     is asked as commit.py asks it (kitlib.ownerfiles.apply: doc_id, hub_client, fetch,

@@ -1,8 +1,9 @@
 """An unblock that opens a record whose pull a `block` stopped gives the pull back while its branch
 still holds the stopped tip, unlanded (kitlib.backlog.plan_claim restore_pull, plan_hold
-plan_unblock and plan_answer; docs/backlog.md "Commands", the block/unblock row). A scope that
-collides with another live pull or folds into one's work is never restored: that is a lead's call
-(the pull-collision row). A record opened any other way (dependent_rewrites) gets a line that ends
+plan_unblock and plan_answer; docs/backlog.md "Commands", the block/unblock row), with its
+`pulled_session`. A scope that now collides with another live pull or folds into one's work, or
+whose fold cannot be told, is restored all the same and each overlap is named, on a `warning:`
+line and in the Unblocked body line. A record opened any other way (dependent_rewrites) gets a line that ends
 the stopped pull, so no later unblock revives it."""
 import os
 import unittest
@@ -139,6 +140,15 @@ class Unblock(RestoreCase):
         self.assert_pulled('FOO', OTHER)
         self.assertIn('  resume on %s at %s (stopped at %s)' % (OTHER, head[:10], stopped[:10]),
                       change.lines)
+
+    def test_a_stop_that_keeps_no_branch_writes_no_session_line(self):
+        self.pulled(pulled_session='kit-a')
+        self.repo.git('branch', '-D', OTHER)
+        self.block()
+        body = self.get('FOO').body
+        self.assertIn('Blocked on owner', body)
+        self.assertNotIn('Stopped on branch', body)
+        self.assertNotIn('Stopped pull session:', body)
 
     def test_a_dead_branch_opens_the_record_as_before(self):
         self.pulled()
@@ -287,6 +297,24 @@ class Unblock(RestoreCase):
         self.advance(NEWCOMER, start=start)
         self.seed(priced('BAR', state='pulled', pulled_at=TODAY, pulled_by=NEWCOMER,
                          scope='area/bar/**'))
+
+    def test_a_branch_git_cannot_answer_for_is_restored_as_cannot_tell(self):
+        self.pulled(scope='area/foo/**')
+        self.block()
+        self.newcomer_pull()
+        real = plan_narrow._one_branch
+
+        def one_branch(ctx, name, *args):
+            if name == NEWCOMER:
+                raise Failure('git broke reading the newcomer')
+            return real(ctx, name, *args)
+        with mock.patch.object(plan_narrow, '_one_branch', one_branch):
+            change = self.unblock()
+        self.assert_pulled('FOO', OTHER)
+        self.assert_named(change, "cannot tell whether its scope folds into %s's work (git could "
+                                  "not answer)" % NEWCOMER)
+        self.assertIn('    %s: git broke reading the newcomer' % NEWCOMER, change.lines)
+        self.assertNotIn('git broke', self.get('FOO').body)
 
     def test_a_code_main_that_does_not_resolve_is_not_restored(self):
         # Whether the stopped tip landed cannot be told: the record opens for a lead.

@@ -450,6 +450,119 @@ class TextReads(Fixture):
         self.assertNotIn('test_lister', self.select('tools/a.py'))
 
 
+class ScanUnchanged(unittest.TestCase):
+    """One tree holding every edge rule, scanned in both modes: the whole result is pinned, so a change
+    to how the scan walks a tree cannot change what it finds. EXPECTED was taken from the scan that
+    walked each tree once per rule."""
+
+    FILES = {
+        'tools/a.py': 'X = 1\n',
+        'tools/b.py': 'import a\nfrom c import Y\n',
+        'tools/c.py': 'Y = 2\ndef f():\n    import d\n',
+        'tools/d.py': "import importlib\nM = importlib.import_module('e')\n",
+        'tools/e.py': 'Z = 3\n',
+        'tools/dyn.py': 'import importlib\ndef g(n):\n    return importlib.import_module(n)\n',
+        'tools/pyc.py': ("import subprocess, sys\nCODE = 'import a'\n"
+                         "subprocess.run([sys.executable, '-c', CODE])\n"
+                         "subprocess.run([sys.executable, '-c', 'from b import x'])\n"),
+        'tools/named.py': "SCRIPT = 'tools/c.py'\n",
+        # One module: a call carrying '-c' beside a text read; each rule sees its own node.
+        'tools/reader.py': ('"""Reads y."""\nimport sys\nCODE = \'import e\'\n'
+                            'def run(*a):\n    pass\n'
+                            'def go():\n    run(sys.executable, \'-c\', CODE)\n'
+                            "    with open('tools/y.py', encoding='utf-8') as fh:\n"
+                            '        return fh.read()\n'),
+        'tools/y.py': 'import a\n',
+        # ONE call both carries '-c' and runs code: the text read beside it stays transitive.
+        'tools/runner.py': ("PY = 'x'\nCODE = 'import c'\nclass L(object):\n"
+                            '    def source_to_code(self, *a):\n        pass\n'
+                            'L().source_to_code(PY, \'-c\', CODE)\n'
+                            "TEXT = open('tools/e.py', encoding='utf-8').read()\n"),
+        # An unresolved '-c' falls back to every str constant, the docstring too.
+        'tools/quiet.py': ('"""Runs code: import e."""\nimport subprocess, sys\n'
+                           "def go(code):\n    subprocess.run([sys.executable, '-c', code])\n"),
+        'tools/helper_case.py': 'import unittest\n\nclass H(unittest.TestCase):\n    pass\n',
+        'tools/names_test.py': "T = 'tools/test_a.py'\n",
+        'tools/broken.py': 'def (\n',
+        'tools/test_broken.py': 'def (\n',
+        'tools/test_a.py': 'import a\n' + TESTCASE,
+        'tools/test_b.py': 'import b\nimport helper_case\n' + TESTCASE,
+        'tools/test_reader.py': 'import reader\n' + TESTCASE,
+        'tools/test_naming.py': "P = 'tools/runner.py'\n" + TESTCASE,
+        'scripts/run_it.py': '"""Names quiet.py for the reader."""\nimport a\nX = \'reader.py\'\n',
+        'scripts/go.ps1': '# pyc.py\npython tools/named.py\n',
+    }
+    DATA = {'dynamic_imports': {'dyn': [['e'], 'a computed name']}}
+    PARSED = 19                 # the .py files that parse: tools 18 (two broken), scripts 1
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix='tool_deps_unchanged_')
+        self.addCleanup(shutil.rmtree, self.root, True)
+        for rel, text in self.FILES.items():
+            path = os.path.join(self.root, *rel.split('/'))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as fh:
+                fh.write(text)
+
+    def scan(self, mode):
+        data = dict(self.DATA, mentions=mode, sources=['scripts/*'] if mode == 'tokens' else [])
+        return tool_deps.scan(None, tool_deps.config(data=data), self.root)
+
+    @staticmethod
+    def flat(g):
+        return {'deps': {k: sorted(v) for k, v in sorted(g.deps.items())},
+                'imports': {k: sorted(v) for k, v in sorted(g.imports.items())},
+                'reads': {k: sorted(v) for k, v in sorted(g.reads.items()) if v},
+                'tests': sorted(g.tests),
+                'sources': {k: [sorted(t), sorted(i)] for k, (t, i) in sorted(g.sources.items())}}
+
+    def test_the_scan_result_is_unchanged_in_both_modes(self):
+        # Both modes build the same path graph; only "tokens" fills sources.
+        got = {m: self.flat(self.scan(m)) for m in ('path', 'tokens')}
+        self.assertEqual(got, {'path': dict(EXPECTED['graph'], sources={}),
+                               'tokens': dict(EXPECTED['graph'], sources=EXPECTED['sources'])})
+
+
+EXPECTED = {
+    'graph': {
+        'deps': {'a': [], 'b': ['a', 'c'], 'broken': [], 'c': ['d'], 'd': ['e'], 'dyn': ['e'], 'e': [],
+                 'helper_case': [], 'named': ['c'], 'names_test': [], 'pyc': ['a', 'b'], 'quiet': ['e'],
+                 'reader': ['e', 'y'], 'runner': ['c', 'e'], 'test_a': ['a'], 'test_b': ['b', 'helper_case'],
+                 'test_broken': [], 'test_naming': ['runner'], 'test_reader': ['reader'], 'y': ['a']},
+        'imports': {'a': [], 'b': ['a', 'c'], 'broken': [], 'c': ['d'], 'd': ['e'], 'dyn': ['e'], 'e': [],
+                    'helper_case': [], 'named': [], 'names_test': [], 'pyc': ['a', 'b'], 'quiet': ['e'],
+                    'reader': ['e'], 'runner': ['c'], 'test_a': ['a'], 'test_b': ['b', 'helper_case'],
+                    'test_broken': [], 'test_naming': [], 'test_reader': ['reader'], 'y': ['a']},
+        'reads': {'reader': ['y']},
+        'tests': ['test_a', 'test_b', 'test_broken', 'test_naming', 'test_reader'],
+    },
+    'sources': {
+        'scripts/go.ps1': [['named.py', 'python', 'tools'], []],
+        'scripts/run_it.py': [['reader.py'], ['a']],
+        'tools/a.py': [[], []],
+        'tools/b.py': [[], ['a', 'c']],
+        'tools/broken.py': [['def'], []],
+        'tools/c.py': [[], ['d']],
+        'tools/d.py': [['e'], ['e', 'importlib']],
+        'tools/dyn.py': [[], ['e', 'importlib']],
+        'tools/e.py': [[], []],
+        'tools/helper_case.py': [[], ['unittest']],
+        'tools/named.py': [['c.py', 'tools'], []],
+        'tools/names_test.py': [['test_a.py', 'tools'], []],
+        'tools/pyc.py': [['-c', 'a', 'b', 'from', 'import', 'x'], ['a', 'b', 'subprocess', 'sys', 'x']],
+        'tools/quiet.py': [['-c'], ['e', 'subprocess', 'sys']],
+        'tools/reader.py': [['-c', 'e', 'import', 'tools', 'utf-8', 'y.py'], ['e', 'sys']],
+        'tools/runner.py': [['-c', 'c', 'e.py', 'import', 'tools', 'utf-8', 'x'], ['c']],
+        'tools/test_a.py': [[], ['a', 'unittest']],
+        'tools/test_b.py': [[], ['b', 'helper_case', 'unittest']],
+        'tools/test_broken.py': [['def'], []],
+        'tools/test_naming.py': [['runner.py', 'tools'], ['unittest']],
+        'tools/test_reader.py': [[], ['reader', 'unittest']],
+        'tools/y.py': [[], ['a']],
+    },
+}
+
+
 @both_tables
 class PinnedInPieces(unittest.TestCase):
     """The "path" repository's in-piece pinned entries resolve through the pieces table: the same modules

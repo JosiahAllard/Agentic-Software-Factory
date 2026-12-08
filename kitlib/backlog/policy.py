@@ -17,10 +17,15 @@ take (top_only); every other row is this check's, as the session.
   by_design_refusal(session, environ, tree)
                                 Refusal when --session names a by-design kit writer and the
                                 session is not the owner's own unmarked shell
-  given_of(args)                what tools/backlog.py's parsed arguments give, for sort
+  Request, Changes, VERB_FIELDS one write, typed: tools/backlog.py's arguments and a kit-records
+                                tool's parameters alike; each write verb's required and optional words
+  request(verb, rid, changes, **words), request_of(verb, params)
+                                a Request from words, or from a kit-records call's arguments
+  given_of(req)                 what a Request gives, for sort
+  top_refusal(tool, params)     why a subagent's kit-records call could take a TOP-only row, or None
   read_argv(words)              what a backlog.py command line gives (the guard's reader), as an Argv
-  check(args, ctx, snap, environ, tree)
-                                tools/backlog.py's check: raises Refusal when its role may not
+  check(req, ctx, snap, environ, tree)
+                                a write's check (kitlib.backlog.write): raises Refusal when its role may not
                                 take a row, or a topic session writes a record not batched for
                                 its branch (batch_refusal); else the rows it sorted
   batch_refusal(role, verb, rid, rec, branch)
@@ -47,7 +52,7 @@ import re
 from . import conditions as condmod
 from . import record as rmod
 from . import roles
-from .errors import Refusal
+from .errors import Refusal, Usage
 
 READS = roles.ACTIONS['read'].verbs
 # The topic session's mark (content/roles/topic.md): a builder whose writes name only the records
@@ -311,37 +316,150 @@ def _until_given(value):
     return value if isinstance(value, str) and value.strip() else True
 
 
-def given_of(args):
-    """sort's `given` from tools/backlog.py's parsed arguments (an argparse Namespace)."""
-    from .opener import FIELD_FLAGS
-    changes = [(key, getattr(args, 'f_' + key)) for key in FIELD_FLAGS
-               if getattr(args, 'f_' + key, None) is not None]
-    edited = [p for flag in ('add_scope', 'drop_scope') for p in getattr(args, flag, None) or ()]
-    if edited:                  # `--add-scope` / `--drop-scope` are a `scope` write
-        changes.append(('scope', edited))
-    given = given_of_set(changes, list(getattr(args, 'unset', None) or ()),
-                         '' if getattr(args, 'body_file', None) else None)
-    on = getattr(args, 'on', None)
+# --- the typed write request ----------------------------------------------------------------------
+
+# One write, as tools/backlog.py's arguments (its request_of_args) and a kit-records tool's
+# parameters (request_of) both give it: `changes` a Changes for `set`, else None; `words` every
+# VERB_FIELDS name of the verb, a default for one not given. The `body` word is the text itself.
+Request = collections.namedtuple('Request', 'verb id changes words')
+# `fields`: [(key, [values])] of `set --<key>`; `unset`, `add_scope`, `drop_scope`: lists.
+Changes = collections.namedtuple('Changes', 'fields unset add_scope drop_scope')
+
+# Each write verb's own words, (required, optional), named as tools/backlog.py's arguments are:
+# its `required=True` set (and positionals), written once. kitlib.backlog.write.inputs refuses a
+# request without a required one; kitlib.kitmcp.records builds each tool's schema from it.
+VERB_FIELDS = {
+    'add': (('summary', 'found_on', 'why_not_folded'),
+            ('scope', 'uses', 'effort', 'ref', 'reopen', 'body')),
+    'set': ((), ('body',)),
+    'block': ((), ('on', 'reason', 'owner_ask', 'until')),
+    'unblock': ((), ('on', 'reason')),
+    'pull': ((), ('reason', 'blocker')),
+    'release': (('reason',), ()),
+    'close': (('reason',), ()),
+    'clear-review': (('reason',), ()),
+    'retire': (('why',), ()),
+    'delete': (('why',), ()),
+    'set-status': (('status',), ('q',)),
+    'unpark': ((), ()),
+    'retarget': (('old', 'new'), ('apply',)),
+    'uncite': ((), ('apply',)),
+    'catch-up': (('apply',), ()),
+}
+# The verbs that name no record (every other write takes `id`).
+NO_ID = ('retarget', 'uncite', 'catch-up')
+# The default of a word not given, as tools/backlog.py's parser has it (None for any other).
+WORD_DEFAULTS = {('add', 'scope'): list, ('add', 'uses'): list, ('add', 'reopen'): bool,
+                 ('block', 'on'): list, ('retarget', 'apply'): bool, ('uncite', 'apply'): bool}
+# A kit-records backlog_set's own keys beside the verb's words: the pricing fields (to Changes.fields,
+# as `--priority` and the rest) and the scope edits.
+SET_FIELDS = ('priority', 'priority_by', 'effort')
+SET_PARAMS = SET_FIELDS + ('add_scope', 'drop_scope')
+
+
+def verb_words(verb, given=()):
+    """Every word of the write verb `verb` (VERB_FIELDS: required, then optional). Usage for a
+    verb that is not a write, or for a name in `given` the verb does not take: the one check of
+    both, which request and kitlib.backlog.write.inputs share."""
+    if verb not in VERB_FIELDS:
+        raise Usage('`%s` is not a write verb: a request is for %s' % (verb, ', '.join(VERB_FIELDS)))
+    required, optional = VERB_FIELDS[verb]
+    names = required + optional
+    odd = sorted(set(given) - set(names))
+    if odd:
+        raise Usage('`%s` takes no `%s`; its words are %s'
+                    % (verb, '`, `'.join(odd), ', '.join(names) or 'none'))
+    return names
+
+
+def request(verb, rid=None, changes=None, **words):
+    """A Request for `verb`, each word of the verb not in `words` at its default
+    (WORD_DEFAULTS). Usage for a word the verb does not take."""
+    names = verb_words(verb, words)
+    full = {}
+    for name in names:
+        made = WORD_DEFAULTS.get((verb, name))
+        full[name] = words[name] if name in words else made() if made else None
+    if verb == 'set' and changes is None:
+        changes = Changes([], [], [], [])
+    return Request(verb, rid, changes, full)
+
+
+def request_of(verb, params):
+    """The Request a kit-records tool call for `verb` with `params` (its argument dict) makes:
+    `checkout` dropped (the handler opens the store with it), `id` the record; for `set`,
+    SET_FIELDS to Changes.fields and `add_scope` / `drop_scope` to Changes; every other key a
+    word of the verb. Usage for any other key. A value None is not given."""
+    if not isinstance(params, dict):
+        raise Usage('the arguments of `%s` must be an object' % verb)
+    verb_words(verb)
+    rid, words = None, {}
+    fields, add, drop = [], [], []
+    for key, value in params.items():
+        if key == 'checkout' or value is None:
+            continue
+        if key == 'id' and verb not in NO_ID:
+            rid = value
+        elif verb == 'set' and key in SET_FIELDS:
+            fields.append((key, [str(value)]))
+        elif verb == 'set' and key in ('add_scope', 'drop_scope'):
+            (add if key == 'add_scope' else drop).extend(value)
+        else:
+            words[key] = value
+    return request(verb, rid, Changes(fields, [], add, drop) if verb == 'set' else None, **words)
+
+
+def given_of(req):
+    """sort's `given` from a Request."""
+    words, ch = req.words, req.changes
+    changes, unset = [], []
+    if ch is not None:
+        changes = [(key, list(vals)) for key, vals in ch.fields]
+        edited = list(ch.add_scope) + list(ch.drop_scope)
+        if edited:              # `--add-scope` / `--drop-scope` are a `scope` write
+            changes.append(('scope', edited))
+        unset = list(ch.unset)
+    given = given_of_set(changes, unset, '' if words.get('body') is not None else None)
+    on = words.get('on')
+    apply = words.get('apply')
     given.update({
-        'owner_ask': getattr(args, 'owner_ask', None) is not None,
-        'until': _until_given(getattr(args, 'until', None)),
+        'owner_ask': words.get('owner_ask') is not None,
+        'until': _until_given(words.get('until')),
         'on': on if isinstance(on, list) else [on] if on else [],
-        'apply': (getattr(args, 'apply', None) is not None if args.verb == 'catch-up'
-                  else bool(getattr(args, 'apply', None)))})     # `catch-up --apply` alone counts
+        'apply': apply is not None if req.verb == 'catch-up' else bool(apply)})
     return given
 
 
-def check(args, ctx, snap, environ=None, tree=None):
-    """tools/backlog.py's own check before a write plans: Refusal when the session's role
-    (cli_role) may not take a row the write sorts into. `snap` (None for catch-up) gives the
-    record; OWN_PULL holds when the record is pulled by the branch the write acts as. Returns the
-    rows it sorted (sort's names), for the audit log (kitlib.backlog.audit)."""
+def top_refusal(tool, params):
+    """The refusal text when the kit-records tool `tool` (`backlog_<verb>`) with `params` (read as
+    request_of reads them) could take a row only the owner may take (top_only of the strictest
+    sort: no record read), or None, as for another tool or params the server refuses as a usage
+    error: the guard's check of a subagent's kit-records call, as backlog-role sorts a subagent's
+    backlog.py run."""
+    if not tool.startswith('backlog_'):
+        return None
+    verb = tool[len('backlog_'):]
+    try:
+        top = top_only(sort(verb, given_of(request_of(verb, params)), None))
+    except (Usage, TypeError, ValueError, AttributeError):
+        return None
+    if not top:
+        return None
+    return ('%s (kitlib/backlog/roles.py); a subagent never takes it'
+            % '; '.join(row_text(name) for name in top))
+
+
+def check(req, ctx, snap, environ=None, tree=None):
+    """The write's check before it plans (kitlib.backlog.write.run): Refusal when the session's
+    role (cli_role) may not take a row the Request `req` sorts into. `snap` (None for catch-up)
+    gives the record; OWN_PULL holds when the record is pulled by the branch the write acts as.
+    Returns the rows it sorted (sort's names), for the audit log (kitlib.backlog.audit)."""
     role = cli_role(environ, tree)
-    rid = getattr(args, 'id', None)
+    rid = req.id
     rec = snap.get(rid) if snap is not None and rid else None
     # a record the store does not hold: the plan refuses it by its own words (NOT FOUND), or
     # `add` makes it, so it sorts as unheld and unpriced
-    rows = sort(args.verb, given_of(args), _Absent() if rec is None and snap is not None else rec)
+    rows = sort(req.verb, given_of(req), _Absent() if rec is None and snap is not None else rec)
     facts = ()
     branch = None
     if rec is not None:
@@ -357,7 +475,7 @@ def check(args, ctx, snap, environ=None, tree=None):
         why = unowned(tree) if role is None and sessionmark.mark(environ) is None else None
         raise Refusal('%s (kitlib/backlog/roles.py)%s; ask a session whose role may'
                       % (text, '; unmarked but not the owner: %s' % why if why else ''))
-    text = batch_refusal(role, args.verb, rid, rec, branch)
+    text = batch_refusal(role, req.verb, rid, rec, branch)
     if text:
         raise Refusal(text)
     return rows

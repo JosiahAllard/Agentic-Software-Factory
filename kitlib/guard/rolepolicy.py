@@ -35,7 +35,9 @@ the owner's is `main`, held to the mode `main` is given.
                   list its capability (KIT_SERVERS; kitlib.content.role_lists: or `capabilities:
                   all`), the role as role_of reads it over the role files; `main` lists nothing. The
                   owner's own session, the `kit` read server and every other server pass. By prefix
-                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is
+                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is.
+                  A subagent's kit-records call that could take an owner-only row is refused first
+                  (kitlib.backlog.policy.top_refusal), whatever its role; the server refuses it too
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
@@ -322,12 +324,10 @@ def _python_opts(args):
             k += 2 if name in PY_VALUE_LONG and '=' not in a else 1
             continue
         for j, ch in enumerate(a[1:], 1):       # a cluster: -Bc "...", -Wignore, -OO
-            if ch in 'cm':
-                return FINITE                   # the rest of the word or the next is the command
+            if ch in 'cm' or ch in PY_INFO:
+                return FINITE                   # -c, -m: the rest of the word or the next is the command; -V, -h: info
             if ch == 'i':
                 return INTERACTIVE, a
-            if ch in PY_INFO:
-                return FINITE
             if ch in PY_VALUE:
                 k += 0 if j + 1 < len(a) else 1  # -Wignore holds its value; -W ignore takes the next
                 break
@@ -377,12 +377,10 @@ def _ps_opts(args):
             return NOEXIT, a
         if _ps_key(key, ('interactive',), ('i',)):
             return INTERACTIVE, a
-        if _ps_key(key, ('encodedcommand',), ('e', 'ec')):
+        if _ps_key(key, ('encodedcommand',), ('e', 'ec')) or key in PS_INFO:
             return FINITE
         if _ps_key(key, ('command',), ('c',)) or _ps_key(key, ('file',), ('f',), 2):
             return STDIN if k + 1 < len(args) and args[k + 1] == '-' else FINITE
-        if key in PS_INFO:
-            return FINITE
         k += 2 if _ps_key(key, PS_VALUE_NAMES, PS_VALUE_SHORT) else 1
     return None
 
@@ -390,12 +388,10 @@ def _ps_opts(args):
 def _cmd_opts(args):
     """cmd's own switches (lower case): /c (or /r) runs a command and ends them, /k stays open."""
     for a in args:
-        if a.startswith(('/c', '/r')):
+        if a.startswith(('/c', '/r')) or a == '/?':
             return FINITE
         if a.startswith('/k'):
             return INTERACTIVE, a
-        if a == '/?':
-            return FINITE
     return None
 
 
@@ -541,6 +537,12 @@ def kit_grant(action, ctx):
     server = next((s for s in WRITE_SERVERS if tool.startswith(rules.host_mcp_prefix(profile, s))), None)
     if server is None or rules.is_owner_session(action, ctx):
         return None
+    if server == 'kit-records' and rules.subagent(action):
+        from kitlib.backlog import policy
+        top = policy.top_refusal(tool[len(rules.host_mcp_prefix(profile, server)):], getattr(action, 'params', None))
+        if top:
+            return _deny('kit-mcp-grant', rules.tag_role(action), top,
+                         'Report the change to your caller: the owner runs it in their own shell.')
     kit = getattr(ctx, 'kit', None)
     role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
     cap = KIT_SERVERS[server]

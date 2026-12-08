@@ -48,6 +48,13 @@
         "${CLAUDE_PLUGIN_ROOT}/mcp/kit_server.py",
         "kit-coord"
       ]
+    },
+    "kit-records": {
+      "command": "python",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/kit_server.py",
+        "kit-records"
+      ]
     }
   }
 }

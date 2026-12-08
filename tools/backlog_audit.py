@@ -9,6 +9,7 @@ in the PM data worktree) for the last N days (default 1) and the machine's audit
              log line names by its store commit
   UNKNOWN    a store commit whose subject no backlog.py verb wrote
   UNMAPPED   a log line in the window whose role is `-` or not in the role map
+  SESSIONLESS  a log line in the window written over MCP (`via: mcp`) whose session is `-`
 and counts the writes that add no line by design (the landing's close, the Action Hub's, the daily
 full run's pricing). `--all` also lists the changes a line covers and those by-design writes. It
 writes no record, no log line and no checkout file. By default a ref or branch store is fetched

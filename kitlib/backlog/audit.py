@@ -1,5 +1,5 @@
 """The backlog's audit log (docs/backlog.md "Audit log"): one JSON line per write whose rows carry
-an AUDITED risk (kitlib/backlog/roles.py), appended by tools/backlog.py after the store write
+an AUDITED risk (kitlib/backlog/roles.py), appended by kitlib.backlog.write after the store write
 publishes it, to `<pm_data>/audit/backlog.jsonl` (the machine config's pm_data.path;
 kitlib.config.pmdata). The folder is made on the first write and left untracked: nothing commits it and
 nothing may count on its being committed. Only the tool writes there; the guard refuses every
@@ -7,20 +7,22 @@ other session's write (docs/guard.md rule `pm-data-audit`).
 
 A line holds FIELDS, never the command's text: the verb, the record id, the session's role as the
 tool's own check reads it (kitlib.backlog.policy.cli_role), the session's name (`--session`, else
-the launcher's PM_KIT_SESSION_NAME), the UTC time, and the store commit the write published.
-MISSING stands for a value that is absent, and for a role the map does not list.
+the launcher's PM_KIT_SESSION_NAME), the UTC time, the store commit the write published, and
+`via`, the writer: CLI (tools/backlog.py) or MCP (a kit-records tool call; kitlib.kitmcp.records,
+whose session is the server's PM_KIT_SESSION_NAME). A line written before `via` was a field reads
+as CLI (audit_check). MISSING stands for a value that is absent, and for a role the map does not list.
 tools/backlog_audit.py (kitlib.backlog.audit_check) reads the log against the store's history.
 
   audited(rows)                      true when a row of `rows` (policy.sort's names) is AUDITED
   role_of(environ)                   the session's role for the line
   session_of(given, environ)         the session's name for the line
-  entry(verb, rid, role, session, sha, now)
+  entry(verb, rid, role, session, sha, now, via)
                                      the line's fields, in FIELDS order
   log_path(pm_data)                  <pm_data>/audit/backlog.jsonl
   pm_data_path(home)                 (pm_data.path or None, why it cannot be read or None)
   append(pm_data, fields)            make the folder when it is missing and append the line;
                                      OSError when it cannot
-  after_write(verb, rid, rows, sha, session, environ, home, now)
+  after_write(verb, rid, rows, sha, session, environ, home, now, via)
                                      the whole step: None when there is nothing to say, else
                                      (label, text), NOTE or WARNING, for the tool to print
 """
@@ -35,8 +37,9 @@ from . import roles
 
 FOLDER = 'audit'
 FILE = 'backlog.jsonl'
-FIELDS = ('verb', 'id', 'role', 'session', 'utc', 'store_sha')
+FIELDS = ('verb', 'id', 'role', 'session', 'utc', 'store_sha', 'via')
 MISSING = '-'
+CLI, MCP = 'cli', 'mcp'            # `via`: the writer
 NOTE, WARNING = 'NOTE', 'WARNING'
 
 
@@ -54,10 +57,10 @@ def session_of(given, environ=None):
     return given or (env.get(sessionmark.SESSION_NAME_ENV) or '').strip() or MISSING
 
 
-def entry(verb, rid, role, session, sha, now=None):
+def entry(verb, rid, role, session, sha, now=None, via=CLI):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     utc = now.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    values = (verb, rid, role, session, utc, sha)
+    values = (verb, rid, role, session, utc, sha, via)
     return collections.OrderedDict((k, v or MISSING) for k, v in zip(FIELDS, values))
 
 
@@ -83,7 +86,7 @@ def append(pm_data, fields):
     return path
 
 
-def after_write(verb, rid, rows, sha, session=None, environ=None, home=None, now=None):
+def after_write(verb, rid, rows, sha, session=None, environ=None, home=None, now=None, via=CLI):
     if not audited(rows):
         return None
     path, why = pm_data_path(home)
@@ -93,7 +96,7 @@ def after_write(verb, rid, rows, sha, session=None, environ=None, home=None, now
     if not path:
         return NOTE, ('no audit line: the machine config names no pm_data, so there is no '
                       '<pm_data>/%s/%s to append to' % (FOLDER, FILE))
-    fields = entry(verb, rid, role_of(environ), session_of(session, environ), sha, now)
+    fields = entry(verb, rid, role_of(environ), session_of(session, environ), sha, now, via)
     try:
         append(path, fields)
     except OSError as exc:

@@ -1070,7 +1070,7 @@ class PmDataStore(unittest.TestCase):
         self.assertEqual(self.status(), [])
         before = self.head()
         with mock.patch.object(opener, 'open_store', wraps=opener.open_store) as opened, \
-                mock.patch.object(backlog_tool, 'planner', wraps=backlog_tool.planner) as planned:
+                mock.patch.object(opener, 'planner', wraps=opener.planner) as planned:
             rc, out = self.tool('set', 'BAR', '--summary', 'renamed by the tool')
         self.assertEqual(rc, 0, out)
         self.assertEqual(opened.call_args.kwargs['session'], 'kit-test')

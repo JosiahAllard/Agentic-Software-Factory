@@ -847,11 +847,12 @@ class KitGrant(unittest.TestCase):
                 f.write(('---\nname: %s\ndescription: A test role.\ntier: light\nsandbox: workspace-write\n'
                          'capabilities: %s\n---\nbody\n' % (name, caps)).encode())
 
-    def mcp(self, server, name, role=None, profile=None):
+    def mcp(self, server, name, role=None, profile=None, params=None):
         from kitlib.host import agentname
         fmt = (profile or self.w.ctx().host_profile()).mcp_tool_format
         return Action('mcp', tool=fmt.format(plugin='pm-kit', server=server, tool=name), cwd=self.w.wt,
-                      agent='a1' if role else None, agent_role=agentname.bare('pm-kit:' + role) if role else None)
+                      agent='a1' if role else None, agent_role=agentname.bare('pm-kit:' + role) if role else None,
+                      params=params)
 
     def verdict(self, action, **kw):
         d = decide(action, self.w.ctx(**kw))
@@ -894,6 +895,44 @@ class KitGrant(unittest.TestCase):
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'coordinator'}), ('deny', 'kit-mcp-grant'))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'plain'}), ('deny', 'kit-mcp-grant'))
+
+    def test_a_subagents_records_call_that_could_take_an_owner_row_is_refused(self):
+        """A kit-records backlog_<verb> call whose params could take a row only the owner may take
+        (kitlib.backlog.policy.top_refusal, no record read) is refused for a subagent, whatever its
+        role grants: `capabilities: all` too."""
+        for name, params, row in (('backlog_retire', {'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'}, 'close-held'),
+                                  ('backlog_close', {'checkout': 'C:/r', 'id': 'A-1', 'reason': 'done'}, 'close-held'),
+                                  ('backlog_unblock', {'checkout': 'C:/r', 'id': 'A-1'}, 'unblock-owner')):
+            for role in ('pm', 'recorder'):
+                with self.subTest(tool=name, role=role):
+                    d = decide(self.mcp('kit-records', name, role, params=params), self.w.ctx())
+                    self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
+                    self.assertIn('`%s`' % row, d.reason)
+                    self.assertIn('a subagent never takes it', d.reason)
+                    self.assertTrue(d.reason.endswith('[kit guard: rule=kit-mcp-grant role=subagent]'), d.reason)
+
+    def test_a_records_call_with_no_owner_row_or_unreadable_params_goes_to_the_server(self):
+        """No owner row: the grant alone decides. Params the server refuses as a usage error (an
+        unknown word, a non-object) or none pass here; the server's own check refuses them."""
+        ok = {'checkout': 'C:/r', 'id': 'A-1', 'body': 'more'}
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_set', 'pm', params=ok)), ('allow', None))
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_set', 'analyst', params=ok)),
+                         ('deny', 'kit-mcp-grant'))   # the grant still holds
+        for params in (None, ['x'], {'checkout': 'C:/r', 'id': 'A-1', 'nope': 1}):
+            with self.subTest(params=params):
+                self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_retire', 'pm', params=params)),
+                                 ('allow', None))
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_nope', 'pm', params=ok)), ('allow', None))
+        self.assertEqual(self.verdict(self.mcp('kit-coord', 'backlog_retire', 'pm',
+                                               params={'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'})),
+                         ('allow', None))   # another server: not a records write
+
+    def test_a_main_session_records_call_is_left_to_the_server(self):
+        """Only a subagent is refused here; the owner's session and a marked main session reach the
+        server, which refuses an owner row on this path for every caller (kitlib.backlog.write)."""
+        a = self.mcp('kit-records', 'backlog_retire', params={'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'})
+        self.assertEqual(self.verdict(a, environ={}), ('allow', None))
+        self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
 
     def test_codex_names_and_its_unmarked_chat(self):
         """Codex's names (mcp__<server>__<tool>); its unmarked chat is never the owner, so it is

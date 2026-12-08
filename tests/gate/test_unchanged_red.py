@@ -12,7 +12,7 @@ from kitlib import gate as G
 from kitlib.gate import budget, gatecap, rerun, runner
 from kitlib.lock import run_held
 from kitlib.records import gate_ok
-from tests.gate import fixtures, test_targeted_rerun
+from tests.gate import fixtures, rerun_case
 
 BRANCH = 'kit/feature'
 # A step that prints ok and exits 1 while the file UNCHANGED_STATE names exists: the same tree
@@ -623,7 +623,7 @@ class CheckClaims(Case):
         self.assert_refused(self.gate(), 1)
 
 
-class TargetedRerun(test_targeted_rerun.RerunCase):
+class TargetedRerun(rerun_case.RerunCase):
     def test_a_red_full_then_its_targeted_rerun_runs_and_the_full_again_is_refused(self):
         wt, _ = self.work('once')
         self.red(wt)

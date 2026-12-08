@@ -22,7 +22,7 @@ take (top_only); every other row is this check's, as the session.
   request(verb, rid, changes, **words), request_of(verb, params)
                                 a Request from words, or from a kit-records call's arguments
   given_of(req)                 what a Request gives, for sort
-  top_refusal(verb, given)      why a subagent's kit-records call could take a TOP-only row, or None
+  top_refusal(tool, params)     why a subagent's kit-records call could take a TOP-only row, or None
   read_argv(words)              what a backlog.py command line gives (the guard's reader), as an Argv
   check(req, ctx, snap, environ, tree)
                                 a write's check (kitlib.backlog.write): raises Refusal when its role may not
@@ -430,11 +430,19 @@ def given_of(req):
     return given
 
 
-def top_refusal(verb, given):
-    """The refusal text when `verb` with `given` could take a row only the owner may take
-    (top_only of the strictest sort: no record read), or None: the guard's check of a subagent's
-    kit-records call, as backlog-role sorts a subagent's backlog.py run."""
-    top = top_only(sort(verb, given, None))
+def top_refusal(tool, params):
+    """The refusal text when the kit-records tool `tool` (`backlog_<verb>`) with `params` (read as
+    request_of reads them) could take a row only the owner may take (top_only of the strictest
+    sort: no record read), or None, as for another tool or params the server refuses as a usage
+    error: the guard's check of a subagent's kit-records call, as backlog-role sorts a subagent's
+    backlog.py run."""
+    if not tool.startswith('backlog_'):
+        return None
+    verb = tool[len('backlog_'):]
+    try:
+        top = top_only(sort(verb, given_of(request_of(verb, params)), None))
+    except (Usage, TypeError, ValueError, AttributeError):
+        return None
     if not top:
         return None
     return ('%s (kitlib/backlog/roles.py); a subagent never takes it'

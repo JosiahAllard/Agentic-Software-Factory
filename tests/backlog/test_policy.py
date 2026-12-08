@@ -444,7 +444,7 @@ class RequestOf(unittest.TestCase):
 
     def test_top_refusal_is_the_strictest_sort_of_the_call(self):
         def top(verb, **params):
-            return policy.top_refusal(verb, policy.given_of(policy.request_of(verb, dict(params, id='FOO'))))
+            return policy.top_refusal('backlog_' + verb, dict(params, id='FOO'))
         self.assertIn('`close-held`', top('close', reason='r'))
         self.assertIn('`close-held`', top('retire', why='w'))
         self.assertIn('`unblock-owner`', top('unblock'))
@@ -455,6 +455,10 @@ class RequestOf(unittest.TestCase):
                              ('release', {'reason': 'r'})):
             with self.subTest(verb=verb, params=params):
                 self.assertIsNone(top(verb, **params))
+        for tool, params in (('ledger_add', {}), ('backlog_close', None), ('backlog_close', {'id': 'FOO', 'why': 'w'}),
+                             ('backlog_nope', {'id': 'FOO'})):
+            with self.subTest(tool=tool, params=params):
+                self.assertIsNone(policy.top_refusal(tool, params))   # not a records write, or a usage error
 
 
 class Branch:

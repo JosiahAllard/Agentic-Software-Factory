@@ -42,8 +42,8 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
     (policy.lead_until), it is the `unblock-owner` row (policy.sort), and without
     `role_checked` it refuses (refuse_top). One of those three forms on a record already held on
     the owner by hand (no `until: owner` line) is refused too unless the role check ran and the
-    session's role may take `unblock-owner` (policy.may: the owner or the PM): only the owner or
-    the PM schedules the end of a hold they set.
+    session's role may take `unblock-owner` (policy.may: the owner): only the owner
+    schedules the end of a hold it set.
     `reason`, when given, goes into the commit subject and onto one line appended to the body
     (`Blocked on M (date): T`), so `show` says why the record is held; no header key is written
     for it. A PULLED record is blocked only by whoever may stop its pull (stop_pull), and only
@@ -98,7 +98,7 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
             # the hub's park leaves it (kitlib/hubsite/recordwrite.py `park`).
             raise Refusal('`%s` is held on the owner by hand (`blocked_on: owner`, no `until: '
                           'owner` line): a lead\'s `--until` would schedule that hold to end. '
-                          'The owner or the PM sets it (%s)'
+                          'The owner sets it (%s)'
                           % (rid, policy.row_text('unblock-owner')))
     # after the --until checks, so a machine path or a malformed form is refused in its own words
     bad = live_client_end_error(rid, rec, members, until)
@@ -383,7 +383,7 @@ def plan_answer(snap, ctx, rid, qid, at, title, label, note=None, via=None, othe
     (_waits_on) has an answer line, a parked record is unparked (as plan_unpark) and the `owner`
     blocker is cleared (as plan_unblock: other blockers stay, `owner_ask` goes), which is the
     `unblock-owner` row, so it needs `role_checked` (else a
-    Refusal: the owner's or the PM's role clears an owner blocker). An owner hold with `until`
+    Refusal: the owner's role clears an owner blocker). An owner hold with `until`
     lines (one per ask: the hub parks a record on each question bound to it) ends on those
     instead: the answer drops its own `owner question:<qid> answered` line, and the hold ends
     when no owner line is left, `waiting` aside (a bound question whose park has not run parks
@@ -454,7 +454,7 @@ def plan_answer(snap, ctx, rid, qid, at, title, label, note=None, via=None, othe
     else:
         if not role_checked:
             raise Refusal('`%s`: filing the answer to %s clears the record\'s owner blocker, '
-                          'which needs the owner\'s or the PM\'s role (`unblock-owner`, '
+                          'which needs the owner\'s role (`unblock-owner`, '
                           'kitlib/backlog/roles.py), and no role check ran: the Action Hub files '
                           'it from the owner\'s answer route, with role_checked' % (rid, qid))
         left = [m for m in rec.all('blocked_on') if m != 'owner']

@@ -1,5 +1,5 @@
 """The backlog roles in the guard (docs/guard-jail-roles.md "Backlog roles"; docs/backlog.md "Roles"): a
-subagent's backlog.py run that could take a row only the owner or the PM may take (roles.TOP,
+subagent's backlog.py run that could take a row only the owner may take (roles.TOP,
 policy.top_only), sorted without the record, is refused whatever its session and agent type; every
 other row is the tool's own check, as the session (backlog-role); and code that imports kitlib.backlog, a write of the backlog's refs and an edit of
 a folder store's record files are raw writes no agent session makes (backlog-raw-write). A main
@@ -27,6 +27,7 @@ from .world import event
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PM = {context.ROLE_ENV: 'pm'}
+PLAIN = {context.ROLE_ENV: 'plain'}
 OID = 'a' * 40
 
 
@@ -837,7 +838,7 @@ class HubWriterCode(Base):
 
 
 class Refs(Base):
-    def git(self, args, env=PM, sub=False, cwd=None):
+    def git(self, args, env=PLAIN, sub=False, cwd=None):
         return self.cmd('git -C "%s" %s' % (W.fwd(cwd or self.w.wt), args), sub=sub, env=env)
 
     def test_a_write_of_the_store_ref(self):
@@ -876,10 +877,10 @@ class Refs(Base):
         """An update-ref whose ref the guard cannot read (rules._update_ref_unread: --stdin, an
         option it does not know such as an abbreviation, xargs, a computed word) may write the
         store's ref: refused for every session but the owner's (fail closed) where a store reads.
-        git-shared-ref holds an agent session's first; the PM and a plain mark meet this."""
+        git-shared-ref holds an agent session's first (a pm mark's too); a plain mark meets this."""
         for text, tool, said in self.UNREAD_UPDATE_REFS:
             text = text.format(wt=self.wt)
-            for env in (PM, {context.ROLE_ENV: 'plain'}):
+            for env in (PLAIN,):
                 with self.subTest(text=text, env=env):
                     d = self.refused(self.cmd(text, tool=tool, sub=False, env=env), 'backlog-raw-write')
                     why = d.reason.split('Instead:')[0].split('`', 2)[2]       # after the quoted command
@@ -892,18 +893,18 @@ class Refs(Base):
 
     def test_an_unread_update_ref_where_no_store_reads(self):
         """Where no backlog store reads (a folder in no checkout: store_kind None for no fault),
-        an update-ref the guard cannot read is not this rule's: the PM keeps it, as
-        git-shared-ref leaves the PM free on refs. A ref named literally under refs/backlog/ is
+        an update-ref the guard cannot read is not this rule's: a plain session keeps it, as
+        git-shared-ref leaves it free on refs. A ref named literally under refs/backlog/ is
         still the store's, whatever else leaves the update-ref unread (a computed word before it,
         an option the guard does not know)."""
         plain = W.fwd(self.w.plain)
         for text, tool, _said in self.UNREAD_UPDATE_REFS:
             text = text.format(wt=plain)
             with self.subTest(text=text):
-                self.allowed(self.cmd(text, tool=tool, sub=False, env=PM, cwd=self.w.plain))
+                self.allowed(self.cmd(text, tool=tool, sub=False, env=PLAIN, cwd=self.w.plain))
         for args in ('update-ref refs/backlog/main %s' % OID, 'update-ref -m "$msg" refs/backlog/main %s' % OID,
                      'update-ref --no-create-reflog refs/backlog/main %s' % OID):
-            for env in (PM, {context.ROLE_ENV: 'plain'}):
+            for env in (PLAIN,):
                 with self.subTest(args=args, env=env):
                     self.refused(self.git(args, env=env, cwd=self.w.plain), 'backlog-raw-write')
 
@@ -923,7 +924,7 @@ class Refs(Base):
             if name == 'kit':
                 with open(broken, 'w', encoding='utf-8') as f:
                     f.write('{"backlog": {"store": 7}}')
-            for env in (PM, {context.ROLE_ENV: 'plain'}):
+            for env in (PLAIN,):
                 with self.subTest(text=text, case=name, env=env):
                     d = self.refused(self.cmd(text, sub=False, env=env, cwd=cwd), 'backlog-raw-write')
                     self.assertUnsure(d, cause)
@@ -931,10 +932,10 @@ class Refs(Base):
                 for t, tool, _said in self.UNREAD_UPDATE_REFS:
                     t = t.format(wt=self.wt)
                     with self.subTest(text=t, case=name):
-                        self.refused(self.cmd(t, tool=tool, sub=False, env=PM), 'backlog-raw-write')
+                        self.refused(self.cmd(t, tool=tool, sub=False, env=PLAIN), 'backlog-raw-write')
                 os.remove(broken)
         with self.subTest(case='no .kit.json'):
-            self.refused(self.cmd('git -C "%s" update-ref --stdin < cmds.txt' % self.wt, sub=False, env=PM),
+            self.refused(self.cmd('git -C "%s" update-ref --stdin < cmds.txt' % self.wt, sub=False, env=PLAIN),
                          'backlog-raw-write')
 
     def assertUnsure(self, d, cause):
@@ -961,12 +962,12 @@ class Refs(Base):
             self.w.classify = classify
             try:
                 for text in ('git update-ref --stdin < cmds.txt', 'git -C "%s" update-ref --stdin < cmds.txt' % W.fwd(top)):
-                    for env in (PM, {context.ROLE_ENV: 'plain'}):
+                    for env in (PLAIN,):
                         with self.subTest(common=common, text=text, env=env):
                             d = self.refused(self.cmd(text, sub=False, env=env, cwd=top), 'backlog-raw-write')
                             self.assertUnsure(d, 'place')
                 with self.subTest(common=common, case='a literal ref outside the store'):
-                    self.allowed(self.cmd('git update-ref refs/heads/x %s' % OID, sub=False, env=PM, cwd=top))
+                    self.allowed(self.cmd('git update-ref refs/heads/x %s' % OID, sub=False, env=PLAIN, cwd=top))
             finally:
                 del self.w.classify
 
@@ -978,7 +979,7 @@ class Refs(Base):
         with open(os.path.join(self.w.main, '.kit.json'), 'wb') as f:
             f.write(b'{"repo": {"name": "d\xff\xfeo"}}')
         with mock.patch('kitlib.guard.rules.heavy', lambda *a: None):
-            for env in (PM, {context.ROLE_ENV: 'plain'}):
+            for env in (PLAIN,):
                 with self.subTest(env=env):
                     d = self.refused(self.cmd('git -C "%s" update-ref --stdin < cmds.txt' % self.wt, sub=False,
                                               env=env), 'backlog-raw-write')
@@ -1003,23 +1004,23 @@ class BranchStoreRefs(Base):
     kit = {'repo': {'name': 'demo', 'push_block': True}, 'backlog': {'store': 'branch'}}
 
     def test_the_backlog_branch_is_the_store(self):
-        self.denied(self.cmd('git -C "%s" branch -D backlog' % self.wt, sub=False, env=PM))
+        self.denied(self.cmd('git -C "%s" branch -D backlog' % self.wt, sub=False, env=PLAIN))
         for args in ('push origin backlog', 'push origin HEAD:backlog', 'push origin +x:refs/heads/backlog',
                      'branch -f backlog HEAD', 'update-ref refs/heads/backlog %s' % OID,
                      'update-ref refs/remotes/origin/backlog %s' % OID):
             with self.subTest(args):
-                self.refused(self.cmd('git -C "%s" %s' % (self.wt, args), sub=False, env=PM),
+                self.refused(self.cmd('git -C "%s" %s' % (self.wt, args), sub=False, env=PLAIN),
                              'backlog-raw-write')
 
     def test_a_fetch_into_the_backlog_branch_by_its_short_name(self):
         # git's fetch reads a destination with no refs/ as a branch: backlog is refs/heads/backlog
         for args in ('fetch origin x:backlog', 'fetch origin +x:heads/backlog', 'fetch origin x:Backlog'):
             with self.subTest(args):
-                self.refused(self.cmd('git -C "%s" %s' % (self.wt, args), sub=False, env=PM), 'backlog-raw-write')
+                self.refused(self.cmd('git -C "%s" %s' % (self.wt, args), sub=False, env=PLAIN), 'backlog-raw-write')
 
     def test_other_branches(self):
-        self.allowed(self.cmd('git -C "%s" push origin kit/wt' % self.wt, sub=False, env=PM))
-        self.allowed(self.cmd('git -C "%s" branch --list backlog' % self.wt, sub=False, env=PM))
+        self.allowed(self.cmd('git -C "%s" push origin kit/wt' % self.wt, sub=False, env=PLAIN))
+        self.allowed(self.cmd('git -C "%s" branch --list backlog' % self.wt, sub=False, env=PLAIN))
 
 
 class FolderStore(Base):
@@ -1098,7 +1099,7 @@ class Unread(Base):
                      'eval "$X tools/backlog.py show X-1"'):
             with self.subTest(text):
                 d = self.refused(self.cmd(text))
-                self.assertIn('may be a row only the owner or the PM may take', d.reason)
+                self.assertIn('may be a row only the owner may take', d.reason)
         self.allowed(self.cmd('bash -c "$PRE python tools/backlog.py show X-1"', sub=False, env=COORDINATOR))
 
     def test_a_mention_on_an_unreadable_line_runs(self):

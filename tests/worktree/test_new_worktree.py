@@ -276,6 +276,23 @@ class BaseOption(WorktreeCase):
         self.assertFalse(os.path.exists(self.slug_path('on-dev')), out)
 
 
+class CheckArgs(unittest.TestCase):
+    """new.check_args: the argument checks the CLI and the kit-coord tool worktree_new share."""
+
+    def test_each_refusal_and_a_pass(self):
+        sha = 'a' * 40
+        for branch, existing, base, words in (
+                ('Fix/x', False, None, 'is not a new branch name'),
+                ('nobranch', True, None, 'is not a resumable branch name'),
+                ('fix/x', False, ' ', '--base needs a branch name'),
+                ('fix/x', False, '-q', '--base needs a branch name'),
+                ('fix/x', True, sha, '--existing resumes one at its own tip')):
+            with self.subTest(branch=branch, base=base):
+                self.assertIn(words, new.check_args(branch, existing, base))
+        for branch, existing, base in (('fix/x', False, None), ('fix/x', False, sha), ('fix/x', True, 'dev')):
+            self.assertIsNone(new.check_args(branch, existing, base))
+
+
 class FakeHub(object):
     """A hub client whose /snapshot holds `approvals` (kitlib.ownerfiles.apply.fetch reads it)."""
 

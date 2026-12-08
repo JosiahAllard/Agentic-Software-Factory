@@ -2260,6 +2260,12 @@
   },
   {
    "from": "kitmcp",
+   "to": "content",
+   "kind": "build",
+   "why": "apps uses facts"
+  },
+  {
+   "from": "kitmcp",
    "to": "docs",
    "kind": "build",
    "why": "apps uses services"

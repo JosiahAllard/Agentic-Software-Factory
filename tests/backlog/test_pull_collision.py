@@ -89,7 +89,7 @@ class PullCollision(StoreCase):
 
     def test_an_owner_held_record_that_also_collides_is_never_pulled(self):
         # the owner's hold is `blocked_on: owner`: a role that may collide does not release it
-        # by pulling; the owner or the PM unblocks it first (docs/backlog.md "Owner gates")
+        # by pulling; the owner unblocks it first (docs/backlog.md "Owner gates")
         self.seed(hold(), priced('MIN', state='blocked', blocked_on='owner', owner_ask='which?',
                                  scope='kitlib/backlog/scope.py'))
         for may in (False, True):

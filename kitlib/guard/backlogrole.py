@@ -1,7 +1,7 @@
 """The backlog roles in the guard (docs/guard-jail-roles.md "Backlog roles"; docs/backlog.md "Roles").
 
   backlog-role       a subagent's run of tools/backlog.py that could take a row only TOP may take (the owner's
-                     or the PM's alone: kitlib.backlog.policy.top_only), sorted from the command's words
+                     alone: kitlib.backlog.policy.top_only), sorted from the command's words
                      (kitlib.backlog.policy.read_argv) without reading the record, so the strictest, whatever
                      its session and its agent type; every other row is the tool's own check, as the session
                      (the owner's ruling of 2026-12-02). A computed script word ending in
@@ -167,11 +167,11 @@ def role_run(event, ctx, cmd, inv, cwd, role):
     read = dict((k, v) for k, v in argv.given.items() if k != policy.UNKNOWN)
     decided = unknown and (argv.verb is None or not policy.top_only(policy.sort(argv.verb, read)))
     name = top[0] if not decided or argv.verb is not None else 'any row'
-    text = ('`%s`: the backlog action `%s` is the owner\'s or the PM\'s alone (kitlib/backlog/roles.py TOP), and the '
+    text = ('`%s`: the backlog action `%s` is the owner\'s alone (kitlib/backlog/roles.py TOP), and the '
             'guard never lets a subagent take it, whatever its session' % (rules.bare(cmd), name)
             if name != 'any row' else
-            '`%s`: the guard cannot read the verb, so the run could take a backlog action that is the owner\'s or the '
-            'PM\'s alone (kitlib/backlog/roles.py TOP), which the guard never lets a subagent take' % rules.bare(cmd))
+            '`%s`: the guard cannot read the verb, so the run could take a backlog action that is the owner\'s '
+            'alone (kitlib/backlog/roles.py TOP), which the guard never lets a subagent take' % rules.bare(cmd))
     if decided and argv.odd and all(ok is True for _, ok in pairs):
         return rules.refuse(ROLE_RULE, role, '`%s`: the guard does not know the option %s (argparse may take a prefix '
                             'for a longer option), so it sorted the run as the strictest it could be: write each '

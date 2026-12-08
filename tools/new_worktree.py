@@ -60,20 +60,14 @@ def parser():
 def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
-    if not new.branch_ok(a.branch, a.existing):
-        p.error('%r is not a %s branch name: <area>/<slug>, ASCII letters, digits, _ . -, each part '
-                'starting with a %s' % (a.branch, 'resumable' if a.existing else 'new',
-                                        'letter or digit (area lowercase)' if a.existing
-                                        else 'lowercase letter or digit'))
-    if a.base is not None and (not a.base.strip() or a.base.startswith('-')):
-        p.error('--base needs a branch name or a full commit hash')
+    why = new.check_args(a.branch, a.existing, a.base)
+    if why:
+        p.error(why)
     if a.approval is not None and (a.base is not None or a.existing):
         p.error('--approval starts a new branch at its own base: no --base, no --existing')
     if a.approval is not None and not ownerapproval.doc_id(a.approval):
         p.error('--approval takes hub:A-<n>, the approval id as the hub shows it (not %r)'
                 % a.approval)
-    if a.existing and new.base_commit(a.base):
-        p.error('--base COMMIT starts a new branch: --existing resumes one at its own tip')
     try:
         host = registry.choose(a.host)
     except registry.RegistryError as e:

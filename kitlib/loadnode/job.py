@@ -9,7 +9,7 @@ One job is the caller's checkout at HEAD, run on one node:
            under its own machine lock, detached from the ssh call
   follow   the job's output streamed back as it comes (kitlib.loadnode.frames); when the
            connection drops, it reattaches from the last byte it had, with backoff, for up to
-           `reattach_s` seconds; past that the job is LOST (it keeps running on the node) and the
+           `reattach_s` seconds; past that the job is LOST (it may still run on the node) and the
            lines to follow or stop it are said
   fetch    the artifacts (the files of the globs main asked for) to a staging folder, each
            checked for size and sha256, once more on a failure; then copied into the checkout at
@@ -574,7 +574,7 @@ class NodeJob(object):
 
     def lost_lines(self):
         """What to say when the job is LOST."""
-        return ['LOST: the connection to %s did not come back in %ds; job %s still runs there.'
+        return ['LOST: the connection to %s did not come back in %ds; job %s may still run there.'
                 % (self.node.name, self.reattach_s, self.job)] + self.follow_lines()
 
     def run(self):

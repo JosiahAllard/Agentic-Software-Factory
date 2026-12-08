@@ -25,6 +25,7 @@
 # user list replaces the old one. The box never gets GitHub access: the kit arrives only through
 # --kit-src. Python 3.14 comes from the deadsnakes PPA, beside the system Python 3.12. A
 # user@.service drop-in delegates the cpu, cpuset, io and memory cgroup controllers to users.
+# Linger keeps pmnode's systemd manager, and the jobs in it, running after main's ssh ends.
 
 set -u
 umask 022
@@ -51,6 +52,9 @@ UFW_ADMIN=pmkit-admin
 DELEGATE='cpu cpuset io memory pids'
 DELEGATE_DIR=/etc/systemd/system/user@.service.d
 DELEGATE_CONF=$DELEGATE_DIR/pmkit-delegate.conf
+# systemd-logind's linger folder: a file named for a user keeps that user's manager running
+# without a session (and starts it at boot).
+LINGER_DIR=/var/lib/systemd/linger
 ED25519_PREFIX=AAAAC3NzaC1lZDI1NTE5AAAAI
 
 say() { printf '%s\n' "$*"; }
@@ -180,7 +184,7 @@ EOF
 # ---- arguments ------------------------------------------------------------------------------
 
 usage() {
-    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -611,7 +615,7 @@ step_delegate() {
         run install -d -m 0755 -o root -g root "$DELEGATE_DIR" || fail "could not make $DELEGATE_DIR"
     fi
     if put_file "$TMP/delegate.conf" "$DELEGATE_CONF" 644; then
-        mark h "$DELEGATE_CONF: Delegate=$DELEGATE for each user's systemd manager (applies from its next start)"
+        mark h "$DELEGATE_CONF: Delegate=$DELEGATE for each user's systemd manager (applies from its next start: on a first setup, step (i) starts pmnode's manager after this; a manager already running takes it only when it restarts, which with linger on is the next boot)"
     elif [ "$DRY" -eq 0 ] && ! delegate_loaded; then
         mark h "systemd had not loaded $DELEGATE_CONF"
     else
@@ -624,7 +628,29 @@ step_delegate() {
     fi
 }
 
-# ---- (i) what to paste on main --------------------------------------------------------------
+# ---- (i) linger: pmnode's systemd manager outlives main's ssh session -----------------------
+
+# Without linger, logind stops pmnode's user manager when main's last ssh session ends, and
+# every job in a scope of that manager ends with it. After (h): the manager linger starts reads
+# the delegation drop-in.
+linger_on() {
+    [ -e "$LINGER_DIR/$NODE_USER" ] \
+        || [ "$(loginctl show-user "$NODE_USER" -p Linger --value 2>/dev/null)" = yes ]
+}
+
+step_linger() {
+    if [ -e "$LINGER_DIR/$NODE_USER" ]; then
+        same i "linger for $NODE_USER"
+        return
+    fi
+    mark i "linger for $NODE_USER: its systemd manager, and the jobs in it, keep running after main's ssh session ends, and start at boot"
+    run loginctl enable-linger "$NODE_USER" || fail "loginctl enable-linger $NODE_USER failed"
+    if [ "$DRY" -eq 0 ]; then
+        linger_on || fail "after enable-linger, $NODE_USER has no linger: $(loginctl show-user "$NODE_USER" -p Linger 2>&1)"
+    fi
+}
+
+# ---- (j) what to paste on main --------------------------------------------------------------
 
 step_report() {
     say ""
@@ -658,6 +684,7 @@ main() {
     step_sshd
     step_ufw
     step_delegate
+    step_linger
     step_report
     say ""
     if [ -z "$CHANGED" ]; then

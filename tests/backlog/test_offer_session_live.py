@@ -1,7 +1,8 @@
 """`next`: another session's unpulled record reserves its scope only while that session runs
-(KIT-OFFER-DEAD-SESSION). Liveness is omod.SessionLiveness: the launcher's sessions.json key ->
-its stem, live when a running session's name is of that stem (lookup.of_stem); unreadable reserves as
-before and says so. The offer cases run on snapshots built in memory with stubbed readers; the
+(KIT-OFFER-DEAD-SESSION). Liveness is omod.SessionLiveness: the launcher's sessions.json key, or a
+full session name, -> its stem, live when a running session's name is of that stem (lookup.of_stem);
+unreadable reserves as before and says so. A same-stem successor owns a stopped full name's records
+(KIT-SUCCESSOR-SESSION-RECORDS). The offer cases run on snapshots built in memory with stubbed readers; the
 CLI case runs tools/backlog.py in process with the readers patched."""
 import unittest
 from unittest import mock
@@ -113,6 +114,52 @@ class SessionLive(unittest.TestCase):
         self.assertEqual(live.live('alpha'), (False, None))
         self.assertEqual(calls, [1])
 
+    def test_a_successor_owns_its_stopped_predecessors_records(self):
+        # The owner's reproduction: A (p1) tagged with the stopped -a1, B (p2) untagged on the
+        # same scope, the successor -a3 running.
+        s = snap(priced('A', priority='1', scope='tools/**', session='x-coordinator-a1'),
+                 priced('B', priority='2', scope='tools/pieces.json'))
+        stems = {'retribution': 'x-coordinator'}
+        for session in ('x-coordinator-a3', 'retribution'):
+            with self.subTest(session=session):
+                live = liveness(stems, names=['x-coordinator-a3'])
+                ids, _passed = offer(s, live, session=session)
+                self.assertEqual(ids, ['A'])
+        live = liveness(stems, names=['x-coordinator-a3'])
+        ids, passed = offer(s, live, session=None)
+        self.assertEqual(ids, [])
+        self.assertEqual(passed['B'].why, 'scope tools/pieces.json collides with tools/** '
+                         'already taken by A (session x-coordinator-a1)')
+        self.assertEqual(live.idle, [])
+        self.assertEqual(omod.unread_lines(live, list(passed.values())), [])
+
+    def test_a_full_name_reserves_nothing_once_no_session_of_its_stem_runs(self):
+        s = snap(priced('A', priority='1', scope='tools/**', session='x-coordinator-a1'),
+                 priced('B', priority='2', scope='tools/pieces.json'))
+        live = liveness({'retribution': 'x-coordinator'}, names=['other-a1'])
+        ids, passed = offer(s, live, session=None)
+        self.assertEqual((ids, passed), (['B'], {}))
+        self.assertEqual(omod.idle_lines(live), ['NOTE: A (session x-coordinator-a1 not running) '
+                                                 'reserves no scope'])
+
+    def test_no_succession_while_the_name_runs_or_for_a_key_or_another_stem(self):
+        live = liveness({'k': 'x-coordinator', 'other': 'y-coordinator'},
+                        names=['x-coordinator-a1', 'x-coordinator-a3'])
+        self.assertFalse(live.succeeds('x-coordinator-a1', 'x-coordinator-a3'))
+        self.assertFalse(live.succeeds('k', 'x-coordinator-a3'))
+        self.assertFalse(live.succeeds('y-coordinator-a1', 'x-coordinator-a3'))
+        self.assertFalse(live.succeeds('x-coordinator-a2', None))
+        self.assertTrue(live.succeeds('x-coordinator-a2', 'x-coordinator-a3'))
+        self.assertTrue(live.succeeds('x-coordinator-a2', 'k'))
+
+    def test_a_name_of_several_stems_is_unread_so_reserved(self):
+        live = liveness({'k1': 'x', 'k2': 'x-a1'}, names=[])
+        state, why = live.live('x-a1')
+        self.assertIsNone(state)
+        self.assertIn('several stems', why)
+        self.assertFalse(live.succeeds('x-a1', 'k1'))
+        self.assertEqual(live.live('k1'), (False, None))
+
     def test_a_failing_listing_is_unread_never_a_raise(self):
         def names():
             raise OSError('listing timed out')
@@ -201,6 +248,35 @@ class SessionLiveCli(unittest.TestCase):
         rc, out = self.pull_with(['coord-example-1'])
         self.assertEqual(rc, 0, out)
         self.assertIn('pulled_by:  tools/wk', out)
+
+    def seed_successor(self, **extra):
+        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+        snapshot = smod.Store(backend, rmod.Rules()).load()
+        backend.publish(snapshot, {'A': record_text(id='A', priority='1', priority_by='agent',
+                                                    session='x-coordinator-a1', scope='a/**',
+                                                    **extra)}, 'seed\n')
+
+    def successor_pull(self):
+        with mock.patch.object(omod, 'launcher_stems',
+                               return_value={'x': 'x-coordinator'}), \
+                mock.patch.object(omod, 'running_names', return_value=['x-coordinator-a3']):
+            return self.run_tool('--session', 'x-coordinator-a3', '--as', 'tools/wk', 'pull', 'A')
+
+    def test_a_successor_pulls_its_predecessors_record_with_no_retag(self):
+        self.seed_successor()
+        rc, out = self.successor_pull()
+        self.assertEqual(rc, 0, out)
+        shown = self.ok('show', 'A')
+        self.assertIn('pulled_by: tools/wk', ' '.join(shown.split()))
+        self.assertIn('session: x-coordinator-a1', shown)
+
+    def test_a_successors_refused_pull_names_the_pass_over(self):
+        self.seed_successor(uses='gpu')
+        rc, out = self.successor_pull()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn('it was passed over at rank', out)
+        self.assertIn(omod.undeclared_why(['gpu']), out)
+        self.assertNotIn('belongs to session', out)
 
     def test_pull_is_still_refused_while_that_session_runs(self):
         self.seed_pair()

@@ -16,7 +16,7 @@
   ],
   "paths": [
     ["hosts/**", ["host"]],
-    ["hosts.json", ["host"]],
+    ["hosts.json", ["host", "tests.landing.test_land_strict", "tests.landing.test_review_tier", "tests.landing.test_reviewer_model"]],
     ["tests/host/fakehost/**", ["host"]],
     ["content/roles/**", ["content", "agents", "host"]],
     ["content/skills/**", ["content", "skills", "host", "tests.agents.test_agents", "tests.templates.test_templates"]],

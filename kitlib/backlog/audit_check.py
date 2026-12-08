@@ -20,7 +20,10 @@ line whose sha is MISSING cannot be matched and is only counted.
 
 Findings: UNAUDITED (an AUDITED change no line covers), UNKNOWN (a store commit whose subject no
 SUBJECTS entry reads), UNMAPPED (a line inside the window whose role is MISSING or not in
-roles.ROLES; every repository's lines). Not findings: a change by a session in BY_DESIGN, whose
+roles.ROLES; every repository's lines), SESSIONLESS (a line inside the window written over
+MCP, `via` audit.MCP, whose session is MISSING: the kit-records server had no
+PM_KIT_SESSION_NAME). A line with no `via` was written before it was a field, by the CLI. The
+report counts the lines read that came over MCP. Not findings: a change by a session in BY_DESIGN, whose
 writes add no line by design (the landing's close, the Action Hub's writes, the daily full run's
 pricing, the hub's unblock of a met `until` condition; docs/backlog.md
 "Audit log", Known limit), is counted.
@@ -116,6 +119,7 @@ class Report(object):
         self.notes = []
         self.lines_read = 0
         self.no_sha = 0
+        self.via_mcp = 0           # lines read whose `via` is audit.MCP
 
 
 def utc_of(epoch):
@@ -342,6 +346,8 @@ def check(backend, rules, entries, since, questions=None):
     shas = set()
     report.lines_read = len(entries)
     for _n, fields in entries:
+        if via_of(fields) == audit.MCP:
+            report.via_mcp += 1
         sha = fields.get('store_sha')
         if not sha or sha == audit.MISSING:
             report.no_sha += 1
@@ -396,22 +402,31 @@ def check(backend, rules, entries, since, questions=None):
     since_utc = utc_of(since)
     for n, fields in entries:
         utc = str(fields.get('utc') or '')
+        if utc < since_utc:
+            continue
         role = fields.get('role') or audit.MISSING
-        if utc >= since_utc and role not in roles.ROLES:
-            report.findings.append(Finding('UNMAPPED', '%s %s %s role=%s session=%s store_sha=%s '
-                                           '(log line %d)' % (
-                                               utc, fields.get('verb') or '-', fields.get('id') or '-',
-                                               role, fields.get('session') or '-',
-                                               str(fields.get('store_sha') or '-')[:10], n)))
+        session = fields.get('session') or audit.MISSING
+        said = '%s %s %s role=%s session=%s store_sha=%s (log line %d)' % (
+            utc, fields.get('verb') or '-', fields.get('id') or '-', role, session,
+            str(fields.get('store_sha') or '-')[:10], n)
+        if role not in roles.ROLES:
+            report.findings.append(Finding('UNMAPPED', said))
+        if via_of(fields) == audit.MCP and session == audit.MISSING:
+            report.findings.append(Finding('SESSIONLESS', said))
     return report
+
+
+def via_of(fields):
+    """A log line's writer (audit.CLI or audit.MCP, as written); a line with none is the CLI's."""
+    return fields.get('via') or audit.CLI
 
 
 def report_lines(report, days, show_all=False):
     lines = ['AUDIT CHECK %s, last %s day%s: %d store change%s, %d covered by a line, %d log '
-             'line%s read (%d without a store sha)'
+             'line%s read (%d without a store sha, %d via mcp)'
              % (report.where, days, '' if days == 1 else 's', report.changes,
                 '' if report.changes == 1 else 's', report.covered, report.lines_read,
-                '' if report.lines_read == 1 else 's', report.no_sha)]
+                '' if report.lines_read == 1 else 's', report.no_sha, report.via_mcp)]
     lines += ['NOTE: %s' % n for n in report.notes]
     if show_all:
         lines += ['  ' + x for x in report.listed]

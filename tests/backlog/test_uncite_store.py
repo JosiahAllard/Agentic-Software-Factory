@@ -310,7 +310,7 @@ class Store(StoreCase):
     def test_the_planner_plans_uncite(self):
         self.seed_three()
         args = BACKLOG.build_parser().parse_args(['uncite', '--apply'])
-        plan = opener.planner(args, self.ctx)
+        plan = opener.planner(BACKLOG.request_of_args(args), self.ctx)
         self.assertEqual(sorted(plan(self.store.load()).writes), ['AAA', 'BBB'])
 
 

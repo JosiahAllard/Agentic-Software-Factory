@@ -53,7 +53,6 @@ Exit codes: 0 ok; 1 no ledger configured or unreadable, a refused write, a faile
 text not found, or a commit or push that failed after the entry was written; 2 usage error.
 """
 import argparse
-import contextlib
 import os
 import sys
 
@@ -179,21 +178,6 @@ def host_of(a):
         raise Usage('--host: %s' % e) from None
 
 
-def entry_file(a, found):
-    """`(path, others)`: the log file an entry for --repo goes in, and the other files' texts."""
-    if found.split:
-        path = found.repos.get(a.repo)
-        if path is None:
-            raise Usage(write.split_repo_problem('', a.repo, list(found.repos)))
-        others, whys = files.others(found, path)
-        if whys:
-            raise Refused('cannot read the other ledger files, where `under <id>` may point: %s'
-                          % '; '.join(whys))
-    else:
-        path, others = found.frozen, ()
-    return path, others
-
-
 def do_add(a, found, repos):
     rule = None
     if a.rule is None:
@@ -215,35 +199,19 @@ def do_add(a, found, repos):
 
 def write_entry(a, found, repos, q, ans, decides, supersedes='-', rule=None):
     """Add one entry (with `rule`, its rulebook change too) and, with --commit, commit it: the log
-    file and that rulebook in one commit."""
-    path, others = entry_file(a, found)
-    book = write.rule_target(found.rules, a.repo, rule.book)[1] if rule is not None else None
-    files.writable(found, a.checkout, [path] + ([book] if book else []), a.commit or a.push)
-    plan = None
-    provider = host_of(a) if (a.commit or a.push) else None
-    # One write lock over prepare, add and commit (docs/ledger.md "Write lock"): no other writer's
-    # entry lands between this add and its commit; with a rule, the rulebook's lock too, so no
-    # other log's writer changes the book before this commit. The push waits for no one.
-    with write.locked(path), contextlib.ExitStack() as stack:
-        book = write.rule_target(found.rules, a.repo, rule.book)[1] if rule is not None else None
-        if book is not None:
-            stack.enter_context(write.locked(book))
-        if a.commit or a.push:
-            extra = [book] if book is not None else []
-            plan = vcs.prepare(path, branch_ok=a.branch_ok, model=a.model, provider=provider,
-                               extra=extra)
-        got = write.add(path, a.repo, a.prov, q, ans, decides, a.source, supersedes,
-                        when=a.when, repos=repos, split=found.split, others=others, rule=rule)
-        print(got.id)
-        sys.stdout.flush()
-        for w in got.warnings:
-            sys.stderr.write('warning: %s\n' % w)
-        if plan is not None:
-            sha = vcs.commit_entry(plan, got.id, a.title, decides)
-            print('commit %s' % sha)
-            sys.stdout.flush()
-    if plan is not None and a.push:
-        print(vcs.push_branch(plan, 'the ledger entry %s' % got.id, sha))
+    file and that rulebook in one commit (kitlib.ledger.write.add_entry); print what it did."""
+    committing = a.commit or a.push
+    commit = write.Commit(a.push, a.title, a.branch_ok, a.model, host_of(a)) if committing else None
+    got = write.add_entry(found, repos, write.Entry(a.repo, a.prov, q, ans, decides, a.source, supersedes, a.when),
+                          here=a.checkout, rule=rule, commit=commit)
+    print(got.id)
+    sys.stdout.flush()
+    for w in got.warnings:
+        sys.stderr.write('warning: %s\n' % w)
+    if got.sha is not None:
+        print('commit %s' % got.sha)
+    if got.pushed is not None:
+        print(got.pushed)
     return 0
 
 

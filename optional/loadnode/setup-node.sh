@@ -5,6 +5,9 @@
 #
 #   sudo sh setup-node.sh [options] <main-ip> '<main public key line>'
 #
+# Run it from an admin account other than pmnode: the script makes pmnode, or takes an existing
+# pmnode's password and sudo away, and refuses to run from it.
+#
 #   <main-ip>             the main machine's LAN IPv4 address (the only source the key and the
 #                         firewall accept)
 #   <main key line>       ssh-ed25519 <base64> [comment], exactly as main's .pub file holds it
@@ -177,7 +180,7 @@ EOF
 # ---- arguments ------------------------------------------------------------------------------
 
 usage() {
-    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -233,6 +236,10 @@ parse_args() {
 SUDO_ACCOUNT=
 
 preflight() {
+    # First, before any box check: run from pmnode (an installer's admin account named so), the
+    # setup would take away the password and sudo of the account the owner administers the box by.
+    [ "${SUDO_USER:-}" != "$NODE_USER" ] \
+        || refuse "you ran sudo as $NODE_USER, the node's own account: this setup takes its password and sudo away. Make an admin account first (sudo adduser NAME; sudo usermod -aG sudo NAME) and run this from it"
     [ -r /etc/os-release ] || refuse "no /etc/os-release: this is not Ubuntu 24.04"
     os_release_ok /etc/os-release || refuse "this is $(os_release_text /etc/os-release), not Ubuntu 24.04 LTS"
     [ -d /run/systemd/system ] && [ "$(cat /proc/1/comm 2>/dev/null)" = systemd ] \

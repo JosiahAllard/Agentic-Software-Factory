@@ -35,7 +35,7 @@ down the longer the machine stays up: docs/windows-token-leak.md.
    holds `local.json` or `hub/` (`kitlib/guard/prepush.py`), but machine setup's first key write
    adds `.pm-kit/.gitignore` when there is none; before any other write, add it with the same
    lines (`kitlib/machinesetup/machineconfig.py` `GITIGNORE`: `local.json`, `hub/`, `auto-tasks/`,
-   `managed-settings.json`, `*.bak*`, `*.move-tmp`). The kit finds that folder through one
+   `managed-settings.json`, `load-nodes.json`, `*.bak*`, `*.move-tmp`). The kit finds that folder through one
    machine-wide registry value, the data repo pointer (docs/kit-json.md "The data repo pointer"), so
    the pointer comes before anything that reads or writes the machine config.
    - **The data repo** can be anywhere, on any drive: the main checkout of a clone of your data

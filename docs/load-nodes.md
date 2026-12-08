@@ -12,7 +12,8 @@ command) and `kitlib/loadnode/box.py` are the node's.
 
 The owner's list of nodes is `<data repo>/.pm-kit/load-nodes.json`. It names machines and accounts
 on the owner's network, so it is never committed: `node.py` refuses it unless git says the data
-repo ignores it.
+repo ignores it. Machine setup's `.pm-kit/.gitignore` names it (`kitlib.machinesetup.machineconfig`
+`GITIGNORE`); a `.gitignore` written before that needs the line `load-nodes.json` added.
 
 ```json
 {"version": 1,
@@ -35,7 +36,9 @@ repo ignores it.
 ## Setting up a node
 
 On an Ubuntu 24.04 box, once, by its owner: `sudo sh setup-node.sh <main-ip> '<main public key
-line>'` from `optional/loadnode/`. The script makes the `pmnode` account and its forced-command key
+line>'` from `optional/loadnode/`, run from an admin account other than `pmnode`: the script refuses
+to run from `pmnode`, since it takes an existing `pmnode`'s password and sudo away. It makes the
+`pmnode` account (or takes an existing one over) and its forced-command key
 line, locks sshd and the firewall (ufw) to main's address, installs Python 3.14 (from the
 deadsnakes PPA, beside the system Python) and the kit at `/opt/pm-kit`, and adds a `user@.service`
 drop-in that delegates the cpu, cpuset, io and memory cgroup controllers to users, so the node's

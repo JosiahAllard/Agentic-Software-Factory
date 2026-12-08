@@ -3,7 +3,7 @@
 On the node (Ubuntu, the kit copied to /opt/pm-kit), the main machine's public key is in the node
 account's authorized keys as
 
-    from="<main machine's LAN address>",command="/usr/bin/python3 -I -B /opt/pm-kit/optional/loadnode/loadnode.py serve",restrict ssh-ed25519 AAAA... pmkit-main
+    from="<main machine's LAN address>",command="/usr/bin/python3.14 -I -B /opt/pm-kit/optional/loadnode/loadnode.py serve",restrict ssh-ed25519 AAAA... pmkit-main
 
 so whatever the main machine asks to run, sshd runs this instead, with the words it asked for in
 SSH_ORIGINAL_COMMAND. serve() answers `status`: the node's machine lock and hardware as one JSON

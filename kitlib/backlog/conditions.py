@@ -311,8 +311,10 @@ def has_end(rec, member, folders=None):
 
 
 # The hub's reading of a hub ask a legacy hold cites (status(id) in legacy_end): still asking the
-# owner, ended by the owner's act, or gone from the hub store (deleted).
-OPEN, ENDED, ABSENT = 'open', 'ended', 'absent'
+# owner, ended by the owner's act, gone from the hub store (deleted), or an id that store never
+# gave (from before it, or another store's). None is cannot tell (an unreadable hub, or a damaged
+# ask the store set aside). Only OPEN keeps an owner hold from lapsing and only None waits.
+OPEN, ENDED, ABSENT, NEVER = 'open', 'ended', 'absent', 'never given'
 LAPSE_DAYS = 7          # a legacy hold lapses this many days after it was set, or LEGACY_FROM
 # The first day a legacy hold's clock may start: a hold set before it waits LAPSE_DAYS from here,
 # so no hold lapses on the day this rule lands.
@@ -357,7 +359,7 @@ def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY
 
     `start(member)` -> (since, who): the day the hold was set and the session that set it (None,
     None when not known), asked only for a member that may lapse; a park's day is its
-    `parked_at`. `status(id)` -> OPEN, ENDED, ABSENT or None (cannot tell)."""
+    `parked_at`. `status(id)` -> OPEN, ENDED, ABSENT, NEVER or None (cannot tell)."""
     binds, lapses, waits = [], [], []
     state = rec.get('state')
     if state == 'parked':

@@ -460,10 +460,32 @@ class AskGone(Case):
         old = 'Q' + '-978'
         self.seed(rec('OLD', until='owner question:%s answered' % old, **OWNER))
         self.counters(Q=1500)
-        self.assertIsNone(U.Readers(self.hub, self.plugins, None).hub_status(old))
+        self.assertEqual(U.Readers(self.hub, self.plugins, None).hub_status(old), condmod.NEVER)
         ctx = Ctx()
         self.assertIsInstance(self.job()(ctx), jobs.Skip)
         self.assertEqual((self.get('OLD').get('state'), ctx.events), ('blocked', []))
+
+    def test_a_legacy_owner_hold_citing_an_id_the_store_never_gave_lapses(self):
+        # NEVER is no open ask: the hold lapses on its day, as one citing a deleted ask does;
+        # only a hub that cannot be read (here a `_meta.json` that will not parse) waits
+        old, ahead = 'Q' + '-978', 'Q' + '-1600'
+        self.seed(rec('OLD', state='blocked', blocked_on='owner', owner_ask='%s: which?' % old),
+                  rec('NEW', state='blocked', blocked_on='owner', owner_ask='%s: which?' % ahead))
+        with open(os.path.join(self.hub, '_meta.json'), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        r = U.Readers(self.hub, self.plugins, None)
+        self.assertEqual([r.hub_status(old), r.hub_status(ahead)], [None, None])
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(Ctx())
+        self.assertIn('legacy holds lapse (hub unread): kit:NEW, kit:OLD', note.note)
+        self.counters(Q=1500)
+        r = U.Readers(self.hub, self.plugins, None)
+        self.assertEqual([r.hub_status(old), r.hub_status(ahead)], [condmod.NEVER] * 2)
+        ctx = Ctx()
+        with mock.patch.object(pmod.Context, 'date', lambda _self: LAPSES):
+            note = self.job(today=LAPSES)(ctx)
+        self.assertIn('lapsed kit:NEW owner, kit:OLD owner', note)
+        self.assertEqual([self.get(rid).get('state') for rid in ('NEW', 'OLD')], ['open', 'open'])
 
     def test_a_damaged_ask_set_aside_is_not_told_and_holds(self):
         # Store.open moves a document that will not parse to `_corrupt/<collection>/`: the ask

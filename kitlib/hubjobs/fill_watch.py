@@ -1003,7 +1003,7 @@ def auto_pull(settings, key, entry, ids, free, liveness=None, stop=None, create=
         except Exception:               # noqa: BLE001 - not made: skipped, the next tried
             made = None
         if made is None or made.code != new.OK:
-            skipped.append((rid, 'worktree'))
+            skipped.append((rid, 'worktree: %s' % made.lines[0].strip() if made and made.lines else 'worktree'))
             continue
         try:
             code = pull(root, rid, branch, sessions, liveness)

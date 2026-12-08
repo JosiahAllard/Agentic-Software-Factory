@@ -1282,7 +1282,7 @@ class AutoPullSteps(unittest.TestCase):
         from kitlib.worktree import new
         self.create_code = {'game/fill-ex-a': new.REFUSED}
         got = self.run_pull(['EX-A', 'EX-B'], 1)
-        self.assertEqual(got, ([('EX-B', 'game/fill-ex-b')], [('EX-A', 'worktree')]))
+        self.assertEqual(got, ([('EX-B', 'game/fill-ex-b')], [('EX-A', 'worktree: said')]))
         self.assertEqual([a[1] for a in self.asked], ['EX-B'])
         self.assertEqual(self.removed, [])
 

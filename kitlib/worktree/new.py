@@ -333,6 +333,10 @@ def create(root, branch, existing=False, base=None, wait=True, say=None, sleep=t
                                       'created.' % e])
     work_base = kconfig.work_base(cfg)
     base = branch_name(base, remote) if base else work_base
+    if not existing:
+        kept = _archived(main, cfg, branch, slug, 'refs/remotes/%s/%s' % (remote, base))
+        if kept:
+            return refuse(*kept)
     # A staging work base has no local copy that a landing keeps (a landing never writes one;
     # docs/gate-landing.md "Staging branch"): the pushed <remote>/<staging> is the one start.
     pushed_only = kconfig.staging_on(cfg) and base == work_base
@@ -430,6 +434,35 @@ def _made(path, out):
                'explicit path; you do not land' % path)
     out.append('next      %s' % kitroot.command('preflight', path))
     return Outcome(OK, out)
+
+
+def _archived(main, cfg, branch, slug, pushed):
+    """Refusal lines when an archive tag (abandon's, under the folder slug or the branch's tail)
+    holds a commit the pushed base `pushed` does not reach: work abandoned under this name, which
+    a fresh branch would start without. A tag or ref git gives no answer for refuses too. None
+    when no such tag."""
+    from kitlib.worktree import remove, remove_abandon, remove_checks
+    templates = remove_checks.templates(cfg.section(remove_checks.TOOL).get('branch_template'))
+    tags, why = remove_abandon.archive_tags(
+        main, {slug, remove.branch_tail(templates, branch)})
+    if tags is None:
+        return ['refused   the archive tags could not be read (%s); nothing was created. %s'
+                % (why, REFUSAL)]
+    lines = []
+    for tag in sorted(tags):
+        commit, why = gitrefs.resolve('refs/tags/%s^{commit}' % tag, main, known=True)
+        landed, why = (None, why) if not commit else gitrefs.is_ancestor(commit, pushed, main)
+        if landed is None:
+            lines.append('refused   %s @ %s: not told whether %s has it (%s); nothing was created.'
+                         % (tag, commit or '?', pushed, why))
+        elif not landed:
+            lines.append('refused   %s @ %s holds abandoned work of this name that %s lacks; '
+                         'nothing was created.' % (tag, commit, pushed))
+    if lines:
+        lines.append('  resume it: --base <the full hash after @> (a new branch at that commit). Start '
+                     'fresh: --base with a FULL commit hash of the base; a branch name in --base '
+                     'refuses again.')
+    return lines or None
 
 
 def _from_pushed(main, cfg, path, branch, existing, pushed, out, prep, refuse):

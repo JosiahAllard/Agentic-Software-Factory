@@ -3,7 +3,7 @@ approval) parks the record it is bound to, and the sweep drops the lines of asks
 kitlib.hubsite.api re-exports every name here."""
 from kitlib import hubvalidate
 
-from .apibase import AGENT_SAYS, _version, _when
+from .apibase import AGENT_SAYS, _record_view, _version, _when
 from .store import HubError
 
 # --- the hub as the owner's proxy: a bound ask parks its record -----------------------------------
@@ -62,6 +62,61 @@ def _ask_coll(doc_id):
 def _until(doc_id):
     """The `until` condition a record parked on the ask doc_id waits on."""
     return ASKS[_ask_coll(doc_id) or 'questions'][1] % doc_id
+
+
+# A question's done_by when the refile job closed it because its record ended (end_question): not
+# the `hub` of a filed answer (api.HUB_DONE_BY), so it takes no new answer and no promote.
+END_BY = 'hub-ended'
+END_HOWS = ('closed', 'retired', 'deleted', 'removed')    # backlog.removed_how's words
+
+
+def _read_record(api, record):
+    """The `record` view's answer for `record` ({repo, id}), or None when it cannot be read now:
+    a HubError (never told apart: a not_found can be a store fault) or a result that is no dict."""
+    try:
+        got = _record_view(api, 'record', record.get('repo'), record.get('id'))
+    except HubError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def ended_how(doc):
+    """How the record of question `doc` ended, from the done_why end_question wrote
+    (`record <how>: <repo>:<id>`): a word of END_HOWS, else `ended`; None for a question the
+    hub did not close that way."""
+    if doc.get('status') != 'done' or doc.get('done_by') != END_BY:
+        return None
+    parts = str(doc.get('done_why') or '').split()
+    word = parts[1].rstrip(':') if len(parts) > 1 else ''
+    return word if word in END_HOWS else 'ended'
+
+
+def end_question(api, doc_id, via='hub'):
+    """Close the open question doc_id when the record it is bound to has ended: the `record` view
+    says `completed` (removed.how: closed, retired, deleted, else removed; a `closed:` line is
+    closed), and nothing else counts: a view that fails, a not_found (a store fault reads as one)
+    or an open record changes nothing. Status `done`, done_by END_BY, done_why `record <how>:
+    <repo>:<id>`, pinned to the version read, so an answer that came first stays and is filed.
+    Under Api.record_lock. The how, or None when nothing was written (an answer or a write
+    moved it meanwhile)."""
+    with api.record_lock:
+        d = api.store.get('questions', doc_id)
+        if d is None or d.get('status') != 'open' or not isinstance(d.get('record'), dict):
+            return None
+        got = _read_record(api, d['record'])
+        if got is None or got.get('where') != 'completed':
+            return None
+        how = (got.get('removed') or {}).get('how')
+        how = how if how in END_HOWS else 'removed'
+        try:
+            api.store.update('questions', doc_id, {
+                'status': 'done', 'done_by': END_BY, 'via': via, 'done_at': api.clock(),
+                'done_why': 'record %s: %s:%s' % (how, d['record'].get('repo'),
+                                                  d['record'].get('id'))},
+                if_version=_version(d))
+        except HubError:
+            return None
+        return how
 
 
 def _park_says(coll, code):

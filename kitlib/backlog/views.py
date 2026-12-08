@@ -165,20 +165,25 @@ NARROW_DAYS = 7         # a hold older than this, with Part-of work landed, is a
 
 
 def narrow_close(ctx, recs):
-    """`{id: mark}` for each held record of `recs` that has a `Part-of:` commit on the code main
-    (at_landing.part_landed) and a hold more than NARROW_DAYS old: the oldest date of its
-    `Blocked on` notes (rmod.hold_note), against today. No note, no age, no mark."""
-    parts = at_landing.part_landed(ctx, [r.id for r in recs])
+    """`{id: mark}` for each held record of `recs` whose hold is more than NARROW_DAYS old (the
+    oldest date of its `Blocked on` notes, rmod.hold_note, against today) and that has a `Part-of:`
+    commit on the code main (at_landing.part_landed, asked only of the old ones). No note or a
+    date that is no calendar day: no age, no mark."""
     today = datetime.date.fromisoformat(ctx.date())
-    out = {}
+    since = {}
     for r in recs:
-        notes = [rmod.hold_note(r, m) for m in r.all('blocked_on')]
-        days = [n.date for n in notes if n]
-        if r.id in parts and days and (today - datetime.date.fromisoformat(min(days))
-                                       ).days > NARROW_DAYS:
-            out[r.id] = '  [narrow and close?: Part-of landed %s, held since %s]' % (
-                parts[r.id][:10], min(days))
-    return out
+        days = []
+        for m in r.all('blocked_on'):
+            note = rmod.hold_note(r, m)
+            try:
+                days.append(datetime.date.fromisoformat(note.date)) if note else None
+            except ValueError:
+                pass
+        if days and (today - min(days)).days > NARROW_DAYS:
+            since[r.id] = min(days)
+    parts = at_landing.part_landed(ctx, list(since))
+    return {rid: '  [narrow and close?: Part-of landed %s, held since %s]' % (
+        parts[rid][:10], since[rid]) for rid in since if rid in parts}
 
 
 def show_lines(ctx, snap, out, rid):

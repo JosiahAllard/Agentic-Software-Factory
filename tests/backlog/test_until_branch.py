@@ -133,6 +133,16 @@ class NarrowAndClose(unittest.TestCase):
         for rid in ('NEW', 'NOPART', 'NONOTE'):
             self.assertNotIn('narrow and close', rows[rid], rid)
 
+    def test_an_impossible_note_date_is_no_age_and_no_crash(self):
+        today = datetime.date.today()
+        bad = record_text(id='OLD', state='blocked', blocked_on='m0', scope='a/old/**',
+                          body='Blocked on m0 (%d-02-30): waits' % today.year)
+        self.publish(('OLD', bad))
+        self.repo.write('part.txt', 'x\n')
+        self.repo.commit('part\n\nPart-of: OLD\n', 'part.txt')
+        self.repo.git('push', 'origin', 'main')
+        self.assertNotIn('narrow and close', self.marks()['OLD'])
+
 
 if __name__ == '__main__':
     unittest.main()

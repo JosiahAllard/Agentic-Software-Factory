@@ -370,9 +370,8 @@ class TheTemplate(RecordCase):
         self.assertEqual(by_key["pulled_by"]["written_by"],
                          __import__("kitlib.backlog.plan_edit", fromlist=["x"]).WRITTEN_BY.get("pulled_by"))
         self.assertEqual(got["states"], list(brecord.STATES))
-        # live-client is no choice: a hold written with no end is refused
-        self.assertEqual(got["blocked_on"], {"plain": ["owner", "deliberate", "unmapped", "-"],
-                                             "prefixes": list(brecord.BLOCKED_ON_PREFIXES)})
+        # the form writes through `set`, which writes no `until`: `item:` is its one hold
+        self.assertEqual(got["blocked_on"], {"plain": ["-"], "prefixes": ["item:"]})
         self.assertEqual(got["efforts"], ["s", "m", "l", "-"])
         self.assertNotIn(brecord.RETIRED_PRIORITY, got["priorities"])
         self.assertEqual(got["priority_by"], ["owner", "pm", "agent", "-"])

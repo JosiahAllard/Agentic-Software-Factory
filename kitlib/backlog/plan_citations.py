@@ -307,8 +307,8 @@ def _hold_needs_block_lines(rec, body):
     """Whether `rec` is a blocked record with a `deliberate` or `owner` hold whose citations
     (record.hold_citations) would all be gone with its `Blocked on` lines worded as in `body`:
     nothing in `q`, `owner_ask` or `blocked_on` cites one, and no `Blocked on` line of `body`
-    does. Its `Blocked on` lines that cite one are then kept for a hand edit, so `check`'s hold
-    citations still read the hold."""
+    does. Its `Blocked on` lines that cite one are then kept for a hand edit, so the hub's legacy
+    step (kitlib.hubjobs.unblock_conditions) still reads the asks the hold cites."""
     if rec.get('state') != 'blocked' or not any(
             m in rmod.UNCITED_KINDS for m in rec.all('blocked_on')):
         return False
@@ -323,8 +323,8 @@ def plan_uncite(snap, ctx):
     their `Blocked on` lines' reasons among them, and in their `summary` and `ref` values
     (UNCITED_FIELDS) into plain words (uncite_line), and drop the header keys that hold only one
     (UNCITED_KEYS), in one store commit. `owner_ask`, `q`, `resume`, `priority_per` and
-    `requires` are kept as they are, and so is a `Blocked on` line that is a deliberate or owner
-    hold's only citation (_hold_needs_block_lines). A line or value no rule words cleanly is left
+    `requires` are kept as they are, and so is a `Blocked on` line that is a legacy `deliberate`
+    or an owner hold's only citation (_hold_needs_block_lines). A line or value no rule words cleanly is left
     as it was and listed under NEEDS HAND EDIT, with the store, the record and its line in the
     written record, in the dry run and in the `--apply` output alike. A second run rewrites
     nothing; it lists the lines still left for a hand edit."""

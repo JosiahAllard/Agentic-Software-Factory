@@ -87,6 +87,7 @@ from kitlib.git import cmd as gitcmd
 from kitlib.platform.windows import shield as pid_shield
 from kitlib.platform.windows import win32
 from kitlib.proc.job import Job, JobError
+from kitlib.pytests.child import unit_reach
 
 SECTION = 'tool_tests'
 KEYS = ('shards', 'serial', 'split_classes', 'jobs_max', 'jobs_divisor', 'jobs_env', 'unit_timeout')
@@ -193,15 +194,18 @@ def _serial(unit, cfg):
     return unit[0] in cfg['serial'] or unit[0].split('.')[0] in cfg['serial']
 
 
-def child_command(unit, audit, root, path=None):
-    """The argv of a unit's process: the kit's entry point in --child mode on checkout `root`."""
+def child_command(unit, reach, root, path=None):
+    """The argv of a unit's process: the kit's entry point in --child mode on checkout `root`;
+    `reach` (the unit's child.unit_reach, or a false value for no audit) rides on it as
+    `--audit-reach M,M...`. Named limit: a reach longer than the Windows command line fails the
+    unit loudly (`could not start`)."""
     m, i, n = unit
     cmd = [sys.executable, ENTRY, '--child', m, '-C', root]
     if path:
         cmd += ['--path', path]
     if n > 1:
         cmd += ['--shard', '%d/%d' % (i, n)]
-    return cmd + (['--audit'] if audit else [])
+    return cmd + (['--audit-reach', ','.join(reach)] if reach else [])
 
 
 # --- one unit -----------------------------------------------------------------------------------
@@ -285,8 +289,9 @@ def shield_unit(proc):
 
 
 def run_unit(unit, audit, timeout, path=None, root=None, cmd=None, env=None):
-    """(unit, status, tests run, seconds, output). status: OK, FAILED or TIMEOUT. `env`: the
-    child's environment (default: this process's)."""
+    """(unit, status, tests run, seconds, output). status: OK, FAILED or TIMEOUT. `audit`: the
+    unit's child.unit_reach to audit against, or a false value for no audit. `env`: the child's
+    environment (default: this process's)."""
     root = root or os.getcwd()
     cmd = cmd or child_command(unit, audit, root, path)
     t = time.time()
@@ -401,10 +406,12 @@ def tools_path(root, tools_rel=None):
     return os.path.join(root, *tools_rel.replace('\\', '/').strip('/').split('/'))
 
 
-def run(modules, root, audit=False, jobs=None, timeout=None, out=None, runner=None, path=None,
+def run(modules, root, audit=None, jobs=None, timeout=None, out=None, runner=None, path=None,
         cfg=None, tools_rel=None, hold=None):
     """Run the units of `modules` (checkout `root`), write the log to `out`, return the exit
-    status (0 or 1). `path`: a folder of test modules searched before the tools folder. `hold`:
+    status (0 or 1). `audit`: the checkout's tool_deps Graph to audit every unit against (each
+    gets its child.unit_reach, so no child scans), or None for no audit. `path`: a folder of test
+    modules searched before the tools folder. `hold`:
     a PidHoldRun (the opt-in --pid-hold) or None (no hold); its start line is written before any
     unit starts, its end line before the floor line."""
     out = out or sys.stdout
@@ -425,7 +432,8 @@ def run(modules, root, audit=False, jobs=None, timeout=None, out=None, runner=No
 
     def one(u):
         try:
-            return runner(u, audit, timeout, path=path, root=root)
+            reach = None if audit is None else unit_reach(audit, u[0])
+            return runner(u, reach, timeout, path=path, root=root)
         except Exception as e:      # noqa: BLE001  (a runner bug FAILs its unit, named, not the log)
             return u, 'FAILED', 0, 0.0, 'pytests: the runner itself failed on this unit: %r\n' % (e,)
 
@@ -440,7 +448,7 @@ def run(modules, root, audit=False, jobs=None, timeout=None, out=None, runner=No
         out.write('==== %s (%d tests, %ds, %s) ====\n' % (unit_name(unit), ran, secs, status))
         out.write(text if text.endswith('\n') else text + '\n')
     out.write('\nunit timings (%d units, %d jobs, %s):\n' % (len(results), jobs,
-                                                           'audit' if audit else 'no audit'))
+                                                           'no audit' if audit is None else 'audit'))
     for unit, status, ran, secs, _ in sorted(results, key=lambda r: -r[3]):
         out.write('  %7.1fs  %5d  %-8s %s\n' % (secs, ran, status, unit_name(unit)))
     bad = [unit_name(r[0]) for r in results if r[1] != 'OK']

@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import unittest
 
-from kitlib.backlog import record as rmod
+from kitlib.backlog import plan
 from tests.backlog import ownertree
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
-from tests.backlog.helpers import StoreCase, kit_json_ref
+from tests.backlog.helpers import ADD_WHY, StoreCase, kit_json_ref, parse
 from tests.gitfixture import fixture_env, rmtree
 
 TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -31,8 +31,9 @@ class Examples(unittest.TestCase):
             self.assertEqual(argv[0], 'backlog.py', verb)
             args = parser.parse_args(argv[1:])
             self.assertEqual(args.verb, verb, example)
-            if verb == 'block':
-                self.assertIsNone(rmod.block_citation_error(args.on, args.reason, args.owner_ask))
+            if verb == 'block':         # an end the block itself takes
+                self.assertIsNone(plan.hold_end_error(args.id, parse(args.id, id=args.id),
+                                                      args.on, args.until))
 
 
 class Errors(StoreCase):
@@ -50,10 +51,14 @@ class Errors(StoreCase):
         self.assertEqual(rc, 2, out)
         self.assertTrue(out.rstrip().endswith('example: %s' % CLI.EXAMPLES['add']), out)
 
-    def test_block_on_deliberate_without_a_reason_ends_with_the_example(self):
+    def test_block_on_a_retired_member_ends_with_the_example(self):
+        kit_json_ref(self.repo)
+        rc, out = self.run_tool('add', 'FOO', '--summary', 'a thing to hold', '--scope', 'tools/x.py',
+                                '--found-on', 'none', '--why-not-folded', ADD_WHY)
+        self.assertEqual(rc, 0, out)
         rc, out = self.run_tool('block', 'FOO', '--on', 'deliberate')
         self.assertEqual(rc, 2, out)
-        self.assertIn('USAGE:', out)
+        self.assertIn('USAGE: `deliberate` names nothing the kit checks the end of', out)
         self.assertTrue(out.rstrip().endswith('example: %s' % CLI.EXAMPLES['block']), out)
 
     def test_a_summary_that_is_too_long_ends_with_the_example(self):

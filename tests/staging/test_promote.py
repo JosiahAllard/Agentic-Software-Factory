@@ -112,17 +112,18 @@ class Case(StagingCase):
 
 
 class Promotes(Case):
-    def test_the_gate_s_slot_is_booked_now_or_never(self):
+    def test_the_gate_s_slot_waits_at_most_wait_s_under_the_promote_lock(self):
         seen = []
 
         def gate(*a, **k):
-            seen.append(k['book_kw'])
+            seen.append((k['book_kw'], SP.look(self.main_dir, self.cfg(), lambda a: None)[0]))
             return self.gate(*a, **k)
         self.land()
-        out = self.run_promote(gate=gate)          # the scratch store's book_kw, with no no_wait
+        out = self.run_promote(gate=gate)          # the scratch store's book_kw, with no wait_s
         self.assertEqual(out.code, G.OK, out.lines)
-        self.assertTrue(seen[0].get('no_wait'), seen)
-        self.assertNotIn('wait_s', seen[0])
+        self.assertEqual(seen[0][0].get('wait_s'), SP.WAIT_S, seen)
+        self.assertNotIn('no_wait', seen[0][0])
+        self.assertEqual(seen[0][1], 'busy')       # the hub job starts no second promotion
 
     def test_green_moves_main_to_exactly_the_tested_tip_after_its_record(self):
         base = self.remote_main()
@@ -284,15 +285,40 @@ class EndsAndHolds(Case):
         self.assertIn('HELD - %s ended failed' % tip[:10], out.lines[0])
         self.assertEqual((self.gates, len(self.attempts())), (1, 1))
 
-    def test_a_machine_lock_refusal_is_a_skip_that_records_nothing(self):
+    def test_a_machine_lock_refusal_is_a_recorded_skip_and_not_a_hold(self):
         self.land()
 
         def refused(*a, **k):
-            return G.Outcome(lockstore.EXIT_BUSY, ['the machine lock is busy'])
+            return G.Outcome(lockstore.EXIT_TIMEOUT, ['NOT ACQUIRED: the wait ran out'])
         out = self.run_promote(gate=refused)
         self.assertEqual(out.code, G.OK, out.lines)
-        self.assertIn('SKIPPED (busy)', out.lines[0])
-        self.assertEqual((self.attempts(), self.records), ([], []))
+        self.assertIn('SKIPPED - timeout: NOT ACQUIRED', out.lines[0])
+        [a] = self.attempts()
+        self.assertEqual((a.phase, a.rec['why'][:9], self.records), ('skipped', 'timeout: ', []))
+        self.assertIn('SKIPPED', SP.status_lines(self.main_dir, self.cfg())[0])
+        self.run_promote()                          # the same tip is gated again
+        self.assertEqual((self.gates, self.attempts()[-1].phase), (1, 'done'))
+
+    def test_a_stop_while_it_waits_is_a_skip_and_not_a_hold(self):
+        self.land()
+
+        def stopped(*a, **k):
+            return runner.book_refusal(lockstore.LockError(
+                1, 'run 7 %s for its slot' % runner.CANCELLED_WAITING))
+        out = self.run_promote(gate=stopped)
+        self.assertEqual(out.code, G.OK, out.lines)
+        [a] = self.attempts()
+        self.assertEqual((a.phase, a.rec['why'][:18]), ('skipped', 'stopped: STOPPED: '))
+        self.assertIsNone(R.held(self.attempts(), a.sha))
+
+    def test_a_stop_mid_gate_is_still_an_error_hold(self):
+        self.land()
+        gone = runner.stopped_outcome('gate run 7 was stopped')
+        out = self.run_promote(gate=lambda *a, **k: gone)
+        self.assertEqual(out.code, G.REFUSED, out.lines)
+        [a] = self.attempts()
+        self.assertEqual((a.phase, R.held(self.attempts(), a.sha).path), ('error', a.path))
+        self.assertNotIn(runner.STOPPED_WAITING, gone.lines[0])
 
     def test_main_with_commits_staging_lacks_ends_diverged_untested(self):
         self.land()
@@ -772,13 +798,14 @@ class Hunt(Case):
         SP.look(self.main_dir, self.cfg(), lambda a: None)
         self.assertEqual(self.attempts()[-1].rec['culprit']['verdict'], CU.STOPPED)
 
-    def test_the_probes_wait_for_their_slot_within_the_budget_and_the_gate_never_waits(self):
+    def test_the_probes_wait_within_the_budget_and_the_gate_within_wait_s(self):
         self.land_red()
         self.red_then_hunt()
         hunts = [c for c in self.book_calls if c['slug'] == CU.SLUG]
         self.assertTrue(hunts, self.book_calls)
         others = [c for c in self.book_calls if c['slug'] != CU.SLUG]
-        self.assertTrue(others[0].get('no_wait'), others)
+        self.assertEqual(others[0].get('wait_s'), SP.WAIT_S, others)
+        self.assertNotIn('no_wait', others[0])
         for c in hunts:
             self.assertNotIn('no_wait', c)
             self.assertTrue(0 < c['wait_s'] <= CU.HUNT_BUDGET_S, c)

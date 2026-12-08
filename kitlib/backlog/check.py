@@ -106,11 +106,15 @@ def check_pull_records(snap, shared=(), collisions=True):
     are never a FAIL (fail_findings)."""
     subjects = [r for r in snap.readable if r.get('state') == 'pulled']
     found, warned = [], []
+    ranks = omod.ranked(snap) if subjects else {}
     for rec in subjects:
-        if not omod.is_ranked(rec) and not rec.has('preempt'):
+        # An unpriced record that holds up priced work has its rank (offer.ranked), so `next`
+        # offers it and a plain pull of it is in order.
+        if rec.id not in ranks and not rec.has('preempt'):
             found.append(rmod.Finding(PULL_RECORDS, rec.path, rec.line_of('state'), '`state: '
-                                      'pulled` on an unpriced item (`priority: %s`) with no '
-                                      '`preempt` record' % rec.get('priority')))
+                                      'pulled` on an unpriced item (`priority: %s`) that blocks '
+                                      'no priced work, with no `preempt` record'
+                                      % rec.get('priority')))
     hits = smod.pull_collisions([r.all('scope') for r in subjects], shared) if collisions else {}
     for i, a in enumerate(subjects):
         for j in range(i + 1, len(subjects)):
@@ -124,33 +128,6 @@ def check_pull_records(snap, shared=(), collisions=True):
                                            'alongside `%s`, and its %s' % (a.id, why)))
     return CheckResult(PULL_RECORDS, len(subjects), found, unit='pulled records', warnings=warned,
                        proxy='reads the shape; colliding in-flight scopes are a WARN')
-
-
-HOLD_CITATIONS = 'hold citations'
-
-
-def check_hold_citations(snap):
-    """One WARN per `blocked_on: owner` line on a blocked record whose hold cites no ruling,
-    question or item (record.hold_citations). Never red: the store holds such records already,
-    and `block` refuses new ones. A `deliberate` hold needs only a reason, so it is no subject."""
-    subjects, warned = 0, []
-    for rec in snap.readable:
-        if rec.get('state') != 'blocked':
-            continue
-        for n, key, value in rec.entries:
-            if key != 'blocked_on' or value != 'owner':
-                continue
-            subjects += 1
-            if not rmod.hold_citations(rec):
-                warned.append(rmod.Finding(HOLD_CITATIONS, rec.path, n, '`blocked_on: %s` cites '
-                                           'no R-nnnn, H-<repo>-nnnn, Q-nnn, T-nnn, A-nnn or '
-                                           'item:<ID> it waits on, so the hold is void: unblock it, '
-                                           'or cite the hub ask that ends it, a question '
-                                           % value + rmod.OWNER_HOLD_FORM
-                                           % {'hub': 'hub.py', 'id': rec.id}))
-    return CheckResult(HOLD_CITATIONS, subjects, (), unit='owner holds',
-                       warnings=warned, proxy='reads the ids in q, owner_ask, blocked_on and the '
-                       '`Blocked on` body lines; hold_ruling and resume are not citations')
 
 
 DEFAULT_STORE = 'default store'
@@ -260,7 +237,6 @@ def check_store(snap, implicit=False, resources=None, shared=None, collisions=Tr
         CheckResult(rmod.ID_FILENAME, len(readable), by_name.get(rmod.ID_FILENAME, ())),
         check_preemptions(snap),
         check_pull_records(snap, good, collisions),
-        check_hold_citations(snap),
     ]
     if shared:
         results.append(check_shared_paths(shared))

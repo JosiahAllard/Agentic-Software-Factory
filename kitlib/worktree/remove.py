@@ -544,9 +544,14 @@ def pulled_index(ctx, rev):
 
 
 def branch_slug(ctx, branch):
-    """The tag name's tail: `branch` with `branch_template`'s prefix and suffix cut off when it
-    fits the template, else the whole branch name."""
-    for template in ctx.s['branch_template']:
+    """The tag name's tail for `branch` under this repository's branch_template (branch_tail)."""
+    return branch_tail(ctx.s['branch_template'], branch)
+
+
+def branch_tail(templates, branch):
+    """`branch` with a template's prefix and suffix cut off when it fits one of `templates`
+    ({slug} strings), else the whole branch name."""
+    for template in templates:
         pre, post = template.split('{slug}', 1)
         if (branch.startswith(pre) and branch.endswith(post)
                 and len(branch) > len(pre) + len(post)):

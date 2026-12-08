@@ -164,7 +164,8 @@ class Writes(Case):
     def test_an_owner_row_is_refused_for_the_owner_too_and_the_cli_takes_it(self):
         """No guard entry runs here: the server's own write.run refuses it (docs/mcp-port.md F2)."""
         self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
-        self.cli('block', 'FOO', '--on', 'owner', '--reason', 'waits on the owner', '--owner-ask', 'T-1')
+        self.cli('block', 'FOO', '--on', 'owner', '--reason', 'waits on the owner', '--owner-ask', 'T-1',
+                 '--until', 'todo:T-1 done')
         before = self.tip()
         server = self.server()
         err = self.error(server, 'backlog_close', 'refused', id='FOO', reason='the work is finished')
@@ -173,6 +174,16 @@ class Writes(Case):
         self.assertEqual(self.tip(), before)
         self.cli('close', 'FOO', '--reason', 'the work is finished')
         self.assertNotEqual(self.tip(), before)
+
+    def test_a_block_with_no_end_gets_the_end_refusal(self):
+        """The server's block meets plan.hold_end_error as the CLI's does, and writes nothing."""
+        server = self.server(PM)
+        self.ok(server, 'backlog_add', id='FOO', **ADD)
+        before = self.tip()
+        err = self.error(server, 'backlog_block', 'usage', id='FOO', on=['owner'], reason='waits on the owner')
+        self.assertIn('`FOO --on owner` needs `--until`', err['message'])
+        self.assertTrue(err['instead'].startswith('`block FOO --on item:<ID>`'), err)
+        self.assertEqual(self.tip(), before)
 
     def test_a_role_check_refusal_is_the_clis(self):
         self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
@@ -194,13 +205,6 @@ class Errors(Case):
         with mock.patch.object(opener, 'open_for', side_effect=berr.Failure('the store is unreadable')):
             self.assertIn('unreadable', self.error(server, 'backlog_close', 'failed', id='FOO', reason='r')['message'])
         self.assertEqual(self.tip(), '')
-
-    def test_block_deliberate_without_a_reason_is_refused_before_the_store_is_opened(self):
-        server = self.server(PM)
-        with mock.patch.object(opener, 'open_for') as open_for:
-            err = self.error(server, 'backlog_block', 'usage', id='FOO', on=['deliberate'])
-        open_for.assert_not_called()
-        self.assertIn('`block --on deliberate` needs `--reason', err['message'])
 
 
 if __name__ == '__main__':

@@ -344,7 +344,8 @@ class CliRole(unittest.TestCase):
         # to end (the hub job would clear it under Session: hub-condition), except on the owner's
         # own to-do, question or approval (the owner's Go, Q-1821; test_blocks_auto_clear)
         self.seed()
-        self.ok('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?')
+        self.ok('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
+                '--until', 'question:Q-101 answered')
         before = self.ok(None, 'show', 'FOO')
         # the record already holds the owner's ask, so no new one is needed: the role decides
         out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',

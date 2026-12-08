@@ -112,12 +112,13 @@ class UnblockCli(unittest.TestCase):
     def test_cli_exit_codes(self):
         self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
         self.ok('add', 'BAR', '--summary', 'another thing', '--scope', 'tools/y.py', *ADD_FLAGS)
-        self.ok('block', 'FOO', '--on', 'item:BAR', '--on', 'upstream:client')
+        self.ok('block', 'FOO', '--on', 'item:BAR')
+        self.ok('block', 'FOO', '--on', 'condition', '--until', 'date:2099-01-01 reached')
         rc, out = self.run_tool('unblock', 'FOO')
         self.assertEqual(rc, 2, out)
         self.assertRegex(out, r'^REFUSED: ')
         out = self.ok('unblock', 'FOO', '--on', 'item:BAR', '--reason', REASON)
-        self.assertIn('`item:BAR` removed -> upstream:client', out)
+        self.assertIn('`item:BAR` removed -> condition', out)
 
 
 if __name__ == '__main__':

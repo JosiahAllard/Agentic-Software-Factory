@@ -140,6 +140,12 @@ class Reading(Case):
         self.assertIsNone(self.since())          # S1's streak ended at the new tip
         self.assertEqual(self.since(S2), datetime.datetime(2026, 11, 18, 13, 0).timestamp())
 
+    def test_a_skip_between_machine_ends_keeps_the_streak(self):
+        self.machine(S1, '20261118-000001', '2026-11-18T10:00:00')
+        self.machine(S1, '20261118-000002', '2026-11-18T10:10:00', phase='skipped')
+        self.machine(S1, '20261118-000003', '2026-11-18T10:30:00')
+        self.assertEqual(self.since(), datetime.datetime(2026, 11, 18, 10, 0).timestamp())
+
     def test_an_unreadable_started_falls_back_to_the_attempt_folder_s_mtime(self):
         a = self.machine(S1, '20261118-000001', started='not a time')
         os.utime(a.folder, (1000000000, 1000000000))

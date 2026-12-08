@@ -279,7 +279,8 @@ class RefBackend(object):
         return sread._last_closing(self.root, rid, snap.tip)
 
     def blocked_at(self, rid, members, snap):
-        """The epoch of the store commit that blocked `rid` on `members` (sread.last_block)."""
+        """`(epoch, session)` of the store commit that blocked `rid` on `members`
+        (sread.last_block), or None."""
         if not snap.tip:
             return None
         return sread.last_block(self.root, snap.tip, smod.STORE_DIR, rid, members)

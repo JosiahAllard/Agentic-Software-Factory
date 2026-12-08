@@ -1,5 +1,5 @@
-"""KIT-BLOCKS-AUTO-CLEAR: an `owner` block cites the hub ask that ends it (plan_hold.plan_block,
-record.owner_citation_error); `next` prints one REVIEW line per record to review
+"""KIT-BLOCKS-AUTO-CLEAR: an `owner` block names the owner event that ends it (plan_hold.plan_block,
+plan.hold_end_error); `next` prints one REVIEW line per record to review
 (offer.Banner.review_lines) and, under `--session`, a NOTE naming the pullable records that key
 never offers (offer.Banner.session_note); a lead may end an `owner` hold on the owner's own
 to-do, question or approval and on nothing else (policy.lead_until). docs/backlog.md "Commands", "next: a short offer's
@@ -14,10 +14,10 @@ from kitlib.backlog.errors import Refusal, Usage
 
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog import test_cli, test_policy
-from tests.backlog.helpers import StoreCase, rec, record_text
+from tests.backlog.helpers import StoreCase, priced, rec, record_text
 
 
-class OwnerCitesAHubId(StoreCase):
+class OwnerHoldNamesItsEnd(StoreCase):
     remote = False
 
     def refused(self, rid, says, **kw):
@@ -28,25 +28,27 @@ class OwnerCitesAHubId(StoreCase):
         self.assertIn('questions add --record <REPO>:%s' % rid, str(ctx.exception))
         self.assertEqual(self.remote_tip(), tip)        # nothing written
 
-    def test_a_self_cite_is_refused(self):
-        # A game repo's test-support record: only `item:<itself>`, so nothing ever cleared it
+    def test_an_owner_hold_with_no_end_is_refused_whatever_it_cites(self):
+        # A cite is no end: a game repo's `item:<itself>` ask, and asks that did cite a hub id,
+        # sat held with nothing to end them
         self.seed(rec('FOO'))
-        self.refused('FOO', 'cites the record itself', owner_ask='item:FOO until the owner '
-                     'approves the grant lines')
-        self.refused('FOO', 'cites the record itself', owner_ask='which one?',
-                     reason='item:FOO waits on the owner')
+        for kw in (dict(owner_ask='item:FOO until the owner approves the grant lines'),
+                   dict(owner_ask='Q-123: which one?'),
+                   dict(owner_ask='which one?', reason='asked as A-120 on the hub')):
+            self.refused('FOO', '`FOO --on owner` needs `--until` with its end', **kw)
 
-    def test_a_hub_id_now_beats_an_old_stored_self_cite(self):
-        # review finding 3: the stored `item:FOO` ask vetoed a reason citing Q-n, though the
-        # message said that cite would pass
-        held = dict(state='blocked', blocked_on='owner', owner_ask='item:FOO until the owner '
-                    'approves the grant lines')
-        self.seed(rec('FOO', **held), rec('BAR', **dict(held, owner_ask='item:BAR first')))
-        self.verb('block', 'FOO', ['owner', 'deliberate'], reason='waits on Q-130 now')
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['owner', 'deliberate'])
-        self.verb('block', 'BAR', ['owner', 'deliberate'], owner_ask='Q-131: which one?')
-        self.assertEqual(self.get('BAR').all('owner_ask'), ['Q-131: which one?'])
-        self.refused('FOO', 'cites the record itself', reason='still waiting on the owner')
+    def test_an_owner_event_is_its_end(self):
+        self.seed(rec('FOO'))
+        self.verb('block', 'FOO', ['owner'], owner_ask='Q-131: which one?',
+                  until='question:Q-131 answered')
+        r = self.get('FOO')
+        self.assertEqual((r.all('blocked_on'), r.all('until'), r.all('owner_ask')),
+                         (['owner'], ['owner question:Q-131 answered'], ['Q-131: which one?']))
+
+    def test_a_reblock_of_a_hold_with_no_end_says_so(self):
+        self.seed(rec('FOO', state='blocked', blocked_on='owner', owner_ask='item:FOO first'))
+        self.refused('FOO', '(the hold it has names no end the kit checks)',
+                     reason='waits on Q-130 now')
 
     def test_the_hubs_park_passes_over_an_old_stored_self_cite(self):
         # recordwrite.park: owner_ask None (the record keeps one), its PARK_REASON cites the id
@@ -56,57 +58,19 @@ class OwnerCitesAHubId(StoreCase):
         self.assertEqual((self.get('FOO').all('blocked_on'), self.get('FOO').all('until')),
                          (['live-client', 'owner'], ['owner question:Q-140 answered']))
 
-    def test_a_set_of_an_owner_hold_meets_the_same_check(self):
-        # review finding 4: `set --state blocked --blocked-on owner --owner-ask item:ID` skipped it
-        self.seed(rec('FOO'), rec('BAR'), rec('BAZ'))
-        for rid, ask in (('FOO', 'item:FOO'), ('BAR', 'item:BAZ first'), ('BAZ', None)):
+    def test_a_set_adds_no_owner_hold(self):
+        # `set` writes no `until`, so it may not add a hold with one to name
+        self.seed(rec('FOO'), rec('BAR'))
+        for rid, ask in (('FOO', 'Q-150: which one?'), ('BAR', None)):
             tip = self.remote_tip()
             changes = [('state', ['blocked']), ('blocked_on', ['owner'])]
             changes += [('owner_ask', [ask])] if ask else []
             with self.assertRaises(Usage) as ctx:
                 self.verb('set', rid, changes, role_checked=True)
-            self.assertIn('`set %s` of an owner hold' % rid, str(ctx.exception))
-            self.assertIn('questions add --record <REPO>:%s' % rid, str(ctx.exception))
+            self.assertIn('`set %s --blocked-on owner` writes no `until`' % rid,
+                          str(ctx.exception))
+            self.assertIn('Instead: `block %s --on owner --until' % rid, str(ctx.exception))
             self.assertEqual(self.remote_tip(), tip)
-        self.verb('set', 'FOO', [('state', ['blocked']), ('blocked_on', ['owner']),
-                                 ('owner_ask', ['Q-150: which one?'])], role_checked=True)
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['owner'])
-        with self.assertRaises(Usage):          # rewriting the ask of a hold is checked too
-            self.verb('set', 'FOO', [('owner_ask', ['item:FOO'])], role_checked=True)
-        self.verb('set', 'FOO', [('summary', ['still a thing'])], role_checked=True)
-
-    def test_an_item_or_ruling_alone_is_refused(self):
-        self.seed(rec('FOO'), rec('BAR'))
-        self.refused('FOO', 'cites no Action Hub question', owner_ask='item:BAR first')
-        self.refused('FOO', 'cites no Action Hub question', owner_ask='which one?',
-                     reason='R-9234 says the owner decides')
-        self.refused('FOO', 'cites no Action Hub question', owner_ask='which colour?')
-
-    def test_a_hub_id_passes_in_the_ask_the_reason_or_the_stored_ask(self):
-        self.seed(rec('FOO'), rec('BAR'), rec('BAZ', state='blocked', blocked_on='owner',
-                                              owner_ask='Q-77: which one?'))
-        self.verb('block', 'FOO', ['owner'], owner_ask='item:BAR and T-101 first')
-        self.verb('block', 'BAR', ['owner'], owner_ask='which one?',
-                  reason='asked as A-120 on the hub')
-        self.verb('block', 'BAZ', ['owner', 'deliberate'], reason='held for Q-77 too')
-        self.assertEqual([self.get(r).all('blocked_on') for r in ('FOO', 'BAR', 'BAZ')],
-                         [['owner'], ['owner'], ['owner', 'deliberate']])
-
-    def test_other_members_are_not_held_to_it(self):
-        self.seed(rec('FOO'), rec('BAR'))
-        self.verb('block', 'FOO', ['item:BAR'])
-        self.verb('block', 'FOO', ['deliberate'], reason='R-9234: until the rework')
-        self.assertEqual(self.get('FOO').all('blocked_on'), ['item:BAR', 'deliberate'])
-
-    def test_the_error_helper(self):
-        self.assertIsNone(rmod.owner_citation_error('FOO', None, 'Q-123?'))
-        self.assertIsNone(rmod.owner_citation_error('FOO', 'asked as T-5 on the hub', None))
-        self.assertIsNotNone(rmod.owner_citation_error('FOO', 'see KIT-T-5 and Q-12x', None))
-        self.assertIsNone(rmod.owner_citation_error('FOO', 'item:FOO', 'Q-123?'))
-        self.assertIsNone(rmod.owner_citation_error('FOO', 'on Q-1', None, stored='item:FOO'))
-        self.assertIn('itself', rmod.owner_citation_error('FOO', 'why', None, stored='item:FOO'))
-        self.assertIn('(only R-9234, item:BAR)',
-                      rmod.owner_citation_error('FOO', 'R-9234', 'item:BAR'))
 
 
 class NextLines(unittest.TestCase):
@@ -215,7 +179,11 @@ class LeadUntilOnOwner(unittest.TestCase):
         # review finding 1: `owner` held by hand (no `until: owner` line) keeps its own end, as
         # the hub's park leaves it; only the owner schedules it
         self.seed()
-        self.ok(None, 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?')
+        # a hand hold: an older kit's `block --on owner` with no end (no write makes one now)
+        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+        backend.publish(smod.Store(backend, rmod.Rules()).load(),
+                        priced('FOO', state='blocked', blocked_on='owner', scope='tools/x.py',
+                               owner_ask='which one, Q-101?'), 'seed\n')
         shown = self.ok(None, 'show', 'FOO')
         for form in LEAD_FORMS:
             rc, out = self.run_tool('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',

@@ -108,7 +108,8 @@ Success: the `RESULT pass` line carrying `LANDED`; if it says neither pushed and
 - The store is read and written only through `backlog.py`, never by hand (skill backlog-ops).
   With no store named, the default `ref` store is read-only; `"backlog": {"store": "ref"}` opts in to writing it.
 - Priority: `-` = not yet assessed (every new record), `1`-`5` = assessed (5 highest). A record
-  that waits on the owner is `blocked_on: owner` (`block ID --on owner --owner-ask "<the question>"`),
+  that waits on the owner is `blocked_on: owner` (`hub.py questions add --record <REPO>:<ID>` parks it, or
+  `block ID --on owner --until "question:Q-n answered" --owner-ask "<Q-n: the question>"`),
   never pulled until the owner or the PM unblocks it; `priority: -1` is retired. An agent prices (`--priority-by agent`; p1: skill backlog-pricing) at start the unpriced open
   records that are not follow-ups, after checking each for duplicates, size and fit; a follow-up stays
   unpriced until promoted, then is priced. The owner overrides later. An agent that

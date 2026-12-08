@@ -12,12 +12,13 @@ client, but which no hold keeps out of the offer (docs/maint-lint.md "Backlog ch
 
 KEYWORDS, HOLD_MEMBERS, TEXT_FIELDS, record_text and keyword_hit are copied from
 the retired backlog_lint tool (the store reader's Record has the same `all`); its fix_hold is not: an owner
-hold must cite what it waits on (kitlib.backlog.record.owner_citation_error), which only the PM
-can name, so the fix printed here leaves the citation to them. Nothing here writes.
+hold names the hub ask that ends it (kitlib.backlog.plan.hold_end_error), which only the PM can
+post, so the fix printed here leaves the ask to them. Nothing here writes.
 """
 import re
 
 from kitlib.backlog import offer as omod
+from kitlib.backlog import record as rmod
 
 from . import Finding
 
@@ -68,11 +69,12 @@ def findings(snap, backlog_cmd, resources=None):
         if member is None or (member == 'live-client' and rec.has('uses')):
             continue
         if member == 'owner':
-            fix = ('%s block %s --on owner --reason "<what it waits on and until when, citing the '
-                   'Action Hub Q-nnn, T-nnn or A-nnn that ends it (post it with hub.py questions '
-                   'add --record <REPO>:%s)>"' % (backlog_cmd, rec.stem, rec.stem))
+            # the owner-hold form every refusal gives (record.OWNER_HOLD_FORM), its `block` run
+            # through this repository's backlog command
+            fix = ('the owner\'s ask, ' + rmod.OWNER_HOLD_FORM % {'hub': 'hub.py', 'id': rec.stem}
+                   ).replace('`block ', '`%s block ' % backlog_cmd)
         else:
-            # a live-client block names its end (plan.live_client_end_error): the owner's to-do,
+            # a live-client block names its end (plan.hold_end_error): the owner's to-do,
             # whose post bound to the record holds it until done (the hub's park)
             fix = ('hub.py todos add --record <REPO>:%s --title "<the live step the owner does>" '
                    '(the hub holds the record until it is done), or, for a to-do already posted, '

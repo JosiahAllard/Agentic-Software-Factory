@@ -459,6 +459,48 @@ class ExistingBranchModeResumesTheRealWork(WorktreeCase):
         self.assertEqual(self.git('rev-parse', 'fix/resumed')[1], tip)
 
 
+class AnAbandonedNameIsNotStartedFresh(WorktreeCase):
+    """The branch an `--abandon` deleted lives on in archive/<slug> (docs/worktree-remove.md); a
+    new branch of the same name starts without that work, so create refuses unless told the start."""
+
+    def abandoned(self, tag, branch='fix/gone'):
+        tip = self.make_branch_with_work(branch)
+        self.git('tag', '-a', '-m', 'abandoned: test', tag, tip)
+        self.git('branch', '-D', branch)
+        return tip
+
+    def test_a_tag_holding_unpushed_work_refuses_under_either_slug_and_a_hash_resumes_it(self):
+        tip = self.abandoned('archive/gone')                  # the folder slug (abandon of a tree)
+        self.git('tag', '-a', '-m', 'abandoned: test', 'archive/fix/gone-2', tip)  # the branch's, numbered
+        got = new.create(self.repo, 'fix/gone')
+        self.assertEqual(got.code, 1, got.lines)
+        text = '\n'.join(got.lines)
+        self.assertIn('archive/gone @ ' + tip[:12], text)
+        self.assertIn('archive/fix/gone-2 @ ' + tip[:12], text)
+        self.assertFalse(new.branch_exists(self.repo, 'fix/gone'))
+        got = new.create(self.repo, 'fix/gone', base=tip)
+        self.assertEqual(got.code, 0, got.lines)
+        self.assertEqual(self.git('rev-parse', 'fix/gone')[1], tip)
+
+    def test_an_unreadable_tag_listing_commit_or_ancestry_refuses(self):
+        self.abandoned('archive/gone')
+        listing = ('kitlib.worktree.remove_abandon.git', lambda *a, **k: (1, '', 'boom'))
+        garbled = ('kitlib.worktree.remove_abandon.git', lambda *a, **k: (0, 'nonsense', ''))
+        no_commit = ('kitlib.git.refs.resolve', lambda *a, **k: (None, 'unread'))
+        no_answer = ('kitlib.git.refs.is_ancestor', lambda *a, **k: (None, 'unread'))
+        for what, (target, fake) in (('listing', listing), ('line', garbled),
+                                     ('commit', no_commit), ('ancestry', no_answer)):
+            with self.subTest(what), mock.patch(target, fake):
+                got = new.create(self.repo, 'fix/gone')
+                self.assertEqual(got.code, 1, got.lines)
+                self.assertIn('archive', got.lines[0])    # this check refused, not another
+                self.assertFalse(new.branch_exists(self.repo, 'fix/gone'))
+
+    def test_a_tag_the_pushed_base_has_is_no_reason_to_refuse(self):
+        self.git('tag', '-a', '-m', 'abandoned: test', 'archive/gone', self.BASE)
+        self.assertEqual(new.create(self.repo, 'fix/gone').code, 0)
+
+
 class ACallerWrongAboutTheBranchIsTold(WorktreeCase):
     """Neither mode is inferred from the repository, so a typo cannot be accommodated."""
 

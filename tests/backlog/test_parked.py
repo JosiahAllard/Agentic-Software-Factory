@@ -1,11 +1,10 @@
-"""Parked records: `set-status ID parked [--q Q-nnn]` parks a record, on an owner question or
-with none, `unpark ID` opens it again as an ordinary open record, a `resume` sort key (which an
+"""Parked records: `set-status ID parked --q Q-nnn` parks a record on the owner question whose
+answer ends the park (a park with none is refused), `unpark ID` opens it again as an ordinary open record, a `resume` sort key (which an
 older unpark wrote) ranks above priority and below a pin, and a parked record never takes a place
 in the offer's cap."""
 import unittest
 
 from kitlib.backlog import offer as omod
-from kitlib.backlog import plan as pmod
 from kitlib.backlog import record as rmod
 from kitlib.backlog.errors import Refusal, Usage
 
@@ -44,22 +43,16 @@ class Park(StoreCase):
         self.assertIn('was Q-001', change.subject)
         self.assertIn('Q-001', ' '.join(change.lines))
 
-    def test_parking_with_no_question_records_only_the_date(self):
-        self.seed(priced('FOO'))
-        change = self.verb('set_status', 'FOO', 'parked', None)
-        r = self.get('FOO')
-        self.assertEqual((r.get('state'), r.has('q'), r.get('parked_at')),
-                         ('parked', False, TODAY))
-        self.assertEqual(change.subject, 'backlog: park FOO')
-        self.assertEqual(omod.classify(r)[0], omod.PARKED)
-
-    def test_parking_a_parked_record_with_no_question_drops_the_question(self):
-        self.seed(priced('FOO', **PARKED))
-        change = self.verb('set_status', 'FOO', 'parked', None)
-        r = self.get('FOO')
-        self.assertEqual((r.get('state'), r.has('q'), r.get('parked_at')),
-                         ('parked', False, '2026-10-01'))
-        self.assertIn('was Q-001', change.subject)
+    def test_a_park_with_no_question_is_refused_naming_the_ends(self):
+        # a park names its end, as every hold does: an open record and a parked one alike
+        self.seed(priced('FOO'), priced('BAR', **PARKED))
+        for rid in ('FOO', 'BAR'):
+            with self.assertRaises(Usage) as cm:
+                self.verb('set_status', rid, 'parked', None)
+            self.assertIn('`set-status %s parked` needs `--q Q-nnn`' % rid, str(cm.exception))
+            self.assertIn('Instead:', str(cm.exception))
+        self.assertEqual(self.get('FOO').get('state'), 'open')
+        self.assertEqual(self.get('BAR').get('q'), 'Q-001')
 
     def test_park_refusals(self):
         self.seed(priced('FOO'), rec('BAR', state='blocked', blocked_on='live-client'),
@@ -69,7 +62,7 @@ class Park(StoreCase):
                           (('FOO', 'open', 'Q-001'), Usage),
                           (('BAR', 'parked', 'Q-001'), Refusal),
                           (('BAZ', 'parked', 'Q-001'), Refusal),      # the same question
-                          (('QUX', 'parked', None), Refusal)):        # already with none
+                          (('QUX', 'parked', None), Usage)):          # a park names its q
             with self.assertRaises(exc, msg=args):
                 self.verb('set_status', *args)
 

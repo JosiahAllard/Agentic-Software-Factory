@@ -18,6 +18,7 @@ OTHER = 'tools/other-branch'
 NEWCOMER = 'tools/newcomer'
 WHY = 'waits on the owner before it goes on'
 ASK = 'Q-101: keep the cap?'
+ENDS = {'owner': 'question:Q-101 answered', 'condition': 'date:2099-01-01 reached'}
 AT = '2026-10-24T04:40:00-07:00'
 
 
@@ -45,8 +46,12 @@ class RestoreCase(StoreCase):
         self.seed(priced(rid, state='pulled', pulled_at='2026-10-01', pulled_by=holder, **over))
 
     def block(self, rid='FOO', on=('owner',)):
-        kw = dict(owner_ask=ASK) if 'owner' in on else {}
-        return self.verb('block', rid, list(on), reason='%s: %s' % (ASK[:5], WHY), **kw)
+        """Block `rid` on each of `on` in turn, each with its end (ENDS)."""
+        for m in on:
+            kw = dict(owner_ask=ASK) if m == 'owner' else {}
+            change = self.verb('block', rid, [m], reason='%s: %s' % (ASK[:5], WHY),
+                               until=ENDS[m], **kw)
+        return change
 
     def unblock(self, rid='FOO', **kw):
         kw.setdefault('role_checked', True)
@@ -85,7 +90,7 @@ class Unblock(RestoreCase):
         # block, unblock on the holder's own live branch: the pull is back.
         self.advance(BRANCH)
         self.pulled(holder=BRANCH)
-        self.block(on=('upstream:client',))
+        self.block(on=('condition',))
         self.unblock()
         self.assert_pulled('FOO', BRANCH)
 
@@ -173,21 +178,21 @@ class Unblock(RestoreCase):
 
     def test_only_the_last_unblock_restores(self):
         self.pulled()
-        self.block(on=('owner', 'upstream:client'))
+        self.block(on=('owner', 'condition'))
         change = self.unblock(on='owner', reason='Q-101 answered: keep the cap')
         r = self.get('FOO')
         self.assertEqual((r.get('state'), r.all('blocked_on'), r.get('pulled_by')),
-                         ('blocked', ['upstream:client'], None))
+                         ('blocked', ['condition'], None))
         self.assertFalse(any('restored' in line for line in change.lines))
-        self.unblock(on='upstream:client', reason='the client is back up now')
+        self.unblock(on='condition', reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 
     def test_a_second_block_of_a_blocked_record_still_restores(self):
         self.pulled()
         self.block()
-        self.verb('block', 'FOO', ['upstream:client'], reason='the client went down too')
+        self.block(on=('condition',))
         self.unblock(on='owner', reason='Q-101 answered: keep the cap')
-        self.unblock(on='upstream:client', reason='the client is back up now')
+        self.unblock(on='condition', reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 
     def test_unblock_by_the_owner_route_restores(self):
@@ -291,7 +296,7 @@ class Unblock(RestoreCase):
         self.unblock()
         self.assert_open('FOO')
         self.repo.git('branch', OTHER, tip)   # the name comes back, at the very tip
-        self.block(on=('upstream:client',))
+        self.block(on=('condition',))
         self.unblock()
         self.assert_open('FOO')
 
@@ -358,10 +363,10 @@ class Answer(RestoreCase):
 
     def test_an_answer_that_leaves_a_blocker_restores_nothing(self):
         self.pulled()
-        self.block(on=('owner', 'upstream:client'))
+        self.block(on=('owner', 'condition'))
         self.answer()
         r = self.get('FOO')
-        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['upstream:client']))
+        self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['condition']))
         self.unblock(reason='the client is back up now')
         self.assert_pulled('FOO', OTHER)
 

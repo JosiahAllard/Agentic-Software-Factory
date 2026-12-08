@@ -1,7 +1,6 @@
 """kitlib.backlog.write: the one backlog write both writers run (tools/backlog.py and the kit-records
 server). `inputs`, the checks moved out of the CLI (a required word, a blank one, a word the verb
-does not take, the record id, `block --on deliberate` with no reason), judged the same on either
-path; `run` refusing a row only the owner may take when `via` is MCP, and only then.
+does not take, the record id), judged the same on either path; `run` refusing a row only the owner may take when `via` is MCP, and only then.
 
 `run` is driven with a stub store (its write calls the plan on a stub snapshot) and the role check
 and planner stubbed; the real store, check and plan run in tests/kitmcp/test_records.py and the CLI
@@ -63,18 +62,11 @@ class Inputs(unittest.TestCase):
             write.inputs(req)
         self.assertIn('`close` takes no `why`', str(cm.exception))
 
-    def test_block_on_deliberate_needs_a_reason(self):
-        for reason in (None, '  '):
-            with self.subTest(reason=reason), self.assertRaises(Usage) as cm:
-                write.inputs(self.req('block', on=['deliberate'], reason=reason))
-            self.assertIn('`block --on deliberate` needs `--reason', str(cm.exception))
-        self.assertIsNone(write.inputs(self.req('block', on=['deliberate'], reason='waits for the next release')))
-
     def test_the_cli_runs_the_same_checks_before_it_opens_the_store(self):
         """tools/backlog.py's path: request_of_args, then write.inputs; exit 2, nothing opened."""
         with mock.patch.object(BACKLOG, 'open_for', side_effect=AssertionError('opened')):
             for argv, said in ((['close', 'FOO', '--reason', '  '], '`close` needs `reason`'),
-                               (['block', 'FOO', '--on', 'deliberate'], '`block --on deliberate` needs')):
+                               (['release', '', '--reason', 'r'], '`release` needs the record id')):
                 with self.subTest(argv=argv):
                     rc, out, err = inproc.run_main(BACKLOG.main, ['-C', '.'] + argv, {}, '.')
                     self.assertEqual(rc, 2, out + err)

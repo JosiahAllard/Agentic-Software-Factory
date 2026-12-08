@@ -222,6 +222,11 @@ _HEADER = frozenset('account_scoped creator_user_id creator_account_id session_i
                     'agent_nickname agent_role agent_path model_provider base_instructions history_mode '
                     'multi_agent_version context_window git'.split())
 _PASSIVE = {'response_item', 'token_usage_record', 'world_state', 'inter_agent_communication_metadata'}
+# A response row's `metadata` keys seen on CLI 0.167 and 0.173: ordering, budget and attribution
+# fields, never read. Lineage keys (inherited_user_message, retain_across_windows) and any other key
+# are refused; `retained_source` must name one of the thread's own turns.
+_METADATA_IGNORED = frozenset('history_sequence sampled_through_sequence client_authored user_input_order '
+                              'fallback_token_limit_override mcp_attribution'.split())
 _READ_ROOT = {'path': {'type': 'special', 'value': {'kind': 'root'}}, 'access': 'read'}
 _READ_PROFILE = {'type': 'managed', 'file_system': {'type': 'restricted', 'entries': [_READ_ROOT]},
                  'network': 'restricted'}
@@ -271,17 +276,35 @@ def _final(payload, rid, turn):
     return blocks[0]['text']
 
 
+def _retained_turn(metadata):
+    """The turn a response row's metadata says it was kept from, or None; refuses lineage and
+    unknown keys."""
+    if not isinstance(metadata, dict) or set(metadata) - _METADATA_IGNORED - {'retained_source'}:
+        raise _Ineligible('unsupported response metadata')
+    if 'retained_source' not in metadata:
+        return None
+    source = metadata['retained_source']
+    turn = source.get('id').get('turn_id') if isinstance(source, dict) and isinstance(source.get('id'), dict) else None
+    if not isinstance(turn, str):
+        raise _Ineligible('unsupported response metadata')
+    return turn
+
+
 def _code_scan(stream, rid):
-    turns, models = set(), set()
-    turn = context = applied = final = latest = None
+    turns, models, retained = set(), set(), set()
+    turn = root = context = applied = final = latest = None
     for ordinal, line in enumerate(stream):
         if not line.endswith('\n'):
             raise _Ineligible('incomplete rollout line')
         row = json.loads(line, object_pairs_hook=_unique_fields, parse_constant=_invalid_number)
-        if (not isinstance(row, dict) or set(row) - {'ordinal', 'type', 'timestamp', 'payload'}
+        if (not isinstance(row, dict) or set(row) - {'ordinal', 'type', 'timestamp', 'payload', 'metadata'}
                 or not isinstance(row.get('payload'), dict)
                 or type(row.get('ordinal')) is not int or row['ordinal'] != ordinal):
             raise _Ineligible('missing or discontinuous native envelope')
+        if 'metadata' in row:
+            if row.get('type') != 'response_item':
+                raise _Ineligible('unsupported response metadata')
+            retained.add(_retained_turn(row['metadata']))
         when = row.get('timestamp')
         if not isinstance(when, str) or not _UTC_TIME.fullmatch(when):
             raise _Ineligible('invalid native envelope timestamp')
@@ -313,7 +336,7 @@ def _code_scan(stream, rid):
             if turn or not isinstance(tid, str) or not THREAD_ID_RE.fullmatch(tid) or tid in turns:
                 raise _Ineligible('overlapping or ambiguous task start')
             turns.add(tid)
-            turn, context, applied, final = tid, None, None, None
+            turn, root, context, applied, final = tid, payload.get('root_turn_id'), None, None, None
         elif event == 'thread_settings_applied':
             settings = payload.get('thread_settings')
             if (not turn or payload.get('thread_id') != rid or ('turn_id' in payload and tid != turn)
@@ -343,10 +366,21 @@ def _code_scan(stream, rid):
             models.add(context[0])
             latest = (turn, context[1], final)
             turn = None
+        elif event == 'turn_aborted':
+            # A plain interrupt of the open turn after its context and before its answer: the
+            # turn ran (its model counts), and the review needs a later completed turn.
+            if (not turn or tid != turn or payload.get('reason') != 'interrupted' or not context
+                    or final is not None or not isinstance(root, str)
+                    or payload.get('root_turn_id') != root or payload.get('thread_id', rid) != rid):
+                raise _Ineligible('unsupported turn abort')
+            models.add(context[0])
+            turn = latest = None
         elif event != 'token_count':
-            raise _Ineligible('unsupported native event or interrupted turn')
+            raise _Ineligible('unsupported native event')
     if turn or not latest:
         raise _Ineligible('rollout has an incomplete turn or no completed review')
+    if retained - {None} - turns:
+        raise _Ineligible('retained message names another thread')
     return CodeReview('verified', role='analyst', native_role=native_role, models=tuple(sorted(models)),
                       turn=latest[0], effort=latest[1], report=latest[2])
 

@@ -5,11 +5,20 @@ A tool module holds:
   TOOLS          {name: (description, input schema)}
   READ_ONLY      True when no tool of the module writes (the tools' readOnlyHint)
   INSTRUCTIONS   the server's initialize instructions
-  t_<name>(args, session) -> payload    one handler per tool, raising ToolError to refuse
+  t_<name>(args, caller) -> payload     one handler per tool, raising ToolError to refuse
 
-Server(name, module=None, environ=None) reads the session name once, at start, from
-kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands it to every handler:
-no tool takes a `session`, `role` or `branch` argument (docs/mcp-port.md "Invariants").
+Server(name, module=None, environ=None, review=None) reads the session name once, at start, from
+kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands every handler a
+Caller(session, review): `review` is the host's design review reader the entry passes in
+(docs/new-host.md `agent_review`; None: the host has none). No tool takes a `session`, `role` or
+`branch` argument (docs/mcp-port.md "Invariants").
+
+The session ceiling (docs/mcp-port.md "Invariants", "Fail closed"; grant check (c)): for a kit
+write server (kitlib.host.content.WRITE_SERVERS) the session's role is read once, at start
+(kitlib.backlog.policy.cli_role: its mark, else the owner unless it is unowned, then unlisted).
+The owner, or a role whose role file lists the server's capability (KIT_SERVERS) or is
+`capabilities: all` (kitlib.content.role_lists), gets the tools; any other role is listed none,
+and every call is refused (`refused`). The read server has no ceiling.
 
 Results (docs/mcp-port.md "Results"):
   ok       result(code, lines): {ok: true, code: the CLI's exit code, lines: its output}
@@ -23,6 +32,7 @@ refusal(exc) -> ToolError or None    a kitlib refusal as its error code (message
 checkout(args, field)                 the checkout argument: absolute, real path, a git work tree;
                                       its top level
 """
+import collections
 import os
 import traceback
 
@@ -33,6 +43,9 @@ from kitlib.mcpwire import ToolError
 SERVER_VERSION = '0.1.0'
 PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')    # newest first
 UNKNOWN_TOOL = 'unknown_tool'
+
+# What a handler gets of its caller: the session name and the host's design review reader.
+Caller = collections.namedtuple('Caller', 'session review')
 
 
 def split_instead(text):
@@ -105,23 +118,47 @@ def _error(error):
     return {'ok': False, 'error': dict({'instead': ''}, **error)}
 
 
+def ceiling(name, environ, kit=None):
+    """Why the session of `environ` may not use the kit server `name`, or None when it may (module
+    docstring, "The session ceiling"). Always None for a server that is not a write server."""
+    from kitlib.backlog import policy, roles
+    from kitlib.host.content import KIT_SERVERS, WRITE_SERVERS
+    if name not in WRITE_SERVERS:
+        return None
+    role = policy.cli_role(environ)
+    if role == roles.OWNER:
+        return None
+    from kitlib import content, kitroot
+    cap = KIT_SERVERS[name]
+    if content.role_lists(role, cap, kit or kitroot.root()):
+        return None
+    return ('the kit MCP server %s is above this session\'s ceiling: the %s role\'s capabilities do not '
+            'list %s (docs/mcp-port.md "Fail closed"). Instead: report the change to your caller; the '
+            'kit read server\'s tools to look first' % (name, role or 'unlisted', cap))
+
+
 class Server:
     """The tools of one kit server: `name` a kitlib.kitmcp.SERVERS name, `module` its tool module
-    (default: that server's), `environ` where the session name is read once (default os.environ)."""
+    (default: that server's), `environ` where the session name and, for a write server, the role
+    are read once (default os.environ), `review` the host's design review reader."""
 
-    def __init__(self, name, module=None, environ=None):
+    def __init__(self, name, module=None, environ=None, review=None):
         from kitlib import kitmcp
         self.name = name
         self.tools = module if module is not None else kitmcp.tool_module(name)
         env = os.environ if environ is None else environ
         self.session = env.get(sessionmark.SESSION_NAME_ENV) or None
+        self.caller = Caller(self.session, review)
+        self.refused = ceiling(name, env)
         self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
                      'instructions': self.tools.INSTRUCTIONS}
 
     def tool_list(self):
+        if self.refused:
+            return []
         read_only = bool(self.tools.READ_ONLY)
         return [{'name': n, 'description': d, 'inputSchema': s,
-                 'annotations': {'readOnlyHint': read_only, 'destructiveHint': False}}
+                 'annotations': {'readOnlyHint': read_only, 'destructiveHint': not read_only}}
                 for n, (d, s) in self.tools.TOOLS.items()]
 
     def known(self, name):
@@ -132,9 +169,11 @@ class Server:
         if not self.known(name):
             return _error({'code': UNKNOWN_TOOL, 'message': 'unknown tool %s' % (name,),
                            'field': 'name'}), True
+        if self.refused:
+            return _error(tool_error('refused', self.refused).error), True
         try:
             a = mcpwire.check_args(self.tools.TOOLS[name][1], args if args is not None else {})
-            return getattr(self.tools, 't_' + name)(a, self.session), False
+            return getattr(self.tools, 't_' + name)(a, self.caller), False
         except ToolError as e:
             return _error(e.error), True
         except Exception as e:        # a kitlib refusal, or a bug that must not take the server down

@@ -55,6 +55,21 @@ class DesignReview(unittest.TestCase):
                 self.assertIsNone(got)
                 self.assertTrue(why, name)
 
+    def test_write_pointer_writes_one_token_and_never_the_pass(self):
+        dr.write_pointer(self.git_dir, 'a0123456789abcdef')
+        with open(os.path.join(self.git_dir, dr.POINTER), 'rb') as f:
+            self.assertEqual(f.read(), b'a0123456789abcdef')
+        self.assertEqual(dr.read_pointer(self.git_dir), 'a0123456789abcdef')
+        dr.write_pointer(self.git_dir, 'x' * dr.POINTER_MAX)                     # replaced; the cap fits
+        self.assertEqual(dr.read_pointer(self.git_dir), 'x' * dr.POINTER_MAX)
+        for rid in ('', 'a b', ' a', 'a\n', 'x' * (dr.POINTER_MAX + 1), None):
+            with self.subTest(rid=str(rid)[:20]):
+                self.assertTrue(dr.pointer_token_why(rid))
+                with self.assertRaises(ValueError):
+                    dr.write_pointer(self.git_dir, rid)
+        self.assertEqual(os.listdir(self.git_dir), [dr.POINTER])                 # no pass file, no temp
+        self.assertEqual(dr.read_pointer(self.git_dir), 'x' * dr.POINTER_MAX)
+
 
 if __name__ == '__main__':
     unittest.main()

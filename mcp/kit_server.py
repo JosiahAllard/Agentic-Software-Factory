@@ -2,9 +2,11 @@
 docs/modules/kitmcp-design.md).
 
 A thin entry point (ARCHITECTURE.md, Layers): it serves kitlib.kitmcp.server.Server for the server
-its one argument names, a kitlib.kitmcp.SERVERS name (`kit`, the read tools). A name that is not
-built, or none, is refused on stderr with exit 2. The plugin manifest (.claude-plugin/plugin.json)
-starts it once per server. It boots the kit before importing kitlib (boot/kitboot.py: the source
+its one argument names, a kitlib.kitmcp.SERVERS name (`kit`, the read tools; `kit-coord`, the
+coordinator's). A name that is not built, or none, is refused on stderr with exit 2. The plugin
+manifest (.claude-plugin/plugin.json) starts it once per server. It is Claude's entry, so it hands
+the server Claude's design review reader (hosts.claude.adapter: ADAPTER.agent_review(); kitlib
+never imports a host). It boots the kit before importing kitlib (boot/kitboot.py: the source
 checkout, or the pinned release, verified), and exits on a kit that fails that check.
 """
 import os
@@ -23,7 +25,8 @@ def main(argv):
         sys.stderr.write('kit_server.py: name one built kit MCP server (%s); got %s\n'
                          % (', '.join(sorted(kitmcp.SERVERS)), ' '.join(argv) or 'none'))
         return 2
-    server = Server(argv[0])
+    from hosts.claude.adapter.host import ADAPTER
+    server = Server(argv[0], review=ADAPTER.agent_review())
     rfile, wfile = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr             # a stray print must not corrupt the protocol stream
     serve(server, rfile, wfile)

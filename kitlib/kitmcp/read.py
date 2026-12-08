@@ -132,21 +132,21 @@ def _doc(args, **mode):
     return result(index.run(top, out, **mode), lines)
 
 
-def t_doc_find(args, session):
+def t_doc_find(args, caller):
     if not args['words'].strip():
         raise ToolError('usage', 'words needs a topic', 'words')
     return _doc(args, find=args['words'])
 
 
-def t_doc_section(args, session):
+def t_doc_section(args, caller):
     return _doc(args, section=args['heading'], doc=args.get('doc'))
 
 
-def t_doc_tools(args, session):
+def t_doc_tools(args, caller):
     return _doc(args, tools=True)
 
 
-def t_codemap(args, session):
+def t_codemap(args, caller):
     from kitlib.docs import codemap
     if args.get('path') and not args.get('symbol'):
         raise ToolError('usage', 'a path needs symbol', 'path')
@@ -156,7 +156,7 @@ def t_codemap(args, session):
                               symbol=args.get('symbol'), path=args.get('path')), lines)
 
 
-def t_module_map_scope(args, session):
+def t_module_map_scope(args, caller):
     from kitlib.config import load as load_config
     from kitlib.modulemap import check
     base = _rev(args, 'base')
@@ -172,19 +172,19 @@ def _ledger(args):
     return views, found
 
 
-def t_ledger_rules(args, session):
+def t_ledger_rules(args, caller):
     views, found = _ledger(args)
     lines, warnings, code = views.rules_lines(found, repo=args.get('repo'), every=bool(args.get('all')),
                                               sources=bool(args.get('sources')), topic=args.get('topic'))
     return result(code, lines, warnings=list(warnings))
 
 
-def t_ledger_list(args, session):
+def t_ledger_list(args, caller):
     views, found = _ledger(args)
     return result(0, views.list_lines(found, repo=args.get('repo'), prov=args['prov'], since=args['since']))
 
 
-def t_ledger_show(args, session):
+def t_ledger_show(args, caller):
     views, found = _ledger(args)
     return result(0, views.show_block(found, args['id']).splitlines())
 
@@ -210,29 +210,31 @@ def _backlog(args, session, verb, show):
     return result(0, lines)
 
 
-def t_backlog_next(args, session):
+def t_backlog_next(args, caller):
     seeds = _strings(args, 'with') or []
-    return _backlog(args, session, 'next', lambda v, ctx, snap, out: v.next_lines(
+    return _backlog(args, caller.session, 'next', lambda v, ctx, snap, out: v.next_lines(
         ctx, snap, out, show_all=bool(args.get('all')), cap=args.get('cap'), seeds=seeds))
 
 
-def t_backlog_show(args, session):
-    return _backlog(args, session, 'show', lambda v, ctx, snap, out: v.show_lines(ctx, snap, out, args['id']))
+def t_backlog_show(args, caller):
+    return _backlog(args, caller.session, 'show',
+                    lambda v, ctx, snap, out: v.show_lines(ctx, snap, out, args['id']))
 
 
-def t_backlog_find(args, session):
-    return _backlog(args, session, 'find', lambda v, ctx, snap, out: v.find_lines(ctx, snap, out, args['text']))
+def t_backlog_find(args, caller):
+    return _backlog(args, caller.session, 'find',
+                    lambda v, ctx, snap, out: v.find_lines(ctx, snap, out, args['text']))
 
 
-def t_backlog_list(args, session):
-    return _backlog(args, session, 'list', lambda v, ctx, snap, out: v.list_lines(
+def t_backlog_list(args, caller):
+    return _backlog(args, caller.session, 'list', lambda v, ctx, snap, out: v.list_lines(
         ctx, snap, out, orphans=bool(args.get('orphans')), blocked=bool(args.get('blocked')),
         on=args.get('on'), needs_priority=bool(args.get('needs_priority')), status=args.get('status'),
         area=args.get('area')))
 
 
 # ------------------------------------------------------------------ branches and checkouts
-def t_preflight(args, session):
+def t_preflight(args, caller):
     from kitlib import kitroot
     from kitlib.config import load as load_config
     from kitlib.preflight import paths, report
@@ -244,14 +246,14 @@ def t_preflight(args, session):
     return result(0, [paths.forward(line, top) for line in shown])
 
 
-def t_landed(args, session):
+def t_landed(args, caller):
     import kitlib.landed as landed
     ref = _rev(args, 'ref', required=True)
     got = landed.look(checkout(args), ref)
     return result(got.code, got.lines)
 
 
-def t_review_pack(args, session):
+def t_review_pack(args, caller):
     from kitlib import reviewpack
     ref = _rev(args, 'ref', required=True)
     base = _rev(args, 'base')
@@ -259,7 +261,7 @@ def t_review_pack(args, session):
     return result(got.code, got.lines)
 
 
-def t_branch_overlap(args, session):
+def t_branch_overlap(args, caller):
     from kitlib.worktree import overlap
     files = _strings(args, 'files')
     ref = _rev(args, 'ref')
@@ -276,7 +278,7 @@ def t_branch_overlap(args, session):
     return result(got.code, got.lines)
 
 
-def t_worktree_paths(args, session):
+def t_worktree_paths(args, caller):
     from kitlib.git import repo
     paths = _strings(args, 'paths')
     if not paths:
@@ -292,7 +294,7 @@ def t_worktree_paths(args, session):
     return result(code, lines)
 
 
-def t_land_queue(args, session):
+def t_land_queue(args, caller):
     """A REFUSED Outcome (the config, the lock's place or the queue unread) refuses the whole call."""
     from kitlib import gate
     from kitlib.landing import lander

@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-test-runner"
 description = "Runs a repository's test tiers in a given worktree and reports only PASS/FAIL plus failing lines. Needs the worktree, the tiers and any ports."
+model = "gpt-6-luna"
 model_reasoning_effort = "low"
 sandbox_mode = "workspace-write"
 developer_instructions = """

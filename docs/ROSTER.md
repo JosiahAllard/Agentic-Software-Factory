@@ -29,7 +29,7 @@ standard tier (Claude: `model: sonnet`).
 <!-- rendered: roles -->
 | role | tier | effort | use for |
 |---|---|---|---|
-| analyst | light | high | The read type - design and branch review (skill specialty-review), research (skill specialty-research) and art critique (skill specialty-art-critique); builds and edits nothing. Raised per dispatch only by the "Reviewer model" rule (strong tier), the research rule (standard tier) and the art-critic rule (strong tier) in the dispatch skill's roster file. |
+| analyst | light (codex: gpt-6.2-astra) | high | The read type - design and branch review (skill specialty-review), research (skill specialty-research) and art critique (skill specialty-art-critique); builds and edits nothing. Raised per dispatch only by the "Reviewer model" rule (strong tier), the research rule (standard tier) and the art-critic rule (strong tier) in the dispatch skill's roster file. |
 | consultant | deep | high | Own long-lived launched session per repository (never dispatched; 1M via launcher). Answers engineering questions from coordinators and workers; never edits, lands or dispatches builds; idle until asked. |
 | coordinator | strong | medium | Main session, never a subagent. Splits work, dispatches agents, reviews designs and branches, queues every LAND verdict for landing at once, brings decisions to the owner. Writes no code. |
 | deep-worker | deep (claude: fable) | xhigh | Own launched session (never dispatched; 1M via launcher). Root cause or concurrency work senior-worker failed at or plainly cannot do; never builds or plans. |
@@ -55,17 +55,17 @@ deep-worker runs `fable` on Claude by owner decision, while the consultant keeps
 <!-- rendered: tiers -->
 | tier | claude | codex |
 |---|---|---|
-| light | haiku | account-default |
-| standard | sonnet | account-default |
-| strong | opus | account-default |
-| deep | opus | account-default |
+| light | haiku | gpt-6-luna |
+| standard | sonnet | gpt-6.2-sol |
+| strong | opus | gpt-6.2-astra |
+| deep | opus | gpt-6.2-astra |
 <!-- end rendered -->
 
-`account-default` writes no `model` line: the role runs on the model the Codex account is set to. On Codex a tier differs by reasoning effort: a role's `effort`, else
+`account-default` writes no `model` line: the role runs on the model the Codex account is set to. On Codex a tier also differs by reasoning effort: a role's `effort`, else
 light `low`, standard `medium`, strong `high`, deep `xhigh` (hosts/codex/adapter/content.py
 `TIER_EFFORT`). The owner names Codex models per tier in hosts.json when they are chosen, and the table follows on the next render.
-With no light-tier model mapped for Codex, weak-worker there runs the account default at its own effort, high
-(content/roles/weak-worker.md), until the owner maps one.
+On Codex, weak-worker runs the light-tier model at its own effort, high (content/roles/weak-worker.md), as a
+monitored trial (the owner's pin).
 
 Model choices rest on measured A/B runs: docs/model-ab.md.
 

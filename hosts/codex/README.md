@@ -90,8 +90,8 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   preparation stayed refused (`workflow_canary` reports `complete=false`). Rerun them for any new
   binary. Live controller, store and lock contention, and landing are not accepted. A read or lander
   role never gets a writable sandbox on Codex, whatever its role file says for another host.
-- **Models.** Every tier runs the account's model (`account-default`); a tier differs by reasoning
-  effort. The owner chooses model ids (docs/ROSTER.md).
+- **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
+  differs by reasoning effort (docs/ROSTER.md).
 
 ## Known limits
 

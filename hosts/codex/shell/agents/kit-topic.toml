@@ -3,6 +3,7 @@
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-topic"
 description = "NEVER dispatch with the spawn_agent (not available to a Codex agent: ask the PM) tool: a PM-launched session (`launch.py topic`) building a batch for the owner."
+model = "gpt-6.2-astra"
 model_reasoning_effort = "high"
 sandbox_mode = "workspace-write"
 developer_instructions = """

@@ -27,7 +27,8 @@ manifests(kit, content) writes the plugin's files, each JSON with indent 2 and a
   a plugin's hooks again whenever any byte of that plugin changes, so they are a second plugin's.
 - `hosts/codex/shell/mcp.json`: the machine-lock MCP server, read-only on Codex
   (hosts/codex/shell/mcp/lock_server.py, hosts.codex.adapter.lock), and the hub MCP server
-  (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), the Blender bridge, and the kit read server
+  (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), the Blender bridge, the ComfyUI server (hosts/codex/shell/mcp/comfy_server.py,
+  docs/comfy-mcp.md), and the kit read server
   (hosts/codex/shell/mcp/kit_server.py kit, kitlib.kitmcp), nested under mcpServers, each run with
   `cwd` "." and its script a path from the plugin root: Codex starts a plugin's MCP server in
   the plugin's folder in its cache and expands no ${PLUGIN_ROOT} in it. That is the Windows file; each other
@@ -54,6 +55,7 @@ from kitlib.host import agentname
 from kitlib.hookrun import main as hookrun
 from kitlib.host import registry
 from kitlib.blendermcp import SERVER_NAME as BLENDER_NAME
+from kitlib.comfymcp import SERVER_NAME as COMFY_NAME
 from kitlib.hubmcp import SERVER_NAME as HUB_NAME
 from kitlib.lockmcp import SERVER_NAME
 from kitlib.host.content import ContentError, banner, capped, role_source, substitute
@@ -101,6 +103,11 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                BLENDER_NAME: {'type': 'stdio', 'command': 'python',
                               'args': [SHELL_REL + '/mcp/blender_server.py'], 'cwd': '.',
                               'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']},
+               # comfy_gen reads these (comfy_api COMFY_URL; AGENT_TEMP, KIT_MACHINE_LOCK, MACHINE_LOCK_RUN)
+               COMFY_NAME: {'type': 'stdio', 'command': 'python',
+                            'args': [SHELL_REL + '/mcp/comfy_server.py'], 'cwd': '.',
+                            'env_vars': ['PM_KIT_ROOT', 'COMFY_URL', 'AGENT_TEMP', 'KIT_MACHINE_LOCK',
+                                         'MACHINE_LOCK_RUN']},
                # the kit read server only; the write servers wait on the Codex wiring
                # (docs/mcp-port.md F7)
                KIT_NAME: {'type': 'stdio', 'command': 'python',
@@ -113,9 +120,8 @@ def mcp_servers(platform='windows'):
     command = hookrun.mcp_interpreter(platform)
     return {name: dict(server, command=command) for name, server in MCP_SERVERS.items()}
 
-# hosts.json's Codex tiers are all ACCOUNT_DEFAULT: every role runs on the account's configured
-# Codex model and differs by reasoning effort, as the Codex branch's roles.json had it. The owner
-# names models per tier in hosts.json (docs/ROSTER.md) when Codex models are chosen.
+# A tier or role hosts.json maps to ACCOUNT_DEFAULT runs on the account's configured Codex model
+# (docs/ROSTER.md); a tier also differs by reasoning effort.
 ACCOUNT_DEFAULT = 'account-default'
 TIER_EFFORT = {'light': 'low', 'standard': 'medium', 'strong': 'high', 'deep': 'xhigh'}
 # The role-policy modes that never get a writable Codex sandbox, whatever the role file's `sandbox`
@@ -152,7 +158,8 @@ TOOLS = {
     'skill': 'the skill', 'ask-owner': 'request_user_input',
     'cron-create': 'a schedule%s' % NOT_AVAILABLE, 'cron-list': 'the schedules%s' % NOT_AVAILABLE,
     'cron-delete': 'a schedule%s' % NOT_AVAILABLE, 'web-search': 'WebSearch', 'web-fetch': 'WebFetch',
-    'mcp-blender': 'the %s MCP server tools' % BLENDER_NAME, 'mcp-suno': 'no Codex Suno tool',
+    'mcp-blender': 'the %s MCP server tools' % BLENDER_NAME, 'mcp-comfy': 'the %s MCP server tools' % COMFY_NAME,
+    'mcp-suno': 'no Codex Suno tool',
     'mcp-kit': 'the %s MCP server tools' % KIT_NAME,
     'mcp-kit-records': 'the kit-records MCP server tools%s' % NOT_AVAILABLE,
     'mcp-kit-coord': 'the kit-coord MCP server tools%s' % NOT_AVAILABLE,

@@ -342,5 +342,5 @@ def survey_hosts(plan, ctx):
             install(plan, ctx)
             continue
         plan.note('plugin', '%s: not installed. Machine setup installs no plugin for this host yet: '
-                            'its files are review templates, not installed (hosts/%s/README.md)'
+                            'its README says how it is installed (hosts/%s/README.md)'
                   % (name, name))

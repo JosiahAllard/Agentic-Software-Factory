@@ -132,8 +132,8 @@ the owner line `until "todo:T-n done"` (from the to-do's `from`) or `until "appr
 `next` until the to-do is done or the request is approved or denied, when the unblock job drops
 the line. Only an agent's to-do takes one (the owner's is refused `invalid`, field `record`), and
 `hub_todo_edit` cannot add, change or drop it. Withdrawing the to-do or the request drops the
-line. A request that expires undecided keeps the record parked, and the coordinator of its
-repository gets the `approval-expired` push: withdraw it to drop the line, or ask again with a new one.
+line. A request that expires undecided, or an ask deleted from the hub, ends the line too (the
+job's `ask_gone`): the record comes back into `next`, so ask again with a new one if still needed.
 
 Every question has a `record` or a `class` (`rule`, `machine`, `cross-repo` or `go`), never
 both: `hub_ask` without either is refused (`invalid`, field `class`), as is a `class` on a bound

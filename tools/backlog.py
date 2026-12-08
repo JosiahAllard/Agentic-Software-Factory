@@ -10,14 +10,15 @@
               (S: at most 120 characters)
           set ID [--<field> V]... [--add-scope P]... [--drop-scope P]... [--unset K]... [--body-file F]
           block ID --on M... [--reason T] [--owner-ask Q]   (adds; unblock removes)
-              [--until C]   (one --on: the condition that ends it; docs/backlog.md "block --until")
+              [--until C]   (one --on: the condition that ends it; every member but item:<ID>
+                            needs one; docs/backlog.md "block --until")
           retarget OLD NEW [--apply]                (a moved path; a dry run without --apply)
           uncite [--apply]       (owner ruling and question ids -> words; a dry run without --apply)
           unblock ID [--on M] [--reason T]      (several blockers: --on and --reason)
           pull ID [--reason T] [--blocker ID]   release ID --reason T
           close ID --reason T                   retire ID --why T
           delete ID --why T                     clear-review ID --reason T
-          set-status ID parked [--q Q-nnn]      unpark ID
+          set-status ID parked --q Q-nnn        unpark ID
   repair  catch-up [--apply PATH...]     (the PM data worktree's uncommitted record paths; a dry
                                           run lists them, --apply commits the paths it names)
 
@@ -102,7 +103,8 @@ EXAMPLES = {
     'add': ('backlog.py add EX-EXAMPLE --summary "<at most 120 characters>" --scope <path> '
             '--found-on none --why-not-folded "<why>" --body-file <file>'),
     'set': 'backlog.py set EX-EXAMPLE --scope <path> --body-file <file>',
-    'block': 'backlog.py block EX-EXAMPLE --on owner --owner-ask "item:EX-OTHER until <what the owner decides>"',
+    'block': ('backlog.py block EX-EXAMPLE --on owner --until "todo:T-101 done" '
+              '--owner-ask "T-101: <what the owner does>"'),
     'retarget': 'backlog.py retarget <old-path> <new-path>',
     'uncite': 'backlog.py uncite',
     'unblock': 'backlog.py unblock EX-EXAMPLE --on owner --reason "<why it ends>"',
@@ -192,10 +194,14 @@ def build_parser():
     v.add_argument('--body-file', default=None)
     v = sub.add_parser('block')
     v.add_argument('id')
-    v.add_argument('--on', action='append', default=[])
+    v.add_argument('--on', action='append', default=[],
+                   help='item:<ID>, or owner, condition or live-client with its --until')
     v.add_argument('--reason', default=None)
     v.add_argument('--owner-ask', default=None)
-    v.add_argument('--until', default=None)
+    v.add_argument('--until', default=None,
+                   help='the end a program checks: on owner a hub ask (question:Q-n answered, '
+                        'todo:T-n done, approval:A-n decided), else any form of '
+                        'kitlib/backlog/conditions.py (date:YYYY-MM-DD reached among them)')
     v = sub.add_parser('retarget')
     v.add_argument('old')
     v.add_argument('new')
@@ -229,7 +235,8 @@ def build_parser():
     v = sub.add_parser('set-status')
     v.add_argument('id')
     v.add_argument('status')
-    v.add_argument('--q', default=None, help='the owner question it waits on, if one')
+    v.add_argument('--q', default=None,
+                   help='the owner question it waits on (a park needs one: its end)')
     v = sub.add_parser('unpark')
     v.add_argument('id')
     v = sub.add_parser('catch-up')

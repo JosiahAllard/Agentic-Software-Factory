@@ -69,6 +69,21 @@ class Grammar(unittest.TestCase):
         self.assertEqual(condmod.parse('plugin:92637108e79f absent'),
                          ('plugin', '92637108e79f', 'absent'))
         self.assertEqual(condmod.parse('approval:A-7 decided'), ('approval', 'A-7', 'decided'))
+        self.assertEqual(condmod.parse('date:2026-12-11 reached'), ('date', '2026-12-11', 'reached'))
+
+    def test_a_date_is_a_calendar_day(self):
+        for text in ('date:2026-02-30 reached', 'date:2026-12-11', 'date:12-11 reached',
+                     'date:2026-12-11 passed'):
+            self.assertIsNone(condmod.parse(text), text)
+
+    def test_a_date_is_met_on_that_day_or_later(self):
+        class Day(object):
+            def __init__(self, day):
+                self.today = lambda: day
+        self.assertIs(met('date:2026-12-11 reached', Day('2026-12-10')), False)
+        self.assertIs(met('date:2026-12-11 reached', Day('2026-12-11')), True)
+        self.assertIs(met('date:2026-12-11 reached', Day('2027-01-01')), True)
+        self.assertIsNone(met('date:2026-12-11 reached', Readers()))   # no day told
 
     def test_an_approval_takes_only_decided(self):
         self.assertEqual(condmod.parse('approval:A-7 decided'),
@@ -215,37 +230,57 @@ class BlockUntil(StoreCase):
         self.assertEqual((r.get('state'), r.all('until')), ('blocked', ['live-client todo:T-4 done']))
         self.assertIn('  until: live-client todo:T-4 done', change.lines)
 
-    def test_free_text_is_kept_and_said_so(self):
-        self.seed(rec('FOO'))
-        change = self.verb('block', 'FOO', ['upstream:client'], until='when the client ships')
-        self.assertEqual(self.get('FOO').all('until'), ['upstream:client when the client ships'])
-        self.assertTrue(any('free text' in line for line in change.lines), change.lines)
-
-    def test_a_live_client_hold_needs_an_end_the_job_reads(self):
-        # live-client waits on the owner being present: a hold with no readable end never clears
-        self.seed(rec('FOO'))
+    def refused(self, *args, **kw):
+        """The Usage text of a write that must write nothing."""
         tip = self.remote_tip()
-        for members, until in ((['live-client'], None), (['live-client'], 'once present'),
-                               (['live-client', 'upstream:x'], None)):
-            with self.assertRaises(Usage) as ctx:
-                self.verb('block', 'FOO', members, until=until)
-            self.assertIn('--until "todo:T-n done"', str(ctx.exception), (members, until))
+        with self.assertRaises(Usage) as ctx:
+            self.verb(*args, **kw)
         self.assertEqual(self.remote_tip(), tip)
+        return str(ctx.exception)
+
+    def test_every_hold_names_an_end_the_kit_checks(self):
+        # a hold nothing ends was left for the owner to lift by hand: each refusal says the forms
+        self.seed(rec('FOO'))
+        for members, until, says in (
+                (['deliberate'], None, 'retired member'),
+                (['upstream:client'], 'todo:T-1 done', 'retired member'),
+                (['unmapped'], None, 'retired member'),
+                (['live-client'], None, 'needs `--until`'),
+                (['condition'], None, 'needs `--until`'),
+                (['owner'], None, 'needs `--until`'),
+                (['condition'], 'when the client ships', 'free text')):
+            got = self.refused('block', 'FOO', members, reason='waits on the client build',
+                               until=until)
+            self.assertIn(says, got, (members, until))
+            self.assertIn('Instead: `block FOO --on item:<ID>`', got)
+            self.assertIn('date:YYYY-MM-DD reached', got)
+
+    def test_a_day_ends_a_hold(self):
+        self.seed(rec('FOO'))
+        self.verb('block', 'FOO', ['condition'], until='date:2026-12-11 reached')
+        self.assertEqual(self.get('FOO').all('until'), ['condition date:2026-12-11 reached'])
+
+    def test_a_reblock_keeps_a_held_end_and_refuses_a_hold_with_none(self):
+        self.seed(rec('FOO'), rec('OLD', state='blocked', blocked_on='live-client'))
         self.verb('block', 'FOO', ['live-client'], until='question:Q-5 answered')
         self.verb('block', 'FOO', ['live-client'])      # already held there: its line stays
         self.assertEqual(self.get('FOO').all('until'), ['live-client question:Q-5 answered'])
+        self.assertIn('names no end the kit checks', self.refused('block', 'OLD', ['live-client']))
 
-    def test_a_set_never_adds_a_live_client_hold(self):
-        # `set` writes no `until`, so a live-client hold it added would have no end
+    def test_a_set_adds_no_hold_but_an_item(self):
+        # `set` writes no `until`, so a hold it added would have no end
         self.seed(rec('FOO'), rec('BAR', state='blocked', blocked_on='live-client',
                                   until='live-client todo:T-1 done'))
-        tip = self.remote_tip()
-        with self.assertRaises(Usage) as ctx:
-            self.verb('set', 'FOO', [('state', ['blocked']), ('blocked_on', ['live-client'])])
-        self.assertIn('--until "todo:T-n done"', str(ctx.exception))
-        self.assertEqual(self.remote_tip(), tip)
-        self.verb('set', 'BAR', [('blocked_on', ['live-client', 'upstream:x'])])  # already held
+        got = self.refused('set', 'FOO', [('state', ['blocked']), ('blocked_on', ['live-client'])])
+        self.assertIn('Instead: `block FOO --on live-client --until "<condition>"`', got)
+        self.assertIn('retired member', self.refused(
+            'set', 'BAR', [('blocked_on', ['live-client', 'deliberate'])]))
+        self.verb('set', 'BAR', [('blocked_on', ['live-client', 'item:FOO'])])  # already held
         self.assertEqual(self.get('BAR').all('until'), ['live-client todo:T-1 done'])
+
+    def test_a_park_names_its_question(self):
+        self.seed(rec('FOO'))
+        self.assertIn('needs `--q Q-nnn`', self.refused('set_status', 'FOO', 'parked', None))
 
     def test_a_reblock_replaces_that_members_line_only(self):
         self.seed(rec('FOO'), rec('BAR'))
@@ -258,8 +293,8 @@ class BlockUntil(StoreCase):
     def test_refusals_write_nothing(self):
         self.seed(rec('FOO'), rec('BAR', **test_verbs.OWNER_BLOCKED))
         tip = self.remote_tip()
-        cases = [('FOO', ['upstream:client', 'deliberate'], 'todo:T-1 done', 'exactly one'),
-                 ('FOO', ['upstream:client'], '   ', 'needs the condition'),
+        cases = [('FOO', ['live-client', 'condition'], 'todo:T-1 done', 'exactly one'),
+                 ('FOO', ['live-client'], '   ', 'needs the condition'),
                  ('BAR', ['owner'], 'path:%s exists' % VARPATH, 'owner event'),
                  ('BAR', ['owner'], 'record:kit:FOO closed', 'owner event'),
                  ('BAR', ['owner'], 'plugin:x absent', 'owner event'),
@@ -308,17 +343,20 @@ class BlockUntil(StoreCase):
         self.verb('block', 'FOO', ['live-client'], until='todo:T-1 done')   # not the owner's
 
     def test_a_newly_blocked_member_drops_a_stale_line_it_did_not_give(self):
-        # an older plugin's unblock left `until: upstream:client ...` behind; a re-block on that
-        # member without --until must not bring it back to life
+        # an older plugin's unblock left `until: live-client ...` behind; a re-block on that
+        # member must not bring it back to life: it names its own end
         self.seed(rec('FOO', state='blocked', blocked_on='item:BAR',
-                      until=['item:BAR todo:T-2 done', 'upstream:client todo:T-1 done']),
+                      until=['item:BAR todo:T-2 done', 'live-client todo:T-1 done']),
                   rec('BAR'))
-        self.verb('block', 'FOO', ['upstream:client'])
+        self.assertIn('needs `--until`', self.refused('block', 'FOO', ['live-client']))
+        self.verb('block', 'FOO', ['live-client'], until='todo:T-3 done')
         r = self.get('FOO')
         self.assertEqual((r.all('blocked_on'), r.all('until')),
-                         (['item:BAR', 'upstream:client'], ['item:BAR todo:T-2 done']))
+                         (['item:BAR', 'live-client'],
+                          ['item:BAR todo:T-2 done', 'live-client todo:T-3 done']))
         self.verb('block', 'FOO', ['item:BAR'])             # already blocked on: its line stays
-        self.assertEqual(self.get('FOO').all('until'), ['item:BAR todo:T-2 done'])
+        self.assertEqual(self.get('FOO').all('until'),
+                         ['item:BAR todo:T-2 done', 'live-client todo:T-3 done'])
 
     def test_unblock_drops_that_members_line(self):
         self.seed(rec('FOO'), rec('BAR'))
@@ -442,6 +480,85 @@ class UntilCli(unittest.TestCase):
                                 '--until', 'plugin:abc absent')
         self.assertNotEqual(rc, 0, out)
         self.assertIn('owner event', out)
+
+
+class ReleasableDate(unittest.TestCase):
+    """`next`'s releasable holds read a `date:` end against the day it is given."""
+
+    def test_a_due_day_is_released_and_an_untold_day_is_not(self):
+        r = parse(id='FOO', state='blocked', blocked_on='condition',
+                  until='condition date:2026-12-11 reached')
+        none = lambda _i: None      # noqa: E731
+        self.assertEqual(condmod.releasable(r, none, none, today='2026-12-10'), [])
+        self.assertEqual(condmod.releasable(r, none, none, today=None), [])
+        self.assertEqual(condmod.releasable(r, none, none, today='2026-12-11'),
+                         [('condition', 'condition until date:2026-12-11 reached',
+                           'date:2026-12-11 reached')])
+
+
+FROM = '2026-12-01'         # legacy_from in these tests: a hold's clock starts no earlier
+
+
+def legacy(today, since='2026-12-01', status=None, bound=(), cites=(), **kw):
+    """conditions.legacy_end on one record (`kw` its fields), its holds set on `since`."""
+    r = parse(id='FOO', **kw)
+    return condmod.legacy_end(r, today, lambda _m: (since, 'kit-a1'),
+                              status or (lambda _i: None), bound=bound, cites=cites,
+                              legacy_from=FROM)
+
+
+class LegacyEnd(unittest.TestCase):
+    """The hub's end for a hold an older plugin wrote with none (conditions.legacy_end)."""
+
+    def test_a_hold_set_eight_days_back_is_due_and_six_waits(self):
+        held = dict(state='blocked', blocked_on='deliberate')
+        self.assertEqual(legacy('2026-12-16', since='2026-12-08', **held),
+                         ([], [('deliberate', '2026-12-08', 'kit-a1')], []))
+        self.assertEqual(legacy('2026-12-16', since='2026-12-10', **held),
+                         ([], [], [('deliberate', '2026-12-17')]))
+
+    def test_an_old_hold_waits_from_the_landing_day(self):
+        # set 30 days back, the rule landed 3 days back: no hold lapses on the day it lands
+        got = legacy('2026-12-04', since='2026-11-04', state='blocked', blocked_on='deliberate')
+        self.assertEqual(got, ([], [], [('deliberate', '2026-12-08')]))
+
+    def test_a_hold_with_an_end_is_not_judged(self):
+        self.assertEqual(legacy('2027-01-01', state='blocked', blocked_on=['item:BAR', 'condition'],
+                                until='condition date:2099-01-01 reached'), ([], [], []))
+        self.assertEqual(legacy('2027-01-01', state='parked', q='Q-101', parked_at='2026-01-01'),
+                         ([], [], []))
+
+    def test_free_text_and_an_unended_member_lapse(self):
+        got = legacy('2027-01-01', state='blocked', blocked_on=['live-client', 'upstream:x'],
+                     until='live-client once present')
+        self.assertEqual([m for m, _s, _w in got.lapses], ['live-client', 'upstream:x'])
+
+    def test_a_park_with_no_question_lapses_from_its_day(self):
+        got = legacy('2026-12-18', state='parked', parked_at='2026-12-12')
+        self.assertEqual(got, ([], [], [(condmod.PARKED, '2026-12-19')]))
+        got = legacy('2026-12-19', state='parked', parked_at='2026-12-12')
+        self.assertEqual(got.lapses, [(condmod.PARKED, '2026-12-12', None)])
+
+    def test_an_owner_hold_binds_every_open_ask_and_never_lapses_while_one_is_open(self):
+        status = {'Q-101': condmod.OPEN, 'T-7': condmod.OPEN, 'A-3': condmod.ENDED}.get
+        got = legacy('2027-01-01', status=status, cites=['Q-101', 'A-3'], bound=['T-7', 'Q-101'],
+                     state='blocked', blocked_on='owner')
+        self.assertEqual(got, (['question:Q-101 answered', 'todo:T-7 done'], [], []))
+
+    def test_an_owner_hold_whose_asks_ended_or_went_lapses(self):
+        status = {'Q-101': condmod.ENDED, 'Q-102': condmod.ABSENT}.get
+        got = legacy('2027-01-01', status=status, cites=['Q-101', 'Q-102'], state='blocked',
+                     blocked_on='owner')
+        self.assertEqual(got, ([], [('owner', '2026-12-01', 'kit-a1')], []))
+
+    def test_an_owner_hold_waits_while_the_hub_cannot_be_read(self):
+        got = legacy('2027-01-01', cites=['Q-101'], state='blocked', blocked_on='owner')
+        self.assertEqual(got, ([], [], [('owner', None)]))
+
+    def test_an_owner_hold_on_an_owner_event_is_not_judged(self):
+        got = legacy('2027-01-01', state='blocked', blocked_on='owner',
+                     until='owner question:Q-101 answered')
+        self.assertEqual(got, ([], [], []))
 
 
 if __name__ == '__main__':

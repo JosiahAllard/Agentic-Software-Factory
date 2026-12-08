@@ -1003,7 +1003,9 @@ def auto_pull(settings, key, entry, ids, free, liveness=None, stop=None, create=
         except Exception:               # noqa: BLE001 - not made: skipped, the next tried
             made = None
         if made is None or made.code != new.OK:
-            skipped.append((rid, 'worktree'))
+            # the first `refused` line says why; the lines before it may be a landing's
+            why = next((l.strip() for l in made.lines if l.startswith('refused')), None) if made else None
+            skipped.append((rid, 'worktree: %s' % why if why else 'worktree'))
             continue
         try:
             code = pull(root, rid, branch, sessions, liveness)

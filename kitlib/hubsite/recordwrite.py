@@ -7,14 +7,21 @@ add, edit, delete and unblock from the record page (docs/hub-views.md "The recor
   unblock(root, rid, on=None, reason=None)                      -> {"lines"}
   answer(root, rid, qid, at, title, label, note=None, via=None, other=False, waiting=())
                                                                 -> {"lines"}
-  condition_met(root, rid, member, cond)                        -> {"lines", "unblocked", "dropped"}
+  condition_met(root, rid, member, cond, gone=None)             -> {"lines", "unblocked", "dropped"}
+  bind(root, rid, conds, reason)                                -> {"lines", "bound"}
+  lapse(root, rid, member, since, who, open_asks)               -> {"lines", "lapsed"}
   park(root, rid, item_id, cond, asker)                         -> {"lines", "park"}
   withdraw(root, rid, cond)                                     -> {"lines", "unblocked", "dropped"}
 
-condition_met is not an owner route: the hub's unblock-conditions job (hubjobs
-.unblock_conditions) calls it when a record's `until` condition is met, and it commits under
-Session: hub-condition (CONDITION_SESSION), clearing that one member (plan_hold.plan_condition_met:
-an `owner` member only on a to-do, a question or an approval, the owner's own act).
+condition_met, bind and lapse are no owner route: the hub's unblock-conditions job
+(hubjobs.unblock_conditions) calls them, and they commit under Session: hub-condition
+(CONDITION_SESSION). condition_met clears the one member whose `until` condition is met
+(plan_hold.plan_condition_met: an `owner` member only on a to-do, a question or an approval, the
+owner's own act, or that ask gone: deleted, or an approval expired undecided). bind and lapse end
+a hold an older plugin wrote with no end the kit checks (conditions.legacy_end): bind gives an
+owner hold the lines of the open hub asks it cites (plan_hold.plan_bind), and lapse clears a
+member, the owner's among them, or opens a park with no question, once it is due
+(plan_hold.plan_lapse): the one end of an owner hold with no ask.
 
 park and withdraw are no route either: the hub calls them itself when an ask bound to a record
 is posted, a question, an agent's to-do or a file approval (park: the record waits on the owner,
@@ -72,9 +79,9 @@ SESSION = 'owner-hub'               # the commit's Session: line and the review 
 # Seconds a write here waits for another local writer's store lock (kitlib.backlog.store): these
 # run under the Api's record_lock, so a long wait would hold every other record write.
 HUB_LOCK_WAIT = 5
-# The Session: line of condition_met's commit: the hub's timed job, not the owner (an audit
-# by-design writer, kitlib.backlog.audit_check.BY_DESIGN).
-CONDITION_SESSION = 'hub-condition'
+# The Session: line of condition_met's, bind's and lapse's commits: the hub's timed job, not the
+# owner (an audit by-design writer, kitlib.backlog.audit_check.BY_DESIGN).
+CONDITION_SESSION = plan_hold.HUB_CONDITION
 NOT_FOLDED = 'added by the owner from the Action Hub'
 STALE = 'the record changed since this page read it: read it again'
 
@@ -172,18 +179,40 @@ def answer(root, rid, qid, at, title, label, note=None, via=None, other=False, w
         role_checked=True), no_store='no_store')
 
 
-def condition_met(root, rid, member, cond):
-    """Clear blocker `member` of `rid`, whose `until` condition `cond` the caller found met
-    (hubjobs.unblock_conditions), in one store commit under Session: hub-condition
-    (plan_hold.plan_condition_met). {"lines", "unblocked", "dropped"}: dropped when the line was
+def condition_met(root, rid, member, cond, gone=None):
+    """Clear blocker `member` of `rid`, whose `until` condition `cond` the caller found met, or
+    whose hub ask is gone (`gone`, the reason's lead; hubjobs.unblock_conditions.ask_gone), in one
+    store commit under Session: hub-condition (plan_hold.plan_condition_met). {"lines", "unblocked", "dropped"}: dropped when the line was
     dropped, unblocked when that cleared the member (an `owner` member with other lines left
     keeps its hold); both False when the record no longer holds that condition, and nothing was
     written."""
-    change = _change(root, lambda s, ctx: plan_hold.plan_condition_met(s, ctx, rid, member, cond),
+    change = _change(root, lambda s, ctx: plan_hold.plan_condition_met(s, ctx, rid, member, cond,
+                                                                       gone),
                      session=CONDITION_SESSION)
     wrote = bool(change.writes)
     return {'lines': list(change.lines), 'dropped': wrote,
             'unblocked': wrote and getattr(change, 'cleared', True)}
+
+
+def bind(root, rid, conds, reason):
+    """Give `rid`'s owner hold one `until: owner <cond>` line per cond (plan_hold.plan_bind), in
+    one store commit under Session: hub-condition. {"lines", "bound"}: bound False when nothing
+    was written: every line was there, or the record is no longer held on the owner (an answer
+    cleared it since the job read the store)."""
+    change = _change(root, lambda s, ctx: plan_hold.plan_bind(s, ctx, rid, list(conds), reason),
+                     session=CONDITION_SESSION)
+    return {'lines': list(change.lines), 'bound': bool(change.writes)}
+
+
+def lapse(root, rid, member, since=None, who=None, open_asks=None):
+    """End `rid`'s hold on `member`, which names no end the kit checks, once it is due
+    (plan_hold.plan_lapse, which checks that again on the record as it is, and, for `owner`,
+    `open_asks()`: the hub's open asks bound to the record now), in one store commit under
+    Session: hub-condition. {"lines", "lapsed"}: lapsed False when nothing was written."""
+    change = _change(root, lambda s, ctx: plan_hold.plan_lapse(s, ctx, rid, member, since, who,
+                                                               open_asks=open_asks),
+                     session=CONDITION_SESSION)
+    return {'lines': list(change.lines), 'lapsed': bool(change.writes)}
 
 
 # --- the hub as the owner's proxy: a record waits on the question bound to it --------------------
@@ -215,9 +244,10 @@ def park(root, rid, item_id, cond, asker):
                  owner with lines adds its line (several read as AND)
 
     Nothing is written for a record blocked on owner by hand with no owner `until` line (`held`:
-    that hold keeps its own end, and the answer filed on the record still ends it,
-    plan_hold.plan_answer), one parked by hand (`parked`: the hub never touches a park), one with the
-    line already (`already`: a retry), or one gone (`gone`: closed). {"lines", "park": one of
+    a legacy hold; the unblock-conditions job's next pass binds it to this ask with every open
+    ask it cites, conditions.legacy_end), one parked by hand (`parked`: park adds no line to a
+    park; a park with no question lapses, plan_hold.plan_lapse), one with the line already
+    (`already`: a retry), or one gone (`gone`: closed). {"lines", "park": one of
     PARK_OUTCOMES}."""
     reason = PARK_REASON % (item_id, asker)
     line = 'owner %s' % cond
@@ -232,16 +262,15 @@ def park(root, rid, item_id, cond, asker):
             return bstore.Change({}, subject, ['%s is gone: nothing waits on %s' % (rid, item_id)])
         if state == 'parked':
             found['park'] = 'parked'
-            return bstore.Change({}, subject, ['%s is parked: the hub leaves a park as it is'
-                                               % rid])
+            return bstore.Change({}, subject, ['%s is parked: park adds no line to a park' % rid])
         owner_lines = [v for v in rec.all('until') if v.split(' ', 1)[0] == 'owner']
         if state == 'blocked' and line in rec.all('until'):
             found['park'] = 'already'
             return bstore.Change({}, subject, ['%s already waits on `until: %s`' % (rid, line)])
         if state == 'blocked' and 'owner' in rec.all('blocked_on') and not owner_lines:
             found['park'] = 'held'
-            return bstore.Change({}, subject, ['%s is held on the owner by hand: that hold keeps '
-                                               'its own end' % rid])
+            return bstore.Change({}, subject, ['%s is held on the owner by hand: the hub binds '
+                                               'that hold to its open asks' % rid])
         if state == 'pulled':
             # the hub stops the pull as its holder would: the commit names the holder's branch
             ctx.branch = rec.get('pulled_by')

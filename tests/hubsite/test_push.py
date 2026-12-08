@@ -1708,6 +1708,22 @@ class JobPushTest(PushCase):
         for text in self.jobs_sent():
             self.assertNotIn('<', text)
 
+    def test_an_overrun_is_one_push_to_the_repos_coordinator_naming_the_stop(self):
+        self.push.states['kit'] = push.NO_SESSION      # kept and retried, as bgfail
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.job_event('session-watch', 'overrun', 'kit:r1')
+        self.worker.send_jobs()
+        self.push.states['kit'] = push.WRITTEN
+        self.t += push.SCHEDULE_S[0]
+        self.worker.send_jobs()
+        sent = self.jobs_sent()
+        self.assertEqual([t.splitlines()[0] for t in sent], [
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:1',
+            '[hub push] job session-watch overrun detail:kit:r1 route:kit attempt:2'])
+        self.assertEqual({r for r, _ in self.push.calls}, {'kit'})
+        self.assertIn('`python <kit>/tools/machine_lock.py stop <run id>`', sent[-1])
+        self.assertIn('nothing was stopped', sent[-1])
+
     def test_idle_and_stopped_go_to_a_live_coordinator_or_are_dropped_at_once(self):
         self.push = ResolvingPush({'kit'})
         self.worker = self.make()
@@ -1746,37 +1762,13 @@ class JobPushTest(PushCase):
                                     ('plugin-refresh', 'behind', '0123456789ab:unmigrated'),
                                     ('unblock-conditions', 'failing', None),
                                     ('usage-crossover', 'crossing', 'kit:a2'),
-                                    ('usage-crossover', 'no-room', 'kit')):
+                                    ('usage-crossover', 'no-room', 'kit'),
+                                    # retired: the job now drops an expired approval's line
+                                    ('unblock-conditions', 'approval-expired', 'kit:FOO:A-001')):
             self.worker.job_event(name, event, detail)
         self.worker.send_jobs()
         self.assertEqual(self.push.calls, [])
         self.assertEqual(self.worker._jobs, {})
-
-    def approval(self, doc_id, repo):
-        self.store.put('approvals', doc_id, {
-            'title': 'T', 'op': 'x', 'line': 'x', 'args_sha256': 'a' * 64, 'status': 'pending',
-            'kind': 'op', 'repo': repo, 'created_at': '1970-01-12T13:00:00+00:00'})
-
-    def test_an_expired_approval_goes_to_its_own_repos_coordinator(self):
-        self.api.repo_name = lambda repo: 'kit' if repo == self.REPO else None
-        self.approval('A-001', self.REPO)
-        self.approval('A-002', self.REPO)
-        self.approval('A-003', 'example.org/team/none')      # no configured repository
-        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:FOO:A-001')
-        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:FOO:A-001')
-        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:BAR:A-002')
-        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:BAZ:A-003')
-        self.worker.job_event('unblock-conditions', 'approval-expired', 'kit:QUX:A-099')
-        self.worker.send_jobs()
-        self.assertEqual(sorted(t.splitlines()[0] for t in self.jobs_sent()), [
-            '[hub push] job unblock-conditions approval-expired detail:kit:BAR:A-002 route:kit '
-            'attempt:1',
-            '[hub push] job unblock-conditions approval-expired detail:kit:FOO:A-001 route:kit '
-            'attempt:1'])
-        self.assertEqual({r for r, _t in self.push.calls}, {'kit'}, 'the coordinator alone')
-        for text in self.jobs_sent():
-            self.assertIn('expired undecided', text)
-            self.assertIn('hub.py approvals withdraw', text)
 
 
 if __name__ == '__main__':

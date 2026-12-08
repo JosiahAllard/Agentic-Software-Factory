@@ -86,7 +86,7 @@ _TODO_RECORD = dict(_RECORD, description=_WAITS_SAYS % (
     " An agent's to-do only; it cannot be changed by an edit."))
 _APPROVAL_RECORD = dict(_RECORD, description=_WAITS_SAYS % (
     "request", "approval:A-n decided", "the owner approves or denies it",
-    " One that expires undecided keeps the record parked: withdraw it to drop the line."))
+    " One that expires undecided ends the hold too: ask again if it is still needed."))
 _RECORD_EDIT = dict(_RECORD, type=["object", "null"],
                     description=_RECORD_SAYS + " null unbinds the question (with class, unless "
                                                "it has one).")

@@ -1,9 +1,9 @@
 """A short offer's causes in `next` (docs/backlog.md "next: a short offer's causes"): a hold whose
 cited hub id or `item:` blocker is already met is a RELEASABLE line with its `unblock`; a record
 passed over on a broad scope member (`x/**`, a literal `.md`) colliding with a live pull is a
-NARROW line naming what that pull's branch actually changed there; a `counts:` line closes it. The
+NARROW line naming what that pull's branch actually changed there; a hold the hub lapsed is a
+LAPSED line and a held record priced work waits on a ROOT HOLD line; a `counts:` line closes it. The
 hub is read with a short timeout and any failure is one note line, never a traceback."""
-import datetime
 import os
 import shutil
 import tempfile
@@ -16,7 +16,6 @@ from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
 from kitlib.backlog import store_ref
 from kitlib.host import registry
-from kitlib.ledger import read as lread
 
 from tests.backlog import ownertree, test_cli
 from tests.backlog.helpers import TODAY, priced, rec, record_text
@@ -152,193 +151,6 @@ class ReleasableHolds(unittest.TestCase):
         self.assertEqual(omod.hub_statuses(listing=docs.get),
                          ({'Q-1': ('answered', 1794819960.0), 'Q-4': ('done', None),
                            'T-2': ('done', 1794819960.0)}, None))
-
-
-def local(text):
-    """The epoch of a local wall-clock time."""
-    return datetime.datetime.fromisoformat(text).timestamp()
-
-
-def deliberate(rid, reason, day='2026-11-16', body=None, **over):
-    """A record held on `deliberate` by `block --reason` on `day`: its `Blocked on` note."""
-    return rec(rid, priority='2', priority_by='agent', state='blocked', blocked_on='deliberate',
-               body=body or 'Blocked on deliberate (%s): %s' % (day, reason), **over)
-
-
-LEDGER = """## R-9197 | 2026-11-01 08:00Z | alpha | typed
-Q: q
-A: a
-Decides: Widget records wait.
-Source: s
-Supersedes: -
-
-## R-9204 | 2026-11-12 08:00Z | alpha | typed
-Q: q
-A: a
-Decides: The widget-holds rule.
-Source: s
-Supersedes: R-9197
-
-## R-9201 | 2026-11-02 08:00Z | alpha | typed
-Retired: spent - done (see -)
-
-## R-9202 | 2026-11-02 08:00Z | alpha | typed
-Q: q
-A: a
-Decides: Still live.
-Source: s
-Supersedes: -
-
-## H-alpha-9301 | 2026-11-03 08:00Z | alpha | typed
-Q: q
-A: a
-Decides: Per-repo rule.
-Source: s
-Supersedes: -
-
-## H-alpha-9302 | 2026-11-12 08:00Z | alpha | typed
-Q: q
-A: a
-Decides: Its successor.
-Source: s
-Supersedes: H-alpha-9301
-"""
-
-
-class StaleHolds(unittest.TestCase):
-    """A `deliberate` hold with no `until` whose note cites an id that has ended since the hold
-    was written is flagged `stale hold: <id> ended`, never released (offer.stale_holds)."""
-
-    def judge(self, *records, hub=None, since=None, ledger=LEDGER, today='2026-11-17'):
-        s = snap(*records)
-        got = omod.stale_holds(
-            omod.held_records(s), lambda: (hub, None) if hub is not None else
-            (None, 'TimeoutError: timed out'),
-            since or mock.Mock(side_effect=AssertionError('hold time read')), today,
-            ledger=lambda: ({e.id: e for e in lread.parse(ledger)}, None) if ledger else
-            (None, 'no ledger_path or ledger_dir'))
-        return got
-
-    def test_a_question_ended_on_a_later_day_is_stale_without_reading_the_hold_time(self):
-        found, notes = self.judge(deliberate('NODE', 'Q-2289: the WSL runtime choice'),
-                                  hub={'Q-2289': ('done', local('2026-11-17T10:06'))})
-        self.assertEqual((found, notes),
-                         ({'NODE': [('Q-2289', 'done 2026-11-17 10:06')]}, []))
-        self.assertEqual(omod.stale_line(snap(deliberate('NODE', 'Q-2289')).get('NODE'), 3,
-                                         found['NODE']),
-                         'STALE HOLD NODE (rank 3): stale hold: Q-2289 ended (done 2026-11-17 '
-                         '10:06) -> renew: block NODE --on deliberate --reason "<what holds it '
-                         'now>"; or release: unblock NODE --on deliberate --reason "<why>"')
-
-    def test_on_the_notes_day_the_end_must_come_after_the_block_commit(self):
-        hold = deliberate('NODE', 'Q-2289: the WSL runtime choice')
-        hub = {'Q-2289': ('answered', local('2026-11-16T10:06'))}
-        asked = []
-
-        def since(rid, members):
-            asked.append((rid, members))
-            return local(at)
-        at = '2026-11-16T09:00'          # held at 09:00, answered at 10:06: ended since
-        self.assertEqual(self.judge(hold, hub=hub, since=since)[0],
-                         {'NODE': [('Q-2289', 'answered 2026-11-16 10:06')]})
-        self.assertEqual(asked, [('NODE', 'deliberate')])
-        at = '2026-11-16T11:00'          # answered before the hold: the ground it rests on
-        self.assertEqual(self.judge(hold, hub=hub, since=since)[0], {})
-        # no block commit that day (a later same-day block on another member, a store that
-        # commits nothing): no time, no flag
-        self.assertEqual(self.judge(hold, hub=hub, since=lambda rid, m: None)[0], {})
-
-    def test_an_end_before_the_notes_day_or_an_open_ask_is_not_stale(self):
-        hold = deliberate('NODE', 'Q-2289 and T-0400 first')
-        self.assertEqual(self.judge(hold, hub={
-            'Q-2289': ('answered', local('2026-11-15T10:06')),
-            'T-0400': ('open', None)})[0], {})
-
-    def test_a_hub_that_cannot_be_read_flags_nothing_and_is_one_note(self):
-        found, notes = self.judge(deliberate('NODE', 'Q-2289 first'))
-        self.assertEqual((found, notes), ({}, [
-            'releasable: hub not read (TimeoutError: timed out); Q-/T- holds not checked']))
-
-    def test_a_superseded_or_retired_ruling_is_stale(self):
-        found, notes = self.judge(deliberate('CMB', 'R-9197: widget waits'),
-                                  deliberate('OLD', 'R-9201 and R-9202'),
-                                  deliberate('LIVE', 'R-9202'),
-                                  deliberate('HOLD', 'H-alpha-9301: per-repo wait'),
-                                  deliberate('HLIVE', 'H-alpha-9302'))
-        self.assertEqual((found, notes), ({'CMB': [('R-9197', 'superseded by R-9204')],
-                                           'HOLD': [('H-alpha-9301', 'superseded by H-alpha-9302')],
-                                           'OLD': [('R-9201', 'retired: spent')]}, []))
-        # H- holds alone still send the ledger read (no R- hold asks for it)
-        found, notes = self.judge(deliberate('HOLD', 'H-alpha-9301: per-repo wait'),
-                                  deliberate('HLIVE', 'H-alpha-9302'))
-        self.assertEqual((found, notes),
-                         ({'HOLD': [('H-alpha-9301', 'superseded by H-alpha-9302')]}, []))
-
-    def test_a_ruling_re_cited_with_its_successor_is_not_stale(self):
-        found, _ = self.judge(deliberate('CMB', 'R-9197, now R-9204: widget waits'))
-        self.assertEqual(found, {})
-
-    def test_a_ledger_that_cannot_be_read_flags_nothing_and_is_one_note(self):
-        found, notes = self.judge(deliberate('CMB', 'R-9197'), ledger=None)
-        self.assertEqual((found, notes), ({}, [
-            'stale holds: ledger not read (no ledger_path or ledger_dir); ruling cites not checked']))
-
-    def test_only_a_deliberate_hold_with_no_until_and_a_live_note_is_judged_for_ids(self):
-        # an `until` states the end (RELEASABLE's); an `Unblocked (` line after the note ended its
-        # wait; an owner hold's ask clears it itself; no note (set by hand): no id to read, so no
-        # hub read. The last two deliberate holds have no usable note: due for review.
-        hub = mock.Mock(side_effect=AssertionError('hub read'))
-        s = snap(deliberate('UNTIL', 'Q-2289', until='deliberate question:Q-2289 answered'),
-                 deliberate('ENDED', '', body='Blocked on deliberate (2026-11-16): Q-2289\n'
-                            'Unblocked (2026-11-17): pull by kit/x restored.'),
-                 owner_held('OWN', 'Q-2289 first'),
-                 deliberate('BARE', '', body='notes'))
-        self.assertEqual(omod.stale_holds(omod.held_records(s), hub, None, '2026-11-17'),
-                         ({'BARE': [(None, 'no review date')],
-                           'ENDED': [(None, 'no review date')]}, []))
-
-    def test_a_deliberate_hold_is_due_for_review_after_seven_days(self):
-        self.assertIsNone(cmod.aged('2026-11-10', '2026-11-17'))
-        self.assertEqual(cmod.aged('2026-11-09', '2026-11-17'),
-                         'held since 2026-11-09 (over 7 days)')
-        self.assertEqual(cmod.aged(None, '2026-11-17'), 'no review date')
-        self.assertEqual(cmod.aged('2026-13-45', '2026-11-17'), 'invalid review date')
-
-    def test_aged_holds_are_found_but_never_owner_or_until_holds(self):
-        found, _ = self.judge(
-            deliberate('OLD', 'nothing cited', day='2026-11-01'),
-            deliberate('NEW', 'nothing cited', day='2026-11-12'),
-            deliberate('BAD', 'x', day='2026-13-45'),
-            rec('BOTH', priority='2', priority_by='agent', state='blocked', owner_ask='Q-1 first',
-                blocked_on=['deliberate', 'owner'], body='Blocked on deliberate (2026-11-01): x'),
-            deliberate('UNTIL', 'x', day='2026-11-01', until='deliberate after Q-9'))
-        self.assertEqual(found, {'OLD': [(None, 'held since 2026-11-01 (over 7 days)')],
-                                 'BAD': [(None, 'invalid review date')]})
-
-    def test_aged_only_orders_an_invalid_date_with_the_undated_first(self):
-        s = snap(deliberate('OLD', 'x', day='2026-11-01'), deliberate('BAD', 'x', day='2026-13-45'),
-                 deliberate('NEW', 'x', day='2026-11-05'), deliberate('BARE', '', body='notes'))
-        found = {r: [(None, 'w')] for r in ('OLD', 'BAD', 'NEW', 'BARE')}
-        self.assertEqual(omod.aged_only(s, found), ['BAD', 'BARE', 'OLD', 'NEW'])
-
-    def test_the_note_head_follows_a_stopped_pull_line_and_names_several_members(self):
-        body = ('Stopped on branch kit/x at abc1234567, branch kept.\n'
-                'Blocked on deliberate, item:FOO (2026-11-16): Q-2289 first')
-        note = rmod.deliberate_note(snap(deliberate('NODE', '', body=body)).get('NODE'))
-        self.assertEqual(note, rmod.DeliberateNote('2026-11-16', 'deliberate, item:FOO',
-                                                   'Q-2289 first', ['Q-2289']))
-
-    def test_an_end_time_the_platform_cannot_place_flags_nothing(self):
-        # fromtimestamp raises on a time out of range (before 1970 on Windows): fail closed
-        found, notes = self.judge(deliberate('NODE', 'Q-2289 first'),
-                                  hub={'Q-2289': ('answered', 1e20)})
-        self.assertEqual((found, notes), ({}, []))
-
-    def test_under_a_session_only_its_held_records_are_judged(self):
-        s = snap(deliberate('MINE', 'Q-2289', session='kit'),
-                 deliberate('THEIRS', 'Q-2289', session='other'), deliberate('NONE', 'Q-2289'))
-        self.assertEqual([r.id for r in omod.held_records(s, 'kit')], ['MINE'])
-        self.assertEqual([r.id for r in omod.held_records(s)], ['MINE', 'NONE', 'THEIRS'])
 
 
 class Broad(unittest.TestCase):
@@ -552,114 +364,27 @@ class NextCli(unittest.TestCase):
         self.assertIn('BBB', out)
         self.assertIn('| 0 releasable |', out)
 
-    def ledger(self, text):
-        from tests import home
-        path = os.path.join(self.home, 'rulings.md')
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(text)
-        home.machine_config(self.home, {'ledger_path': path}, case=self)
-        # the tool runs under self.env alone: give it the PM-repo pointer machine_config set
-        self.env[home.PM_REPO_FENCE_ENV] = os.environ[home.PM_REPO_FENCE_ENV]
-
-    def test_a_stale_deliberate_hold_is_flagged_in_next_all_and_list_blocked(self):
-        def held(rid, reason):
-            return record_text(id=rid, priority='2', priority_by='agent', state='blocked',
-                               blocked_on='deliberate', scope='a/%s.py' % rid.lower(),
-                               body='Blocked on deliberate (2026-11-10): %s' % reason)
-        self.publish({'DONE': held('DONE', 'Q-2289: the WSL runtime choice'),
-                      'OPEN': held('OPEN', 'Q-2290: still asked'),
-                      'CMB': held('CMB', 'R-9197: widget waits'),
-                      'BBB': record_text(id='BBB', priority='3', priority_by='agent',
-                                         scope='a/bbb.py')})
-        self.hub(_Hub({'questions': [
-            {'id': 'Q-2289', 'status': 'done', 'done_at': '2026-11-12T10:06:00+00:00'},
-            {'id': 'Q-2290', 'status': 'open'}]}))
-        self.ledger(LEDGER)
-        out = self.ok('next', '--all')
-        self.assertIn('STALE HOLD DONE (rank 2): stale hold: Q-2289 ended (done ', out)
-        self.assertIn('STALE HOLD CMB (rank 1): stale hold: R-9197 ended (superseded by R-9204), '
-                      'held since 2026-11-10 (over 7 days) -> renew: block CMB --on deliberate '
-                      '--reason "<what holds it now>"; or release: unblock CMB --on deliberate '
-                      '--reason "<why>"', out)
-        # an open question is no end, but the hold is past seven days: due for review
-        self.assertIn('STALE HOLD OPEN (rank ', out)
-        self.assertIn('): stale hold: held since 2026-11-10 (over 7 days) -> renew: block OPEN',
-                      out)
-        self.assertIn(' | 3 stale', out.splitlines()[-1])
-        rows = {line.split()[1]: line for line in self.ok('list', '--blocked').splitlines()
-                if line[:4].strip().isdigit() or line.startswith('   ')}
-        self.assertIn('[stale hold: Q-2289 ended (done ', rows['DONE'])
-        self.assertTrue(rows['CMB'].endswith('[deliberate]  [stale hold: R-9197 ended '
-                                             '(superseded by R-9204), held since 2026-11-10 '
-                                             '(over 7 days)]'), rows['CMB'])
-        self.assertTrue(rows['OPEN'].endswith('[deliberate]  [stale hold: held since 2026-11-10 '
-                                              '(over 7 days)]'), rows['OPEN'])
-
-    def aged_holds(self, n, **over):
-        """`n` deliberate holds `H0..`, each noted a day apart in 2026-10 (so oldest first is by
-        index), plus one open record."""
-        texts = {'H%d' % i: record_text(
-            id='H%d' % i, priority='2', priority_by='agent', state='blocked',
-            blocked_on='deliberate', scope='a/h%d.py' % i, body='Blocked on deliberate '
-            '(2026-10-%02d): nothing cited' % (n - i), **over) for i in range(n)}
-        texts['BBB'] = record_text(id='BBB', priority='3', priority_by='agent', scope='a/bbb.py')
-        self.publish(texts)
-
-    def test_aged_holds_print_five_oldest_first_then_one_overflow_line(self):
-        self.aged_holds(7)
+    def test_a_lapsed_hold_and_a_root_hold_are_named(self):
+        # the hub lapsed LAP's hold with no end: `next` offers it and says so until it is held
+        # again; TOP (p1) waits on MID, held on a condition: MID is a ROOT HOLD with its end
+        lapsed = ('Blocked on deliberate (2026-11-01): until the rework\n'
+                  'Lapsed (2026-12-18): deliberate hold set 2026-11-01 by kit-a1: until the '
+                  'rework; it had no checkable end')
+        self.publish({
+            'LAP': record_text(id='LAP', priority='3', priority_by='agent', scope='a/lap.py',
+                               blocked_on='-', body=lapsed),
+            'TOP': record_text(id='TOP', priority='1', priority_by='agent', scope='a/top.py',
+                               state='blocked', blocked_on='item:MID'),
+            'MID': record_text(id='MID', priority='4', priority_by='agent', scope='a/mid.py',
+                               state='blocked', blocked_on='condition',
+                               until='condition date:2099-01-01 reached')})
         out = self.ok('next')
-        lines = [ln for ln in out.splitlines() if ln.startswith('STALE HOLD ')]
-        self.assertEqual([ln.split()[2] for ln in lines], ['H6', 'H5', 'H4', 'H3', 'H2'])
-        self.assertIn('2 more aged holds: list --blocked', out)
-        self.assertIn(' | 7 stale', out.splitlines()[-1])
-        self.assertEqual(self.ok('list', '--blocked').count('[stale hold: held since'), 7)
-
-    def test_the_overflow_line_under_a_session_says_so(self):
-        self.aged_holds(6, session='kit')
-        self.assertIn('1 more aged holds in this session: list --blocked',
-                      self.ok('--session', 'kit', 'next'))
-
-    def test_the_printed_renew_and_release_commands_clear_the_due_state(self):
-        self.aged_holds(2)
-        self.assertIn('STALE HOLD H0 ', self.ok('next'))
-        self.ok('block', 'H0', '--on', 'deliberate', '--reason', 'R-9197: still held')
-        self.ok('unblock', 'H1', '--on', 'deliberate', '--reason', 'no longer held')
-        out = self.ok('next')
-        self.assertNotIn('STALE HOLD H0', out)
-        self.assertNotIn('STALE HOLD H1', out)
-
-    def test_next_under_a_session_judges_only_its_held_records(self):
-        def held(rid, session):
-            return record_text(id=rid, priority='2', priority_by='agent', state='blocked',
-                               blocked_on='deliberate', scope='a/%s.py' % rid.lower(),
-                               session=session,
-                               body='Blocked on deliberate (2026-11-10): Q-2289 first')
-        self.publish({'MINE': held('MINE', 'kit'), 'THEIRS': held('THEIRS', 'other')})
-        self.hub(_Hub({'questions': [
-            {'id': 'Q-2289', 'status': 'done', 'done_at': '2026-11-12T10:06:00+00:00'}]}))
-        out = self.ok('--session', 'kit', 'next')
-        self.assertIn('STALE HOLD MINE ', out)
-        self.assertNotIn('STALE HOLD THEIRS', out)
-        self.assertIn(' | 1 stale', out.splitlines()[-1])
-
-    def test_on_the_hold_day_the_block_commit_decides(self):
-        # the store's own block commit is the hold time: an answer after it ends the hold, one
-        # before it is the ground the hold rests on; a later block on deliberate the same day
-        # moves the hold time past the answer (the known limit: unflagged)
-        self.publish({rid: record_text(id=rid, priority='2', priority_by='agent',
-                                       scope='a/%s.py' % rid.lower()) for rid in ('AFT', 'BEF')})
-        self.ledger(LEDGER)
-        self.ok('block', 'AFT', '--on', 'deliberate', '--reason', 'Q-0300: wait for it')
-        self.ok('block', 'BEF', '--on', 'deliberate', '--reason', 'Q-0301: deferred by it')
-        now = datetime.datetime.now().astimezone()
-        self.hub(_Hub({'questions': [
-            {'id': 'Q-0300', 'status': 'answered',
-             'answer': {'at': (now + datetime.timedelta(seconds=90)).isoformat()}},
-            {'id': 'Q-0301', 'status': 'answered',
-             'answer': {'at': (now - datetime.timedelta(hours=1)).isoformat()}}]}))
-        out = self.ok('next')
-        self.assertIn('STALE HOLD AFT ', out)
-        self.assertNotIn('STALE HOLD BEF', out)
+        self.assertIn('LAPSED LAP rank 3: Lapsed (2026-12-18): deliberate hold set 2026-11-01 by '
+                      'kit-a1: until the rework; it had no checkable end; re-block it with an end '
+                      'or work it', out)
+        self.assertIn('ROOT HOLD MID on condition until condition date:2099-01-01 reached blocks '
+                      'best p1: TOP (1 record)', out)
+        self.assertNotIn('LAPSED', self.ok('--session', 'kit', 'next'))
 
     def live_pull(self, worktree=True, dirty=None):
         """HOLD (broad `brain/**`) live on kit/holder, which committed brain/a.py; `worktree`

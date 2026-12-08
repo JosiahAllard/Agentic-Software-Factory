@@ -333,7 +333,8 @@ CHECKS_HEAD = report_head('checks')
 DONE_HEAD = report_head('done-when')
 DESIGN_HEAD = report_head('design')
 BRANCH_HEAD = report_head('branch')
-CHECK_RE = re.compile(r'^([a-z][\w-]*)\s*[:=]?\s*(pass|fail|n/a)$', re.IGNORECASE)
+ITEM_RE = re.compile(r'^([a-z][\w-]*)\s*[:=]?\s*(.*)$', re.IGNORECASE)     # a Checks: item: id, state
+STATE_RE = re.compile(r'^(pass|fail|n/a)$', re.IGNORECASE)
 # A Done-when line's status, where the form puts it (`<ID> (<item>) UNMET - <evidence>`): first after
 # the head but for decoration, separators, one id-like token and one item in parentheses (one level
 # nested), so prose before it (`my earlier UNMET item is now MET`) makes no status.
@@ -354,18 +355,38 @@ def _last_line(head, text):
 
 
 def checks_of(text):
-    """`{id: PASS | FAIL | N/A}` from the last `Checks:` line of `text`: its parts split on `,` or
-    `;`, each `<id> <state>` (decoration aside); a part that is not one is left out, so its id
-    counts as missing. None when `text` has no `Checks:` line. Pure."""
+    """`{id: state}` from the last `Checks:` line of `text`: its items split on `,` or `;`, each
+    trimmed of `.`, backticks, `*` and `_` at either end, then `<id> <state>`, `<id>: <state>` or
+    `<id>=<state>` (ITEM_RE, case aside; the id casefolded). The state is PASS, FAIL or N/A when it
+    is exactly one of them, else as written (`PASS (conditional)`); an id given more than once
+    maps to the tuple of its states. An item with no leading id is left out. None when `text` has
+    no `Checks:` line. Pure."""
     line = _last_line(CHECKS_HEAD, text)
     if line is None:
         return None
     out = {}
     for part in re.split(r'[,;]', line[CHECKS_HEAD.match(line).end():]):
-        m = CHECK_RE.match(part.strip(' \t*_`.'))
+        m = ITEM_RE.match(part.strip(' \t*_`.'))
         if m:
-            out[m.group(1).casefold()] = m.group(2).upper()
+            cid, state = m.group(1).casefold(), m.group(2)
+            state = state.upper() if STATE_RE.match(state) else state
+            had = out.get(cid)
+            out[cid] = state if had is None else (had if isinstance(had, tuple) else (had,)) + (state,)
     return out
+
+
+def item_problem(checks, cid):
+    """Why the item `cid` of checks_of()'s `checks` is not one state of CHECK_STATES, or None:
+    `<id> missing`, `<id>: state '<text>' is not PASS, FAIL or N/A` or `<id> is given <n> times
+    (<states>)`. Pure."""
+    state = (checks or {}).get(cid)
+    if state is None:
+        return '%s missing' % cid
+    if isinstance(state, tuple):
+        return '%s is given %d times (%s)' % (cid, len(state), ', '.join(state))
+    if state not in CHECK_STATES:
+        return "%s: state '%s' is not PASS, FAIL or N/A" % (cid, state)
+    return None
 
 
 def unmet_lines(text):
@@ -450,8 +471,10 @@ def design_go(rid, said, branch, writer=None, sha=None):
     said_design = design_of(blocks[0])
     if said_design != 'APPROVE':
         return None, 'the design review %s %s' % (rid, 'said REVISE' if said_design else 'gave no Design: line')
-    checks = checks_of(blocks[0]) or {}
-    short = ['%s %s' % (c, checks.get(c, 'missing')) for c in DESIGN_CHECKS if checks.get(c) != 'PASS']
+    checks = checks_of(blocks[0])
+    if checks is None:
+        return None, 'the design review %s has no Checks: line in its Branch: %s block' % (rid, branch)
+    short = [item_problem(checks, c) or '%s %s' % (c, checks[c]) for c in DESIGN_CHECKS if checks.get(c) != 'PASS']
     if short:
         return None, 'the design review %s\'s Checks: line has %s' % (rid, ', '.join(short))
     m = DESIGN_FILE_RE.match(_last_line(DESIGN_FILE_HEAD, blocks[0]) or '')
@@ -469,25 +492,22 @@ def design_go(rid, said, branch, writer=None, sha=None):
     return design, None
 
 
-def _lacking(checks, ids):
-    return [c for c in ids if c not in (checks or {})]
-
-
 def checks_why(entry, said):
     """Why add() refuses `entry` because a reviewer's final report has no `Checks:` line, or one
-    that lacks a CODE_CHECKS id, or None. `said` is seen_verdicts(); an id with no transcript, or
-    one whose transcript cannot be read (reviewer_verdict_why refuses it first), is not checked.
-    Pure."""
+    whose CODE_CHECKS item is missing, given twice or not one state of CHECK_STATES (item_problem;
+    FAIL is a state: done_when_why and the verdict judge it), or None. `said` is seen_verdicts();
+    an id with no transcript, or one whose transcript cannot be read (reviewer_verdict_why refuses
+    it first), is not checked. Pure."""
     parts, ids = [], []
     for rid, (found, v, report) in sorted(said.items()):
         if not found or v == UNREAD:
             continue
         checks = checks_of(report)
+        problems = [p for p in (item_problem(checks, c) for c in CODE_CHECKS) if p]
         if checks is None:
             parts.append('the reviewer %s gave no Checks: line (its final report)' % rid)
-        elif _lacking(checks, CODE_CHECKS):
-            parts.append('the reviewer %s\'s Checks: line lacks %s'
-                         % (rid, ', '.join(_lacking(checks, CODE_CHECKS))))
+        elif problems:
+            parts.append('the reviewer %s\'s Checks: line has %s' % (rid, ', '.join(problems)))
         else:
             continue
         ids.append(rid)

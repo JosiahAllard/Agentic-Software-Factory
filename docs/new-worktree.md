@@ -26,6 +26,7 @@ Exit 0 made; 1 refused (nothing made, the lines say why); 2 usage, or the kit co
 - It fetches `<remote>`, and refuses unless local `<base>` equals `<remote>/<base>` (exceptions: a landing in progress, and a local base strictly behind, both below). A `--base` given as `<remote>/<name>` names the branch `<name>` (`branch_name`). It never switches a branch in the main checkout and never touches another worktree.
 - A new branch starts at the base's hash and tracks nothing.
 - The mode is what the caller said: the default refuses a branch that exists, `--existing` refuses one that does not.
+- A NEW branch whose name an `--abandon` archived is refused: an archive tag (`archive/<slug>` or `archive/<slug>-<n>`, under the folder slug or the branch's name less its `branch_template`) holds a commit the pushed base lacks, so a fresh start would lose that work. Resume it with `--base <full hash of the tag>`; start fresh with `--base <full hash of the base>` (a branch name refuses again). A tag or ref git cannot answer for refuses too; a landed tag does not. Only archive tags count: a kept branch with no tag is not covered, and `--tag` names are not matched. The hub's auto-pull shows the refusal in its `skipped` line.
 - Names: `<area>/<slug>`, ASCII letters, digits, `_ . -`, each part starting with a letter or digit, the area lowercase-first. A new slug is lowercase-first; `--existing` also takes a capital. A slug or branch that differs only in case from one already there is refused.
 
 ## A base commit

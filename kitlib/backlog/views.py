@@ -12,7 +12,7 @@ store.
   find_lines(ctx, snap, out, text)         `find`
   list_lines(ctx, snap, out, *, orphans=False, blocked=False, on=None, needs_priority=False,
              status=None, area=None)       `list`
-  releasable_holds, stale_holds, narrow_lines: the offer's helpers next_lines and list_lines use
+  releasable_holds, narrow_lines: the offer's helpers next_lines uses
 """
 from . import find as findmod
 from . import offer as omod
@@ -48,7 +48,6 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
     b = omod.Banner(snap)
     hub = omod.hub_once()
     released, hub_note = releasable_holds(ctx, snap, hub)
-    stale, stale_notes = stale_holds(ctx, snap, omod.held_records(snap, ctx.session), hub)
     for line in b.lines():
         if released and line.startswith('held '):
             line += '  (%d releasable, below)' % len(set(r.id for r, _ in released))
@@ -77,13 +76,13 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
     if mine:
         out('as branch %s: its own pulls (%s) take no scope here, so a record overlapping only '
             'them is offered to bundle onto it' % (own, ', '.join(mine)))
-    ranks = omod.ranked(snap)
     held = umod.Unblocks(snap)
+    ranks = omod.ranked(snap, held)
     out('')
     out('NEXT (%d offered%s%s)' % (len(offers), ', session %s' % ctx.session if ctx.session else '',
                                    ', --all: no cap' if cap is None else ''))
     for o in offers:
-        why = held.why(o.rec)
+        why = offer_why(o.rec, held)
         out(row(o.rec, ranks) + ('  (%s)' % why if why else '')
             + ('  (--with)' if o.seeded else '')
             + ('  (narrows, below)' if o.split is not None else ''))
@@ -107,17 +106,11 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
         for line in summary:
             out('    ' + line)
     # A short offer's causes (docs/backlog.md "next: a short offer's causes").
-    for note in dict.fromkeys(([hub_note] if hub_note else []) + stale_notes):
-        out(note)
-    for line in [line for _, line in released]:
+    if hub_note:
+        out(hub_note)
+    for line in ([line for _, line in released] + omod.lapsed_lines(snap, ctx.session, ranks)
+                 + omod.root_lines(snap, held)):
         out(line)
-    aged = omod.aged_only(snap, stale)
-    shown = aged[:omod.AGED_SHOWN]
-    for rid in [r for r in sorted(stale) if r not in aged] + shown:
-        out(omod.stale_line(snap.get(rid), omod.rank_label(snap.get(rid), ranks), stale[rid]))
-    if len(aged) > len(shown):
-        out('%d more aged holds%s: list --blocked'
-            % (len(aged) - len(shown), ' in this session' if ctx.session else ''))
     restores = omod.restore_lines(snap, ctx.session, ctx.history(snap))
     for line in restores:
         out(line)
@@ -129,24 +122,27 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
         out(omod.narrows_line(o))
     n, kinds = omod.pass_counts(passed)
     why = ', '.join('%d %s' % (c, k) for k, c in kinds if c)
-    out('counts: %d offered | %d pullable | %d passed over%s | %d releasable | %d narrow%s%s%s'
+    out('counts: %d offered | %d pullable | %d passed over%s | %d releasable | %d narrow%s%s'
         % (len(offers), b.count(omod.PULLABLE), n, ' (%s)' % why if why else '',
            len(released), len(narrow), ' | %d narrows' % len(narrows) if narrows else '',
-           ' | %d restore' % len(restores) if restores else '',
-           ' | %d stale' % len(stale) if stale else ''))
+           ' | %d restore' % len(restores) if restores else ''))
 
 
 def releasable_holds(ctx, snap, hub=None):
-    """omod.releasable_holds for the session, against the store's history and this machine's
-    hub."""
-    return omod.releasable_holds(snap, ctx.session, ctx.history(snap), hub)
+    """omod.releasable_holds for the session, against the store's history, this machine's hub
+    and today."""
+    return omod.releasable_holds(snap, ctx.session, ctx.history(snap), hub, ctx.date())
 
 
-def stale_holds(ctx, snap, recs, hub=None):
-    """omod.stale_holds for `recs`: the store's block commits, this machine's hub and ledger."""
-    return omod.stale_holds(recs, hub or omod.hub_once(),
-                            lambda rid, members: ctx.store.blocked_at(rid, members, snap),
-                            ctx.date())
+def offer_why(rec, held):
+    """An offered record's note: an unpriced one names the price it inherits
+    (`unpriced; offered at pK inherited from ID (unblocks N)`), any other what it unblocks
+    (unblocks.Unblocks.why); None when it unblocks nothing."""
+    got = omod.inherited(rec, held)
+    if got is not None:
+        return 'unpriced; offered at p%d inherited from %s (unblocks %d)' % (
+            got + (held.count.get(rec.stem, 0),))
+    return held.why(rec)
 
 
 def narrow_lines(ctx, passed, holding, own):
@@ -205,9 +201,12 @@ def list_lines(ctx, snap, out, *, orphans=False, blocked=False, on=None, needs_p
     if area:
         recs = [r for r in recs if r.get('area') == area]
     if needs_priority:
-        # A record marked for review at `-` still wants its price (the pricing pass).
-        recs = sorted((r for r in recs if omod.classify(r)[0] == omod.UNPRIORITISED_OPEN or
-                       omod.classify(r)[0] == omod.REVIEW and r.get('priority') == '-'),
+        # A record marked for review at `-` still wants its price (the pricing pass). One that
+        # holds up priced work is left out: the offer prices it (docs/backlog.md "next: the rank").
+        held = umod.Unblocks(snap)
+        recs = sorted((r for r in recs if r.stem not in held.best and (
+                       omod.classify(r)[0] == omod.UNPRIORITISED_OPEN or
+                       omod.classify(r)[0] == omod.REVIEW and r.get('priority') == '-')),
                       key=lambda r: r.id)
     elif blocked:
         recs = [r for r in recs if omod.classify(r)[0] == omod.HELD]
@@ -220,21 +219,11 @@ def list_lines(ctx, snap, out, *, orphans=False, blocked=False, on=None, needs_p
         recs = [r for r in recs if r.get('state') == status]
     else:
         recs = sorted(recs, key=lambda r: (str(ranks.get(r.id, 10 ** 6)).zfill(7), r.id))
-    held = umod.Unblocks(snap) if needs_priority else None
-    stale, notes = stale_holds(ctx, snap, recs) if blocked else ({}, [])
     out('')
-    for note in notes:
-        out(note)
     for r in recs:
         line = row(r, ranks)
-        if held is not None and r.stem in held.best:
-            # An unpriced record that holds priced work: price it (docs/backlog.md "next: the rank").
-            line += '  [blocks priced work: %d, best p%d: %s]' % (
-                (held.count[r.stem],) + held.best[r.stem])
         if blocked:
             line += '  [%s]' % ', '.join(r.all('blocked_on'))
-            if r.id in stale:
-                line += '  [%s]' % omod.stale_text(stale[r.id])
         if r.get('state') == 'parked':
             days = rmod.parked_days(r, ctx.date())
             age = '?' if days is None else '%dd' % days

@@ -9,7 +9,9 @@ clears that member (plan_hold.plan_condition_met). The conditions it reads:
   todo:T-n done                the hub to-do T-n is done
   question:Q-n answered        the hub question Q-n is answered (filed, logged or done count too)
   approval:A-n decided         the hub approval A-n is decided: approved, denied or consumed
-                               (DECIDED); a request that expired undecided is never met
+                               (DECIDED); a request that expired undecided is never met,
+                               and the hub's job ends its line as an ask gone, as it does a
+                               to-do, question or approval deleted from the hub
   record:<repo>:<ID> closed    record ID is gone from repo's store: a commit removed it (close,
                                retire or delete)
   path:<path> exists|absent    the file or folder is there, or not; <path> is absolute, or starts
@@ -17,11 +19,12 @@ clears that member (plan_hold.plan_condition_met). The conditions it reads:
   plugin:<folder> absent       the plugin export folder <folder> is gone from the export root
   resource:<name> free         the repo's declared resource <name> (`.kit.json` backlog.resources)
                                has a unit free: fewer live pulls use it than its capacity
+  date:YYYY-MM-DD reached      today (the local day) is that day or later
 
-Any other text is free text: it is kept, and nothing acts on it (it is cleared by hand, with
-`unblock --on M`). An `owner` member ends only on an owner event, a to-do, a question or an
-approval (OWNER_KINDS): any other condition on `owner` is refused at block time, and the job
-skips one.
+Any other text is free text, which `block` refuses: every hold names an end a program checks.
+A free-text line an older plugin wrote is a legacy hold (legacy_end). An `owner` member ends only
+on an owner event, a to-do, a question or an approval (OWNER_KINDS): any other condition on
+`owner` is refused at block time, and the job skips one.
 
   split(value)              (member, condition) of an until line; condition '' when it has none
   parse(text)               a Condition, or None when the text is not one of the forms
@@ -32,25 +35,28 @@ skips one.
   evaluate(cond, readers)   True (met), False (not met) or None (cannot tell); only True acts
   expand(path, environ)     a path's %VAR%s filled from `environ`; None when one is not set
   cited_ids(text)           the hub ids (Q-n, T-n, A-n) a free text cites, each once
-  releasable(rec, status, closed)
+  releasable(rec, status, closed, today)
                             the blocked_on members of `rec` whose `until` end is already met
                             (`next`'s RELEASABLE lines; docs/backlog.md
                             "next: a short offer's causes")
-  stale(note, hub, held_since, ruling)
-                            the ids a `deliberate` hold's note cites that ended since the hold
-                            was written (`next`'s STALE HOLD lines, `list --blocked`)
+  ends(member, cond, folders)
+                            whether an `until` line ends its hold: a form, an owner event on
+                            `owner`, no machine path
+  has_end(rec, member, folders)
+                            whether a member `rec` is held on has an end a program checks
+  legacy_end(rec, today, start, status, bound, cites, legacy_from, folders)
+                            what the hub does with a hold an older plugin wrote with no such end:
+                            bind the open hub asks it cites, or lapse it 7 days on
 
-Nothing here reads a file, a store or the hub: evaluate and releasable ask the readers they are
-given.
+Nothing here reads a file, a store or the hub: evaluate, releasable and legacy_end ask the
+readers they are given.
 """
 import collections
 import datetime
 import os
 import re
 
-from kitlib.ledger import fmt
-
-KINDS = ('todo', 'question', 'approval', 'record', 'path', 'plugin', 'resource')
+KINDS = ('todo', 'question', 'approval', 'record', 'path', 'plugin', 'resource', 'date')
 # the owner's own acts: the only end of an `owner` hold
 OWNER_KINDS = ('todo', 'question', 'approval')
 # The one member that holds an `until` line per ask (each owner question bound to the record, say)
@@ -60,8 +66,8 @@ SEVERAL = 'owner'
 # set as audit_check.ANSWERED).
 ANSWERED = ('answered', 'filed', 'logged', 'done')
 # The stored hub approval statuses that hold the owner's decision (kitlib.ownerfiles.approvals): a
-# request still stored `pending` is not decided, however long ago it expired (the PM's ruling: an
-# expired, undecided approval keeps its hold).
+# request still stored `pending` is not decided, however long ago it expired; the hub's job ends
+# the line on one that expired undecided as an ask gone (hubjobs.unblock_conditions.ask_gone).
 DECIDED = ('approved', 'denied', 'consumed')
 
 Condition = collections.namedtuple('Condition', 'kind target state')
@@ -77,6 +83,7 @@ _FORMS = {
     'path': re.compile(r'^path:(\S(?:.*\S)?) (exists|absent)$'),
     'plugin': re.compile(r'^plugin:([A-Za-z0-9][A-Za-z0-9._-]*) (absent)$'),
     'resource': re.compile(r'^resource:([a-z0-9][a-z0-9-]*) (free)$'),
+    'date': re.compile(r'^date:([0-9]{4}-[0-9]{2}-[0-9]{2}) (reached)$'),
 }
 
 
@@ -105,7 +112,17 @@ def parse(text):
     target, state = m.group(1), m.group(2)
     if kind == 'path' and not (os.path.isabs(target) or _VAR.match(target)):
         return None
+    if kind == 'date' and _day(target) is None:
+        return None
     return Condition(kind, target, state)
+
+
+def _day(text):
+    """The `datetime.date` of a `yyyy-mm-dd` text, or None when it is no calendar date."""
+    try:
+        return datetime.date.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
 
 
 def owner_error(member, text):
@@ -159,6 +176,8 @@ def evaluate(cond, readers):
       resource_free(name)         True (a unit is free), False (every unit is taken), None when
                                   the capacity or the pulls cannot be read (a readers object
                                   without it cannot tell)
+      today()                     the local day, `yyyy-mm-dd` (a readers object without it
+                                  cannot tell a date)
     """
     if cond.kind == 'todo':
         status = readers.todo_status(cond.target)
@@ -185,7 +204,16 @@ def evaluate(cond, readers):
     if cond.kind == 'resource':
         read = getattr(readers, 'resource_free', None)
         return read(cond.target) if callable(read) else None
+    if cond.kind == 'date':
+        read = getattr(readers, 'today', None)
+        return reached(cond.target, read() if callable(read) else None)
     return None
+
+
+def reached(day, today):
+    """True when `today` (`yyyy-mm-dd`) is `day` or later, None when either is no calendar day."""
+    then, now = _day(day), _day(today)
+    return None if then is None or now is None else now >= then
 
 
 # --- releasable holds (`next`) --------------------------------------------------------------------
@@ -212,7 +240,7 @@ def _shown(hub_id, status):
     return '%s %s' % (hub_id, status(hub_id))
 
 
-def releasable(rec, status, closed):
+def releasable(rec, status, closed, today=None):
     """`[(member, why, reason)]` for each `blocked_on` member of `rec` whose cited end is already
     met, in the record's order:
 
@@ -223,14 +251,13 @@ def releasable(rec, status, closed):
                 decided (DECIDED; `next` reads no approval, so one is never met there); an `owner`
                 hold's several lines (SEVERAL) are read together, so every ask must be met.
                 `status(id)` gives the hub status, or None (unknown, or the hub was not read:
-                never met). A member with no `until` line, or one that cites no id, is not judged.
+                never met). Or every `until` line of the member is a `date:` form `today`
+                (`yyyy-mm-dd`; None: not told) has reached. A member with no `until` line, or
+                one that cites no id and names no date, is not judged.
 
     Only `until` states a hold's end. `owner_ask` and a block's reason carry the citation the hold
-    rests on (record.owner_citation_error for an owner hold; a deliberate hold's reason may cite
-    one), which is often the answered question that set it (a
-    "Defer" answer), so an id there is the hold's ground, never its end. A question asked in
-    `owner_ask` and still open needs no reading here: its answer, filed on the record, clears the
-    `owner` hold itself (plan_hold.plan_answer).
+    rests on, which is often the answered question that set it (a "Defer" answer), so an id there
+    is the hold's ground, never its end.
 
     `why` is what `next` prints, `reason` the `unblock --reason` it suggests."""
     out = []
@@ -242,88 +269,119 @@ def releasable(rec, status, closed):
             if sha:
                 out.append((member, '%s closed (%s)' % (member, sha), '%s closed' % target))
             continue
-        ids = cited_ids(' '.join(cond for m, cond in untils if m == member))
+        conds = [cond for m, cond in untils if m == member]
+        dates = [parse(c) for c in conds]
+        if conds and all(d is not None and d.kind == 'date' for d in dates):
+            if all(reached(d.target, today) for d in dates):
+                shown = ', '.join(conds)
+                out.append((member, '%s until %s' % (member, shown), shown))
+            continue
+        ids = cited_ids(' '.join(conds))
         if ids and all(_met(i, status) for i in ids):
             shown = ', '.join(_shown(i, status) for i in ids)
             out.append((member, '%s cites %s' % (member, shown), shown))
     return out
 
 
-# --- stale deliberate holds (`next`, `list --blocked`) --------------------------------------------
+# --- a hold's end, and the holds an older plugin wrote with none ----------------------------------
 
-def _local(epoch):
-    """The local datetime of an epoch, or None when the platform cannot give one (a time before
-    1970 on Windows, one out of range): no time, so no flag."""
-    try:
-        return datetime.datetime.fromtimestamp(epoch)
-    except (OSError, OverflowError, ValueError):
-        return None
-
-
-HOLD_REVIEW_DAYS = 7        # a deliberate hold is due for review once its note is older than this
-
-
-def parse_date(text):
-    """The `datetime.date` of a `yyyy-mm-dd` text, or None when it is no calendar date."""
-    try:
-        return datetime.date.fromisoformat(text)
-    except (TypeError, ValueError):
-        return None
+def ends(member, cond, folders=None):
+    """True when the `until` condition `cond` ends the hold `member` and the hub's job can act on
+    it: one of the forms, an owner event on `owner`, and no machine path in it
+    (kitlib.machinepaths.find with the machine config's `folders`, None: user-profile paths
+    only): the unblock's reason and subject would carry one, which the store refuses, so such a
+    line never lifts and is no end. The one test of a line, for has_end and the job's watch
+    (kitlib.hubjobs.unblock_conditions.watched)."""
+    from kitlib import machinepaths
+    return (parse(cond) is not None and not owner_error(member, cond)
+            and not machinepaths.find(cond, folders))
 
 
-def aged(date, today):
-    """Why a `deliberate` hold is due for review, or None: `date` (its note's `yyyy-mm-dd`, None
-    when the hold has no note) is missing (`no review date`), is no calendar date (`invalid review
-    date`) or lies more than HOLD_REVIEW_DAYS before `today` (ISO). A suggestion, never a refusal."""
-    if date is None:
-        return 'no review date'
-    then, now = parse_date(date), parse_date(today)
-    if then is None or now is None:
-        return 'invalid review date'
-    if (now - then).days > HOLD_REVIEW_DAYS:
-        return 'held since %s (over %d days)' % (date, HOLD_REVIEW_DAYS)
-    return None
+def has_end(rec, member, folders=None):
+    """True when `rec` is held on `member` and that hold ends by itself: an `item:` member (it
+    lifts when the item closes), or a member with an `until` line that ends it (ends, with
+    `folders`). False for a member `rec` is not held on: a member a block adds gets no line it
+    did not give (plan_hold.plan_block)."""
+    if member not in rec.all('blocked_on'):
+        return False
+    if member.startswith('item:'):
+        return True
+    return any(m == member and ends(member, cond, folders)
+               for m, cond in (split(v) for v in rec.all('until')))
 
 
-def stale(note, hub, held_since, ruling):
-    """`[(id, why)]`: the ids `note` (record.deliberate_note, a `deliberate` hold with no `until`)
-    cites that have ended since the hold was written, in its order. Flagged only, never released:
-    the hold's reason may still stand under another id.
+# The hub's reading of a hub ask a legacy hold cites (status(id) in legacy_end): still asking the
+# owner, ended by the owner's act, gone from the hub store (deleted), or an id that store never
+# gave (from before it, or another store's). None is cannot tell (an unreadable hub, or a damaged
+# ask the store set aside). Only OPEN keeps an owner hold from lapsing and only None waits.
+OPEN, ENDED, ABSENT, NEVER = 'open', 'ended', 'absent', 'never given'
+LAPSE_DAYS = 7          # a legacy hold lapses this many days after it was set, or LEGACY_FROM
+# The first day a legacy hold's clock may start: a hold set before it waits LAPSE_DAYS from here,
+# so no hold lapses on the day this rule lands.
+LEGACY_FROM = '2026-12-11'
+PARKED = 'parked'       # legacy_end's member for a park with no question
+OWNER_FORMS = {'Q': 'question:%s answered', 'T': 'todo:%s done', 'A': 'approval:%s decided'}
+_HUB_ID = re.compile(r'^([QTA])-[0-9]+$')
+# legacy_end's answer: the owner-event conditions to bind ([cond]), the members that lapse now
+# ([(member, since, who)]: the day the hold was set and the session that set it, None when not
+# known) and the legacy members that wait ([(member, lapse day, or None while the hub cannot be
+# read)]).
+Legacy = collections.namedtuple('Legacy', 'binds lapses waits')
 
-      Q-n, T-n  `hub(id)` -> `(status, end epoch or None)`, or None (not on the hub, or the hub
-                was not read: not judged). A question ends answered, filed, logged or done
-                (ANSWERED), a to-do done; its end must be after the hold was written: on a later
-                local day than the note's date, or on that day after `held_since()` (the epoch of
-                the store commit that wrote the note, or None: not judged). An end before the hold
-                is the ground it rests on (a "Defer" answer), never its end.
-      R-n, H-r-n  `ruling(id)` -> why it ended (retired, superseded) or None (live, unknown, the
-                ledger not read, or the note names a later id of its chain).
-    """
-    out, since = [], []
 
-    def written():
-        if not since:
-            since.append(held_since())
-        return since[0]
-    for cid in note.ids:
-        if fmt.is_id(cid):
-            why = ruling(cid)
-            if why:
-                out.append((cid, why))
-            continue
-        got = hub(cid)
-        if got is None or got[1] is None:
-            continue
-        status, end = got
-        if status not in (ANSWERED if cid.startswith('Q-') else ('done',)):
-            continue
-        ended = _local(end)
-        if ended is None or ended.date().isoformat() < note.date:
-            continue
-        if ended.date().isoformat() == note.date:
-            at = written()
-            held = _local(at) if at is not None else None
-            if held is None or held.date().isoformat() != note.date or end <= at:
+def owner_form(hub_id):
+    """The owner-event condition hub ask `hub_id` ends on (`todo:T-n done` ...), or None."""
+    m = _HUB_ID.match(hub_id or '')
+    return OWNER_FORMS[m.group(1)] % hub_id if m else None
+
+
+def lapse_day(since, legacy_from=LEGACY_FROM):
+    """The day (`yyyy-mm-dd`) a legacy hold set on `since` (None or no day: not known) lapses:
+    LAPSE_DAYS after the later of `since` and `legacy_from`."""
+    days = [d for d in (_day(since), _day(legacy_from)) if d is not None]
+    return (max(days) + datetime.timedelta(days=LAPSE_DAYS)).isoformat() if days else None
+
+
+def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY_FROM,
+               folders=None):
+    """What ends `rec`'s holds that have no end of their own (has_end, with `folders`): a member
+    of a blocked record (`deliberate`, `upstream:`, `unmapped`, one with free text, a machine
+    path or no `until` line, an `owner` member with no owner-event line), or a park with no
+    question (PARKED). A Legacy:
+
+      binds   an `owner` member's hub asks still OPEN: `cites` (the Q-, T- and A- ids the record's
+              hold cites, record.hold_citations) and `bound` (the hub's open asks bound to the
+              record), each as its owner-event condition. The hold then ends on those, read as AND.
+      lapses  a member due: `today` (`yyyy-mm-dd`) is lapse_day(since, legacy_from) or later. An
+              `owner` member lapses only when no ask it cites is OPEN, and waits while one cannot
+              be read (`status(id)` None).
+      waits   the others, with the day each lapses.
+
+    `start(member)` -> (since, who): the day the hold was set and the session that set it (None,
+    None when not known), asked only for a member that may lapse; a park's day is its
+    `parked_at`. `status(id)` -> OPEN, ENDED, ABSENT, NEVER or None (cannot tell)."""
+    binds, lapses, waits = [], [], []
+    state = rec.get('state')
+    if state == 'parked':
+        members = [] if rec.get('q') else [PARKED]
+    elif state == 'blocked':
+        members = [m for m in rec.all('blocked_on') if m != '-' and not has_end(rec, m, folders)]
+    else:
+        members = []
+    for member in members:
+        if member == SEVERAL:
+            ids = [i for i in dict.fromkeys(list(cites) + list(bound)) if owner_form(i)]
+            got = {i: status(i) for i in ids}
+            binds += [owner_form(i) for i in ids if got[i] == OPEN]
+            if any(v == OPEN for v in got.values()):
                 continue
-        out.append((cid, '%s %s' % (status, ended.strftime('%Y-%m-%d %H:%M'))))
-    return out
+            if any(v is None for v in got.values()):
+                waits.append((member, None))
+                continue
+        since, who = (rec.get('parked_at'), None) if member == PARKED else start(member)
+        day = lapse_day(since, legacy_from)
+        if day is not None and day <= (today or ''):
+            lapses.append((member, since, who))
+        else:
+            waits.append((member, day))
+    return Legacy(binds, lapses, waits)

@@ -5,7 +5,7 @@ its own job object (docs/test-tools.md).
   pytests.py [-C DIR] --all [--merged] [--audit] [--jobs N] [--unit-timeout S]
   pytests.py [-C DIR] --select [--base B] [--merged] [--changed PATH ...] [--plan] [--audit]
   add --pid-hold to any run: hold pids for it (opt-in, agent runs only; the gate refuses it)
-  pytests.py --child <unit> -C ROOT [--shard I/N] [--path D] [--audit]      (internal)
+  pytests.py --child <unit> -C ROOT [--shard I/N] [--path D] [--audit-reach M,...]   (internal)
 
 A name is a test module of the checkout's tools folder, or `module.Class` / `module.Class.test`.
 --select: the changed paths (`git diff --name-only --no-renames -z <merge-base B HEAD>` plus
@@ -63,12 +63,14 @@ def build_parser():
     p.add_argument('--child', help=argparse.SUPPRESS)
     p.add_argument('--shard', help=argparse.SUPPRESS)
     p.add_argument('--path', help=argparse.SUPPRESS)
+    p.add_argument('--audit-reach', help=argparse.SUPPRESS)
     p.add_argument('-C', dest='root', default='.', help='the checkout (default: here)')
     return p
 
 
 def run_child(a):
-    """--child: the runner already resolved the checkout; `-C` is its root as given."""
+    """--child: the runner already resolved the checkout; `-C` is its root as given. It audits when
+    the runner sent the unit's reach (--audit-reach), taken from the runner's one scan."""
     try:
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     except (AttributeError, ValueError):
@@ -76,17 +78,23 @@ def run_child(a):
     root = os.path.abspath(a.root)
     tools = runner.tools_path(root)
     child.set_path(tools, a.path, drop=(HERE,))
-    return child.run_child(a.child, a.shard, tool_deps if a.audit else None, root, tools, sys.stdout, a.path)
+    reach = None if a.audit_reach is None else a.audit_reach.split(',')
+    return child.run_child(a.child, a.shard, None if reach is None else tool_deps, root, reach,
+                           sys.stdout, a.path)
 
 
 def main(argv=None, out=None):
     a = build_parser().parse_args(argv)
-    if a.child:
-        return run_child(a)
     out = sys.stdout if out is None else out
 
     def say(line):
         out.write(line + '\n')
+    if a.child:
+        if a.audit:
+            # A child audits against the reach the runner sends; without it, it would audit nothing.
+            say('USAGE: a --child audits with --audit-reach, which the runner sends; not --audit')
+            return USAGE
+        return run_child(a)
     if a.select and (a.all or a.modules):
         say('USAGE: --select picks the modules itself; name none and no --all')
         return USAGE
@@ -156,7 +164,7 @@ def main(argv=None, out=None):
             return USAGE
         todo = graph_tests if a.all else sorted(set(a.modules))
     out.flush()
-    return runner.run(todo, top, a.audit, a.jobs, a.unit_timeout, out=out, cfg=cfg,
+    return runner.run(todo, top, graph if a.audit else None, a.jobs, a.unit_timeout, out=out, cfg=cfg,
                       tools_rel=tcfg['tools_rel'],
                       hold=runner.PidHoldRun() if a.pid_hold else None)
 

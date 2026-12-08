@@ -1,10 +1,13 @@
 """What runs inside one unit's process (kitlib.pytests.runner starts it as `tools/pytests.py
 --child`): the unittest run of one module, class or shard, the `PY SKIP` lines, and the --audit
 hook. The checkout root and its tools folder are passed
-in, and the log goes to the stream given. --audit needs the tool_deps module: the entry
-point (tools/pytests.py) hands it in, so this package does not import it.
+in, and the log goes to the stream given. The audit needs the tool_deps module: the entry
+point (tools/pytests.py) hands it in, so this package does not import it. It also needs the unit's
+reach (`unit_reach`): the runner computes it from the one scan the entry point made and hands it to
+the child as `--audit-reach M,M...`, so no child scans the tools folder (a scan of a large tools
+folder takes seconds; once per unit it was most of each unit's time).
 
---audit: the child records every file its tests open or list under the checkout, outside
+The audit: the child records every file its tests open or list under the checkout, outside
 <tools>/__pycache__, .git and each host's agent worktrees folder (hosts.json, .claude/worktrees on
 Claude: other checkouts, when a merged gate runs this in the main one), and FAILs (`[FAIL] audit:` lines) any read that tool_deps does not map to the
 unit's module: a tools .py in its closure (any tools .py when the closure holds tool_deps, whose
@@ -31,19 +34,26 @@ def shard(suite, i, n):
     return unittest.TestSuite(groups[i - 1::n])
 
 
+def unit_reach(graph, name):
+    """The modules unit `name` (a module, `module.Class` or `module.Class.test`) may read as its
+    own, sorted: its module and every module the module reaches in `graph` (a tool_deps Graph)."""
+    module = name.split('.')[0]
+    return sorted(graph.closure(module) | {module})
+
+
 class Audit(object):
     """Records real-tree reads the unit's module is not mapped to (see the module docstring)."""
 
-    def __init__(self, module, root, deps, tools=None, cfg=None):
-        """`deps` is the tool_deps deps module, handed in by the entry point."""
+    def __init__(self, module, root, deps, reach, cfg=None):
+        """`deps` is the tool_deps deps module, handed in by the entry point; `reach` is
+        `unit_reach` of the unit, from the runner's graph."""
         self.td = deps
         self.module = module
         self.root = os.path.normcase(os.path.normpath(root))
         self.cfg = deps.config(root) if cfg is None else cfg
-        graph = deps.scan(tools, self.cfg, root)
-        self.tools_rel = graph.tools_rel
+        self.tools_rel = self.cfg['tools_rel']
         self.pins = deps.pinned(self.cfg)
-        self.reach = graph.closure(module) | {module}
+        self.reach = set(reach)
         self.worktrees = registry.union('worktrees_directory')
         self.current = None
         self.findings = {}
@@ -149,17 +159,18 @@ def set_path(tools, path=None, drop=()):
     sys.path[:0] = [d for d in (path, tools) if d]
 
 
-def run_child(name, shard_spec, audit_deps, root, tools, out, path=None):
+def run_child(name, shard_spec, audit_deps, root, reach, out, path=None):
     """Run one unit in this process; return 0 if every test passed and the audit found nothing,
-    else 1. `audit_deps` is the tool_deps deps module to audit with, or None for no audit.
-    `tools` is the checkout's tools folder, already first on sys.path (set_path)."""
+    else 1. `audit_deps` is the tool_deps deps module to audit with, or None for no audit;
+    `reach` is the unit's `unit_reach` when it audits. The checkout's tools folder is already
+    first on sys.path (set_path)."""
     # No auto gc or auto maintenance in any git this unit starts: every
     # fixture commit would otherwise start a second git process.
     os.environ.update(fixture_env())
     module = name.split('.')[0]
     auditor = None
     if audit_deps:
-        auditor = Audit(module, root, audit_deps, tools=tools)
+        auditor = Audit(module, root, audit_deps, reach)
         sys.addaudithook(auditor.hook)
     loader = unittest.TestLoader()
     if auditor:

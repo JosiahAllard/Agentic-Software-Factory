@@ -349,8 +349,9 @@ only parsing and printing.
   Built (Claude): `kit-coord` with worktree_new, worktree_remove and design_review_publish
   (kitlib/kitmcp/coord.py); the server's own role ceiling for a write server; the main checkout
   only for the worktree tools, a target or published tree one folder in this host's worktree
-  folder; the pointer through verdicts.publish_design; the allow rule; the coordinator's
-  `mcp-kit-coord`. The Codex entry refuses `kit-coord` and `kit-land`.
+  folder; the pointer through verdicts.publish_design; the allow rule in machine setup's
+  PLUGIN_ALLOW and the managed settings; the coordinator's `mcp-kit-coord`; the module map's
+  kitmcp -> content edge. The Codex entry serves only the read server (ON_CODEX).
 - **F4 The landing tools** (after F1 and F2): `kit-land`; verdict lead rows with the session from the
   environment; submit and poll (10 s) for land and gate; lander check parity; every RESULT verdict;
   allow rules for its tools (Q5). On Codex as F3 (Q2).

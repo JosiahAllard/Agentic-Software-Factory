@@ -500,14 +500,17 @@ def install_agents(export, home, out, apply=False):
     """Put the export's agent roles, content.CodexContent.role_path of each (AGENTS_REL/kit-<role>.toml),
     into <home>\\agents, the folder Codex loads custom agents from: a plugin cannot carry them
     (docs/plugin-source.md "Codex"). A role missing there, or there as the kit's (_kits) with other
-    bytes, is written byte for byte (a .tmp beside it, then kitlib.fs.replace.replace; the .tmp is
-    removed when that fails); the kit's file of a role the export no longer has is removed
-    (kitlib.fs.replace.remove). A file not named kit-<role>.toml is never read; a kit-<role>.toml
-    that is not the kit's is a line and is left as it is. An export with no role file writes and
-    removes nothing. A link on the way is refused. The dry run names the changes.
-    Each file's error is its own line and the rest go on. A file still held after replace's or
-    remove's wait (_held) is a deferral (_defer: one line naming each, the pending flag set);
-    every other error is a FAILED line and sets no flag: the hub retries a pending flag for ever."""
+    bytes, is written byte for byte (a .tmp beside it, made new with O_EXCL, then
+    kitlib.fs.replace.replace; the .tmp is removed when that fails); the kit's file of a role the
+    export no longer has is removed (kitlib.fs.replace.remove). A file not named kit-<role>.toml
+    is never read; a kit-<role>.toml that is not the kit's, or a name there only in another case
+    (Kit-a.toml: Windows ignores case), is a line and is left as it is. An export with no role
+    file writes and removes nothing. A link on the way is refused. The dry run names the changes.
+    Each file's error is its own line and the rest go on. A file replace or remove is still
+    refused after its wait (_held) is a deferral (_defer: one line naming each file and its error,
+    the pending flag set): Windows does not tell a held file from a read-only one or an access
+    deny, so those defer on every run until the owner fixes the file the line names. Every other
+    error is a FAILED line and sets no flag: the hub retries a pending flag for ever."""
     from hosts.codex.adapter import content
     from kitlib.fs import replace as fsreplace
     from kitlib.pluginsource.layout import _is_link
@@ -536,7 +539,14 @@ def install_agents(export, home, out, apply=False):
     except OSError as e:
         out('codex: FAILED: agent roles not written to %s: %s' % (target, e))
         return
-    writes, removes, failed = [r for r in roles if r not in there], [], []
+    writes, removes, failed = [], [], []
+    for role in roles:
+        if role in there:
+            continue
+        if os.path.lexists(path(role)):     # not listed as kit-<role>.toml, yet there: Kit-a.toml on Windows
+            out("codex: %s is there in another case (Windows ignores case): not the kit's, left as it is" % path(role))
+        else:
+            writes.append(role)
     for role in there:
         try:
             if _is_link(path(role)):
@@ -572,7 +582,9 @@ def install_agents(export, home, out, apply=False):
     for role in writes:
         tmp = path(role) + '.tmp'
         try:
-            with open(tmp, 'wb') as fh:
+            _drop(tmp)                      # one a stopped run left; a link goes, never its target
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0))
+            with os.fdopen(fd, 'wb') as fh:   # O_EXCL: a link made at the name is never written through
                 fh.write(want[role])
         except OSError as e:
             _drop(tmp)
@@ -603,5 +615,5 @@ def install_agents(export, home, out, apply=False):
     for line in failed:
         out(line)
     if held:
-        _defer(export, out, 'codex: deferred: agent role files held open: %s; close Codex, or fix the cause, and run '
-                            'plugin_refresh.py --apply' % '; '.join(held))
+        _defer(export, out, 'codex: deferred: agent role files held open or denied: %s; close Codex, or clear the '
+                            "file's read-only bit or access deny, and run plugin_refresh.py --apply" % '; '.join(held))

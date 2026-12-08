@@ -803,8 +803,70 @@ class AgentsTest(InstallCase):
         self.assertFalse(os.path.exists(held + '.tmp'))           # the .tmp goes when replace fails
         self.assertEqual(self.role('kit-b.toml'), role_file('b'))
         flag = plugin_state.pending(self.root)['codex']
-        self.assertTrue(flag.startswith('codex: deferred: agent role files held open: %s' % held), flag)
+        self.assertTrue(flag.startswith('codex: deferred: agent role files held open or denied: %s' % held), flag)
         self.assertIn(flag, self.lines)
+
+    def test_on_windows_a_retired_role_still_held_is_a_deferral_naming_it(self):
+        old = os.path.join(self.agents, 'kit-old.toml')
+        write(old, role_file('old'))
+
+        def remove(path, wait=None, pause=None):
+            raise PermissionError(13, 'in use', path)
+        with mock.patch.object(fsreplace, 'remove', remove), mock.patch.object(kitplatform, 'NAME', 'windows'):
+            self.step()
+        self.assertEqual(self.role('kit-old.toml'), role_file('old'))
+        self.assertEqual(self.role('kit-a.toml'), role_file('a'))
+        flag = plugin_state.pending(self.root)['codex']
+        self.assertTrue(flag.startswith('codex: deferred: agent role files held open or denied: %s' % old), flag)
+
+    def test_a_permission_error_opening_the_tmp_is_failed_and_sets_no_flag(self):
+        real = os.open
+
+        def refuse(path, *a, **kw):
+            if str(path).endswith('.tmp'):
+                raise PermissionError(13, 'denied', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(os, 'open', refuse), mock.patch.object(kitplatform, 'NAME', 'windows'):
+            self.step()
+        for r in ('a', 'b'):
+            self.assertIn('codex: FAILED: agent role %s not written' % os.path.join(self.agents, 'kit-%s.toml' % r),
+                          self.text())
+        self.assertEqual(os.listdir(self.agents), [])
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_link_at_a_role_file_is_refused_and_the_next_role_is_written(self):
+        elsewhere = os.path.join(self.base, 'elsewhere')
+        os.makedirs(elsewhere)
+        os.makedirs(self.agents)
+        link(elsewhere, os.path.join(self.agents, 'kit-a.toml'))
+        self.step()
+        self.assertEqual(os.listdir(elsewhere), [])
+        self.assertIn('codex: FAILED: agent role %s not read: a link' % os.path.join(self.agents, 'kit-a.toml'),
+                      self.text())
+        self.assertEqual(self.role('kit-b.toml'), role_file('b'))
+        self.assertEqual(plugin_state.pending(self.root), {})
+
+    def test_a_tmp_name_taken_by_a_file_link_is_never_written_through(self):
+        theirs = os.path.join(self.base, 'theirs.toml')
+        write(theirs, 'theirs\n')
+        os.makedirs(self.agents)
+        try:
+            os.symlink(theirs, os.path.join(self.agents, 'kit-a.toml.tmp'))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest('cannot make a file symlink here: %s' % e)
+        self.step()
+        self.assertEqual(read(theirs), 'theirs\n')
+        self.assertEqual(self.role('kit-a.toml'), role_file('a'))
+
+    def test_a_file_named_a_role_in_another_case_is_left_as_it_is(self):
+        mine = os.path.join(self.agents, 'Kit-a.toml')
+        write(mine, 'name = "mine"\n')
+        if not os.path.exists(os.path.join(self.agents, 'kit-a.toml')):
+            self.skipTest('this file system tells names apart by case')
+        self.step()
+        self.assertEqual(sorted(os.listdir(self.agents)), ['Kit-a.toml', 'kit-b.toml'])
+        self.assertEqual(read(mine), 'name = "mine"\n')
+        self.assertIn("codex: %s is there in another case" % os.path.join(self.agents, 'kit-a.toml'), self.text())
 
     def test_on_linux_a_permission_error_is_failed_and_sets_no_flag(self):
         self.held('linux')

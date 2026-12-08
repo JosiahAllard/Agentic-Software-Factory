@@ -195,6 +195,38 @@ class FiresTest(PushCase):
                                                    query={'for': 'zeta'})['items']]
                 self.assertEqual(sorted(still), sorted([qid, tid]), 'still its creator\'s')
 
+    def test_a_stand_in_is_found_by_the_configured_name_or_label_its_repo_gives(self):
+        # the item's repo is a launcher label; the coordinator is keyed otherwise (Api.named_keys)
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
+                           schedule_repos=lambda: [('apm', '', 'Agentic-Project_Manager-Kit')],
+                           coordinators=lambda: {'kitc': 'Agentic-Project_Manager-Kit'},
+                           pm_folder=lambda: '')
+        self.push = ResolvingPush({'kitc'})
+        self.worker = self.make()
+        self.done(self.todo(**{'from': 'zeta', 'repo': 'apm'}))
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['kitc'])
+
+    def test_a_stand_in_is_a_coordinator_never_a_live_key_a_free_text_repo_names(self):
+        self.push = ResolvingPush({'zeta'})
+        self.worker = self.make()
+        self.done(self.todo(**{'from': 'ghost', 'repo': 'zeta'}))
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['ghost'])
+
+    def test_a_stand_ins_overflow_names_its_items_and_never_its_pending(self):
+        self.push = ResolvingPush({'kit'})
+        self.worker = self.make()
+        tids = [self.todo(**{'from': 'zeta'}) for _ in range(2)]
+        for tid in tids:
+            self.done(tid)
+        with mock.patch.object(push, 'MAX_ITEMS', 1):
+            self.worker.poll()
+        text = self.push.to('kit')[0]
+        self.assertNotIn('pending --for', text)
+        self.assertIn('+1 more, for your information (no ack needed): hub view', text)
+        self.assertTrue(any(text.endswith(t) for t in tids), text)
+
     def test_an_item_with_no_asker_is_pushed_to_nobody(self):
         # an older hub's question with no `from`, and the owner's own to-do: they stay on the hub
         qid = self.ask()
@@ -1353,6 +1385,8 @@ class FiledRecipientsTest(FiledPushCase):
                 text = self.push.to('kit')[0]
                 self.assertIn('not filed into record kit:EX-1 (%s)' % code, text)
                 self.assertIn(says, text)
+                if picked:          # questions done requires --why (tools/_hub_args.py)
+                    self.assertIn('--why "<what you did>" --from kit', text)
                 self.later(push.schedule(1))
                 self.assertEqual(len(self.push.calls), 1 if picked else 2,
                                  'a holder is sent it once; an asker that has not, until it does')

@@ -425,8 +425,8 @@ def _question_guidance(doc_id, event, recipient, entry):
             said.append(_stand_in_line('asked', doc_id, entry))
         elif filing in FINAL_FILING:
             said.append('Handle it as an answer bound to no record: hub view %s, act on it, then '
-                        'hub questions done %s --unfiled "<why>" --from %s --if-version N (or log '
-                        'it with --unfiled); that acknowledges this push.'
+                        'hub questions done %s --unfiled "<why>" --why "<what you did>" --from %s '
+                        '--if-version N (or log it with --unfiled); that acknowledges this push.'
                         % (doc_id, doc_id, recipient))
         elif filing:
             said.append('The hub files it again by itself: nothing to do until it is filed '
@@ -827,7 +827,7 @@ class PushWorker(object):
         if (kind, event) in (('question', 'answered'), ('todo', 'done')):
             # its creator while it is live, else its repository's live coordinator, told once
             # (Q-2626, owner, 2026-12-08); with neither, its creator all the same
-            live = self._live_session(doc, to)
+            live = self._live_session(doc, to, keys_only=True)
             if live is not None and live != to:
                 stand_in = live
         # a failed filing is news to an asker that picked the answer up while it was being filed
@@ -997,14 +997,16 @@ class PushWorker(object):
             self._hub_done(entry)
         self._drop(key)
 
-    def _live_session(self, doc, asker):
+    def _live_session(self, doc, asker, keys_only=False):
         """The first key with a live session (the delivery object's `resolve`, None for none)
         of: a question's or a to-do's creator (`asker`), then the coordinators of the record's
         repository and of the item's repo, each through Api.named_keys (a configured
         repository's name or label: the walk pending and the story push use), then _repo_keys
         (Api.coordinator_keys: its name, then its coordinator sessions) and as it is. None when
         none is live or the delivery object cannot tell (no `resolve`; a key whose resolve
-        raised counts as not live, logged: _first_live)."""
+        raised counts as not live, logged: _first_live). With `keys_only` (a stand-in, _fire) a
+        repo is never tried as it is: a to-do's free-text repo that is some live session's key
+        is no coordinator's."""
         if not callable(getattr(self.push, 'resolve', None)):
             return None
         record = doc.get('record') if isinstance(doc.get('record'), dict) else {}
@@ -1016,9 +1018,10 @@ class PushWorker(object):
                 rkeys, rrepo = self._kit_keys(), self._kit_key()
             else:
                 rkeys = self._repo_keys(rrepo)
-            cands = ([asker] + named + rkeys + [rrepo]
+            raw = (lambda name: []) if keys_only else (lambda name: [name])
+            cands = ([asker] + named + rkeys + raw(rrepo)
                      + (self._api_list('named_keys', repo) if repo else [])
-                     + self._repo_keys(repo) + [repo])
+                     + self._repo_keys(repo) + raw(repo))
         return self._first_live(cands)
 
     def _first_live(self, cands):
@@ -1236,8 +1239,14 @@ class PushWorker(object):
                 line = self._todo_note_line(entry['id'])
                 if line:
                     lines.append(line)
-        if rest:
-            lines.append('+%d more: hub pending --for %s' % (len(rest), field(recipient)))
+        # a stand-in's items are not in its pending: name them, for information only
+        info = [k for k in rest if _stand_in(recipient, self._outbox[k])]
+        own = len(rest) - len(info)
+        if own:
+            lines.append('+%d more: hub pending --for %s' % (own, field(recipient)))
+        if info:
+            lines.append('+%d more, for your information (no ack needed): hub view %s'
+                         % (len(info), ' '.join(field(self._outbox[k]['id']) for k in info)))
         sent = self._deliver(recipient, '\n'.join(lines))
         state = sent.state
         for key in shown:

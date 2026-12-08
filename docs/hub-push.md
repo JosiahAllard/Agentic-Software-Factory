@@ -40,8 +40,10 @@ store's git push (the `push` setting).
   (`pending --for`); nothing re-checks. An answer whose filing failed (`filing` set, the
   `answered` event again) goes to its asker even when the asker picked the answer up while it
   was being filed (then once), naming "not filed into <repo>:<id> (<code>)": a final code
-  (`api.FINAL_FILING`) says `questions done --unfiled "<why>"` (or log it `--unfiled`); any other
-  says the hub files it again. For an approval, its repository's
+  (`api.FINAL_FILING`) says `questions done <id> --unfiled "<why>" --why "<what you did>" --from <key>
+  --if-version N` (or log it `--unfiled`); any other says the hub files it again. A stand-in is
+  only ever a coordinator key (never a repo name tried as it is), and its items past MAX_ITEMS are
+  named by id for information, never `pending --for` it. For an approval, its repository's
   coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
   `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
   with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,

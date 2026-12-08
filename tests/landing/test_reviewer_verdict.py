@@ -563,7 +563,7 @@ class ReadVerdict(unittest.TestCase):
                 ('Verdict: LAND W\u0130TH FOLLOW-UP', conditional),    # a look-alike never downgrades
                 ('Verdict: LAND WITH', None),
                 ('Verdict: LAND WITH unknown condition', None),
-                ('Verdict: LAND (with follow-up KIT-X)', None),
+                ('Verdict: LAND (with follow-up EX-1)', None),
                 ('Verdict: LAND, with follow-up', None),
                 ('Verdict: LAND + follow-up', None),
                 ('Verdict: LAND (two nits)', 'LAND'),

@@ -17,6 +17,9 @@ clears that member (plan_hold.plan_condition_met). The conditions it reads:
   path:<path> exists|absent    the file or folder is there, or not; <path> is absolute, or starts
                                with a %VAR% (machine paths stay out of records), and may hold spaces
   plugin:<folder> absent       the plugin export folder <folder> is gone from the export root
+  branch:<name> landed         the branch's landing merge (`Merge <name>`) is on the code main's
+                               first-parent history as last fetched; `block` refuses a branch
+                               that has already landed (a reused name is a new slice)
   resource:<name> free         the repo's declared resource <name> (`.kit.json` backlog.resources)
                                has a unit free: fewer live pulls use it than its capacity
   date:YYYY-MM-DD reached      today (the local day) is that day or later
@@ -56,7 +59,8 @@ import datetime
 import os
 import re
 
-KINDS = ('todo', 'question', 'approval', 'record', 'path', 'plugin', 'resource', 'date')
+KINDS = ('todo', 'question', 'approval', 'record', 'path', 'plugin', 'branch', 'resource',
+         'date')
 # the owner's own acts: the only end of an `owner` hold
 OWNER_KINDS = ('todo', 'question', 'approval')
 # The one member that holds an `until` line per ask (each owner question bound to the record, say)
@@ -82,6 +86,7 @@ _FORMS = {
                          r'(closed)$'),
     'path': re.compile(r'^path:(\S(?:.*\S)?) (exists|absent)$'),
     'plugin': re.compile(r'^plugin:([A-Za-z0-9][A-Za-z0-9._-]*) (absent)$'),
+    'branch': re.compile(r'^branch:([A-Za-z0-9][A-Za-z0-9._/-]*) (landed)$'),
     'resource': re.compile(r'^resource:([a-z0-9][a-z0-9-]*) (free)$'),
     'date': re.compile(r'^date:([0-9]{4}-[0-9]{2}-[0-9]{2}) (reached)$'),
 }
@@ -95,7 +100,7 @@ def split(value):
 
 def kind_of(text):
     """The form `text` names by its prefix (`todo`, `question`, `approval`, `record`, `path`,
-    `plugin`), or None: read before the text is parsed, so a malformed `path:...` is still a path
+    `plugin`, `branch`, `resource`, `date`), or None: read before the text is parsed, so a malformed `path:...` is still a path
     condition."""
     prefix, sep, _ = (text or '').partition(':')
     return prefix if sep and prefix in KINDS else None
@@ -173,6 +178,9 @@ def evaluate(cond, readers):
       record_closed(repo, rid)    True (a commit removed it), False (still there), None
       path_exists(path)           True or False for an absolute path, None when unreadable
       plugin_present(folder)      True or False, None when the export root is not known
+      branch_landed(name)         True (its landing merge is on the code main), False, None when
+                                  git or the code main cannot be read (a readers object without
+                                  it cannot tell)
       resource_free(name)         True (a unit is free), False (every unit is taken), None when
                                   the capacity or the pulls cannot be read (a readers object
                                   without it cannot tell)
@@ -201,6 +209,9 @@ def evaluate(cond, readers):
     if cond.kind == 'plugin':
         there = readers.plugin_present(cond.target)
         return None if there is None else not there
+    if cond.kind == 'branch':
+        read = getattr(readers, 'branch_landed', None)
+        return read(cond.target) if callable(read) else None
     if cond.kind == 'resource':
         read = getattr(readers, 'resource_free', None)
         return read(cond.target) if callable(read) else None
@@ -240,6 +251,12 @@ def _shown(hub_id, status):
     return '%s %s' % (hub_id, status(hub_id))
 
 
+def _names_no_ask(cond):
+    """True when `cond` is one of the forms and not an owner event: its text cites no hub ask."""
+    kind = kind_of(cond)
+    return kind is not None and parse(cond) is not None and kind not in OWNER_KINDS
+
+
 def releasable(rec, status, closed, today=None):
     """`[(member, why, reason)]` for each `blocked_on` member of `rec` whose cited end is already
     met, in the record's order:
@@ -276,7 +293,8 @@ def releasable(rec, status, closed, today=None):
                 shown = ', '.join(conds)
                 out.append((member, '%s until %s' % (member, shown), shown))
             continue
-        ids = cited_ids(' '.join(conds))
+        # a form that is not an owner event names no hub ask: `branch:ui/T-12-fix landed` cites none
+        ids = cited_ids(' '.join(c for c in conds if not _names_no_ask(c)))
         if ids and all(_met(i, status) for i in ids):
             shown = ', '.join(_shown(i, status) for i in ids)
             out.append((member, '%s cites %s' % (member, shown), shown))

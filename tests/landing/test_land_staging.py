@@ -365,7 +365,7 @@ class RevertCase(StoreLandCase):
 
 class ClosesOnStaging(RevertCase):
     def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
-        # Retribution's split/p3-shadow onto staging: Part-of, Closes, staging (the base) merged
+        # The split/p3-shadow shape onto staging: Part-of, Closes, staging (the base) merged
         # in after another landing moved it, Part-of, Part-of.
         self.seed(pulled('FOO'), priced('BAZ'))
 

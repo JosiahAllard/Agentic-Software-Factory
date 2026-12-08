@@ -73,7 +73,7 @@ class RefStore(StoreLandCase):
         self.assertNotIn('slice', '\n'.join(lines))
 
     def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
-        # Retribution's split/p3-shadow: Part-of, Closes, main merged in, Part-of, Part-of.
+        # The split/p3-shadow shape: Part-of, Closes, main merged in, Part-of, Part-of.
         self.seed(pulled('FOO'))
         part.split_shape(self.repo, self.repo.worktree('feature'), self.main_moves)
         backend = self.backend()

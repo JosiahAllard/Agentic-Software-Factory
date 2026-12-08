@@ -28,7 +28,7 @@ def release_reason(merge, branch=BRANCH):
 
 
 def split_shape(repo, wt, catch_up):
-    """The branch in `wt` shaped as retribution's split/p3-shadow range: a `Part-of: FOO` commit,
+    """The branch in `wt` shaped as a split/p3-shadow range: a `Part-of: FOO` commit,
     a `Closes: FOO` commit, the base merged in (`catch_up()` moves it and gives the ref to merge),
     a review fix with `Part-of: FOO`, then a `Part-of: FOO` tip. Its tip. Each commit adds a file
     in FOO's scope (pulled: `area/foo/**`)."""
@@ -207,7 +207,7 @@ class PartLanding(StoreLandCase):
         return 'main'
 
     def test_a_closes_line_closes_whatever_part_of_lines_come_before_or_after_it(self):
-        # Retribution's split/p3-shadow: Part-of, Closes, main merged in, Part-of, Part-of.
+        # The split/p3-shadow shape: Part-of, Closes, main merged in, Part-of, Part-of.
         self.seed(pulled('FOO'), priced('BAZ'))
         tip = split_shape(self.repo, self.repo.worktree('feature'), self.main_moves)
         self.assertEqual(at_landing.closes_trailers(self.repo.root, tip, self.main),

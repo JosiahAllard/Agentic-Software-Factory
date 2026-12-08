@@ -12,7 +12,7 @@ Low-level design of `kitlib/pytests`, `kitlib/tooldeps`, `kitlib/ci` and `kitlib
 - **A time budget in a test is a fence, not an assertion on speed** (`kitlib.clock`): its expiry is a visible, normal output, so machine load never decides a verdict.
 - **`ci.ratchet`** holds the other OS's failing tests to a baseline that only shrinks.
 - **Red first.** `redfirst.py` runs named new tests against the pre-change commit in a throwaway worktree and confirms they fail there. A fix lands with that proof; never an in-place mutant.
-- `pytests` does not import `tooldeps`: the child's audit is handed in by `tools/pytests.py`.
+- `pytests` does not import `tooldeps`: the child's audit and the run's one tools graph are handed in by `tools/pytests.py`; the runner gives each child its module's reach, so no child scans.
 
 ## Packages and files
 

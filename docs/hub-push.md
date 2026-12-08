@@ -131,7 +131,7 @@ store's git push (the `push` setting).
   a detail is one more header field, cut to the header alphabet like every field (a sha or a count,
   never prose). Only the repository events in `push.JOB_EACH` are pushed (`unblocked`,
   `promote-red`, `promote-revert`, `promote-machine-red`, and session-watch's
-  `bgfail`, `idle`, `stopped`), each owed once per
+  `bgfail`, `overrun`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
   detail's first field names. `idle` and
@@ -188,7 +188,7 @@ store's git push (the `push` setting).
   included (docs/modules/staging-design.md "Culprit and revert").
   `session-watch` (`kitlib/hubjobs/session_watch.py`, docs/session-watch.md) runs the
   session checks every 60 s, first at 30 s. An `idle` or `stopped` of a session that is not a coordinator and names a repo, and a
-  `bgfail` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
+  `bgfail` or `overrun` whose alert names its repo, are one event each, `<repo>:<session or run id>`, pushed to that repo's coordinator
   (above); any other event is at most one a run, pushed to nobody: its kind (`limit`, `usage`, `reset`, `locknotice`, `remote`, `error`)
   with its subject (run or notice id, check) as the detail, `usage` and `reset` with
   `<account>:<window>:<percentage now>` (`2:seven_day:96`), several as `events` with their count. The event lines are free text, so they go in its health `note` (the last 20, with

@@ -440,6 +440,87 @@ class Overdue(Base):
         self.assertEqual(stale.due_after_s(rec, self.store.settings, 4.0), 4 * GUIDE_S)
 
 
+class Overrun(Base):
+    """stale.overrun, the pass's second job: one alert for a live held run past its overdue bar
+    that the pass did not ask to stop; never a stop."""
+
+    def overdue_record(self, rid=RID, **fields):
+        """A run whose booking host lives (never stale), held past its overdue bar (5400 s)."""
+        rec = dict(hosts=[[os.getpid(), process.own_ctime()]], warn_s=GUIDE_S, expect_s=600,
+                   held_since=ago(DUE_S + 600), since=ago(DUE_S + 700), cores=[0],
+                   repo="game", slug="tests", kind="engine-test")
+        rec.update(fields)
+        return self.live_record(rid, **rec)
+
+    def alert_path(self, rid=RID):
+        return self.store.path("alerts", rid + "-overrun.json")
+
+    def alerts(self):
+        d = self.store.path("alerts")
+        return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+    def test_an_overdue_run_gets_one_alert_naming_it_and_its_stop(self):
+        self.overdue_record()
+        self.assertEqual(self.reap(), [])
+        self.assertIsNone(self.stop_of())
+        self.assertEqual(self.alerts(), [RID + "-overrun.json"])
+        with open(self.alert_path(), encoding="utf-8") as f:
+            doc = json.load(f)
+        self.assertEqual((doc["id"], doc["alert"], doc["repo"], doc["slug"], doc["kind"]),
+                         (RID, stale.OVERRUN, "game", "tests", "engine-test"))
+        self.assertEqual(doc["stop"], "machine_lock.py stop %s" % RID)
+        self.assertIn("held 100 min, past 90 min", doc["reason"])
+        self.assertTrue(any("run %s" % RID in s and "is overdue" in s for s in self.said),
+                        self.said)
+
+    def test_a_second_pass_writes_nothing_once_the_alert_is_there(self):
+        self.overdue_record()
+        self.reap()
+        with open(self.alert_path(), encoding="utf-8") as f:
+            first = f.read()
+        with mock.patch.object(stale, "create_json") as create:
+            self.assertEqual(self.reap(), [])
+        create.assert_not_called()
+        self.assertEqual(self.alerts(), [RID + "-overrun.json"])
+        with open(self.alert_path(), encoding="utf-8") as f:
+            self.assertEqual(f.read(), first)
+
+    def test_no_alert_inside_the_bar_with_a_stop_or_from_a_dead_wrapper(self):
+        pid, ct = self.exited()
+        for n, (name, fields) in enumerate((("inside", {"held_since": ago(DUE_S - 600)}),
+                                            ("dead", {"pid": pid, "ctime": ct}),
+                                            ("stopped", {}))):
+            with self.subTest(name):
+                rid = "r-20261031T00000%dZ-57a1e%d" % (n, n)
+                self.overdue_record(rid=rid, **fields)
+                if name == "stopped":
+                    self.assertTrue(run_end.request_stop(self.store, rid, "the owner", "s-o"))
+                self.reap()
+                self.assertFalse(os.path.exists(self.alert_path(rid)))
+
+    def test_the_owners_own_run_only_when_scheduled(self):
+        self.overdue_record(role="owner")
+        self.reap()
+        self.assertEqual(self.alerts(), [])
+        self.overdue_record(role="owner", scheduled=True)
+        self.reap()
+        self.assertEqual(self.alerts(), [RID + "-overrun.json"])
+
+    def test_a_stale_run_asked_to_stop_gets_no_alert(self):
+        self.stale_record()
+        self.assertEqual(self.reap(), [RID])
+        self.assertEqual(self.alerts(), [])
+
+    def test_an_error_on_the_alert_never_skips_a_stale_stop(self):
+        other = "r-20261031T000001Z-57a1e1"
+        self.overdue_record()               # sorts first: its alert fails before the stale run
+        self.stale_record(rid=other)
+        with mock.patch.object(stale, "create_json", side_effect=OSError("disk")):
+            self.assertEqual(self.reap(), [other])
+        self.assertEqual(self.stop_of(other)["by"], stale.BY)
+        self.assertEqual(self.alerts(), [])
+
+
 class Shown(Base):
     def test_snapshot_shows_the_reason_and_writes_nothing(self):
         self.stale_record()

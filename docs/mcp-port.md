@@ -129,20 +129,26 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   - (b) a new guard rule, `kit-mcp-grant`, always on (not behind `guard.role_policy`). The `kit` read
     server is open to every caller, as `lock_read_call` is; the capability check covers only the
     three write servers. For those it takes the role as `rolepolicy.role_of` does and refuses a server
-    the role's capabilities do not list. It also refuses any structured records call whose rows
-    `policy.top_only` names. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
+    the role's capabilities do not list. It also refuses a subagent's `kit-records` `backlog_*` call
+    whose params could take a row `policy.top_only` names, sorted without the record
+    (`policy.top_refusal`; docs/guard-rules.md); a main session's call is left to the server. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
     read tools the same way, and applies the same capability check to the write servers.
   - (c) each server hides and refuses the tools above its session ceiling ("Fail closed").
-- **Owner-level rows, refused twice.** The shared records function refuses every row
-  `policy.top_only` names whenever it is called from MCP, the owner included. `policy.check` lets the
-  owner through those rows, so without this an owner session with no guard entry could take one over
-  MCP. The guard rule refuses them too.
+- **Owner-level rows, refused twice.** The shared write (`kitlib.backlog.write.run`, `via='mcp'`)
+  refuses every row `policy.top_only` names, after the real sort with the record read, for every
+  caller over MCP, the owner's own session included: the owner runs `backlog.py`. `policy.check` lets
+  the owner through those rows, so without this an owner session with no guard entry could take one
+  over MCP. The guard rule refuses a subagent's such call before it runs.
 - **The shared operation.** Every port first moves its CLI's check, plan, write and audit sequence into
   one kitlib function with typed parameters, which both the CLI and the tool call. The CLI keeps only
-  argument parsing and printing. The first case is tools/backlog.py: `do_write`'s plan
-  (`policy.check`, then the planner), the `policy.by_design_refusal` call in `main`, and catch-up's
-  `policy.check` move into kitlib/backlog, and `policy.check` stops taking an argparse namespace. The
-  records tool calls that function with the session's role and `via='mcp'`. The owner ruling of
+  argument parsing and printing. The first case is tools/backlog.py: its plan (`policy.check`, then
+  the planner), the store write and the audit step are `kitlib.backlog.write.run(ctx, req, *, via,
+  environ, tree)` over a typed `policy.Request`, with `write.inputs` before the store is opened and
+  `write.catch_up` for catch-up's check and commit; `policy.check` takes the Request, not an argparse
+  namespace. `run` returns `Outcome(lines, change, tip, rows, said)`: `lines` what the CLI prints,
+  `said` the audit step's (NOTE or WARNING, text), or None. The records tool calls it with
+  `via='mcp'`, the server's session and the Server's own environment (`Caller.environ`) for the role
+  check, and appends `said` to its lines; the CLI passes `via='cli'` and this process's environment. The owner ruling of
   2026-12-02 (a subagent is judged as its session, except for owner-level rows) holds (Q7).
 
 ## Shared wiring and results
@@ -160,9 +166,9 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 - **Results.** JSON text, and the same object as `structuredContent`. A refusal is
   `{ok: false, error: {code: 'refused', message, instead}}`, carrying the CLI's REFUSED and Instead
   text, so the refusal rule of skill backlog-ops still applies.
-- **Audit.** `kitlib.backlog.audit.FIELDS` (verb, id, role, session, utc, store_sha) gains `via`
-  (`cli` or `mcp`). `audit_check` reads it, reports the MCP share and flags an `mcp` line with no
-  session. The session is `SESSION_NAME_ENV` from the server's environment, never an argument. The
+- **Audit.** `kitlib.backlog.audit.FIELDS` (verb, id, role, session, utc, store_sha, via): `via` is
+  `cli` or `mcp`, a line with none the CLI's. `audit_check` reads it, counts the `via mcp` lines in
+  its header and flags an `mcp` line with no session (SESSIONLESS). The session is `SESSION_NAME_ENV` from the server's environment, never an argument. The
   other writes (verdicts, ledger) carry the same field where they keep an audit.
 - **Long runs.** `mcpwire.serve` handles one message at a time, and on Claude a session and its
   subagents share each server process (INFERRED). A long wait inside a call would block every other
@@ -368,6 +374,15 @@ only parsing and printing.
   session's; and `rules.is_owner_session` is never true on Codex, so `kit-mcp-grant` judges the
   owner's unmarked Codex chat as `main` and refuses it the write servers until F7 settles Codex's
   owner.
+  Built: the `kit-records` server with 8 tools (`backlog_add`, `_pull`, `_set`, `_block`, `_unblock`,
+  `_release`, `_close`, `_retire`; `backlog_set` takes `priority_by` and `effort` beside `priority`,
+  since a price needs its `priority_by`), Claude only; the shared write `kitlib.backlog.write`
+  (`inputs`, `run`, `catch_up`) and its ledger counterpart `kitlib.ledger.write.add_entry`; the top_only
+  refusal over MCP for every caller and in `kit-mcp-grant` for a subagent; the `via` field and
+  SESSIONLESS; the parity tests (tests/backlog/test_policy.py: the tool's request against the
+  CLI's, and each roles.py row of the 8 verbs). Left for the owner's step: `ledger_add`, the allow
+  rule for the server and the role files' `mcp-kit-records` grants, so today the owner and the
+  `capabilities: all` roles get its tools.
 - **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
   Claude first; on Codex only through the controller registry (Q2), after the Codex

@@ -9,9 +9,10 @@ A tool module holds:
 
 Server(name, module=None, environ=None, review=None, host=None) reads the session name once, at
 start, from kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands every
-handler a Caller(session, review, host): `review` is the host's design review reader the entry
+handler a Caller(session, review, host, environ): `review` is the host's design review reader the entry
 passes in (docs/new-host.md `agent_review`; None: the host has none), `host` the hosts.json name of
-the host whose entry serves it (None: the entry names none), never read from PM_KIT_HOST. No tool takes a `session`, `role` or
+the host whose entry serves it (None: the entry names none), never read from PM_KIT_HOST, and
+`environ` the Server's own (a write tool's role check reads the role there, as the ceiling did). No tool takes a `session`, `role` or
 `branch` argument (docs/mcp-port.md "Invariants").
 
 The session ceiling (docs/mcp-port.md "Invariants", "Fail closed"; grant check (c)): for a kit
@@ -45,9 +46,9 @@ SERVER_VERSION = '0.1.0'
 PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')    # newest first
 UNKNOWN_TOOL = 'unknown_tool'
 
-# What a handler gets of its caller: the session name, the host's design review reader and the
-# host the entry serves (module docstring).
-Caller = collections.namedtuple('Caller', 'session review host')
+# What a handler gets of its caller: the session name, the host's design review reader, the
+# host the entry serves and the Server's environment (module docstring).
+Caller = collections.namedtuple('Caller', 'session review host environ', defaults=(None,))
 
 
 def split_instead(text):
@@ -150,7 +151,7 @@ class Server:
         self.name = name
         self.tools = module if module is not None else kitmcp.tool_module(name)
         env = os.environ if environ is None else environ
-        self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host)
+        self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host, env)
         self.refused = ceiling(name, env)
         self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
                      'instructions': self.tools.INSTRUCTIONS}

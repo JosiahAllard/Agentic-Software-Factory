@@ -2,7 +2,6 @@
 paths removed from it, over the tracked tree, or None when it cannot be done."""
 import json
 import random
-import types
 import unittest
 from unittest import mock
 
@@ -410,7 +409,9 @@ class ScopeEditPolicy(unittest.TestCase):
     """The role check sees the edit as a `scope` write (policy.given_of), as it sees `--scope`."""
 
     def given(self, **kw):
-        return policy.given_of(types.SimpleNamespace(verb='set', id='OPEN', **kw))
+        ch = policy.Changes([('scope', kw['f_scope'])] if 'f_scope' in kw else [], [],
+                            kw.get('add_scope', []), kw.get('drop_scope', []))
+        return policy.given_of(policy.request('set', 'OPEN', ch))
 
     def test_a_drop_or_add_only_call_sorts_as_a_scope_write_a_builder_may_take(self):
         snap = parse(scope=['kit/a.py'])

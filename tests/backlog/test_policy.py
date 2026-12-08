@@ -4,10 +4,12 @@ own parser), and tools/backlog.py's own check of its session's mark (docs/backlo
 import os
 import tempfile
 import unittest
+import unittest.mock
 
 from kitlib.backlog import policy
 from kitlib.backlog import roles
 from tests import inproc
+from tests.backlog.ownertree import TREE as OWNER_TREE
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog.helpers import ADD_FLAGS, kit_json_ref, parse
 from tests.gitfixture import TempRepo, fixture_env, rmtree
@@ -380,6 +382,147 @@ class CliRole(unittest.TestCase):
         self.ok('deep-worker', 'release', 'FOO', '--reason', 'handed back to the queue')
         self.refused('deep-worker', 'set', 'FOO', '--scope', 'tools/z.py')
         self.assertIn('tools/y.py', self.ok(None, 'show', 'FOO'))
+
+
+# The kit-records writes (kitlib.kitmcp.records): their requests, rows and refusals.
+RECORD_VERBS = ('add', 'pull', 'set', 'block', 'unblock', 'release', 'close', 'retire')
+
+# (tool params, the same write as a backlog.py command line), per kit-records verb.
+SAME = {
+    'add': ({'id': 'FOO', 'summary': 's', 'scope': ['a.py', 'b.py'], 'found_on': 'none', 'why_not_folded': 'w',
+             'effort': 's', 'ref': 'r', 'reopen': True, 'uses': ['gpu']},
+            ['add', 'FOO', '--summary', 's', '--scope', 'a.py', '--scope', 'b.py', '--found-on', 'none',
+             '--why-not-folded', 'w', '--effort', 's', '--ref', 'r', '--reopen', '--uses', 'gpu']),
+    'pull': ({'id': 'FOO', 'reason': 'r', 'blocker': 'BAR'}, ['pull', 'FOO', '--reason', 'r', '--blocker', 'BAR']),
+    'set': ({'id': 'FOO', 'priority': 2, 'priority_by': 'pm', 'effort': 's', 'add_scope': ['a.py'],
+             'drop_scope': ['b.py', 'c.py']},
+            ['set', 'FOO', '--priority', '2', '--priority-by', 'pm', '--effort', 's', '--add-scope', 'a.py',
+             '--drop-scope', 'b.py', '--drop-scope', 'c.py']),
+    'block': ({'id': 'FOO', 'on': ['owner', 'item:BAR'], 'reason': 'asks Q-1', 'owner_ask': 'Q-1', 'until': 'u'},
+              ['block', 'FOO', '--on', 'owner', '--on', 'item:BAR', '--reason', 'asks Q-1', '--owner-ask', 'Q-1',
+               '--until', 'u']),
+    'unblock': ({'id': 'FOO', 'on': 'owner', 'reason': 'r'}, ['unblock', 'FOO', '--on', 'owner', '--reason', 'r']),
+    'release': ({'id': 'FOO', 'reason': 'r'}, ['release', 'FOO', '--reason', 'r']),
+    'close': ({'id': 'FOO', 'reason': 'r'}, ['close', 'FOO', '--reason', 'r']),
+    'retire': ({'id': 'FOO', 'why': 'w'}, ['retire', 'FOO', '--why', 'w']),
+}
+
+
+class RequestOf(unittest.TestCase):
+    """policy.request_of, the kit-records tool's reading of its params, against the CLI's
+    request_of_args over the same write's command line; given_of and top_refusal over it."""
+
+    def test_each_verb_reads_as_the_cli_reads_the_same_write(self):
+        self.assertEqual(set(SAME), set(RECORD_VERBS))
+        for verb, (params, argv) in SAME.items():
+            with self.subTest(verb=verb):
+                cli = BACKLOG.request_of_args(BACKLOG.build_parser().parse_args(argv))
+                tool = policy.request_of(verb, dict(params, checkout='C:/repo'))
+                self.assertEqual(tool, cli)
+                self.assertEqual(policy.given_of(tool), policy.given_of(cli))
+
+    def test_the_bare_verbs_read_as_the_cli_reads_them(self):
+        for verb in (v for v in RECORD_VERBS if not policy.VERB_FIELDS[v][0]):
+            with self.subTest(verb=verb):
+                argv = [verb, 'FOO']
+                self.assertEqual(policy.request_of(verb, {'checkout': 'C:/r', 'id': 'FOO'}),
+                                 BACKLOG.request_of_args(BACKLOG.build_parser().parse_args(argv)))
+
+    def test_checkout_and_none_are_dropped_and_the_rest_mapped(self):
+        req = policy.request_of('set', {'checkout': 'C:/r', 'id': 'FOO', 'priority': 3, 'body': None,
+                                        'add_scope': ['a.py']})
+        self.assertEqual(req, policy.Request('set', 'FOO', policy.Changes([('priority', ['3'])], [], ['a.py'], []),
+                                             {'body': None}))
+        self.assertEqual(policy.request_of('close', {'id': 'FOO', 'reason': None}).words, {'reason': None})
+
+    def test_a_key_the_verb_does_not_take_and_a_non_object_are_usage_errors(self):
+        for verb, params in (('close', {'id': 'FOO', 'why': 'w'}), ('close', {'id': 'FOO', 'priority': 2}),
+                             ('add', {'id': 'FOO', 'add_scope': ['a']}), ('close', ['FOO']),
+                             ('delete-all', {'id': 'FOO'})):
+            with self.subTest(verb=verb, params=params), self.assertRaises(policy.Usage):
+                policy.request_of(verb, params)
+
+    def test_top_refusal_is_the_strictest_sort_of_the_call(self):
+        def top(verb, **params):
+            return policy.top_refusal('backlog_' + verb, dict(params, id='FOO'))
+        self.assertIn('`close-held`', top('close', reason='r'))
+        self.assertIn('`close-held`', top('retire', why='w'))
+        self.assertIn('`unblock-owner`', top('unblock'))
+        self.assertIn('a subagent never takes it', top('close', reason='r'))
+        self.assertIn('`set-price-owner`', top('set', priority=2))
+        for verb, params in (('add', {'summary': 's'}), ('set', {'body': 'b'}), ('set', {'add_scope': ['a']}),
+                             ('unblock', {'on': 'item:BAR'}), ('block', {'on': ['deliberate'], 'reason': 'r'}),
+                             ('release', {'reason': 'r'})):
+            with self.subTest(verb=verb, params=params):
+                self.assertIsNone(top(verb, **params))
+        for tool, params in (('ledger_add', {}), ('backlog_close', None), ('backlog_close', {'id': 'FOO', 'why': 'w'}),
+                             ('backlog_nope', {'id': 'FOO'})):
+            with self.subTest(tool=tool, params=params):
+                self.assertIsNone(policy.top_refusal(tool, params))   # not a records write, or a usage error
+
+
+class Branch:
+    """A Context stub: the branch the write acts as."""
+    def __init__(self, branch):
+        self.branch = branch
+
+    def current_branch(self):
+        return self.branch
+
+
+class CheckRows(unittest.TestCase):
+    """policy.check on a Request, for each roles.py row a kit-records verb can sort into: a role
+    the row gives it passes, one it does not is refused naming the row, and a `when` grant
+    (OWN_PULL) holds only on the session's own pull. sort is pinned to the one row; its own
+    choice of rows is Sort's. The owner is the unmarked session on the owner's tree; a topic
+    session's batch rule is tests/backlog/test_topic_role.py's (each record here is batched to
+    its branch)."""
+
+    def rows(self):
+        return [name for name, row in roles.ACTIONS.items() if set(row.verbs) & set(RECORD_VERBS)]
+
+    def check(self, row, role, snap=None, branch='kit/wk'):
+        req = policy.request(row_verb(row), 'FOO', **({'reason': 'r'} if row_verb(row) in ('close', 'release')
+                                                    else {'why': 'w'} if row_verb(row) == 'retire' else {}))
+        environ = {} if role == roles.OWNER else {'PM_KIT_ROLE': role}
+        with unittest.mock.patch.object(policy, 'sort', return_value=[row]):
+            return policy.check(req, Branch(branch), snap, environ=environ, tree=lambda: list(OWNER_TREE))
+
+    def test_every_row_of_the_eight_verbs_is_covered(self):
+        self.assertEqual(set(self.rows()) - {'pull-held'},
+                         {name for name in self.rows() if roles.ACTIONS[name].allowed})
+
+    def test_a_role_the_row_gives_passes_and_another_is_refused(self):
+        for row in self.rows():
+            allowed = roles.ACTIONS[row].allowed
+            refused = next(r for r in ('analyst', 'worker', 'coordinator', 'owner') if r not in allowed)
+            with self.subTest(row=row):
+                for role in allowed:
+                    if role == policy.TOPIC and row_verb(row) == 'add':
+                        continue        # a topic session files no records (batch_refusal)
+                    self.assertEqual(self.check(row, role), [row])
+                with self.assertRaises(policy.Refusal) as cm:
+                    self.check(row, refused)
+                self.assertIn('`%s`' % row, str(cm.exception))
+
+    def test_a_when_grant_holds_on_the_sessions_own_pull_only(self):
+        own = {'FOO': {'state': 'pulled', 'pulled_by': 'kit/wk', 'batch': 'kit/wk'}}
+        for row in self.rows():
+            for role, fact in roles.ACTIONS[row].when:
+                if fact != roles.OWN_PULL:
+                    continue
+                with self.subTest(row=row, role=role):
+                    self.assertEqual(self.check(row, role, own), [row])
+                    other = {'FOO': dict(own['FOO'], batch='kit/other')}
+                    for snap, branch in ((other, 'kit/other'), ({'FOO': {'state': 'open', 'batch': 'kit/wk'}}, 'kit/wk'),
+                                         (None, 'kit/wk')):
+                        with self.assertRaises(policy.Refusal):
+                            self.check(row, role, snap, branch)
+
+
+def row_verb(row):
+    """A kit-records verb that row `row` is for."""
+    return next(v for v in roles.ACTIONS[row].verbs if v in RECORD_VERBS)
 
 
 if __name__ == '__main__':

@@ -7,12 +7,11 @@ import os
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from unittest import mock
 
 import kitlib.backlog as backlog
-from kitlib.backlog import errors, opener
+from kitlib.backlog import errors, opener, policy
 from kitlib.backlog import ledger as lmod
 from kitlib.backlog import plan as pmod
 from kitlib.backlog import record as rmod
@@ -105,8 +104,8 @@ class OpenStore(unittest.TestCase):
 
 
 def args(verb, **kw):
-    """The object tools/backlog.py's parser hands `planner`: `verb` and that verb's own names."""
-    return types.SimpleNamespace(verb=verb, **kw)
+    """The policy.Request tools/backlog.py's arguments make: `verb`, its id and its own words."""
+    return policy.request(verb, kw.pop('id', None), **kw)
 
 
 class Planner(StoreCase):
@@ -120,20 +119,20 @@ class Planner(StoreCase):
     def test_block_carries_the_reason(self):
         self.seed(rec('FOO'))
         change = self.write(args('block', id='FOO', on=['upstream:client'], owner_ask=None,
-                                 ruling=None, reason=WHY, until=None))
+                                 reason=WHY, until=None))
         self.assertEqual(change.subject, 'backlog: block FOO on upstream:client: %s' % WHY)
         self.assertTrue(self.get('FOO').body.rstrip('\n').endswith(
             'Blocked on upstream:client (%s): %s' % (TODAY, WHY)))
 
     def test_block_carries_the_until(self):
         self.seed(rec('FOO'))
-        self.write(args('block', id='FOO', on=['upstream:client'], owner_ask=None, ruling=None,
+        self.write(args('block', id='FOO', on=['upstream:client'], owner_ask=None,
                         reason=None, until='todo:T-7 done'))
         self.assertEqual(self.get('FOO').all('until'), ['upstream:client todo:T-7 done'])
 
     def test_unblock_clears_the_named_blocker_with_its_reason(self):
         self.seed(rec('FOO', state='blocked', blocked_on=['item:BAR', 'upstream:client']), rec('BAR'))
-        change = self.write(args('unblock', id='FOO', ruling=None, on='item:BAR', reason=WHY))
+        change = self.write(args('unblock', id='FOO', on='item:BAR', reason=WHY))
         r = self.get('FOO')
         self.assertEqual((r.get('state'), r.all('blocked_on')), ('blocked', ['upstream:client']))
         self.assertEqual(change.subject, 'backlog: unblock FOO from item:BAR: %s' % WHY)
@@ -146,18 +145,18 @@ class Planner(StoreCase):
         self.assertEqual(change.subject, 'backlog: retarget %s -> %s in 1 record(s)' % (OLD, NEW))
 
     def test_a_verb_that_is_no_write_is_usage_and_plans_nothing(self):
-        # `why` and `ruling` are given so that a fall-through to `retire` would delete FOO.
+        # `why` is given so that a fall-through to `retire` would delete FOO.
         self.seed(rec('FOO'))
         for verb in ('show', 'no-such-verb'):
             with self.subTest(verb=verb):
                 with self.assertRaises(errors.Usage) as caught:
-                    self.write(args(verb, id='FOO', why=WHY, ruling=None))
+                    self.write(policy.Request(verb, 'FOO', None, {'why': WHY}))
                 self.assertIn('`%s` is not a write verb' % verb, str(caught.exception))
                 self.assertIsNotNone(self.get('FOO'), '%s deleted the record' % verb)
 
     def test_retire_is_still_planned(self):
         self.seed(rec('FOO'))
-        self.write(args('retire', id='FOO', why=WHY, ruling=None))
+        self.write(args('retire', id='FOO', why=WHY))
         self.assertIsNone(self.get('FOO'))
 
     def test_retarget_dry_refuses_a_store_with_an_unreadable_record(self):

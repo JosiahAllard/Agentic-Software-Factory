@@ -27,6 +27,9 @@ from .remove import (branch_slug, clear_disposable, delete_branch, git_remove, l
                      report_pulls)
 
 
+ARCHIVE_REFS = 'refs/tags/' + ARCHIVE      # archive_tags' listing
+
+
 # --- abandon ------------------------------------------------------------------------------------
 
 def tag_tip(main, tag):
@@ -57,6 +60,34 @@ def tag_name_refusal(main, tag):
     return None
 
 
+NUMBER_SEP = '-'
+
+
+def tag_name(slug, n=1):
+    """The n-th archive tag for `slug`: archive/<slug>, then archive/<slug>-2, -3, ... as
+    archive_next_free walks them. The one name form: archive_tags matches it."""
+    return ARCHIVE + slug if n == 1 else '%s%s%s%d' % (ARCHIVE, slug, NUMBER_SEP, n)
+
+
+def archive_tags(main, slugs):
+    """`([tag, ...], None)`: every archive tag named exactly archive/<slug> or archive/<slug>-<digits>
+    for a slug in `slugs` (any archive_next_free setting: it may have changed); `(None, why)` when
+    git cannot list them or a line cannot be read."""
+    names = [re.compile('^%s(?:%s[0-9]+)?$' % (re.escape(tag_name(slug)), re.escape(NUMBER_SEP)))
+             for slug in slugs]
+    rc, out, err = git(main, 'for-each-ref', '--format=%(refname)', ARCHIVE_REFS)
+    if rc != 0:
+        return None, failure(('for-each-ref', ARCHIVE_REFS), rc, err)
+    found = []
+    for line in out.splitlines():
+        if not line.startswith('refs/tags/'):
+            return None, 'unreadable line %r' % line
+        tag = line[len('refs/tags/'):]
+        if any(n.match(tag) for n in names):
+            found.append(tag)
+    return found, None
+
+
 def pick_tag(ctx, slug, tip, same=None, named=None):
     """`(tag, commit it holds or '', None)`: archive/<slug>; with archive_next_free the first of
     archive/<slug>, -2, -3, ... that is free or already on `tip` (or on a commit `same` accepts).
@@ -66,14 +97,14 @@ def pick_tag(ctx, slug, tip, same=None, named=None):
     if named:
         held, why = tag_tip(ctx.main, named)
         return named, held, why
-    tag = ARCHIVE + slug
+    tag = tag_name(slug)
     held, why = tag_tip(ctx.main, tag)
     if held is None or not ctx.s['archive_next_free']:
         return tag, held, why
     n = 1
     while held and held != tip and not (same and same(held)):
         n += 1
-        tag = '%s%s-%d' % (ARCHIVE, slug, n)
+        tag = tag_name(slug, n)
         held, why = tag_tip(ctx.main, tag)
     return tag, held, why
 

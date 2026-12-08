@@ -91,6 +91,7 @@ PROBE_CUT = "gate: the probe's output is cut to its last %d bytes"
 # "Missing stored inputs"). A fixed contract: repositories' steps write to it.
 INPUTS_ENV = 'KIT_GATE_MISSING_INPUTS'
 CANCELLED_WAITING = 'was cancelled by stop while it waited'  # kitlib.lock.run_wait's LockError text
+STOPPED_WAITING = 'the gate was stopped while it waited for the machine lock'  # book_refusal
 # A console window the gate's run opened (window_results): False, it warns; True, it fails the
 # gate as a `windows` result. The one switch.
 WINDOWS_FAIL = False
@@ -754,10 +755,10 @@ def book_refusal(e, log_dir=None, base=None):
     while it waited is STOPPED. The lock's code for that is 1, the same as for a command it could
     not start, so its words tell them apart (CANCELLED_WAITING). A landing's booking on main
     (Lander.book_slot) stays with lock_refusal; a load node's land gate books here, as a plain gate
-    (kitlib.gate.stop)."""
+    (kitlib.gate.stop). Its first line holds STOPPED_WAITING, which a stop after the grant's never
+    does (kitlib.staging.promote: a skip, not a hold)."""
     if CANCELLED_WAITING in (e.message or ''):
-        return stopped_outcome('the gate was stopped while it waited for the machine lock',
-                               log_dir, base)
+        return stopped_outcome(STOPPED_WAITING, log_dir, base)
     return lock_refusal(e)
 
 

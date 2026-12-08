@@ -19,8 +19,11 @@ green writes S's promotion record and moves main to S (kitlib.staging.advance). 
   5. S already ended in a hold (record.HOLDS: red, refused, diverged, failed, error,
      standing-hold): never tested again; a new staging tip is a fresh attempt.
      M not an ancestor of S: an attempt that ends diverged.
-  6. The gate, its slot booked now or never (BOOK: no_wait). A machine-lock refusal (busy,
-     timeout, reserved, hold, no lock): a skip, nothing recorded (the next hub tick asks again).
+  6. The gate, its slot waiting in the machine lock's queue at most WAIT_S (BOOK), the promote
+     lock held all the while (so the hub job's look is busy and starts no second run). A
+     machine-lock refusal (busy, timeout, reserved, hold, no lock), or a stop while it still
+     waited (runner.STOPPED_WAITING): an attempt that ends skipped, not a hold (the next hub tick
+     asks again, at the back of the queue). A stop once the slot was given ends error.
      FAILED with every FAIL the machine's (kitlib.gate.rerun.machine_only: a step that did not
      start, a strict requirement unmet such as a busy resource's probe, kit_tests units that
      timed out): ends `machine`, tested again next time, until the streak of machine ends at S
@@ -74,10 +77,12 @@ from kitlib.staging import record as R
 
 LOCK_FILE = 'kit-staging-promote.lock'
 SLUG = 'promote'                # the gate's log folder (land-promote) and the tree's folder name
-BOOK = {'no_wait': True}        # the gate's slot: now or never (a busy machine is a skip)
+WAIT_S = 7200                   # as the daily full run's slot wait ("daily_full".max_wait)
+BOOK = {'wait_s': WAIT_S}       # the gate's slot: queued, in ticket order, at most WAIT_S
 OFF = ('promote: OFF - %s/%s names no "staging".branch, so there is nothing to promote '
        '(docs/gate-landing.md "Staging branch")')
-CODES = {'done': G.OK, 'behind': G.OK, 'machine': G.OK, 'red': G.FAILED}  # else: REFUSED
+CODES = {'done': G.OK, 'behind': G.OK, 'machine': G.OK, R.SKIPPED: G.OK,
+         'red': G.FAILED}       # else: REFUSED
 MACHINE_WINDOW_S = 3600     # a tip whose every FAIL is the machine's is retried this long, then red
 STANDING_HELD = ('promote: STANDING HOLD - %s ended standing-hold (%s) and is never gated again; '
                  "main moves on a new landing the hold no longer stops, the daily run's own "
@@ -135,7 +140,7 @@ def run(main, cfg, say=_quiet, force=False, book_kw=None, git=D.git, gate=runner
         record=write_record, mover=None, clock=time.time, hunter=CU.after_red):
     """One promotion run of the repository whose main checkout is `main` (its config `cfg`): a
     G.Outcome (the module docstring). `book_kw`: more of the gate's booking (kitlib.lock.run
-    book), over BOOK: now or never (the hunt's probes drop no_wait). `gate`, `record`,
+    book), over BOOK: at most WAIT_S (the hunt's probes set their own wait_s). `gate`, `record`,
     `mover(main, cfg2, staging, git, say)`, `clock` and `hunter(ctx, attempt, out, say)` are
     stand-ins a test passes."""
     book = dict(BOOK, **(book_kw or {}))
@@ -264,9 +269,11 @@ def _test(main, cfg, two, staging, tip, base, where, count, say, book, git, gate
                book_kw=book, tree=wt, promote=True)
     log_dir = out.facts.get('log_dir')
     cause = D.SKIP_CAUSES.get(out.code)
+    if out.code == G.STOPPED and out.lines and runner.STOPPED_WAITING in out.lines[0]:
+        cause = 'stopped'           # still queued: no step ran (a stop after the grant is error)
     if cause is not None:
-        return G.Outcome(G.OK, ['promote: SKIPPED (%s) - %s; nothing recorded, the next run asks '
-                                'again' % (cause, '; '.join(out.lines))], skipped=cause)
+        return _ended(where, tip, base, R.SKIPPED, '%s: %s' % (cause, '; '.join(out.lines)),
+                      log_dir)
     if out.code == G.FAILED:
         why = out.facts.get('verdict') or 'the gate failed'
         earlier = R.attempts(where)

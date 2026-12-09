@@ -1,7 +1,7 @@
 """Codex only: the design review reader (docs/new-host.md `agent_review`, its contract and the default
 host's reader; ADAPTER.agent_review(), hosts.codex.adapter.host): what a Codex agent's rollout says of
-it, for the guard's design-first and tools/verdict.py add (kitlib.landing.verdicts.design_go judges
-the answer).
+it, for a design review publish (tools/verdict.py design, the kit-coord tool design_review_publish;
+kitlib.landing.verdicts.design_said judges the answer).
 
 Codex writes each thread's rollout to `<codex home>/sessions/YYYY/MM/DD/rollout-<time>-<thread
 id>.jsonl`, compressed as `.jsonl.zst` (every one of the 218 on the kit machine on 2026-12-02;

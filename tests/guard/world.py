@@ -8,19 +8,37 @@ import shutil
 import tempfile
 from unittest import mock
 
+from kitlib.backlog import opener
 from kitlib.config import user
 from kitlib.git import repo
 from kitlib.guard import context
-from kitlib.records import design_review as dr
 
 SHA_HEAD = '1' * 40
 SHA_WT = '2' * 40
 SHA_REMOTE_MAIN = '3' * 40
 SHA_GATED = '4' * 40
+APPROVER = 'a' * 17                     # the analyst World.approve's record names (`design_by`)
+_APPROVED = set()                       # (_key(git dir), branch) of every World.approve
+_REAL = opener.branch_designs           # as imported, before _designs takes its place
 
 
 def fwd(p):
     return p.replace('\\', '/')
+
+
+def _key(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def _designs(root, branch):
+    """opener.branch_designs, once World.approve has run: a worktree `root` of this layout
+    (<main>/.claude/worktrees/<name>) whose git dir and `branch` were approved holds one pulled
+    record approved by APPROVER and still current; any other `root` gets the real answer. The
+    approved git dirs are temp folders, so no real checkout is ever answered here."""
+    main = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(root))))
+    if (_key(os.path.join(main, '.git', 'worktrees', os.path.basename(root))), branch) in _APPROVED:
+        return [('WORLD-DESIGN', False, APPROVER, True)], None
+    return _REAL(root, branch)
 
 
 def short_name(path):
@@ -124,20 +142,19 @@ class World(object):
 
     @staticmethod
     def approve(git_dir, branch):
-        """The design approval of `branch` in the linked worktree git dir `git_dir`: the pointer and the pass record
-        design_first writes (kitlib.guard.design_first reads them), over a design file in `git_dir`. The reviewer id
-        differs from world.event's agent id, which design_first would refuse as its own reviewer. ctx() writes wt's
-        once, not __init__, so a subclass's own `git init` and `git worktree add` find no git dir there before them."""
+        """The design approval of `branch` in the linked worktree git dir `git_dir`
+        (<main>/.git/worktrees/<name>, its worktree <main>/.claude/worktrees/<name>): from now on
+        kitlib.backlog.opener.branch_designs answers that worktree and branch with one pulled record
+        whose `## Design` is the one approved (design_first reads only that; _designs). The reviewer
+        id differs from world.event's agent id, which design_first would refuse as its own reviewer.
+        ctx() records wt's once, not __init__, so a subclass's own `git init` and `git worktree add`
+        find no git dir there before them."""
         os.makedirs(git_dir, exist_ok=True)
         if not os.path.exists(os.path.join(git_dir, 'commondir')):     # as git makes a linked worktree's
             with open(os.path.join(git_dir, 'commondir'), 'w', encoding='utf-8') as f:
                 f.write('../..\n')
-        design = os.path.join(git_dir, 'design.md')
-        with open(design, 'w', encoding='utf-8') as f:
-            f.write('# the design\n')
-        with open(os.path.join(git_dir, dr.POINTER), 'w', encoding='utf-8') as f:
-            f.write('a' * 17)
-        dr.write_pass(git_dir, 'a' * 17, branch, design, dr.file_sha256(design)[0])
+        _APPROVED.add((_key(git_dir), branch))
+        opener.branch_designs = _designs
 
     def stub_main_checkout(self, case):
         """The mock standing in for kitlib.git.repo.main_checkout_toplevel in `case`, answering this

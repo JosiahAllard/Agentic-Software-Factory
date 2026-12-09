@@ -51,10 +51,10 @@ kitlib.hookrun.main.dispatch.
                        that tools/verdict.py add refuses LAND over a reviewer's SEND BACK with.
                        Optional, asked for with getattr the same way
   agent_review()       the design review reader (hosts.claude.adapter.agent_models.agent_review)
-                       the guard's design-first and tools/verdict.py add judge the
-                       kit-design-review pointer with (kitlib.hookrun.main hands it to
-                       kitlib.guard.decide). Optional, asked for with getattr: a host without it
-                       fails design-first closed
+                       a design review publish judges the analyst's report with
+                       (kitlib.landing.verdicts.design_said: tools/verdict.py design, the
+                       kit-coord tool design_review_publish). Optional, asked for with getattr: a
+                       host without it publishes no design review
   managed_settings_path()   Claude Code's machine-wide managed settings file,
                        %ProgramW6432% (else %ProgramFiles%)\\ClaudeCode\\managed-settings.json, which every
                        account on the machine loads (docs/machine-setup.md "Managed settings");
@@ -222,7 +222,7 @@ class ClaudeAdapter(object):
         return agent_models.verdict
 
     def agent_review(self):
-        """The design review reader the guard's design-first judges a pointer with:
+        """The design review reader a design review publish judges with (verdicts.design_said):
         hosts.claude.adapter.agent_models.agent_review (agent id -> None, `(False, None, None)`,
         `(True, type, None)` or `(True, type, report)`)."""
         from hosts.claude.adapter import agent_models

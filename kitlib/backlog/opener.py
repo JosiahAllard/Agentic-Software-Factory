@@ -19,9 +19,9 @@ docs/backlog.md).
   pulled_rows(root) -> ([(id, pulled_by, pulled_session, pulled_at)], why) of the live store's
                        pulled records (no fetch), for coord_state.py's state note
   branch_designs(root, branch) -> ([(id, design_pull, design_by, current)], why): the live
-                       store's records `branch` holds (no fetch) that are design pulls or carry a
-                       design approval, for the guard's design-first and verdict.py add
-  record_approval(rows, writer=None) -> None | (id, design_by, why): what those rows say of the
+                       store's records `branch` holds pulled (no fetch), for the guard's
+                       design-first and verdict.py add
+  record_approval(rows, writer=None) -> (id, design_by, why): what those rows say of the
                        branch's design approval, for both readers
   repo_cap(top)     -> the main checkout's `.kit.json` backlog.cap `next` and `pull` share
   repo_resources(top) -> the main checkout's `.kit.json` backlog.resources, {name: capacity}
@@ -173,19 +173,18 @@ def pulled_rows(root):
 
 
 def branch_designs(root, branch):
-    """`([(id, design_pull, design_by, current)], None)`, in id order: the pulled records of the
-    live store of `root`'s records (as pulled_rows reads it) that `branch` holds and that are
-    design pulls (`design:`; `design_pull` True) or carry a design approval (`design_by`, None
-    when none); `current` is True when the record's `## Design` still has the design_sha
-    approved (`design_sha`; docs/backlog.md "Design pulls"). `(None, why)` when the store cannot
-    be found or opened."""
+    """`([(id, design_pull, design_by, current)], None)`, in id order: every pulled record of the
+    live store of `root`'s records (as pulled_rows reads it) that `branch` holds; `design_pull`
+    True for a design pull (`design:`), `design_by` its design approval (None when none);
+    `current` is True when the record's `## Design` still has the design_sha approved
+    (`design_sha`; docs/backlog.md "Design pulls"). `(None, why)` when the store cannot be found
+    or opened."""
     _store, snap, why = _live_snapshot(root)
     if why:
         return None, why
     out = []
     for r in snap.readable:
-        if r.get('state') != 'pulled' or r.get('pulled_by') != branch or \
-                not (r.has('design') or r.has('design_by')):
+        if r.get('state') != 'pulled' or r.get('pulled_by') != branch:
             continue
         text = plan_claim.design_section(r.body)
         current = text is not None and plan_claim.design_sha(text) == r.get('design_sha')
@@ -195,14 +194,17 @@ def branch_designs(root, branch):
 
 def record_approval(rows, writer=None):
     """What branch_designs' `rows` say of the branch's design approval, for the guard's design-first
-    and verdict.py add alike: None when no row carries `design_by` (the kit-design-review pointer
-    decides); `(id, design_by, None)`, the first approved record, when every row with `design_by`
-    has its `## Design` still the text approved and none was approved by `writer` (the agent
-    writing: no agent approves its own design); else `(id, design_by, why)`, `id` the first record
-    at fault."""
+    and verdict.py add alike (approval is per branch): `(id, design_by, None)`, the first approved
+    record, when a row carries `design_by`, every such row has its `## Design` still the text
+    approved and none was approved by `writer` (the agent writing: no agent approves its own
+    design); else `(id, design_by, why)`, `id` the first record at fault (None, and `design_by`
+    None, when no row carries `design_by`)."""
     approved = [r for r in rows if r[2]]
+    if not rows:
+        return None, None, ('it holds no pulled record; a source write needs one (`backlog.py pull <ID> '
+                            '--design`)')
     if not approved:
-        return None
+        return None, None, 'no record it holds (%s) carries an approved design' % ', '.join(r[0] for r in rows)
     stale = [r for r in approved if not r[3]]
     if stale:
         return stale[0][0], stale[0][2], (
@@ -340,7 +342,7 @@ def planner(req, ctx, environ=None, tree=None):
     if v == 'clear-review':
         return lambda s: plan_edit.plan_clear_review(s, ctx, rid, w['reason'])
     if v == 'design-approve':
-        return lambda s: plan_claim.plan_approve(s, ctx, rid, w['reviewer'], w['sha'])
+        return lambda s: plan_claim.plan_approve(s, ctx, rid, w['reviewer'])
     # The caller's mistake, so Usage (errors.py); raised here, before any plan could run.
     raise Usage('`%s` is not a write verb: `planner` plans %s'
                 % (v, ', '.join(WRITES + ('retarget', 'uncite', 'design-approve'))))

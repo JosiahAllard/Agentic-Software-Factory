@@ -2,8 +2,8 @@
 (hosts.claude.adapter.agent_models.verdict, reached through ADAPTER.agent_verdict();
 kitlib.landing.verdicts.seen_verdicts and reviewer_verdict_why) and refuses LAND over a SEND BACK,
 on the scratch repository of tests/gate/fixtures.py GateRepoCase and transcripts planted under a
-temp home: no real config folder is read. add judges the design review the branch's kit-design-review
-names from the same planted transcripts (verdicts.design_approval); verdict.py design publishes one."""
+temp home: no real config folder is read. add reads the branch's design approval off its pulled
+records (verdicts.design_approval); verdict.py design judges a planted review and publishes it there."""
 import contextlib
 import io
 import json
@@ -444,27 +444,29 @@ runpy.run_path(entry, run_name='__main__')
         return wt, tip, {'--branch': 'kit/b', '--tip': tip,
                          '--range': '%s..%s' % (self.main[:10], tip[:10])}
 
-    def name_review(self, wt, rid):
-        """`rid`, alone, in the kit-design-review pointer of the worktree `wt` (records.design_review)."""
-        gd = self.repo.git('rev-parse', '--absolute-git-dir', cwd=wt).strip()
-        with open(os.path.join(gd, 'kit-design-review'), 'w', encoding='utf-8') as f:
-            f.write(rid + '\n')
-
     def test_a_new_source_needs_an_approved_design_review(self):
+        """add reads the approval off the records the branch holds pulled (verdicts.design_approval,
+        its cases test_verdicts'): a leftover kit-design-review file naming an approving analyst in the
+        git dir approves nothing."""
         wt, tip, over = self.new_class_branch()
         plant(self.home, RID, handback_turn(report('LAND', tip=tip)))
-        lead = 'the diff adds pkg/mod.py, pkg/mod.py:Fresh, but the branch has no approved design review: '
-        out = self.assert_refused(**over)
-        self.assertIn(lead + 'kit-design-review names no one agent id', out)
-        self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
-        plant(self.home, RID2, handback_turn(DESIGN.replace('APPROVE', 'REVISE')), role=ANALYST)
-        self.name_review(wt, RID2)
-        self.assertIn(lead + 'the design review %s said REVISE' % RID2, self.assert_refused(**over))
-        self.name_review(wt, 'coord-1')                                  # the coordinator's own session
-        self.assertIn(lead + 'coord-1 in kit-design-review is not an agent id', self.assert_refused(**over))
         plant(self.home, RID2, handback_turn(DESIGN), role=ANALYST)
-        self.name_review(wt, RID2)
-        code, out, err = self.add(**over)
+        gd = self.repo.git('rev-parse', '--absolute-git-dir', cwd=wt).strip()
+        with open(os.path.join(gd, 'kit-design-review'), 'w', encoding='utf-8') as f:
+            f.write(RID2 + '\n')
+        lead = 'the diff adds pkg/mod.py, pkg/mod.py:Fresh, but the branch has no approved design review: '
+
+        def add(rows, refused=True):
+            with mock.patch('kitlib.backlog.opener.branch_designs', return_value=(rows, None)) as read:
+                got = self.assert_refused(**over) if refused else self.add(**over)
+            self.assertEqual(read.call_args[0][1], 'kit/b')
+            return got
+        out = add([])
+        self.assertIn(lead + 'it holds no pulled record', out)
+        self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
+        self.assertIn(lead + 'the `## Design` of FOO is not the design its review approved',
+                      add([('FOO', False, RID2, False)]))
+        code, out, err = add([('FOO', False, RID2, True)], refused=False)
         self.assertEqual((code, out.strip().splitlines()[-1]), (0, 'QUEUED kit/b %s' % tip), err)
 
     def design(self, wt, *args):
@@ -478,9 +480,9 @@ runpy.run_path(entry, run_name='__main__')
         return code, out.getvalue(), err.getvalue()
 
     def test_design_needs_its_words_and_writes_nothing_on_a_review_that_does_not_approve(self):
-        """`verdict.py design` publishes onto the record and the pointer (verdicts.publish_design, its record
-        write in tests/landing/test_verdicts.py RecordApproval): without --record or --review it is usage, and a
-        review that does not approve, or names no design file, is REFUSED (exit 2) with nothing written."""
+        """`verdict.py design` publishes onto the record alone (verdicts.publish_design, its record write in
+        tests/landing/test_verdicts.py RecordApproval): without --record or --review it is usage, and a review
+        that does not approve, or names another branch too, is REFUSED (exit 2) with nothing written."""
         wt = self.new_class_branch()[0]
         gd = self.repo.git('rev-parse', '--absolute-git-dir', cwd=wt).strip()
         before = sorted(os.listdir(gd))
@@ -489,7 +491,7 @@ runpy.run_path(entry, run_name='__main__')
                 code, out, err = self.design(wt, *args)
                 self.assertEqual(code, 2, (out, err))
                 self.assertIn('USAGE:', err)
-        for name, report, why in (('no design file', DESIGN, 'block has no Design-file:'),
+        for name, report, why in (('two branches', DESIGN + '\nBranch: kit/other', 'does not name kit/b alone'),
                                   ('revise', DESIGN.replace('APPROVE', 'REVISE'), 'said REVISE')):
             with self.subTest(name):
                 plant(self.home, RID, handback_turn(report), role=ANALYST)
@@ -498,7 +500,7 @@ runpy.run_path(entry, run_name='__main__')
                 self.assertTrue(out.startswith('REFUSED: not published: '), out)
                 self.assertIn(why, out)
                 self.assertIn('nothing was written', out)
-                self.assertTrue(out.strip().endswith(V.design_instead('FOO')), out)
+                self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
                 self.assertEqual(sorted(os.listdir(gd)), before)
         self.assertEqual(V.entries(self.repo.common_dir()), [])
 

@@ -4,8 +4,9 @@ nothing collides with it. Its branch's plain re-pull claims the scope (plan_clai
 with the checks a pull runs, moves `design:` to `design_base:`, and prints the STALE note when
 main changed the scope since: a note, never a refusal; the scope it claims is the record's
 `## Files` when that lists any path. `design-approve` (plan_claim.plan_approve) writes a design
-review's approval (`design_by`, `design_sha`) and claims a design pull with it; design_text is the
-form both sides hash. offer.section_span, the one reading of a level-2 section's extent. End to end
+review's approval (`design_by`, and `design_sha` it hashes from the record's own `## Design`) and
+claims a design pull with it, and refuses the same reviewer onto a design changed since it
+approved (the cheap close); design_text is the form it hashes. offer.section_span, the one reading of a level-2 section's extent. End to end
 through Store.write on a no-remote ref store; the guard's read of a branch's design pulls and
 approvals (opener.branch_designs) on a real two-store layout."""
 import unittest
@@ -227,12 +228,38 @@ class DesignPull(StoreCase):
                 self.assertIn(said, str(cm.exception))
                 self.assertIsNotNone(self.get('FOO').get('design'))
 
-    def approve(self, rid='FOO', reviewer='a1b2', sha=None, branch=BRANCH):
+    def approve(self, rid='FOO', reviewer='a1b2', branch=BRANCH):
         ctx = pmod.Context(self.store, self.repo.root, branch=branch, today=TODAY,
                            resources={'dev-clone': 1})
-        sha = sha or plan_claim.design_sha(DESIGN)
-        change, _tip = self.store.write(lambda s: plan_claim.plan_approve(s, ctx, rid, reviewer, sha))
+        change, _tip = self.store.write(lambda s: plan_claim.plan_approve(s, ctx, rid, reviewer))
         return change
+
+    def test_approve_writes_the_sections_own_sha(self):
+        """plan_approve hashes the record's `## Design` itself: no caller hands it a sha."""
+        other = '### Another design\nIt changes `pkg/a.py` too.'
+        self.seed(priced('FOO', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
+                         body=body(other)))
+        self.approve()
+        self.assertEqual(self.get('FOO').get('design_sha'), plan_claim.design_sha(other))
+        self.assertNotEqual(plan_claim.design_sha(other), plan_claim.design_sha(DESIGN))
+
+    def test_the_cheap_close_refuses_the_same_review_onto_a_changed_design(self):
+        """A republish by the reviewer already on the record, onto a `## Design` changed since it
+        approved, is refused and writes nothing; another reviewer, or the same text, is not."""
+        self.seed(priced('FOO', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
+                         body=body()))
+        self.approve()
+        self.approve()                                  # the same text again: no change, no refusal
+        self.verb('set', 'FOO', [], body=body(DESIGN + '\nAn edit after the review.'))
+        with self.assertRaises(Refusal) as cm:
+            self.approve()
+        self.assertIn('the `## Design` of `FOO` changed since a1b2 approved it: a changed design needs a fresh '
+                      'review', str(cm.exception))
+        self.assertEqual(self.get('FOO').get('design_sha'), plan_claim.design_sha(DESIGN))
+        self.approve(reviewer='c3d4')
+        r = self.get('FOO')
+        self.assertEqual((r.get('design_by'), r.get('design_sha')),
+                         ('c3d4', plan_claim.design_sha(DESIGN + '\nAn edit after the review.')))
 
     def test_approve_claims_a_design_pull(self):
         self.seed(priced('FOO', scope='pkg/**', body=body()))
@@ -261,13 +288,12 @@ class DesignPull(StoreCase):
                   priced('FOO', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
                          body=body()),
                   held('THEIRS', scope='pkg/**', body=body()))
-        for rid, kw, said in (
-                ('NONE', {}, '`NONE` has no `## Design` text'),
-                ('FOO', {'sha': 'f' * 64}, 'is not the design file the review approved'),
-                ('THEIRS', {}, '`THEIRS` is not pulled by %s' % BRANCH)):
+        for rid, said in (
+                ('NONE', '`NONE` has no `## Design` text'),
+                ('THEIRS', '`THEIRS` is not pulled by %s' % BRANCH)):
             with self.subTest(rid=rid):
                 with self.assertRaises(Refusal) as cm:
-                    self.approve(rid, **kw)
+                    self.approve(rid)
                 self.assertIn(said, str(cm.exception))
                 self.assertIsNone(self.get(rid).get('design_by'))
 
@@ -398,9 +424,11 @@ class DesignPullsRead(unittest.TestCase):
             records.update(priced(rid, body=text, **fields))
         self.repo, _pm, self.wt = live_store(self, records, self.BRANCH, self.STORE)
 
-    def test_only_the_branchs_own_design_pulls_and_approvals_are_read(self):
-        mine = [('AFTER', False, 'a1', True), ('APP', False, 'a1', True), ('DEEP', False, 'a1', False),
-                ('DES', True, None, False)]
+    def test_every_pulled_record_of_the_branch_is_read(self):
+        """BUILD, a pulled record with neither a design pull nor an approval, is read too: the guard
+        tells "no record" from "a record with no approval" (opener.record_approval)."""
+        mine = [('AFTER', False, 'a1', True), ('APP', False, 'a1', True), ('BUILD', False, None, False),
+                ('DEEP', False, 'a1', False), ('DES', True, None, False)]
         self.assertEqual(opener.branch_designs(self.wt, self.BRANCH), (mine, None))
         self.assertEqual(opener.branch_designs(self.wt, 'kit/other'), ([('OTHER', True, None, False)], None))
         self.assertEqual(opener.branch_designs(self.wt, 'kit/none'), ([], None))

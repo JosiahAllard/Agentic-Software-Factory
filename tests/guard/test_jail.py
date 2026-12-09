@@ -15,9 +15,7 @@ from kitlib.git import repo
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import context, modes, rules
 from kitlib.guard import shell as sh
-from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD
 from kitlib.host.registry import PLUGIN_NAME
-from kitlib.records import design_review as dr
 
 from . import world as W
 from .claudehost import action, decide
@@ -235,78 +233,12 @@ class Siblings(Base):
         self.jailed(self.write(os.path.join(self.w.sib, 'to-main', 'README.md'), env=COORDINATOR, sub=False))
         self.jailed(self.write(os.path.join(self.w.sib, 'to-plain', 'x.txt')))
 
-    def pointer(self, slug='sib'):
-        return os.path.join(self.w.main, '.git', 'worktrees', slug, dr.POINTER)
-
-    def foreign_pointer(self):
-        """The design-review pointer of the foreign repository's worktree (base/other/.git, JailWorld)."""
-        gd = os.path.join(self.w.base, 'other', '.git', 'worktrees', 'foreign')
-        touch(os.path.join(gd, 'commondir'), '../..\n')
-        touch(os.path.join(gd, dr.POINTER), 'a' * 17)
-        return gd
-
-    def design_first(self, d, target):
-        """`d` is write-jail's pointer refusal (rules_edit.design_pointer), its Instead the design-first route."""
-        self.jailed(d)
-        self.assertEqual(d.instead, DESIGN_FIRST_INSTEAD % W.fwd(os.path.abspath(target)))
-
-    def test_a_coordinator_writes_a_pointer_of_any_checkout_of_its_repository(self):
-        # a coordinator whose cd moved its folder into a linked worktree, not only one in the main checkout
-        main_ptr = os.path.join(self.w.main, '.git', dr.POINTER)
-        for target in (self.pointer(), self.pointer('wt'), main_ptr):
-            for cwd in (self.w.wt, self.w.sib, self.w.main):
-                with self.subTest(target=target, cwd=cwd):
-                    self.allowed(self.write(target, cwd=cwd, env=COORDINATOR, sub=False))
-                    self.allowed(self.run_bash('echo %s > "%s"' % ('b' * 17, W.fwd(target)), cwd=cwd,
-                                               env=COORDINATOR, sub=False))
-
-    def test_a_case_variant_of_a_pointer_is_the_same_file(self):
-        if os.path.normcase('A') != 'a':
-            self.skipTest('a case variant is another path here')
-        target = os.path.join(self.w.main, '.git', 'worktrees', 'SIB', dr.POINTER.upper())
-        self.allowed(self.write(target, env=COORDINATOR, sub=False))
-
-    def test_a_session_that_may_not_name_a_review_gets_the_design_first_route(self):
-        # a subagent's reaches design_pointer before main_checkout (its git dir places as MAIN here)
-        for target in (self.pointer(), self.pointer('wt')):
-            for sub, env in ((True, None), (False, DEEP), (False, CONSULTANT)):
-                with self.subTest(target=target, env=env):
-                    self.design_first(self.write(target, sub=sub, env=env), target)
-                    self.design_first(self.run_bash('echo x > "%s"' % W.fwd(target), sub=sub, env=env), target)
-        # a deep-worker from the main checkout, which its own root reached before
-        self.design_first(self.write(self.pointer(), cwd=self.w.main, sub=False, env=DEEP), self.pointer())
-
-    def test_a_coordinator_is_refused_another_repositorys_pointer_and_other_git_dir_files(self):
-        target = os.path.join(self.foreign_pointer(), dr.POINTER)
-        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
-        self.design_first(self.write(self.pointer(), cwd=self.w.plain, env=COORDINATOR, sub=False), self.pointer())
-        d = self.jailed(self.write(os.path.join(self.w.main, '.git', 'worktrees', 'sib', 'HEAD'), env=COORDINATOR,
-                                   sub=False))
-        self.assertNotIn(dr.POINTER, d.instead)
-
-    def test_a_pointer_reached_through_a_link_or_dots_is_where_it_leads(self):
-        foreign = self.foreign_pointer()
-        slug = os.path.join(self.w.main, '.git', 'worktrees', 'evil')
-        try:                                    # a junction needs no privilege on Windows; a symlink none on Linux
-            import _winapi
-            _winapi.CreateJunction(foreign, slug)
-        except ImportError:
-            os.symlink(foreign, slug, target_is_directory=True)
-        target = os.path.join(slug, dr.POINTER)
-        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
-        dots = os.path.join(self.w.main, '.git', 'worktrees', 'sib', '..', '..', '..', '..', 'other', '.git',
-                            'worktrees', 'foreign', dr.POINTER)
-        self.assertTrue(os.path.isfile(dots))
-        self.design_first(self.write(dots, env=COORDINATOR, sub=False), dots)
-
-    def test_a_pointer_that_is_a_link_is_where_it_leads(self):
-        target = self.pointer()
-        os.remove(target)
-        try:
-            os.symlink(os.path.join(self.foreign_pointer(), dr.POINTER), target)
-        except OSError as e:
-            self.skipTest('no file symlink: %s' % e)
-        self.design_first(self.write(target, env=COORDINATOR, sub=False), target)
+    def test_the_old_design_review_pointer_is_a_git_dir_file_like_any_other(self):
+        """Nothing exempts kit-design-review now: a coordinator's write of it is jailed as one of HEAD."""
+        for name in ('HEAD', 'kit-design-review'):
+            with self.subTest(name):
+                self.jailed(self.write(os.path.join(self.w.main, '.git', 'worktrees', 'sib', name), env=COORDINATOR,
+                                       sub=False))
 
     def test_a_session_outside_git_gets_no_sibling(self):
         self.jailed(self.write(os.path.join(self.w.sib, 'a.py'), cwd=self.w.plain))

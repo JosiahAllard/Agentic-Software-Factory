@@ -158,14 +158,14 @@ def _role(adapter, payload, action):
     return 'subagent' if agent else 'main'
 
 
-def _decide(guard, action, environ, profile, deadline, review=None, off=()):
+def _decide(guard, action, environ, profile, deadline, off=()):
     if deadline is None:
-        return guard.decide(action, environ=environ, profile=profile, review=review, off=off)
+        return guard.decide(action, environ=environ, profile=profile, off=off)
     box = {}
 
     def work():
         try:
-            box['d'] = guard.decide(action, environ=environ, profile=profile, review=review, off=off)
+            box['d'] = guard.decide(action, environ=environ, profile=profile, off=off)
         except BaseException as e:              # handed to the caller's fail-closed path
             box['e'] = e
     t = threading.Thread(target=work, name='kit-guard', daemon=True)
@@ -231,7 +231,6 @@ def _judge(adapter, guard, actions, environ, deadline, started=None, decided=Non
     when the guard was still deciding when it ran out. `started`: run's. `decided`, a list, gets
     the Action whose deny decided."""
     screen = getattr(adapter, 'screen', None)
-    review = getattr(adapter, 'agent_review', None)     # the design review reader's maker (Ctx.agent_review)
     end = None if deadline is None else (time.monotonic() if started is None else started) + deadline
     found = []
     for i, action in enumerate(actions):
@@ -240,7 +239,7 @@ def _judge(adapter, guard, actions, environ, deadline, started=None, decided=Non
         if d is None or d.verdict == 'allow':
             left = None if end is None else max(0.0, end - time.monotonic())
             off = NOISE if i and getattr(action, 'reading', '') else ()   # another dialect's parser noise
-            d = _decide(guard, action, environ, lambda: adapter.profile, left, review=review, off=off)
+            d = _decide(guard, action, environ, lambda: adapter.profile, left, off=off)
             if d is None:
                 return None
         d = _read_as(adapter, action, d, bool(i))

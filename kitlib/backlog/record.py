@@ -407,6 +407,8 @@ FIELDS = collections.OrderedDict([
     ('pulled_session', (AT_MOST_ONE, _session)),  # the `--session` key that pulled it
     ('design', (AT_MOST_ONE, _sha)),             # a design pull: the code main its design reads
     ('design_base', (AT_MOST_ONE, _sha)),        # that commit, kept once the pull claims its scope
+    ('design_by', (AT_MOST_ONE, _free)),         # the analyst whose review approved `## Design`
+    ('design_sha', (AT_MOST_ONE, _sha)),         # the sha256 of the `## Design` it approved
     ('blocked_on', (ONE_PLUS, None)),            # the closed set, under its own check name
     ('until', (ANY, _until)),
     ('hold_ruling', (AT_MOST_ONE, _ruling)),
@@ -439,9 +441,10 @@ PRIORITY_KEYS = ('priority', 'priority_by', 'priority_per', 'priority_ruling')
 PREEMPT_KEYS = ('preempt', 'preempt_by', 'preempt_at', 'displaced')
 PULL_KEYS = ('pulled_at', 'pulled_by')
 # Every key a pull writes, and so every key its end (release, block, park, landing) drops:
-# PULL_KEYS plus `pulled_session`, which a pull without `--session` leaves unset, and `design`,
-# which only a design pull writes (`pull --design`; docs/backlog.md "Design pulls").
-PULL_CLEARS = PULL_KEYS + ('pulled_session', 'design')
+# PULL_KEYS plus `pulled_session`, which a pull without `--session` leaves unset, `design`, which
+# only a design pull writes (`pull --design`), and the design approval, `design_by` and
+# `design_sha` (docs/backlog.md "Design pulls"): a pull given up gives up its approval too.
+PULL_CLEARS = PULL_KEYS + ('pulled_session', 'design', 'design_by', 'design_sha')
 PARK_KEYS = ('q', 'parked_at')
 
 
@@ -628,7 +631,7 @@ def _cross_field(rec):
                                 'owner - `blocked_on: owner`'))
     for key in PULL_KEYS:
         out.extend(_both_or_neither(rec, key, state == 'pulled', 'an item with `state: pulled`'))
-    for key in ('pulled_session', 'design'):
+    for key in PULL_CLEARS[len(PULL_KEYS):]:
         if rec.has(key) and state != 'pulled':
             add(Finding(SCHEMA, path, rec.line_of(key), '`%s` is set, and this is not an item '
                         'with `state: pulled`' % key))

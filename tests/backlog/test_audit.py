@@ -317,7 +317,8 @@ class Check(unittest.TestCase):
                               ('backlog: pull X onto b', 'pull'), ('migrate: docs/backlog/*.md', 'migrate'),
                               ('backlog: park X', 'set-status'),
                               ('backlog: re-park X with no question (was Q-1)', 'set-status'),
-                              ('backlog: uncite 3 cite(s) in 2 record(s)', 'uncite')):
+                              ('backlog: uncite 3 cite(s) in 2 record(s)', 'uncite'),
+                              ('backlog: approve design of X on b, claiming its scope', 'design-approve')):
             self.assertEqual(audit_check.verb_of(subject), verb)
 
     def test_an_uncite_change_is_read_as_its_apply(self):

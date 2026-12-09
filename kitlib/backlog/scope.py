@@ -138,7 +138,7 @@ def is_shared(member, shared):
     if not shared or member == NONE:
         return False
     glob = member.endswith(GLOB_SUFFIX)
-    parts = (member[:-len(GLOB_SUFFIX)] if glob else member).casefold().split('/')
+    parts = member_base(member).casefold().split('/')
     for s in shared:
         if s.endswith('/'):
             folder = s[:-1].casefold().split('/')

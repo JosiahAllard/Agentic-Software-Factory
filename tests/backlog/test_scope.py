@@ -327,7 +327,7 @@ class SharedPathCallers(unittest.TestCase):
         self.assertEqual(len(by[checkmod.PULL_RECORDS].warnings), 1)
         self.assertNotIn(checkmod.SHARED_PATHS, by)
         entries = [(LIST, None), ('docs/**', smod.shared_path_error('docs/**')),
-                   ('docs', '`docs` is a folder: a shared path is one literal file')]
+                   ('docs', '`docs` is a folder: write it `docs/`')]
         by = {r.name: r for r in checkmod.check_store(s, shared=entries)}
         self.assertEqual(by[checkmod.PULL_RECORDS].warnings, [])
         res = by[checkmod.SHARED_PATHS]

@@ -20,10 +20,9 @@ from kitlib.backlog.errors import Refusal, Usage
 from tests import inproc
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog import test_cli
-from tests.backlog.helpers import (ADD_WHY, BRANCH, TODAY, StoreCase, kit_json_ref, parse, priced,
-                                   rec, record_text)
+from tests.backlog.helpers import (ADD_WHY, BRANCH, TODAY, StoreCase, kit_json_ref, land_files,
+                                   parse, priced, rec, record_text)
 from tests.backlog.test_offer import snap as osnap
-from tests.backlog.test_scope_shape import land_files
 
 
 def rparse(one):

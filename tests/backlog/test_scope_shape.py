@@ -14,7 +14,7 @@ from kitlib.backlog.errors import Usage
 
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog import test_cli
-from tests.backlog.helpers import ADD_FLAGS, StoreCase, priced, rec
+from tests.backlog.helpers import ADD_FLAGS, StoreCase, land_files, priced, rec
 
 BROKEN = ('a/x\npin: 1', 'a/x\rb', 'a\tb', 'a/\x7fb')
 
@@ -98,15 +98,6 @@ class ExistingTab(StoreCase):
         self.assertEqual(self.remote_tip(), before)
 
 
-def land_files(repo, *paths):
-    """Put `paths` on the code main (origin/main), so `add` and `set` find them there."""
-    for p in paths:
-        repo.write(p, 'x\n')
-    repo.git('add', '-A')
-    repo.git('commit', '-q', '-m', 'files')
-    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
-
-
 class ScopeShapeCli(unittest.TestCase):
     run_tool = test_cli.Cli.run_tool
     ok = test_cli.Cli.ok
@@ -176,9 +167,11 @@ class ScopeShapeCli(unittest.TestCase):
 
     def test_add_warns_on_a_path_at_no_file_and_still_writes(self):
         out = self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'a/x.py', '--scope',
-                      'scripts/src/new.py', '--scope', 'a/dir/**', '--scope', 'A/Y.PY', *ADD_FLAGS)
-        self.assertRegex(out, r'WARNING: scope `scripts/src/new.py` matches no file or folder '
-                              r'at the code main \S+ \(filed anyway')
+                      'scripts/src/new.py', '--scope', 'a/dir/**', '--scope', 'A/Y.PY', '--scope', 'a/x',
+                      '--scope', 'a/dir', *ADD_FLAGS)
+        # `a/x` is a partial name (`a/x.py` is tracked), `a/dir` a bare existing folder.
+        self.assertRegex(out, r'WARNING: scope `scripts/src/new.py`, `a/x` matches no file or '
+                              r'folder at the code main \S+ \(filed anyway')
         self.assertEqual(out.count('matches no file'), 1)
         self.assertIn('scope: scripts/src/new.py', self.ok('show', 'FOO'))
 

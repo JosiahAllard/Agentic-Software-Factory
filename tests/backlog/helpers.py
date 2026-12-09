@@ -142,6 +142,15 @@ def _branch(repo):
     repo.git('branch', BRANCH)
 
 
+def land_files(repo, *paths):
+    """Put `paths` on the code main (origin/main), so `add` and `set` find them there."""
+    for p in paths:
+        repo.write(p, 'x\n')
+    repo.git('add', '-A')
+    repo.git('commit', '-q', '-m', 'files')
+    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+
+
 class StoreCase(unittest.TestCase):
     """A ref store on a temp repository with a bare remote (`remote = False`: none), under a temp
     home (self.home): the free-text machine-path refusal reads the machine config's

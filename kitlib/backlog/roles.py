@@ -109,6 +109,9 @@ ACTIONS = collections.OrderedDict([
     # `catch-up --apply PATH...` commits the PM data worktree's uncommitted record paths; the plain
     # `catch-up` lists them (a read). Coordinators and the owner use it.
     ('catch-up', Row(('catch-up',), MEDIUM, LEADS, (), ())),
+    # A rulings-ledger entry over MCP (kit-records ledger_add, kitlib/kitmcp/records.py checks it;
+    # no backlog.py verb takes it). LOW: the backlog audit expects no line for it.
+    ('ledger-add', Row(('ledger-add',), LOW, LEADS, (), ())),
     # A raw write: a direct edit of a record file or a ref write (refs/backlog, git update-ref),
     # judged at the write; a commit of what the backlog tool wrote (land.py's deletions) is not.
     ('raw-write', Row((), HIGH, (), (), ())),

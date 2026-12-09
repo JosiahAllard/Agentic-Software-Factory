@@ -9,7 +9,7 @@ Merge only the coordinator's hash, by step 3's command: no `git fetch`, `git sta
 
 1. Commit WIP by path (`python <kit>/tools/commit.py -C <worktree> -m "<subject>" --model "<model name>" <path> ...`): tracked tree clean.
 2. Untracked generated files the base now tracks block merge: delete only those the profile's "Branches and worktrees" names.
-3. Merge: `python <kit>/tools/sync_base.py -C <worktree> <hash> --model "<model name>"`. Fetches; refuses hash not on fetched remote main (never substitute or redo another way, commit.py refuses too: stop, tell coordinator); merges exactly it; checks regrowth; trailer on merge commit (fast-forward: none).
+3. Merge: `python <kit>/tools/sync_base.py -C <worktree> <hash> --model "<model name>"`. Fetches; refuses hash not on fetched remote main (never substitute or redo another way, commit.py refuses too: stop, tell coordinator); merges exactly it; checks regrowth; trailer on merge commit (fast-forward: none). Same as a tool, where served: `kit-git` `sync_base` (`checkout`, `target`: the hash, `model`), which never waits for a landing in flight.
 4. Regrowth (shrunk file back big, stale branch restoring deleted text): `git checkout <hash> -- <path>`, re-apply own change, commit.
 5. Conflicts (merge in progress) in your files: file-edit tool on branch, one command per call, no scratch script rewriting tracked files.
 6. Conflicts not yours: `git merge --abort`, tell coordinator.

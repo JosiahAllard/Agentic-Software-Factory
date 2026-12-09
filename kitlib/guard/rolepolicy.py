@@ -37,7 +37,10 @@ the owner's is `main`, held to the mode `main` is given.
                   owner's own session, the `kit` read server and every other server pass. By prefix
                   only: a write tool under another server name is F2's to pin, as MCP_VERBS is.
                   A subagent's kit-records call that could take an owner-only row is refused first
-                  (kitlib.backlog.policy.top_refusal), whatever its role; the server refuses it too
+                  (kitlib.backlog.policy.top_refusal), whatever its role; the server refuses it too.
+                  A kit-git call (commit, sync_base) is refused first for a role whose mode, read
+                  always on (roles table, then role file), is in NO_EDIT, and for a `checkout`
+                  that is not a linked worktree jail.sibling gives the session's folder
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
@@ -537,14 +540,18 @@ def kit_grant(action, ctx):
     server = next((s for s in WRITE_SERVERS if tool.startswith(rules.host_mcp_prefix(profile, s))), None)
     if server is None or rules.is_owner_session(action, ctx):
         return None
+    kit = getattr(ctx, 'kit', None)
+    role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
+    if server == 'kit-git':
+        d = _git_grant(action, ctx, role, kit)
+        if d:
+            return d
     if server == 'kit-records' and rules.subagent(action):
         from kitlib.backlog import policy
         top = policy.top_refusal(tool[len(rules.host_mcp_prefix(profile, server)):], getattr(action, 'params', None))
         if top:
             return _deny('kit-mcp-grant', rules.tag_role(action), top,
                          'Report the change to your caller: the owner runs it in their own shell.')
-    kit = getattr(ctx, 'kit', None)
-    role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
     cap = KIT_SERVERS[server]
     if kit and kcontent.role_lists(role, cap, kit):
         return None
@@ -552,6 +559,30 @@ def kit_grant(action, ctx):
                  'capabilities do not list (%s, in its role file; docs/mcp-port.md "Grants and the shared operation"). '
                  'Report the change to your caller. To look first, the kit read server\'s tools:'
                  % (tool, server, role, cap), rules.host_mcp_prefix(profile, 'kit') + '*')
+
+
+def _git_grant(action, ctx, role, kit):
+    """kit-mcp-grant's kit-git arm (module docstring): a NO_EDIT mode, read always on (the roles
+    table, then the role file; never mode(), off with the switch), or a `checkout` that is not a
+    linked worktree jail.sibling gives the session's folder."""
+    cwd = action.cwd or os.getcwd()
+    cfg = ctx.config(cwd)
+    table = kconfig.roles(cfg) if cfg is not None else {}
+    m = next((x for x in (table.get(n, {}).get('mode') for n in kcontent.names_of(role)) if x), None) \
+        or (kcontent.role_mode(role, kit) if kit else None)
+    tag = rules.tag_role(action)
+    if m in NO_EDIT:
+        return _deny('kit-mcp-grant', tag, 'The kit-git tool %s commits or merges, and the %s role (mode %s) edits '
+                     'nothing.' % (action.tool, role, m), 'Report the change to your caller.')
+    params = getattr(action, 'params', None)
+    target = params.get('checkout') if isinstance(params, dict) else None
+    if isinstance(target, str) and os.path.isabs(target) and jail.sibling(ctx, target, action.cwd):
+        return None
+    own = ctx.place(cwd)
+    where = own.top if own.kind == repo.LINKED and own.top else 'your own linked worktree'
+    return _deny('kit-mcp-grant', tag, 'The kit-git tool %s acts only on a linked worktree of the repository '
+                 'this session works in, never its main checkout, another repository or the PM data '
+                 'worktree; `checkout` was %r.' % (action.tool, target), 'Name %s as `checkout`.' % where)
 
 
 def rules_for(m):

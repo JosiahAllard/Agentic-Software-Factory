@@ -28,8 +28,8 @@ manifests(kit, content) writes the plugin's files, each JSON with indent 2 and a
 - `hosts/codex/shell/mcp.json`: the machine-lock MCP server, read-only on Codex
   (hosts/codex/shell/mcp/lock_server.py, hosts.codex.adapter.lock), and the hub MCP server
   (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), the Blender bridge, the ComfyUI server (hosts/codex/shell/mcp/comfy_server.py,
-  docs/comfy-mcp.md), and the kit servers Codex serves, policy.KIT_SERVED: the read server and
-  kit-records (hosts/codex/shell/mcp/kit_server.py <name>, kitlib.kitmcp; kit_server), each
+  docs/comfy-mcp.md), and the kit servers Codex serves, policy.KIT_SERVED: the read server,
+  kit-records and kit-git (hosts/codex/shell/mcp/kit_server.py <name>, kitlib.kitmcp; kit_server), each
   forwarding the session's mark and name (KIT_ENV_VARS), nested under mcpServers, each run with
   `cwd` "." and its script a path from the plugin root: Codex starts a plugin's MCP server in
   the plugin's folder in its cache and expands no ${PLUGIN_ROOT} in it. That is the Windows file; each other
@@ -129,7 +129,7 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                **{name: kit_server(name) for name in KIT_SERVED}}
 # Served on Windows only: the canary (docs/mcp-port.md F0) has seen a Codex MCP server run outside the
 # sandbox, with the env its env_vars forwards, on Windows alone; Linux waits on its own run (Q1, F7).
-WINDOWS_ONLY = ('kit-records',)
+WINDOWS_ONLY = ('kit-records', 'kit-git')
 
 
 def mcp_servers(platform='windows'):
@@ -183,6 +183,7 @@ TOOLS = {
     'mcp-kit-records': 'the kit-records MCP server tools (Windows only; elsewhere backlog.py)',
     'mcp-kit-coord': 'the kit-coord MCP server tools%s' % NOT_AVAILABLE,
     'mcp-kit-land': 'the kit-land MCP server tools%s' % NOT_AVAILABLE,
+    'mcp-kit-git': 'the kit-git MCP server tools (Windows only; elsewhere commit.py and sync_base.py)',
 }
 # The tokens whose Codex value no hosts.json field holds.
 TOKENS = {

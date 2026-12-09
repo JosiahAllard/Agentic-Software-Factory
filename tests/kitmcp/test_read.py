@@ -333,7 +333,7 @@ class Contract(Case):
     def test_the_servers_are_kit_server_names(self):
         self.assertLessEqual(set(kitmcp.SERVERS), set(hc.KIT_SERVERS))
         self.assertEqual(set(hc.KIT_SERVERS.values()) - set(hc.CAPABILITIES), set())
-        self.assertEqual(hc.WRITE_SERVERS, ('kit-records', 'kit-coord', 'kit-land'))
+        self.assertEqual(hc.WRITE_SERVERS, ('kit-records', 'kit-coord', 'kit-land', 'kit-git'))
         self.assertIs(kitmcp.tool_module('kit'), read)
 
     def test_a_bad_checkout(self):

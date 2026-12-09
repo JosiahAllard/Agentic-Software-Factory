@@ -32,9 +32,9 @@ from kitlib.host import Decision
 from kitlib.host.content import KIT_SERVERS, WRITE_SERVERS
 
 # The kit MCP servers Codex serves (mcp.json, content.MCP_SERVERS; shell/mcp/kit_server.py): the read
-# server and kit-records. kit-coord and kit-land reach Codex only through the controller registry
-# (docs/mcp-port.md "Owner decisions" Q2).
-KIT_SERVED = ('kit', 'kit-records')
+# server, kit-records and kit-git (a builder's commit and sync_base, F8). kit-coord and kit-land reach
+# Codex only through the controller registry (docs/mcp-port.md "Owner decisions" Q2).
+KIT_SERVED = ('kit', 'kit-records', 'kit-git')
 
 READ_TOOLS = frozenset({'Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'view_image', 'read_file', 'list_dir',
                         'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'})
@@ -165,8 +165,8 @@ def screen(action, environ):
     if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)
                                      or kit_write_call(action.tool, mark)):
         return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only the '
-                     'machine lock\'s and the kit server\'s read tools here, and kit-records\' tools for a role '
-                     'whose role file lists mcp-kit-records.' % action.tool,
+                     'machine lock\'s and the kit server\'s read tools here, and kit-records\' and kit-git\'s '
+                     'tools for a role whose role file lists mcp-kit-records or mcp-kit-git.' % action.tool,
                      'use those read tools, or return the operation to your caller', action)
     if action.kind == 'shell':
         found = patch_in_shell(action)

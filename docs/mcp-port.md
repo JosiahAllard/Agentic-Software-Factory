@@ -41,7 +41,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   |---|---|---|---|
   | Claude session (owner or marked) | none for the kit servers: every one starts in every session (Q5, decided) | kit guard: its matcher includes `mcp__.*`, and an `mcp__` call fails closed when the kit cannot boot or import (docs/guard-hooks.md "Go-live", docs/guard-core.md "Unguarded tools") | session mark |
   | Claude subagent | its rendered `tools:` line, from its capabilities | kit guard, role from `agent_type` (`rolepolicy.role_of`) | its session's mark, not its own role |
-  | Codex marked session | none per role (agent TOMLs carry no tool list); mcp.json lists the servers | `policy.screen` by tool name (`kit-records` for a role whose role file lists `mcp-kit-records`), then the kit guard | the mark for `kit-records`, which mcp.json forwards (F7; Windows only, Linux not served); `kit-coord` and `kit-land` only through the controller registry (Q2, decided) |
+  | Codex marked session | none per role (agent TOMLs carry no tool list); mcp.json lists the servers | `policy.screen` by tool name (`kit-records` and `kit-git` for a role whose role file lists `mcp-kit-records`, `mcp-kit-git`), then the kit guard | the mark for `kit-records` and `kit-git`, which mcp.json forwards (F7, F8; Windows only, Linux not served); `kit-coord` and `kit-land` only through the controller registry (Q2, decided) |
   | Codex unmarked chat | none | `policy.screen` | unowned: read server only |
 
   (b) exists only where the guard's PreToolUse entry is installed: the machine's managed settings,
@@ -72,6 +72,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 | `kit-records` | bookkeeping | backlog_add, backlog_pull, backlog_set, backlog_block, backlog_unblock, backlog_release, backlog_close, backlog_retire; ledger_add (lead row) | `mcp-kit-records`: lead, builder, docs |
 | `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (checked with `verdicts.design_go` first; with `record`, the record's approval, then the pointer; never kit-design-pass) | `mcp-kit-coord`: lead |
 | `kit-land` | landing | verdict_add, verdict_carry (lead row), land_submit, land_result, gate_run, gate_result | `mcp-kit-land`: lead, lander |
+| `kit-git` | builder | commit, sync_base (F8; sync_base never waits for a landing in flight, as `--no-wait`) | `mcp-kit-git`: builder |
 | `machine-lock` | read | unchanged: read-only (Q3, decided) | all |
 | `hub`, `blender`, `comfy` | as today | unchanged; `comfy` is kitlib/comfymcp (the comfy work, F6), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
 
@@ -196,6 +197,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | worktree_new, land_submit | the main checkout only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |
   | design_review_publish, gate_run | a worktree inside the worktrees folder, never the main checkout |
+  | commit, sync_base | a linked worktree directly in this host's worktrees folder; the main checkout gets the CLI's own main-checkout refusal (`gitcheckout.main_refusal`), and the guard's kit-git arm also refuses any checkout outside the session's repository |
   | verdict_add, verdict_carry | the main checkout |
   | land_result, gate_result | none (by id) |
 
@@ -224,7 +226,7 @@ each port, the skills name the tool first. One row per tools/*.py:
 | checkout_guard | check runner, not ported now |
 | ci_ratchet | dev runner, not ported |
 | codemap | `kit` (F1) |
-| commit | candidate F8 |
+| commit | `kit-git` (F8): commit; the identity flags (`--owner-authored`, `--owner-approved`, `--lander-main-checkout`) and `--body-file` stay CLI |
 | coord_state | coordinator tool (its event log and state note, docs/coord-state.md), not ported now |
 | daily_full | dev runner, not ported |
 | delegated | owner and machine tool, never ported |
@@ -263,7 +265,7 @@ each port, the skills name the tool first. One row per tools/*.py:
 | review_pack | `kit` (F1) |
 | stack_skill | owner and machine tool, never ported |
 | stray_restore | owner and machine tool, never ported |
-| sync_base | candidate F8 |
+| sync_base | `kit-git` (F8): sync_base, always `--no-wait` (a wait can pass Codex's tool timeout) |
 | tool_deps | check runner, not ported now |
 | trailers | check runner, not ported now |
 | verdict | design-review pointer in `kit-coord` (F3); add and carry in `kit-land` (F4) |
@@ -437,4 +439,13 @@ only parsing and printing.
   `kit-records` call (the owner's canary re-run).
 - **F8 Builder git tools** (after F0 confirms Q1's condition and after F7, the Codex wiring): commit
   and sync_base as typed tools for Codex builders.
-  Which server holds them is settled when the record is pulled.
+  Built: the `kit-git` server (kitlib/kitmcp/git.py) with `commit` and `sync_base`, each the CLI's
+  one kitlib call (`kitlib.commit.run.commit`, `kitlib.syncbase.sync`), so a tool and its CLI give
+  the same code and lines (tests/kitmcp/test_git.py); the checkout through
+  `server.linked_worktree`; the `mcp-kit-git` grant in the worker, weak-worker, senior-worker and
+  strong-worker role files; the guard's kit-git arm in `kit_grant` (`rolepolicy._git_grant`: a
+  no-edit mode is refused, read from the roles table and the role file whether or not role_policy
+  is on, and `checkout` must be a linked worktree of the session's repository, `jail.sibling`); the
+  allow rule `mcp__plugin_pm-kit_kit-git` (`PLUGIN_ALLOW`; the managed settings line by owner
+  approval); on Codex, `kit-git` in `policy.KIT_SERVED` and the Windows mcp.json only. Not yet
+  observed: a live Codex session's `kit-git` call.

@@ -91,7 +91,8 @@ MCP_SERVERS = {'machine-lock': {'command': 'python', 'args': [PLUGIN_ROOT + '/mc
                'comfy': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/comfy_server.py']},
                'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']},
                'kit-coord': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-coord']},
-               'kit-records': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-records']}}
+               'kit-records': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-records']},
+               'kit-git': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-git']}}
 
 
 # The plugin each MCP_SERVERS server is in: a pack's server is in its pack's plugin
@@ -185,6 +186,7 @@ TOOLS = {
     # the kit's own servers (kitlib.host.content.KIT_SERVERS); every session starts them (no SESSION_CUT)
     'mcp-kit': _plugin_deny('kit') + '__*', 'mcp-kit-records': _plugin_deny('kit-records') + '__*',
     'mcp-kit-coord': _plugin_deny('kit-coord') + '__*', 'mcp-kit-land': _plugin_deny('kit-land') + '__*',
+    'mcp-kit-git': _plugin_deny('kit-git') + '__*',
 }
 # The tokens whose Claude value no hosts.json field holds.
 TOKENS = {

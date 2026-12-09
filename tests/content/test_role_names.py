@@ -15,6 +15,7 @@ import unittest
 from kitlib import content
 from kitlib.backlog import roles as backlog_roles
 from kitlib.host import registry
+from kitlib.host.content import KIT_SERVERS
 from kitlib.launcher import start
 from kitlib.host.registry import PLUGIN_NAME
 
@@ -26,6 +27,12 @@ SKIP_DIRS = ('__pycache__', 'worktrees')
 TEXT = ('.md', '.py', '.json', '.toml', '.txt', '.ps1', '.cmd', '.html', '.js', '.yml', '.yaml')
 AGENT_TOKEN = re.compile(r'\{\{agent:([a-z0-9-]+)\}\}')
 NAME = r'([a-z][a-z0-9-]*[a-z0-9])'
+
+
+# Each kit MCP server's name less `kit-` (kitlib.host.content.KIT_SERVERS): in a host's own folder,
+# its `kit-<name>` form also matches a server (`kit-records` in Codex's mcp.json), so that form alone
+# reads these as no role; every other form still reports them.
+SERVER_NAMES = frozenset(name[len('kit-'):] for name in KIT_SERVERS if name.startswith('kit-'))
 
 
 def known():
@@ -60,12 +67,14 @@ def files(root):
 
 
 def unknown_names(text, rel, names, pats):
-    """[(rel, name)] for every role-name form in `text` (file `rel`) naming a role not in `names`."""
+    """[(rel, name)] for every role-name form in `text` (file `rel`) naming a role not in `names`
+    (a folder-bound form: nor in SERVER_NAMES)."""
     out = []
     for pat, folder in pats:
         if folder and not rel.startswith(folder + '/'):
             continue
-        out.extend((rel, m.group(1)) for m in pat.finditer(text) if m.group(1) not in names)
+        allowed = names | SERVER_NAMES if folder else names
+        out.extend((rel, m.group(1)) for m in pat.finditer(text) if m.group(1) not in allowed)
     return out
 
 
@@ -89,6 +98,14 @@ class RoleNamesTest(unittest.TestCase):
         self.assertEqual(unknown_names("'kit-suite' kit-pm-data.json pm-kit:opus-worker", 'docs/x.md',
                                        names, pats), [])
         self.assertEqual(unknown_names('`pm-kit:worker` {{agent:lander}}', 'docs/x.md', names, pats), [])
+        # a kit MCP server's name in Codex's folder is not a role; an unknown kit-<name> still is
+        self.assertEqual(unknown_names("'kit-records' `kit-nosuchrole`", 'hosts/codex/shell/mcp.json', names, pats),
+                         [('hosts/codex/shell/mcp.json', 'nosuchrole')])
+        # ... and only there: in every other form a server's name is still no role
+        self.assertEqual(sorted(unknown_names('{{agent:coord}} or `pm-kit:land`', 'docs/x.md', names, pats)),
+                         [('docs/x.md', 'coord'), ('docs/x.md', 'land')])
+        self.assertEqual(unknown_names('{{agent:records}}', 'hosts/codex/README.md', names, pats),
+                         [('hosts/codex/README.md', 'records')])
 
     def test_role_tuples_in_code_name_role_files(self):
         names = known()

@@ -41,7 +41,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   |---|---|---|---|
   | Claude session (owner or marked) | none for the kit servers: every one starts in every session (Q5, decided) | kit guard: its matcher includes `mcp__.*`, and an `mcp__` call fails closed when the kit cannot boot or import (docs/guard-hooks.md "Go-live", docs/guard-core.md "Unguarded tools") | session mark |
   | Claude subagent | its rendered `tools:` line, from its capabilities | kit guard, role from `agent_type` (`rolepolicy.role_of`) | its session's mark, not its own role |
-  | Codex marked session | none per role (agent TOMLs carry no tool list); mcp.json lists the servers | `policy.screen` by tool name | the mark for `kit-records`, once F7 forwards it; `kit-coord` and `kit-land` only through the controller registry (Q2, decided) |
+  | Codex marked session | none per role (agent TOMLs carry no tool list); mcp.json lists the servers | `policy.screen` by tool name (`kit-records` for a role whose role file lists `mcp-kit-records`), then the kit guard | the mark for `kit-records`, which mcp.json forwards (F7; Windows only, Linux not served); `kit-coord` and `kit-land` only through the controller registry (Q2, decided) |
   | Codex unmarked chat | none | `policy.screen` | unowned: read server only |
 
   (b) exists only where the guard's PreToolUse entry is installed: the machine's managed settings,
@@ -102,10 +102,15 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   calls). The server sees only the session and the guard sees the subagent, so per-subagent grants
   live in the tool list and the guard, and the server enforces the session ceiling.
 - **Codex.** The hooks carry no child identity, and children inherit the mark. A marked session cannot
-  spawn agents (hosts/codex/adapter/policy.py), so the mark is the caller. Today
-  `hosts/codex/shell/mcp.json` forwards only `PM_KIT_ROOT` (`env_vars`), and `PM_KIT_BLENDER` to the
-  blender server, so the Codex servers see no mark and no session name (observed: "Observed by the Codex canary";
-  the Codex hub server's `marked` check is then dead). An unmarked chat under Codex is unowned, so unlisted, so read server only.
+  spawn agents (hosts/codex/adapter/policy.py), so the mark is the caller. A Codex server sees only
+  what its `env_vars` forwards (observed: "Observed by the Codex canary"). The kit servers' entries
+  in `hosts/codex/shell/mcp.json` forward `PM_KIT_ROOT`, `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME`
+  (F7; `hosts/codex/adapter/content.py`, `KIT_ENV_VARS`); every other server forwards no mark or
+  session name (`PM_KIT_ROOT`, and `PM_KIT_BLENDER` to the blender server), so the Codex hub server's
+  `marked` check is still dead. A session name reaches the server only when the launch sets one:
+  the interactive root (`launch.py start --host codex`, kitlib/launcher/window.py) does;
+  `launcher.plan` (`codex exec`) does not. An unmarked chat under Codex is unowned, so unlisted, so
+  read server only.
 - **The Codex controller work.** On main, `RoleBindings` (hosts/codex/adapter/runtime.py) binds a
   role from native app-server metadata, and `SessionRegistry` (hosts/codex/adapter/session_registry.py)
   admits sessions. The Codex controller-authority work, in flight, keys calls by thread, turn
@@ -135,7 +140,9 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
     the role's capabilities do not list. It also refuses a subagent's `kit-records` `backlog_*` call
     whose params could take a row `policy.top_only` names, sorted without the record
     (`policy.top_refusal`; docs/guard-rules.md); a main session's call is left to the server. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
-    read tools the same way, and applies the same capability check to the write servers.
+    read tools the same way, and applies the same capability check to the write servers Codex
+    serves (`kit_write_call`, `kitlib.content.role_lists`); `kit-mcp-grant` then judges the call as
+    on any host.
   - (c) each server hides and refuses the tools above its session ceiling ("Fail closed").
 - **Owner-level rows, refused twice.** The shared write (`kitlib.backlog.write.run`, `via='mcp'`)
   refuses every row `policy.top_only` names, after the real sort with the record read, for every
@@ -276,9 +283,10 @@ throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
 - **Environment.** Of `PM_KIT_ROLE`, `PM_KIT_SESSION_NAME` and `PM_KIT_ROOT`, a server sees only
   those its `env_vars` forwards. The lock server, with the
   launcher's `env_vars` (`PM_KIT_ROOT` only), saw `PM_KIT_ROOT` and no `PM_KIT_ROLE` or
-  `PM_KIT_SESSION_NAME`; a server forwarding all three saw all three. So with today's mcp.json the
-  Codex servers see no mark and no session name. (The canary set `PM_KIT_SESSION_NAME` in the launch
-  environment; the launcher sets none.)
+  `PM_KIT_SESSION_NAME`; a server forwarding all three saw all three. So with the mcp.json of that
+  run, which forwarded `PM_KIT_ROOT` alone, the Codex servers saw no mark and no session name; F7
+  forwards both to the kit servers. (The canary set `PM_KIT_SESSION_NAME` in the launch environment:
+  its marked launch is `launcher.plan`'s `codex exec`, which sets none.)
 - **Process per session.** Two threads of one app server each got their own server process (two
   pids, both children of the app server).
 - **Tool timeout.** Not 60 s: a 90 s tool call, measured under `codex exec` only, answered after
@@ -307,8 +315,10 @@ the lock-writes follow-up. Every asked question is decided. Q4 and Q7 were not a
   write outside a Codex session's sandbox, one typed tool per operation. Each tool re-checks the
   role, the checkout and the CLI's rules, and records `via: mcp`. Shell commands stay sandboxed. It
   takes effect only after the canary F0 confirms that a Codex MCP server runs outside the sandbox;
-  the condition is met: observed by the 2026-12-08 canary run on Windows, Linux not observed. The
-  options not taken were widening Codex's writable roots to `.git`, and
+  the condition is met: observed by the 2026-12-08 canary run on Windows, Linux not observed. So
+  Linux is not served: `kit-records` is in the Windows mcp.json only, never mcp.linux.json
+  (`hosts/codex/adapter/content.py`, `WINDOWS_ONLY`), until a canary run observes Codex on Linux.
+  The options not taken were widening Codex's writable roots to `.git`, and
   writing only through the controller broker.
 - **Q2 Codex identity for write tools: decided, split.** `kit-records` trusts the launch
   mark, which gives it no more authority than backlog.py has there. `kit-coord` and `kit-land` act
@@ -379,7 +389,7 @@ only parsing and printing.
   owner.
   Built: the `kit-records` server with 8 tools (`backlog_add`, `_pull`, `_set`, `_block`, `_unblock`,
   `_release`, `_close`, `_retire`; `backlog_set` takes `priority_by` and `effort` beside `priority`,
-  since a price needs its `priority_by`), Claude only; the shared write `kitlib.backlog.write`
+  since a price needs its `priority_by`), on Claude (on Codex since F7, Windows only); the shared write `kitlib.backlog.write`
   (`inputs`, `run`, `catch_up`) and its ledger counterpart `kitlib.ledger.write.add_entry`; the top_only
   refusal over MCP for every caller and in `kit-mcp-grant` for a subagent; the `via` field and
   SESSIONLESS; the parity tests (tests/backlog/test_policy.py: the tool's request against the
@@ -402,7 +412,8 @@ only parsing and printing.
   design approval onto that backlog record (the `design-approve` write, under the server's
   session and environment; docs/backlog.md "Design pulls"); the allow rule in machine setup's
   PLUGIN_ALLOW and the managed settings; the coordinator's `mcp-kit-coord`; the module map's
-  kitmcp -> content edge. The Codex entry serves only the read server (ON_CODEX).
+  kitmcp -> content edge. The Codex entry serves the read server and, since F7, `kit-records`
+  (ON_CODEX, `hosts.codex.adapter.policy.KIT_SERVED`); never `kit-coord`.
 - **F4 The landing tools** (after F1 and F2): `kit-land`; verdict lead rows with the session from the
   environment; submit and poll (10 s) for land and gate; lander check parity; every RESULT verdict;
   allow rules for its tools (Q5). On Codex as F3 (Q2).
@@ -413,6 +424,17 @@ only parsing and printing.
   `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` in Codex mcp.json `env_vars`; add `kit-records` to the
   Codex manifest (`kit-coord` and `kit-land` join only after the Codex controller-authority work,
   through the registry, per Q2); `policy.screen` uses the capability check.
+  Built: the kit servers' mcp.json entries forward `PM_KIT_ROOT`, `PM_KIT_ROLE` and
+  `PM_KIT_SESSION_NAME` (`hosts/codex/adapter/content.py`, `KIT_ENV_VARS`, `kit_server`);
+  `kit-records` is in the Windows mcp.json, with no `default_tools_approval_mode` (the owner's
+  read-only approval decision), and Linux is not served (Q1; `WINDOWS_ONLY`); the Codex entry serves
+  it (`policy.KIT_SERVED`, with host `codex` for a write's commit); `policy.screen` opens
+  `kit-records`' tools to a marked role whose role file lists `mcp-kit-records`
+  (`kit_write_call`), and `kit-mcp-grant` and the server's ceiling judge the call after it; an
+  unmarked chat keeps the read server only. The canary's forwarding server forwards the manifest's
+  `kit-records` list (`mcp_canary.FWD_ENV_VARS`), so a re-run checks it (tests/codex/test_guard.py
+  `Tools`, test_content.py, test_mcp_canary.py). Not yet observed: a live Codex session's
+  `kit-records` call (the owner's canary re-run).
 - **F8 Builder git tools** (after F0 confirms Q1's condition and after F7, the Codex wiring): commit
   and sync_base as typed tools for Codex builders.
   Which server holds them is settled when the record is pulled.

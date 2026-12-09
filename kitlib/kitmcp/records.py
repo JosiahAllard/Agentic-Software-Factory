@@ -220,7 +220,8 @@ def _ledger_refusal(environ):
 def t_ledger_add(args, caller):
     """ledger.py add: the role check (the `ledger-add` row), then the rule's words
     (write.rule_change), then kitlib.ledger.write.add_entry with `here` the checkout. The host for
-    the commit trailer is the entry's (Caller.host; the plugin entry passes none), else PM_KIT_HOST
+    the commit trailer is the entry's (Caller.host; Claude's entry passes none; the Codex entry passes
+    `codex`), else PM_KIT_HOST
     in the server's environment, else the hosts.json default (registry.choose); a name hosts.json
     lacks is usage."""
     from kitlib.host import registry

@@ -27,6 +27,7 @@ from kitlib import mcpwire
 from . import launcher
 from .command_canary import (_remove_fixtures, answer_request, close_provider, linked_worktree,
                              provider_overrides, start_provider, tool_routes)
+from .content import MCP_SERVERS
 from .kit import discover, load_kit
 from .permissions_canary import fixture_directory, write_probe
 from .runtime import RoleBindings, RuntimeAppServer, SandboxCommandHost
@@ -42,6 +43,9 @@ TOOLS = {
              {'type': 'object', 'properties': {'seconds': {'type': 'integer'}}, 'required': ['seconds']}),
 }
 ENV_SEEN = ('PM_KIT_ROLE', 'PM_KIT_SESSION_NAME', 'PM_KIT_ROOT')
+# The forwarding server forwards what the kit-records entry of mcp.json does, so a re-run checks the
+# manifest's own list (docs/mcp-port.md F7).
+FWD_ENV_VARS = tuple(MCP_SERVERS['kit-records']['env_vars'])
 SLOW_SECONDS = 90
 INCONCLUSIVE = 'INCONCLUSIVE'
 # Codex starts this; the kit path comes in argv, since the environment is under observation.
@@ -259,14 +263,14 @@ def scenario_a(exe, base, outside, script, profile):
                 argv[index + 1] = key + '=' + launcher.toml_value(replaced[key])
         extra = dict(provider_overrides(provider.server_port, A_MODEL),
                      **_flatten('mcp_servers.' + FWD_SERVER,
-                                _server(script, profile.kit_root, ('PM_KIT_ROOT',) + ENV_SEEN[:2])),
+                                _server(script, profile.kit_root, FWD_ENV_VARS)),
                      **lock_approval,
                      **{'approval_policy': 'never', 'windows.sandbox': 'unelevated',
                         'features.plugins': False, 'features.apps': False, 'web_search': 'disabled'})
         cut = argv.index('--')
         argv[cut:cut] = _overrides(extra)
         environ = launcher.launch_environment(planned, env)
-        environ[ENV_SEEN[1]] = SESSION_NAME          # canary-added: the launcher sets none
+        environ[ENV_SEEN[1]] = SESSION_NAME          # canary-added: launcher.plan (codex exec) sets none
         job = Job(mask=None, kill_on_close=True)
         try:
             process = job.start(argv, cwd=planned.cwd, env=environ, stdin=subprocess.PIPE,
@@ -374,7 +378,7 @@ def _environ(a):
     return _verdict('; '.join('%s: %s' % (label, ', '.join('%s=%s' % (key, 'set' if env[key] else 'unset')
                                                             for key in ENV_SEEN))
                               for label, env in seen.items()),
-                    lock_env_vars=a['lock_env_vars'], fwd_env_vars=['PM_KIT_ROOT', *ENV_SEEN[:2]],
+                    lock_env_vars=a['lock_env_vars'], fwd_env_vars=list(FWD_ENV_VARS),
                     seen=seen, session_name_canary_added=a['session_name_canary_added'])
 
 

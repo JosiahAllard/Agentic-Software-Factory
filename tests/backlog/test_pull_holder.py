@@ -37,8 +37,19 @@ class PullHolder(StoreCase):
                       'worker stops and reports', text)
         self.assertNotIn('collides', text)
 
+    def test_an_unpriced_record_that_holds_up_priced_work_pulls_plainly(self):
+        # It inherits the price of the work it holds up, so `next` offers it ("next: the rank").
+        self.seed(rec('FOO', scope='kitlib/backlog/scope.py'),
+                  priced('TOP', priority='1', state='blocked', blocked_on='item:FOO',
+                         scope='kitlib/backlog/offer.py'))
+        self.verb('pull', 'FOO')
+        r = self.get('FOO')
+        self.assertEqual((r.get('state'), r.get('priority'), r.get('preempt')),
+                         ('pulled', '-', None))
+
     def test_an_unpriced_record_pulls_as_a_pre_emption(self):
-        # `next` never offers an unpriced record: a plain pull is not-offered, `--reason` takes it.
+        # An unpriced record that holds up no priced work has no rank, so `next` never offers it:
+        # a plain pull is not-offered, `--reason` takes it.
         self.seed(rec('FOO', scope='kitlib/backlog/scope.py'))
         with self.assertRaises(Refusal) as cm:
             self.verb('pull', 'FOO')

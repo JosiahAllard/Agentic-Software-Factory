@@ -124,8 +124,9 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   role file says for another host. An analyst spawned inside a Codex session instead inherits that
   session's sandbox (Code reviews).
 - **Code reviews.** The code review reader is checked against fixtures cut from real CLI
-  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. A CLI 0.174 rollout
-  is refused: its pre-turn opening is not supported yet. An analyst runs its parent's sandbox and
+  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. Codex Desktop
+  0.174.0-alpha.17 (run T-720) writes it for a fork-none analyst, which verifies; a fork-all child
+  inherits its parent's history and is refused at its header. An analyst runs its parent's sandbox and
   approval, whatever its role file says, so a review is read-only only under a read-only parent. No
   review has yet gone through an installed client and `verdict.py add`. A High-risk or
   strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".

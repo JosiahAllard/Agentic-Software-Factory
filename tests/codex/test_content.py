@@ -265,6 +265,7 @@ class Manifests(unittest.TestCase):
                                    ('blender', 'blender_server.py', []), ('comfy', 'comfy_server.py', []),
                                    ('kit', 'kit_server.py', ['kit']),
                                    ('kit-records', 'kit_server.py', ['kit-records'])):
+            self.assertIn(name, servers['mcpServers'])
             server = servers['mcpServers'][name]
             self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')

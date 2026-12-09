@@ -59,7 +59,9 @@
       ],
       "cwd": ".",
       "env_vars": [
-        "PM_KIT_ROOT"
+        "PM_KIT_ROOT",
+        "PM_KIT_ROLE",
+        "PM_KIT_SESSION_NAME"
       ],
       "default_tools_approval_mode": "approve"
     }

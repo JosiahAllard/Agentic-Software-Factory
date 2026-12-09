@@ -2254,6 +2254,12 @@
   },
   {
    "from": "kitmcp",
+   "to": "commit",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
    "to": "config",
    "kind": "build",
    "why": "apps uses facts"
@@ -2339,6 +2345,12 @@
   {
    "from": "kitmcp",
    "to": "reviewpack",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
+   "to": "syncbase",
    "kind": "build",
    "why": "apps uses work"
   },

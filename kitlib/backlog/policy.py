@@ -11,6 +11,10 @@ take (top_only); every other row is this check's, as the session.
 
   sort(verb, given, rec)        the row names a command takes, after each row's `over` narrowing
   refusal(role, rows, facts)    the text naming the first row `role` may not take, or None
+  role_refusal(role, rows, environ, tree, facts)
+                                a write's whole refusal text (refusal's, the roles.py source, the
+                                unowned reason of an unmarked session), or None: check's and the
+                                kit-records ledger_add's
   own_pull(rec, branch)         the OWN_PULL fact: `rec` is pulled by `branch`
   cli_role(environ, tree)       the role of the session tools/backlog.py runs in
   unowned(tree)                 why an unmarked session is not the owner's, or None
@@ -244,6 +248,20 @@ def refusal(role, rows, facts=()):
     return None
 
 
+def role_refusal(role, rows, environ=None, tree=None, facts=()):
+    """The whole refusal text of a session whose role is `role` (cli_role's answer over `environ`)
+    for `rows` with `facts`, or None when it may take each: refusal's text, the source
+    (kitlib/backlog/roles.py) and, for an unlisted session nothing marks, why it is not the
+    owner's (unowned). check raises it; the kit-records ledger_add returns it."""
+    text = refusal(role, rows, facts)
+    if not text:
+        return None
+    from kitlib.host import sessionmark
+    why = unowned(tree) if role is None and sessionmark.mark(environ) is None else None
+    return '%s (kitlib/backlog/roles.py)%s; ask a session whose role may' % (
+        text, '; unmarked but not the owner: %s' % why if why else '')
+
+
 def cli_role(environ=None, tree=None):
     """The role of the session tools/backlog.py runs in: its mark (kitlib.host.sessionmark); when
     nothing marks it, the owner, unless it is not the owner's (unowned: unlisted)."""
@@ -471,12 +489,9 @@ def check(req, ctx, snap, environ=None, tree=None):
             branch = None
         if own_pull(rec, branch):
             facts = (roles.OWN_PULL,)
-    text = refusal(role, rows, facts)
+    text = role_refusal(role, rows, environ, tree, facts)
     if text:
-        from kitlib.host import sessionmark
-        why = unowned(tree) if role is None and sessionmark.mark(environ) is None else None
-        raise Refusal('%s (kitlib/backlog/roles.py)%s; ask a session whose role may'
-                      % (text, '; unmarked but not the owner: %s' % why if why else ''))
+        raise Refusal(text)
     text = batch_refusal(role, req.verb, rid, rec, branch)
     if text:
         raise Refusal(text)

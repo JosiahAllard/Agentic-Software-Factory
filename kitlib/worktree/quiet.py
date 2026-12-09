@@ -20,6 +20,17 @@ QUIET_AFTER_S = 4 * 3600
 _REFLOG_STAMP_RE = re.compile(r'@\{(\d+)\}$')
 
 
+class TimeBar(str):
+    """quiet_hold's `why` when only the quiet bar holds the pull: `retry_after` is when it lifts
+    (local `%Y-%m-%d %H:%M`), so a refusal may suggest the release then (kitlib/backlog/suggest.py
+    reads the attribute, never the text). Every other `why` is a plain str."""
+
+    def __new__(cls, text, retry_after):
+        out = str.__new__(cls, text)
+        out.retry_after = retry_after
+        return out
+
+
 def quiet_hold(root, branch, now=None, machine=None, procs=None, main=None):
     """`(why it is not quiet, None)` or `(None, seconds quiet)`: whether the pull on `branch` may be
     released as quiet (plan_release; docs/backlog.md "Stopping a pull"). Quiet means: no process
@@ -28,7 +39,8 @@ def quiet_hold(root, branch, now=None, machine=None, procs=None, main=None):
     (remove_checks.exemption) or locked with `git worktree lock`, no machine lock record names
     it (sweep.machine_lock_holder), the landing lock does not name `branch`, no verdict-queue
     entry for `branch` waits (kitlib.records.verdict_entry: one that has not expired with `main`, the code
-    main's commit, None: every entry waits), and the newest activity is QUIET_AFTER_S old or more.
+    main's commit, None: every entry waits), and the newest activity is QUIET_AFTER_S old or more
+    (under it, the `why` is a TimeBar).
     Activity is the tip's committer date, the branch's reflog entry times and the mtimes in the
     worktree's tree, its top-level `.git` left out: never the git dir's own files
     (sweep.last_activity reads those, and a status rewrites them). A branch the main checkout is
@@ -88,11 +100,11 @@ def quiet_hold(root, branch, now=None, machine=None, procs=None, main=None):
     now = time.time() if now is None else now
     quiet = now - newest[0]
     if quiet < QUIET_AFTER_S:
-        return ('active %.1f h ago (newest: %s), under the %d h quiet bar: %.1f h left, retry '
-                'after %s' % (max(quiet, 0) / 3600.0, newest[1], QUIET_AFTER_S // 3600,
-                              (QUIET_AFTER_S - max(quiet, 0)) / 3600.0,
-                              time.strftime('%Y-%m-%d %H:%M',
-                                            time.localtime(newest[0] + QUIET_AFTER_S)))), None
+        retry = time.strftime('%Y-%m-%d %H:%M', time.localtime(newest[0] + QUIET_AFTER_S))
+        return TimeBar('active %.1f h ago (newest: %s), under the %d h quiet bar: %.1f h left, '
+                       'retry after %s' % (max(quiet, 0) / 3600.0, newest[1], QUIET_AFTER_S // 3600,
+                                           (QUIET_AFTER_S - max(quiet, 0)) / 3600.0, retry),
+                       retry), None
     return None, quiet
 
 

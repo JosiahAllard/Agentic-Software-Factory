@@ -45,6 +45,21 @@ class QuietHoldProbe(StoreCase):
         retry = time.strftime('%Y-%m-%d %H:%M', time.localtime(newest + quiet.QUIET_AFTER_S))
         self.assertIn('under the 4 h quiet bar: 3.0 h left, retry after %s' % retry, why)
 
+    def test_only_the_time_bar_carries_its_retry_time(self):
+        # kitlib/backlog/suggest.quiet_action reads `retry_after`, never the text
+        newest = self.later - 3600
+        os.utime(self.repo.write('work.txt', 'x\n', root=self.tree), (newest, newest))
+        why, _ = self.hold()
+        self.assertIsInstance(why, quiet.TimeBar)
+        self.assertEqual(why.retry_after, time.strftime(
+            '%Y-%m-%d %H:%M', time.localtime(newest + quiet.QUIET_AFTER_S)))
+        self.assertTrue(why.endswith('retry after %s' % why.retry_after), why)
+        self.repo.git('worktree', 'lock', '--reason', 'owner keeps it', self.tree)
+        self.addCleanup(self.repo.git, 'worktree', 'unlock', self.tree, check=False)
+        why, _ = self.hold()
+        self.assertNotIsInstance(why, quiet.TimeBar)
+        self.assertIsNone(getattr(why, 'retry_after', None))
+
     def test_a_tree_idle_past_the_bar_is_quiet(self):
         why, quiet_s = self.hold()
         self.assertIsNone(why)

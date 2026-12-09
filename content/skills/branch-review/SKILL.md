@@ -10,7 +10,7 @@ No build without approved design, no land queue without your verdict. Checks: sk
 ## A. Design review (before the build)
 
 1. Builder reports design (skill builder, step 3), or brief carried yours (reviewed the same way).
-2. Every risk: fresh analyst, skill `specialty-review`, design review; tier by "Reviewer model" (roster.md); brief: record, builder's brief, design, profile **Review** design docs. On APPROVE, write the analyst's agent id, alone, to the pointer `<worktree git dir>/kit-design-review` with your Write tool (`git -C <worktree> rev-parse --git-path kit-design-review`). The guard checks its report; nothing is recorded.
+2. Every risk: fresh analyst, skill `specialty-review`, design review; tier by "Reviewer model" (roster.md); brief: record, builder's brief, design, profile **Review** design docs. On APPROVE, publish it with the record: tool `design_review_publish` (`checkout` the worktree, `reviewer` its agent id, `record` the ID; Codex: `python <kit>/tools/verdict.py design -C <worktree> --record <ID> --review <agent id>`). It checks the report, writes `design_by`/`design_sha` onto the record (its `## Design` must be the reviewed file's text; a design pull is claimed, narrowed to `## Files`) and the pointer `kit-design-review`. A refusal writes nothing: fix what it names. No record: write the agent id, alone, to the pointer (`git -C <worktree> rev-parse --git-path kit-design-review`) with your Write tool. A block or release drops the approval: publish again after the unblock.
 3. APPROVE: builder builds. REVISE: numbered findings; re-review reads the whole revised design file, not the revision only. Unsettled: owner, both positions fairly.
 
 No architecture review after build: code review checks approved design.

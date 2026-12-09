@@ -105,7 +105,7 @@ class Case(unittest.TestCase):
 class Ceiling(Case):
     def test_the_owner_a_listing_role_and_a_capabilities_all_role_get_the_tools(self):
         """The owner, a role whose capabilities list mcp-kit-records (the coordinator, a builder,
-        the docs writer) and a `capabilities: all` role (Q-2599) get every tool."""
+        the docs writer) and a `capabilities: all` role get every tool."""
         for mark in ({}, OWNER, DEEP, {sessionmark.ENV: 'consultant'}, {sessionmark.ENV: 'coordinator'},
                      {sessionmark.ENV: 'senior-worker'}, {sessionmark.ENV: 'docs-writer'}):
             with self.subTest(mark=mark):

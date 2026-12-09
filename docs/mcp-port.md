@@ -389,7 +389,7 @@ only parsing and printing.
   every role), the allow rule `mcp__plugin_pm-kit_kit-records` (machine setup's `PLUGIN_ALLOW` and
   the managed settings) and the `mcp-kit-records` grant in the coordinator, worker, weak-worker,
   senior-worker, strong-worker and docs-writer role files; the helper has none. The `capabilities:
-  all` roles (deep-worker, topic, consultant) get the tools by the ceiling (Q-2599), and roles.py
+  all` roles (deep-worker, topic, consultant) get the tools by the ceiling, and roles.py
   still refuses a write their role may not take.
 - **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).

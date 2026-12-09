@@ -98,10 +98,22 @@ class ExistingTab(StoreCase):
         self.assertEqual(self.remote_tip(), before)
 
 
+def land_files(repo, *paths):
+    """Put `paths` on the code main (origin/main), so `add` and `set` find them there."""
+    for p in paths:
+        repo.write(p, 'x\n')
+    repo.git('add', '-A')
+    repo.git('commit', '-q', '-m', 'files')
+    repo.git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+
+
 class ScopeShapeCli(unittest.TestCase):
-    setUp = test_cli.Cli.setUp
     run_tool = test_cli.Cli.run_tool
     ok = test_cli.Cli.ok
+
+    def setUp(self):
+        test_cli.Cli.setUp(self)
+        land_files(self.repo, 'a/x.py', 'a/y.py', 'a/dir/f.py', 'kitlib/backlog/f.py')
 
     def tip(self):
         return self.repo.git('ls-remote', 'origin', stmod.STORE_REF)
@@ -161,6 +173,37 @@ class ScopeShapeCli(unittest.TestCase):
         self.assertIn('WARNING: scope `a/dir` collides with everything below', out)
         self.assertIn('scope: a/dir', self.ok('show', 'FOO'))
         self.assertNotIn('WARNING', self.ok('set', 'FOO', '--scope', 'a/y.py'))
+
+    def test_add_warns_on_a_path_at_no_file_and_still_writes(self):
+        out = self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'a/x.py', '--scope',
+                      'scripts/src/new.py', '--scope', 'a/dir/**', '--scope', 'A/Y.PY', *ADD_FLAGS)
+        self.assertRegex(out, r'WARNING: scope `scripts/src/new.py` matches no file or folder '
+                              r'at the code main \S+ \(filed anyway')
+        self.assertEqual(out.count('matches no file'), 1)
+        self.assertIn('scope: scripts/src/new.py', self.ok('show', 'FOO'))
+
+    def test_add_of_none_prints_no_missing_path_line(self):
+        out = self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'none', *ADD_FLAGS)
+        self.assertNotIn('matches no file', out)
+        self.assertNotIn('NOTE', out)
+
+    def test_set_warns_only_on_a_newly_typed_missing_path(self):
+        self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'old/gone.py', *ADD_FLAGS)
+        out = self.ok('set', 'FOO', '--add-scope', 'a/y.py', '--add-scope', 'new/file.py')
+        self.assertIn('WARNING: scope `new/file.py` matches no file', out)
+        self.assertNotIn('old/gone.py`', out.split('SET')[0])
+        self.assertIn('scope: a/y.py\nscope: new/file.py', self.ok('show', 'FOO'))
+        self.assertNotIn('matches no file', self.ok('set', 'FOO', '--add-scope', 'a/x.py'))
+
+    def test_an_unresolvable_code_main_gives_a_note_and_the_write_stands(self):
+        self.repo.git('update-ref', '-d', 'refs/remotes/origin/main')
+        self.repo.git('branch', '-q', '-m', 'main', 'elsewhere')
+        out = self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'no/such.py',
+                      *ADD_FLAGS)
+        self.assertIn('NOTE: code main', out)
+        self.assertIn('scope paths not checked', out)
+        self.assertNotIn('matches no file', out)
+        self.assertIn('scope: no/such.py', self.ok('show', 'FOO'))
 
     def test_the_shape_test_alone(self):
         self.assertEqual(smod.broad_scope_warning(['a/b.py', 'none']), [])

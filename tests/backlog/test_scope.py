@@ -23,6 +23,7 @@ from tests.backlog import test_cli
 from tests.backlog.helpers import (ADD_WHY, BRANCH, TODAY, StoreCase, kit_json_ref, parse, priced,
                                    rec, record_text)
 from tests.backlog.test_offer import snap as osnap
+from tests.backlog.test_scope_shape import land_files
 
 
 def rparse(one):
@@ -135,6 +136,10 @@ class InsideBareFolder(unittest.TestCase):
 
 class AddBroadScope(StoreCase):
     """`add` warns, never refuses, on a scope broader than the change needs."""
+
+    def setUp(self):
+        super().setUp()
+        land_files(self.repo, 'docs/backlog.md', 'kitlib/backlog/plan.py')
 
     def add(self, summary, scopes, body=None):
         return self.verb('add', 'NEW', summary, scopes, found_on='none',

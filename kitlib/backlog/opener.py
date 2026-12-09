@@ -81,7 +81,7 @@ def open_store(root, fetch=True, session=None, branch=None, *, probes):
     # read lazily after all ask the one repository for it.
     listing = gitrepo.Worktrees()
     top, cfg, rules, own, _why = store_open.resolve_store(root, worktrees=listing)
-    branch = branch or own
+    given, branch = branch, branch or own
     section = cfg.section('backlog')
     backend = store_open.open_backend(top, cfg, fetch=fetch)
     store = smod.Store(backend, rules, session=session)
@@ -100,6 +100,7 @@ def open_store(root, fetch=True, session=None, branch=None, *, probes):
                        cap=lambda: repo_cap(top, worktrees=listing),
                        resources=lambda: repo_resources(top, worktrees=listing),
                        shared=lambda: repo_shared_paths(top, worktrees=listing))
+    ctx.caller = (root, given)          # what a suggested command repeats (Context.command)
     return ctx
 
 
@@ -215,16 +216,17 @@ def repo_resources(top, *, worktrees=None):
 
 def repo_shared_paths(top, *, worktrees=None):
     """`[(path, why)]` for each `.kit.json` "backlog".shared_paths entry of the main checkout,
-    read as repo_cap reads the cap (plan.Context.shared_paths): `why` None for a literal file,
-    else why the entry is no shared path (a glob, a bad path: scope.shared_path_error; a folder
-    in the main checkout's tree). An entry with a `why` exempts nothing, and `check` reports it.
-    No key: []."""
+    read as repo_cap reads the cap (plan.Context.shared_paths): `why` None for a literal file or
+    a folder ending `/`, else why the entry is no shared path (a glob, a bad path:
+    scope.shared_path_error; a folder in the main checkout's tree written without its `/`, which
+    scope.is_shared would read as one file). An entry with a `why` exempts nothing, and `check`
+    reports it. No key: []."""
     section, main = _main_backlog(top, 'the backlog shared paths', worktrees=worktrees)
     out = []
     for p in section['shared_paths']:
         why = bscope.shared_path_error(p)
-        if why is None and os.path.isdir(os.path.join(main, p)):
-            why = '`%s` is a folder: a shared path is one literal file' % p
+        if why is None and not p.endswith('/') and os.path.isdir(os.path.join(main, p)):
+            why = '`%s` is a folder: write it `%s/`' % (p, p)
         out.append((p, why))
     return out
 

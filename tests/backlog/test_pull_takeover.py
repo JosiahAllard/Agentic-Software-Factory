@@ -4,6 +4,7 @@ pull (no branch by its `pulled_by`) without `release --reason`; another session,
 import os
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.backlog import offer as omod
 from kitlib.backlog import plan_claim
 from kitlib.backlog import policy
@@ -51,7 +52,9 @@ class PullTakeover(StoreCase):
         with self.assertRaises(Refusal) as cm:
             self.verb('pull', 'DEAD')
         self.assertEqual(str(cm.exception),
-                         '`DEAD` is already in flight - pulled %s by %s' % (EARLIER, GONE))
+                         '`DEAD` is already in flight - pulled %s by %s. Next: `%s --session kit '
+                         'release DEAD --reason "<why>"`'
+                         % (EARLIER, GONE, kitroot.command('backlog', self.repo.root)))
         self.assertEqual(self.get('DEAD').get('pulled_by'), GONE)
 
     def test_no_session_is_refused(self):
@@ -207,7 +210,9 @@ class PullTakeover(StoreCase):
         with self.assertRaises(Refusal) as cm:
             self.verb('pull', 'LIVE')
         self.assertEqual(str(cm.exception),
-                         '`LIVE` is already in flight - pulled %s by kit/live-one' % EARLIER)
+                         '`LIVE` is already in flight - pulled %s by kit/live-one. Next: `%s '
+                         '--session kit list --orphans`'
+                         % (EARLIER, kitroot.command('backlog', self.repo.root)))
         self.assertEqual(self.get('LIVE').get('pulled_by'), 'kit/live-one')
 
 

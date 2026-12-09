@@ -17,6 +17,7 @@ move into plan_claim.plan_pull itself later.
 import os
 
 import kitlib.config as kconfig
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.git import repo as gitrepo
 
@@ -28,22 +29,21 @@ from .errors import Refusal
 FALLBACK_MAINS = ('main', 'master')
 
 
-def refusal(rid, branch, main_branch, session=None):
+def refusal(ctx, rid, branch, main_branch, session=None):
     """Why `rid` may not be pulled as `branch`, or None. `main_branch`: one name, or the names
     (main_branches) a pull may not record. `session`: the record's own `session:` field, if it has
     one: it is named in the `--as` form as `--session <s>`, and left out otherwise, because
     `--session` narrows `next` to session-owned records and a record with none would then be
     refused as not in next's offer. The `--as` form comes first: a coordinator pulling at dispatch,
-    from this checkout, can run it as it stands. Pure."""
+    from this checkout (ctx.command), runs it with the branch filled in. Pure."""
     mains = (main_branch,) if isinstance(main_branch, str) else tuple(main_branch)
     if branch not in mains:
         return None
-    flag = '--session %s ' % session if session else ''
     return ('a pull of %s here would record pulled_by: %s, and the main branch never lands, so '
-            'no landing would close %s: name the branch with --as <branch> (backlog.py -C <store> '
-            '%s--as <branch> pull %s), or pull it from the branch\'s worktree '
-            '(backlog.py -C <worktree> pull %s)'
-            % (rid, branch, rid, flag, rid, rid))
+            'no landing would close %s: name the branch with --as <branch> (`%s`), or pull it '
+            'from the branch\'s worktree: `%s pull %s`'
+            % (rid, branch, rid, ctx.command('pull', rid, as_branch='<branch>', session=session),
+               kitroot.command('backlog', '<worktree>'), rid))
 
 
 def _main_checkout(root, *, worktrees=None):
@@ -142,7 +142,7 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     from. `batch`: a topic session's pull; `design`: a design pull (plan_claim.plan_pull)."""
     change = plan_claim.plan_pull(snap, ctx, rid, reason, may_collide, blocker, batch=batch,
                                   design=design)
-    why = refusal(rid, ctx.current_branch(), main_branches(ctx), change_session(snap, rid))
+    why = refusal(ctx, rid, ctx.current_branch(), main_branches(ctx), change_session(snap, rid))
     if why:
         raise Refusal(why)
     return change

@@ -7,6 +7,7 @@ import os
 import time
 import unittest
 
+from kitlib import kitroot
 from kitlib.backlog import offer as omod
 from kitlib.backlog import record as rmod
 from kitlib.backlog import store as smod
@@ -85,8 +86,8 @@ class Block(StoppedCase):
         self.assertEqual(str(cm.exception),
                          '`FOO` is in flight (pulled by %s), and its tree is live: active 1.0 h '
                          'ago. Its holder blocks or releases it: from that branch, or as that '
-                         'branch from any checkout (backlog.py -C <store> --as %s block FOO --on '
-                         '<member> --reason "<why>")' % (OTHER, OTHER))
+                         'branch from any checkout: `%s --as %s block FOO --on <member> --reason '
+                         '"<why>"`' % (OTHER, kitroot.command('backlog', self.repo.root), OTHER))
         self.assertEqual(self.get('FOO').get('state'), 'pulled')
 
     def test_the_refusal_names_the_records_session_in_the_as_form(self):
@@ -97,8 +98,9 @@ class Block(StoppedCase):
         self.ctx.liveness = lambda b: ('active 1.0 h ago', None)
         with self.assertRaises(Refusal) as cm:
             self.verb('block', 'FOO', ['condition'], reason=WHY, until=LATER)
-        self.assertIn('(backlog.py -C <store> --session kit --as %s block FOO --on <member> '
-                      '--reason "<why>")' % OTHER, str(cm.exception))
+        self.assertTrue(str(cm.exception).endswith(
+            '`%s --session kit --as %s block FOO --on <member> --reason "<why>"`'
+            % (kitroot.command('backlog', self.repo.root), OTHER)), str(cm.exception))
 
     def test_no_probe_refuses_a_live_branch(self):
         self.repo.git('branch', OTHER)
@@ -170,8 +172,9 @@ class Release(StoppedCase):
         self.assertEqual(str(cm.exception),
                          'the pull of `FOO` by `%s` is live (a branch or worktree by that name '
                          'exists); its tree is live: machine lock: r/x run 7. Its holder releases '
-                         'it: from that branch, or as that branch from any checkout (backlog.py '
-                         '-C <store> --as %s release FOO --reason "<why>")' % (OTHER, OTHER))
+                         'it: from that branch, or as that branch from any checkout: `%s --as %s '
+                         'release FOO --reason "<why>"`'
+                         % (OTHER, kitroot.command('backlog', self.repo.root), OTHER))
 
     def test_a_dead_pull_releases_with_no_stopped_line(self):
         self.seed(priced('FOO', pulled_by='tools/gone', **PULLED))

@@ -13,6 +13,7 @@ from . import plan_claim as claim
 from . import plan_narrow as narrow
 from . import policy
 from . import record as rmod
+from . import suggest
 from .errors import Failure, Refusal, Usage
 from .plan import (_append_line, _text, clears_owner_blocker, hold_end_error, reason_error,
                    refuse_machine_paths, refuse_top, require)
@@ -129,11 +130,11 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
             raise Failure('`%s` is pulled with no `pulled_by`; `check` names it' % rid)
 
         def live(why):
-            return ('`%s` is in flight (pulled by %s), and %s. Its holder blocks or releases it: %s'
-                    % (rid, holder, 'its tree is live: %s' % why if why else
-                       'a branch or worktree by that name exists',
-                       claim.holder_form(rec, holder,
-                                         'block %s --on <member> --reason "<why>"' % rid)))
+            return ('`%s` is in flight (pulled by %s), and %s' % (rid, holder, 'its tree is live: '
+                    '%s' % why if why else 'a branch or worktree by that name exists'),
+                    'Its holder blocks or releases it: %s' % suggest.holder_form(
+                        ctx, rec, holder, 'block', rid, '--on', '<member>', '--reason',
+                        suggest.WHY))
         stop = claim.stop_pull(ctx, rid, holder, live)
     old =[m for m in rec.all('blocked_on') if m != '-']
     after = list(old)
@@ -432,11 +433,10 @@ def plan_set_status(snap, ctx, rid, status, q=None):
             raise Failure('`%s` is pulled with no `pulled_by`; `check` names it' % rid)
 
         def live(why):
-            return ('`%s` is in flight (pulled by %s), and %s. Its holder parks or releases it: %s'
-                    % (rid, holder, 'its tree is live: %s' % why if why else
-                       'a branch or worktree by that name exists',
-                       claim.holder_form(rec, holder, 'set-status %s parked --q %s'
-                                         % (rid, q))))
+            return ('`%s` is in flight (pulled by %s), and %s' % (rid, holder, 'its tree is live: '
+                    '%s' % why if why else 'a branch or worktree by that name exists'),
+                    'Its holder parks or releases it: %s' % suggest.holder_form(
+                        ctx, rec, holder, 'set-status', rid, 'parked', '--q', q))
         found = claim.stop_pull(ctx, rid, holder, live, kept=False)[1]
     pairs = [(k, v) for k, v in rec.pairs() if k not in rmod.PULL_CLEARS + rmod.PREEMPT_KEYS]
     pairs = rmod.apply_changes(pairs, [('state', ['parked']), ('q', [q]),

@@ -12,6 +12,7 @@ from . import offer as omod
 from . import plan_narrow as narrow
 from . import policy
 from . import record as rmod
+from . import suggest
 from .errors import Failure, Refusal, Usage
 from .plan import _text, branch_name_error, reason_error, refuse_machine_paths, require, shared_of
 from .store import Change
@@ -60,8 +61,8 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     held = rec.get('batch')
     if held is not None and held != ctx.current_branch():
         raise Refusal('`%s` is held for the batch on %s (`batch: %s`), and only that branch pulls '
-                      'it. A coordinator lifts the hold first, in its own step: `set %s --unset '
-                      'batch`' % (rid, held, held, rid))
+                      'it. A coordinator lifts the hold first, in its own step: `%s`'
+                      % (rid, held, held, suggest.batch(ctx, rid)))
     if reason is not None:
         reason = ' '.join(reason.split())
         if not reason:
@@ -78,23 +79,25 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         return _plan_takeover(snap, ctx, rec, reason, may_collide, blocker)
     if state != 'open':
         raise Refusal('`%s` is `state: %s`, and `pull` takes an open record. %s first, in its own '
-                      'step' % (rid, state, 'Unblock it' if state == 'blocked' else 'Open it'))
+                      'step%s' % (rid, state, 'Unblock it' if state == 'blocked' else 'Open it',
+                                  suggest.then(suggest.not_open(ctx, snap, rec))))
     if rec.has('review'):
-        raise Refusal('`%s` is marked for review (review: %s); a coordinator clears it with '
-                      '`clear-review %s --reason T` before anyone pulls it'
-                      % (rid, rec.get('review'), rid))
+        raise Refusal('`%s` is marked for review (review: %s); a coordinator clears it before '
+                      'anyone pulls it: `%s`' % (rid, rec.get('review'), suggest.review(ctx, rid)))
     if rec.get('priority') == rmod.RETIRED_PRIORITY:
         # a leftover owner hold: pricing it would lift the hold, so name the hold, not a price
         raise Refusal('`%s` is `priority: -1`, a retired owner hold, never pulled or priced away: '
-                      'the owner moves it to an owner hold, %s'
-                      % (rid, rmod.OWNER_HOLD_FORM % {'hub': kitroot.command('hub'), 'id': rid}))
+                      'the owner moves it to an owner hold, %s%s'
+                      % (rid, rmod.OWNER_HOLD_FORM % {'hub': kitroot.command('hub'), 'id': rid},
+                         suggest.then(suggest.show(ctx, rid))))
     if blocker is not None:
         other = snap.get(blocker)
         if other is None or 'item:%s' % rid not in other.all('blocked_on'):
             raise Usage('`--blocker %s` is not a record blocked on `item:%s`' % (blocker, rid))
     missing = ctx.unmet(snap)(rec)
     if missing:
-        raise Refusal('`%s` requires %s, which is unmet: %s' % ((rid,) + missing[0]))
+        raise Refusal('`%s` requires %s, which is unmet: %s%s' % ((rid,) + missing[0] + (
+            suggest.then(suggest.requires(ctx, snap, rid, missing[0])),)))
     branch = ctx.current_branch()
     seeds = narrow.batch_members(snap, branch) if batch and held == branch else ()
     whys = {}
@@ -111,9 +114,10 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
         against = [p.other for p in split.parts]
         scopes, others = split.keep, [r for r in holding if not any(r is o for o in against)]
     shared = shared_of(ctx)
-    hits, shares, full, folds, notes = [], [], [], [], []
+    hits, shares, full, folds, notes, pairs = [], [], [], [], [], []
     if not design:
-        hits = narrow.live_hits(scopes, others, skip=rid, branch=branch, shared=shared)
+        hits = narrow.live_hits(scopes, others, skip=rid, branch=branch, shared=shared,
+                                pairs=pairs)
         shares = narrow.live_shares(scopes, others, skip=rid, branch=branch, shared=shared)
         full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
                                     branch=branch)
@@ -124,7 +128,8 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     unnarrowed = ('. No narrowing clears it (if `next` showed one, that narrowing no longer '
                   'holds): %s' % whys[rid] if rid in whys and split is None else '')
     if folds and (not may_collide or reason is None):
-        raise Refusal(narrow._fold_message(rid, folds, override) + unnarrowed)
+        raise Refusal(narrow._fold_message(rid, folds, override) + unnarrowed
+                      + _fold_action(ctx, snap, rid, folds))
     if not offered and reason is None:
         raise Refusal('`%s` is not in `next`\'s offer - %s. An out-of-order pull is a pre-emption: '
                       'a lead runs `pull %s --reason "<why>"` (recorded); a worker stops and '
@@ -133,19 +138,22 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
                                                    omod.ranked(snap)), rid,
                          '. Its %s with a live pull, so it is %s'
                          % ('scope collides' if hits else 'resource collides', override)
-                         if hits or full else '') + unnarrowed)
+                         if hits or full else '') + unnarrowed
+                      + suggest.then(suggest.not_offered(ctx, snap, rec, passed, offers)))
     if split is not None and split.narrows_other() and not may_collide:
         hit = [p.other for p in split.parts if p.l_changes]
         raise Refusal('`%s` is offered by narrowing the live pull%s %s (NARROWS), and '
                       'writing the narrowing of %s is %s. A worker stops and reports; a lead '
-                      'runs `pull %s`' % (rid, '' if len(hit) == 1 else 's',
-                                          ', '.join('%s on %s' % (o.id, o.get('pulled_by'))
-                                                    for o in hit),
-                                          ', '.join(o.id for o in hit),
-                                          policy.row_text('pull-collision'), rid))
+                      'runs `%s`' % (rid, '' if len(hit) == 1 else 's',
+                                     ', '.join('%s on %s' % (o.id, o.get('pulled_by'))
+                                               for o in hit),
+                                     ', '.join(o.id for o in hit),
+                                     policy.row_text('pull-collision'), suggest.pull(ctx, rid)))
     if (hits or full) and (not may_collide or reason is None):
         raise Refusal('`%s` collides with a live pull: %s. `--reason` alone never overrides it: '
-                      'pulling it anyway is %s' % (rid, '; '.join(hits + full), override))
+                      'pulling it anyway is %s%s' % (rid, '; '.join(hits + full), override,
+                                                    suggest.then(suggest.collision(
+                                                        ctx, rec, pairs, full))))
     lines = offer_notes + notes + ['PULLED %s - state: open -> pulled' % rid, '  pulled_at:  %s' % ctx.date(),
                      '  pulled_by:  %s' % branch] + ['  ' + s for s in shares]
     resume = resume_line(rec.body)
@@ -314,21 +322,19 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     inside another branch does not count) is not dead but unclosed:
     that refuses, and a git that cannot say fails."""
     rid, old = rec.id, rec.get('pulled_by')
-    busy = Refusal('`%s` is already in flight - pulled %s by %s'
-                   % (rid, rec.get('pulled_at'), old))
-    if not ctx.session or rec.get('session') != ctx.session:
-        raise busy
-    holding, dead, _why = ctx.in_flight_split(snap)
-    if rec not in dead:
-        raise busy
+    holding, dead, why = ctx.in_flight_split(snap)
+    if not ctx.session or rec.get('session') != ctx.session or rec not in dead:
+        raise Refusal('`%s` is already in flight - pulled %s by %s%s'
+                      % (rid, rec.get('pulled_at'), old, suggest.then(suggest.takeover(
+                          ctx, rec, dead, why, _landed(ctx, rec) if rec in dead else ''))))
     if rec.has('review'):
         raise Refusal('`%s` is a dead pull of this session, and it is marked for review (review: '
-                      '%s); a coordinator clears it with `clear-review %s --reason T` before '
-                      'anyone takes it over' % (rid, rec.get('review'), rid))
-    hits, full, folds, notes = [], [], [], []
+                      '%s); a coordinator clears it before anyone takes it over: `%s`'
+                      % (rid, rec.get('review'), suggest.review(ctx, rid)))
+    hits, full, folds, notes, pairs = [], [], [], [], []
     if not rec.has('design'):           # a design pull claims nothing, so nothing collides
         hits = narrow.live_hits(rec.all('scope'), holding, skip=rid,
-                                branch=ctx.current_branch(), shared=shared_of(ctx))
+                                branch=ctx.current_branch(), shared=shared_of(ctx), pairs=pairs)
         full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
                                     branch=ctx.current_branch())
         folds, notes = narrow._pull_fold_hits(ctx, rec.all('scope'), holding,
@@ -345,15 +351,18 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     merge = narrow.landing_merge(ctx.root, ctx.code_main, old, since=rec.get('pulled_at'), rev=sha)
     if merge:
         raise Refusal('`%s` was pulled by %s, which has landed on %s (%s): close the record, do '
-                      'not take it over' % (rid, old, ctx.code_main, merge))
+                      'not take it over%s' % (rid, old, ctx.code_main, merge,
+                                              suggest.then(suggest.landed(ctx, rid, merge))))
     override = '%s, with `pull %s`' % (policy.row_text('pull-collision'), rid)
     if (hits or full) and not may_collide:
         raise Refusal('`%s` is a dead pull of this session, and its %s with a live pull: %s. '
-                      'Taking it over anyway is %s'
+                      'Taking it over anyway is %s%s'
                       % (rid, 'scope collides' if hits else 'resource collides',
-                         '; '.join(hits + full), override))
+                         '; '.join(hits + full), override,
+                         suggest.then(suggest.collision(ctx, rec, pairs, full))))
     if folds and not may_collide:
-        raise Refusal(narrow._fold_message(rid, folds, override))
+        raise Refusal(narrow._fold_message(rid, folds, override)
+                      + _fold_action(ctx, snap, rid, folds))
     branch = ctx.current_branch()
     today = ctx.date()
     pairs = rmod.apply_changes(rec.pairs(), [('pulled_at', [today]), ('pulled_by', [branch]),
@@ -377,14 +386,21 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     return change
 
 
-def holder_form(rec, holder, verb):
-    """How a live pull's holder stops it, for stop_pull's refusals: from the branch's worktree, or
-    from any checkout with `--as <holder>` (a coordinator that pulled with `--as` is the holder;
-    a worker on that branch did not pull it). The record's `session:` is named as `--session S`
-    when it has one, as pull_branch.refusal does."""
-    session = rec.get('session')
-    return ('from that branch, or as that branch from any checkout (backlog.py -C <store> '
-            '%s--as %s %s)' % ('--session %s ' % session if session else '', holder, verb))
+def _landed(ctx, rec):
+    """plan_narrow.landing_merge of `rec`'s dead pull for the busy refusal's action ('' for
+    none), None when git cannot say (the action is then `show`; the refusal stands)."""
+    try:
+        sha = narrow._code_main(ctx)[1]
+        return (narrow.landing_merge(ctx.root, ctx.code_main, rec.get('pulled_by'),
+                                     since=rec.get('pulled_at'), rev=sha) or '') if sha else None
+    except Failure:
+        return None
+
+
+def _fold_action(ctx, snap, rid, folds):
+    """The fold refusal's last sentence: a lead's `--as B pull` for one branch, else `show`."""
+    command, by_lead = suggest.fold(ctx, snap, rid, narrow._fold_branches(folds))
+    return (suggest.lead if by_lead else suggest.then)(command)
 
 
 def pull_session(ctx):
@@ -403,14 +419,17 @@ def _main_commit(ctx):
         return None
 
 
-def _quiet_or_refuse(quiet, refusal):
-    """The ` (<note>)` stop_pull prints for a quiet release, or Refusal(refusal) when there is no
-    `quiet` probe or it says no."""
+def _quiet_or_refuse(ctx, rid, quiet, refusal):
+    """The ` (<note>)` stop_pull prints for a quiet release, or the Refusal when there is no
+    `quiet` probe or it says no. `refusal` is `(text, how)`: `how` ends the plain refusal; a
+    quiet one ends with suggest.quiet_action instead."""
+    text, how = refusal
     if quiet is None:
-        raise Refusal(refusal)
+        raise Refusal('%s. %s' % (text, how))
     note, why = quiet()
     if note is None:
-        raise Refusal('%s. Not a quiet release either: %s' % (refusal.rstrip('.'), why))
+        raise Refusal('%s. Not a quiet release either: %s. %s'
+                      % (text, why.rstrip('.'), suggest.quiet_action(ctx, rid, why, how)))
     return ' (%s)' % note
 
 
@@ -418,7 +437,8 @@ def stop_pull(ctx, rid, holder, live, kept=True, quiet=None):
     """Whether the caller may stop `rid`'s pull by `holder` (block or release it): its holder (the
     caller's branch) may; anybody may when the pull is dead (no local branch, remote-tracking
     branch or worktree by that name: offer.live_branches), or when `ctx.liveness` finds the
-    holder's worktree dead. Refusal(live(why)) otherwise, `why` None when there is no probe;
+    holder's worktree dead. Refused otherwise with `live(why)` -> `(text, how)` (`how` the
+    holder's form, suggest.holder_form), `why` None when there is no probe;
     with `quiet` (release only: `quiet() -> (note, None) or (None, why not)`), a live pull it
     allows is stopped too, and its note goes on the `was pulled_by` line.
     Returns `(stopped, lines)`: `stopped` is the body line `Stopped on branch B at <tip>, branch
@@ -432,7 +452,8 @@ def stop_pull(ctx, rid, holder, live, kept=True, quiet=None):
     else:
         bad = branch_name_error(holder, ctx.root)
         if bad:
-            raise Refusal('%s, so what holds the pull of `%s` cannot be checked' % (bad, rid))
+            raise Refusal('%s, so what holds the pull of `%s` cannot be checked%s'
+                          % (bad, rid, suggest.then(suggest.show(ctx, rid))))
         names, why = omod.live_branches(ctx.root, ctx.remote)
         if names is None:
             raise Failure('cannot tell whether the pull of `%s` by `%s` is dead: %s'
@@ -440,10 +461,10 @@ def stop_pull(ctx, rid, holder, live, kept=True, quiet=None):
         if holder not in names:
             how = ' (dead)'
         elif ctx.liveness is None:
-            how = _quiet_or_refuse(quiet, live(None))
+            how = _quiet_or_refuse(ctx, rid, quiet, live(None))
         else:
             why, _tip = ctx.liveness(holder)
-            how = (_quiet_or_refuse(quiet, live(why)) if why is not None else
+            how = (_quiet_or_refuse(ctx, rid, quiet, live(why)) if why is not None else
                    ' (its worktree is dead)')
     lines = ['  was pulled_by: %s%s' % (holder, how)]
     if not kept:
@@ -652,10 +673,10 @@ def plan_release(snap, ctx, rid, reason, kept=True):
     if not holder:
         raise Failure('`%s` is pulled with no `pulled_by`; `check` names it' % rid)
     def live(why):
-        return ('the pull of `%s` by `%s` is live (a branch or worktree by that name exists)%s. '
-                'Its holder releases it: %s'
-                % (rid, holder, '; its tree is live: %s' % why if why else '',
-                   holder_form(rec, holder, 'release %s --reason "<why>"' % rid)))
+        return ('the pull of `%s` by `%s` is live (a branch or worktree by that name exists)%s'
+                % (rid, holder, '; its tree is live: %s' % why if why else ''),
+                'Its holder releases it: %s' % suggest.holder_form(ctx, rec, holder, 'release',
+                                                                   rid, '--reason', suggest.WHY))
     notes = []
 
     def quiet():

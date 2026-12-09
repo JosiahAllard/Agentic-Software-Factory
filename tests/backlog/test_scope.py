@@ -20,8 +20,8 @@ from kitlib.backlog.errors import Refusal, Usage
 from tests import inproc
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
 from tests.backlog import test_cli
-from tests.backlog.helpers import (ADD_WHY, BRANCH, TODAY, StoreCase, kit_json_ref, parse, priced,
-                                   rec, record_text)
+from tests.backlog.helpers import (ADD_WHY, BRANCH, TODAY, StoreCase, kit_json_ref, land_files,
+                                   parse, priced, rec, record_text)
 from tests.backlog.test_offer import snap as osnap
 
 
@@ -136,6 +136,10 @@ class InsideBareFolder(unittest.TestCase):
 class AddBroadScope(StoreCase):
     """`add` warns, never refuses, on a scope broader than the change needs."""
 
+    def setUp(self):
+        super().setUp()
+        land_files(self.repo, 'docs/backlog.md', 'kitlib/backlog/plan.py')
+
     def add(self, summary, scopes, body=None):
         return self.verb('add', 'NEW', summary, scopes, found_on='none',
                          why_not_folded='it needs the owner to choose', body=body)
@@ -189,6 +193,7 @@ class AddBroadScope(StoreCase):
 
 LIST = 'docs/layer.md'          # a list file many records add a line to
 SHARED = (LIST,)
+FOLDER = 'docs/ref/'            # a folder of append-only files (an entry ending `/`)
 
 
 class SharedPathPairs(unittest.TestCase):
@@ -215,15 +220,32 @@ class SharedPathPairs(unittest.TestCase):
         self.assertTrue(smod.members_collide('docs/**', 'docs/other.md', SHARED))
         self.assertTrue(smod.members_collide('docs/**', 'docs/**', SHARED))
 
-    def test_a_glob_or_a_folder_is_no_shared_path(self):
+    def test_a_glob_is_no_shared_path_and_a_folder_ends_with_a_slash(self):
         self.assertIsNone(smod.shared_path_error(LIST))
-        for bad, word in (('docs/**', 'glob'), ('docs/*.md', 'glob'), ('docs/', 'folder'),
-                          ('none', 'none'), ('/abs.md', '')):
+        self.assertIsNone(smod.shared_path_error(FOLDER))
+        for bad, word in (('docs/**', 'glob'), ('docs/*.md', 'glob'), ('docs/ref/**', 'glob'),
+                          ('none', 'none'), ('/abs.md', ''), ('/', '')):
             why = smod.shared_path_error(bad)
             self.assertIsNotNone(why, bad)
             self.assertIn(word, why, bad)
         # A glob in the set exempts nothing.
         self.assertTrue(smod.members_collide('docs/**', 'docs/a.md', ('docs/**',)))
+
+    def test_a_folder_entry_exempts_every_member_inside_it(self):
+        shared = (FOLDER,)
+        for a, b in (('docs/ref/a.md', 'docs/ref/a.md'), ('docs/ref/**', 'docs/ref/b.md'),
+                     ('docs/**', 'Docs/Ref/A.md'), ('docs/ref', 'docs/ref/**'),
+                     ('docs/ref/**', 'docs/**')):
+            self.assertTrue(smod.members_collide(a, b), (a, b))
+            self.assertFalse(smod.members_collide(a, b, shared), (a, b))
+        # Over the folder, or beside it, still collides.
+        for a, b in (('docs/**', 'docs/other.md'), ('docs/**', 'docs/**'),
+                     ('docs/reference.md', 'docs/reference.md'), ('docs', 'docs/x.md')):
+            self.assertTrue(smod.members_collide(a, b, shared), (a, b))
+        # A path no scope member may be (a changed file) is read, never raised on.
+        self.assertTrue(smod.is_shared('docs/ref/[id].js', shared))
+        self.assertFalse(smod.is_shared('pages/[id].js', shared))
+        self.assertFalse(smod.is_shared('docs/ref/a.md', (LIST,)))
 
     def test_the_set_is_read_only_for_a_pair_that_collides_without_it(self):
         def boom():
@@ -257,6 +279,37 @@ class SharedPathCallers(unittest.TestCase):
         self.assertEqual([p.rec.id for p in passed], ['BBB'])
         self.assertIn('scope area/hold/x.py collides with area/hold/**', passed[0].why)
 
+    def test_records_sharing_only_a_shared_folder_are_offered_without_a_wait(self):
+        # P (p4, live) and H (p3, open) share only a file in the shared folder: without the list
+        # H waits on the lower pull; with it H is offered and pullable. A shared ordinary file
+        # still holds.
+        p = priced('P', priority='4', state='pulled', pulled_at=TODAY, pulled_by='kit/p',
+                   scope=['docs/ref/census.tsv', 'kit/p.py'])
+        for other, held in (('docs/ref/census.tsv', False), ('kit/p.py', True)):
+            with self.subTest(other=other):
+                s = osnap(p, priced('H', priority='3', scope=[other, 'kit/h.py']))
+                live = [s.get('P')]
+                (offers, passed), _b, _r = omod.next_offer(s, live)
+                self.assertEqual(offers, [])
+                self.assertIn('p3 waits on p4 pull P on kit/p', passed[0].why)
+                (offers, passed), _b, _r = omod.next_offer(s, live, shared=(FOLDER,))
+                self.assertEqual([o.rec.id for o in offers], [] if held else ['H'])
+                self.assertEqual([r.id for x in passed for r in x.waits], ['P'] if held else [])
+                hits = plan_narrow.live_hits([other, 'kit/h.py'], live, shared=(FOLDER,))
+                self.assertEqual(len(hits), 1 if held else 0)
+
+    def test_split_all_keeps_a_shared_folder_and_reads_an_unscopable_protected_path(self):
+        # The candidate also collides outside the folder (docs/x.md), so split_all runs; the
+        # live branch changed docs/ref/[id].js, a path no scope member may be.
+        tree = TREE + ['docs/ref/[id].js', 'docs/ref/a.md']
+        held = osnap(pulled('HOLD', ['docs/x.md', 'docs/ref/a.md'])).get('HOLD')
+        protected = ['docs/x.md', 'docs/ref/[id].js']
+        out, why = omod.split_all(['docs/**'], [(held, protected, True)], tree,
+                                  shared=(FOLDER,))
+        self.assertIsNone(why)
+        self.assertEqual(out.keep, ['docs/ref/**', 'docs/y.md'])
+        self.assertEqual(out.c_changes, [('docs/**', ['docs/x.md'], out.keep)])
+
     def test_pull_live_hits_exempt_the_listed_path_and_report_the_share(self):
         held = rparse(pulled('HOLD', LIST))
         self.assertEqual(len(plan_narrow.live_hits(['docs/**'], [held])), 1)
@@ -274,7 +327,7 @@ class SharedPathCallers(unittest.TestCase):
         self.assertEqual(len(by[checkmod.PULL_RECORDS].warnings), 1)
         self.assertNotIn(checkmod.SHARED_PATHS, by)
         entries = [(LIST, None), ('docs/**', smod.shared_path_error('docs/**')),
-                   ('docs', '`docs` is a folder: a shared path is one literal file')]
+                   ('docs', '`docs` is a folder: write it `docs/`')]
         by = {r.name: r for r in checkmod.check_store(s, shared=entries)}
         self.assertEqual(by[checkmod.PULL_RECORDS].warnings, [])
         res = by[checkmod.SHARED_PATHS]
@@ -481,18 +534,35 @@ class SharedPathsCli(unittest.TestCase):
         self.assertIn('.kit.json "backlog".shared_paths:0 cannot read: ', fails[0])
         self.assertTrue(out.rstrip().endswith('RED'), out)
 
-    def test_check_refuses_a_glob_or_a_folder(self):
+    def test_check_refuses_a_glob_or_a_folder_without_its_slash(self):
         self.repo.write('docs/layer.md', 'one line\n')
         kit_json_ref(self.repo, {'backlog': {'shared_paths': ['docs/**', 'docs']}})
         rc, out = self.run_tool('check')
         self.assertEqual(rc, 1, out)
         self.assertIn('`docs/**` is a glob', out)
-        self.assertIn('`docs` is a folder', out)
+        self.assertIn('`docs` is a folder: write it `docs/`', out)
         self.assertIn('passed over AAA', self.ok('next'))     # neither exempts anything
-        kit_json_ref(self.repo, {'backlog': {'shared_paths': [LIST]}})
-        rc, out = self.run_tool('check')
+        for entry in (LIST, 'docs/'):
+            with self.subTest(entry=entry):
+                kit_json_ref(self.repo, {'backlog': {'shared_paths': [entry]}})
+                rc, out = self.run_tool('check')
+                self.assertEqual(rc, 0, out)
+                self.assertIn('shared paths', out)
+
+    def test_a_shared_folder_frees_next_and_pull_against_a_changed_file_in_it(self):
+        # HOLD's branch changed a file in the folder, so the fold checks read it too.
+        self.repo.git('checkout', '-q', 'tools/hold')
+        self.repo.write(LIST, 'one line\n')
+        self.repo.git('add', '-A')
+        self.repo.git('commit', '-q', '-m', 'work on tools/hold')
+        self.repo.git('checkout', '-q', '-f', 'main')
+        kit_json_ref(self.repo, {'backlog': {'shared_paths': ['docs/']}})
+        out = self.ok('next')
+        self.assertNotIn('passed over AAA', out)
+        self.assertIn('    shares docs/** with HOLD (shared path)', out)     # AAA's member is in it
+        rc, out = self.run_tool('--as', 'tools/take', 'pull', 'AAA')
         self.assertEqual(rc, 0, out)
-        self.assertIn('shared paths', out)
+        self.assertIn('pulled_by: tools/take', self.ok('show', 'AAA'))
 
 
 # --- the indexed collision and complement against the pairwise code they replaced ------------

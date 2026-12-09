@@ -104,37 +104,59 @@ def broad_scope_warning(members):
             'work will touch' % ', '.join('`%s`' % m for m in broad)]
 
 
+def missing_path_warning(missing, rev):
+    """`['WARNING: ...']` naming each scope member in `missing` (one no tracked path at the code
+    main `rev` equals or lies under), else []. Pure: the caller prints it and still writes."""
+    if not missing:
+        return []
+    return ['WARNING: scope %s matches no file or folder at the code main %s (filed anyway; fine '
+            'for a planned new file, else check the path)'
+            % (', '.join('`%s`' % m for m in missing), rev)]
+
+
 def shared_path_error(path):
-    """None when `path` may be a `.kit.json` "backlog".shared_paths entry: one literal file, a
-    repo-root-relative path with no glob and no wildcard character; else why not. Whether it names
-    a folder in the tree is the caller's to ask (opener.repo_shared_paths). Pure."""
+    """None when `path` may be a `.kit.json` "backlog".shared_paths entry: one literal file, or a
+    folder written with a trailing `/`, a repo-root-relative path with no glob and no wildcard
+    character; else why not. Whether an entry with no `/` names a folder in the tree is the
+    caller's to ask (opener.repo_shared_paths). Pure."""
     if not isinstance(path, str):
         return 'not a string'
     if path.endswith(GLOB_SUFFIX) or any(ch in WILDCARD_CHARS for ch in path):
-        return '`%s` is a glob: a shared path is one literal file' % path
-    if path.endswith('/'):
-        return '`%s` is a folder: a shared path is one literal file' % path
-    if path.casefold() == NONE:
+        return ('`%s` is a glob: a shared path is one literal file or a folder ending `/`'
+                % path)
+    bare = path[:-1] if path.endswith('/') else path
+    if bare.casefold() == NONE:
         return '`%s` reads as the `none` sentinel' % path
-    return path_shape_error(path, 'shared path')
+    return path_shape_error(bare, 'shared path')
 
 
 def is_shared(member, shared):
-    """True when scope member `member` IS one of the shared paths `shared` (casefolded, as members
-    compare): a literal member, never a glob and never `none`."""
-    if not shared or member == NONE or member.endswith(GLOB_SUFFIX):
+    """True when `member` IS one of the shared paths `shared`, or lies in one ending `/` (a
+    folder), casefolded as members compare; never `none`. A literal entry matches a literal member
+    only; a folder entry also matches a bare folder or an `x/**` glob inside it. `member` is not
+    validated (offer.split_all asks it of changed paths such as `pages/[id].js`)."""
+    if not shared or member == NONE:
         return False
-    folded = member.casefold()
-    return any(folded == s.casefold() for s in shared)
+    glob = member.endswith(GLOB_SUFFIX)
+    parts = member_base(member).casefold().split('/')
+    for s in shared:
+        if s.endswith('/'):
+            folder = s[:-1].casefold().split('/')
+            if parts[:len(folder)] == folder:
+                return True
+        elif not glob and parts == s.casefold().split('/'):
+            return True
+    return False
 
 
 def members_collide(a, b, shared=()):
     """True iff one member's component list is a prefix of the other's. Component-wise, so
     `Foo.java` and `Foobar.java` are clear; over-approximate by design. A tab a member already
     holds is an ordinary character here. `shared` (`.kit.json` "backlog".shared_paths): a pair
-    where either member IS a shared path does not collide (`x/**` against a shared `x/f`
-    included); both members are still validated first, and `shared` is only asked of a pair that
-    collides without it (a lazy `shared` is read only then)."""
+    where either member IS a shared path or lies in a shared folder (is_shared) does not collide
+    (`x/**` against a shared `x/f` included); both members are still validated first, and
+    `shared` is only asked of a pair that collides without it (a lazy `shared` is read only
+    then)."""
     for m in (a, b):
         err = scope_member_error(m, tab_ok=True)
         if err is not None:

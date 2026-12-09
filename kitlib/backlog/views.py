@@ -24,6 +24,7 @@ from . import orphans as orphanmod
 from . import plan as pmod
 from . import plan_narrow
 from . import record as rmod
+from . import suggest
 from . import unblocks as umod
 from .errors import Usage
 
@@ -97,7 +98,8 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
     if held.cycle_line():
         out(held.cycle_line())
     for p in passed:
-        out('  passed over %s (rank %s): %s' % (p.rec.id, p.rank, p.why))
+        out('  passed over %s (rank %s): %s -> next: `%s`'
+            % (p.rec.id, p.rank, p.why, suggest.row(ctx, snap, p, offers)))
     if cap is None or len(offers) < cap:
         # A short offer under --session: the records it never offers are other sessions'.
         note = b.session_note(ctx.session, len(offers))

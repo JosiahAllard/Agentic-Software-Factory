@@ -234,8 +234,8 @@ class CodeReview(unittest.TestCase):
                 self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
 
     def test_a_pre_turn_opening_stays_refused(self):
-        """A context or settings row before the first start (the opening Codex 0.174 does not write for a
-        fork-none child: its rows follow `task_started`) is refused."""
+        """A context or settings row before the first start is refused (in the one 0.174.0-alpha.17
+        sample, T-720, a fork-none child's rows follow `task_started`)."""
         rows = records()
         settings = {'type': 'thread_settings_applied', 'thread_id': CHILD,
                     'thread_settings': {'model': MODEL, 'reasoning_effort': 'high', 'approval_policy': 'never',
@@ -270,16 +270,19 @@ class CodeReview(unittest.TestCase):
     def test_a_0174_rollout_that_is_not_read_only_stays_refused(self):
         rows = [json.loads(line) for line in (FIXTURES / 'sendback_2_cli174.jsonl').read_text('utf-8').splitlines()]
         rid = rows[0]['payload']['id']
-        cases = {'sandbox': ('turn_context', lambda p: p.update(sandbox_policy={'type': 'workspace-write'})),
-                 'context profile': ('turn_context', lambda p: p.update(permission_profile={'type': 'disabled'})),
+        context, applied = 'unsupported analyst permissions', 'contradictory applied thread settings'
+        cases = {'sandbox': ('turn_context', lambda p: p.update(sandbox_policy={'type': 'workspace-write'}), context),
+                 'context profile': ('turn_context', lambda p: p.update(permission_profile={'type': 'disabled'}), context),
                  'applied profile': ('thread_settings_applied',
-                                     lambda p: p['thread_settings'].update(permission_profile={'type': 'disabled'}))}
-        for name, (kind, change) in cases.items():
+                                     lambda p: p['thread_settings'].update(permission_profile={'type': 'disabled'}),
+                                     applied)}
+        for name, (kind, change, reason) in cases.items():
             with self.subTest(name):
                 changed = deepcopy(rows)
                 change(next(r['payload'] for r in changed if kind in (r['type'], r['payload'].get('type'))))
                 plant(self.home, changed, child=rid)
-                self.assertEqual(ADAPTER.agent_code_review()(rid, self.env).status, 'unverifiable')
+                got = ADAPTER.agent_code_review()(rid, self.env)
+                self.assertEqual((got.status, got.reason), ('unverifiable', reason))
 
     def test_real_fixtures_are_scrubbed(self):
         uuid = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', re.I)

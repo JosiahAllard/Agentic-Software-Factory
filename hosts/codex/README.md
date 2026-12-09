@@ -13,7 +13,7 @@ plugin and the agent roles (docs/plugin-source.md "Codex").
 |---|---|---|
 | Registry entry | `hosts.json` `codex` | Windows and Linux; hooks PreToolUse, SessionStart, PostCompact, SubagentStart; no ask; no subagent identity in hooks; MCP; skills; TOML agents |
 | Hook entry | the plugin `pm-kit-hooks` (`shell/hooks-plugin/`, fixed bytes, not rendered): its stub `pm_kit_hook.py` runs `boot/hook.py codex <event>`, the kit's one entry, from the `pm-kit` export Codex installed beside it (docs/plugin-source.md "Codex hooks plugin") | no call passes before boot (`fast_path: none`: a Codex chat is never the owner, so even a tool `hosts.json` `hook.guarded_tools` leaves out goes to the guard); every PreToolUse goes through `kitlib.hookrun.main` (`ADAPTER.DEADLINE`, 7 s for the whole call, boot included) with Codex's parse, screen and render; a start event adds the kit header (and a coordinator's start checks, `ADAPTER.start_text`) |
-| Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools, `apply_patch` through the shell, calls the guard cannot fully judge (no named shell, cmd.exe, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused |
+| Hook policy | `adapter/policy.py` | a marked session: unknown tools, other MCP servers' tools, `apply_patch` through the shell, calls the guard cannot fully judge (a named cmd.exe or unreadable shell, a TTY, fed input) and a read, test or lander role's edits in its own checkout refused; a call that names no shell is read in each shell it may run in ("Shell readings") |
 | Agents | `shell/agents/kit-<role>.toml` | every role, rendered from `content/` (`python tools/render_content.py`), each agent file opening with the generated-file line; the skills are not copied: Codex loads `content/skills/` and each `content/packs/<pack>/skills/` from the export; the guard refuses a hand edit (docs/guard-jail-roles.md "Generated files"); a plugin cannot carry them, so the Codex refresh step copies them into `<CODEX_HOME>\agents` when `pm-kit` is current or added, and removes a retired role it wrote, never touching another file there (`adapter/plugin_install.py` `install_agents`) |
 | Manifests | `shell/plugin.json`, `shell/mcp.json`; the hooks plugin's `shell/hooks-plugin/hooks/hooks.json` | `plugin.json` and `mcp.json` rendered from `kit.json`; the plugin export places `shell/plugin.json` at `.codex-plugin/plugin.json`, stamped, and its paths (`./content/skills/`, each pack's `./content/packs/<pack>/skills/` that holds a skill, `mcp.json`) are from the export folder's root (docs/plugin-source.md "Codex"); it names no hooks. The hooks plugin is written by hand and pinned, held equal to the renderer's `hooks()` (tests/pluginsource/test_codex_hooks.py) |
 | Lock MCP | `shell/mcp/lock_server.py` | the lock's read tools, server `machine-lock`, run without an approval prompt (`default_tools_approval_mode = "approve"`, in mcp.json and the launcher's override; not verified from mcp.json, docs/mcp-port.md "Not verified"); the lock server has no write tools on any host (docs/lock-mcp.md "No write tools"), and `adapter/lock.py` lists and answers nothing else |
@@ -37,7 +37,9 @@ inherits the parent's `PM_KIT_ROLE`. So the kit holds every edit, shell and MCP 
 session as an agent of its mark's role (`kitlib.hookrun.main`, agent `unidentified`): the
 main-checkout rule and the write jail apply to it as to a subagent on any host, and the role policy
 by its mode. A Codex coordinator therefore cannot edit the main checkout or land from it:
-stricter than the default host, where a launched lead's main session may. An **unmarked** chat, the one no launcher started,
+stricter than the default host, where a launched lead's main session may. Its refusals' tag reads
+`role=subagent` (the tag names a main session or an agent, not the kit role); the role policy
+judges it with agent role `coordinator`. An **unmarked** chat, the one no launcher started,
 skips the hook policy but not the shared rules, and the guard holds it two ways (docs/guard-fallback.md
 "Session mark"):
 
@@ -67,13 +69,40 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   literal, `cmd /c '<text>'`, so no PowerShell comment or quote hides part of it), and the shared
   git rules (reset --hard, a force push or a push to main, commit -a, clean, checkout -- .) apply
   to it. A command built from a variable (`call %G% ...`) or words joined by a caret are not
-  modelled, as with `cmd /c` on the default host. A marked session refuses cmd.exe.
-- A call that names no shell is judged as PowerShell.
+  modelled, as with `cmd /c` on the default host. A marked session refuses a call that names cmd.exe.
+- A call that names no shell is judged in each reading below, marked or not; a program named as the
+  command (python.exe, node, wsl) runs its own text, which no reading judges, as on every host.
+
+## Shell readings
+
+Codex's PreToolUse payload does not carry the shell the model named (observed, "Not verified"), so
+`adapter/events.py` reads a shell call that names none in each shell it may run in, the host's
+default first: on Windows PowerShell, bash (Git Bash) and cmd.exe, whose reading is the text's
+first line only (all `cmd /c` runs: measured on Windows 11, a caret does not join lines and a quote
+does not span them), judged as `cmd /c '<line>'`; on Linux bash, then PowerShell. Each reading is
+judged in full (`kitlib.hookrun.main`) and any reading's deny refuses the call, saying `Read as
+<reading>` and that reading's Instead hint. A later reading gives no `unreadable` or `unplaced`
+result (another dialect's parser noise), whatever their mode; its other warnings reach the agent,
+saying which reading. The refusal log records the reading that refused. Three readings take about
+0.02-0.13 s a call against the hook's 7 s.
+
+What a reading refuses that its own shell would run, and the ordinary form that passes:
+
+- bash: a PowerShell here-string assigned to a variable (`$t = @'...'@`), whose body bash reads as
+  commands. Instead: pipe the here-string into its cmdlet (`@'...'@ | Set-Content ...`), or
+  apply_patch.
+- cmd.exe: `& | < >` inside single quotes on the first line (cmd has no single quote, so
+  `'a > b'` is a redirect). Instead: double quotes.
+- PowerShell: a Git Bash heredoc, whose body PowerShell reads as commands. Instead: a PowerShell
+  here-string piped into its cmdlet, or apply_patch (on Linux: apply_patch, or on Windows the
+  here-string).
 
 ## Not verified
 
-- **Hook payloads.** The shapes come from the Codex hooks documentation and the branch's tests. No
-  payload from an installed client was captured; the MCP tool-name format (`mcp__<server>__<tool>`),
+- **Hook payloads.** The shapes come from the Codex hooks documentation and the branch's tests. One
+  live fact is observed (T-719, 2026-12-09, CLI 0.167.0-alpha.4.1): a shell call reaches PreToolUse
+  as tool `Bash` with no `shell`, so the old "names no shell" refusal met every marked call ("Shell
+  readings"); the exact `tool_input` keys are inferred. No full payload was captured; the MCP tool-name format (`mcp__<server>__<tool>`),
   the session variable (`CODEX_THREAD_ID`) and the tool names the rendered roles show
   (`adapter/content.py` `TOOLS`) are inferred. Agent spawning and messaging are refused in a marked
   session; the rendered roles say so where they name them. `adapter/evidence.py` checks a captured
@@ -102,12 +131,13 @@ What an unmarked chat leaves unjudged (a trade-off: the chat keeps an interactiv
   strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
-- **The coordinator root's mark (INFERRED; owner-run live check pending).**
+- **The coordinator root's mark (partly observed).**
   `launch.py start --host codex` (docs/launcher.md "Another host") opens a window that sets `PM_KIT_ROLE=coordinator` and `PM_KIT_HOST=codex` and
   runs `codex` with hooks on and both set again by `shell_environment_policy.set`
-  (`adapter/launcher.py` `root_command`); the script and command are pinned by tests only. Not yet
-  run live: that its SessionStart hook shows "Shared start checks (coordinator)", and that a
-  lead-row backlog write audits role `coordinator`. On Windows PowerShell 5.1 the `-c` values'
+  (`adapter/launcher.py` `root_command`). Observed live (T-719, 2026-12-09, CLI 0.167.0-alpha.4.1):
+  the mark reaches the SessionStart and PreToolUse hooks, and PreToolUse judged the session as
+  marked. Not yet run
+  live: that a lead-row backlog write audits role `coordinator`. On Windows PowerShell 5.1 the `-c` values'
   inner double quotes may reach `codex` stripped; Codex then reads the bare value as a string,
   which is the same value.
 

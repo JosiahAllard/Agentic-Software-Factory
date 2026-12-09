@@ -69,10 +69,17 @@ lives here once:
         prints.
 
 The adapter is kitlib.host.HostAdapter. Its parse may return one Action or a tuple of them, for a
-host whose one tool call acts on several targets (one patch that adds, deletes and renames files):
+host whose one tool call acts on several targets (one patch that adds, deletes and renames files),
+or whose one shell call may run in several shells (a payload that does not name its shell: one
+Action per reading, each naming its shell in Action.reading, the host's default first):
 each is judged, and the first deny decides, else the first ask, else allow (carrying every
-warning a warn-mode rule gave, kitlib.guard.modes, for the adapter to render). An empty tuple is
-refused (fail closed). run() also reads four optional attributes:
+warning a warn-mode rule gave, kitlib.guard.modes, for the adapter to render). A reading after the
+first gives no result for the rules that only say its dialect's parser could not read or place
+the text (NOISE: their warning, or their deny when the owner sets them to deny); its other
+results say `Read as <reading>`. An empty tuple is refused (fail closed). The refusal log records
+the Action whose deny decided. run() also reads five optional attributes:
+`reading_hint(action)` (the host's Instead hint for a reading's deny, '' for none: the deny says
+`Read as <reading>` with it, the first reading's only when it has one),
 `tool_context(event_name, text, rendered)` (the stdout text that is `rendered`, the adapter's own
 answer to the verdict, with `text` added to the agent's context, for the header-update line of any
 verdict; no tool_context: that host gets no line),
@@ -195,16 +202,62 @@ def unidentified(adapter, action, environ):
     return dataclasses.replace(action, agent=UNIDENTIFIED, agent_role=mark)
 
 
-def _judge(adapter, guard, actions, environ, deadline, started=None):
+# The rules that say only that one dialect's parser could not read or place a command: from a
+# reading after the first (Action.reading) they are noise about a shell the call most likely does
+# not run in, so they give no result there, whatever mode the owner sets them to.
+NOISE = ('unreadable', 'unplaced')
+
+
+def _unnoised(d):
+    """`d` from a reading after the first without its NOISE results: None for a NOISE rule's deny or
+    ask; an allow keeps only its other warnings (each ends in its rule's tag, kitlib.guard.rules
+    WARNING and rules_base.TAG), and with none left is a plain allow."""
+    if d.rule in NOISE:
+        return None
+    if d.verdict != 'allow' or not d.reason:
+        return d
+    from kitlib.guard.rules import WARNING
+    from kitlib.guard.rules_base import TAG
+    tagged = re.compile(re.escape(TAG) % (r'([^\s\]]+)', r'[^\]]*'))
+    text = d.reason[len(WARNING):] if d.reason.startswith(WARNING) else d.reason
+    kept, start = [], 0
+    for m in tagged.finditer(text):
+        if m.group(1) not in NOISE:
+            kept.append(text[start:m.end()].strip())
+        start = m.end()
+    if text[start:].strip():
+        kept.append(text[start:].strip())       # a note with no tag (modes.note) is kept
+    if not kept:
+        return dataclasses.replace(d, rule='', reason='', instead='')
+    return dataclasses.replace(d, reason=WARNING + ' '.join(kept))
+
+
+def _read_as(adapter, action, d, later):
+    """`d` from a reading (Action.reading) said as one: `Read as <reading>` and the adapter's
+    reading_hint before its reason, for a deny or an ask from any reading and a warning from a
+    later one; the first reading's only when it has a hint. Else `d` unchanged."""
+    if not getattr(action, 'reading', '') or (d.verdict == 'allow' and not d.reason):
+        return d
+    tell = getattr(adapter, 'reading_hint', None)
+    hint = tell(action) if tell is not None and d.verdict != 'allow' else ''
+    if not later and not hint:
+        return d
+    said = 'Read as %s, one shell this call may run in (its payload does not name the shell)' % action.reading
+    return dataclasses.replace(d, reason='%s%s: %s' % (said, '; %s' % hint if hint else '', d.reason))
+
+
+def _judge(adapter, guard, actions, environ, deadline, started=None, decided=None):
     """The Decision on every Action of one call: the host's screen, then the guard, for each; the
-    first deny decides, else the first ask, else allow. `deadline` (seconds; None: none) is the
-    budget for the whole call, every Action's guard together. None when the guard was still
-    deciding when it ran out. `started`: run's."""
+    first deny decides, else the first ask, else allow. A reading after the first gives no NOISE
+    result, and every reading's result says which it is (_read_as). `deadline` (seconds; None:
+    none) is the budget for the whole call, every Action's guard together. None when the guard was
+    still deciding when it ran out. `started`: run's. `decided`, a list, gets the Action whose
+    deny decided."""
     screen = getattr(adapter, 'screen', None)
     review = getattr(adapter, 'agent_review', None)     # the design review reader's maker (Ctx.agent_review)
     end = None if deadline is None else (time.monotonic() if started is None else started) + deadline
     found = []
-    for action in actions:
+    for i, action in enumerate(actions):
         action = unidentified(adapter, action, environ)
         d = screen(action, environ) if screen is not None else None
         if d is None or d.verdict == 'allow':
@@ -212,7 +265,14 @@ def _judge(adapter, guard, actions, environ, deadline, started=None):
             d = _decide(guard, action, environ, lambda: adapter.profile, left, review=review)
             if d is None:
                 return None
+        if i and getattr(action, 'reading', ''):
+            d = _unnoised(d)                    # another dialect's parser noise: no result
+            if d is None:
+                continue
+        d = _read_as(adapter, action, d, bool(i))
         if d.verdict == 'deny':
+            if decided is not None:
+                decided.append(action)
             return d
         found.append(d)
     ask = next((d for d in found if d.verdict == 'ask'), None)
@@ -265,6 +325,7 @@ def run(adapter, event_name, stdin, stdout, environ=None, entry=None, deadline=N
     environ = os.environ if environ is None else environ
     entry = (entry or sys.argv[0] or 'hook').replace(os.sep, '/')
     payload = action = error = None
+    decided = []
     stage = 'payload'
     try:
         payload = json.loads(stdin.read() or '{}')
@@ -277,7 +338,7 @@ def run(adapter, event_name, stdin, stdout, environ=None, entry=None, deadline=N
         from kitlib import guard
         ready(guard)
         stage = 'decide'
-        decision = _judge(adapter, guard, actions, environ, deadline, started)
+        decision = _judge(adapter, guard, actions, environ, deadline, started, decided)
         if decision is None:                    # still deciding at the deadline
             role = _role(adapter, payload, action)
             decision = Decision('deny', TIMEOUT, 'The kit guard did not decide within %s s, so it cannot clear '
@@ -301,15 +362,17 @@ def run(adapter, event_name, stdin, stdout, environ=None, entry=None, deadline=N
         except Exception:
             pass
     if decision.verdict == 'deny':
-        _log(adapter, payload, action, decision, environ, error)
+        _log(adapter, payload, decided[0] if decided else action, decision, environ, error)
     return code
 
 
 def _log(adapter, payload, action, decision, environ, error=None):
     """The refusal log's line for the deny run() answered (kitlib.guard.refusal_log), once the
-    answer is written: the call's first Action as the guard judged it (unidentified()), and its
-    role, or None and the payload's role when parse refused the payload; `error`, a guard-error's
-    error_kind token. Never raises: the line is a record, not part of the answer."""
+    answer is written: the Action whose deny decided (the refusing target or reading) as the guard
+    judged it (unidentified()), and its role, or None and the payload's role when parse refused the
+    payload; `error`, a guard-error's error_kind token. On the timeout and guard-error paths no
+    Action decided: the line records the call's first Action (None when parse refused the payload).
+    Never raises: the line is a record, not part of the answer."""
     try:
         from kitlib.guard import refusal_log
         first = action[0] if isinstance(action, tuple) and action else action

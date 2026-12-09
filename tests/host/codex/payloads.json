@@ -172,6 +172,85 @@
    }
   },
   {
+   "name": "bash-no-shell-windows",
+   "event": "PreToolUse",
+   "platform": "windows",
+   "payload": {
+    "session_id": "019a0000-0000-7000-8000-000000000000",
+    "transcript_path": "C:/home/u/.codex/sessions/2026/12/09/rollout-019a0000-0000-7000-8000-000000000000.jsonl",
+    "cwd": "C:/r",
+    "model": "gpt-6.1-sol",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "Get-Content -Raw -LiteralPath 'C:/r/hosts/codex/shell/agents/kit-coordinator.toml'"
+    },
+    "tool_use_id": "call_1"
+   },
+   "actions": [
+    {
+     "kind": "shell",
+     "tool": "Bash",
+     "command": "Get-Content -Raw -LiteralPath 'C:/r/hosts/codex/shell/agents/kit-coordinator.toml'",
+     "cwd": "C:/r",
+     "shell": "powershell",
+     "reading": "PowerShell"
+    },
+    {
+     "kind": "shell",
+     "tool": "Bash",
+     "command": "Get-Content -Raw -LiteralPath 'C:/r/hosts/codex/shell/agents/kit-coordinator.toml'",
+     "cwd": "C:/r",
+     "shell": "bash",
+     "reading": "bash"
+    },
+    {
+     "kind": "shell",
+     "tool": "Bash",
+     "command": "cmd /c 'Get-Content -Raw -LiteralPath ''C:/r/hosts/codex/shell/agents/kit-coordinator.toml'''",
+     "cwd": "C:/r",
+     "shell": "powershell",
+     "reading": "cmd.exe"
+    }
+   ]
+  },
+  {
+   "name": "exec-command-no-shell-linux",
+   "event": "PreToolUse",
+   "platform": "linux",
+   "payload": {
+    "session_id": "019a0000-0000-7000-8000-000000000000",
+    "transcript_path": "/r/.codex/sessions/2026/12/09/rollout-019a0000-0000-7000-8000-000000000000.jsonl",
+    "cwd": "/r/.codex/worktrees/w",
+    "model": "gpt-6.1-sol",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "exec_command",
+    "tool_input": {
+     "cmd": "git status\ngit log -1",
+     "yield_time_ms": 1000
+    },
+    "tool_use_id": "call_1"
+   },
+   "actions": [
+    {
+     "kind": "shell",
+     "tool": "exec_command",
+     "command": "git status\ngit log -1",
+     "cwd": "/r/.codex/worktrees/w",
+     "shell": "bash",
+     "reading": "bash"
+    },
+    {
+     "kind": "shell",
+     "tool": "exec_command",
+     "command": "git status\ngit log -1",
+     "cwd": "/r/.codex/worktrees/w",
+     "shell": "powershell",
+     "reading": "PowerShell"
+    }
+   ]
+  },
+  {
    "name": "exec-command-workdir",
    "event": "PreToolUse",
    "payload": {

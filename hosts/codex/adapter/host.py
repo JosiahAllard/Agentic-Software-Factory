@@ -8,6 +8,8 @@ hands it to kitlib.hookrun.main.dispatch.
   parse(event_name, payload)   hosts.codex.adapter.events.parse (a tuple for apply_patch)
   agent(payload)               None: Codex's hooks carry no subagent identity
   screen(action, environ)      hosts.codex.adapter.policy.screen, Codex's own policy
+  reading_hint(action)         hosts.codex.adapter.events.reading_hint: the Instead hint a deny from
+                       one reading of a call that names no shell carries (kitlib.hookrun.main)
   render(event_name, decision) (stdout, exit code): nothing for an allow, a warned one too (a
                        warn-mode rule's warning, kitlib.guard.modes, is not shown); for a deny Codex's
                        permission JSON, {"hookSpecificOutput": {"hookEventName",
@@ -82,6 +84,10 @@ class CodexAdapter(object):
     @staticmethod
     def screen(action, environ):
         return policy.screen(action, environ)
+
+    @staticmethod
+    def reading_hint(action):
+        return events.reading_hint(action)
 
     def render(self, event_name, decision):
         decision = degrade(decision, self.capabilities)

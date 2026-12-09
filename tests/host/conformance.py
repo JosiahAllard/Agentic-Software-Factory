@@ -19,7 +19,10 @@ What a subclass supplies:
                     "cases": [{"name", "event", "payload", "action": {Action field: value}}]: the
                               Action the payload must parse into, whole (fields left out are the
                               Action defaults); or "actions": [{...}, ...] for a call that acts on
-                              several targets, which parse returns as a tuple in that order
+                              several targets or is read in several shells (Action.reading), which
+                              parse returns as a tuple in that order; "platform" (optional): the
+                              kitlib.platform.NAME the case was recorded on, held while it is parsed
+                              and run
                     "malformed": [{"event", "payload"}]: payloads parse must refuse
                     "render": [{"event", "decision": {verdict, rule, reason, instead}, "stdout",
                               "code"}]: the host's exact output for a decision
@@ -40,6 +43,7 @@ host adds no hook script. The entry is run here in-process over the host's recor
 Every check reads hosts.json and the adapter's own answers; none names a host.
 """
 import ast
+import contextlib
 import dataclasses
 import importlib.util
 import io
@@ -157,6 +161,15 @@ class HostConformance(object):
     def parsed(got):
         return list(got) if isinstance(got, tuple) else [got]
 
+    @staticmethod
+    def on(case):
+        """The platform `case` was recorded on held (its "platform"), else the machine's."""
+        return mock.patch('kitlib.platform.NAME', case['platform']) if 'platform' in case else contextlib.nullcontext()
+
+    def parse(self, case):
+        with self.on(case):
+            return self.adapter.parse(case['event'], case['payload'])
+
     def cases(self, event=None, kind=None):
         return [c for c in self.fixtures['cases'] if (event is None or c['event'] == event)
                 and (kind is None or 'action' in c and c['action']['kind'] == kind)]
@@ -209,9 +222,9 @@ class HostConformance(object):
     def test_every_recorded_payload_parses_into_its_action(self):
         for c in self.cases():
             with self.subTest(case=c['name']):
-                got = self.adapter.parse(c['event'], c['payload'])
+                got = self.parse(c)
                 if 'actions' in c:
-                    self.assertIsInstance(got, tuple, 'a several-target call parses into a tuple')
+                    self.assertIsInstance(got, tuple, 'a several-target or several-reading call parses into a tuple')
                 else:
                     self.assertIsInstance(got, Action)
                 self.assertEqual(self.parsed(got), self.expected(c))
@@ -220,7 +233,7 @@ class HostConformance(object):
                     self.assertEqual([a.kind for a in self.parsed(got)], [role])
 
     def test_subagent_identity_is_carried_only_when_declared(self):
-        parsed = [a for c in self.cases() for a in self.parsed(self.adapter.parse(c['event'], c['payload']))]
+        parsed = [a for c in self.cases() for a in self.parsed(self.parse(c))]
         if self.entry.capabilities.subagent_identity_in_hooks:
             subs = [a for a in parsed if a.agent and a.kind in ('edit', 'shell', 'mcp')]
             self.assertTrue(subs, 'a host with subagent identity must record a subagent tool call')
@@ -267,18 +280,26 @@ class HostConformance(object):
             self.assertEqual(ask[2], deny[2], 'a lowered ask exits as a deny does')
 
     def test_a_several_target_call_is_denied_when_any_target_is(self):
+        """A reading's deny says which reading it is (kitlib.hookrun.main): its reason ends in the
+        guard's."""
         multi = [c for c in self.fixtures['cases'] if 'actions' in c]
         if not multi:
             return                              # every call this host makes has one target
         for c in multi:
             want = self.expected(c)
-            with self.subTest(case=c['name']):
+            with self.subTest(case=c['name']), self.on(c):
                 seen = []
 
                 def decide(action, ctx=None, environ=None, profile=None, review=None, last=want[-1]):
                     seen.append(action)
                     return Decision('deny', 'r', 'no') if action == last else Decision('allow')
-                self.assertEqual(self.hook(c['event'], c['payload'], decide)[:2], ('deny', 'no'))
+                verdict, reason, _ = self.hook(c['event'], c['payload'], decide)
+                self.assertEqual(verdict, 'deny')
+                if want[-1].reading:
+                    self.assertTrue(reason.startswith('Read as %s' % want[-1].reading) and reason.endswith(': no'),
+                                    reason)
+                else:
+                    self.assertEqual(reason, 'no')
                 self.assertEqual(seen, want, 'each target is judged, in order')
                 self.assertEqual(self.hook(c['event'], c['payload'], lambda *a, **k: Decision('allow'))[:2],
                                  ('allow', None))
@@ -522,7 +543,7 @@ class HostConformance(object):
         entry = load_entry()
         for c in self.tool_cases():
             with self.subTest(case=c['name']):
-                actions = self.parsed(self.adapter.parse(c['event'], c['payload']))
+                actions = self.parsed(self.parse(c))
                 tool = entry.tool_of(c['payload'], hook.tool_field)
                 self.assertEqual({a.tool for a in actions}, {tool}, 'hook.tool_field names the tool')
                 if any(a.kind != 'other' for a in actions):

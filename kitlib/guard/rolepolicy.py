@@ -1,79 +1,70 @@
 """Role policy: what a role may do on any host, over the shared rules (docs/guard-jail-roles.md "Role policy";
-ARCHITECTURE.md "Roles"). Lifted from the Codex branch's guard_adapter and kit_adapter, with no host
-in it.
+ARCHITECTURE.md "Roles"). Lifted from the Codex branch's guard_adapter and kit_adapter, with no host in it.
 
-One rule here is always on, whatever the switch below: kit-mcp-grant (kit_grant), a kit write
-server's tools only for a role whose role file lists that server (docs/mcp-port.md "Grants and the
-shared operation"). Every other rule is off unless the repository opts in: the main checkout's
-.kit.json `guard.role_policy` is true. With it off no role is held to a mode, whatever mode a role
-file or the roles table names, so every other call is judged exactly as before. With it on, a role is held to its mode: `roles.<role>.mode` in that .kit.json
-(a key under the role's old or new name too, kitlib.content.names_of), else the `mode` of its
-role file, `<kit>/content/roles/<role>.md` under the kit root the guard runs from (Ctx.kit;
-kitlib.content.role_mode, which reads an old name such as opus-worker as its new one). A role with neither, or whose role files are missing or unreadable, is judged as before.
-The role is the subagent's (config.policy.role_name: Action.agent_role when the roles table or a
-role file names it), else the main session's launcher mark when one of them names it, else `main`.
-The owner's own session (rules.is_owner_session: nothing marks it, on a host that can run the
-owner's) is never held, and its calls read no config here; a host's unmarked chat that is never
-the owner's is `main`, held to the mode `main` is given.
+One rule is always on, whatever the switch below: kit-mcp-grant (kit_grant), a kit write server's tools only
+for a role whose role file lists that server (docs/mcp-port.md "Grants and the shared operation"). Every other
+rule is off unless the main checkout's .kit.json `guard.role_policy` is true; off, no role is held to a mode,
+whatever a role file or the roles table names, so every other call is judged exactly as before. On, a role is
+held to its mode: `roles.<role>.mode` in that .kit.json (under the role's old or new name too,
+kitlib.content.names_of), else the `mode` of its role file, `<kit>/content/roles/<role>.md` under the kit root
+the guard runs from (Ctx.kit; kitlib.content.role_mode, which reads an old name such as opus-worker as its new
+one). A role with neither, or whose role files are missing or unreadable, is judged as before. The role is the
+subagent's (config.policy.role_name: Action.agent_role when the roles table or a role file names it), else the
+main session's launcher mark when one of them names it, else `main`. The owner's own session
+(rules.is_owner_session: nothing marks it, on a host that can run the owner's) is never held and reads no config
+here; a host's unmarked chat that is never the owner's is `main`, held to the mode `main` is given.
 
   MODES   controller   a lead (the coordinator): shell and edits as before, plus the checks below
           write        a builder: the same
-          read         reads and reports: no file edits in its checkout, the checkout read-only to
-                       shell, the owner paths read-only
+          read         reads and reports: no file edits in its checkout, the checkout read-only to shell,
+                       the owner paths read-only
           test         runs tests: as read, with the agent's lock verbs
-          lander       lands: no file edits in its checkout, the owner paths read-only (its git
-                       landing stays rules.lander_check's)
-  A role file's `writes` (kitlib.content.role_writes: repo-relative paths or globs) are the files a
-  read, test or lander role may still edit in its checkout with a file tool (the consultant's notes
-  file). A shell write to one stays refused: the jail's roots are folders, not globs.
+          lander       lands: no file edits in its checkout, the owner paths read-only (its git landing
+                       stays rules.lander_check's)
+  A role file's `writes` (kitlib.content.role_writes: repo-relative paths or globs) are the files a read, test
+  or lander role may still edit in its checkout with a file tool (the consultant's notes file); a shell write
+  to one stays refused: the jail's roots are folders, not globs.
 
-  screen(action, ctx)   (check's Decision, context's Ctx): what rules.decide runs once the shared
-                        rules allow the call (a call they refuse never reaches the policy);
-                        kit_grant's refusal first, switch or not
-  kit_grant(action, ctx)  kit-mcp-grant: an MCP call under a kit write server's prefix
-                  (kitlib.host.content.WRITE_SERVERS; rules.host_mcp_prefix) by a role that does not
-                  list its capability (KIT_SERVERS; kitlib.content.role_lists: or `capabilities:
-                  all`), the role as role_of reads it over the role files; `main` lists nothing. The
-                  owner's own session, the `kit` read server and every other server pass. By prefix
-                  only: a write tool under another server name is F2's to pin, as MCP_VERBS is.
-                  A subagent's kit-records call that could take an owner-only row is refused first
-                  (kitlib.backlog.policy.top_refusal), whatever its role; the server refuses it too.
-                  A kit-git call (commit, sync_base) is refused first for a role whose mode, read
-                  always on (roles table, then role file), is in NO_EDIT, and for a `checkout`
-                  that is not a linked worktree jail.sibling gives the session's folder
+  screen(action, ctx)   (check's Decision, context's Ctx): what rules.decide runs once the shared rules allow
+                        the call (one they refuse never reaches it); kit_grant's refusal first, switch or not
+  kit_grant(action, ctx)  kit-mcp-grant: an MCP call under a kit write server's prefix (WRITE_SERVERS of
+                  kitlib.host.content; rules.host_mcp_prefix) by a role whose capabilities do not list it
+                  (KIT_SERVERS; kitlib.content.role_lists, or `capabilities: all`), the role as role_of reads
+                  it; `main` lists nothing. The owner's own session, the `kit` read server and every other
+                  server pass (by prefix only: a write tool under another server name is F2's to pin, as
+                  MCP_VERBS is). First, a subagent's kit-records call that could take an owner-only row
+                  (kitlib.backlog.policy.top_refusal; the server refuses it too), whatever its role, and a
+                  kit-git call (_git_grant) by a NO_EDIT mode, read always on (the roles table, then the role
+                  file), or on a `checkout` that is not a linked worktree jail.sibling gives the session
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
-    role-edit     an edit inside the session's checkout by a read, test or lander role, unless its
-                  role file's `writes` names the file; an edit outside it (temp, the scratch
-                  folder) is the write jail's, as for any session
-    role-workdir  a shell call whose own working directory (Action.workdir, a host whose shell
-                  call names one) is outside the checkout the session runs in
-    role-shell    an interactive interpreter (shell_gap): a shell, cmd, PowerShell or python whose
-                  own options (those before the script, the command or `-`) name no script,
-                  command or informational option, or tell it to stay open (-i, -Interactive,
-                  -NoExit and any prefix of it, /k). Standard input fed by a pipe, a heredoc, a
-                  here-string or `<` is the script: bare, `-` and bash's `-s` then pass
-    role-lock     a command that runs the lock CLI (rules.tool_run: machine_lock.py as its
-                  program, python's script or its -m module) with a verb outside the mode's
-                  LOCK_VERBS, or with --force in any abbreviation (lock_verb). Text that only names
-                  it (a read, a search, a commit message) runs nothing and is not read, nor is a
-                  name the shell or code builds at run time: the rule catches mistakes, not an
-                  adversary. A lock MCP tool (lock_mcp_tool) whose verb (MCP_VERBS) is outside the
-                  mode's verbs, or that the lock server does not have, is refused too
-    role-blender  a Blender or ComfyUI tool that runs Python or writes files (BLENDER_WRITES,
-                  COMFY_WRITES; blender_mcp_tool) called by a read, test or lander role, under
-                  any server name (docs/blender-mcp.md, docs/comfy-mcp.md)
-  context(action, ctx)  the Ctx the shared rules then use: for a read, test or lander role, a view
-                  whose .kit.json guard.data_roots also hold, read-only, every host's owner paths
-                  (hosts.json profile owner_paths) in the session's checkout, and for a read or test
-                  role the checkout itself (not for a file-tool edit of a `writes` file), so the
-                  write jail refuses them (rule write-jail). An owner path that holds the host's
-                  worktrees folder is left out in a main checkout, so the worktrees under it stay
-                  writable. Write and controller roles get no roots: the owner paths stay under the
-                  owner-approval rules, as before. The real config is never changed.
+    role-edit     an edit inside the session's checkout by a read, test or lander role, unless its role
+                  file's `writes` names the file; an edit outside it (temp, scratch) is the write jail's
+    role-workdir  a shell call whose own working directory (Action.workdir, on a host whose shell call
+                  names one) is outside the checkout the session runs in
+    role-shell    an interactive interpreter (shell_gap): a shell, cmd, PowerShell or python whose own
+                  options (those before the script, the command or `-`) name no script, command or
+                  informational option, or tell it to stay open (-i, -Interactive, -NoExit and any prefix of
+                  it, /k). Standard input fed by a pipe, heredoc, here-string or `<` is the script: bare,
+                  `-` and bash's `-s` then pass
+    role-lock     a command that runs the lock CLI (rules.tool_run: machine_lock.py as its program,
+                  python's script or its -m module) with a verb outside the mode's LOCK_VERBS, or --force in
+                  any abbreviation (lock_verb). Text that only names it (a read, a search, a commit message)
+                  runs nothing and is not read, nor is a name built at run time: the rule catches mistakes,
+                  not an adversary. A lock MCP tool (lock_mcp_tool) whose verb (MCP_VERBS) is outside the
+                  mode's, or that the lock server does not have, is refused too
+    role-blender  a Blender or ComfyUI tool that runs Python or writes files (BLENDER_WRITES, COMFY_WRITES;
+                  blender_mcp_tool) called by a read, test or lander role, under any server name
+                  (docs/blender-mcp.md, docs/comfy-mcp.md)
+  context(action, ctx)  the Ctx the shared rules then use: for a read, test or lander role, a view whose
+                  .kit.json guard.data_roots also hold, read-only, every host's owner paths (hosts.json
+                  profile owner_paths) in the session's checkout, and for a read or test role the checkout
+                  itself (not for a file-tool edit of a `writes` file), so the write jail refuses them (rule
+                  write-jail). An owner path holding the host's worktrees folder is left out in a main
+                  checkout, so its worktrees stay writable. Write and controller roles get no roots: the
+                  owner paths stay under the owner-approval rules. The real config is never changed.
 
-Codex's shell-patch transport refusal (apply_patch run as a shell command) is Codex's own and stays
-in its adapter.
+Codex's shell-patch transport refusal (apply_patch run as a shell command) is Codex's own, in its adapter.
 """
 import copy
 import fnmatch
@@ -111,19 +102,17 @@ RULES = (
     ('write-jail', READ_ONLY_CHECKOUT, 'its checkout is read-only to the shell'),
     ('write-jail', OWNER_PATHS_READ_ONLY, 'every host\'s owner paths in its checkout are read-only'),
 )
-# The lock verbs a mode runs: verb -> None (any argument) or the sub-verbs it may take ('' none).
-# Only verbs tools/machine_lock.py has (its parser: run, background, status, stop, top, hold,
-# division, game); AGENT_LOCK is docs/guard-owner.md "Lock CLI owner writes" "Still open" among them: an
-# agent's rights. `status` also gives the run history (--days).
+# The lock verbs a mode runs: verb -> None (any argument) or the sub-verbs it may take ('' none). Only verbs
+# tools/machine_lock.py has (run, background, status, stop, top, hold, division, game); AGENT_LOCK is an agent's
+# rights among them (docs/guard-owner.md "Lock CLI owner writes" "Still open"); `status` also the run history (--days).
 AGENT_LOCK = {'status': None, 'run': None, 'background': None, 'stop': None,
               'hold': ('agent', 'list', 'end', 'edit'), 'division': ('',), 'game': ('', 'show')}
 LOCK_VERBS = {'controller': AGENT_LOCK, 'write': AGENT_LOCK, 'test': AGENT_LOCK,
               'lander': {'status': None, 'run': None},
               'read': {'status': None}}
-# The lock MCP server's TOOLS (all reads) and its retired owner writes
-# (kitlib.lock.names.OWNER_ONLY, still served by a server started from an older release) as the lock
-# CLI's verbs they match, held to LOCK_VERBS the same way. A tool under the lock's prefix that is
-# not here is refused.
+# The lock MCP server's TOOLS (all reads) and its retired owner writes (kitlib.lock.names.OWNER_ONLY, still
+# served by a server started from an older release) as the lock CLI's verbs they match, held to LOCK_VERBS the
+# same way. A tool under the lock's prefix that is not here is refused.
 MCP_VERBS = {'lock_snapshot': ('status',), 'lock_wait_change': ('status',), 'lock_stats': ('status',),
              'lock_run': ('status',), 'lock_hold': ('status',), 'lock_hold_create': ('hold', 'create'),
              'lock_hold_edit': ('hold', 'edit'), 'lock_hold_end': ('hold', 'end'),
@@ -165,11 +154,10 @@ def enabled(cfg):
 
 
 def mode(action, ctx):
-    """(role, mode) of the Action, mode None when the switched policy is off for it (kit_grant is not
-    read here: it is on for every call): an action no mode rule
-    judges (only edits, shell calls, the lock's MCP tools and blender_mcp_tool's are), the owner's own session
-    (rules.is_owner_session), a session outside any checkout's .kit.json, a .kit.json
-    that does not turn the policy on, or a role with no mode in the roles table or its role file."""
+    """(role, mode) of the Action, mode None when the switched policy is off for it (kit_grant is on for
+    every call, not read here): an action no mode rule judges (only edits, shell calls, the lock's MCP
+    tools and blender_mcp_tool's are), the owner's own session (rules.is_owner_session), a session outside
+    any checkout's .kit.json, a .kit.json that does not turn it on, or a role with no mode anywhere."""
     if action is None or action.kind not in ('edit', 'shell', 'mcp'):
         return None, None
     if action.kind == 'mcp' and lock_mcp_tool(action, ctx) is None and blender_mcp_tool(action, ctx) is None:
@@ -251,9 +239,7 @@ def edit_path(action, cwd, home=None):
     """The file an edit Action writes, made absolute against `cwd` as the shared rules do, `~` as
     `home` (ctx.home; None: sh.home_folder's)."""
     path = action.path
-    if not isinstance(path, str) or not path:
-        return None
-    return sh.resolve_path(path, cwd, home=home) or path
+    return (sh.resolve_path(path, cwd, home=home) or path) if isinstance(path, str) and path else None
 
 
 def role_may_write(ctx, role, target, top):
@@ -285,15 +271,8 @@ def inside(path, top):
 
 
 def _interpreter(name):
-    if name in cm.PS_SHELLS:
-        return 'ps'
-    if name == 'cmd':
-        return 'cmd'
-    if name in cm.BASH_SHELLS:
-        return 'sh'
-    if cm.PYTHON_RE.fullmatch(name):
-        return 'py'
-    return None
+    return ('ps' if name in cm.PS_SHELLS else 'cmd' if name == 'cmd' else 'sh' if name in cm.BASH_SHELLS
+            else 'py' if cm.PYTHON_RE.fullmatch(name) else None)
 
 
 def stdin_fed(cmd):
@@ -409,9 +388,7 @@ def shell_gap(parsed):
     in `parsed` too (commands_nested.read), so `bash -c bash` is caught at the inner bash."""
     for cmd in parsed.commands:
         inv = cm.invocation(cmd)
-        if inv is None:
-            continue
-        kind = _interpreter(inv.name)
+        kind = None if inv is None else _interpreter(inv.name)
         if kind is None:
             continue
         args = inv.argv if kind in ('py', 'sh') else [a.lower() for a in inv.argv]
@@ -505,29 +482,29 @@ def verb_allowed(said, table):
     return subs is None or sub in subs
 
 
+def mcp_tail(action, ctx):
+    """An MCP Action's tool name after the host's separator (rules.host_mcp_separator), else None."""
+    if action.kind != 'mcp' or not action.tool:
+        return None
+    sep = rules.host_mcp_separator(ctx.host_profile())
+    return action.tool.rsplit(sep, 1)[-1] if sep else action.tool
+
+
 def lock_mcp_tool(action, ctx):
     """The lock MCP tool an MCP Action calls, or None: any tool under the lock's prefix
     (rules.mcp_prefix: the machine config's, else the host profile's mcp_tool_format), or a tool
-    of the lock server (MCP_VERBS) under another server name (rules.host_mcp_separator)."""
+    of the lock server (MCP_VERBS) under another server name (mcp_tail)."""
     tool = action.tool or ''
-    if action.kind != 'mcp' or not tool:
-        return None
-    prefix = rules.mcp_prefix(ctx)
+    prefix = action.kind == 'mcp' and tool and rules.mcp_prefix(ctx)
     if prefix and tool.startswith(prefix) and len(tool) > len(prefix):
         return tool[len(prefix):]
-    sep = rules.host_mcp_separator(ctx.host_profile())
-    tail = tool.rsplit(sep, 1)[-1] if sep else tool
+    tail = mcp_tail(action, ctx)
     return tail if tail in MCP_VERBS else None
 
 
 def blender_mcp_tool(action, ctx):
-    """The tool in BLENDER_WRITES or COMFY_WRITES an MCP Action calls, or None: the tool's name after
-    the host's separator (rules.host_mcp_separator), under the server's own name or any other."""
-    tool = action.tool or ''
-    if action.kind != 'mcp' or not tool:
-        return None
-    sep = rules.host_mcp_separator(ctx.host_profile())
-    tail = tool.rsplit(sep, 1)[-1] if sep else tool
+    """The tool in BLENDER_WRITES or COMFY_WRITES an MCP Action calls (mcp_tail), or None."""
+    tail = mcp_tail(action, ctx)
     return tail if tail in BLENDER_WRITES + COMFY_WRITES else None
 
 
@@ -542,10 +519,9 @@ def kit_grant(action, ctx):
         return None
     kit = getattr(ctx, 'kit', None)
     role = role_of(action, ctx, {e.name for e in kcontent.roster(kit)} | set(kcontent.ALIASES) if kit else set())
-    if server == 'kit-git':
-        d = _git_grant(action, ctx, role, kit)
-        if d:
-            return d
+    d = _git_grant(action, ctx, role, kit) if server == 'kit-git' else None
+    if d:
+        return d
     if server == 'kit-records' and rules.subagent(action):
         from kitlib.backlog import policy
         top = policy.top_refusal(tool[len(rules.host_mcp_prefix(profile, server)):], getattr(action, 'params', None))
@@ -562,27 +538,23 @@ def kit_grant(action, ctx):
 
 
 def _git_grant(action, ctx, role, kit):
-    """kit-mcp-grant's kit-git arm (module docstring): a NO_EDIT mode, read always on (the roles
-    table, then the role file; never mode(), off with the switch), or a `checkout` that is not a
-    linked worktree jail.sibling gives the session's folder."""
+    """kit-mcp-grant's kit-git arm (module docstring); the mode is never mode()'s, off with the switch."""
     cwd = action.cwd or os.getcwd()
-    cfg = ctx.config(cwd)
+    cfg, params = ctx.config(cwd), getattr(action, 'params', None)
     table = kconfig.roles(cfg) if cfg is not None else {}
     m = next((x for x in (table.get(n, {}).get('mode') for n in kcontent.names_of(role)) if x), None) \
         or (kcontent.role_mode(role, kit) if kit else None)
-    tag = rules.tag_role(action)
-    if m in NO_EDIT:
-        return _deny('kit-mcp-grant', tag, 'The kit-git tool %s commits or merges, and the %s role (mode %s) edits '
-                     'nothing.' % (action.tool, role, m), 'Report the change to your caller.')
-    params = getattr(action, 'params', None)
     target = params.get('checkout') if isinstance(params, dict) else None
+    if m in NO_EDIT:
+        return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit-git tool %s commits or merges, and the %s '
+                     'role (mode %s) edits nothing.' % (action.tool, role, m), 'Report the change to your caller.')
     if isinstance(target, str) and os.path.isabs(target) and jail.sibling(ctx, target, action.cwd):
         return None
     own = ctx.place(cwd)
-    where = own.top if own.kind == repo.LINKED and own.top else 'your own linked worktree'
-    return _deny('kit-mcp-grant', tag, 'The kit-git tool %s acts only on a linked worktree of the repository '
-                 'this session works in, never its main checkout, another repository or the PM data '
-                 'worktree; `checkout` was %r.' % (action.tool, target), 'Name %s as `checkout`.' % where)
+    return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit-git tool %s acts only on a linked worktree of '
+                 'the repository this session works in, never its main checkout, another repository or the PM '
+                 'data worktree; `checkout` was %r.' % (action.tool, target), 'Name %s as `checkout`.'
+                 % (own.top if own.kind == repo.LINKED and own.top else 'your own linked worktree'))
 
 
 def rules_for(m):
@@ -594,13 +566,9 @@ def verbs_text(table):
     """The verbs of a LOCK_VERBS entry as one line: `hold agent|list|end|edit`, `game [show]`."""
     out = []
     for verb, subs in table.items():
-        if subs is None:
-            out.append(verb)
-            continue
-        named = [s for s in subs if s]
-        text = '|'.join(named)
-        out.append('%s (bare)' % verb if not named else
-                   ('%s [%s]' % (verb, text) if '' in subs else '%s %s' % (verb, text)))
+        text = '|'.join(s for s in subs or () if s)
+        out.append(verb if subs is None else '%s (bare)' % verb if not text else
+                   '%s [%s]' % (verb, text) if '' in subs else '%s %s' % (verb, text))
     return ', '.join(out)
 
 

@@ -2,7 +2,7 @@
 # Generated from content/roles/coordinator.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: coordinator
 description: Multi-agent coordinator, run as the MAIN session (`claude --agent pm-kit:coordinator`), never a subagent. Writes no code.
-tools: Agent, SendMessage, ListAgents, TaskStop, Read, Grep, Glob, Edit, Write, PowerShell, Bash, Monitor, ToolSearch, Skill, CronCreate, CronList, CronDelete, mcp__plugin_pm-kit_kit__*, mcp__plugin_pm-kit_kit-coord__*
+tools: Agent, SendMessage, ListAgents, TaskStop, Read, Grep, Glob, Edit, Write, PowerShell, Bash, Monitor, ToolSearch, Skill, CronCreate, CronList, CronDelete, mcp__plugin_pm-kit_kit__*, mcp__plugin_pm-kit_kit-records__*, mcp__plugin_pm-kit_kit-coord__*
 model: opus
 effort: medium
 ---

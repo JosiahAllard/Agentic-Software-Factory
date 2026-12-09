@@ -216,6 +216,23 @@ RuleChange = collections.namedtuple('RuleChange', 'folder op key topic text chec
                                     defaults=(None,) * 7)
 
 
+def rule_change(folder, key=None, topic=None, text=None, checked=None, book=None):
+    """The RuleChange `ledger.py add` (and the kit-records tool ledger_add) asks for, from its words
+    alone, before anything is read: None with no `key` (no rule), else a 'set' change in `folder`.
+    Usage when the words do not pair: `topic`, `text`, `checked` or `book` with no `key`, or a `key`
+    with no `topic`. It reads no rulebook: whether `checked` is given and still current is
+    _rule_change's, at the write."""
+    if key is None:
+        given = [f for f, v in (('--topic', topic), ('--rule-text', text), ('--checked', checked),
+                                ('--book', book)) if v is not None]
+        if given:
+            raise Usage('%s needs --rule KEY' % ', '.join(given))
+        return None
+    if not (topic or '').strip():
+        raise Usage("--rule needs --topic, the rule's heading")
+    return RuleChange(folder, 'set', key, topic, text, checked, book=book)
+
+
 def load_books(folder):
     """`{name: Book}` of the rulebooks in `folder`; Refused when one is invalid (fix it first)."""
     books, errs = rulebook.load(folder)
@@ -242,7 +259,9 @@ def rule_target(folder, repo, book=None):
 
 
 def _rule_change(rule, repo, rid, decides, warnings):
-    """`(the new Book, the Decides to log, its tag at the end)` for `rule`, or Usage/Refused."""
+    """`(the new Book, the Decides to log, its tag at the end)` for `rule`, or Usage/Refused. Run
+    at the write, under the lock, with the rulebooks read: for a 'set', a missing `checked` (Usage)
+    or one no longer current (Refused). rule_change checks only how the words pair, before."""
     books = load_books(rule.folder)
     name = _book_name(books, repo, rule.book)
     book = books.get(name)

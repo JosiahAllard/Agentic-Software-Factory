@@ -179,21 +179,7 @@ def host_of(a):
 
 
 def do_add(a, found, repos):
-    rule = None
-    if a.rule is None:
-        given = [f for f, v in (('--topic', a.topic), ('--rule-text', a.rule_text),
-                                ('--checked', a.checked), ('--book', a.book)) if v is not None]
-        if given:
-            raise Usage('%s needs --rule KEY' % ', '.join(given))
-    else:
-        if not (a.topic or '').strip():
-            raise Usage("--rule needs --topic, the rule's heading")
-        if not (a.checked or '').strip():
-            raise Usage('--rule needs --checked HASH: run `ledger.py conflicts --repo %s --topic ... '
-                        '--key %s --text ...`, read what it lists, then pass the checked hash it prints'
-                        % (a.book or a.repo, a.rule))
-        rule = write.RuleChange(found.rules, 'set', a.rule, a.topic, a.rule_text, a.checked,
-                                book=a.book)
+    rule = write.rule_change(found.rules, a.rule, a.topic, a.rule_text, a.checked, a.book)
     return write_entry(a, found, repos, a.q, a.a, a.decides, a.supersedes, rule)
 
 

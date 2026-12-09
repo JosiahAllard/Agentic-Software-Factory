@@ -89,8 +89,11 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   per-tool list), so the design does not rely on it. One server per tool would also mean about 40
   processes. The cost of four servers is four more Python processes per session, so kitlib imports
   stay lazy.
-- Rows inside a server (ledger_add, verdict_carry) are roles.py rows, checked by the shared kitlib
-  function, not by the grant.
+- Rows inside a server (ledger_add, verdict_carry) are roles.py rows, not checked by the grant. A
+  backlog tool's row is checked by the shared kitlib function. ledger_add's row (`ledger-add`, the
+  leads) is checked in its kitmcp handler (`policy.refusal`, worded as `policy.check` words a
+  refusal), not in the shared ledger function: the ledger (services) cannot import the backlog
+  (work), and the ledger CLI checks no role.
 
 ## Caller identity per host
 
@@ -182,7 +185,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | tool | allowed checkout |
   |---|---|
   | read tools, kit-records | any work tree of the repository (the store is a ref in its common git dir) |
-  | ledger_add | none (it writes the configured ledger_dir) |
+  | ledger_add | any work tree: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
   | worktree_new, land_submit | the main checkout only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |
   | design_review_publish, gate_run | a worktree inside the worktrees folder, never the main checkout |
@@ -380,9 +383,14 @@ only parsing and printing.
   (`inputs`, `run`, `catch_up`) and its ledger counterpart `kitlib.ledger.write.add_entry`; the top_only
   refusal over MCP for every caller and in `kit-mcp-grant` for a subagent; the `via` field and
   SESSIONLESS; the parity tests (tests/backlog/test_policy.py: the tool's request against the
-  CLI's, and each roles.py row of the 8 verbs). Left for the owner's step: `ledger_add`, the allow
-  rule for the server and the role files' `mcp-kit-records` grants, so today the owner and the
-  `capabilities: all` roles get its tools.
+  CLI's, and each roles.py row of the 8 verbs). Then `ledger_add` (`ledger.py add` through
+  `kitlib.ledger.write.rule_change` and `add_entry`, the CLI's shared pair; no `when` or host; the
+  roles.py `ledger-add` row, the leads, checked in the handler; a roles.py without the row refuses
+  every role), the allow rule `mcp__plugin_pm-kit_kit-records` (machine setup's `PLUGIN_ALLOW` and
+  the managed settings) and the `mcp-kit-records` grant in the coordinator, worker, weak-worker,
+  senior-worker, strong-worker and docs-writer role files; the helper has none. The `capabilities:
+  all` roles (deep-worker, topic, consultant) get the tools by the ceiling (Q-2599), and roles.py
+  still refuses a write their role may not take.
 - **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
   (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
   Claude first; on Codex only through the controller registry (Q2), after the Codex

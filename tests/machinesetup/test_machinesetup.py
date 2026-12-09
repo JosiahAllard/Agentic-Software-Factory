@@ -853,9 +853,10 @@ class ChangeReports(unittest.TestCase):
 
 
 # the lock's three read tools, the whole kit read server (docs/mcp-port.md Q5) and the kit
-# coordinator server (F3, allowed once its stage is built)
+# record-writes and coordinator servers (F2, F3, each allowed once its stage is built)
 LOCK_RULES = ['mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
-              'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit', 'mcp__plugin_pm-kit_kit-coord']
+              'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit',
+              'mcp__plugin_pm-kit_kit-records', 'mcp__plugin_pm-kit_kit-coord']
 PLUGIN_HOOKS_JSON = os.path.join(KIT, 'hosts', 'claude', 'shell', 'hooks', 'hooks.json')
 
 
@@ -1054,9 +1055,9 @@ class PluginSettings(unittest.TestCase):
         install = max(i for i, l in enumerate(done) if 'enable the kit plugin' in l)
         edit = min(i for i, l in enumerate(done) if 'MCP tools' in l)
         self.assertLess(install, edit)
-        self.assertIn('add 5 allow rules for the kit plugin\'s MCP tools (%s) and remove 2 kit SessionStart entries the '
+        self.assertIn('add %d allow rules for the kit plugin\'s MCP tools (%s) and remove 2 kit SessionStart entries the '
                       'plugin runs (hook.py claude SessionStart; hook.py claude SessionStart coordinator)'
-                      % ', '.join(LOCK_RULES), out)
+                      % (len(LOCK_RULES), ', '.join(LOCK_RULES)), out)
         before = self.fx.snapshot()
         code, out = self.fx.run_it(apply=True)                       # again: nothing to do
         self.assertEqual(code, M.EXIT_OK, out)
@@ -1068,7 +1069,8 @@ class PluginSettings(unittest.TestCase):
         code, out = self.fx.run_it()
         self.assertEqual(code, M.EXIT_OK, out)
         self.assertEqual(self.fx.snapshot(), before)
-        self.assertIn('%s: after the kit plugin is enabled, add 5 allow rules for the kit plugin\'s MCP tools' % self.fx.s2, out)
+        self.assertIn('%s: after the kit plugin is enabled, add %d allow rules for the kit plugin\'s MCP tools'
+                      % (self.fx.s2, len(LOCK_RULES)), out)
         self.assertIn('remove 2 kit SessionStart entries the plugin runs', out)
         self.assertIn('backup: settings.json.machine-setup-%s-plugin-settings.bak' % TODAY, out)
         diff = [l.strip() for l in out.splitlines()]                 # the diff on the file as it is now

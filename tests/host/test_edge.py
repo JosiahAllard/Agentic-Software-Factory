@@ -90,14 +90,14 @@ class HostFlag(unittest.TestCase):
         data['other']['profile']['attribution']['model_env'] = 'OTHER_AGENT_MODEL'
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(data, f)
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as stop, \
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
                 mock.patch.object(registry, 'PATH', path), \
                 mock.patch.dict(os.environ, {registry.ENV: '', 'OTHER_AGENT_MODEL': ''}):
-            tool('sync_base').main(['abc', '--host', 'other'])
-        self.assertEqual(stop.exception.code, 2)
-        self.assertIn('OTHER_AGENT_MODEL', err.getvalue())
-        self.assertNotIn('CLAUDE_AGENT_MODEL', err.getvalue())
+            code = tool('sync_base').main(['abc', '--host', 'other'])
+        self.assertEqual(code, 2)
+        self.assertIn('OTHER_AGENT_MODEL', out.getvalue())
+        self.assertNotIn('CLAUDE_AGENT_MODEL', out.getvalue())
 
 if __name__ == '__main__':
     unittest.main()

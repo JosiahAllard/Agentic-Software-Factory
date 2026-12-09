@@ -29,14 +29,14 @@ AGENT_TOKEN = re.compile(r'\{\{agent:([a-z0-9-]+)\}\}')
 NAME = r'([a-z][a-z0-9-]*[a-z0-9])'
 
 
-def known(servers=False):
-    """Every role file's name and old name; with `servers`, also each kit MCP server's name less
-    `kit-` (kitlib.host.content.KIT_SERVERS), which the scan of prose and code reads as a Codex
-    agent name (`kit-records` in Codex's mcp.json). A role tuple in code never names a server."""
-    names = {r.name for r in content.roster(KIT_ROOT)} | set(content.ALIASES)
-    if servers:
-        names |= {name[len('kit-'):] for name in KIT_SERVERS if name.startswith('kit-')}
-    return names
+# Each kit MCP server's name less `kit-` (kitlib.host.content.KIT_SERVERS): in a host's own folder,
+# its `kit-<name>` form also matches a server (`kit-records` in Codex's mcp.json), so that form alone
+# reads these as no role; every other form still reports them.
+SERVER_NAMES = frozenset(name[len('kit-'):] for name in KIT_SERVERS if name.startswith('kit-'))
+
+
+def known():
+    return {r.name for r in content.roster(KIT_ROOT)} | set(content.ALIASES)
 
 
 def patterns():
@@ -67,18 +67,20 @@ def files(root):
 
 
 def unknown_names(text, rel, names, pats):
-    """[(rel, name)] for every role-name form in `text` (file `rel`) naming a role not in `names`."""
+    """[(rel, name)] for every role-name form in `text` (file `rel`) naming a role not in `names`
+    (a folder-bound form: nor in SERVER_NAMES)."""
     out = []
     for pat, folder in pats:
         if folder and not rel.startswith(folder + '/'):
             continue
-        out.extend((rel, m.group(1)) for m in pat.finditer(text) if m.group(1) not in names)
+        allowed = names | SERVER_NAMES if folder else names
+        out.extend((rel, m.group(1)) for m in pat.finditer(text) if m.group(1) not in allowed)
     return out
 
 
 class RoleNamesTest(unittest.TestCase):
     def test_every_role_name_in_prose_and_code_has_a_role_file(self):
-        names, pats = known(servers=True), patterns()
+        names, pats = known(), patterns()
         bad = []
         for rel in files(KIT_ROOT):
             with open(os.path.join(KIT_ROOT, rel), 'rb') as f:
@@ -87,7 +89,7 @@ class RoleNamesTest(unittest.TestCase):
         self.assertEqual(bad, [], 'a role name with no content/roles/<name>.md')
 
     def test_the_scan_reads_every_form(self):
-        names, pats = known(servers=True), patterns()
+        names, pats = known(), patterns()
         self.assertEqual(sorted(unknown_names('use `pm-kit:ghost` or {{agent:phantom}}', 'docs/x.md', names, pats)),
                          [('docs/x.md', 'ghost'), ('docs/x.md', 'phantom')])
         self.assertEqual(unknown_names("role == 'kit-ghost'", 'hosts/codex/adapter/x.py', names, pats),
@@ -99,6 +101,11 @@ class RoleNamesTest(unittest.TestCase):
         # a kit MCP server's name in Codex's folder is not a role; an unknown kit-<name> still is
         self.assertEqual(unknown_names("'kit-records' `kit-nosuchrole`", 'hosts/codex/shell/mcp.json', names, pats),
                          [('hosts/codex/shell/mcp.json', 'nosuchrole')])
+        # ... and only there: in every other form a server's name is still no role
+        self.assertEqual(sorted(unknown_names('{{agent:coord}} or `pm-kit:land`', 'docs/x.md', names, pats)),
+                         [('docs/x.md', 'coord'), ('docs/x.md', 'land')])
+        self.assertEqual(unknown_names('{{agent:records}}', 'hosts/codex/README.md', names, pats),
+                         [('hosts/codex/README.md', 'records')])
 
     def test_role_tuples_in_code_name_role_files(self):
         names = known()

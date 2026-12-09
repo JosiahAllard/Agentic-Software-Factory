@@ -4,7 +4,8 @@ On Windows a rename over a file another process has open without delete sharing 
 antivirus scan, a reader in another tool) fails with PermissionError for as long as that handle
 stays open, usually a few milliseconds. replace() retries only that error, every PAUSE seconds for
 at most WAIT seconds, then raises it. Any other OSError is raised at once. remove() is the same
-for os.remove, and a file already gone is success. place_new() moves a file in only where the
+for os.remove, and a file already gone is success. read_text() is the same for a reader's open of
+a file being replaced. place_new() moves a file in only where the
 target is absent.
 """
 import os
@@ -26,6 +27,23 @@ def replace(src, dst, wait=None, pause=None):
             return
         except PermissionError:
             if time.monotonic() >= deadline:
+                raise
+        time.sleep(pause)
+
+
+def read_text(path, wait=None, pause=None):
+    """The UTF-8 text of the file at `path`, its open retried on PermissionError for `wait`
+    seconds (default WAIT), as a record being replaced refuses a reader for a moment. A directory
+    (Windows refuses its open the same way), a missing file and any other OSError are raised at
+    once; a refusal that outlasts the wait is raised."""
+    deadline = time.monotonic() + (WAIT if wait is None else wait)
+    pause = PAUSE if pause is None else pause
+    while True:
+        try:
+            with open(path, encoding='utf-8') as f:
+                return f.read()
+        except PermissionError:
+            if os.path.isdir(path) or time.monotonic() >= deadline:
                 raise
         time.sleep(pause)
 

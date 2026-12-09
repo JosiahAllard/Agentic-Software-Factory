@@ -133,6 +133,29 @@ class Records(unittest.TestCase):
         self.assertRegex(got['started_at'], UTC)
         self.assertEqual(result.read(self.repo.root, 'kit/none'), (None, 'none'))
 
+    def test_a_record_refused_to_a_reader_while_it_is_replaced_is_waited_out(self):
+        """Windows refuses the open of a record mid-replace (PermissionError): one refusal still
+        reads the record; one that lasts the writer's bound is `cannot read`, never `none`."""
+        path = result.write(self.repo.root, self.rec())
+        real, refused = open, []
+
+        def denying(times):
+            def opener(file, *args, **kw):
+                if file == path and len(refused) < times:
+                    refused.append(file)
+                    raise PermissionError(13, 'Access is denied')
+                return real(file, *args, **kw)
+            return mock.patch('builtins.open', opener)
+        with FakeClock().patched(), denying(1):
+            got, why = result.read_path(path)
+        self.assertEqual((len(refused), why, got['tip']), (1, None, self.tip))
+        del refused[:]
+        with FakeClock().patched(), denying(10 ** 6):
+            got, why = result.read_path(path)
+        self.assertIsNone(got)
+        self.assertTrue(why.startswith('cannot read %s' % path), why)
+        self.assertGreater(len(refused), 1)
+
     def test_the_ledger_appends_one_line_per_record_and_never_rewrites_one(self):
         a = result.build('kit/x', self.tip, None, 'land', G.FAILED, gate_once=True,
                          escalated=True)

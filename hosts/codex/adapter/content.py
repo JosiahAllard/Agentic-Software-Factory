@@ -28,13 +28,14 @@ manifests(kit, content) writes the plugin's files, each JSON with indent 2 and a
 - `hosts/codex/shell/mcp.json`: the machine-lock MCP server, read-only on Codex
   (hosts/codex/shell/mcp/lock_server.py, hosts.codex.adapter.lock), and the hub MCP server
   (hosts/codex/shell/mcp/hub_server.py, docs/hub-mcp.md), the Blender bridge, the ComfyUI server (hosts/codex/shell/mcp/comfy_server.py,
-  docs/comfy-mcp.md), and the kit read server
-  (hosts/codex/shell/mcp/kit_server.py kit, kitlib.kitmcp), nested under mcpServers, each run with
+  docs/comfy-mcp.md), and the kit servers Codex serves, policy.KIT_SERVED: the read server and
+  kit-records (hosts/codex/shell/mcp/kit_server.py <name>, kitlib.kitmcp; kit_server), each
+  forwarding the session's mark and name (KIT_ENV_VARS), nested under mcpServers, each run with
   `cwd` "." and its script a path from the plugin root: Codex starts a plugin's MCP server in
   the plugin's folder in its cache and expands no ${PLUGIN_ROOT} in it. That is the Windows file; each other
-  platform hosts.json gives Codex gets the same servers with that platform's MCP interpreter
-  (mcp_servers) in mcp_rel(platform), `mcp.<platform>.json`, which the plugin export writes in its
-  place.
+  platform hosts.json gives Codex gets the same servers, less WINDOWS_ONLY, with that platform's MCP
+  interpreter (mcp_servers) in mcp_rel(platform), `mcp.<platform>.json`, which the plugin export
+  writes in its place.
 The JSON files carry no generated-file line: JSON holds no comment.
 
 hooks(registry_path, platform) is not rendered: it is what the hooks plugin's hand-written
@@ -54,11 +55,13 @@ from kitlib import content as kcontent
 from kitlib.host import agentname
 from kitlib.hookrun import main as hookrun
 from kitlib.host import registry
+from kitlib.host import sessionmark
 from kitlib.blendermcp import SERVER_NAME as BLENDER_NAME
 from kitlib.comfymcp import SERVER_NAME as COMFY_NAME
 from kitlib.hubmcp import SERVER_NAME as HUB_NAME
 from kitlib.lockmcp import SERVER_NAME
 from kitlib.host.content import ContentError, banner, capped, role_source, substitute
+from .policy import KIT_SERVED
 
 HOST = 'codex'
 KIT_NAME = 'kit'                     # the kit read server, a kitlib.host.content.KIT_SERVERS name
@@ -94,6 +97,21 @@ HOOK_TIMEOUT = 10
 # --config). Only the read-only servers carry it, never hub, blender or comfy. NOT VERIFIED that
 # Codex honours it from a plugin's mcp.json (docs/mcp-port.md "Not verified").
 APPROVAL = ('default_tools_approval_mode', 'approve')
+# What a kit server reads besides its root: the session's mark and name, the caller identity the
+# guard and the server's ceiling judge a write by (docs/mcp-port.md "Caller identity per host").
+KIT_ENV_VARS = ('PM_KIT_ROOT', sessionmark.ENV, sessionmark.SESSION_NAME_ENV)
+
+
+def kit_server(name):
+    """The mcp.json entry of the kit server `name` (policy.KIT_SERVED): shell/mcp/kit_server.py `name`,
+    forwarding KIT_ENV_VARS. Only the read server carries APPROVAL (the owner's decision above)."""
+    entry = {'type': 'stdio', 'command': 'python', 'args': [SHELL_REL + '/mcp/kit_server.py', name], 'cwd': '.',
+             'env_vars': list(KIT_ENV_VARS)}
+    if name == KIT_NAME:
+        entry[APPROVAL[0]] = APPROVAL[1]
+    return entry
+
+
 MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                                 'args': [SHELL_REL + '/mcp/lock_server.py'], 'cwd': '.',
                                 'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]},
@@ -108,17 +126,18 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                             'args': [SHELL_REL + '/mcp/comfy_server.py'], 'cwd': '.',
                             'env_vars': ['PM_KIT_ROOT', 'COMFY_URL', 'AGENT_TEMP', 'KIT_MACHINE_LOCK',
                                          'MACHINE_LOCK_RUN']},
-               # the kit read server only; the write servers wait on the Codex wiring
-               # (docs/mcp-port.md F7)
-               KIT_NAME: {'type': 'stdio', 'command': 'python',
-                          'args': [SHELL_REL + '/mcp/kit_server.py', KIT_NAME], 'cwd': '.',
-                          'env_vars': ['PM_KIT_ROOT'], APPROVAL[0]: APPROVAL[1]}}
+               **{name: kit_server(name) for name in KIT_SERVED}}
+# Served on Windows only: the canary (docs/mcp-port.md F0) has seen a Codex MCP server run outside the
+# sandbox, with the env its env_vars forwards, on Windows alone; Linux waits on its own run (Q1, F7).
+WINDOWS_ONLY = ('kit-records',)
 
 
 def mcp_servers(platform='windows'):
-    """MCP_SERVERS, each command `platform`'s MCP interpreter (hookrun.mcp_interpreter)."""
+    """MCP_SERVERS, each command `platform`'s MCP interpreter (hookrun.mcp_interpreter); off Windows,
+    less WINDOWS_ONLY."""
     command = hookrun.mcp_interpreter(platform)
-    return {name: dict(server, command=command) for name, server in MCP_SERVERS.items()}
+    return {name: dict(server, command=command) for name, server in MCP_SERVERS.items()
+            if platform == 'windows' or name not in WINDOWS_ONLY}
 
 # A tier or role hosts.json maps to ACCOUNT_DEFAULT runs on the account's configured Codex model
 # (docs/ROSTER.md); a tier also differs by reasoning effort.
@@ -161,7 +180,7 @@ TOOLS = {
     'mcp-blender': 'the %s MCP server tools' % BLENDER_NAME, 'mcp-comfy': 'the %s MCP server tools' % COMFY_NAME,
     'mcp-suno': 'no Codex Suno tool',
     'mcp-kit': 'the %s MCP server tools' % KIT_NAME,
-    'mcp-kit-records': 'the kit-records MCP server tools%s' % NOT_AVAILABLE,
+    'mcp-kit-records': 'the kit-records MCP server tools (Windows only; elsewhere backlog.py)',
     'mcp-kit-coord': 'the kit-coord MCP server tools%s' % NOT_AVAILABLE,
     'mcp-kit-land': 'the kit-land MCP server tools%s' % NOT_AVAILABLE,
 }

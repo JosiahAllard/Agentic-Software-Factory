@@ -263,7 +263,9 @@ class Manifests(unittest.TestCase):
         self.assertEqual(sorted(servers), ['mcpServers'])
         for name, script, more in (('machine-lock', 'lock_server.py', []), ('hub', 'hub_server.py', []),
                                    ('blender', 'blender_server.py', []), ('comfy', 'comfy_server.py', []),
-                                   ('kit', 'kit_server.py', ['kit'])):
+                                   ('kit', 'kit_server.py', ['kit']),
+                                   ('kit-records', 'kit_server.py', ['kit-records'])):
+            self.assertIn(name, servers['mcpServers'])
             server = servers['mcpServers'][name]
             self.assertEqual(server['args'], ['hosts/codex/shell/mcp/' + script] + more)
             self.assertEqual(server['cwd'], '.')
@@ -271,7 +273,7 @@ class Manifests(unittest.TestCase):
         # The owner's decision: only the read-only servers run without a prompt under approval policy never.
         approval = {name: server.get('default_tools_approval_mode') for name, server in servers['mcpServers'].items()}
         self.assertEqual(approval, {'machine-lock': 'approve', 'kit': 'approve', 'hub': None, 'blender': None,
-                                    'comfy': None})
+                                    'comfy': None, 'kit-records': None})
         self.assertFalse([p for p in files if '/hooks' in p[len(cc.SHELL_REL):]], 'no hooks file is rendered')
         hooks = cc.renderer().hooks()['hooks']
         self.assertEqual(sorted(hooks), sorted(registry.host('codex').capabilities.hook_events))
@@ -297,16 +299,35 @@ class Manifests(unittest.TestCase):
             self.assertEqual(l['command'], head + script + event)
 
     def test_the_linux_mcp_servers_run_python3(self):
-        """mcp.linux.json: mcp.json's servers, each run by python3 (stock Ubuntu has no `python`);
-        mcp.json, the Windows file, keeps `python`. Nothing else differs."""
+        """mcp.linux.json: mcp.json's servers but kit-records, each run by python3 (stock Ubuntu has
+        no `python`); mcp.json, the Windows file, keeps `python`. kit-records is Windows only: the
+        canary has seen a Codex MCP server outside the sandbox on Windows alone. Nothing else differs."""
         files = cc.renderer().manifests(kcontent.load_kit(ROOT), kcontent.load(ROOT))
         windows = json.loads(files[cc.MCP_REL])
         linux = json.loads(files['hosts/codex/shell/mcp.linux.json'])
         self.assertEqual(sorted(linux['mcpServers']), ['blender', 'comfy', 'hub', 'kit', 'machine-lock'])
-        for name, server in windows['mcpServers'].items():
-            self.assertEqual(server['command'], 'python')
-            self.assertEqual(linux['mcpServers'][name], dict(server, command='python3'))
+        self.assertIn('kit-records', windows['mcpServers'])
+        for name, server in linux['mcpServers'].items():
+            self.assertEqual(windows['mcpServers'][name]['command'], 'python')
+            self.assertEqual(server, dict(windows['mcpServers'][name], command='python3'))
         self.assertEqual(dict(linux, mcpServers=None), dict(windows, mcpServers=None))
+
+    def test_the_kit_servers_forward_the_sessions_mark_and_name(self):
+        """The committed mcp.json and mcp.linux.json: the kit servers forward PM_KIT_ROLE and
+        PM_KIT_SESSION_NAME, so kit-records judges the session's mark (docs/mcp-port.md F7); no
+        other server forwards either."""
+        both = {'PM_KIT_ROLE', 'PM_KIT_SESSION_NAME'}
+        for rel in (cc.MCP_REL, cc.mcp_rel('linux')):
+            with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
+                servers = json.load(f)['mcpServers']
+            self.assertIn('kit', servers)
+            for name, server in servers.items():
+                with self.subTest(file=rel, server=name):
+                    self.assertEqual(both & set(server['env_vars']),
+                                     both if name in ('kit', 'kit-records') else set())
+                    self.assertIn('PM_KIT_ROOT', server['env_vars'])
+        with open(os.path.join(ROOT, *cc.MCP_REL.split('/')), encoding='utf-8') as f:
+            self.assertIn('kit-records', json.load(f)['mcpServers'])
 
     def test_a_linux_argument_quoting_cannot_hold_is_refused(self):
         self.assertEqual(cc.posix_quote('codex'), 'codex')
@@ -324,9 +345,9 @@ class Manifests(unittest.TestCase):
         for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
             with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
                 claude |= set(json.load(f)['mcpServers'])
-        # less the kit write servers: Claude only for now (docs/mcp-port.md "Owner decisions" Q2, F7)
-        self.assertEqual(codex, claude - {'kit-coord', 'kit-records'})
-        self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'comfy', 'kit'})
+        # less kit-coord: on Codex only through the controller registry (docs/mcp-port.md "Owner decisions" Q2)
+        self.assertEqual(codex, claude - {'kit-coord'})
+        self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'comfy', 'kit', 'kit-records'})
 
     def test_the_hook_events_must_match_hosts_json(self):
         r = cc.renderer()

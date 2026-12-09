@@ -59,9 +59,25 @@
       ],
       "cwd": ".",
       "env_vars": [
-        "PM_KIT_ROOT"
+        "PM_KIT_ROOT",
+        "PM_KIT_ROLE",
+        "PM_KIT_SESSION_NAME"
       ],
       "default_tools_approval_mode": "approve"
+    },
+    "kit-records": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "hosts/codex/shell/mcp/kit_server.py",
+        "kit-records"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "PM_KIT_ROOT",
+        "PM_KIT_ROLE",
+        "PM_KIT_SESSION_NAME"
+      ]
     }
   }
 }

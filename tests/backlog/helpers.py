@@ -74,6 +74,30 @@ def record_text(drop=(), body='', **over):
     return text
 
 
+def live_store(case, records, branch, store='kit/backlog'):
+    """A real two-store layout for `case` (a TestCase): a repository with a bare remote, the PM data
+    worktree `pm` (branch `pmdata`) whose `.kit.json` names the folder store `store` holding
+    `records` ({stem: text}, committed there), and a linked worktree `x` on `branch`, from whose
+    root the live store is read (kitlib.backlog.store_live.live_store_root). The environment is the
+    fixture's and the home a temp one, both undone at cleanup. `(repo, pm, wt)`."""
+    from kitlib.config import pmdata
+    patch = mock.patch.dict(os.environ, fixture_env(), clear=True)
+    patch.start()
+    case.addCleanup(patch.stop)
+    temp_home(case)
+    repo = TempRepo(bare_remote=True)
+    case.addCleanup(repo.cleanup)
+    pmdata.write(repo.common_dir(), 'pmdata', 'private', repo.head())
+    pm = repo.worktree('pm', branch='pmdata')
+    repo.write('.kit.json', json.dumps({'backlog': {'store': store}}) + '\n', root=pm)
+    paths = ['.kit.json']
+    for stem, text in records.items():
+        repo.write(store + '/%s.md' % stem, text, root=pm)
+        paths.append(store + '/%s.md' % stem)
+    repo.commit('the live store', *paths, cwd=pm)
+    return repo, pm, repo.worktree('x', branch=branch)
+
+
 def rec(rid, **over):
     """{stem: text} for one record with `id` set and the scope defaulted per id (no collisions)."""
     over.setdefault('scope', 'area/%s/**' % rid.lower())

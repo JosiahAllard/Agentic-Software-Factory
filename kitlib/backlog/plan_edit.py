@@ -25,6 +25,9 @@ ADD_BODY = ('## Why this is here\n\nRecorded by `backlog.py add`. Unprioritised 
 # list shows whole; the detail goes in the body (`--body-file`). The Action Hub's add is not held
 # to it (opener.planner passes it; recordwrite.add does not).
 SUMMARY_MAX = 120
+# The design approval's one writer, the `design-approve` write an approving review's publish runs.
+APPROVED_BY = ('the publish of an approving design review (the kit-coord tool `design_review_publish` '
+               'with `record`, or `verdict.py design --record`)')
 # Keys only a verb writes, each with the verb that does.
 WRITTEN_BY = {
     'id': 'nothing - the filename is the id; add the record under its new id and retire this one',
@@ -33,6 +36,7 @@ WRITTEN_BY = {
     'pulled_at': '`pull`', 'pulled_by': '`pull`',
     'pulled_session': '`pull` (the caller\'s `--session`)',
     'design': '`pull --design`', 'design_base': '`pull` of the branch\'s own design pull',
+    'design_by': APPROVED_BY, 'design_sha': APPROVED_BY,
     'q': '`set-status parked --q Q-nnn`', 'parked_at': '`set-status parked --q Q-nnn`',
     'review': '`add` from the Action Hub (the library\'s `review=`); a coordinator clears it with '
               '`clear-review ID --reason T`',

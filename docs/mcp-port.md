@@ -70,7 +70,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 |---|---|---|---|
 | `kit` | read | doc_find, doc_section, doc_tools, codemap, module_map_scope, ledger_rules, ledger_list, ledger_show, backlog_next, backlog_show, backlog_find, backlog_list, preflight, landed, review_pack, branch_overlap, worktree_paths, land_queue | `mcp-kit`: every role file. Open to every caller, an unlisted one too, as the lock's read tools are |
 | `kit-records` | bookkeeping | backlog_add, backlog_pull, backlog_set, backlog_block, backlog_unblock, backlog_release, backlog_close, backlog_retire; ledger_add (lead row) | `mcp-kit-records`: lead, builder, docs |
-| `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (the pointer only, checked with `verdicts.design_go` first) | `mcp-kit-coord`: lead |
+| `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (checked with `verdicts.design_go` first; with `record`, the record's approval, then the pointer; never kit-design-pass) | `mcp-kit-coord`: lead |
 | `kit-land` | landing | verdict_add, verdict_carry (lead row), land_submit, land_result, gate_run, gate_result | `mcp-kit-land`: lead, lander |
 | `machine-lock` | read | unchanged: read-only (Q3, decided) | all |
 | `hub`, `blender`, `comfy` | as today | unchanged; `comfy` is kitlib/comfymcp (the comfy work, F6), which runs optional/comfy/comfy_gen.py as a child process that books the lock | their capabilities; `mcp-comfy` goes to mcp-blender's roles, and role-blender's write refusal covers comfy |
@@ -398,7 +398,9 @@ only parsing and printing.
   Built (Claude): `kit-coord` with worktree_new, worktree_remove and design_review_publish
   (kitlib/kitmcp/coord.py); the server's own role ceiling for a write server; the main checkout
   only for the worktree tools, a target or published tree one folder in this host's worktree
-  folder; the pointer through verdicts.publish_design; the allow rule in machine setup's
+  folder; the pointer through verdicts.publish_design, which with `record` first writes the
+  design approval onto that backlog record (the `design-approve` write, under the server's
+  session and environment; docs/backlog.md "Design pulls"); the allow rule in machine setup's
   PLUGIN_ALLOW and the managed settings; the coordinator's `mcp-kit-coord`; the module map's
   kitmcp -> content edge. The Codex entry serves only the read server (ON_CODEX).
 - **F4 The landing tools** (after F1 and F2): `kit-land`; verdict lead rows with the session from the

@@ -1,6 +1,7 @@
 """kitlib.landing.verdicts: the verdict queue on the scratch repository of tests/gate/fixtures.py
 GateRepoCase."""
 import contextlib
+import hashlib
 import json
 import os
 import threading
@@ -8,8 +9,10 @@ import time
 import unittest
 from unittest import mock
 
+from kitlib.backlog import opener, plan_claim, policy
 from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
+from tests.backlog.helpers import TODAY, live_store, priced
 from tests.gate.fixtures import GateRepoCase
 
 
@@ -862,6 +865,72 @@ class Lock(QueueCase):
         os.utime(lock, (old, old))
         V.add(self.common, given('kit/a', tip))
         self.assertEqual(self.folder_names(), ['kit%2Fa.json'])     # the lock is gone after
+
+
+class RecordApproval(unittest.TestCase):
+    """A design approval on the record (docs/backlog.md "Design pulls"): publish_design with `record` writes
+    `design_by` and `design_sha` (the backlog write `design-approve`) before the pointer, and design_approval reads
+    the record before the pointer. A real two-store layout (tests/backlog/helpers.py live_store); the role check
+    is stubbed, its `design-approve` row being the owner's (tests/backlog/test_roles.py holds it)."""
+    BRANCH, AID = 'kit/x', 'a1b2c3d4e5f60718a'
+    DESIGN = '### The design\nIt changes `pkg/a.py`.'
+
+    def layout(self, **over):
+        fields = dict(state='pulled', pulled_at=TODAY, pulled_by=self.BRANCH, scope='pkg/**', **over)
+        body = 'Why.\n\n## Design\n\n%s\n\n## Files\n\n- `pkg/a.py`' % self.DESIGN
+        self.repo, _pm, self.wt = live_store(self, priced('FOO', body=body, **fields), self.BRANCH)
+        self.pointer = V.design_path(self.repo.root, self.BRANCH, 'kit-design-review')
+
+    def reader(self, data):
+        """The design file holding `data`, and a reader whose analyst AID approves it."""
+        path = os.path.join(self.repo.base, 'design.md')
+        with open(path, 'wb') as f:
+            f.write(data)
+        report = 'Branch: %s\n%s\nDesign-file: %s sha256:%s\nDesign: APPROVE' % (
+            self.BRANCH, ALL_DESIGN, path, hashlib.sha256(data).hexdigest())
+        return {self.AID: (True, 'pm-kit:analyst', report)}.get
+
+    def rows(self):
+        return opener.branch_designs(self.wt, self.BRANCH)[0]
+
+    def publish(self, reader):
+        with mock.patch.object(policy, 'check', return_value=[]):
+            return V.publish_design(self.wt, self.AID, reader, record='FOO', environ={}, via='cli')
+
+    def test_design_approval_reads_the_record_before_the_pointer(self):
+        sha = plan_claim.design_sha(self.DESIGN)
+        for over, approved, said in (({'design_by': 'd1', 'design_sha': sha}, 'd1', None),
+                                     ({'design_by': 'd1', 'design_sha': '0' * 64}, None,
+                                      'the `## Design` of FOO is not the design its review approved'),
+                                     ({}, None, 'kit-design-review names no one agent id')):
+            with self.subTest(over=over):
+                self.layout(**over)
+                got, why = V.design_approval(self.repo.root, self.BRANCH, None)
+                self.assertEqual(got, approved)
+                if said:
+                    self.assertIn(said, why)
+
+    def test_publish_with_a_record_writes_the_record_then_the_pointer(self):
+        """A CRLF design file with a byte-order mark and trailing blanks matches the record's LF `## Design`."""
+        self.layout()
+        data = ('﻿' + self.DESIGN.replace('\n', '\r\n') + '  \r\n\r\n').encode('utf-8')
+        lines, why = self.publish(self.reader(data))
+        self.assertIsNone(why)
+        self.assertEqual(self.rows(), [('FOO', False, self.AID, True)])
+        self.assertTrue(any(l.startswith('APPROVED FOO') for l in lines), lines)
+        self.assertTrue(lines[-1].startswith('published kit-design-review: %s' % self.AID), lines)
+        with open(self.pointer, encoding='utf-8') as f:
+            self.assertEqual(f.read().strip(), self.AID)
+        self.assertEqual(V.design_approval(self.repo.root, self.BRANCH, None), (self.AID, None))
+
+    def test_a_refused_record_write_writes_no_pointer(self):
+        self.layout()
+        lines, why = self.publish(self.reader(b'### Another design\n'))
+        self.assertIsNone(lines)
+        self.assertIn('not published: the approval of FOO was not written', why)
+        self.assertIn('is not the design file the review approved', why)
+        self.assertFalse(os.path.exists(self.pointer))
+        self.assertEqual(self.rows(), [])
 
 
 if __name__ == '__main__':

@@ -226,6 +226,25 @@ class Publish(Case):
         self.nothing_written(codex)
         self.nothing_written()
 
+    def test_record_is_passed_through_with_the_servers_session_and_environment(self):
+        """`record` reaches verdicts.publish_design with the session and environment the server read once,
+        never an argument's (the record write itself: tests/landing/test_verdicts.py RecordApproval)."""
+        seen = []
+
+        def publish(worktree, rid, reader, **kw):
+            seen.append((rid, kw))
+            return ['published'], None
+        env = dict(COORD, **{sessionmark.SESSION_NAME_ENV: 'kit-a'})
+        server = srv.Server('kit-coord', environ=env, review=lambda rid: None)
+        with mock.patch.object(V, 'publish_design', publish):
+            for given, want in (({'record': 'FOO'}, 'FOO'), ({}, None)):
+                with self.subTest(given=given):
+                    seen[:] = []
+                    payload, is_error = self.call('design_review_publish', server=server, checkout=self.work,
+                                                  reviewer='a1b2c3', **given)
+                    self.assertFalse(is_error, payload)
+                    self.assertEqual(seen, [('a1b2c3', {'record': want, 'session': 'kit-a', 'environ': env})])
+
     def test_a_detached_head_is_refused(self):
         loose = self.tree('.claude', 'worktrees', 'loose', detach=True)
         err = self.publish(lambda rid: (True, 'analyst', self.report()), tree=loose, code='refused')['error']

@@ -3,7 +3,9 @@
 kitlib.landing.verdicts.seen_verdicts and reviewer_verdict_why) and refuses LAND over a SEND BACK,
 on the scratch repository of tests/gate/fixtures.py GateRepoCase and transcripts planted under a
 temp home: no real config folder is read. add judges the design review the branch's kit-design-review
-names from the same planted transcripts (verdicts.design_approval); verdict.py design is removed."""
+names from the same planted transcripts (verdicts.design_approval); verdict.py design publishes one."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -465,19 +467,38 @@ runpy.run_path(entry, run_name='__main__')
         code, out, err = self.add(**over)
         self.assertEqual((code, out.strip().splitlines()[-1]), (0, 'QUEUED kit/b %s' % tip), err)
 
-    def test_design_is_removed(self):
+    def design(self, wt, *args):
+        """`(code, stdout, stderr)` of `verdict.py design -C <wt>` with `args` (run_tool's -C is the main checkout)."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = self.tool.main(['design', '-C', wt] + list(args))
+            except SystemExit as e:
+                code = e.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_design_needs_its_words_and_writes_nothing_on_a_review_that_does_not_approve(self):
+        """`verdict.py design` publishes onto the record and the pointer (verdicts.publish_design, its record
+        write in tests/landing/test_verdicts.py RecordApproval): without --record or --review it is usage, and a
+        review that does not approve, or names no design file, is REFUSED (exit 2) with nothing written."""
         wt = self.new_class_branch()[0]
         gd = self.repo.git('rev-parse', '--absolute-git-dir', cwd=wt).strip()
         before = sorted(os.listdir(gd))
-        plant(self.home, RID, handback_turn(DESIGN), role=ANALYST)
-        for args in ((), ('--branch', 'kit/b'), ('--branch', 'kit/b', '--design-reviewer-id', RID, '--session',
-                                                  'coord-1'), ('-h',), ('--no-such', 'x')):
+        for args in (('--review', RID), ('--record', 'FOO'), ('--no-such', 'x')):
             with self.subTest(args=args):
-                code, out, err = self.run_tool('design', *args)
+                code, out, err = self.design(wt, *args)
                 self.assertEqual(code, 2, (out, err))
-                self.assertTrue(out.startswith('REFUSED: verdict.py design is removed'), out)
-                self.assertIn('nothing was recorded', out)
-                self.assertIn('kit-design-review', out.split('\nInstead: ', 1)[1])
+                self.assertIn('USAGE:', err)
+        for name, report, why in (('no design file', DESIGN, 'block has no Design-file:'),
+                                  ('revise', DESIGN.replace('APPROVE', 'REVISE'), 'said REVISE')):
+            with self.subTest(name):
+                plant(self.home, RID, handback_turn(report), role=ANALYST)
+                code, out, err = self.design(wt, '--record', 'FOO', '--review', RID)
+                self.assertEqual(code, 2, (out, err))
+                self.assertTrue(out.startswith('REFUSED: not published: '), out)
+                self.assertIn(why, out)
+                self.assertIn('nothing was written', out)
+                self.assertTrue(out.strip().endswith(V.design_instead('FOO')), out)
                 self.assertEqual(sorted(os.listdir(gd)), before)
         self.assertEqual(V.entries(self.repo.common_dir()), [])
 

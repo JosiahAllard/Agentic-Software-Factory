@@ -75,7 +75,8 @@ Action per reading, each naming its shell in Action.reading, the host's default 
 each is judged, and the first deny decides, else the first ask, else allow (carrying every
 warning a warn-mode rule gave, kitlib.guard.modes, for the adapter to render). A reading after the
 first gives no result for the rules that only say its dialect's parser could not read or place
-the text (NOISE: their warning, or their deny when the owner sets them to deny); its other
+the text, or that a program it cannot name may run (NOISE: their warning, or their deny when the
+owner sets them to deny; a warning's untagged note, last in it, is kept); its other
 results say `Read as <reading>`. An empty tuple is refused (fail closed). The refusal log records
 the Action whose deny decided. run() also reads five optional attributes:
 `reading_hint(action)` (the host's Instead hint for a reading's deny, '' for none: the deny says
@@ -204,8 +205,12 @@ def unidentified(adapter, action, environ):
 
 # The rules that say only that one dialect's parser could not read or place a command: from a
 # reading after the first (Action.reading) they are noise about a shell the call most likely does
-# not run in, so they give no result there, whatever mode the owner sets them to.
-NOISE = ('unreadable', 'unplaced')
+# not run in, so they give no result there, whatever mode the owner sets them to. unreadable-run
+# (kitlib.guard.fallback HIDDEN_RUN) is among them: bash reads every PowerShell `$x = ...` as a
+# program the text does not name, and cmd.exe every line it cannot read as running text, so a
+# later reading would flag each ordinary call on a main checkout. unreadable-match (the text
+# matches a rule's pattern) is not: it says what the line may do in that shell.
+NOISE = ('unreadable', 'unplaced', 'unreadable-run')
 
 
 def _unnoised(d):
@@ -217,11 +222,10 @@ def _unnoised(d):
     if d.verdict != 'allow' or not d.reason:
         return d
     from kitlib.guard.rules import WARNING
-    from kitlib.guard.rules_base import TAG
-    tagged = re.compile(re.escape(TAG) % (r'([^\s\]]+)', r'[^\]]*'))
+    from kitlib.guard.rules_base import TAG_RE
     text = d.reason[len(WARNING):] if d.reason.startswith(WARNING) else d.reason
     kept, start = [], 0
-    for m in tagged.finditer(text):
+    for m in TAG_RE.finditer(text):
         if m.group(1) not in NOISE:
             kept.append(text[start:m.end()].strip())
         start = m.end()

@@ -94,7 +94,8 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 - cmd.exe: `& | < >` inside single quotes on the first line (cmd has no single quote, so
   `'a > b'` is a redirect). Instead: double quotes.
 - PowerShell: a Git Bash heredoc, whose body PowerShell reads as commands. Instead: a PowerShell
-  here-string piped into its cmdlet, or apply_patch.
+  here-string piped into its cmdlet, or apply_patch (on Linux: apply_patch, or on Windows the
+  here-string).
 
 ## Not verified
 

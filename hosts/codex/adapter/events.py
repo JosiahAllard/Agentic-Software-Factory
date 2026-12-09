@@ -35,7 +35,8 @@ client's payload has been captured yet (hosts/codex/README.md, "Not verified").
   reading_hint(action)  the Instead hint a reading's deny carries (kitlib.hookrun.main): the bash
       reading's (a PowerShell here-string assigned to a variable is read by bash as commands), the
       cmd.exe reading's (cmd has no single quote), and a PowerShell reading's of a text with a
-      heredoc; '' for any other (the host's own shell's reading needs none).
+      heredoc (on Linux leading with apply_patch); '' for any other (the host's own shell's reading
+      needs none).
   agent(payload)  always None: Codex's hooks carry no subagent identity (hosts.json
       capabilities; HOOK_PROTECTION in the README). A child's hook payload names its parent's
       session, and a child inherits its parent's PM_KIT_ROLE, so only the role policy applies.
@@ -117,6 +118,8 @@ CMD_READING = 'cmd.exe'
 HINTS = {'bash': 'if this is PowerShell, pipe the here-string into its cmdlet or use apply_patch',
          CMD_READING: 'put & | < > inside double quotes'}
 HEREDOC_HINT = 'use a PowerShell here-string piped into its cmdlet, or apply_patch'
+# on Linux bash is the host's shell, so the PowerShell form is not one to lead with
+HEREDOC_HINT_LINUX = 'use apply_patch, or on Windows a PowerShell here-string piped into its cmdlet'
 
 
 def readings(command):
@@ -138,7 +141,7 @@ def reading_hint(action):
     """The Instead hint for a deny from `action`'s reading (module docstring), '' for none."""
     reading = getattr(action, 'reading', '')
     if reading == 'PowerShell' and '<<' in (action.command or ''):
-        return HEREDOC_HINT
+        return HEREDOC_HINT_LINUX if default_dialect() == 'bash' else HEREDOC_HINT
     if reading == READING_LABELS[default_dialect()]:
         return ''                               # the host's own shell: its deny needs no hint
     return HINTS.get(reading, '')

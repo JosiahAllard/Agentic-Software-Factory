@@ -100,6 +100,9 @@ class Shell(unittest.TestCase):
         with mock.patch('kitlib.platform.NAME', 'linux'):
             got = parse('PreToolUse', event('Bash', {'command': 'pwd'}))
             self.assertEqual([reading_hint(a) for a in got], ['', ''])
+            got = parse('PreToolUse', event('Bash', {'command': "cat <<'EOF'\nx\nEOF"}))
+            self.assertEqual([reading_hint(a) for a in got],
+                             ['', 'use apply_patch, or on Windows a PowerShell here-string piped into its cmdlet'])
 
     def test_an_unreadable_interpreters_refusal_follows_the_platform(self):
         """PowerShell or Git Bash on Windows, bash on Linux."""

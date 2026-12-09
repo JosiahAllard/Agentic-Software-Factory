@@ -282,6 +282,19 @@ class Readings(unittest.TestCase):
         self.assertEqual(d.reason, 'Read as cmd.exe, one shell this call may run in (its payload does not name the '
                                    'shell): %sb ran heavy [kit guard: rule=heavy role=main]' % self.WARNING)
 
+    def test_a_later_readings_untagged_note_after_its_noise_is_kept(self):
+        # a note with no tag (kitlib.guard.modes.note, as the Dev Drive one) comes last in a warning
+        warned = Decision('allow', 'warn', self.WARNING + 'x [kit guard: rule=unreadable role=main] a note.')
+        d = self.judged({'bash': warned})
+        self.assertEqual(d.reason, 'Read as bash, one shell this call may run in (its payload does not name the '
+                                   'shell): %sa note.' % self.WARNING)
+
+    def test_a_refusal_a_rules_match_names_is_not_noise(self):
+        # unreadable-match says the line may do what a rule refuses (kitlib.guard.fallback MATCHED)
+        self.assertNotIn('unreadable-match', hookrun.NOISE)
+        d = self.judged({'bash': Decision('deny', 'unreadable-match', 'it matches')})
+        self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable-match'))
+
     def test_the_tag_the_noise_drop_reads_is_the_guards(self):
         from kitlib.guard.rules import WARNING, WARNED
         from kitlib.guard.rules_base import tag

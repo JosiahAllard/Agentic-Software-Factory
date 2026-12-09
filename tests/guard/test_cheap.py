@@ -84,6 +84,37 @@ class Modes(World):
                 raise OSError('unreadable')
         self.assertEqual(modes.resolve(Broken()), modes.DEFAULTS)
 
+    def test_the_unreadable_split_rules_follow_unreadable_unless_named(self):
+        # unreadable-match and unreadable-run (kitlib.guard.fallback) were filed under unreadable:
+        # an owner's unreadable mode still sets them, and one named itself keeps its own
+        class Ctx(object):
+            given = {}
+
+            def user(self):
+                return {'guard_rules': self.given}
+        ctx = Ctx()
+        self.assertEqual({r: modes.resolve(ctx)[r] for r in ('unreadable-match', 'unreadable-run')},
+                         {'unreadable-match': modes.WARN, 'unreadable-run': modes.WARN})
+        ctx.given = {'unreadable': 'deny'}
+        out = modes.resolve(ctx)
+        self.assertEqual((out['unreadable-match'], out['unreadable-run']), (modes.DENY, modes.DENY))
+        ctx.given = {'unreadable': 'deny', 'unreadable-run': 'off'}
+        out = modes.resolve(ctx)
+        self.assertEqual((out['unreadable-match'], out['unreadable-run']), (modes.DENY, modes.OFF))
+        self.assertEqual(set(modes.FOLLOWS) - set(modes.DEFAULTS), set(), 'each split rule has a default')
+
+    def test_an_untagged_note_comes_after_the_tagged_warnings(self):
+        # a reader that drops one rule's warning by its tag keeps the note (kitlib.hookrun.main _unnoised)
+        def judge(event, ctx):
+            modes.note('a note.')
+            return rules.refuse('unreadable', 'main', 'cannot read.', 'read it.')
+        with mock.patch.object(rules, 'judge', judge), \
+                mock.patch('kitlib.guard.rolepolicy.screen', lambda event, ctx: (None, ctx)):
+            d = self.decide(self.main_write())
+        self.assertEqual((d.verdict, d.rule), ('allow', rules.WARNED), d.reason)
+        self.assertTrue(d.reason.startswith(rules.WARNING + 'cannot read.'), d.reason)
+        self.assertTrue(d.reason.endswith(' a note.'), d.reason)
+
     def test_no_kit_json_section_takes_the_modes(self):
         self.assertIn('guard_rules', user.SCHEMA)
         self.assertFalse(any('guard_rules' in fields or 'rules' in fields for fields in schema.SECTIONS.values()))
@@ -327,11 +358,15 @@ class Dropped(World):
         self.w.git.ancestors.add((W.SHA_WT, 'main'))
         self.w.user_config({'guard_rules': dict.fromkeys(
             ('wrapped-gate', 'busy-wait', 'unreadable', 'git-alias'), 'deny')})
-        for name, make in (('wrapped-gate', self.wrapped_gate), ('busy-wait', self.busy_wait),
-                           ('unreadable', self.unreadable), ('git-alias', self.alias)):
+        # the unreadable line matches the git-main-history rule: its refusal is unreadable-match,
+        # which takes unreadable's mode (modes.FOLLOWS)
+        for name, make, rule in (('wrapped-gate', self.wrapped_gate, 'wrapped-gate'),
+                                 ('busy-wait', self.busy_wait, 'busy-wait'),
+                                 ('unreadable', self.unreadable, 'unreadable-match'),
+                                 ('git-alias', self.alias, 'git-alias')):
             with self.subTest(name):
                 d = self.decide(make())
-                self.assertEqual((d.verdict, d.rule), ('deny', name), d.reason)
+                self.assertEqual((d.verdict, d.rule), ('deny', rule), d.reason)
 
 
 class InlineAliasJudged(unittest.TestCase):

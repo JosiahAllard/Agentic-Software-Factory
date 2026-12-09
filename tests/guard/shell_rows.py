@@ -36,13 +36,13 @@ ROWS = [
     ('subagent variable program in its worktree', lambda w: bash('$TOOL --version', w.wt, sub=True), 'deny', 'unreadable',
      'bash "{temp}/script.sh"'),
     ('main-role variable program in its worktree', lambda w: bash('$TOOL --version', w.wt), None, None, None),
-    ('main-role variable program in main', lambda w: bash('"$TOOL" --version', w.main), 'deny', 'unreadable',
+    ('main-role variable program in main', lambda w: bash('"$TOOL" --version', w.main), 'deny', 'unreadable-run',
      'bash "{temp}/script.sh"'),
     ('PowerShell assignment is no program', lambda w: ps('$p = "a"; Write-Output $p', w.main, sub=True), None, None, None),
     ('PowerShell expression statement', lambda w: ps('$x.Count', w.main, sub=True), None, None, None),
     ('PowerShell assignment from git status in main', lambda w: ps('$s = git status --short', w.main, sub=True), None, None, None),
     ('PowerShell assignment from a checkout in main', lambda w: ps('$s = git checkout main', w.main), 'deny', 'git-checkout', None),
-    ('PowerShell call of a variable in main', lambda w: ps('& $exe --headless', w.main), 'deny', 'unreadable', None),
+    ('PowerShell call of a variable in main', lambda w: ps('& $exe --headless', w.main), 'deny', 'unreadable-run', None),
 
     # ---------------------------------------------------------------- words the tokenizer cannot read cleanly
     ('backslash inside a program word', lambda w: bash('g' + BS + 'odot --headless', w.wt), 'deny', 'heavy',
@@ -325,7 +325,7 @@ ROWS = [
         "Start-Process \u2013ArgumentList '/c echo x > %s' cmd \u2013Verbose" % win(w.main, 'f.txt'), w.wt, sub=True),
      'deny', 'main-checkout', None),
     ('main-role Start-Process with an unknown parameter in main', lambda w: ps(
-        "Start-Process cmd -Bogus -ArgumentList '/c echo hi'", w.main), 'deny', 'unreadable', None),
+        "Start-Process cmd -Bogus -ArgumentList '/c echo hi'", w.main), 'deny', 'unreadable-run', None),
     ('Start-Process with a quoted -- in its worktree stays allowed', lambda w: ps(
         "Start-Process cmd '--','/c echo x > f.txt'", w.wt, sub=True), None, None, None),
     ('cmd start with a quoted title', lambda w: ps('cmd /c start "Godot" godot.exe --headless', w.wt), 'deny', 'heavy',

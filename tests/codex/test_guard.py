@@ -78,6 +78,18 @@ class MarkedSessions(Base):
                     d = self.denied(self.event('Write', {'file_path': path, 'content': 'x'}), rule, role=role)
                     self.assertIn('role=subagent', d.reason)
 
+    def test_a_marked_coordinator_is_an_unidentified_agent_of_its_role(self):
+        env = {'PM_KIT_ROLE': 'coordinator'}
+        write = self.event('Write', {'file_path': os.path.join(self.w.wt, 'a.py'), 'content': 'x'})
+        for payload in (self.patch('a.py'), self.event('Bash', {'command': 'git status'}), write):
+            parsed = ADAPTER.parse('PreToolUse', payload)
+            for action in parsed if isinstance(parsed, tuple) else (parsed,):
+                with self.subTest(tool=payload['tool_name'], reading=action.reading):
+                    judged = hookrun.unidentified(ADAPTER, action, env)
+                    self.assertEqual((judged.agent, judged.agent_role), ('unidentified', 'coordinator'))
+        owners = hookrun.unidentified(ADAPTER, ADAPTER.parse('PreToolUse', write), {})
+        self.assertEqual((owners.agent, owners.agent_role), (None, None), "the owner's unmarked session")
+
     def test_the_owners_unmarked_session_is_unchanged(self):
         for path in (os.path.join(self.w.main, 'src.py'), os.path.join(self.w.plain, 'x.py')):
             self.allowed(self.event('Write', {'file_path': path, 'content': 'x'}), role=None)
@@ -114,7 +126,8 @@ class NoShell(Base):
     first line) and any reading's deny refuses it, saying which reading and its Instead hint."""
     T719 = "Get-Content -Raw -LiteralPath '%s'"
     # What a coordinator runs every day, read in all three shells with no deny and no warning: the
-    # bash and cmd.exe readings' parser noise (unreadable, unplaced) gives no result.
+    # bash and cmd.exe readings' parser noise (hookrun.NOISE: unreadable, unplaced, unreadable-run)
+    # gives no result.
     ORDINARY = ('git status', 'git log --oneline -5 2>$null', 'Get-ChildItem -Name | Select-Object -First 5',
                 "$env:X = '1'; git status", 'if ($?) { git status }',
                 "Get-Content -Encoding utf8 -LiteralPath 'README.md' | Select-Object -First 3",
@@ -201,7 +214,13 @@ class NoShell(Base):
         self.allowed(self.call('git status'), role='coordinator')
         d = self.denied(self.call("$t = @'\ngit checkout -b x\n'@"), 'git-checkout', role='coordinator')
         self.assertFalse(d.reason.startswith('Read as'), 'the host default reading needs no prefix: ' + d.reason)
-        self.read_as("cat <<'EOF'\ngit checkout -b y\nEOF", 'git-checkout', 'PowerShell', self.HEREDOC_HINT)
+        # bash is the host's shell here: the hint leads with apply_patch
+        self.read_as("cat <<'EOF'\ngit checkout -b y\nEOF", 'git-checkout', 'PowerShell',
+                     'use apply_patch, or on Windows a PowerShell here-string piped into its cmdlet')
+        for role in ('coordinator', 'worker', None):
+            with self.subTest(role=role):
+                self.denied(self.call('echo x; git reset --hard'), 'git-reset-hard', role=role)
+        self.allowed(self.call('echo x; git reset --hard', 'wt'))
 
     def test_parser_noise_from_a_later_reading_gives_no_result_even_set_to_deny(self):
         self.w.user_config({'guard_rules': {'unreadable': 'deny', 'unplaced': 'deny'}})
@@ -212,6 +231,23 @@ class NoShell(Base):
         d = self.judge(self.call('Get-Item @(', 'wt'), role='coordinator')
         self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable'), d.reason)
         self.assertFalse(d.reason.startswith('Read as'), d.reason)
+
+    def test_a_later_readings_refusal_of_a_rule_its_text_matches_is_kept_under_unreadable_deny(self):
+        # unreadable-match (kitlib.guard.fallback MATCHED) says what the line may do, not only that
+        # the parser could not read it: cmd.exe runs `git merge` after the `&` its PowerShell
+        # reading keeps inside quotes. It takes unreadable's mode from the config (modes.FOLLOWS).
+        text = "Write-Output 'a\" & git merge kit/wt'"
+        self.assertEqual(self.judge(self.call(text), role=None).verdict, 'allow')      # owner's own: warned
+        self.w.user_config({'guard_rules': {'unreadable': 'deny'}})
+        self.read_as(text, 'unreadable-match', 'cmd.exe', self.CMD_HINT, role=None)
+
+    def test_a_later_readings_hidden_run_is_noise(self):
+        # unreadable-run is dropped from a later reading (hookrun.NOISE): the bash reading of every
+        # PowerShell assignment and the cmd.exe reading of every line cmd cannot read give one on main
+        self.w.user_config({'guard_rules': {'unreadable': 'deny', 'unreadable-run': 'deny'}})
+        for text in ("$env:X = '1'; git status", '$x = Get-Item .; $x.Name', '@"\nnote\n"@ | Write-Output'):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(self.call(text), role='coordinator'), Decision('allow'))
 
     def test_another_rules_warning_from_a_later_reading_is_kept_and_says_its_reading(self):
         self.w.user_config({'guard_rules': {'git-push-main': 'warn'}})

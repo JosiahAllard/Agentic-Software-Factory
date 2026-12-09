@@ -237,13 +237,15 @@ class PullFold(_Branches):
         self.assertEqual(self.get('FOO').get('state'), 'pulled')
         self.assertFalse(getattr(change, 'rows', None))
 
-    def test_one_pull_diffs_each_live_branch_once(self):
+    def test_one_pull_diffs_each_live_branch_once_per_way_of_measuring(self):
+        # The branch's offer measures from its own merge base, `also` (the main checkout's
+        # offer, computed for a fresh branch too) from the code main's: two reads, no more.
         self.seed(priced('FOO', scope='kitlib/other/**'))
         real = plan_narrow._branch_changes
         with mock.patch.object(plan_narrow, '_branch_changes', side_effect=real) as spy:
             self.verb('pull', 'FOO')
         self.assertEqual(self.get('FOO').get('state'), 'pulled')
-        self.assertEqual([c.args[1] for c in spy.call_args_list], [HOLDER])
+        self.assertEqual([c.args[1] for c in spy.call_args_list], [HOLDER, HOLDER])
 
     def test_a_branch_that_holds_no_pull_does_not_count(self):
         self.branch_with('kit/idle', 'kitlib/z/a.py')

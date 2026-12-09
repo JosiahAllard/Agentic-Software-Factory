@@ -207,9 +207,14 @@ def current_offer(snap, ctx, branch=None, seeds=(), whys=None, diffs=None):
     """`(offers, passed, holding, also, notes)` for a pull onto `branch`: the offer `next` prints
     as that branch (offer_for, narrowing as `next` does, so an offer's `split` is the one `next`
     shows, recomputed from git now; `whys` gets why a narrowing failed, `_narrower`), and `also`,
-    the records `next` offers without it (as the main checkout prints it, never narrowed), []
-    when the two are the same. A pull takes a record either one offers, so a coordinator's
-    `next` and a worker's `pull` never disagree on what is in order.
+    the records `next` offers without it (as the main checkout prints it). A pull takes a record
+    either one offers, so a coordinator's `next` and a worker's `pull` never disagree on what is
+    in order. `also` is computed for every branch, one with no pulls of its own included: the
+    fold check measures each live branch from the newer of the two merge bases (`ours`,
+    `_one_branch`) and the batch hold reads the branch, so a fresh branch's offer can differ
+    from the main checkout's too. `also` is never narrowed and only relaxes rank order: a record
+    offered only by narrowing is never in it (the un-narrowed offer passes a collision over),
+    so such a record pulls plainly only through the branch's own narrowed offer.
     `also` only widens what a pull takes: when it cannot be computed (one of the branch's own
     pulls has a scope that cannot be compared, which the branch's offer never reads) it is [],
     so a record `next` offered as the branch still pulls plainly and nothing else is let in;
@@ -225,10 +230,12 @@ def current_offer(snap, ctx, branch=None, seeds=(), whys=None, diffs=None):
     offers, passed, holding, own = _offer(snap, ctx, branch, cap, tuple(seeds), None, diffs,
                                           narrow=True, whys=whys)
     also, notes = [], []
-    if own is not None and any(r.get('pulled_by') == own for r in holding):
+    if own is not None:
         # The fold check `next` runs in the main checkout (no own branch, so the branch's own
         # diff counts too): `also` must be exactly that offer, or a record the main checkout
-        # offers because a higher one folds into this branch would be refused here. The diffs
+        # offers because a higher one folds into this branch would be refused here. A branch
+        # with no pulls of its own differs too: its offer measures the other branches from its
+        # own merge base, so a record that folds in the main checkout may not fold in it. The diffs
         # are read once per way of measuring (`diffs`, `_live_reader`): the branch's offer from
         # its own merge base, this one from the code main's.
         result, refusals, _ranks = omod.next_offer(snap, holding, cap=ctx.cap,

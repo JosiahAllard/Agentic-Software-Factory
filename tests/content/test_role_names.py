@@ -15,6 +15,7 @@ import unittest
 from kitlib import content
 from kitlib.backlog import roles as backlog_roles
 from kitlib.host import registry
+from kitlib.host.content import KIT_SERVERS
 from kitlib.launcher import start
 from kitlib.host.registry import PLUGIN_NAME
 
@@ -28,8 +29,14 @@ AGENT_TOKEN = re.compile(r'\{\{agent:([a-z0-9-]+)\}\}')
 NAME = r'([a-z][a-z0-9-]*[a-z0-9])'
 
 
-def known():
-    return {r.name for r in content.roster(KIT_ROOT)} | set(content.ALIASES)
+def known(servers=False):
+    """Every role file's name and old name; with `servers`, also each kit MCP server's name less
+    `kit-` (kitlib.host.content.KIT_SERVERS), which the scan of prose and code reads as a Codex
+    agent name (`kit-records` in Codex's mcp.json). A role tuple in code never names a server."""
+    names = {r.name for r in content.roster(KIT_ROOT)} | set(content.ALIASES)
+    if servers:
+        names |= {name[len('kit-'):] for name in KIT_SERVERS if name.startswith('kit-')}
+    return names
 
 
 def patterns():
@@ -71,7 +78,7 @@ def unknown_names(text, rel, names, pats):
 
 class RoleNamesTest(unittest.TestCase):
     def test_every_role_name_in_prose_and_code_has_a_role_file(self):
-        names, pats = known(), patterns()
+        names, pats = known(servers=True), patterns()
         bad = []
         for rel in files(KIT_ROOT):
             with open(os.path.join(KIT_ROOT, rel), 'rb') as f:
@@ -80,7 +87,7 @@ class RoleNamesTest(unittest.TestCase):
         self.assertEqual(bad, [], 'a role name with no content/roles/<name>.md')
 
     def test_the_scan_reads_every_form(self):
-        names, pats = known(), patterns()
+        names, pats = known(servers=True), patterns()
         self.assertEqual(sorted(unknown_names('use `pm-kit:ghost` or {{agent:phantom}}', 'docs/x.md', names, pats)),
                          [('docs/x.md', 'ghost'), ('docs/x.md', 'phantom')])
         self.assertEqual(unknown_names("role == 'kit-ghost'", 'hosts/codex/adapter/x.py', names, pats),
@@ -89,6 +96,9 @@ class RoleNamesTest(unittest.TestCase):
         self.assertEqual(unknown_names("'kit-suite' kit-pm-data.json pm-kit:opus-worker", 'docs/x.md',
                                        names, pats), [])
         self.assertEqual(unknown_names('`pm-kit:worker` {{agent:lander}}', 'docs/x.md', names, pats), [])
+        # a kit MCP server's name in Codex's folder is not a role; an unknown kit-<name> still is
+        self.assertEqual(unknown_names("'kit-records' `kit-nosuchrole`", 'hosts/codex/shell/mcp.json', names, pats),
+                         [('hosts/codex/shell/mcp.json', 'nosuchrole')])
 
     def test_role_tuples_in_code_name_role_files(self):
         names = known()

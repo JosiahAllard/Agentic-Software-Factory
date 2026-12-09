@@ -409,10 +409,10 @@ class Tools(Base):
     # The kit-records tests judge with Codex's profile, as hookrun hands it, so kit-mcp-grant reads
     # Codex's tool names and an unmarked chat is never the owner's, as on Codex.
     def widen(self):
-        return self.event('mcp__kit-records__backlog_set', {'checkout': self.w.wt, 'id': 'KIT-X', 'add_scope': ['a.py']})
+        return self.event('mcp__kit-records__backlog_set', {'checkout': self.w.wt, 'id': 'EX-1', 'add_scope': ['a.py']})
 
     def test_kit_records_is_open_to_a_marked_role_whose_role_file_lists_it(self):
-        # a coordinator widens a record's scope with no hub to-do (KIT-MCP-CODEX-WIRING)
+        # a coordinator widens a record's scope with no hub to-do
         for role in ('worker', 'senior-worker', 'docs-writer', 'coordinator', 'deep-worker'):
             with self.subTest(role=role):
                 d = self.judge(self.widen(), role, profile=ADAPTER.profile)
@@ -427,7 +427,7 @@ class Tools(Base):
                 self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
 
     def test_an_unmarked_chat_gets_the_kit_read_server_only(self):
-        read = self.judge(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'KIT-X'}), None,
+        read = self.judge(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'EX-1'}), None,
                           profile=ADAPTER.profile)
         self.assertEqual(read.verdict, 'allow', read.reason)
         d = self.judge(self.widen(), None, profile=ADAPTER.profile)

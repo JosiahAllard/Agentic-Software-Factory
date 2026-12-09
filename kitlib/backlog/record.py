@@ -175,6 +175,7 @@ DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 QUESTION_RE = re.compile(r'^Q-[0-9]{3,}$')
 KEY_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 SESSION_RE = re.compile(r'^[a-z][a-z0-9-]*$')
+SHA_RE = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
 RESOURCE_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 
 
@@ -257,6 +258,10 @@ def _session(v, rules=None):
     if SESSION_RE.match(v):
         return None
     return '`%s` is not a session name - lower-case `[a-z][a-z0-9-]*`' % v
+
+
+def _sha(v, rules=None):
+    return None if SHA_RE.match(v) else '`%s` is not a commit id - 40 or 64 lower-case hex' % v
 
 
 def _uses(v, rules=None):
@@ -400,6 +405,8 @@ FIELDS = collections.OrderedDict([
     ('pulled_at', (AT_MOST_ONE, _date)),
     ('pulled_by', (AT_MOST_ONE, _free)),
     ('pulled_session', (AT_MOST_ONE, _session)),  # the `--session` key that pulled it
+    ('design', (AT_MOST_ONE, _sha)),             # a design pull: the code main its design reads
+    ('design_base', (AT_MOST_ONE, _sha)),        # that commit, kept once the pull claims its scope
     ('blocked_on', (ONE_PLUS, None)),            # the closed set, under its own check name
     ('until', (ANY, _until)),
     ('hold_ruling', (AT_MOST_ONE, _ruling)),
@@ -432,8 +439,9 @@ PRIORITY_KEYS = ('priority', 'priority_by', 'priority_per', 'priority_ruling')
 PREEMPT_KEYS = ('preempt', 'preempt_by', 'preempt_at', 'displaced')
 PULL_KEYS = ('pulled_at', 'pulled_by')
 # Every key a pull writes, and so every key its end (release, block, park, landing) drops:
-# PULL_KEYS plus `pulled_session`, which a pull without `--session` leaves unset.
-PULL_CLEARS = PULL_KEYS + ('pulled_session',)
+# PULL_KEYS plus `pulled_session`, which a pull without `--session` leaves unset, and `design`,
+# which only a design pull writes (`pull --design`; docs/backlog.md "Design pulls").
+PULL_CLEARS = PULL_KEYS + ('pulled_session', 'design')
 PARK_KEYS = ('q', 'parked_at')
 
 
@@ -620,9 +628,10 @@ def _cross_field(rec):
                                 'owner - `blocked_on: owner`'))
     for key in PULL_KEYS:
         out.extend(_both_or_neither(rec, key, state == 'pulled', 'an item with `state: pulled`'))
-    if rec.has('pulled_session') and state != 'pulled':
-        add(Finding(SCHEMA, path, rec.line_of('pulled_session'), '`pulled_session` is set, and '
-                    'this is not an item with `state: pulled`'))
+    for key in ('pulled_session', 'design'):
+        if rec.has(key) and state != 'pulled':
+            add(Finding(SCHEMA, path, rec.line_of(key), '`%s` is set, and this is not an item '
+                        'with `state: pulled`' % key))
     out.extend(_both_or_neither(rec, 'files_at', rec.has('files'), 'a record with `files`'))
     for key in ('preempt_by', 'preempt_at'):
         out.extend(_both_or_neither(rec, key, rec.has('preempt'), 'a record with `preempt`'))

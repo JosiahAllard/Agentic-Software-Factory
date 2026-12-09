@@ -18,6 +18,8 @@ docs/backlog.md).
                        live store (no fetch); `closes`: the landing of `branch` closes it
   pulled_rows(root) -> ([(id, pulled_by, pulled_session, pulled_at)], why) of the live store's
                        pulled records (no fetch), for coord_state.py's state note
+  design_pulls(root, branch) -> ([id], why): the live store's records `branch` holds as design
+                       pulls (`design:`; no fetch), for the guard's design-first hold
   repo_cap(top)     -> the main checkout's `.kit.json` backlog.cap `next` and `pull` share
   repo_resources(top) -> the main checkout's `.kit.json` backlog.resources, {name: capacity}
   repo_shared_paths(top) -> the main checkout's `.kit.json` backlog.shared_paths, [(path, why)]
@@ -164,10 +166,22 @@ def pulled_rows(root):
     return sorted(rows), None
 
 
+def design_pulls(root, branch):
+    """`([id], None)`, in id order: the pulled records of the live store of `root`'s records (as
+    pulled_rows reads it) that `branch` holds as design pulls (`design:`, docs/backlog.md "Design
+    pulls"); `(None, why)` when the store cannot be found or opened."""
+    _store, snap, why = _live_snapshot(root)
+    if why:
+        return None, why
+    return sorted(r.id for r in snap.readable if r.get('state') == 'pulled' and
+                  r.get('pulled_by') == branch and r.has('design')), None
+
+
 def _live_snapshot(root):
     """`(store, snapshot, None)` of the live store of `root`'s records as last fetched
     (store_live.live_store_root), opened with NO_PROBES and no fetch; `(None, None, why)` when it
-    cannot be found, opened or loaded: follow_up_states' and pulled_rows' one read."""
+    cannot be found, opened or loaded: follow_up_states', pulled_rows' and design_pulls' one
+    read."""
     try:
         path, why = store_live.live_store_root(root)
         if why:
@@ -271,7 +285,7 @@ def planner(req, ctx, environ=None, tree=None):
         may_collide = policy.may('pull-collision', environ, tree)
         batch = policy.cli_role(environ, tree) == policy.TOPIC
         return lambda s: pullmod.plan_pull(s, ctx, rid, w['reason'], may_collide,
-                                           w['blocker'], batch=batch)
+                                           w['blocker'], batch=batch, design=w['design'])
     if v == 'release':
         return lambda s: plan_claim.plan_release(s, ctx, rid, w['reason'])
     if v == 'close':

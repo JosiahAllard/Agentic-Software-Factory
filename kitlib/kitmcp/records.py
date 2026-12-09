@@ -61,6 +61,8 @@ _WORDS = {
     'owner_ask': _d('What the owner is asked, citing the hub id (--owner-ask).'),
     'until': _d('The condition that ends the hold, with one blocker (--until).'),
     'blocker': _d('A record blocked on item:<id> that this pull is for (--blocker).'),
+    'design': {'type': 'boolean', 'description': 'A design pull: it claims no scope until the branch '
+               'pulls it again (--design).'},
     'why': _d('Why (--why).'),
     ('block', 'on'): _list('The blockers to add (--on, each).'),
     ('unblock', 'on'): _d('The blocker to clear; none: every one (--on).'),

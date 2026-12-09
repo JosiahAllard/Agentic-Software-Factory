@@ -2,15 +2,18 @@
 existing one, passes only when the pointer kit-design-review names an analyst whose final report approves the branch
 and the design file's current hash (checks a-i). A pass is kept
 in kit-design-pass, so a later write reads no transcript. A test or a doc write is not held, and neither is the
-coordinator's own session. Transcripts are planted under the world's temp home and read by the Claude reader."""
+coordinator's own session. A branch that holds a design pull (`design:`) is held until it claims the scope, read from
+the store on a pass-cache miss only. Transcripts are planted under the world's temp home and read by the Claude reader."""
 import hashlib
 import os
 import shutil
 import unittest
+from unittest import mock
 
 from hosts.claude.adapter import agent_models
 from kitlib.guard import context
-from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD
+from kitlib.backlog import opener
+from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD
 from kitlib.landing import verdicts
 from kitlib.records import design_review as dr
 from tests.landing.test_reviewer_verdict import handback_turn, plant
@@ -192,6 +195,32 @@ class DesignFirst(unittest.TestCase):
         dr.write_pass(self.git_dir, BUILDER, 'kit/wt', self.design, self.sha)
         self.point(BUILDER)
         self.refused(self.write('pkg', 'new.py'))
+
+    def test_a_design_pull_holds_source_until_the_branch_claims_it(self):
+        self.review()
+        self.point()
+        seen = []
+
+        def pulls(root, branch):
+            seen.append((root, branch))
+            return self.held
+        with mock.patch.object(opener, 'design_pulls', pulls):
+            self.held = (['FOO'], None)
+            d = self.write('pkg', 'new.py')
+            self.assertEqual((d.verdict, d.rule, d.instead), ('deny', RULE, DESIGN_PULL_INSTEAD % 'FOO'), d.reason)
+            self.assertIn('holds FOO as a design pull', d.reason)
+            self.assertEqual(seen, [(self.w.wt, 'kit/wt')])
+            self.assertIsNone(dr.read_pass(self.git_dir))
+            self.passed(self.write('tests', 'test_new.py'))
+            self.held = (None, 'the store cannot be read')      # the pointer's judgement still decides
+            self.passed(self.write('pkg', 'new.py'))
+            self.assertIsNotNone(dr.read_pass(self.git_dir))
+            self.held = (['FOO'], None)
+            self.passed(self.write('pkg', 'new.py'))            # a cached pass reads no store (a known limit)
+            self.assertEqual(len(seen), 2)
+            os.remove(os.path.join(self.git_dir, dr.PASS_FILE))
+            self.held = ([], None)
+            self.passed(self.write('pkg', 'new.py'))
 
     def test_a_test_or_a_doc_is_written_before_it(self):
         for parts in (('tests', 'test_new.py'), ('pkg', 'test_old.py'), ('src', 'test', 'X.java'),

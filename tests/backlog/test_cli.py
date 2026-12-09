@@ -225,6 +225,21 @@ class Cli(unittest.TestCase):
         self.assertEqual(log.split('\n')[0],
                          'backlog: release FOO from tools/wk: not this branch after all')
 
+    def test_a_design_pull_through_the_tool_then_its_claim(self):
+        """`pull --design` reaches plan_claim through the tool's planner (pull_branch.plan_pull),
+        and the branch's plain re-pull claims the scope (docs/backlog.md "Design pulls")."""
+        self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
+        self.ok('set', 'FOO', '--priority', '2', '--priority-by', 'agent', '--effort', 's')
+        self.repo.git('checkout', '-b', 'tools/wk')
+        out = self.ok('pull', 'FOO', '--design')
+        self.assertIn('claims no scope until this branch pulls it again', out)
+        self.assertRegex(self.ok('show', 'FOO'), r'design: [0-9a-f]{40}')
+        out = self.ok('pull', 'FOO')
+        self.assertIn('CLAIMED FOO - design pull -> build pull on tools/wk', out)
+        shown = self.ok('show', 'FOO')
+        self.assertRegex(shown, r'design_base: [0-9a-f]{40}')
+        self.assertNotRegex(shown, r'\ndesign: ')
+
     def test_retire_deletes_the_record_and_frees_its_dependents(self):
         self.ok('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
         self.ok('add', 'BAR', '--summary', 'another thing', '--scope', 'docs/y.md', *ADD_FLAGS)

@@ -132,17 +132,15 @@ def prefix_end(path):
 
 
 def ledger_glob(ctx, target, start=0, above=False):
-    """ledger_kind for the wildcard path `target`: the literal folder it starts in (file_key), and
-    each part after it matched (case folded, a stream suffix dropped, as glob matching reads it)
-    against the matching part of a held path below that folder. A file is matched by a wildcard
-    of the same depth; the rulebooks' folder also by one a part deeper (a file in it), and every
-    wildcard that starts in it is a rulebook (fail closed: `rules/*.txt`); `**` or `..` after the
-    wildcard matches every held path below the folder. A part also matches a name it spells
-    literally (`[PM]` the folder `[PM]`). A wildcard is searched for from `start` (past a namespace
-    prefix, prefix_end, whose `?` is none); a DOS wildcard (LEDGER_GLOB_CHARS) is one too, matched
-    as `*`. A part matches the 8.3 short name too (glob_part, short_parts), as FindFirstFile
-    matches: `A-LONG~?` names `a-long-folder`. With `above`, a wildcard shallower than a held
-    path whose parts each match the folders it passes through names a folder above it
+    """ledger_kind for the wildcard path `target`: the literal folder it starts in (file_key), and each part after it
+    matched (case folded, a stream suffix dropped, as glob matching reads it) against the matching part of a held path
+    below that folder. A file is matched by a wildcard of the same depth; the rulebooks' folder also by one a part
+    deeper (a file in it), and every wildcard that starts in it is a rulebook (fail closed: `rules/*.txt`); `**` or `..`
+    after the wildcard matches every held path below the folder. A part also matches a name it spells literally (`[PM]`
+    the folder `[PM]`). A wildcard is searched for from `start` (past a namespace prefix, prefix_end, whose `?` is
+    none); a DOS wildcard (LEDGER_GLOB_CHARS) is one too, matched as `*`. A part matches the 8.3 short name too
+    (glob_part, short_parts), as FindFirstFile matches: `A-LONG~?` names `a-long-folder`. With `above`, a wildcard
+    shallower than a held path whose parts each match the folders it passes through names a folder above it
     (ledger_kind's `above`)."""
     first = min(target.index(c, start) for c in LEDGER_GLOB_CHARS if c in target[start:])
     posix = paths.posix()
@@ -324,14 +322,13 @@ def held_spec(ctx, words, cwd, top, held):
 
 
 def ledger_wide_binds(event, ctx):
-    """Whether the ledger rule's wider refusals hold the session of `event`: a folder above a held
-    path or a wildcard that can name one (ledger_rule's `above`), git that rewrites a tree holding
-    the ledger (ledger_git_tree_form), and a writing git call in a place the guard cannot tell.
-    The one place their sessions are chosen: every session but the owner's (is_owner_session), so
-    a subagent, any mark, an unknown mark included, and an unmarked chat on a host that never runs
-    the owner's session are bound (fail closed). Whether to widen them is the owner's open
-    question: `return True` here binds every session, as the rest of the ledger rule does (only
-    ledger.py writes the ledger); that change is made here alone."""
+    """Whether the ledger rule's wider refusals hold the session of `event`: a folder above a held path or a wildcard
+    that can name one (ledger_rule's `above`), git that rewrites a tree holding the ledger (ledger_git_tree_form), and a
+    writing git call in a place the guard cannot tell. The one place their sessions are chosen: every session but the
+    owner's (is_owner_session), so a subagent, any mark, an unknown mark included, and an unmarked chat on a host that
+    never runs the owner's session are bound (fail closed). Whether to widen them is the owner's open question:
+    `return True` here binds every session, as the rest of the ledger rule does (only ledger.py writes the ledger);
+    that change is made here alone."""
     return not is_owner_session(event, ctx)
 
 
@@ -473,14 +470,13 @@ def ledger_git_path_form(sub, args, short, longs, held=(), xargs=False):
 
 
 def checkout_branch_only(args, short, longs, held=()):
-    """Whether a checkout (its argument Words, and _opts(wide=True)) can only switch to a branch
-    or a commit, the reading where the guard cannot place the tree; anything else fails closed.
-    True for no positional word, or exactly one that is a plain name: not `.`, not computed, no
-    wildcard or pathspec magic, no path separator (so `kit/x` stays refused: without the tree the
-    guard cannot tell a branch from a folder), no `~` short name, and not a part of a held path
-    (`LEDGER.md`, its folders, their 8.3 short names: git reads a word that names no branch as
-    a path), nor a `.md` name while a rulebooks' folder is held (a rulebook in it). False with `--`, paths read from elsewhere (git_every_path), -p or --patch (any
-    abbreviation git could read as it), or two or more positional words."""
+    """Whether a checkout (its argument Words, and _opts(wide=True)) can only switch to a branch or a commit, the
+    reading where the guard cannot place the tree; anything else fails closed. True for no positional word, or exactly
+    one that is a plain name: not `.`, not computed, no wildcard or pathspec magic, no path separator (so `kit/x` stays
+    refused: without the tree the guard cannot tell a branch from a folder), no `~` short name, and not a part of a held
+    path (`LEDGER.md`, its folders, their 8.3 short names: git reads a word that names no branch as a path), nor a `.md`
+    name while a rulebooks' folder is held (a rulebook in it). False with `--`, paths read from elsewhere
+    (git_every_path), -p or --patch (any abbreviation git could read as it), or two or more positional words."""
     from . import delegfile
     if delegfile.after_dashes(args) is not None or git_every_path('checkout', short, longs):
         return False
@@ -574,13 +570,12 @@ STANDING_WHY = {
 
 
 def ledger_rule(event, ctx, target, role, what, stand_in=False, unread=True):
-    """The ledger rule over an edit of `target`: what of the ledger it is (ledger_kind), and, for
-    the sessions ledger_wide_binds names, a folder above a held path or a wildcard that can name
-    one (`above`), unless the target is a stand-in for what the guard cannot read (edit_target's
-    `stand_in`: the folder python runs in), as delegfile.reaches reads folders. A broken machine
-    config refuses every subagent write; one with a ledger key the guard could not read asks the
-    owner about every main-session write a held path does not refuse (ledger_unread; `unread`
-    False leaves that to the caller, which judges it after its other rules: edit_target)."""
+    """The ledger rule over an edit of `target`: what of the ledger it is (ledger_kind), and, for the sessions
+    ledger_wide_binds names, a folder above a held path or a wildcard that can name one (`above`), unless the target is
+    a stand-in for what the guard cannot read (edit_target's `stand_in`: the folder python runs in), as
+    delegfile.reaches reads folders. A broken machine config refuses every subagent write; one with a ledger key the
+    guard could not read asks the owner about every main-session write a held path does not refuse (ledger_unread;
+    `unread` False leaves that to the caller, which judges it after its other rules: edit_target)."""
     user = ctx.user()
     broken = user.get('broken')
     if broken and role == 'subagent':
@@ -700,12 +695,16 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
                         '(skill branch-review, A.2) and writes that analyst\'s agent id, alone, to %s. A design file '
                         'that changed or is gone (a reboot or cleanup can clear the agent temp folder) also needs a '
                         'fresh review: write the design file again and report it.')
+DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source yet. Once the design is approved, '
+                       'claim the scope on this branch: `backlog.py pull %s` (it moves `design:` to `design_base:`; '
+                       'docs/backlog.md "Design pulls"), then write again.')
 
 
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
     `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
-    writer is not that reviewer. Otherwise the host's reader (ctx.agent_review) is asked once and the landing judge
+    writer is not that reviewer. Otherwise a branch that holds a design pull (opener.design_pulls; none when the store
+    cannot be read) is refused until it claims the scope, and then the host's reader (ctx.agent_review) is asked once and the landing judge
     (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
@@ -724,6 +723,12 @@ def design_first(event, ctx, target, role, what, code=False):
         if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
                 dr.file_sha256(done['file'])[0] == done['sha256']:
             return None
+        from kitlib.backlog import opener
+        held = opener.design_pulls(place.top, branch)[0] or []
+        if held:
+            return refuse('design-first', role, '%s: the branch %s of the worktree %s holds %s as a design pull '
+                          '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
+                          DESIGN_PULL_INSTEAD % held[0])
         from kitlib.landing import verdicts
         design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
                                          sha=dr.file_sha256)
@@ -786,10 +791,9 @@ def gate_result(event, ctx, target, role, what):
 
 
 def _git_dir_item(target, names):
-    """`(git dir, item)`: the first folder or file on the path `target` (as written, then where it
-    really is) whose name is one of `names` (lower case) and whose parent is a git dir: a folder named
-    .git, one holding HEAD and objects, or a linked worktree's (one holding commondir). `(None, None)`
-    when there is none."""
+    """`(git dir, item)`: the first folder or file on the path `target` (as written, then where it really is) whose name
+    is one of `names` (lower case) and whose parent is a git dir: a folder named .git, one holding HEAD and objects, or
+    a linked worktree's (one holding commondir). `(None, None)` when there is none."""
     for p in (target, jail.real(target)):
         parts = paths.norm(p, fold=False).replace('/', '\\').split('\\')
         for k in range(1, len(parts)):
@@ -803,10 +807,9 @@ def _git_dir_item(target, names):
 
 
 def design_record(event, ctx, target, role, what):
-    """Any session's literal write of a design record the guard owns (records.design_review.GUARD_OWNED:
-    the pass record design-first writes itself) in a git dir
-    (_git_dir_item), the owner's own included: a forged one would let source writes through with no
-    review read. The pointer, kit-design-review, is not one of them (docs/guard-rules.md
+    """Any session's literal write of a design record the guard owns (records.design_review.GUARD_OWNED: the pass record
+    design-first writes itself) in a git dir (_git_dir_item), the owner's own included: a forged one would let source
+    writes through with no review read. The pointer, kit-design-review, is not one of them (docs/guard-rules.md
     `design-record`)."""
     if not target:
         return None
@@ -815,10 +818,9 @@ def design_record(event, ctx, target, role, what):
     if gitdir is None:
         return None
     return refuse('design-record', role, '%s: %s is the design record %s, which only the guard\'s design-first '
-                  'writes (kit-design-pass); one written by hand '
-                  'would let source writes through with no design review read. To name a design review, write '
-                  'the design reviewer\'s agent id, alone, to the file this command names; the guard writes %s '
-                  'itself:' % (what, fwd(target), name, dr.PASS_FILE),
+                  'writes (kit-design-pass); one written by hand would let source writes through with no design '
+                  'review read. To name a design review, write the design reviewer\'s agent id, alone, to the file '
+                  'this command names; the guard writes %s itself:' % (what, fwd(target), name, dr.PASS_FILE),
                   'git --git-dir "%s" rev-parse --git-path %s' % (fwd(gitdir), dr.POINTER))
 
 
@@ -930,13 +932,12 @@ MACHINE_CONFIG_WHY = ('a .pm-kit folder at the top of a checkout is the machine 
 
 
 def machine_config_folder(ctx, target):
-    """The machine config folder the write target `target` is or lies in, as written, or None:
-    the PM repository's, <pointer>/.pm-kit (jail.pointer_config_dir, compared as jail.real gives
-    both), else a folder named .pm-kit (kitlib.config.user.DIR_NAME, case ignored) at the top of
-    the checkout git places the target in (Ctx.place: a main checkout or a linked worktree),
-    whatever the pointer says. A .pm-kit folder deeper in a checkout, a folder that only holds
-    one, and one outside git are not: the home folders are the write jail's (jail.touches_config),
-    and a delete of a folder that holds the owner's delegation list is that rule's."""
+    """The machine config folder the write target `target` is or lies in, as written, or None: the PM repository's,
+    <pointer>/.pm-kit (jail.pointer_config_dir, compared as jail.real gives both), else a folder named .pm-kit
+    (kitlib.config.user.DIR_NAME, case ignored) at the top of the checkout git places the target in (Ctx.place: a main
+    checkout or a linked worktree), whatever the pointer says. A .pm-kit folder deeper in a checkout, a folder that only
+    holds one, and one outside git are not: the home folders are the write jail's (jail.touches_config), and a delete of
+    a folder that holds the owner's delegation list is that rule's."""
     t = hub_real(target)
     if t is None:
         return None
@@ -1018,10 +1019,9 @@ DEV_DRIVE = 'dev-drive'
 
 
 def jail_view(event, ctx, cwd):
-    """(roots, dev, dropped) for an agent session running in `cwd`: its write roots (jail.roots),
-    the Dev Drive's root while the outer bound judges (rule dev-drive not off; None when dev_drive
-    is unset) and, while it denies, the data and mark roots dropped for lying off the Dev Drive,
-    each said as a warning naming the entry and its path."""
+    """(roots, dev, dropped) for an agent session running in `cwd`: its write roots (jail.roots), the Dev Drive's root
+    while the outer bound judges (rule dev-drive not off; None when dev_drive is unset) and, while it denies, the data
+    and mark roots dropped for lying off the Dev Drive, each said as a warning naming the entry and its path."""
     m = modes.mode(DEV_DRIVE)
     dev = None if m == modes.OFF else jail.dev_root(ctx)
     dropped = []

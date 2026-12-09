@@ -10,8 +10,8 @@ and the diff of the branch `add --found-on` names).
 the status of a live pull's worktree, and the tracked tree (`ls-tree`) of the code main.
 
 This file holds the plans' Context and the checks every verb shares. The verbs live by family:
-plan_edit (add, set, clear-review), plan_claim (pull and release, and stopping and restoring a
-pull), plan_hold (block, unblock, set-status, unpark and the owner's answer), plan_end (close,
+plan_edit (add, set, clear-review), plan_claim (pull, release and design-approve, and stopping
+and restoring a pull), plan_hold (block, unblock, set-status, unpark and the owner's answer), plan_end (close,
 retire and delete) and plan_citations (uncite). plan_narrow holds the scope and resource rules
 they share: the offer, live pulls, fold-ins and collisions.
 """

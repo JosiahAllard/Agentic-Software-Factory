@@ -1,7 +1,9 @@
-"""The plans that take and give up a record: `pull` (a takeover among them) and `release`, and
-the stopped-pull notes `block`, `set-status` and `unblock` write and read (stop_pull,
+"""The plans that take and give up a record: `pull` (a takeover among them) and `release`, the
+design approval `design-approve` writes (plan_approve; design_text and design_sha, the form it
+hashes; docs/backlog.md "Design pulls"), and the stopped-pull notes `block`, `set-status` and `unblock` write and read (stop_pull,
 restore_pull; docs/backlog.md "Stopping a pull"). kitlib/backlog/plan.py has the shared Context.
 """
+import hashlib
 import re
 
 from kitlib import kitroot
@@ -12,6 +14,7 @@ from . import offer as omod
 from . import plan_narrow as narrow
 from . import policy
 from . import record as rmod
+from . import scope as bscope
 from .errors import Failure, Refusal, Usage
 from .plan import _text, branch_name_error, reason_error, refuse_machine_paths, require, shared_of
 from .store import Change
@@ -193,17 +196,32 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
     return change
 
 
-def claim_design(snap, ctx, rec, reason, may_collide, blocker):
-    """A plain `pull` of the caller's branch's own design pull (`design:`): it claims the scope
-    and resources, with the collision, resource and fold checks a pull runs (the `pull-collision`
+def claim_design(snap, ctx, rec, reason, may_collide, blocker, approval=None):
+    """A plain `pull` of the caller's branch's own design pull (`design:`), or its approval
+    (plan_approve, `approval` its design_by and design_sha changes): it claims the scope and
+    resources, with the collision, resource and fold checks a pull runs (the `pull-collision`
     row: refused unless `may_collide` and `--reason`, then recorded in `preempt`), moves
-    `design:` to `design_base:` and prints the STALE note (stale_lines)."""
+    `design:` to `design_base:` and prints the STALE note (stale_lines). The scope it claims is
+    the record's `## Files` (offer.files_section) when that lists any path, each one the scope
+    covers (scope.covers; a claim never widens the scope, a lead's `set --add-scope` does); a
+    `## Files` that cannot be read refuses, and one that lists nothing leaves the scope whole."""
     rid, branch = rec.id, rec.get('pulled_by')
     if blocker is not None:
         raise Usage('`pull %s` claims the scope of this branch\'s design pull, and takes no '
                     '`--blocker`' % rid)
-    holding, _dead, _why = ctx.in_flight_split(snap)
     scopes, shared = rec.all('scope'), shared_of(ctx)
+    files, why = omod.files_section(rec.body)
+    if files is None:
+        raise Refusal('`%s` is this branch\'s design pull, and its `## Files` cannot be read, so '
+                      'no scope is claimed from it: %s. Fix the section (`set %s --body-file`), '
+                      'then claim again' % (rid, why, rid))
+    outside = [p for p in files if not bscope.covers(scopes, p)]
+    if outside:
+        raise Refusal('`%s` is this branch\'s design pull, and its `## Files` names %s, outside '
+                      'its scope; a claim never widens the scope. A lead adds each path first, '
+                      'in its own step: `set %s --add-scope <path>`' % (rid, ', '.join(outside), rid))
+    scopes = files or scopes
+    holding, _dead, _why = ctx.in_flight_split(snap)
     hits = narrow.live_hits(scopes, holding, skip=rid, branch=branch, shared=shared)
     full = narrow.resource_hits(rec.all('uses'), holding, ctx.capacity(snap), skip=rid,
                                 branch=branch)
@@ -216,9 +234,13 @@ def claim_design(snap, ctx, rec, reason, may_collide, blocker):
                       'live pull: %s. Claiming it anyway is %s'
                       % (rid, '; '.join(hits + full), override))
     base = rec.get('design')
-    changes = [('design', []), ('design_base', [base])]
+    changes = [('design', []), ('design_base', [base])] + list(approval or ())
     lines = notes + ['CLAIMED %s - design pull -> build pull on %s' % (rid, branch),
                      '  design_base: %s' % base]
+    if files:
+        changes.append(('scope', files))
+        lines.append('  scope:      %s (its `## Files`)' % ' / '.join(files))
+    lines += ['  %s: %s' % (k, v[0]) for k, v in approval or ()]
     lines += ['  ' + s for s in narrow.live_shares(scopes, holding, skip=rid, branch=branch,
                                                    shared=shared)]
     if hits or full or folds:
@@ -227,11 +249,75 @@ def claim_design(snap, ctx, rec, reason, may_collide, blocker):
         lines += ['warning: %s' % f for f in hits + full + folds]
         lines.append('  preempt:    %s' % reason)
     lines += stale_lines(ctx, base, scopes)
+    subject = (APPROVE_SUBJECT if approval else 'backlog: pull %s onto %s') % (rid, branch)
     change = Change({rid: _text(rmod.apply_changes(rec.pairs(), changes), rec.body)},
-                    'backlog: pull %s onto %s, claiming its scope' % (rid, branch), lines)
+                    subject + ', claiming its scope', lines)
     if hits or full or folds:
         narrow._collision_change(change, 'pull')
     return change
+
+
+# --- design-approve (docs/backlog.md "Design pulls") -----------------------------------------------
+
+DESIGN_HEADING = 'design'                 # section_span's title: casefolded
+APPROVE_SUBJECT = 'backlog: approve design of %s on %s'
+
+
+def plan_approve(snap, ctx, rid, reviewer, sha):
+    """`design-approve`: the approval of the record `rid`'s `## Design` by the design review
+    `reviewer`, whose design file's text has the design_sha `sha`. Only
+    kitlib.landing.verdicts.publish_design runs it, after its judge passed (no backlog.py or
+    kit-records form). Refused unless the record is pulled by the caller's branch and its
+    `## Design` has text whose design_sha is `sha`. A design pull (`design:`) is claimed with it
+    (claim_design, no collision taken: a lead claims over one with `pull --reason` first); a pull
+    already claimed gets `design_by` and `design_sha` alone."""
+    rec = require(snap, rid)
+    branch = ctx.current_branch()
+    if rec.get('state') != 'pulled' or rec.get('pulled_by') != branch:
+        raise Refusal('`%s` is not pulled by %s, so a design review of this branch approves nothing '
+                      'on it' % (rid, branch))
+    text = design_section(rec.body)
+    if text is None or not design_text(text):
+        raise Refusal('`%s` has no `## Design` text: the approved design is copied into the record\'s '
+                      '`## Design` section (skill builder, step 3) before it is published' % rid)
+    have = design_sha(text)
+    if have != sha:
+        raise Refusal('the `## Design` of `%s` is not the design file the review approved (sha256 %s '
+                      'of the section, %s of the file): copy the file into the section, then publish '
+                      'again' % (rid, have[:12], sha[:12]))
+    approval = [('design_by', [reviewer]), ('design_sha', [sha])]
+    if rec.has('design'):
+        return claim_design(snap, ctx, rec, None, False, None, approval=approval)
+    lines = ['APPROVED %s - the design of %s' % (rid, branch)] + \
+        ['  %s: %s' % (k, v[0]) for k, v in approval]
+    return Change({rid: _text(rmod.apply_changes(rec.pairs(), approval), rec.body)},
+                  APPROVE_SUBJECT % (rid, branch), lines)
+
+
+def design_section(body):
+    """The lines below a record body's `## Design` heading, to the end of its section_span, as
+    one text; None when it has none."""
+    span = omod.section_span(body, DESIGN_HEADING)
+    if span is None:
+        return None
+    return '\n'.join((body or '').split('\n')[span[0] + 1:span[1]])
+
+
+def design_text(text):
+    """`text` (a design file's or a `## Design` section's) as the approval compares it: no
+    leading byte-order mark, each line without its ending (CRLF, CR or LF) and trailing white
+    space, no blank line at either end, the lines joined by LF."""
+    lines = [line.rstrip() for line in text.lstrip('﻿').splitlines()]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return '\n'.join(lines)
+
+
+def design_sha(text):
+    """The sha256 (hex) of design_text(`text`) as UTF-8."""
+    return hashlib.sha256(design_text(text).encode('utf-8')).hexdigest()
 
 
 def stale_lines(ctx, base, scopes):

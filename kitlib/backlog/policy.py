@@ -338,6 +338,7 @@ VERB_FIELDS = {
     'release': (('reason',), ()),
     'close': (('reason',), ()),
     'clear-review': (('reason',), ()),
+    'design-approve': (('reviewer', 'sha'), ()),     # no CLI or kit-records form: verdicts.publish_design
     'retire': (('why',), ()),
     'delete': (('why',), ()),
     'set-status': (('status',), ('q',)),

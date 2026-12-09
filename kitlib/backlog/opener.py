@@ -18,13 +18,16 @@ docs/backlog.md).
                        live store (no fetch); `closes`: the landing of `branch` closes it
   pulled_rows(root) -> ([(id, pulled_by, pulled_session, pulled_at)], why) of the live store's
                        pulled records (no fetch), for coord_state.py's state note
-  design_pulls(root, branch) -> ([id], why): the live store's records `branch` holds as design
-                       pulls (`design:`; no fetch), for the guard's design-first hold
+  branch_designs(root, branch) -> ([(id, design_pull, design_by, current)], why): the live
+                       store's records `branch` holds (no fetch) that are design pulls or carry a
+                       design approval, for the guard's design-first and verdict.py add
   repo_cap(top)     -> the main checkout's `.kit.json` backlog.cap `next` and `pull` share
   repo_resources(top) -> the main checkout's `.kit.json` backlog.resources, {name: capacity}
   repo_shared_paths(top) -> the main checkout's `.kit.json` backlog.shared_paths, [(path, why)]
   planner(req, ctx, environ, tree) -> the plan `Store.write` runs for `req.verb` (one of WRITES,
-                       `retarget` or `uncite`); Usage for any other verb, raised before a plan exists
+                       `retarget`, `uncite` or `design-approve`, which only
+                       kitlib.landing.verdicts.publish_design writes); Usage for any other verb,
+                       raised before a plan exists
   retarget_dry(req, ctx) -> the Change `retarget` would write, checked as a write would be;
                        nothing is published
   uncite_dry(ctx)    -> the same for `uncite` (plan_citations.plan_uncite)
@@ -166,21 +169,31 @@ def pulled_rows(root):
     return sorted(rows), None
 
 
-def design_pulls(root, branch):
-    """`([id], None)`, in id order: the pulled records of the live store of `root`'s records (as
-    pulled_rows reads it) that `branch` holds as design pulls (`design:`, docs/backlog.md "Design
-    pulls"); `(None, why)` when the store cannot be found or opened."""
+def branch_designs(root, branch):
+    """`([(id, design_pull, design_by, current)], None)`, in id order: the pulled records of the
+    live store of `root`'s records (as pulled_rows reads it) that `branch` holds and that are
+    design pulls (`design:`; `design_pull` True) or carry a design approval (`design_by`, None
+    when none); `current` is True when the record's `## Design` still has the design_sha
+    approved (`design_sha`; docs/backlog.md "Design pulls"). `(None, why)` when the store cannot
+    be found or opened."""
     _store, snap, why = _live_snapshot(root)
     if why:
         return None, why
-    return sorted(r.id for r in snap.readable if r.get('state') == 'pulled' and
-                  r.get('pulled_by') == branch and r.has('design')), None
+    out = []
+    for r in snap.readable:
+        if r.get('state') != 'pulled' or r.get('pulled_by') != branch or \
+                not (r.has('design') or r.has('design_by')):
+            continue
+        text = plan_claim.design_section(r.body)
+        current = text is not None and plan_claim.design_sha(text) == r.get('design_sha')
+        out.append((r.id, r.has('design'), r.get('design_by'), current))
+    return sorted(out), None
 
 
 def _live_snapshot(root):
     """`(store, snapshot, None)` of the live store of `root`'s records as last fetched
     (store_live.live_store_root), opened with NO_PROBES and no fetch; `(None, None, why)` when it
-    cannot be found, opened or loaded: follow_up_states', pulled_rows' and design_pulls' one
+    cannot be found, opened or loaded: follow_up_states', pulled_rows' and branch_designs' one
     read."""
     try:
         path, why = store_live.live_store_root(root)
@@ -301,9 +314,11 @@ def planner(req, ctx, environ=None, tree=None):
         return lambda s: plan_end.plan_delete(s, ctx, rid, w['why'], role_checked=True)
     if v == 'clear-review':
         return lambda s: plan_edit.plan_clear_review(s, ctx, rid, w['reason'])
+    if v == 'design-approve':
+        return lambda s: plan_claim.plan_approve(s, ctx, rid, w['reviewer'], w['sha'])
     # The caller's mistake, so Usage (errors.py); raised here, before any plan could run.
     raise Usage('`%s` is not a write verb: `planner` plans %s'
-                % (v, ', '.join(WRITES + ('retarget', 'uncite'))))
+                % (v, ', '.join(WRITES + ('retarget', 'uncite', 'design-approve'))))
 
 
 def retarget_dry(req, ctx):

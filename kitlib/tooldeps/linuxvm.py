@@ -124,7 +124,9 @@ def sync_remote(slug):
 
 def command_remote(slug, words):
     """The remote shell text of a run: each word of `words` is one word there (shlex.join); the
-    containment probe runs after it, and the command's exit code is the shell's."""
+    containment probe runs after it, and the command's exit code is the shell's. It runs from
+    `bash -s` stdin (Guest.command), so it stays one top-level list with nothing after it: the
+    command then cannot read the rest of the script."""
     return ('cd ~/kit-runs/%s && { %s; rc=$?; echo "linux_vm: the containment probe:"; %s; '
             'exit $rc; }' % (slug, shlex.join(list(words)), PROBE_LINE))
 
@@ -197,9 +199,13 @@ class Guest(object):
             return True, how, ''
 
     def command(self, ip, slug, words):
-        """(code, how) of the command, its output this process's own, untimed."""
-        p = self.slot.start(self.ssh(ip, command_remote(slug, words)), stdin=subprocess.DEVNULL)
-        return self.slot.wait(p)
+        """(code, how) of the command, its output this process's own, untimed. The script goes to
+        `bash -s` over ssh's stdin: an ssh argument is cut at about 8k characters by Git's ssh."""
+        with tempfile.TemporaryFile() as script:
+            script.write(command_remote(slug, words).encode('utf-8'))
+            script.seek(0)
+            p = self.slot.start(self.ssh(ip, 'bash -s'), stdin=script)
+            return self.slot.wait(p)
 
     def collect(self, ip, slug):
         """(code, how, stdout, stderr) of the collect."""

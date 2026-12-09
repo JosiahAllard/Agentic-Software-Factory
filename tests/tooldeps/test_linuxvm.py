@@ -569,9 +569,23 @@ class GuestArgv(unittest.TestCase):
         self.assertEqual(slot.starts[1][0][-1], linuxvm.collect_remote('s1'))
         self.assertEqual(slot.starts[1][1]['_timeouts'], [linuxvm.COLLECT_S])
         g.command(IP, 's1', ['python3', '-m', 'unittest', 'a b'])
-        self.assertEqual(slot.starts[2][0][-1],
-                         linuxvm.command_remote('s1', ['python3', '-m', 'unittest', 'a b']))
+        self.assertEqual(slot.starts[2][0][-1], 'bash -s')
         self.assertEqual(slot.starts[2][1]['_timeouts'], [None])
+
+    def test_a_command_over_8k_characters_travels_whole_on_stdin(self):
+        read = []
+
+        class ReadingSlot(GuestSlot):
+            def start(self, argv, **kw):
+                if hasattr(kw.get('stdin'), 'read'):
+                    read.append(kw['stdin'].read().decode('utf-8'))
+                return GuestSlot.start(self, argv, **kw)
+
+        slot = ReadingSlot()
+        words = ['python3', '-c', 'print(%r)' % ('x' * 12000)]
+        linuxvm.Guest(slot, key='K').command(IP, 's1', words)
+        self.assertLess(max(len(a) for a in slot.starts[0][0]), 200)
+        self.assertEqual(read, [linuxvm.command_remote('s1', words)])
 
     def test_the_remote_command_quotes_each_word_and_keeps_its_exit_code(self):
         text = linuxvm.command_remote('s1', ['bash', '-c', 'echo $HOME; exit 3'])

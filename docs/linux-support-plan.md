@@ -102,8 +102,10 @@ What it does, in order (`kitlib/tooldeps/linuxvm.py`):
    key fails the run at once.
 3. Syncs a commit, never the working tree: `<rev>` (default HEAD) through
    `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own.
-4. Runs the command there over ssh. Each word after `--` is one word on the VM; put shell syntax
-   in `bash -c '...'`. Then the containment tier the tests saw:
+4. Runs the command there over ssh: the script goes to `bash -s` on ssh's stdin, so a command's
+   length has no local ssh argument limit (Git's ssh cuts an argument at about 8k characters; the
+   VM's kernel still caps one exec argument at 128 KiB). Each word after `--` is one word on the
+   VM; put shell syntax in `bash -c '...'`. Then the containment tier the tests saw:
    `python3 -c "from kitlib.platform.linux import contain; print(contain.probe().text)"`.
    The output is the run's whole output; read the log when the run ends.
 5. Collects: removes `~/kit-runs/<slug>`, then lists any `pmkit-*` user unit and any `kitvm`

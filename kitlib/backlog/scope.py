@@ -104,6 +104,16 @@ def broad_scope_warning(members):
             'work will touch' % ', '.join('`%s`' % m for m in broad)]
 
 
+def missing_path_warning(missing, rev):
+    """`['WARNING: ...']` naming each scope member in `missing` (one no tracked path at the code
+    main `rev` equals or lies under), else []. Pure: the caller prints it and still writes."""
+    if not missing:
+        return []
+    return ['WARNING: scope %s matches no file or folder at the code main %s (filed anyway; fine '
+            'for a planned new file, else check the path)'
+            % (', '.join('`%s`' % m for m in missing), rev)]
+
+
 def shared_path_error(path):
     """None when `path` may be a `.kit.json` "backlog".shared_paths entry: one literal file, or a
     folder written with a trailing `/`, a repo-root-relative path with no glob and no wildcard

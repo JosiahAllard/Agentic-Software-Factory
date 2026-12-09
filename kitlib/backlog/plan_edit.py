@@ -167,7 +167,8 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
     named_broad = broad_scope_warning(scopes, summary, body)
     seen = named_broad[0] if named_broad else ''
     shape = smod.broad_scope_warning([m for m in scopes if '`%s`' % m not in seen])
-    lines = notes + named_broad + shape + ['ADDED %s, found on %s' % (rid, where)]
+    lines = (notes + named_broad + shape + _missing_scope_lines(ctx, scopes)
+             + ['ADDED %s, found on %s' % (rid, where)])
     lines += ['  %-11s %s' % (k + ':', v) for k, v in pairs]
     lines.append('Unprioritised: not in `next` until somebody prices it (`list --needs-priority`).')
     if review is not None:
@@ -178,6 +179,25 @@ def plan_add(snap, ctx, rid, summary, scopes, effort=None, ref=None, reopen=Fals
     return Change({rid: _text(pairs, '\n'.join(sections))},
                   'backlog: add %s, found on %s' % (rid, where),
                   lines)
+
+
+def _missing_scope_lines(ctx, members):
+    """The WARNING for each of `members` that names nothing at the code main, else []; a NOTE when
+    the code main cannot be read. A member is present when a tracked path equals it or lies under
+    it (a `/**` or trailing `/` dropped, letter case ignored as members_collide does). `none` is
+    never looked up. The write goes ahead either way."""
+    named = [m for m in members if m != smod.NONE]
+    if not named:
+        return []
+    try:
+        rev = narrow._code_main(ctx)[0]
+        tree = [p.casefold() for p in narrow._tracked_tree(ctx)]
+    except Failure:
+        return ['NOTE: code main %s does not resolve here; scope paths not checked' % ctx.code_main]
+    def present(m):
+        want = smod.member_base(m).rstrip('/').casefold()
+        return any(p == want or p.startswith(want + '/') for p in tree)
+    return smod.missing_path_warning([m for m in named if not present(m)], rev)
 
 
 def _with_found(body, found):
@@ -488,7 +508,9 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
                        else 'it named the old price')
         pairs = [(k, v) for k, v in pairs if k != 'priority_ruling']
 
-    lines = notes + smod.broad_scope_warning(dict(changes).get('scope', [])) + ['SET %s' % rid]
+    typed = [m for m in dict(changes).get('scope', []) if m not in rec.all('scope')]
+    lines = (notes + smod.broad_scope_warning(dict(changes).get('scope', []))
+             + _missing_scope_lines(ctx, typed) + ['SET %s' % rid])
     for key in sorted(set(keys) | set(unset) | ({'priority_ruling'} if dropped else set())):
         lines.append('  %-11s %s -> %s' % (key + ':', ' / '.join(rec.all(key)) or '(absent)',
                                            ' / '.join(rmod.values(pairs, key)) or '(absent)'))

@@ -7,7 +7,7 @@ from kitlib import kitroot
 
 from . import conditions as condmod
 from . import offer as omod
-from .plan import WHY
+from .plan import WHY, reason_error
 
 # The hub list each cited id is shown from (tools/_hub_args.py), by its prefix.
 _HUB_LISTS = {'Q': 'questions', 'T': 'todos', 'A': 'approvals'}
@@ -24,7 +24,14 @@ def lead(command):
 
 
 def show(ctx, rid):
-    return ctx.command('show', rid)
+    """`show rid`; with no `--session` or `--as` when either cannot be quoted (`show` reads
+    neither), so every action is a command, never None."""
+    return ctx.command('show', rid) or _bare(ctx, 'show', rid)
+
+
+def _bare(ctx, *words):
+    """`words` after the caller's -C alone: the words are ids and flags, which need no quoting."""
+    return '%s %s' % (kitroot.command('backlog', ctx.caller[0]), ' '.join(words))
 
 
 def _cmd(ctx, rid, *words, **kw):
@@ -40,9 +47,17 @@ def review(ctx, rid):
     return _cmd(ctx, rid, 'clear-review', rid, '--reason', WHY)
 
 
+def pull(ctx, rid):
+    return _cmd(ctx, rid, 'pull', rid)
+
+
+def orphans(ctx, rid):
+    return _cmd(ctx, rid, 'list', '--orphans')
+
+
 def top(ctx, offers):
     """`pull` of the first record offered, else `next`."""
-    return ctx.command('pull', offers[0].rec.id) if offers else ctx.command('next')
+    return pull(ctx, offers[0].rec.id) if offers else (ctx.command('next') or _bare(ctx, 'next'))
 
 
 def not_open(ctx, snap, rec):
@@ -57,8 +72,9 @@ def not_open(ctx, snap, rec):
         return show(ctx, rid)
     closed = omod.closed_reader(snap, ctx.history(snap))
     for member, _why, reason in condmod.releasable(rec, lambda _i: None, closed, ctx.date()):
-        if member != 'owner':
-            return _cmd(ctx, rid, 'unblock', rid, '--on', member, '--reason', reason)
+        if member != 'owner':           # a short member's "X closed" is under MIN_REASON
+            why = WHY if reason_error(reason, '--reason') else reason
+            return _cmd(ctx, rid, 'unblock', rid, '--on', member, '--reason', why)
     members = rec.all('blocked_on')
     if 'owner' in members:
         return owner(ctx, rec)
@@ -106,7 +122,7 @@ def drop(ctx, rec, members):
     if not gone or any(m not in scopes for m in gone):
         return show(ctx, rec.id)
     if not [m for m in scopes if m not in gone]:
-        return ctx.command('list', '--orphans')
+        return orphans(ctx, rec.id)
     words = ['set', rec.id]
     for m in gone:
         words += ['--drop-scope', m]
@@ -115,10 +131,11 @@ def drop(ctx, rec, members):
 
 def collision(ctx, rec, pairs, full):
     """A pull or takeover refused on a live pull: `pairs` is plan_narrow.live_hits' out-list (None
-    for a pull that cannot be compared: `show`), `full` the resources live pulls fill."""
+    for a pull that cannot be compared: `show`), `full` the resources live pulls fill. Both a
+    scope hit and a full resource: `show`, as `--drop-scope` alone would not clear it."""
     if not pairs:
-        return ctx.command('list', '--orphans') if full else show(ctx, rec.id)
-    if None in pairs:
+        return orphans(ctx, rec.id) if full else show(ctx, rec.id)
+    if None in pairs or full:
         return show(ctx, rec.id)
     return drop(ctx, rec, [a for a, _b in pairs])
 
@@ -135,7 +152,7 @@ def row(ctx, snap, p, offers):
     if p.kind == 'capacity':
         if p.detail:                    # another session's record takes the room
             return show(ctx, p.detail[0])
-        return ctx.command('list', '--orphans') if p.blocker else top(ctx, offers)
+        return orphans(ctx, rid) if p.blocker else top(ctx, offers)
     if p.kind == 'requires':
         return requires(ctx, snap, rid, p.detail)
     if p.kind == 'fold':
@@ -176,7 +193,7 @@ def takeover(ctx, rec, dead, why, merge):
     if why or (rec in dead and merge is None):
         return show(ctx, rec.id)
     if rec not in dead:
-        return ctx.command('list', '--orphans')
+        return orphans(ctx, rec.id)
     return landed(ctx, rec.id, merge) if merge else _cmd(ctx, rec.id, 'release', rec.id,
                                                          '--reason', WHY)
 

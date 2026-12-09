@@ -11,14 +11,17 @@ from unittest import mock
 
 from kitlib import kitroot
 from kitlib.backlog import offer as omod
+from kitlib.backlog import opener
 from kitlib.backlog import plan as pmod
 from kitlib.backlog import plan_narrow
+from kitlib.backlog import pull_branch
 from kitlib.backlog import suggest
 from kitlib.backlog import views
 from kitlib.backlog.errors import Refusal
 from kitlib.worktree.quiet import TimeBar
 
 from tests.backlog.helpers import BRANCH, TODAY, StoreCase, parse, priced, rec
+from tests.backlog import test_worktree_live_store as livestore
 
 HOLDER = 'kit/holder'
 GONE = 'kit/gone-branch'
@@ -141,6 +144,20 @@ class NotOpen(Case):
         msg = self.refused('pull', 'FOO')
         self.assertTrue(msg.endswith('`%s clear-review FOO --reason "<why>"`' % self.cmd), msg)
 
+    def test_a_short_closed_members_reason_is_left_to_the_runner(self):
+        # "AB closed" is under MIN_REASON, so `unblock` would refuse it as the reason. A close
+        # clears its own dependents, so FOO is seeded after it (a hold the close did not reach).
+        self.seed(priced('AB', '3', state='pulled', pulled_at=TODAY, pulled_by=BRANCH))
+        self.verb('close', 'AB', 'its work landed on main')
+        self.seed(priced('FOO', state='blocked', blocked_on=['deliberate', 'item:AB']))
+        msg = self.refused('pull', 'FOO')
+        words = self.words(self.action(msg))
+        self.assertEqual(words, ['unblock', 'FOO', '--on', 'item:AB', '--reason', '<why>'], msg)
+        with self.assertRaises(Refusal):
+            self.verb('unblock', 'FOO', on='item:AB', reason='AB closed')
+        self.verb('unblock', 'FOO', on=words[3], reason='AB closed on main today')
+        self.assertEqual(self.get('FOO').all('blocked_on'), ['deliberate'])
+
     def test_an_unmet_item_requirement_is_pulled_first(self):
         self.seed(priced('FOO', '1', requires='item:BAR'), priced('BAR', '3'))
         self.assertEqual(self.words(self.action(self.refused('pull', 'FOO'))), ['pull', 'BAR'])
@@ -182,6 +199,17 @@ class Collisions(Case):
         msg = self.refused('pull', 'FOO', reason='the owner wants it today')
         self.assertIn('dev-clone', msg)
         self.assertEqual(self.words(self.action(msg)), ['list', '--orphans'])
+
+    def test_a_scope_and_a_resource_collision_together_are_shown(self):
+        # dropping the hit scope member alone would leave the resource collision
+        self.context(resources={'dev-clone': 1})
+        self.seed(held('HOLD', 'kitlib/backlog/**', uses='dev-clone'),
+                  priced('FOO', scope=['kitlib/backlog/scope.py', 'docs/foo.md'],
+                         uses='dev-clone'))
+        msg = self.refused('pull', 'FOO', reason='the owner wants it today')
+        self.assertIn('dev-clone', msg)
+        self.assertIn('kitlib/backlog/scope.py', msg)
+        self.assertEqual(self.words(self.action(msg)), ['show', 'FOO'])
 
     def test_a_pull_past_the_cap_is_offered_the_top_pull(self):
         self.context(cap=1)
@@ -234,6 +262,24 @@ class LiveHitPairs(unittest.TestCase):
                                       ["docs/it's.md"]), self.show)
         self.assertTrue(suggest.collision(self.ctx, foo, [], ['dev-clone']).endswith(
             ' list --orphans'))
+        self.assertEqual(suggest.collision(self.ctx, foo, [('docs/a.md', 'docs/**')],
+                                           ['dev-clone']), self.show)
+
+    def test_an_unquotable_as_branch_never_prints_none(self):
+        # every word of these actions but the `--as` is plain: each falls back to a bare `show`
+        # (or `next`), which reads no branch
+        self.ctx.caller = ('/checkout', "kit/it's")
+        bare = kitroot.command('backlog', '/checkout')
+        foo = parse(id='FOO', scope=['docs/a.md'])
+        offer = mock.Mock(rec=foo)
+        self.assertEqual(suggest.top(self.ctx, []), bare + ' next')
+        self.assertEqual(suggest.top(self.ctx, [offer]), bare + ' show FOO')
+        self.assertEqual(suggest.pull(self.ctx, 'FOO'), bare + ' show FOO')
+        self.assertEqual(suggest.orphans(self.ctx, 'FOO'), bare + ' show FOO')
+        self.assertEqual(suggest.collision(self.ctx, foo, [], ['dev-clone']), bare + ' show FOO')
+        self.assertEqual(suggest.drop(self.ctx, foo, ['docs/a.md']), bare + ' show FOO')
+        late = omod.PassedOver(foo, 2, 'not reached', kind='not reached')
+        self.assertEqual(suggest.row(self.ctx, None, late, []), bare + ' next')
 
 
 class Fold(Case):
@@ -342,6 +388,24 @@ class Stopping(Case):
         self.assertNotIn('Retry after', msg)
         self.assertEqual(self.words(self.action(msg, 'from any checkout: `')),
                          ['--as', HOLDER, 'release', 'FOO', '--reason', '<why>'])
+
+
+class CallerOfAWorktree(unittest.TestCase):
+    """opener.open_store from a linked worktree under `--as`: the store is the PM data
+    worktree's live one, but a suggested command repeats the caller's own -C and `--as`
+    (Context.caller), so it runs from where the refused command ran."""
+
+    # the live store in the PM data worktree, FOO pulled by kit/wk, and the worktree wk
+    setUp = livestore.WorktreeLiveStore.setUp
+
+    def test_a_refusal_names_the_worktree_and_the_as_branch(self):
+        ctx = opener.open_store(self.wt, fetch=False, branch='kit/other', probes=opener.NO_PROBES)
+        self.assertNotEqual(os.path.normcase(ctx.root), os.path.normcase(self.wt))
+        with self.assertRaises(Refusal) as cm:
+            ctx.store.write(lambda s: pull_branch.plan_pull(s, ctx, 'FOO'))
+        msg = str(cm.exception)
+        own = kitroot.command('backlog', self.wt)
+        self.assertIn('`%s --as kit/other ' % own, msg)
 
 
 class Rows(Case):

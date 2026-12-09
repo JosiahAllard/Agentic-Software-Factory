@@ -148,7 +148,7 @@ def plan_pull(snap, ctx, rid, reason=None, may_collide=False, blocker=None, batc
                                      ', '.join('%s on %s' % (o.id, o.get('pulled_by'))
                                                for o in hit),
                                      ', '.join(o.id for o in hit),
-                                     policy.row_text('pull-collision'), ctx.command('pull', rid)))
+                                     policy.row_text('pull-collision'), suggest.pull(ctx, rid)))
     if (hits or full) and (not may_collide or reason is None):
         raise Refusal('`%s` collides with a live pull: %s. `--reason` alone never overrides it: '
                       'pulling it anyway is %s%s' % (rid, '; '.join(hits + full), override,

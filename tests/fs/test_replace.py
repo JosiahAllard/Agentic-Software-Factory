@@ -104,14 +104,15 @@ class ReadTextTest(unittest.TestCase):
         with open(self.path, 'w', encoding='utf-8') as f:
             f.write('text')
 
-    def refusing(self, times, error=PermissionError(13, 'denied')):
-        """R's open: `error` the first `times` calls, then the real open."""
+    def refusing(self, times, errno=13):
+        """R's open: OSError(errno) (13: a PermissionError) the first `times` calls, a new one
+        each, then the real open."""
         calls, real = [], open
 
         def opener(*args, **kw):
             calls.append(args[0])
             if len(calls) <= times:
-                raise error
+                raise OSError(errno, 'refused')
             return real(*args, **kw)
         return calls, mock.patch.object(R, 'open', opener, create=True)
 
@@ -137,7 +138,7 @@ class ReadTextTest(unittest.TestCase):
         with patch, self.assertRaises(PermissionError):
             R.read_text(self.dir, wait=WAIT)
         self.assertEqual(len(calls), 1)
-        calls, patch = self.refusing(99, OSError(5, 'io'))
+        calls, patch = self.refusing(99, errno=5)
         with patch, self.assertRaises(OSError):
             R.read_text(self.path, wait=WAIT)
         self.assertEqual((len(calls), clock.sleeps), (1, []))

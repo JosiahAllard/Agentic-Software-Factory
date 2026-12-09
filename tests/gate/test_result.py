@@ -146,9 +146,12 @@ class Records(unittest.TestCase):
                     raise PermissionError(13, 'Access is denied')
                 return real(file, *args, **kw)
             return mock.patch('builtins.open', opener)
-        with FakeClock().patched(), denying(1):
+        clock = FakeClock()
+        with clock.patched(), denying(1):
             got, why = result.read_path(path)
-        self.assertEqual((len(refused), why, got['tip']), (1, None, self.tip))
+        self.assertIsNone(why)
+        self.assertEqual((len(refused), clock.sleeps, got['tip']),
+                         (1, [result.RETRY_SLEEP], self.tip))
         del refused[:]
         with FakeClock().patched(), denying(10 ** 6):
             got, why = result.read_path(path)

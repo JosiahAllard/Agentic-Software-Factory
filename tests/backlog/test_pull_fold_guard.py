@@ -134,6 +134,28 @@ class SharedBaseOffMain(_Branches):
         changes = plan_narrow._live_changes(self.ctx, self.holding, None)[0]
         self.assertIn('kitlib/x/shared.py', changes[HOLDER][0][1])
 
+    def test_a_fresh_branch_pull_takes_what_the_main_checkouts_next_offers(self):
+        # BRANCH holds no pull, yet its offer differs from the main checkout's: measured from
+        # BRANCH's merge base, shared.py is no work of HOLDER's, so R1 does not fold there and
+        # fills the cap. The main checkout's `next` passes R1 over and offers R2.
+        self.other('kitlib/z/own.py')
+        self.seed(held('HOLD', HOLDER, 'docs/held.md'),
+                  priced('R1', priority='1', scope='kitlib/x/shared.py'),
+                  priced('R2', priority='2', scope='kitlib/y/**'))
+        self.ctx = pmod.Context(self.store, self.repo.root, branch=BRANCH, today=TODAY, cap=1)
+        snap = self.store.load()
+        main, passed, _h, _o = plan_narrow.offer_for(snap, self.ctx, branch='main', cap=1)
+        self.assertEqual([o.rec.id for o in main], ['R2'])
+        self.assertIn(FOLD, {p.rec.id: p.why for p in passed}['R1'])
+        mine, passed, _h, _o = plan_narrow.offer_for(snap, self.ctx, branch=BRANCH, cap=1)
+        self.assertEqual([o.rec.id for o in mine], ['R1'])
+        self.assertEqual({p.rec.id: p.why for p in passed}['R2'],
+                         'not reached - the cap was already full')
+        self.verb('pull', 'R2')
+        r2 = self.get('R2')
+        self.assertEqual((r2.get('state'), r2.get('pulled_by'), r2.get('preempt')),
+                         ('pulled', BRANCH, None))
+
 
 class PullOwnBranchOnly(_Branches):
 

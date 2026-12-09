@@ -135,8 +135,8 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   The reason distinguishes unavailable I/O from an ineligible review. Model and verdict
   projections come from that same snapshot. A new attempt reads fresh evidence.
   Codex supports the observed paginated fork-none rollout shape (fixtures from CLI
-  0.167.0-alpha.4.1; 0.173.0-alpha.4.1 writes the same; a 0.174 rollout, which opens with
-  a pre-turn context, is refused). The shape is checked, not the version: the header's key set is
+  0.167.0-alpha.4.1; 0.173.0-alpha.4.1 and, for a fork-none analyst, 0.174.0-alpha.17 write the
+  same; a fork-all 0.174 child is refused at its header). The shape is checked, not the version: the header's key set is
   closed (a new key, or a fork-lineage key such as `forked_from_id`, is ineligible) and
   `cli_version` need only be present and non-empty.
   The reader requires a single physical file under `sessions/YYYY/MM/DD` and checks

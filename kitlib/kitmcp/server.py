@@ -33,6 +33,17 @@ refusal(exc) -> ToolError or None    a kitlib refusal as its error code (message
                                       "Instead:", instead after it)
 checkout(args, field)                 the checkout argument: absolute, real path, a git work tree;
                                       its top level
+
+The worktree check of the tools that act on a branch's worktree (kit-coord's publish, kit-git):
+host_name(caller)                     the host whose worktree folder they use: the entry's, else
+                                      hosts.json's default; never PM_KIT_HOST
+host_slug(main, path, field, host, instead)
+                                      `path` when it is one folder directly in that host's worktree
+                                      folder; another host's folder is refused by name (the owner's)
+linked_worktree(args, host, what, tool, instead, field)
+                                      (top, main) of a linked worktree in that folder; the main
+                                      checkout is refused with kitlib.git.checkout.main_refusal's
+                                      text, the CLI's own
 """
 import collections
 import os
@@ -109,6 +120,73 @@ def checkout(args, field='checkout'):
     if top is None:
         raise ToolError('bad-checkout', why, field)
     return top
+
+
+def host_name(caller):
+    """The host whose worktree folder a tool uses: the entry's (Caller.host), else hosts.json's
+    default; never PM_KIT_HOST. ToolError('refused') for a hosts.json that cannot answer."""
+    from kitlib.host import registry
+    try:
+        return registry.host(caller.host).name if caller.host else registry.default()
+    except (registry.RegistryError, StopIteration) as e:
+        raise tool_error('refused', 'kit configuration: %s' % (str(e) or 'hosts.json marks no default host'))
+
+
+def host_slug(main, path, field, host, instead):
+    """`path` (absolute) as holders.canon gives it, when it is one folder directly in `host`'s
+    worktree folder of the main checkout `main`; else ToolError('refused', ..., field). A path in
+    another host's folder is refused by name: those trees are the owner's, and no route is named.
+    Any other path gets `instead(target)` (an "Instead: ..." text, or '' for none)."""
+    from kitlib.config import ConfigError, load
+    from kitlib.host import registry
+    from kitlib.worktree import hostdirs
+    from kitlib.worktree.holders import canon
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise ToolError('bad-checkout', '%s must be an absolute path' % field, field)
+    try:
+        cfg = load(main)
+        folder = hostdirs.folder(cfg, host)
+        others = [f for f in hostdirs.folders(cfg) if canon(os.path.join(main, f)) != canon(os.path.join(main, folder))]
+    except (ConfigError, registry.RegistryError) as e:
+        raise tool_error('refused', 'kit configuration: %s' % e)
+    target, parent = canon(path), canon(os.path.join(main, folder))
+    if os.path.dirname(target) == parent and os.path.basename(target):
+        return target
+    named = next((f for f in others if os.path.dirname(target) == canon(os.path.join(main, f))
+                  or target == canon(os.path.join(main, f))), None)
+    if named:
+        raise tool_error('refused', '%s is in %s, another host\'s worktree folder: those trees are the '
+                         'owner\'s, and this server acts on %s only; nothing was changed'
+                         % (path, named, folder), field)
+    raise tool_error('refused', ('%s is not one folder directly in %s: this server acts on that folder\'s '
+                                 'worktrees only; nothing was changed. %s'
+                                 % (path, folder, instead(target))).strip(), field)
+
+
+def linked_worktree(args, host, what, tool, instead, field='checkout'):
+    """(top, main) for args[field] when it is a linked worktree directly in `host`'s worktree folder
+    (host_slug); else ToolError. The main checkout is refused ('bad-checkout') with
+    kitlib.git.checkout.main_refusal(top, what, tool, the .kit.json rule_pointer): `tool` is the CLI's
+    name, so the text is the CLI's own (commit.py, sync_base.py)."""
+    from kitlib.config import ConfigError, load
+    from kitlib.git import checkout as gitcheckout
+    from kitlib.git import repo
+    top = checkout(args, field)
+    place = repo.classify(top)
+    if place.kind == repo.MAIN:
+        try:
+            pointer = load(top).section('checkout_guard').get('rule_pointer')
+        except ConfigError:
+            pointer = None
+        raise ToolError('bad-checkout', gitcheckout.main_refusal(top, what, tool, pointer), field)
+    if place.kind != repo.LINKED:
+        raise ToolError('bad-checkout', '%s is not a linked worktree: %s is written in a branch\'s worktree'
+                        % (top, what), field)
+    main = repo.main_checkout_toplevel(top)
+    if main is None:
+        raise ToolError('bad-checkout', 'git cannot tell the main checkout of %s' % top, field)
+    host_slug(main, top, field, host, instead)
+    return top, main
 
 
 def result(code, lines, **more):

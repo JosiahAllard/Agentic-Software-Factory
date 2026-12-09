@@ -96,6 +96,62 @@ class ReplaceTest(unittest.TestCase):
         self.assertEqual(clock.sleeps, [PAUSE] * 4)
 
 
+class ReadTextTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='kit-fs-')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, 'file')
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write('text')
+
+    def refusing(self, times, errno=13):
+        """R's open: OSError(errno) (13: a PermissionError) the first `times` calls, a new one
+        each, then the real open."""
+        calls, real = [], open
+
+        def opener(*args, **kw):
+            calls.append(args[0])
+            if len(calls) <= times:
+                raise OSError(errno, 'refused')
+            return real(*args, **kw)
+        return calls, mock.patch.object(R, 'open', opener, create=True)
+
+    def test_a_single_refusal_is_waited_out(self):
+        clock = fake_time(self)
+        calls, patch = self.refusing(1)
+        with patch:
+            self.assertEqual(R.read_text(self.path, wait=WAIT, pause=PAUSE), 'text')
+        self.assertEqual((len(calls), clock.sleeps), (2, [PAUSE]))
+
+    def test_a_refusal_that_outlasts_the_wait_is_raised(self):
+        clock = fake_time(self)
+        calls, patch = self.refusing(99)
+        with patch, self.assertRaises(PermissionError):
+            R.read_text(self.path, wait=WAIT, pause=PAUSE)
+        self.assertEqual((len(calls), clock.sleeps), (5, [PAUSE] * 4))
+
+    def test_a_missing_file_a_directory_and_any_other_error_are_raised_at_once(self):
+        clock = fake_time(self)
+        with self.assertRaises(FileNotFoundError):
+            R.read_text(os.path.join(self.dir, 'nothing'), wait=WAIT)
+        calls, patch = self.refusing(99)        # a directory: Windows answers its open so
+        with patch, self.assertRaises(PermissionError):
+            R.read_text(self.dir, wait=WAIT)
+        self.assertEqual(len(calls), 1)
+        calls, patch = self.refusing(99, errno=5)
+        with patch, self.assertRaises(OSError):
+            R.read_text(self.path, wait=WAIT)
+        self.assertEqual((len(calls), clock.sleeps), (1, []))
+
+    def test_the_default_bound_is_wait_and_the_default_pause_is_pause(self):
+        clock = fake_time(self)
+        calls, patch = self.refusing(99)
+        with patch, mock.patch.object(R, 'WAIT', WAIT), mock.patch.object(R, 'PAUSE', PAUSE):
+            with self.assertRaises(PermissionError):
+                R.read_text(self.path)
+        self.assertEqual((len(calls), clock.sleeps), (5, [PAUSE] * 4))
+
+
 class RemoveTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix='kit-fs-')

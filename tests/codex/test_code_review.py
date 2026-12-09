@@ -234,8 +234,8 @@ class CodeReview(unittest.TestCase):
                 self.assertEqual(self.read(deepcopy(changed)).status, 'unverifiable')
 
     def test_a_pre_turn_opening_stays_refused(self):
-        """CLI 0.174 opens a thread with a context and settings before its first start: not yet
-        supported."""
+        """A context or settings row before the first start (the opening Codex 0.174 does not write for a
+        fork-none child: its rows follow `task_started`) is refused."""
         rows = records()
         settings = {'type': 'thread_settings_applied', 'thread_id': CHILD,
                     'thread_settings': {'model': MODEL, 'reasoning_effort': 'high', 'approval_policy': 'never',
@@ -247,10 +247,14 @@ class CodeReview(unittest.TestCase):
                 self.assertEqual(self.read(deepcopy(rows[:1] + [row] + rows[1:])).status, 'unverifiable')
 
     def test_real_analyst_rollouts(self):
-        """Cut from real CLI 0.167 analysts and scrubbed; forkall_3 keeps only its forked header."""
+        """Cut from real analysts (CLI 0.167; `_cli174`: Codex Desktop 0.174.0-alpha.17) and scrubbed. A
+        fork-none child verifies; a fork-all child (it inherits its parent's history) is refused at its
+        forked header, and the 0.174 one keeps its parent's header and first start after it."""
         expected = {'review_1': ('verified', None),     # its report has no verdict line
                     'sendback_2': ('verified', 'SEND BACK'),
-                    'forkall_3': ('unverifiable', 'unread')}
+                    'forkall_3': ('unverifiable', 'unread'),
+                    'sendback_2_cli174': ('verified', 'SEND BACK'),
+                    'forkall_3_cli174': ('unverifiable', 'unread')}
         for name, (status, verdict) in expected.items():
             with self.subTest(name):
                 rows = [json.loads(line) for line in (FIXTURES / (name + '.jsonl')).read_text('utf-8').splitlines()]
@@ -262,6 +266,20 @@ class CodeReview(unittest.TestCase):
                     self.assertEqual((got.models, got.effort), ((MODEL,), 'high'))
                 else:
                     self.assertEqual(got.reason, 'unsupported rollout header or history')
+
+    def test_a_0174_rollout_that_is_not_read_only_stays_refused(self):
+        rows = [json.loads(line) for line in (FIXTURES / 'sendback_2_cli174.jsonl').read_text('utf-8').splitlines()]
+        rid = rows[0]['payload']['id']
+        cases = {'sandbox': ('turn_context', lambda p: p.update(sandbox_policy={'type': 'workspace-write'})),
+                 'context profile': ('turn_context', lambda p: p.update(permission_profile={'type': 'disabled'})),
+                 'applied profile': ('thread_settings_applied',
+                                     lambda p: p['thread_settings'].update(permission_profile={'type': 'disabled'}))}
+        for name, (kind, change) in cases.items():
+            with self.subTest(name):
+                changed = deepcopy(rows)
+                change(next(r['payload'] for r in changed if kind in (r['type'], r['payload'].get('type'))))
+                plant(self.home, changed, child=rid)
+                self.assertEqual(ADAPTER.agent_code_review()(rid, self.env).status, 'unverifiable')
 
     def test_real_fixtures_are_scrubbed(self):
         uuid = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', re.I)

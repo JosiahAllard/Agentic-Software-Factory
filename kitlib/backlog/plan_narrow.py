@@ -501,13 +501,17 @@ def _offer_folds(ctx, holding, own, diffs=None, live=None):
     diffed on the first call only (`_live_reader`, or the `live` reader the caller shares with
     `_narrower`, so each live branch is diffed once), and never when no candidate asks. A
     branch git cannot answer for passes every candidate over with a "cannot tell" note instead
-    of failing `next`; `pull` still fails on it (`_pull_fold_hits`)."""
+    of failing `next`; `pull` still fails on it (`_pull_fold_hits`). `where`, a list, gets the
+    branches a proven overlap names (_fold_branches; none for "cannot tell"), for the passed-over
+    row's action (suggest.py)."""
     live = live or _live_reader(ctx, holding, own, diffs)
 
-    def folded(rec, scopes=None):
+    def folded(rec, scopes=None, where=None):
         changes, _notes, unknown = live()
         hits = _change_hits(scopes or rec.all('scope'), changes, shared_of(ctx))
         if hits:
+            if where is not None:
+                where.extend(_fold_branches(hits))
             where = _fold_where(hits)
             return ('scope overlaps the work of %s (%s); fold it into %s, or pull it after %s '
                     'lands' % (where, hits[0], where, where))
@@ -518,14 +522,19 @@ def _offer_folds(ctx, holding, own, diffs=None, live=None):
     return folded
 
 
-def _fold_where(hits):
-    """The branches the overlap lines `hits` name, in order, comma-separated."""
+def _fold_branches(hits):
+    """The branches the overlap lines `hits` name, in order, each once."""
     branches = []
     for h in hits:
         b = h.rpartition('(changed on ')[2].partition(')')[0]
         if b not in branches:
             branches.append(b)
-    return ', '.join(branches)
+    return branches
+
+
+def _fold_where(hits):
+    """The branches the overlap lines `hits` name, in order, comma-separated."""
+    return ', '.join(_fold_branches(hits))
 
 
 def _fold_message(rid, hits, override, verb='pull'):
@@ -595,23 +604,29 @@ def uses_shown(snap, ctx, rec):
     return omod.uses_line(rec, holding, capacity)
 
 
-def live_hits(scopes, holding, skip=None, branch=None, shared=()):
+def live_hits(scopes, holding, skip=None, branch=None, shared=(), pairs=None):
     """`scope A collides with B already taken by ID (in flight on BRANCH)` for each collision of
     `scopes` with a live pull in `holding`, bar the record id `skip` and any pull by `branch`: one
     branch holding overlapping records is not a collision. A comparison that cannot be decided is
     a hit, never a clearance. A pair either member of which is one of `shared` is no hit
-    (live_shares names it). A design pull claims no scope (omod.claims), so it is no hit."""
+    (live_shares names it). A design pull claims no scope (omod.claims), so it is no hit.
+    `pairs`, a list, gets `(A, B)` for each hit and None for each pull that cannot be compared:
+    the refusal's action (suggest.py) reads them, never the text."""
     hits = []
     for other in omod.claims(holding):
         if other.id == skip or (branch and other.get('pulled_by') == branch):
             continue
         who = '%s (in flight on %s)' % (other.id, other.get('pulled_by') or '?')
         try:
-            pairs = smod.colliding_pairs(scopes, other.all('scope'), shared)
+            found = smod.colliding_pairs(scopes, other.all('scope'), shared)
         except smod.UndecidableScope as exc:
             hits.append('scope cannot be compared with %s, so it is a collision: %s' % (who, exc))
+            if pairs is not None:
+                pairs.append(None)
             continue
-        hits += ['scope %s collides with %s already taken by %s' % (a, b, who) for a, b in pairs]
+        hits += ['scope %s collides with %s already taken by %s' % (a, b, who) for a, b in found]
+        if pairs is not None:
+            pairs.extend(found)
     return hits
 
 

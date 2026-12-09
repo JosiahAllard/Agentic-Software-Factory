@@ -33,6 +33,20 @@ MIN_REASON = 12
 
 # Context.offer_session unset: `session` is the store's.
 _STORE_SESSION = object()
+# Context.command's `session` unset: ctx.session.
+_OWN = object()
+# A command word printed as it stands: the free text a suggested command leaves to its runner.
+WHY = '"<why>"'
+_PLACEHOLDER = re.compile(r'^(<[a-z -]+>|"<[a-z -]+>")$')
+
+
+def shell_word(word):
+    """`word` as a suggested command prints it: as it stands when no shell would split or expand
+    it, or a placeholder (`<member>`, WHY); else single-quoted (the same in PowerShell and a POSIX
+    shell); None when it holds a `'` itself (offer.narrowings' rule)."""
+    if word and (not omod._UNQUOTED.search(word) or _PLACEHOLDER.match(word)):
+        return word
+    return None if "'" in word else "'%s'" % word
 
 
 class SharedPaths(object):
@@ -101,6 +115,9 @@ class Context(object):
         self._shared = shared
         self._unmet_base = None         # the code main `unmet` resolved, once, on first need
         self._live = (None, None)       # (the snapshot, offer.live_branches' names for it)
+        # (the -C the caller gave, its `--as` or None): opener.open_store sets them as given, so
+        # a suggested command (`command`) runs from where the refused one ran.
+        self.caller = (root, None)
 
     @property
     def shared_entries(self):
@@ -145,6 +162,18 @@ class Context(object):
 
     def date(self):
         return self.today or datetime.date.today().isoformat()
+
+    def command(self, *words, as_branch=None, session=_OWN):
+        """The full `backlog.py` command a refusal or a `next` row suggests (kitlib/backlog/
+        suggest.py): the kit's own tool, `-C` the caller's checkout, `--session` (`session`, else
+        this Context's), `--as` (`as_branch`, else the caller's own), then `words`, each through
+        shell_word. None when a word cannot be quoted."""
+        root, given = self.caller
+        key = self.session if session is _OWN else session
+        head = (['--session', key] if key else []) + (['--as', as_branch or given]
+                                                      if as_branch or given else [])
+        out = [shell_word(w) for w in head + list(words)]
+        return None if None in out else '%s %s' % (kitroot.command('backlog', root), ' '.join(out))
 
     def current_branch(self):
         if self.branch:

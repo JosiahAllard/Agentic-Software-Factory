@@ -4,6 +4,7 @@ one whose worktree `Context.liveness` finds dead, and a live pull on another bra
 naming its holder."""
 import unittest
 
+from kitlib import kitroot
 from kitlib.backlog import record as rmod
 from kitlib.backlog.errors import Refusal
 from tests.backlog.helpers import BRANCH, TODAY, StoreCase, priced
@@ -30,8 +31,8 @@ class ParkPulled(StoreCase):
         self.assertEqual(str(cm.exception),
                          '`FOO` is in flight (pulled by %s), and its tree is live: active 1.0 h '
                          'ago. Its holder parks or releases it: from that branch, or as that '
-                         'branch from any checkout (backlog.py -C <store> --as %s set-status FOO '
-                         'parked --q Q-001)' % (OTHER, OTHER))
+                         'branch from any checkout: `%s --as %s set-status FOO parked --q Q-001`'
+                         % (OTHER, kitroot.command('backlog', self.repo.root), OTHER))
         r = self.get('FOO')
         self.assertEqual((r.get('state'), r.get('pulled_by')), ('pulled', OTHER))
 

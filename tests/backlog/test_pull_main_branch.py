@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import kitlib.config as kconfig
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.backlog import plan as pmod
 from kitlib.backlog import pull_branch
@@ -71,13 +72,15 @@ class PullFromTheMainBranch(StoreCase):
     def test_the_hint_names_the_records_own_session(self):
         self.store.session = 'kit'
         text = self.refusal_text(session='kit')
-        self.assertIn('backlog.py -C <store> --session kit --as <branch> pull FOO', text)
+        self.assertIn('`%s --session kit --as <branch> pull FOO`'
+                      % kitroot.command('backlog', self.repo.root), text)
 
     def test_the_hint_leaves_out_session_for_a_record_without_one(self):
         # `--session` narrows `next` to session-owned records: a hint naming it for a record that
         # has no `session:` would be refused again as not in next's offer.
         text = self.refusal_text()
-        self.assertIn('backlog.py -C <store> --as <branch> pull FOO', text)
+        self.assertIn('`%s --as <branch> pull FOO`' % kitroot.command('backlog', self.repo.root),
+                      text)
         self.assertNotIn('--session', text)
 
     def test_the_records_own_refusal_comes_first(self):
@@ -171,28 +174,36 @@ class PullFromThePmDataWorktree(StoreCase):
 
 
 class RefusalText(unittest.TestCase):
+    ROOT = '/checkout/given'
+
+    def refusal(self, *args):
+        return pull_branch.refusal(pmod.Context(None, self.ROOT), *args)
 
     def test_one_name_or_several(self):
-        self.assertIsNone(pull_branch.refusal('FOO', BRANCH, 'main'))
-        self.assertIn('pulled_by: main', pull_branch.refusal('FOO', 'main', 'main'))
+        self.assertIsNone(self.refusal('FOO', BRANCH, 'main'))
+        self.assertIn('pulled_by: main', self.refusal('FOO', 'main', 'main'))
         self.assertIn('pulled_by: master',
-                      pull_branch.refusal('FOO', 'master', ['pmdata', 'main', 'master']))
-        self.assertIsNone(pull_branch.refusal('FOO', BRANCH, ('pmdata', 'main')))
+                      self.refusal('FOO', 'master', ['pmdata', 'main', 'master']))
+        self.assertIsNone(self.refusal('FOO', BRANCH, ('pmdata', 'main')))
 
     def test_the_session_form_is_for_a_record_with_a_session(self):
-        self.assertIn('-C <store> --session kit --as <branch> pull FOO',
-                      pull_branch.refusal('FOO', 'main', 'main', 'kit'))
-        self.assertNotIn('--session', pull_branch.refusal('FOO', 'main', 'main'))
+        cmd = kitroot.command('backlog', self.ROOT)
+        self.assertIn('`%s --session kit --as <branch> pull FOO`' % cmd,
+                      self.refusal('FOO', 'main', 'main', 'kit'))
+        self.assertNotIn('--session', self.refusal('FOO', 'main', 'main'))
 
     def test_the_as_form_comes_first_with_the_session_filled_in(self):
         # A coordinator pulls at dispatch from the main checkout: the `--as` form is the one it
-        # can run as it stands, so it leads, with its own `--session` when known.
-        text = pull_branch.refusal('FOO', 'main', 'main', 'kit')
-        as_form = 'backlog.py -C <store> --session kit --as <branch> pull FOO'
+        # runs from there, so it leads, with its own `--session` when known; the worktree form
+        # ends the refusal.
+        text = self.refusal('FOO', 'main', 'main', 'kit')
+        as_form = '%s --session kit --as <branch> pull FOO' % kitroot.command('backlog', self.ROOT)
+        worktree = '`%s pull FOO`' % kitroot.command('backlog', '<worktree>')
         self.assertIn(as_form, text)
-        self.assertLess(text.index(as_form), text.index('backlog.py -C <worktree> pull FOO'))
-        self.assertIn('-C <store> --as <branch> pull FOO',
-                      pull_branch.refusal('FOO', 'main', 'main'))
+        self.assertLess(text.index(as_form), text.index(worktree))
+        self.assertTrue(text.endswith(worktree), text)
+        self.assertIn('%s --as <branch> pull FOO' % kitroot.command('backlog', self.ROOT),
+                      self.refusal('FOO', 'main', 'main'))
 
 
 if __name__ == '__main__':

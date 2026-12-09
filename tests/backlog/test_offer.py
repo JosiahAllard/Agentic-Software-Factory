@@ -872,7 +872,7 @@ class NextNarrows(unittest.TestCase):
         s = snap(live(), priced('FOO', priority='3', scope='kit/**'))
         asked = []
 
-        def folded(rec, scopes=None):
+        def folded(rec, scopes=None, where=None):
             asked.append(scopes)
             return None
         offers, _ = self.offer(s, [s.get('HOLD')], folded=folded,

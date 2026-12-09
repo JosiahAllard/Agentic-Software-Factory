@@ -314,15 +314,16 @@ class Offer(object):
 
 
 class PassedOver(object):
-    def __init__(self, rec, rank, why, blocker=None, pair=None, waits=()):
+    def __init__(self, rec, rank, why, blocker=None, pair=None, waits=(), kind=None, detail=None):
         # `blocker`: `(who, record id)` of the live pull or other session's record whose scope or
         # resource this one collides with; None for any other reason (`blocker_summary` counts
         # these). `pair`: `(this record's member, the taken member)` of a scope collision
         # (`narrowings` reads it); None for any other reason. `waits`: the live pulls of a scope
         # collision this record outranks (`outranks`; `why` carries a `waits_mark` for each, and
-        # the fill watch tells the coordinator).
+        # the fill watch tells the coordinator). `kind` and `detail`: what the row's action
+        # (kitlib/backlog/suggest.py row) is decided from.
         self.rec, self.rank, self.why, self.blocker = rec, rank, why, blocker
-        self.pair = pair
+        self.pair, self.kind, self.detail = pair, kind, detail
         self.waits = list(waits)
 
 
@@ -555,7 +556,7 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
         if held is not None:
             if own(rec):
                 passed.append(PassedOver(rec, ranks.get(rid, '-'), 'held for the batch on %s'
-                                         % held))
+                                         % held, kind='batch'))
             continue
         scopes = rec.all('scope')
         errs = [(m, smod.scope_member_error(m, True)) for m in scopes]
@@ -589,7 +590,8 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
                                          'already taken%s%s' % (hit[0][0], hit[0][1], ' by %s'
                                          % holder if holder else '', ''.join(
                                              '; %s' % waits_mark(rec, h) for h in waits)),
-                                         who, hit[0], waits))
+                                         who, hit[0], waits, 'scope', (hit, hitters, [
+                                             h for h in hitters if id(h) not in live_ids])))
                 waits_on = hitters if all(id(h) in live_ids for h in hitters) else []
                 if waits_on and startable(rec):
                     # Held only by live pulls and otherwise startable: it still reserves its
@@ -619,18 +621,21 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
                 passed.append(PassedOver(rec, ranks.get(rid, '-'),
                                          capacity_why(full[0], capacity[full[0]],
                                                       [label for label, _ in held]),
-                                         next((who for _, who in held if who), None)))
+                                         next((who for _, who in held if who), None),
+                                         kind='capacity', detail=[w[1] for t, w in held if w and (
+                                             t, w) not in live_takers.get(full[0], [])]))
             continue
         if own(rec) and unmet is not None:
             missing = unmet(rec)
             if missing:
                 passed.append(PassedOver(rec, ranks.get(rid, '-'), 'requires %s, which is unmet: '
-                                         '%s' % missing[0]))
+                                         '%s' % missing[0], kind='requires', detail=missing[0]))
                 continue
         if own(rec) and folded is not None:
-            why = folded(rec) if split is None else folded(rec, scopes=scopes)
+            where = []
+            why = folded(rec, scopes=None if split is None else scopes, where=where)
             if why:
-                passed.append(PassedOver(rec, ranks.get(rid, '-'), why))
+                passed.append(PassedOver(rec, ranks.get(rid, '-'), why, kind='fold', detail=where))
                 continue
         unread = ''
         if not own(rec) and session_live is not None and rec.get('session') is not None:
@@ -660,7 +665,8 @@ def next_offer(snap, holding, cap=DEFAULT_CAP, seeds=(), session=None, unmet=Non
     for rec in ordered:
         if id(rec) not in reached and own(rec):
             passed.append(PassedOver(rec, ranks.get(rec.id, '-'),
-                                     'not reached - the cap was already full'))
+                                     'not reached - the cap was already full',
+                                     kind='not reached'))
     return (offers, passed), [], ranks
 
 

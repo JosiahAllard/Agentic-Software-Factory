@@ -74,9 +74,9 @@ or whose one shell call may run in several shells (a payload that does not name 
 Action per reading, each naming its shell in Action.reading, the host's default first):
 each is judged, and the first deny decides, else the first ask, else allow (carrying every
 warning a warn-mode rule gave, kitlib.guard.modes, for the adapter to render). A reading after the
-first gives no result for the rules that only say its dialect's parser could not read or place
-the text (NOISE: their warning, or their deny when the owner sets them to deny); its other
-results say `Read as <reading>`. An empty tuple is refused (fail closed). The refusal log records
+first is judged with the rules that only say its dialect's parser could not read or place the text
+held off (NOISE, whatever the owner sets them to: no warning or deny, and the checks after them
+still run); its other results say `Read as <reading>`. An empty tuple is refused (fail closed). The refusal log records
 the Action whose deny decided. run() also reads five optional attributes:
 `reading_hint(action)` (the host's Instead hint for a reading's deny, '' for none: the deny says
 `Read as <reading>` with it, the first reading's only when it has one),
@@ -158,14 +158,14 @@ def _role(adapter, payload, action):
     return 'subagent' if agent else 'main'
 
 
-def _decide(guard, action, environ, profile, deadline, review=None):
+def _decide(guard, action, environ, profile, deadline, review=None, off=()):
     if deadline is None:
-        return guard.decide(action, environ=environ, profile=profile, review=review)
+        return guard.decide(action, environ=environ, profile=profile, review=review, off=off)
     box = {}
 
     def work():
         try:
-            box['d'] = guard.decide(action, environ=environ, profile=profile, review=review)
+            box['d'] = guard.decide(action, environ=environ, profile=profile, review=review, off=off)
         except BaseException as e:              # handed to the caller's fail-closed path
             box['e'] = e
     t = threading.Thread(target=work, name='kit-guard', daemon=True)
@@ -202,34 +202,11 @@ def unidentified(adapter, action, environ):
     return dataclasses.replace(action, agent=UNIDENTIFIED, agent_role=mark)
 
 
-# The rules that say only that one dialect's parser could not read or place a command: from a
+# The rules that say only that one dialect's parser could not read or place a command: in a
 # reading after the first (Action.reading) they are noise about a shell the call most likely does
-# not run in, so they give no result there, whatever mode the owner sets them to.
+# not run in, so they are held off there (kitlib.guard.modes.judging), whatever mode the owner sets
+# them to. unreadable-match (an unreadable text matching a rule's pattern) is not noise.
 NOISE = ('unreadable', 'unplaced')
-
-
-def _unnoised(d):
-    """`d` from a reading after the first without its NOISE results: None for a NOISE rule's deny or
-    ask; an allow keeps only its other warnings (each ends in its rule's tag, kitlib.guard.rules
-    WARNING and rules_base.TAG), and with none left is a plain allow."""
-    if d.rule in NOISE:
-        return None
-    if d.verdict != 'allow' or not d.reason:
-        return d
-    from kitlib.guard.rules import WARNING
-    from kitlib.guard.rules_base import TAG
-    tagged = re.compile(re.escape(TAG) % (r'([^\s\]]+)', r'[^\]]*'))
-    text = d.reason[len(WARNING):] if d.reason.startswith(WARNING) else d.reason
-    kept, start = [], 0
-    for m in tagged.finditer(text):
-        if m.group(1) not in NOISE:
-            kept.append(text[start:m.end()].strip())
-        start = m.end()
-    if text[start:].strip():
-        kept.append(text[start:].strip())       # a note with no tag (modes.note) is kept
-    if not kept:
-        return dataclasses.replace(d, rule='', reason='', instead='')
-    return dataclasses.replace(d, reason=WARNING + ' '.join(kept))
 
 
 def _read_as(adapter, action, d, later):
@@ -248,11 +225,11 @@ def _read_as(adapter, action, d, later):
 
 def _judge(adapter, guard, actions, environ, deadline, started=None, decided=None):
     """The Decision on every Action of one call: the host's screen, then the guard, for each; the
-    first deny decides, else the first ask, else allow. A reading after the first gives no NOISE
-    result, and every reading's result says which it is (_read_as). `deadline` (seconds; None:
-    none) is the budget for the whole call, every Action's guard together. None when the guard was
-    still deciding when it ran out. `started`: run's. `decided`, a list, gets the Action whose
-    deny decided."""
+    first deny decides, else the first ask, else allow. A reading after the first is judged with
+    the NOISE rules held off, and every reading's result says which it is (_read_as). `deadline`
+    (seconds; None: none) is the budget for the whole call, every Action's guard together. None
+    when the guard was still deciding when it ran out. `started`: run's. `decided`, a list, gets
+    the Action whose deny decided."""
     screen = getattr(adapter, 'screen', None)
     review = getattr(adapter, 'agent_review', None)     # the design review reader's maker (Ctx.agent_review)
     end = None if deadline is None else (time.monotonic() if started is None else started) + deadline
@@ -262,13 +239,10 @@ def _judge(adapter, guard, actions, environ, deadline, started=None, decided=Non
         d = screen(action, environ) if screen is not None else None
         if d is None or d.verdict == 'allow':
             left = None if end is None else max(0.0, end - time.monotonic())
-            d = _decide(guard, action, environ, lambda: adapter.profile, left, review=review)
+            off = NOISE if i and getattr(action, 'reading', '') else ()   # another dialect's parser noise
+            d = _decide(guard, action, environ, lambda: adapter.profile, left, review=review, off=off)
             if d is None:
                 return None
-        if i and getattr(action, 'reading', ''):
-            d = _unnoised(d)                    # another dialect's parser noise: no result
-            if d is None:
-                continue
         d = _read_as(adapter, action, d, bool(i))
         if d.verdict == 'deny':
             if decided is not None:

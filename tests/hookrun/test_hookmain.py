@@ -64,7 +64,7 @@ class Run(unittest.TestCase):
                 return 'reader'
         a, seen = Reviewing(), {}
 
-        def decide(action, ctx=None, environ=None, profile=None, review=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
             seen.update(action=action, environ=environ, profile=profile(), review=review)
             return Decision('allow')
         run(a, {'kind': 'edit', 'who': 'a1'}, decide)
@@ -181,7 +181,7 @@ class Several(unittest.TestCase):
     def by_path(self, verdicts):
         seen = []
 
-        def decide(action, ctx=None, environ=None, profile=None, review=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
             seen.append(action.path)
             v = verdicts.get(action.path, 'allow')
             return Decision(v, 'r-' + action.path, 'about ' + action.path)
@@ -223,8 +223,7 @@ class Several(unittest.TestCase):
 class Readings(unittest.TestCase):
     """A shell call whose payload names no shell, parsed into one Action per reading
     (Action.reading, the host's default first): any reading's deny refuses it and says which
-    reading, with the adapter's hint; a later reading gives no NOISE result."""
-    WARNING = '[kit guard warning] '
+    reading, with the adapter's hint; a later reading is judged with the NOISE rules held off."""
 
     class Shells(FakeAdapter):
         HINTS = {'bash': 'bash hint', 'cmd.exe': 'cmd hint'}
@@ -236,7 +235,7 @@ class Readings(unittest.TestCase):
             return self.HINTS.get(action.reading, '')
 
     def by_reading(self, decisions):
-        def decide(action, ctx=None, environ=None, profile=None, review=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
             return decisions.get(action.reading, Decision('allow'))
         return decide
 
@@ -262,39 +261,14 @@ class Readings(unittest.TestCase):
         self.assertEqual(self.judged({'bash': Decision('deny', 'r', 'why')}, a).reason,
                          'Read as bash, one shell this call may run in (its payload does not name the shell): why')
 
-    def test_a_later_readings_noise_gives_no_result_in_either_mode(self):
-        for rule in hookrun.NOISE:
-            for verdict in ('deny', 'ask'):
-                with self.subTest(rule=rule, verdict=verdict):
-                    self.assertEqual(self.judged({'bash': Decision(verdict, rule, 'cannot read')}), Decision('allow'))
-                    d = self.judged({'PowerShell': Decision(verdict, rule, 'cannot read')})
-                    self.assertEqual((d.verdict, d.rule, d.reason), (verdict, rule, 'cannot read'))
-            with self.subTest(rule=rule, verdict='warn'):
-                warned = Decision('allow', 'warn', self.WARNING + 'x [kit guard: rule=%s role=main]' % rule)
-                self.assertEqual(self.judged({'bash': warned, 'cmd.exe': warned}), Decision('allow'))
-                self.assertEqual(self.judged({'PowerShell': warned}), warned, "the first reading's warning is kept")
+    def test_a_later_reading_is_judged_with_its_noise_rules_held_off(self):
+        held = []
 
-    def test_a_later_readings_other_warnings_are_kept_and_say_its_reading(self):
-        warned = Decision('allow', 'warn', self.WARNING + 'a [kit guard: rule=unreadable role=main] b ran heavy '
-                          '[kit guard: rule=heavy role=main] c [kit guard: rule=unplaced role=main]')
-        d = self.judged({'cmd.exe': warned})
-        self.assertEqual((d.verdict, d.rule), ('allow', 'warn'))
-        self.assertEqual(d.reason, 'Read as cmd.exe, one shell this call may run in (its payload does not name the '
-                                   'shell): %sb ran heavy [kit guard: rule=heavy role=main]' % self.WARNING)
-
-    def test_a_later_readings_untagged_note_after_its_noise_is_kept(self):
-        # a note with no tag (kitlib.guard.modes.note, as the Dev Drive one) after the last tag is kept
-        warned = Decision('allow', 'warn', self.WARNING + 'x [kit guard: rule=unreadable role=main] a note.')
-        d = self.judged({'bash': warned})
-        self.assertEqual(d.reason, 'Read as bash, one shell this call may run in (its payload does not name the '
-                                   'shell): %sa note.' % self.WARNING)
-
-    def test_the_tag_the_noise_drop_reads_is_the_guards(self):
-        from kitlib.guard.rules import WARNING, WARNED
-        from kitlib.guard.rules_base import tag
-        self.assertEqual(WARNING, self.WARNING)
-        warned = Decision('allow', WARNED, WARNING + 'x ' + tag('unplaced', 'subagent'))
-        self.assertEqual(self.judged({'bash': warned}), Decision('allow'))
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
+            held.append((action.reading, off))
+            return Decision('allow')
+        run(self.Shells(), {}, decide)
+        self.assertEqual(held, [('PowerShell', ()), ('bash', hookrun.NOISE), ('cmd.exe', hookrun.NOISE)])
 
     def test_the_refusal_log_records_the_reading_that_refused(self):
         logged = []
@@ -317,7 +291,7 @@ class NoIdentity(unittest.TestCase):
     def seen(self, adapter, payload, environ):
         got = []
 
-        def decide(action, ctx=None, environ=None, profile=None, review=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
             got.append(action)
             return Decision('allow')
         with mock.patch('kitlib.guard.decide', decide):
@@ -342,7 +316,7 @@ class NoIdentity(unittest.TestCase):
                 return tuple(Action('edit', path=str(i)) for i in range(5))
         budgets = []
 
-        def fake(guard, action, environ, profile, deadline, review=None):
+        def fake(guard, action, environ, profile, deadline, review=None, off=()):
             budgets.append(deadline)
             time.sleep(0.03)
             return Decision('allow')
@@ -358,7 +332,7 @@ class NoIdentity(unittest.TestCase):
         the budget early; the timeout reason names the whole budget, not what was left of it."""
         budgets = []
 
-        def fake(guard, action, environ, profile, deadline, review=None):
+        def fake(guard, action, environ, profile, deadline, review=None, off=()):
             budgets.append(deadline)
             return None                                 # still deciding
         a = FakeAdapter()
@@ -469,7 +443,7 @@ class RefusalLog(unittest.TestCase):
         a.capabilities = HostCapabilities(('PreToolUse',), True, False, True, True, 'x')
         tags = []
 
-        def deny(action, ctx=None, environ=None, profile=None, review=None):
+        def deny(action, ctx=None, environ=None, profile=None, review=None, off=()):
             role = 'subagent' if action.agent else 'main'
             tags.append(role)
             return Decision('deny', 'r', 'why [kit guard: rule=r role=%s]' % role)

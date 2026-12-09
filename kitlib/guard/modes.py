@@ -4,10 +4,10 @@
   warn   the call goes ahead, and the refusal's reason is handed to the agent as a warning
   off    the call goes ahead, nothing said
 
-DEFAULTS holds the kit's modes; a rule it does not name is deny. The owner overrides them in the
-machine config's `guard_rules` ({rule: deny|warn|off}), and only there: never .kit.json or any
-other file a branch carries, so a branch can never loosen the rules it is judged by. A value the
-config does not hold as one of the three is ignored (the default stands).
+DEFAULTS holds the kit's modes; a rule neither it nor the owner names takes the mode of the rule it
+FOLLOWS (unreadable-match: unreadable's), else deny. The owner overrides them in the machine config's
+`guard_rules` ({rule: deny|warn|off}), and only there: never .kit.json or any other file a branch
+carries, so a branch can never loosen its rules. A value not one of the three is ignored.
 
 kitlib.guard.rules.refuse asks mode() for every refusal and kitlib.guard.rules.decide holds the
 modes for one call (judging()); with none held (a rule called on its own, as a test does) the
@@ -15,8 +15,8 @@ defaults apply and a warning goes nowhere.
 
   mode(rule)          the mode of `rule` for the call being judged
   note(text)          keep a warning for the call being judged
-  judging(ctx)        a context manager: the call's modes (resolve(ctx)) and warnings, yielding
-                      the warnings list
+  judging(ctx, off)   a context manager: the call's modes (resolve(ctx)), each rule in `off` held
+                      off (hookrun's later shell readings), and warnings, yielding the warnings list
   resolve(ctx)        DEFAULTS overlaid with the machine config's guard_rules
 """
 import contextlib
@@ -45,6 +45,7 @@ DEFAULTS = {
     # turned into warnings
     'heavy': WARN,              # lock etiquette: a heavy program run with no machine lock held
 }
+FOLLOWS = {'unreadable-match': 'unreadable'}    # an unreadable line's text matching a rule's pattern
 
 _STATE = contextvars.ContextVar('kit_guard_modes', default=None)
 
@@ -66,9 +67,8 @@ def resolve(ctx):
 
 
 def mode(rule):
-    state = _STATE.get()
-    modes = DEFAULTS if state is None else state[0]
-    return modes.get(rule, DENY)
+    modes, _warnings, off = _STATE.get() or (DEFAULTS, None, ())
+    return OFF if rule in off else modes.get(rule, modes.get(FOLLOWS.get(rule), DENY))
 
 
 def note(text):
@@ -78,9 +78,9 @@ def note(text):
 
 
 @contextlib.contextmanager
-def judging(ctx):
+def judging(ctx, off=()):
     warnings = []
-    token = _STATE.set((resolve(ctx), warnings))
+    token = _STATE.set((resolve(ctx), warnings, tuple(off)))
     try:
         yield warnings
     finally:

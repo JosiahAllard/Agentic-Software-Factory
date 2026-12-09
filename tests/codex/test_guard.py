@@ -11,6 +11,7 @@ from unittest import mock
 
 from hosts.codex.adapter import ADAPTER
 from kitlib import kitroot
+from kitlib.config import pmdata
 from kitlib.guard import decide
 from kitlib.hookrun import main as hookrun
 from kitlib.host import Decision
@@ -35,8 +36,8 @@ class Base(unittest.TestCase):
         """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's);
         `profile` is the guard Ctx's host profile (None: the default host's)."""
         env = {'PM_KIT_ROLE': role} if role else {}
-        guard = SimpleNamespace(decide=lambda a, environ=None, review=None, **_:
-                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root(), profile=profile)))
+        guard = SimpleNamespace(decide=lambda a, environ=None, review=None, off=(), **_:
+                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root(), profile=profile), off=off))
         actions = ADAPTER.parse('PreToolUse', payload)
         return hookrun._judge(ADAPTER, guard, actions if isinstance(actions, tuple) else (actions,), env, None)
 
@@ -460,6 +461,43 @@ class Hook(Base):
         code, out = self.run_hook(self.patch('worker.py'), boom)
         self.assertEqual((code, out['permissionDecision']), (0, 'deny'))
         self.assertIn('RuntimeError: broken', out['permissionDecisionReason'])
+
+
+class LaterReadings(Base):
+    """A reading after the first holds only the parser-noise rules off (hookrun.NOISE): a match on
+    an unreadable line (unreadable-match, which takes unreadable's mode) still refuses there, and
+    the checks after the noise still run, whatever mode the owner sets unreadable to. NoShell's
+    helpers, borrowed so that NoShell's tests do not run twice."""
+    windows, call, read_as, CMD_HINT = NoShell.windows, NoShell.call, NoShell.read_as, NoShell.CMD_HINT
+    MERGE = "Write-Output 'a\" & git merge kit/wt'"        # cmd.exe runs the merge
+
+    def setUp(self):
+        super().setUp()
+        self.windows()
+
+    def test_a_match_on_a_later_readings_unreadable_line_takes_unreadables_mode(self):
+        d = self.judge(self.call(self.MERGE), role=None)
+        self.assertEqual(d.verdict, 'allow', d.reason)
+        self.assertIn('Read as cmd.exe, one shell this call may run in', d.reason)
+        self.assertIn('rule=unreadable-match role=', d.reason)
+        self.w.user_config({'guard_rules': {'unreadable': 'deny'}})
+        self.read_as(self.MERGE, 'unreadable-match', 'cmd.exe', self.CMD_HINT, role=None)
+
+    def test_ordinary_calls_on_main_pass_every_reading_with_unreadable_set_to_deny(self):
+        self.w.user_config({'guard_rules': {'unreadable': 'deny'}})
+        for text in NoShell.ORDINARY:
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(self.call(text), role='coordinator'), Decision('allow'))
+
+    def test_the_checks_after_a_later_readings_noise_still_run_set_to_deny(self):
+        common = os.path.join(self.w.main, '.git')
+        os.makedirs(common, exist_ok=True)
+        pmdata.write(common, 'pmdata', 'private', 'a' * 40)
+        text = "Write-Output 'a\" & python -i'"     # cmd.exe runs a program in a PM data repository
+        for config in ({}, {'guard_rules': {'unreadable': 'deny', 'unplaced': 'deny'}}):
+            with self.subTest(config=config):
+                self.w.user_config(config)
+                self.read_as(text, 'unreadable-kept', 'cmd.exe', self.CMD_HINT)
 
 
 if __name__ == '__main__':

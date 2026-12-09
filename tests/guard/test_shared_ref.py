@@ -538,7 +538,7 @@ class SharedRefFallback(SharedRefBase):
         self.addCleanup(W.allow_unplaced)
         d = self.session("echo 'x ; git update-ref refs/heads/main HEAD", {}, self.w.main)
         self.assertIsNotNone(d, 'allowed')
-        self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable'), d.reason)
+        self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable-match'), d.reason)
 
     def test_an_unclean_line_in_a_worktree_for_the_owner_is_unchanged(self):
         self.allowed(self.session("echo 'x ; git update-ref refs/heads/main HEAD", {}, self.w.wt))

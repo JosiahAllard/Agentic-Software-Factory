@@ -209,9 +209,8 @@ class Writes(Case):
 
 class Ledger(Case):
     """ledger_add: ledger.py add over MCP on a one-file ledger in the temp home, behind the roles.py
-    `ledger-add` row (the leads). Until the owner's approval adds that row, setUp adds it as the
-    design gives it, so the tool's own behaviour is tested either way;
-    test_no_row_refuses_every_role is the fail-closed answer of a roles.py without it."""
+    `ledger-add` row (the leads); test_no_row_refuses_every_role is the fail-closed answer of a
+    roles.py without it."""
 
     ENTRY = {'repo': 'kit', 'prov': 'selected', 'q': 'Is it so?', 'a': 'Yes.', 'decides': 'It is so.',
              'source': 'a test'}
@@ -226,14 +225,6 @@ class Ledger(Case):
             with open(path, 'w', encoding='utf-8', newline='\n') as fh:
                 fh.write(text)
         return {'ledger_path': self.ledger}
-
-    def setUp(self):
-        super().setUp()
-        if records.LEDGER_ROW not in roles.ACTIONS:
-            row = roles.Row((records.LEDGER_ROW,), roles.LOW, roles.LEADS, (), ())
-            patch = mock.patch.dict(roles.ACTIONS, {records.LEDGER_ROW: row})
-            patch.start()
-            self.addCleanup(patch.stop)
 
     def text(self):
         with open(self.ledger, encoding='utf-8') as fh:

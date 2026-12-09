@@ -164,15 +164,15 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   subagent's. Asked for with `getattr` the
   same way on a host without a strict reader. The Codex projection returns the missing
   or unreadable tuple for those states. Both hosts use `kitlib.landing.verdicts.report_verdict`.
-- `agent_review()`, **required for design-first**: the design review reader the guard's `design-first`
-  rule and `tools/verdict.py add` judge the review the `kit-design-review` pointer names with
-  (docs/guard-rules.md `design-first`), and the publish of an approving review reads it with
-  (`verdicts.publish_design`: the kit-coord tool and `tools/verdict.py design`), a maker returning a function from an agent id (with
+- `agent_review()`, **required to publish a design review**: the design review reader the publish of
+  an approving review reads it with (`verdicts.publish_design`, judged by `design_said`: the kit-coord
+  tool and `tools/verdict.py design`); the guard and `tools/verdict.py add` never read it (they read
+  the record's approval, docs/guard-rules.md `design-first`). A maker returning a function from an agent id (with
   `environ=` and `home=`) to: `None`, not an agent id; `(False, None, None)`, no transcript of it was
   found; `(True, agent_type, None)`, found and unreadable; `(True, agent_type, report)`, its final
-  report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it every
-  source write in a linked worktree is refused except an owner's, coordinator's or pm's, and so is a
-  queued branch adding a source file or class (Claude: `hosts/claude/adapter/agent_models.py`
+  report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it no design review
+  is published, so no record carries an approval, every source write in a linked worktree is refused
+  except an owner's, coordinator's or pm's, and so is a queued branch adding a source file or class (Claude: `hosts/claude/adapter/agent_models.py`
   `agent_review`; Codex: `hosts/codex/adapter/rollouts.py` `agent_review`, a thread's rollout, whose
   type is set only for a spawned kit role, so a hand-started Codex session's review is refused).
 - The renderer's optional `vendored(root)`: `{path: bytes}` of kit files the host's plugin ships a

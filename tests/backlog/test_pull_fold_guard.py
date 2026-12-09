@@ -151,7 +151,10 @@ class SharedBaseOffMain(_Branches):
         self.assertEqual([o.rec.id for o in mine], ['R1'])
         self.assertEqual({p.rec.id: p.why for p in passed}['R2'],
                          'not reached - the cap was already full')
-        self.verb('pull', 'R2')
+        try:
+            self.verb('pull', 'R2')
+        except Refusal as e:
+            self.fail('a plain pull of what the main checkout offers was refused: %s' % e)
         r2 = self.get('R2')
         self.assertEqual((r2.get('state'), r2.get('pulled_by'), r2.get('preempt')),
                          ('pulled', BRANCH, None))

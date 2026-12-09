@@ -21,6 +21,8 @@ docs/backlog.md).
   branch_designs(root, branch) -> ([(id, design_pull, design_by, current)], why): the live
                        store's records `branch` holds (no fetch) that are design pulls or carry a
                        design approval, for the guard's design-first and verdict.py add
+  record_approval(rows, writer=None) -> None | (id, design_by, why): what those rows say of the
+                       branch's design approval, for both readers
   repo_cap(top)     -> the main checkout's `.kit.json` backlog.cap `next` and `pull` share
   repo_resources(top) -> the main checkout's `.kit.json` backlog.resources, {name: capacity}
   repo_shared_paths(top) -> the main checkout's `.kit.json` backlog.shared_paths, [(path, why)]
@@ -188,6 +190,28 @@ def branch_designs(root, branch):
         current = text is not None and plan_claim.design_sha(text) == r.get('design_sha')
         out.append((r.id, r.has('design'), r.get('design_by'), current))
     return sorted(out), None
+
+
+def record_approval(rows, writer=None):
+    """What branch_designs' `rows` say of the branch's design approval, for the guard's design-first
+    and verdict.py add alike: None when no row carries `design_by` (the kit-design-review pointer
+    decides); `(id, design_by, None)`, the first approved record, when every row with `design_by`
+    has its `## Design` still the text approved and none was approved by `writer` (the agent
+    writing: no agent approves its own design); else `(id, design_by, why)`, `id` the first record
+    at fault."""
+    approved = [r for r in rows if r[2]]
+    if not approved:
+        return None
+    stale = [r for r in approved if not r[3]]
+    if stale:
+        return stale[0][0], stale[0][2], (
+            'the `## Design` of %s is not the design its review approved (`design_by`): it changed or is '
+            'gone since' % ', '.join(r[0] for r in stale))
+    own = [r for r in approved if writer and r[2] == writer]
+    if own:
+        return own[0][0], writer, ('the design review of %s (`design_by`) is %s, the agent writing, not its '
+                                   'reviewer' % (own[0][0], writer))
+    return approved[0][0], approved[0][2], None
 
 
 def _live_snapshot(root):

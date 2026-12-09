@@ -698,6 +698,12 @@ DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh 
 DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source yet. Once the design is approved, '
                        'claim the scope on this branch: `backlog.py pull %s` (it moves `design:` to `design_base:`; '
                        'docs/backlog.md "Design pulls"), then write again.')
+# A record's design approval decides, not the pointer: the way on is a fresh review published onto the record.
+DESIGN_RECORD_INSTEAD = ('report your design to your coordinator; it has a fresh analyst (not you) review the design '
+                         'file (skill branch-review, A.2) and publishes that review onto the record %s (the '
+                         'kit-coord tool `design_review_publish` with `record`, or `verdict.py design -C <worktree> '
+                         '--record %s --review <agent id>`). While %s carries `design_by` the kit-design-review '
+                         'pointer is not read, so writing it changes nothing.')
 
 
 def design_first(event, ctx, target, role, what, code=False):
@@ -705,8 +711,9 @@ def design_first(event, ctx, target, role, what, code=False):
     `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
     writer is not that reviewer. Otherwise a branch that holds a design pull (opener.branch_designs; none when the store
     cannot be read) is refused until it claims the scope. A branch that holds a record with a design approval
-    (`design_by`) is decided by the record: it passes when every such record's `## Design` is the text approved
-    (`current`), and is refused naming a stale one; it writes no pass record. With none, the host's reader
+    (`design_by`) is decided by the record (opener.record_approval): it passes when every such record's `## Design`
+    is the text approved and no `design_by` is the writer, and is refused naming the record at fault, with
+    DESIGN_RECORD_INSTEAD; it writes no pass record. With none, the host's reader
     (ctx.agent_review) is asked once and the landing judge (verdicts.design_go) decides; a pass is written to the pass
     record, an OSError there ignored (it is a cache).
     Known limit: a lead's main session may write `design_by` itself (kitlib.backlog.write, no judge), the same trust as
@@ -735,12 +742,12 @@ def design_first(event, ctx, target, role, what, code=False):
             return refuse('design-first', role, '%s: the branch %s of the worktree %s holds %s as a design pull '
                           '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
                           DESIGN_PULL_INSTEAD % held[0])
-        approved = [r for r in rows if r[2]]
-        stale = [r[0] for r in approved if not r[3]]
-        if stale:
-            why = ('the `## Design` of %s is not the design its review approved (`design_by`): it changed or is '
-                   'gone since' % ', '.join(stale))
-        elif approved:
+        approval = opener.record_approval(rows, writer)
+        if approval and approval[2]:
+            return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design '
+                          'review: %s.' % (what, branch, fwd(place.top), approval[2]),
+                          DESIGN_RECORD_INSTEAD % ((approval[0],) * 3))
+        elif approval:
             return None
         else:
             from kitlib.landing import verdicts

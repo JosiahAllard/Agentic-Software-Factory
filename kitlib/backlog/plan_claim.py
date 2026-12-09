@@ -393,7 +393,8 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     is the `pull-collision` row, as a pull is: refused unless `may_collide`, and the Change names
     the row (_collision_change); a design pull (`design:`) claims nothing, so it runs none of
     those checks; a record with `design_base:` prints the STALE note (stale_lines), as any later
-    pull does. It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
+    pull does. The design approval (`design_by`, `design_sha`) is dropped, as a release drops it: the
+    new branch publishes its own. It takes no flag. A dead pull marked for review refuses, as `pull` of a marked record does,
     until `clear-review`. A failed git probe
     holds the pull (fail closed). A `pulled_by` that landed on the code main (a `Merge <branch>`
     merge on its first-parent line, committed on or after the `pulled_at` day; one brought in
@@ -443,10 +444,13 @@ def _plan_takeover(snap, ctx, rec, reason, may_collide, blocker):
     branch = ctx.current_branch()
     today = ctx.date()
     pairs = rmod.apply_changes(rec.pairs(), [('pulled_at', [today]), ('pulled_by', [branch]),
-                                             ('pulled_session', pull_session(ctx))])
+                                             ('pulled_session', pull_session(ctx)),
+                                             ('design_by', []), ('design_sha', [])])
     lines = notes + ['PULLED %s - took over a dead pull from %s (it has no branch)' % (rid, old),
                      '  pulled_at:  %s -> %s' % (rec.get('pulled_at'), today),
                      '  pulled_by:  %s -> %s' % (old, branch)]
+    if rec.has('design_by'):
+        lines.append('  design_by:  %s dropped (publish a design review on this branch)' % rec.get('design_by'))
     resume = resume_line(rec.body)
     if resume:
         lines.append(resume)

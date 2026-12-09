@@ -259,7 +259,7 @@ def design(a, adapter):
     lines, why = verdicts.publish_design(os.path.abspath(a.root), a.review, _reader(adapter, 'agent_review'),
                                          record=a.record, session=a.session, environ=os.environ, via='cli')
     if why:
-        return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.DESIGN_INSTEAD), USAGE)
+        return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.design_instead(a.record)), USAGE)
     for text in lines:
         print(text, flush=True)
     return DONE

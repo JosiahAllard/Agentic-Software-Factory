@@ -667,9 +667,25 @@ def follow_up_why(entry, follow_ups):
     return '%s; nothing was queued\n%s' % ('; '.join(parts), instead)
 
 
-DESIGN_INSTEAD = ('Instead: have a fresh analyst review the design (skill branch-review, A.2); on APPROVE '
-                  'write its agent id, alone, to <worktree git dir>/kit-design-review (git -C <worktree> '
-                  'rev-parse --git-path kit-design-review)')
+DESIGN_INSTEAD = ('Instead: have a fresh analyst review the design (skill branch-review, A.2); on APPROVE, '
+                  'when the branch holds its record publish it onto the record (verdict.py design -C <worktree> '
+                  '--record <ID> --review <its agent id>, or the kit-coord tool design_review_publish with '
+                  'record), which decides while the record carries design_by; else write its agent id, alone, '
+                  'to <worktree git dir>/kit-design-review (git -C <worktree> rev-parse --git-path '
+                  'kit-design-review)')
+# A refused publish onto a record: while the record carries design_by the pointer is not read.
+RECORD_DESIGN_INSTEAD = ('Instead: the `## Design` of the record %s must be the text of the reviewed design file '
+                         '(backlog.py set %s --body-file); a design that changed needs a fresh analyst review '
+                         '(skill branch-review, A.2); on APPROVE publish it onto the record again (verdict.py '
+                         'design -C <worktree> --record %s --review <its agent id>, or the kit-coord tool '
+                         'design_review_publish with record). Do not write kit-design-review by hand: while %s '
+                         'carries design_by the pointer is not read')
+
+
+def design_instead(record=None):
+    """The Instead of a refused design review publish: RECORD_DESIGN_INSTEAD for a publish onto
+    `record`, else DESIGN_INSTEAD."""
+    return DESIGN_INSTEAD if record is None else RECORD_DESIGN_INSTEAD % ((record,) * 4)
 
 
 def approval_why(new, approval):
@@ -706,19 +722,15 @@ def design_approval(root, branch, reader):
     """Whether `branch` has an approved design review, for add(): `(reviewer, None)`, else `(None, why)`.
     When a record `branch` holds carries a design approval (kitlib.backlog.opener.branch_designs, the
     live store of `root`'s records; unreadable: none), the records decide, as the guard's design-first
-    does: approved when every such record's `## Design` is the text approved, `reviewer` its
-    `design_by`. Otherwise the review kit-design-review names in the branch's linked worktree
-    (records.design_review) is judged by design_go without the writer and the file hash (every guarded
-    source write checked the hash; the design file may be gone by landing time), `reader` the host's
-    review reader (None: NO_READER). VerdictError when git gives no answer."""
+    does (opener.record_approval, no writer): approved when every such record's `## Design` is the
+    text approved, `reviewer` its `design_by`. Otherwise the review kit-design-review names in the
+    branch's linked worktree (records.design_review) is judged by design_go without the writer and the
+    file hash (every guarded source write checked the hash; the design file may be gone by landing
+    time), `reader` the host's review reader (None: NO_READER). VerdictError when git gives no answer."""
     from kitlib.backlog import opener
-    approved = [r for r in opener.branch_designs(root, branch)[0] or [] if r[2]]
-    if approved:
-        stale = [r[0] for r in approved if not r[3]]
-        if stale:
-            return None, ('the `## Design` of %s is not the design its review approved (`design_by`): it '
-                          'changed or is gone since' % ', '.join(stale))
-        return approved[0][2], None
+    held = opener.record_approval(opener.branch_designs(root, branch)[0] or [])
+    if held:
+        return (None, held[2]) if held[2] else (held[1], None)
     path = design_path(root, branch, dr.POINTER)
     rid = dr.read_pointer(os.path.dirname(path)) if path else None
     said = (reader(rid) if reader is not None else NO_READER) if rid else None

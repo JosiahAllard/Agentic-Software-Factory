@@ -15,7 +15,7 @@ from unittest import mock
 from hosts.claude.adapter import agent_models
 from kitlib.guard import context
 from kitlib.backlog import opener
-from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD
+from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD, DESIGN_RECORD_INSTEAD
 from kitlib.landing import verdicts
 from kitlib.records import design_review as dr
 from tests.landing.test_reviewer_verdict import handback_turn, plant
@@ -237,15 +237,30 @@ class DesignFirst(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertIsNone(dr.read_pass(self.git_dir))
 
+    def record_refused(self, d, rid):
+        """Refused by the record `rid`'s approval, sent to publish onto it again, never to the pointer."""
+        self.assertIsNotNone(d)
+        self.assertEqual((d.verdict, d.rule, d.instead), ('deny', RULE, DESIGN_RECORD_INSTEAD % ((rid,) * 3)),
+                         d.reason)
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(dr.read_pass(self.git_dir))
+
     def test_a_stale_design_section_is_refused_though_the_pointer_approves(self):
         self.review()
         self.point()
         with self.designs([('BAR', False, AID, True), ('FOO', False, AID, False)]):
             d = self.write('pkg', 'new.py')
-        self.refused(d)
+        self.record_refused(d, 'FOO')
         self.assertIn('the `## Design` of FOO is not the design its review approved', d.reason)
-        self.assertEqual(self.calls, [])
-        self.assertIsNone(dr.read_pass(self.git_dir))
+
+    def test_a_record_approved_by_the_writing_agent_is_refused(self):
+        """check (e) of the pointer path: no agent approves its own design."""
+        self.review()
+        self.point()
+        with self.designs([('BAR', False, AID, True), ('FOO', False, BUILDER, True)]):
+            d = self.write('pkg', 'new.py')
+        self.record_refused(d, 'FOO')
+        self.assertIn('the design review of FOO (`design_by`) is %s, the agent writing' % BUILDER, d.reason)
 
     def test_with_no_approval_on_the_record_the_pointer_decides(self):
         """A regression guard: a held record with no `design_by` leaves the pointer's judgement as it was."""
@@ -255,13 +270,6 @@ class DesignFirst(unittest.TestCase):
             self.point()
             self.passed(self.write('pkg', 'new.py'))
         self.assertEqual(self.calls, [AID])
-
-    def test_an_approval_a_release_dropped_holds_the_plain_re_pull(self):
-        """approve, release (it drops `design_by`), a plain re-pull: no approval and no pointer, so refused."""
-        with self.designs([('FOO', False, AID, True)]):
-            self.passed(self.write('pkg', 'new.py'))
-        with self.designs([]):
-            self.refused(self.write('pkg', 'new.py'))
 
     def test_a_test_or_a_doc_is_written_before_it(self):
         for parts in (('tests', 'test_new.py'), ('pkg', 'test_old.py'), ('src', 'test', 'X.java'),

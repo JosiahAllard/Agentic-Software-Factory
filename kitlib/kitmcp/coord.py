@@ -171,5 +171,6 @@ def t_design_review_publish(args, caller):
     lines, why = verdicts.publish_design(top, args['reviewer'], caller.review, record=args.get('record'),
                                          session=caller.session, environ=caller.environ)
     if why:
-        raise tool_error('refused', '%s; nothing was written. %s' % (why, verdicts.DESIGN_INSTEAD))
+        raise tool_error('refused', '%s; nothing was written. %s'
+                         % (why, verdicts.design_instead(args.get('record'))))
     return result(0, lines)

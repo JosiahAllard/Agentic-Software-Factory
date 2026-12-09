@@ -498,7 +498,7 @@ runpy.run_path(entry, run_name='__main__')
                 self.assertTrue(out.startswith('REFUSED: not published: '), out)
                 self.assertIn(why, out)
                 self.assertIn('nothing was written', out)
-                self.assertTrue(out.strip().endswith(V.DESIGN_INSTEAD), out)
+                self.assertTrue(out.strip().endswith(V.design_instead('FOO')), out)
                 self.assertEqual(sorted(os.listdir(gd)), before)
         self.assertEqual(V.entries(self.repo.common_dir()), [])
 

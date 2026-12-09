@@ -178,6 +178,14 @@ class DesignPull(StoreCase):
         self.assertIn('STALE: main changed pkg/a.py in the design\'s scope since %s; ask a '
                       'design reviewer to re-check ## Design' % base[:10], change.lines)
 
+    def test_a_takeover_drops_the_dead_pulls_approval(self):
+        sha = plan_claim.design_sha(DESIGN)
+        self.seed(self.dead('DEAD', scope='pkg/**', body=body(), design_by='a1b2', design_sha=sha))
+        change = self.verb('pull', 'DEAD')
+        r = self.get('DEAD')
+        self.assertEqual((r.get('pulled_by'), r.get('design_by'), r.get('design_sha')), (BRANCH, None, None))
+        self.assertIn('  design_by:  a1b2 dropped (publish a design review on this branch)', change.lines)
+
     def test_the_claim_narrows_the_scope_to_files(self):
         """A plain re-pull and a `--reason` one both claim `## Files`, never the whole scope; a
         `## Files` that lists nothing leaves the scope whole."""
@@ -192,6 +200,17 @@ class DesignPull(StoreCase):
         self.verb('pull', 'BAR', design=True)
         self.verb('pull', 'BAR')
         self.assertEqual(self.get('BAR').all('scope'), ['pkg/**'])
+
+    def test_the_claim_of_files_misses_a_live_pull_the_whole_scope_meets(self):
+        """A live pull holds pkg/b.py: claiming `## Files` pkg/a.py under the scope pkg/** collides with
+        nothing, by a plain re-pull or by the approval."""
+        for claim in (lambda: self.verb('pull', 'FOO'), lambda: self.approve()):
+            with self.subTest(claim=claim):
+                self.seed(held(scope='pkg/b.py'), priced('FOO', scope='pkg/**', body=body()))
+                self.verb('pull', 'FOO', design=True)
+                self.took(claim(), None)
+                r = self.get('FOO')
+                self.assertEqual((r.get('design'), r.get('preempt'), r.all('scope')), (None, None, ['pkg/a.py']))
 
     def test_the_claim_refuses_files_it_cannot_read_or_outside_the_scope(self):
         for files, said in ((['other/b.py'], '`set FOO --add-scope <path>`'),

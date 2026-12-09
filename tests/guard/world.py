@@ -37,7 +37,7 @@ def _designs(root, branch):
     approved git dirs are temp folders, so no real checkout is ever answered here."""
     main = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(root))))
     if (_key(os.path.join(main, '.git', 'worktrees', os.path.basename(root))), branch) in _APPROVED:
-        return [('WORLD-DESIGN', False, APPROVER, True)], None
+        return [('EX-WORLD-DESIGN', False, APPROVER, True)], None
     return _REAL(root, branch)
 
 

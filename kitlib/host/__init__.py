@@ -55,6 +55,9 @@ class Action:
                    'read': None for a one-file read, else a search's terms: {'search': 'contents',
                    'filter': a file-name glob limiting the files it reads, None for all}. It takes
                    no part in equality or hashing
+      reading      a shell call whose payload does not name its shell is parsed into one Action per
+                   shell it may run in (a tuple, kitlib.hookrun.main): the shell this one reads the
+                   text as ('PowerShell', 'bash', 'cmd.exe'); '' for a call whose shell is known
     """
     kind: str
     tool: str = ''
@@ -69,6 +72,7 @@ class Action:
     retarget: str = ''
     workdir: Optional[str] = None
     params: Optional[dict] = field(default=None, compare=False, hash=False)
+    reading: str = ''
 
     def __post_init__(self):
         if self.kind not in KINDS:
@@ -197,10 +201,13 @@ class HostAdapter(Protocol):
 
     capabilities                 its HostCapabilities (hosts.json), which the hook runner degrades by
     parse(event_name, payload)   the host's hook payload as an Action, or a non-empty tuple of
-                                 Actions when one call acts on several targets (the runner judges
-                                 each; any deny decides)
+                                 Actions when one call acts on several targets or may run in
+                                 several shells (Action.reading; the runner judges each; any deny
+                                 decides)
     screen(action, environ)      optional: the host's own policy over one Action, a Decision or
                                  None, judged before the guard (a deny or ask stands alone)
+    reading_hint(action)         optional: the Instead hint a deny from that reading carries
+                                 (kitlib.hookrun.main), '' for none
     render(event_name, decision) (stdout text, exit code) the host's hook reads back
     context(event_name, text)    (stdout text, exit code) of a session or subagent start hook that
                                  adds `text` to the agent's context (the kit header); ('', 0) for

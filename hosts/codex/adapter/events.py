@@ -4,7 +4,8 @@ Every read of a Codex hook payload's field names is here, and nowhere in kitlib.
 are the ones the Codex hooks documentation gives and the branch's tests recorded; no installed
 client's payload has been captured yet (hosts/codex/README.md, "Not verified").
 
-  parse(event_name, payload) -> Action, or a tuple of Actions for apply_patch
+  parse(event_name, payload) -> Action, or a tuple of Actions for apply_patch and a shell call
+      that names no shell
       SessionStart and PostCompact are session_start, SubagentStart is subagent_start.
       PreToolUse: `tool_name` sorts the call; `cwd` must be an absolute path.
       - apply_patch: its patch text (tool_input.command, or the tool_input string itself) names
@@ -16,16 +17,26 @@ client's payload has been captured yet (hosts/codex/README.md, "Not verified").
       - a shell tool (SHELL_TOOLS) is kind shell: the command (`command`, else `cmd`; a legacy
         argv list `[shell, -lc|-c|-Command, text]` gives its text), its dialect from `shell` (or the
         argv's interpreter), and `workdir` made absolute against cwd when the call names one.
+        Codex's PreToolUse payload drops the `shell` the model named (observed, hosts/codex/README.md
+        "Not verified"), so a call with none (any SHELL_TOOLS name but PowerShell) is a tuple of
+        readings (readings()), one per shell it may run in, the default dialect first: on Windows
+        PowerShell, bash and cmd.exe's first line (all `cmd /c` runs), on Linux bash and
+        PowerShell; each names its shell in Action.reading, and any reading's deny refuses it.
         What the guard cannot fully judge is parsed anyway and carries a `refusal`
-        (CodexAction): no named interpreter (judged as PowerShell, Codex's shell on Windows), an
-        interpreter it reads only through PowerShell (cmd.exe: its text judged in cmd.exe's dialect, as `cmd /c '<text>'`) or not at
-        all (no dialect, the shared shell rules pass it), a
-        TTY or interactive call, standard input handed to the command. hosts.codex.adapter.policy
-        refuses those in a marked session; the owner's own session is judged as parsed.
+        (CodexAction): an interpreter it reads only through PowerShell (cmd.exe: its text judged in
+        cmd.exe's dialect, as `cmd /c '<text>'`) or not at all (no dialect, the shared shell rules
+        pass it), a TTY or interactive call, standard input handed to the command (on every
+        reading). hosts.codex.adapter.policy refuses those in a marked session; the owner's own
+        session is judged as parsed.
       - write_stdin: kind other; text sent to a running process carries a refusal.
       - mcp__*: kind mcp, the full tool name.
       - anything else: kind other, the tool name kept (hosts.codex.adapter.policy holds a marked
         session to its allowlist).
+  reading_hint(action)  the Instead hint a reading's deny carries (kitlib.hookrun.main): the bash
+      reading's (a PowerShell here-string assigned to a variable is read by bash as commands), the
+      cmd.exe reading's (cmd has no single quote), and a PowerShell reading's of a text with a
+      heredoc (on Linux leading with apply_patch); '' for any other (the host's own shell's reading
+      needs none).
   agent(payload)  always None: Codex's hooks carry no subagent identity (hosts.json
       capabilities; HOOK_PROTECTION in the README). A child's hook payload names its parent's
       session, and a child inherits its parent's PM_KIT_ROLE, so only the role policy applies.
@@ -102,18 +113,49 @@ def dialect(value):
 CMD = {'cmd', 'cmd.exe'}
 
 
+READING_LABELS = {'powershell': 'PowerShell', 'bash': 'bash'}
+CMD_READING = 'cmd.exe'
+HINTS = {'bash': 'if this is PowerShell, pipe the here-string into its cmdlet or use apply_patch',
+         CMD_READING: 'put & | < > inside double quotes'}
+HEREDOC_HINT = 'use a PowerShell here-string piped into its cmdlet, or apply_patch'
+# on Linux bash is the host's shell, so the PowerShell form is not one to lead with
+HEREDOC_HINT_LINUX = 'use apply_patch, or on Windows a PowerShell here-string piped into its cmdlet'
+
+
+def readings(command):
+    """((dialect, text, reading), ...): a command whose shell the payload does not name, read in
+    each shell it may run in, default_dialect() first. On Windows PowerShell, bash and cmd.exe;
+    cmd.exe /c runs only the text's first line (up to the first LF, each CR dropped; measured on
+    Windows 11), so that line is its reading, as cmd_c, and a blank one gives none. On Linux bash
+    and PowerShell."""
+    if default_dialect() == 'bash':
+        return (('bash', command, 'bash'), ('powershell', command, 'PowerShell'))
+    out = [('powershell', command, 'PowerShell'), ('bash', command, 'bash')]
+    first = command.split('\n', 1)[0].replace('\r', '')
+    if first.strip():
+        out.append(('powershell', cmd_c(first), CMD_READING))
+    return tuple(out)
+
+
+def reading_hint(action):
+    """The Instead hint for a deny from `action`'s reading (module docstring), '' for none."""
+    reading = getattr(action, 'reading', '')
+    if reading == 'PowerShell' and '<<' in (action.command or ''):
+        return HEREDOC_HINT_LINUX if default_dialect() == 'bash' else HEREDOC_HINT
+    if reading == READING_LABELS[default_dialect()]:
+        return ''                               # the host's own shell: its deny needs no hint
+    return HINTS.get(reading, '')
+
+
 def shell_kind(tool, data):
     """(dialect or None, refusal): the call's explicit interpreter's dialect; with none named, the
-    PowerShell tool's own, else default_dialect() and a refusal; cmd.exe (_shell judges its text in
-    cmd.exe's dialect, cmd_c) and one the guard cannot read, with a refusal. Each refusal names
-    default_dialect()'s shells: PowerShell or Git Bash on Windows, bash elsewhere."""
+    PowerShell tool's own, else None and no refusal (_shell reads it in each shell, readings());
+    cmd.exe (_shell judges its text in cmd.exe's dialect, cmd_c) and one the guard cannot read,
+    with a refusal. Each refusal names default_dialect()'s shells: PowerShell or Git Bash on
+    Windows, bash elsewhere."""
     value = data.get('shell')
     if value is None:
-        if tool == 'PowerShell':
-            return 'powershell', ''
-        kind = default_dialect()
-        return kind, ('the call names no shell; give an explicit %s shell'
-                      % ('PowerShell or Git Bash' if kind == 'powershell' else 'bash'))
+        return ('powershell' if tool == 'PowerShell' else None), ''
     kind = dialect(value)
     if kind is None:
         if default_dialect() == 'powershell':
@@ -195,8 +237,13 @@ def _shell(tool, data, cwd):
         refusal = 'an interactive or TTY command takes input the guard never sees'
     elif any(data.get(key) not in (None, '') for key in ('stdin', 'input', 'chars')):
         refusal = 'input handed to a command is a script the guard never sees'
-    fields = dict(tool=tool, command=command, cwd=cwd, shell=kind, workdir=workdir)
-    return CodexAction('shell', refusal=refusal, **fields) if refusal else Action('shell', **fields)
+
+    def one(**fields):
+        fields.update(tool=tool, cwd=cwd, workdir=workdir)
+        return CodexAction('shell', refusal=refusal, **fields) if refusal else Action('shell', **fields)
+    if data.get('shell') is None and tool != 'PowerShell':
+        return tuple(one(command=text, shell=kind, reading=reading) for kind, text, reading in readings(command))
+    return one(command=command, shell=kind)
 
 
 def parse(event_name, payload):

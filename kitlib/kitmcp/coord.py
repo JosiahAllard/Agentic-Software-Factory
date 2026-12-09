@@ -6,7 +6,9 @@ a role whose capabilities list mcp-kit-coord get them (server.ceiling).
   worktree_new           kitlib.worktree.new.create, as tools/new_worktree.py (no --wait, no
                          --approval, no --host: the session's own host folder)
   worktree_remove        kitlib.worktree.remove.remove, as tools/worktree_remove.py's plain verb
-  design_review_publish  kitlib.landing.verdicts.publish_design: the design review pointer
+  design_review_publish  kitlib.landing.verdicts.publish_design: the design review pointer, and
+                         with `record` the approval on that backlog record (`design-approve`,
+                         written as kit-records writes: this session, the role check, via MCP)
 
 Each takes `checkout`. worktree_new and worktree_remove take the main checkout only; a target or
 a published worktree is one folder directly in this host's worktree folder (_slug): never another
@@ -52,8 +54,11 @@ TOOLS = {
                         _obj(_MAIN, {'target': _d('An absolute path to a worktree directly in this host\'s '
                                                   'worktree folder.')}, ['target'])),
     'design_review_publish': ('Write the design review pointer (kit-design-review) of a linked worktree '
-                              'after judging the review as the guard does (verdicts.publish_design).',
-                              _obj(_CHECKOUT, {'reviewer': _d('The design reviewer\'s agent id.')},
+                              'after judging the review as the guard does (verdicts.publish_design); with '
+                              '`record`, first write the approval onto that backlog record.',
+                              _obj(_CHECKOUT, {'reviewer': _d('The design reviewer\'s agent id.'),
+                                               'record': _d('The backlog record the branch holds, its '
+                                                            '`## Design` the design file\'s text.')},
                                    ['reviewer'])),
 }
 
@@ -163,7 +168,9 @@ def t_design_review_publish(args, caller):
     if main is None:
         raise ToolError('bad-checkout', 'git cannot tell the main checkout of %s' % top, 'checkout')
     _slug(main, top, 'checkout', _host(caller), _publish_instead)
-    lines, why = verdicts.publish_design(top, args['reviewer'], caller.review)
+    lines, why = verdicts.publish_design(top, args['reviewer'], caller.review, record=args.get('record'),
+                                         session=caller.session, environ=caller.environ)
     if why:
-        raise tool_error('refused', '%s; nothing was written. %s' % (why, verdicts.DESIGN_INSTEAD))
+        raise tool_error('refused', '%s; nothing was written. %s'
+                         % (why, verdicts.design_instead(args.get('record'))))
     return result(0, lines)

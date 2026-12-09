@@ -8,14 +8,17 @@ only by the shared rules, which count it as an agent session and never as the ow
 
   screen(action, environ) -> Decision or None
     host-tool         a tool call outside ALLOWED_TOOLS (kind other), or an MCP tool other than the
-                      lock's read tools and the kit read server's (kit_read_call): an unknown tool
-                      may act in ways no guard rule sees. Agent
+                      lock's read tools, the kit read server's (kit_read_call) and, for a role
+                      whose role file lists the server's capability, a KIT_SERVED write server's
+                      (kit_write_call): an unknown tool may act in ways no guard rule sees. Agent
                       spawning and messaging tools are outside it until a child's role reaches its
                       hooks (README.md "Not verified").
     host-shell-patch  a shell command that runs apply_patch: a patch sent through the shell is not
                       seen as the edits it makes; the native apply_patch tool is (events.parse).
     host-shell        a call whose shape the guard cannot fully judge (events.CodexAction refusal:
-                      no named shell, cmd.exe, a TTY, input fed to a command or a running process).
+                      a named cmd.exe or unreadable shell, a TTY, input fed to a command or a
+                      running process). A call that names no shell is not refused here: events.parse
+                      reads it in each shell it may run in, and the guard judges every reading.
     host-role-edit    an edit inside the session's own checkout by a read, test or lander role (its
                       role file's mode), unless its role file's `writes` names the file: whatever the
                       repository's guard.role_policy says, since Codex agent files carry no tool
@@ -26,6 +29,12 @@ marked session, kitlib.hookrun.main.unidentified).
 """
 from kitlib.host import sessionmark
 from kitlib.host import Decision
+from kitlib.host.content import KIT_SERVERS, WRITE_SERVERS
+
+# The kit MCP servers Codex serves (mcp.json, content.MCP_SERVERS; shell/mcp/kit_server.py): the read
+# server and kit-records. kit-coord and kit-land reach Codex only through the controller registry
+# (docs/mcp-port.md "Owner decisions" Q2).
+KIT_SERVED = ('kit', 'kit-records')
 
 READ_TOOLS = frozenset({'Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'view_image', 'read_file', 'list_dir',
                         'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'})
@@ -87,17 +96,40 @@ def lock_read_call(tool):
     return isinstance(tool, str) and tool.startswith(prefix) and tool[len(prefix):] in lock_read_tools()
 
 
-def kit_read_call(tool):
-    """True for one of the kit read server's tools (kitlib.kitmcp.read.TOOLS) under that server's own
-    name (kitlib.lockmcp.tool_prefix for Codex with server `kit`: mcp__kit__<tool>), never another
-    server's tool of the same name. The read server is open to every caller (docs/mcp-port.md).
-    The tool module is imported only for a call under that name."""
+def kit_tool(tool):
+    """(server, tool name) for one of a KIT_SERVED server's own tools (kitlib.kitmcp.tool_module(server)
+    .TOOLS) under that server's own name (kitlib.lockmcp.tool_prefix for Codex: mcp__<server>__<tool>),
+    else None: never another server's tool of the same name. A server's tool module is imported only
+    for a call under its name."""
+    if not isinstance(tool, str):
+        return None
     from kitlib import lockmcp
-    prefix = lockmcp.tool_prefix('codex', server='kit')
-    if not (isinstance(tool, str) and tool.startswith(prefix)):
+    for server in KIT_SERVED:
+        prefix = lockmcp.tool_prefix('codex', server=server)
+        if tool.startswith(prefix):
+            from kitlib import kitmcp
+            name = tool[len(prefix):]
+            return (server, name) if name in kitmcp.tool_module(server).TOOLS else None
+    return None
+
+
+def kit_read_call(tool):
+    """True for one of the kit read server's tools (mcp__kit__<tool>, kit_tool). The read server is
+    open to every caller (docs/mcp-port.md)."""
+    found = kit_tool(tool)
+    return found is not None and found[0] == 'kit'
+
+
+def kit_write_call(tool, mark):
+    """True for one of a kit write server's tools (kit_tool) when the role `mark` lists the server's
+    capability (kitlib.host.content.KIT_SERVERS) in the kit's role file (kitlib.content.role_lists:
+    an old role name reads as its new one, `capabilities: all` lists every one, an unknown role
+    none). The same check kit-mcp-grant and the server's ceiling make (docs/mcp-port.md F7)."""
+    found = kit_tool(tool)
+    if found is None or found[0] not in WRITE_SERVERS:
         return False
-    from kitlib.kitmcp import read
-    return tool[len(prefix):] in read.TOOLS
+    from kitlib import content, kitroot
+    return content.role_lists(mark, KIT_SERVERS[found[0]], kitroot.root())
 
 
 def patch_in_shell(action):
@@ -130,9 +162,11 @@ def screen(action, environ):
         return _deny('host-tool', '%s is not a tool the kit has reviewed for a Codex agent session: no guard '
                      'rule can see what it does.' % (action.tool or 'This tool'),
                      'return the operation to your caller, who can do it or have the kit review the tool', action)
-    if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)):
+    if action.kind == 'mcp' and not (lock_read_call(action.tool) or kit_read_call(action.tool)
+                                     or kit_write_call(action.tool, mark)):
         return _deny('host-tool', '%s is not an MCP tool a Codex agent session may call: the kit reviews only the '
-                     'machine lock\'s and the kit server\'s read tools here.' % action.tool,
+                     'machine lock\'s and the kit server\'s read tools here, and kit-records\' tools for a role '
+                     'whose role file lists mcp-kit-records.' % action.tool,
                      'use those read tools, or return the operation to your caller', action)
     if action.kind == 'shell':
         found = patch_in_shell(action)

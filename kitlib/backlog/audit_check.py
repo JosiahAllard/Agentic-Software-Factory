@@ -92,6 +92,7 @@ SUBJECTS = (
     ('backlog: unpark ', 'unpark'),
     ('backlog: clear review ', 'clear-review'),
     ('backlog: pull ', 'pull'), ('backlog: release ', 'release'),
+    ('backlog: approve design of ', 'design-approve'),
     ('backlog: retarget ', 'retarget'), ('backlog: uncite ', 'uncite'),
     ('backlog: catch up ', 'catch-up'),
 )

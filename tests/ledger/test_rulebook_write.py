@@ -499,6 +499,31 @@ class AppliedTest(unittest.TestCase):
         self.assertIn('the rule does not cite it', errs[0])
 
 
+class RuleChangeTest(unittest.TestCase):
+    """write.rule_change: how the rule words pair, before anything is read (ledger.py add and the
+    kit-records ledger_add share it); the missing or stale --checked is _rule_change's, at the write."""
+
+    def test_no_key_is_no_rule_and_a_rule_word_without_one_is_usage(self):
+        self.assertIsNone(write.rule_change('rules'))
+        for words, named in (({'topic': 'T'}, '--topic'), ({'text': 'x'}, '--rule-text'),
+                             ({'checked': 'abc'}, '--checked'), ({'book': 'all'}, '--book'),
+                             ({'topic': 'T', 'book': 'all'}, '--topic, --book')):
+            with self.subTest(words=words):
+                with self.assertRaises(Usage) as cm:
+                    write.rule_change('rules', **words)
+                self.assertEqual(str(cm.exception), '%s needs --rule KEY' % named)
+
+    def test_a_key_needs_a_topic_and_gives_a_set(self):
+        for topic in (None, '', '  '):
+            with self.assertRaises(Usage) as cm:
+                write.rule_change('rules', 'landing.fast', topic, checked='abc')
+            self.assertEqual(str(cm.exception), "--rule needs --topic, the rule's heading")
+        self.assertEqual(write.rule_change('rules', 'landing.fast', 'Landing', 'x', 'abc', 'all'),
+                         write.RuleChange('rules', 'set', 'landing.fast', 'Landing', 'x', 'abc', book='all'))
+        # no --checked yet: the write refuses it, with the conflicts hint (CliTest.test_add_rule_arguments)
+        self.assertIsNone(write.rule_change('rules', 'landing.fast', 'Landing').checked)
+
+
 class CliTest(WriteBase):
 
     def conflicts(self, *more):

@@ -1,12 +1,20 @@
-"""The `kit-records` server's backlog writes (docs/mcp-port.md "Grants and the shared operation",
-F2; design table in docs/modules/kitmcp-design.md): each tool is one tools/backlog.py write verb,
-run through kitlib.backlog.write, the one write sequence the CLI runs too, so the role check, the
-plan, its refusals and the audit line are the CLI's. It returns the CLI's lines (the audit step's
-NOTE or WARNING last) and exit code 0 (server.result); a refusal is an error result
-(server.refusal: usage, not-found, failed, refused).
+"""The `kit-records` server's backlog and ledger writes (docs/mcp-port.md "Grants and the shared
+operation", F2; design table in docs/modules/kitmcp-design.md): each backlog tool is one
+tools/backlog.py write verb, run through kitlib.backlog.write, the one write sequence the CLI runs
+too, so the role check, the plan, its refusals and the audit line are the CLI's. It returns the
+CLI's lines (the audit step's NOTE or WARNING last) and exit code 0 (server.result); a refusal is
+an error result (server.refusal: usage, not-found, failed, refused).
 
   backlog_add, backlog_pull, backlog_set, backlog_block, backlog_unblock, backlog_release,
-  backlog_close, backlog_retire
+  backlog_close, backlog_retire, ledger_add
+
+ledger_add is `ledger.py add` through kitlib.ledger.write (rule_change, add_entry), with the
+CLI's lines (the id, each `warning:`, `commit <sha>`, the push line) and no `when` or host: the
+commit's host is the entry's (Caller.host), else PM_KIT_HOST, else the hosts.json default. Its
+role check is the roles.py `ledger-add` row (the leads), made here before anything is read; the
+ledger CLI checks no role. Known limit: the role is the mark of the session that started the
+server, so a subagent of a coordinator session whose role lists mcp-kit-records (a builder, the
+docs writer) passes as the coordinator.
 
 Each takes `checkout` (an absolute path to any checkout; the record store is the one backlog.py
 -C <checkout> opens, and the branch the checkout's own: no `--as`) and the verb's own words
@@ -24,16 +32,19 @@ Nothing here prints: stdio is the wire.
 """
 from kitlib.mcpwire import ToolError
 
-from .server import checkout, result
+from .server import checkout, result, tool_error
 
 READ_ONLY = False
 INSTRUCTIONS = ('The kit\'s backlog record writes (docs/mcp-port.md F2): add, pull, set, block, unblock, '
                 'release, close and retire, each as backlog.py runs it (the same role check, refusals and '
-                'audit line). Each takes `checkout`, an absolute path to a checkout. Rows only the owner may '
+                'audit line), and ledger_add, as ledger.py add runs it (the roles.py ledger-add row, '
+                'read from the mark of the session that started this server: the coordinator and the '
+                'owner, and so a subagent of a coordinator session too). Each takes `checkout`, an absolute path to a checkout. Rows only the owner may '
                 'take are refused here for everyone.')
 
-# The tools, in order: backlog_<verb>.
+# The tools, in order: backlog_<verb>, then ledger_add.
 VERBS = ('add', 'pull', 'set', 'block', 'unblock', 'release', 'close', 'retire')
+LEDGER_ROW = 'ledger-add'       # the kitlib/backlog/roles.py row ledger_add's caller must be allowed
 
 _CHECKOUT = {'type': 'string', 'description': 'An absolute path to a checkout of the repository.'}
 
@@ -99,8 +110,47 @@ def _schema(verb):
             'additionalProperties': False}
 
 
+def _ledger_schema():
+    from kitlib.ledger import fmt
+
+    def flag(text):
+        return {'type': 'boolean', 'description': text}
+    props = {
+        'checkout': {'type': 'string', 'description': 'An absolute path to a checkout: the ledger files '
+                     'the machine config names for it, and the linked worktree a repo\'s own rulings/ '
+                     'must be written in.'},
+        'repo': _d('One of the machine config ledger_repos (the one-file ledger: also `all`) (--repo).'),
+        'prov': {'type': 'string', 'enum': list(fmt.PROVS), 'description': 'The provenance (--prov).'},
+        'q': _d('The question (--q).'),
+        'a': _d('The answer (--a).'),
+        'decides': _d('What it decides (--decides).'),
+        'source': _d('Where it was decided (--source).'),
+        'supersedes': _d('The id it supersedes, or - (--supersedes; default -).'),
+        'rule': _d('Also set rule KEY (<topic-slug>.<slug>) in the repo\'s rulebook, citing this entry; '
+                   'needs topic and checked (--rule).'),
+        'topic': _d('The rule\'s `##` heading in the rulebook (--topic).'),
+        'rule_text': _d('The rule\'s text (default: decides) (--rule-text).'),
+        'book': _d('With rule: write this rulebook (`all`: the shared one, or an existing book) instead '
+                   'of the one repo maps to (--book).'),
+        'checked': _d('The `checked:` hash ledger.py conflicts printed (--checked).'),
+        'commit': flag('Commit the ledger file (and the rulebook a rule change writes) after the write '
+                       '(--commit).'),
+        'push': flag('Implies commit, then push the branch to repo.remote (--push).'),
+        'title': _d('The commit subject summary (default: the start of decides) (--title).'),
+        'branch_ok': flag('Allow commit off the main branch (--branch-ok).'),
+        'model': _d('The model named in the Co-Authored-By trailer (--model; default: the server\'s '
+                    'environment, as the CLI reads it).'),
+    }
+    return {'type': 'object', 'properties': props,
+            'required': ['checkout', 'repo', 'prov', 'q', 'a', 'decides', 'source'],
+            'additionalProperties': False}
+
+
 # name -> (description, input schema)
 TOOLS = {'backlog_' + verb: (_SAYS[verb], _schema(verb)) for verb in VERBS}
+TOOLS['ledger_add'] = ('Append one rulings-ledger entry, with its rule change and commit when asked '
+                       '(ledger.py add). The roles.py ledger-add row: the coordinator and the owner '
+                       '(by the session that started this server).', _ledger_schema())
 
 
 def _strings(args):
@@ -154,3 +204,51 @@ def t_backlog_close(args, caller):
 
 def t_backlog_retire(args, caller):
     return _write('retire', args, caller)
+
+
+def _ledger_refusal(environ):
+    """The roles.py refusal of the `ledger-add` row for the session whose environment is `environ`
+    (policy.role_refusal, the text policy.check raises for a backlog write); None when its role may
+    take the row. A roles.py with no such row refuses every role (policy.refusal of no row: fail
+    closed). The check is here, not in kitlib.ledger.write.add_entry: the ledger (services) cannot
+    import the backlog (work)."""
+    from kitlib.backlog import policy, roles
+    return policy.role_refusal(policy.cli_role(environ), [n for n in (LEDGER_ROW,) if n in roles.ACTIONS],
+                               environ)
+
+
+def t_ledger_add(args, caller):
+    """ledger.py add: the role check (the `ledger-add` row), then the rule's words
+    (write.rule_change), then kitlib.ledger.write.add_entry with `here` the checkout. The host for
+    the commit trailer is the entry's (Caller.host; Claude's entry passes none; the Codex entry passes
+    `codex`), else PM_KIT_HOST
+    in the server's environment, else the hosts.json default (registry.choose); a name hosts.json
+    lacks is usage."""
+    from kitlib.host import registry
+    from kitlib.ledger import views
+    from kitlib.ledger import write as lwrite
+    from kitlib.ledger.errors import Usage
+    text = _ledger_refusal(caller.environ)
+    if text:
+        raise tool_error('refused', text)
+    top = checkout(args)
+    found, repos = views.ledger_files(top)
+    rule = lwrite.rule_change(found.rules, args.get('rule'), args.get('topic'), args.get('rule_text'),
+                              args.get('checked'), args.get('book'))
+    commit = None
+    if args.get('commit') or args.get('push'):
+        try:
+            host = registry.choose(caller.host, caller.environ)
+        except registry.RegistryError as e:
+            raise Usage('host: %s' % e) from None
+        commit = lwrite.Commit(bool(args.get('push')), args.get('title'), bool(args.get('branch_ok')),
+                               args.get('model'), host)
+    entry = lwrite.Entry(args['repo'], args['prov'], args['q'], args['a'], args['decides'], args['source'],
+                         args.get('supersedes') or '-')
+    got = lwrite.add_entry(found, repos, entry, here=top, rule=rule, commit=commit)
+    lines = [got.id] + ['warning: %s' % w for w in got.warnings]
+    if got.sha is not None:
+        lines.append('commit %s' % got.sha)
+    if got.pushed is not None:
+        lines.append(got.pushed)
+    return result(0, lines)

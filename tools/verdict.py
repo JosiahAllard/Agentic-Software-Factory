@@ -48,10 +48,15 @@
       strong-tier review, whoever built the branch (exit 2, nothing written; verdicts.tier_why,
       the rule land.py checks again at landing, where a strict branch needs one too); when
       hosts.json "tiers" cannot be read it is NOT DONE (exit 1, nothing written).
-  verdict.py design [ANY ARGUMENTS]
-      removed: prints `REFUSED: ...` and an `Instead:` line naming the pointer
-      kit-design-review (exit 2, nothing written). A design review is named, not recorded: the
-      coordinator writes the approving analyst's agent id to that file (skill branch-review, A.2).
+  verdict.py design -C WORKTREE --record ID --review AGENT_ID [--session S]
+      publish an approving design review of WORKTREE's branch (the coordinator, after reading it;
+      the CLI form of the kit-coord tool design_review_publish with `record`;
+      verdicts.publish_design): the review judged as the guard judges it (verdicts.design_go,
+      the design file's hash included), then the approval written onto the record ID the branch
+      holds (the backlog write `design-approve`, as backlog.py writes: the role check, the audit
+      line; ID's `## Design` must be the design file's text), then the pointer kit-design-review.
+      Prints the record write's lines and `published kit-design-review: ...`; a refusal prints
+      `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).
   verdict.py carry --branch B [-C DIR]
       after a main sync of a queued branch: move B's verdict to B's head when every commit after
       the review is a conflict-free merge of main and B's own diff against main is the one
@@ -76,8 +81,8 @@ exits. Exit codes: 0 done; 1 not done (git gave no answer, a queue file cannot b
 the kit configuration cannot be read by add or carry,
 nothing queued to drop or carry, a carry refused, or list found a file that is not an entry); 2 usage (the arguments, or an
 entry add finds malformed, or a self-review, model mismatch, reviewer's SEND BACK, report lines,
-follow-up, design approval or light review it refuses, or `design`, which is removed; nothing
-written); 3 tip mismatch (add: SHA is not the branch's head, or
+follow-up, design approval or light review it refuses, or a design review `design` refuses;
+nothing written); 3 tip mismatch (add: SHA is not the branch's head, or
 there is no such branch; nothing written).
 """
 import argparse
@@ -137,8 +142,11 @@ def parser():
                     help='an open backlog record for the unmet part of a LAND WITH FOLLOW-UP '
                          '(repeatable)')
     common(ad)
-    de = sub.add_parser('design', help='removed: refuses, nothing written', add_help=False)
-    de.add_argument('words', nargs=argparse.REMAINDER)
+    de = sub.add_parser('design', help='publish an approving design review onto the record and the pointer')
+    de.add_argument('--record', required=True, metavar='ID', help='the backlog record the branch holds')
+    de.add_argument('--review', required=True, metavar='AGENT_ID', help="the design reviewer's agent id")
+    de.add_argument('--session', default=None, help="the coordinator session (the record write's commit)")
+    common(de)
     ca = sub.add_parser('carry', help="move a queued verdict to the branch's head after a main sync")
     ca.add_argument('--branch', required=True)
     common(ca)
@@ -246,9 +254,22 @@ def carry(a, common_dir):
     return DONE
 
 
+def design(a, adapter):
+    """`design`: verdicts.publish_design with the record, written as backlog.py writes (via CLI)."""
+    lines, why = verdicts.publish_design(os.path.abspath(a.root), a.review, _reader(adapter, 'agent_review'),
+                                         record=a.record, session=a.session, environ=os.environ, via='cli')
+    if why:
+        return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.design_instead(a.record)), USAGE)
+    for text in lines:
+        print(text, flush=True)
+    return DONE
+
+
 def run(a, common_dir, adapter):
     if a.cmd == 'carry':
         return carry(a, common_dir)
+    if a.cmd == 'design':
+        return design(a, adapter)
     if a.cmd == 'add':
         entry = {'branch': a.branch, 'tip': a.tip, 'verdict': a.verdict, 'risk': a.risk,
                  'reviewer': a.reviewer, 'reviewer_model': a.reviewer_model,
@@ -308,22 +329,15 @@ def run(a, common_dir, adapter):
     return DONE
 
 
-DESIGN_REMOVED = ('verdict.py design is removed; nothing was recorded\n'
-                  'Instead: after an analyst\'s design review says APPROVE, write its agent id, alone, to '
-                  '<worktree git dir>/kit-design-review (git -C <worktree> rev-parse --git-path kit-design-review)')
-
-
 def main(argv=None):
     if STARTUP_ERROR is not None:
         return fail('NOT DONE', 'the selected host registry cannot be read: %s' % STARTUP_ERROR, NOT_DONE)
     argv = sys.argv[1:] if argv is None else list(argv)
-    if argv[:1] == ['design']:          # any arguments: argparse would refuse an option it lacks first
-        return fail('REFUSED', DESIGN_REMOVED, USAGE)
     p = parser()
     a = p.parse_args(argv)
     root = os.path.abspath(a.root)
     try:
-        adapter = _adapter() if a.cmd == 'add' else None
+        adapter = _adapter() if a.cmd in ('add', 'design') else None
         common_dir, why = repo.common_dir(root)
         if not common_dir:
             return fail('NOT DONE', 'no git repository at %s: %s' % (root, why), NOT_DONE)

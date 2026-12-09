@@ -78,7 +78,14 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   subagent's identity goes in `agent`, and its bare role in `agent_role`. A payload of the wrong
   shape raises, and the hook then denies it. A call that acts on several targets (Codex's
   `apply_patch` adds, deletes and renames files in one call) returns a tuple of Actions, one per
-  target: `hookrun` judges each and the first deny decides. An empty tuple is denied.
+  target: `hookrun` judges each and the first deny decides. An empty tuple is denied. A shell call
+  whose payload does not name its shell (Codex's) returns one Action per shell it may run in, the
+  host's default first, each naming its shell in `reading`: any reading's deny refuses the call and
+  says `Read as <reading>`; a later reading gives no `unreadable` or `unplaced` result (another
+  dialect's parser noise), in any mode, and its other warnings say which reading. The refusal log
+  records the Action whose deny decided.
+- `reading_hint(action)` (optional): the Instead hint a reading's deny carries after `Read as
+  <reading>` (`''` for none; the first reading's deny says `Read as` only with a hint).
 - `screen(action, environ)` (optional): the host's own policy over one Action, a `Decision` or
   `None`. It runs before the guard; its deny stands alone. Use it only for what is true of this
   host and no other (Codex: a shell command that runs `apply_patch`, a tool outside its allowlist).
@@ -159,7 +166,8 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   or unreadable tuple for those states. Both hosts use `kitlib.landing.verdicts.report_verdict`.
 - `agent_review()`, **required for design-first**: the design review reader the guard's `design-first`
   rule and `tools/verdict.py add` judge the review the `kit-design-review` pointer names with
-  (docs/guard-rules.md `design-first`), a maker returning a function from an agent id (with
+  (docs/guard-rules.md `design-first`), and the publish of an approving review reads it with
+  (`verdicts.publish_design`: the kit-coord tool and `tools/verdict.py design`), a maker returning a function from an agent id (with
   `environ=` and `home=`) to: `None`, not an agent id; `(False, None, None)`, no transcript of it was
   found; `(True, agent_type, None)`, found and unreadable; `(True, agent_type, report)`, its final
   report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it every
@@ -196,7 +204,7 @@ Recorded payloads go in `tests/host/<name>/payloads.json`, in the shape the conf
 describes:
 - `events`: each hook event mapped to `tool`, `session_start` or `subagent_start`
 - `cases`: a payload and the whole `Action` it parses into (`actions`, a list, for a call with
-  several targets)
+  several targets or readings; `platform`, optional, the `kitlib.platform.NAME` it was recorded on)
 - `malformed`: payloads that `parse` must refuse
 - `render`: exact outputs for a few decisions
 

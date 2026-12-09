@@ -2,11 +2,12 @@
 the design reads, and claims no scope or resource (offer.claims), so it collides with nothing and
 nothing collides with it. Its branch's plain re-pull claims the scope (plan_claim.claim_design)
 with the checks a pull runs, moves `design:` to `design_base:`, and prints the STALE note when
-main changed the scope since: a note, never a refusal. offer.section_span, the one reading of a
-level-2 section's extent. End to end through Store.write on a no-remote ref store; the guard's
-read of a branch's design pulls (opener.design_pulls) on a real two-store layout."""
-import json
-import os
+main changed the scope since: a note, never a refusal; the scope it claims is the record's
+`## Files` when that lists any path. `design-approve` (plan_claim.plan_approve) writes a design
+review's approval (`design_by`, `design_sha`) and claims a design pull with it; design_text is the
+form both sides hash. offer.section_span, the one reading of a level-2 section's extent. End to end
+through Store.write on a no-remote ref store; the guard's read of a branch's design pulls and
+approvals (opener.branch_designs) on a real two-store layout."""
 import unittest
 from unittest import mock
 
@@ -19,18 +20,30 @@ from kitlib.backlog import policy
 from kitlib.backlog.errors import Failure, Refusal, Usage
 from kitlib.config import pmdata
 
-from tests.backlog.helpers import BRANCH, TODAY, StoreCase, messages, priced
+from tests.backlog.helpers import BRANCH, TODAY, StoreCase, live_store, messages, priced
 from tests.backlog.test_unblock_restores_pull import NEWCOMER, OTHER, RestoreCase
-from tests.gitfixture import TempRepo, fixture_env
-from tests.home import temp_home
 
 HOLDER = 'kit/holder'
 GONE = 'kit/gone-branch'
 EARLIER = '2026-10-01'
 
 
+# A design file's text: its headings `###` or deeper, so the record's `## Design` holds it whole.
+DESIGN = '### The design\nIt changes `pkg/a.py`.\n### Detail\nA deeper heading is part of it.'
+
+
 def held(rid='HOLD', scope='kitlib/backlog/**', **over):
     return priced(rid, state='pulled', pulled_at=TODAY, pulled_by=HOLDER, scope=scope, **over)
+
+
+def body(design=DESIGN, files=('pkg/a.py',)):
+    """A record body with `## Design` (None: none) and `## Files` (None: none)."""
+    out = ['Why it is needed.']
+    if design is not None:
+        out += ['', '## Design', '', design, '']
+    if files is not None:
+        out += ['## Files', ''] + ['- `%s`' % f for f in files]
+    return '\n'.join(out)
 
 
 class DesignPull(StoreCase):
@@ -165,6 +178,137 @@ class DesignPull(StoreCase):
         self.assertIn('STALE: main changed pkg/a.py in the design\'s scope since %s; ask a '
                       'design reviewer to re-check ## Design' % base[:10], change.lines)
 
+    def test_a_takeover_drops_the_dead_pulls_approval(self):
+        sha = plan_claim.design_sha(DESIGN)
+        self.seed(self.dead('DEAD', scope='pkg/**', body=body(), design_by='a1b2', design_sha=sha))
+        change = self.verb('pull', 'DEAD')
+        r = self.get('DEAD')
+        self.assertEqual((r.get('pulled_by'), r.get('design_by'), r.get('design_sha')), (BRANCH, None, None))
+        self.assertIn('  design_by:  a1b2 dropped (publish a design review on this branch)', change.lines)
+
+    def test_the_claim_narrows_the_scope_to_files(self):
+        """A plain re-pull and a `--reason` one both claim `## Files`, never the whole scope; a
+        `## Files` that lists nothing leaves the scope whole."""
+        for kw in ({}, {'reason': 'needed now', 'may_collide': True}):
+            with self.subTest(**kw):
+                self.seed(priced('FOO', scope=['pkg/**', 'docs/**'], body=body(files=('pkg/a.py', 'docs/a.md'))))
+                self.verb('pull', 'FOO', design=True)
+                change = self.verb('pull', 'FOO', **kw)
+                self.assertEqual(self.get('FOO').all('scope'), ['pkg/a.py', 'docs/a.md'])
+                self.assertIn('  scope:      pkg/a.py / docs/a.md (its `## Files`)', change.lines)
+        self.seed(priced('BAR', scope='pkg/**', body=body(files=())))
+        self.verb('pull', 'BAR', design=True)
+        self.verb('pull', 'BAR')
+        self.assertEqual(self.get('BAR').all('scope'), ['pkg/**'])
+
+    def test_the_claim_of_files_misses_a_live_pull_the_whole_scope_meets(self):
+        """A live pull holds pkg/b.py: claiming `## Files` pkg/a.py under the scope pkg/** collides with
+        nothing, by a plain re-pull or by the approval."""
+        for claim in (lambda: self.verb('pull', 'FOO'), lambda: self.approve()):
+            with self.subTest(claim=claim):
+                self.seed(held(scope='pkg/b.py'), priced('FOO', scope='pkg/**', body=body()))
+                self.verb('pull', 'FOO', design=True)
+                self.took(claim(), None)
+                r = self.get('FOO')
+                self.assertEqual((r.get('design'), r.get('preempt'), r.all('scope')), (None, None, ['pkg/a.py']))
+
+    def test_the_claim_refuses_files_it_cannot_read_or_outside_the_scope(self):
+        for files, said in ((['other/b.py'], '`set FOO --add-scope <path>`'),
+                            (None, 'its `## Files` cannot be read')):
+            with self.subTest(files=files):
+                text = body(files=files or ('pkg/a.py',))
+                if files is None:
+                    text += '\n### sub'
+                self.seed(priced('FOO', scope='pkg/**', body=text))
+                if not self.get('FOO').get('design'):
+                    self.verb('pull', 'FOO', design=True)
+                with self.assertRaises(Refusal) as cm:
+                    self.verb('pull', 'FOO')
+                self.assertIn(said, str(cm.exception))
+                self.assertIsNotNone(self.get('FOO').get('design'))
+
+    def approve(self, rid='FOO', reviewer='a1b2', sha=None, branch=BRANCH):
+        ctx = pmod.Context(self.store, self.repo.root, branch=branch, today=TODAY,
+                           resources={'dev-clone': 1})
+        sha = sha or plan_claim.design_sha(DESIGN)
+        change, _tip = self.store.write(lambda s: plan_claim.plan_approve(s, ctx, rid, reviewer, sha))
+        return change
+
+    def test_approve_claims_a_design_pull(self):
+        self.seed(priced('FOO', scope='pkg/**', body=body()))
+        self.verb('pull', 'FOO', design=True)
+        base = self.get('FOO').get('design')
+        change = self.approve()
+        r = self.get('FOO')
+        self.assertEqual((r.get('design'), r.get('design_base'), r.get('design_by'), r.get('design_sha'),
+                          r.all('scope')),
+                         (None, base, 'a1b2', plan_claim.design_sha(DESIGN), ['pkg/a.py']))
+        self.assertEqual(change.subject, 'backlog: approve design of FOO on %s, claiming its scope' % BRANCH)
+        self.took(change, None)
+
+    def test_approve_on_a_claimed_pull_writes_only_the_keys(self):
+        self.seed(priced('FOO', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
+                         body=body()))
+        change = self.approve()
+        r = self.get('FOO')
+        self.assertEqual((r.get('design_by'), r.get('design_sha'), r.all('scope')),
+                         ('a1b2', plan_claim.design_sha(DESIGN), ['pkg/**']))
+        self.assertEqual(change.subject, 'backlog: approve design of FOO on %s' % BRANCH)
+
+    def test_approve_refuses_what_it_cannot_approve(self):
+        self.seed(priced('NONE', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
+                         body=body(design=None)),
+                  priced('FOO', state='pulled', pulled_at=TODAY, pulled_by=BRANCH, scope='pkg/**',
+                         body=body()),
+                  held('THEIRS', scope='pkg/**', body=body()))
+        for rid, kw, said in (
+                ('NONE', {}, '`NONE` has no `## Design` text'),
+                ('FOO', {'sha': 'f' * 64}, 'is not the design file the review approved'),
+                ('THEIRS', {}, '`THEIRS` is not pulled by %s' % BRANCH)):
+            with self.subTest(rid=rid):
+                with self.assertRaises(Refusal) as cm:
+                    self.approve(rid, **kw)
+                self.assertIn(said, str(cm.exception))
+                self.assertIsNone(self.get(rid).get('design_by'))
+
+    def test_approve_refuses_files_outside_the_scope_or_unreadable(self):
+        for rid, files, extra, said in (('OUT', ('other/b.py',), '', '`set OUT --add-scope <path>`'),
+                                        ('BAD', ('pkg/a.py',), '\n```\n## X\n```', 'cannot be read')):
+            with self.subTest(rid=rid):
+                self.seed(priced(rid, scope='pkg/**', body=body(files=files) + extra))
+                self.verb('pull', rid, design=True)
+                with self.assertRaises(Refusal) as cm:
+                    self.approve(rid)
+                self.assertIn(said, str(cm.exception))
+                r = self.get(rid)
+                self.assertEqual((r.get('design_by'), r.get('design') is not None), (None, True))
+
+    def test_approve_over_a_live_collision_refuses_and_writes_nothing(self):
+        self.seed(held(scope='pkg/a.py'), priced('FOO', scope='pkg/**', body=body()))
+        self.verb('pull', 'FOO', design=True)
+        with self.assertRaises(Refusal) as cm:
+            self.approve()
+        self.assertIn('`pull-collision`', str(cm.exception))
+        r = self.get('FOO')
+        self.assertEqual((r.get('design_by'), r.get('design') is not None), (None, True))
+
+    def test_design_text_is_the_plain_lf_form(self):
+        plain = '# T\nline one\n\n  indented'
+        for text in ('\ufeff' + plain.replace('\n', '\r\n'), '\n\n' + plain + '  \n\n\n',
+                     plain.replace('one', 'one \t'), '\r\n' + plain + '\r\n'):
+            with self.subTest(text=text):
+                self.assertEqual(plan_claim.design_text(text), plain)
+                self.assertEqual(plan_claim.design_sha(text), plan_claim.design_sha(plain))
+        self.assertNotEqual(plan_claim.design_sha(plain + 'x'), plan_claim.design_sha(plain))
+
+    def test_release_drops_the_approval(self):
+        self.seed(priced('FOO', scope='pkg/**', body=body()))
+        self.verb('pull', 'FOO', design=True)
+        self.approve()
+        self.verb('release', 'FOO', 'not needed this week')
+        r = self.get('FOO')
+        self.assertEqual((r.get('state'), r.get('design_by'), r.get('design_sha')), ('open', None, None))
+
     def test_release_drops_design(self):
         self.seed(priced('FOO', scope='pkg/**'))
         self.verb('pull', 'FOO', design=True)
@@ -187,6 +331,13 @@ class DesignPull(StoreCase):
                 with self.assertRaises(Refusal) as cm:
                     self.verb('set', 'FOO', changes, unset)
                 self.assertIn('is written only by `pull', str(cm.exception))
+        for key in ('design_by', 'design_sha'):
+            for changes, unset in (([(key, ['a' * 64])], []), ([], [key])):
+                with self.subTest(changes=changes, unset=unset):
+                    with self.assertRaises(Refusal) as cm:
+                        self.verb('set', 'FOO', changes, unset)
+                    self.assertIn('`%s` is written only by the publish of an approving design review' % key,
+                                  str(cm.exception))
 
     def test_the_schema_reads_the_keys(self):
         sha = 'a' * 40
@@ -196,6 +347,11 @@ class DesignPull(StoreCase):
                       messages(design=sha))
         self.assertIn('`design_base`: `xyz` is not a commit id - 40 or 64 lower-case hex',
                       messages(design_base='xyz'))
+        self.assertEqual(messages(state='pulled', pulled_at=TODAY, pulled_by=BRANCH, design_by='a1',
+                                  design_sha='c' * 64), [])
+        for key, value in (('design_by', 'a1'), ('design_sha', 'c' * 64)):
+            self.assertIn('`%s` is set, and this is not an item with `state: pulled`' % key,
+                          messages(**{key: value}))
 
 
 class BlockedDesignPull(RestoreCase):
@@ -222,42 +378,37 @@ class BlockedDesignPull(RestoreCase):
 
 
 class DesignPullsRead(unittest.TestCase):
-    """opener.design_pulls, the guard's read: the live store as the PM data worktree names it,
-    from a linked worktree's root (store_live.live_store_root), no fetch."""
+    """opener.branch_designs, the guard's read: the live store as the PM data worktree names it,
+    from a linked worktree's root (store_live.live_store_root), no fetch; an approval is current
+    while the record's `## Design` hashes as approved."""
     STORE, BRANCH = 'kit/backlog', 'kit/x'
 
     def setUp(self):
-        patch = mock.patch.dict(os.environ, fixture_env(), clear=True)
-        patch.start()
-        self.addCleanup(patch.stop)
-        temp_home(self)
-        self.repo = TempRepo(bare_remote=True)
-        self.addCleanup(self.repo.cleanup)
-        main = self.repo.head()
-        pmdata.write(self.repo.common_dir(), 'pmdata', 'private', main)
-        pm = self.repo.worktree('pm', branch='pmdata')
-        self.repo.write('.kit.json', json.dumps({'backlog': {'store': self.STORE}}) + '\n',
-                        root=pm)
-        paths = ['.kit.json']
+        main = 'c' * 40                         # a design pull's code main: read, never resolved here
         mine = {'state': 'pulled', 'pulled_at': TODAY, 'pulled_by': self.BRANCH}
-        for rid, fields in (('DES', dict(mine, design=main)),
-                            ('OTHER', dict(mine, pulled_by='kit/other', design=main)),
-                            ('BUILD', dict(mine, design_base=main)),
-                            ('OPEN', {})):
-            self.repo.write(self.STORE + '/%s.md' % rid, priced(rid, **fields)[rid], root=pm)
-            paths.append(self.STORE + '/%s.md' % rid)
-        self.repo.commit('the live store', *paths, cwd=pm)
-        self.wt = self.repo.worktree('x', branch=self.BRANCH)
+        approved = dict(mine, design_by='a1', design_sha=plan_claim.design_sha(DESIGN))
+        records = {}
+        for rid, fields, text in (('DES', dict(mine, design=main), ''),
+                                  ('OTHER', dict(mine, pulled_by='kit/other', design=main), ''),
+                                  ('BUILD', dict(mine, design_base=main), ''),
+                                  ('APP', approved, body()),
+                                  ('DEEP', approved, body(DESIGN + '\n### more')),
+                                  ('AFTER', approved, body() + '\n## Notes\nlater'),
+                                  ('OPEN', {}, '')):
+            records.update(priced(rid, body=text, **fields))
+        self.repo, _pm, self.wt = live_store(self, records, self.BRANCH, self.STORE)
 
-    def test_only_the_branchs_own_design_pulls_are_read(self):
-        self.assertEqual(opener.design_pulls(self.wt, self.BRANCH), (['DES'], None))
-        self.assertEqual(opener.design_pulls(self.wt, 'kit/other'), (['OTHER'], None))
-        self.assertEqual(opener.design_pulls(self.wt, 'kit/none'), ([], None))
-        self.assertEqual(opener.design_pulls(self.repo.root, self.BRANCH), (['DES'], None))
+    def test_only_the_branchs_own_design_pulls_and_approvals_are_read(self):
+        mine = [('AFTER', False, 'a1', True), ('APP', False, 'a1', True), ('DEEP', False, 'a1', False),
+                ('DES', True, None, False)]
+        self.assertEqual(opener.branch_designs(self.wt, self.BRANCH), (mine, None))
+        self.assertEqual(opener.branch_designs(self.wt, 'kit/other'), ([('OTHER', True, None, False)], None))
+        self.assertEqual(opener.branch_designs(self.wt, 'kit/none'), ([], None))
+        self.assertEqual(opener.branch_designs(self.repo.root, self.BRANCH), (mine, None))
 
     def test_a_store_that_cannot_be_read_gives_why(self):
         with mock.patch.object(pmdata, 'read', side_effect=pmdata.PmDataError('bad json')):
-            got, why = opener.design_pulls(self.wt, self.BRANCH)
+            got, why = opener.branch_designs(self.wt, self.BRANCH)
         self.assertIsNone(got)
         self.assertIn('bad json', why)
 

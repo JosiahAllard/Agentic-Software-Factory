@@ -8,7 +8,7 @@ sandbox: workspace-write
 mode: write
 group: docs
 summary: "The docs type - records and specs (skill specialty-docs). Docs only."
-capabilities: [read, edit, write, search, find, bash, skill, mcp-kit]
+capabilities: [read, edit, write, search, find, bash, skill, mcp-kit, mcp-kit-records]
 cache: long
 ---
 

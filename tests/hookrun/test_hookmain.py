@@ -220,6 +220,91 @@ class Several(unittest.TestCase):
         self.assertEqual(seen, ['a', 'a'], 'a screen allow still meets the guard')
 
 
+class Readings(unittest.TestCase):
+    """A shell call whose payload names no shell, parsed into one Action per reading
+    (Action.reading, the host's default first): any reading's deny refuses it and says which
+    reading, with the adapter's hint; a later reading gives no NOISE result."""
+    WARNING = '[kit guard warning] '
+
+    class Shells(FakeAdapter):
+        HINTS = {'bash': 'bash hint', 'cmd.exe': 'cmd hint'}
+
+        def parse(self, event_name, payload):
+            return tuple(Action('shell', command='text as ' + r, reading=r) for r in ('PowerShell', 'bash', 'cmd.exe'))
+
+        def reading_hint(self, action):
+            return self.HINTS.get(action.reading, '')
+
+    def by_reading(self, decisions):
+        def decide(action, ctx=None, environ=None, profile=None, review=None):
+            return decisions.get(action.reading, Decision('allow'))
+        return decide
+
+    def judged(self, decisions, adapter=None):
+        a = adapter or self.Shells()
+        run(a, {}, self.by_reading(decisions))
+        return a.last
+
+    def test_a_readings_deny_says_which_reading_with_its_hint(self):
+        d = self.judged({'bash': Decision('deny', 'r', 'why [kit guard: rule=r role=main]', 'do')})
+        self.assertEqual((d.verdict, d.rule, d.instead), ('deny', 'r', 'do'))
+        self.assertEqual(d.reason, 'Read as bash, one shell this call may run in (its payload does not name the '
+                                   'shell); bash hint: why [kit guard: rule=r role=main]')
+        d = self.judged({'cmd.exe': Decision('ask', 'q', 'ask why')})
+        self.assertTrue(d.reason.startswith('Read as cmd.exe, one shell') and '; cmd hint: ask why' in d.reason, d.reason)
+
+    def test_the_first_readings_deny_is_prefixed_only_with_a_hint(self):
+        self.assertEqual(self.judged({'PowerShell': Decision('deny', 'r', 'why')}).reason, 'why')
+        a = self.Shells()
+        a.HINTS = {'PowerShell': 'ps hint'}
+        d = self.judged({'PowerShell': Decision('deny', 'r', 'why')}, a)
+        self.assertTrue(d.reason.startswith('Read as PowerShell, one shell') and d.reason.endswith('; ps hint: why'))
+        self.assertEqual(self.judged({'bash': Decision('deny', 'r', 'why')}, a).reason,
+                         'Read as bash, one shell this call may run in (its payload does not name the shell): why')
+
+    def test_a_later_readings_noise_gives_no_result_in_either_mode(self):
+        for rule in hookrun.NOISE:
+            for verdict in ('deny', 'ask'):
+                with self.subTest(rule=rule, verdict=verdict):
+                    self.assertEqual(self.judged({'bash': Decision(verdict, rule, 'cannot read')}), Decision('allow'))
+                    d = self.judged({'PowerShell': Decision(verdict, rule, 'cannot read')})
+                    self.assertEqual((d.verdict, d.rule, d.reason), (verdict, rule, 'cannot read'))
+            with self.subTest(rule=rule, verdict='warn'):
+                warned = Decision('allow', 'warn', self.WARNING + 'x [kit guard: rule=%s role=main]' % rule)
+                self.assertEqual(self.judged({'bash': warned, 'cmd.exe': warned}), Decision('allow'))
+                self.assertEqual(self.judged({'PowerShell': warned}), warned, "the first reading's warning is kept")
+
+    def test_a_later_readings_other_warnings_are_kept_and_say_its_reading(self):
+        warned = Decision('allow', 'warn', self.WARNING + 'a [kit guard: rule=unreadable role=main] b ran heavy '
+                          '[kit guard: rule=heavy role=main] c [kit guard: rule=unplaced role=main]')
+        d = self.judged({'cmd.exe': warned})
+        self.assertEqual((d.verdict, d.rule), ('allow', 'warn'))
+        self.assertEqual(d.reason, 'Read as cmd.exe, one shell this call may run in (its payload does not name the '
+                                   'shell): %sb ran heavy [kit guard: rule=heavy role=main]' % self.WARNING)
+
+    def test_a_later_readings_untagged_note_after_its_noise_is_kept(self):
+        # a note with no tag (kitlib.guard.modes.note, as the Dev Drive one) after the last tag is kept
+        warned = Decision('allow', 'warn', self.WARNING + 'x [kit guard: rule=unreadable role=main] a note.')
+        d = self.judged({'bash': warned})
+        self.assertEqual(d.reason, 'Read as bash, one shell this call may run in (its payload does not name the '
+                                   'shell): %sa note.' % self.WARNING)
+
+    def test_the_tag_the_noise_drop_reads_is_the_guards(self):
+        from kitlib.guard.rules import WARNING, WARNED
+        from kitlib.guard.rules_base import tag
+        self.assertEqual(WARNING, self.WARNING)
+        warned = Decision('allow', WARNED, WARNING + 'x ' + tag('unplaced', 'subagent'))
+        self.assertEqual(self.judged({'bash': warned}), Decision('allow'))
+
+    def test_the_refusal_log_records_the_reading_that_refused(self):
+        logged = []
+        with mock.patch('kitlib.guard.refusal_log.record', lambda d, action, *a, **k: logged.append(action)):
+            self.judged({'cmd.exe': Decision('deny', 'r', 'why')})
+            self.judged({'PowerShell': Decision('deny', 'r', 'why'), 'bash': Decision('deny', 's', 'why')})
+        self.assertEqual([(a.reading, a.command) for a in logged],
+                         [('cmd.exe', 'text as cmd.exe'), ('PowerShell', 'text as PowerShell')])
+
+
 class NoIdentity(unittest.TestCase):
     """A host whose hooks carry no subagent identity: a marked session's call is judged as an
     agent of its mark's role; the owner's unmarked session and a host with identity are not."""

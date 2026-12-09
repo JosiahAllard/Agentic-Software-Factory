@@ -105,10 +105,16 @@ ACTIONS = collections.OrderedDict([
     ('retire', Row(('retire',), MEDIUM, LEADS, (), ())),
     ('delete', Row(('delete',), MEDIUM, LEADS, (), ())),
     ('clear-review', Row(('clear-review',), MEDIUM, LEADS, (), ())),
+    # A design approval on the record (design_by, design_sha; a design pull's scope claimed with it):
+    # written only by kitlib.landing.verdicts.publish_design, after its judge passed.
+    ('design-approve', Row(('design-approve',), MEDIUM, LEADS, (), ())),
     ('retarget', Row(('retarget', 'migrate', 'uncite'), HIGH, TOP, (), ())),
     # `catch-up --apply PATH...` commits the PM data worktree's uncommitted record paths; the plain
     # `catch-up` lists them (a read). Coordinators and the owner use it.
     ('catch-up', Row(('catch-up',), MEDIUM, LEADS, (), ())),
+    # A rulings-ledger entry over MCP (kit-records ledger_add, kitlib/kitmcp/records.py checks it;
+    # no backlog.py verb takes it). LOW: the backlog audit expects no line for it.
+    ('ledger-add', Row(('ledger-add',), LOW, LEADS, (), ())),
     # A raw write: a direct edit of a record file or a ref write (refs/backlog, git update-ref),
     # judged at the write; a commit of what the backlog tool wrote (land.py's deletions) is not.
     ('raw-write', Row((), HIGH, (), (), ())),

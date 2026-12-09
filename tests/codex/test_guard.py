@@ -24,19 +24,19 @@ class Base(unittest.TestCase):
         self.addCleanup(self.w.cleanup)
 
     def event(self, tool, data, cwd=None):
-        if tool == 'Bash' and isinstance(data, dict):
-            data = dict(data, shell=data.get('shell', 'powershell.exe'))
+        """A payload as Codex sends it: a shell call names no shell unless `data` does (NoShell)."""
         return {'hook_event_name': 'PreToolUse', 'tool_name': tool, 'tool_input': data, 'cwd': cwd or self.w.wt}
 
     def patch(self, *paths):
         body = ''.join('*** Add File: %s\n+x\n' % p for p in paths)
         return self.event('apply_patch', {'command': '*** Begin Patch\n' + body + '*** End Patch'})
 
-    def judge(self, payload, role='worker'):
-        """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's)."""
+    def judge(self, payload, role='worker', profile=None):
+        """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's);
+        `profile` is the guard Ctx's host profile (None: the default host's)."""
         env = {'PM_KIT_ROLE': role} if role else {}
-        guard = SimpleNamespace(decide=lambda a, environ=None, profile=None, review=None:
-                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root())))
+        guard = SimpleNamespace(decide=lambda a, environ=None, review=None, **_:
+                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root(), profile=profile)))
         actions = ADAPTER.parse('PreToolUse', payload)
         return hookrun._judge(ADAPTER, guard, actions if isinstance(actions, tuple) else (actions,), env, None)
 
@@ -79,6 +79,18 @@ class MarkedSessions(Base):
                     d = self.denied(self.event('Write', {'file_path': path, 'content': 'x'}), rule, role=role)
                     self.assertIn('role=subagent', d.reason)
 
+    def test_a_marked_coordinator_is_an_unidentified_agent_of_its_role(self):
+        env = {'PM_KIT_ROLE': 'coordinator'}
+        write = self.event('Write', {'file_path': os.path.join(self.w.wt, 'a.py'), 'content': 'x'})
+        for payload in (self.patch('a.py'), self.event('Bash', {'command': 'git status'}), write):
+            parsed = ADAPTER.parse('PreToolUse', payload)
+            for action in parsed if isinstance(parsed, tuple) else (parsed,):
+                with self.subTest(tool=payload['tool_name'], reading=action.reading):
+                    judged = hookrun.unidentified(ADAPTER, action, env)
+                    self.assertEqual((judged.agent, judged.agent_role), ('unidentified', 'coordinator'))
+        owners = hookrun.unidentified(ADAPTER, ADAPTER.parse('PreToolUse', write), {})
+        self.assertEqual((owners.agent, owners.agent_role), (None, None), "the owner's unmarked session")
+
     def test_the_owners_unmarked_session_is_unchanged(self):
         for path in (os.path.join(self.w.main, 'src.py'), os.path.join(self.w.plain, 'x.py')):
             self.allowed(self.event('Write', {'file_path': path, 'content': 'x'}), role=None)
@@ -109,13 +121,131 @@ class NoEditModes(Base):
                      role='test-runner')
 
 
+class NoShell(Base):
+    """Codex's PreToolUse payload drops the shell (T-719, hosts/codex/README.md "Not verified"): the
+    call is read in each shell it may run in (events.readings; Windows here: PowerShell, bash, cmd.exe's
+    first line) and any reading's deny refuses it, saying which reading and its Instead hint."""
+    T719 = "Get-Content -Raw -LiteralPath '%s'"
+    # What a coordinator runs every day, read in all three shells with no deny and no warning: the
+    # bash and cmd.exe readings' parser noise (unreadable, unplaced) gives no result.
+    ORDINARY = ('git status', 'git log --oneline -5 2>$null', 'Get-ChildItem -Name | Select-Object -First 5',
+                "$env:X = '1'; git status", 'if ($?) { git status }',
+                "Get-Content -Encoding utf8 -LiteralPath 'README.md' | Select-Object -First 3",
+                'Write-Output "a`nb"', 'Write-Output "col1`tcol2"; git status', 'git log `\n  --oneline -3',
+                'Write-Output "a & b | c < d > e"', "git log --oneline --grep 'fix | refactor' -5",
+                "Select-String -Path README.md -Pattern 'a|b' | Select-Object -First 2",
+                'git status > $null', 'git fetch *> $null', 'git status 2>&1 | Select-Object -First 3',
+                "$ErrorActionPreference = 'Stop'\ngit status", 'Write-Output "x > y & z"')
+    BASH_HINT = 'if this is PowerShell, pipe the here-string into its cmdlet or use apply_patch'
+    CMD_HINT = 'put & | < > inside double quotes'
+    HEREDOC_HINT = 'use a PowerShell here-string piped into its cmdlet, or apply_patch'
+
+    def setUp(self):
+        super().setUp()
+        self.windows()
+
+    def windows(self, dialect='powershell'):
+        patcher = mock.patch('hosts.codex.adapter.events.default_dialect', lambda: dialect)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def call(self, text, where='main'):
+        text = text.replace('{T}', self.w.temp.replace('\\', '/'))
+        return self.event('Bash', {'command': text}, cwd=getattr(self.w, where))
+
+    def test_the_t719_call_runs_for_a_coordinator_on_main(self):
+        path = os.path.join(self.w.main, 'hosts', 'codex', 'kit-coordinator.toml').replace('\\', '/')
+        for where in ('main', 'wt'):
+            with self.subTest(where=where):
+                self.assertEqual(self.judge(self.call(self.T719 % path, where), role='coordinator'), Decision('allow'))
+
+    def test_ordinary_calls_run_with_no_warning(self):
+        for where in ('main', 'wt'):
+            for text in self.ORDINARY:
+                with self.subTest(where=where, text=text):
+                    self.assertEqual(self.judge(self.call(text, where), role='coordinator'), Decision('allow'))
+
+    def read_as(self, text, rule, reading, hint, role='coordinator'):
+        d = self.denied(self.call(text), rule, role=role)
+        self.assertTrue(d.reason.startswith('Read as %s, one shell this call may run in' % reading), d.reason)
+        self.assertIn('; %s: ' % hint, d.reason)
+        self.assertIn('role=subagent' if role else 'role=', d.reason)
+        return d
+
+    def test_r1_a_powershell_here_string_assigned_is_refused_by_its_bash_reading(self):
+        self.read_as("$t = @'\nline one\ngit checkout -b x\n'@\n$t | Set-Content -Encoding utf8 {T}/x.txt",
+                     'git-checkout', 'bash', self.BASH_HINT)
+        self.read_as('$t = @"\nsome text\ngit push origin main\n"@\nWrite-Output $t', 'git-push-main', 'bash',
+                     self.BASH_HINT)
+        # the Instead form: the here-string piped straight into its cmdlet
+        for text in ("@'\nline one\ngit checkout -b x\n'@ | Set-Content -Encoding utf8 {T}/x.txt",
+                     '@"\nsome text\ngit push origin main\n"@ | Write-Output'):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(self.call(text), role='coordinator'), Decision('allow'))
+
+    def test_r2_operators_in_single_quotes_are_refused_by_the_cmd_reading(self):
+        self.read_as("Write-Output 'a & b | c < d > e'", 'main-checkout', 'cmd.exe', self.CMD_HINT)
+        self.read_as("python tools/doc_index.py --find 'x > y & z'", 'main-checkout', 'cmd.exe', self.CMD_HINT)
+        for text in ('Write-Output "a & b | c < d > e"', 'python tools/doc_index.py --find "x > y"'):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(self.call(text), role='coordinator').verdict, 'allow')
+
+    def test_r3_a_git_bash_heredoc_is_refused_by_its_powershell_reading(self):
+        self.read_as("cat <<'EOF' > {T}/m.txt\nline\ngit checkout -b y\nEOF", 'git-checkout', 'PowerShell',
+                     self.HEREDOC_HINT)
+        self.allowed(self.call("@'\nline\ngit checkout -b y\n'@ | Set-Content -Encoding utf8 {T}/m.txt"),
+                     role='coordinator')
+
+    def test_text_one_shell_hides_from_another_is_refused_marked_or_not(self):
+        for text in ('echo # & git reset --hard',       # cmd.exe runs it
+                     'echo x; git reset --hard',        # PowerShell and bash run it
+                     'echo x\ngit reset --hard'):
+            for role in ('coordinator', 'worker', None):
+                with self.subTest(text=text, role=role):
+                    self.denied(self.call(text), 'git-reset-hard', role=role)
+        self.denied(self.call("git commit -F - <<'EOF'\nmsg\nEOF"), 'git-main-history', role='coordinator')
+        for text in ('echo # & git reset --hard', 'echo x; git reset --hard'):
+            with self.subTest(text=text, where='wt'):
+                self.allowed(self.call(text, 'wt'))
+
+    def test_on_linux_bash_is_read_first_and_powershell_second(self):
+        self.windows('bash')
+        self.assertEqual([a.reading for a in ADAPTER.parse('PreToolUse', self.call('pwd'))], ['bash', 'PowerShell'])
+        self.allowed(self.call('git status'), role='coordinator')
+        d = self.denied(self.call("$t = @'\ngit checkout -b x\n'@"), 'git-checkout', role='coordinator')
+        self.assertFalse(d.reason.startswith('Read as'), 'the host default reading needs no prefix: ' + d.reason)
+        # bash is the host's shell here: the hint leads with apply_patch
+        self.read_as("cat <<'EOF'\ngit checkout -b y\nEOF", 'git-checkout', 'PowerShell',
+                     'use apply_patch, or on Windows a PowerShell here-string piped into its cmdlet')
+        for role in ('coordinator', 'worker', None):
+            with self.subTest(role=role):
+                self.denied(self.call('echo x; git reset --hard'), 'git-reset-hard', role=role)
+        self.allowed(self.call('echo x; git reset --hard', 'wt'))
+
+    def test_parser_noise_from_a_later_reading_gives_no_result_even_set_to_deny(self):
+        self.w.user_config({'guard_rules': {'unreadable': 'deny', 'unplaced': 'deny'}})
+        for text in ("$env:X = '1'; git status", 'if ($?) { git status }', 'Write-Output "a`nb"'):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(self.call(text, 'wt'), role='coordinator'), Decision('allow'))
+        # the first reading's own noise stands: PowerShell cannot read it
+        d = self.judge(self.call('Get-Item @(', 'wt'), role='coordinator')
+        self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable'), d.reason)
+        self.assertFalse(d.reason.startswith('Read as'), d.reason)
+
+    def test_another_rules_warning_from_a_later_reading_is_kept_and_says_its_reading(self):
+        self.w.user_config({'guard_rules': {'git-push-main': 'warn'}})
+        d = self.judge(self.call('echo # & git push origin main'), role='coordinator')
+        self.assertEqual(d.verdict, 'allow', d.reason)
+        self.assertIn('Read as cmd.exe, one shell this call may run in', d.reason)
+        self.assertIn('rule=git-push-main', d.reason)
+
+
 class PayloadShapes(Base):
-    """A call the guard cannot fully judge (no named dialect, cmd.exe, a TTY, input fed to a running
-    process) is refused by Codex's policy in a marked session, with the policy's reason; the owner's
-    unmarked session is judged with the default dialect (PowerShell, Codex's on Windows) or allowed,
-    never refused for its shape."""
-    SHAPES = (('Bash', {'command': 'git status'}), ('exec_command', {'cmd': 'git status'}),
-              ('exec_command', {'cmd': 'git status', 'shell': 'C:/Windows/System32/cmd.exe'}),
+    """A call the guard cannot fully judge (a named cmd.exe or unreadable shell, a TTY, input fed to
+    a running process) is refused by Codex's policy in a marked session, with the policy's reason; the
+    owner's unmarked session is judged in its dialect or allowed, never refused for its shape. A call
+    that names no shell is judged in each reading (NoShell), not refused for it."""
+    SHAPES = (('exec_command', {'cmd': 'git status', 'shell': 'C:/Windows/System32/cmd.exe'}),
               ('exec_command', {'cmd': 'python', 'shell': 'bash', 'tty': True}),
               ('exec_command', {'cmd': 'cat', 'shell': 'bash', 'stdin': 'y'}),
               ('write_stdin', {'session_id': 1, 'chars': 'y\n'}),
@@ -135,8 +265,11 @@ class PayloadShapes(Base):
                 d = self.denied(self.raw(tool, data), 'host-shell')
                 self.assertNotIn('guard failed', d.reason)
         self.allowed(self.raw('shell', {'command': ['bash', '-lc', 'ls']}))
+        for tool, data in (('Bash', {'command': 'git status'}), ('exec_command', {'cmd': 'git status'})):
+            with self.subTest(tool=tool, shell=None):
+                self.allowed(self.raw(tool, data))
 
-    def test_the_owner_is_still_judged_in_the_default_dialect(self):
+    def test_the_owner_is_still_judged_in_every_reading(self):
         self.denied(self.raw('Bash', {'command': 'Get-ChildItem $env:USERPROFILE -Recurse'}), 'root-search', role=None)
 
     # cmd.exe text the guard must still see a reset --hard in. PowerShell would read the first three
@@ -272,6 +405,33 @@ class Tools(Base):
         self.denied(self.event('mcp__kit__lock_snapshot', {}), 'host-tool')     # not a kit read tool
         self.denied(self.event('mcp__kit-land__land_queue', {}), 'host-tool')   # a write server's
         self.denied(self.event('mcp__github__doc_find', {}), 'host-tool')       # another server's same name
+
+    # The kit-records tests judge with Codex's profile, as hookrun hands it, so kit-mcp-grant reads
+    # Codex's tool names and an unmarked chat is never the owner's, as on Codex.
+    def widen(self):
+        return self.event('mcp__kit-records__backlog_set', {'checkout': self.w.wt, 'id': 'EX-1', 'add_scope': ['a.py']})
+
+    def test_kit_records_is_open_to_a_marked_role_whose_role_file_lists_it(self):
+        # a coordinator widens a record's scope with no hub to-do
+        for role in ('worker', 'senior-worker', 'docs-writer', 'coordinator', 'deep-worker'):
+            with self.subTest(role=role):
+                d = self.judge(self.widen(), role, profile=ADAPTER.profile)
+                self.assertEqual(d.verdict, 'allow', d.reason)
+
+    def test_the_kit_write_servers_are_refused_past_a_marked_roles_capabilities(self):
+        for role, payload in (('analyst', self.widen()), ('test-runner', self.widen()), ('helper', self.widen()),
+                              ('worker', self.event('mcp__kit-records__no_such_tool', {})),
+                              ('coordinator', self.event('mcp__kit-coord__worktree_new', {'checkout': self.w.main}))):
+            with self.subTest(role=role, tool=payload['tool_name']):
+                d = self.judge(payload, role, profile=ADAPTER.profile)
+                self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
+
+    def test_an_unmarked_chat_gets_the_kit_read_server_only(self):
+        read = self.judge(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'EX-1'}), None,
+                          profile=ADAPTER.profile)
+        self.assertEqual(read.verdict, 'allow', read.reason)
+        d = self.judge(self.widen(), None, profile=ADAPTER.profile)
+        self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
 
     def test_a_lock_owner_tool_is_refused_to_a_marked_session(self):
         d = self.judge(self.event('mcp__machine-lock__lock_hold_create', {'spec': {}}))

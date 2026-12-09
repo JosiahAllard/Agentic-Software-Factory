@@ -47,14 +47,16 @@ DESIGN = {
     'retire': ('medium', CPO, {}),
     'delete': ('medium', CPO, {}),
     'clear-review': ('medium', CPO, {}),
+    'design-approve': ('medium', CPO, {}),  # only verdicts.publish_design writes it (docs/backlog.md "Design pulls")
     'retarget': ('high', TOP, {}),
     'catch-up': ('medium', CPO, {}),
+    'ledger-add': ('low', CPO, {}),         # kit-records ledger_add (kitlib/kitmcp/records.py)
     'raw-write': ('high', (), {}),
 }
 VERBS = {'next', 'show', 'list', 'check', 'stale', 'landable', 'find', 'add', 'set', 'block',
          'unblock',
          'pull', 'release', 'close', 'retire', 'delete', 'clear-review', 'set-status', 'unpark',
-         'retarget', 'migrate', 'catch-up'}
+         'retarget', 'migrate', 'catch-up', 'design-approve', 'ledger-add'}
 # `uncite --apply` takes the retarget row; roles.py's row names it, so the owner may apply it.
 # The flag stays so a roles.py whose row lacks it still fails closed (no role may apply it).
 UNCITE_ROW = 'uncite' in R.ACTIONS['retarget'].verbs

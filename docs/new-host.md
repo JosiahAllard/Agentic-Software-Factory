@@ -166,7 +166,8 @@ The package exports `ADAPTER`, a `kitlib.host.HostAdapter`:
   or unreadable tuple for those states. Both hosts use `kitlib.landing.verdicts.report_verdict`.
 - `agent_review()`, **required for design-first**: the design review reader the guard's `design-first`
   rule and `tools/verdict.py add` judge the review the `kit-design-review` pointer names with
-  (docs/guard-rules.md `design-first`), a maker returning a function from an agent id (with
+  (docs/guard-rules.md `design-first`), and the publish of an approving review reads it with
+  (`verdicts.publish_design`: the kit-coord tool and `tools/verdict.py design`), a maker returning a function from an agent id (with
   `environ=` and `home=`) to: `None`, not an agent id; `(False, None, None)`, no transcript of it was
   found; `(True, agent_type, None)`, found and unreadable; `(True, agent_type, report)`, its final
   report. `agent_type` is its type as recorded, or `None`. Asked for with `getattr`; without it every

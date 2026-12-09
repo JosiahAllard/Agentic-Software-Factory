@@ -24,7 +24,7 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 |---|---|
 | `guard/shell.py`, `cdtrack.py`, `cdfail.py`, `commands*.py`, `fallback.py` | Reading a command line; the folder each command runs in, and the others a cd that may fail leaves; what a parsed command runs, split by tool family; the fallback |
 | `guard/context.py`, `place.py`, `paths.py` | The real state the rules read, behind one fake-able object; where a path is, without starting git |
-| `guard/rules.py`, `rules_*.py`, `modes.py` | The rules by family (base, edit, write, run, net, tools, owner, push, and the git families); rule modes |
+| `guard/rules.py`, `rules_*.py`, `design_first.py`, `modes.py` | The rules by family (base, edit, write, run, net, tools, owner, push, and the git families); the design-first rule, which rules_edit runs; rule modes |
 | `guard/jail.py`, `rolepolicy.py`, `backlogrole.py`, `gaterole.py`, `delegfile.py`, `hub.py` | The write jail; role policy; the backlog roles; gate allow; the delegation list; what the hub rules know |
 | `guard/prepush.py`, `refusal_log.py` | The pre-push check; the refusal log |
 | `hookrun/main.py`, `header.py`, `headerfollow.py` | The runner and hook command lines; the kit header; the header after a plugin refresh |

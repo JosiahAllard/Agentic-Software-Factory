@@ -1,7 +1,8 @@
 """One backlog write, as both writers run it: tools/backlog.py and the kit-records MCP server
 (kitlib.kitmcp.records; docs/mcp-port.md "Grants and the shared operation"). Each maps its own
 input to a policy.Request, calls `inputs` before it opens the store (opener.open_for, which
-fetches), then `run` on the opened Context, and shows Outcome.lines its own way.
+fetches), then `run` on the opened Context, and shows Outcome.lines its own way. One more caller,
+kitlib.landing.verdicts.publish_design, runs the one verb neither writer has: `design-approve`.
 
   inputs(req)                 Usage for a request no plan should see: a required word of the
                               verb (policy.VERB_FIELDS) missing or blank, a word it does not

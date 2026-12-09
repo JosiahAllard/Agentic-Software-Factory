@@ -21,8 +21,9 @@ SLACK_PERCENT = 5
 # raised for judging a git write after a cd that may fail or may not run in every folder it may run in: cdfail.py,
 # cdtrack.track's other folders (the cd block moved out of shell.py), commands_git.alt_dirs and the git rules'
 # judging in each (rules_gitjail.git_place, git_named_refusal); raised as design-first came to judge the
-# review the kit-design-review pointer names, with its pass record, and the design-record rule (rules_edit.py),
-# and the review reader decide() hands the rules (context.py, rules.py)
+# review the kit-design-review pointer names, with its pass record, and a record's design approval (design_first.py,
+# split out of rules_edit.py), the design-record rule (rules_edit.py), and the review reader decide() hands the
+# rules (context.py, rules.py)
 TOTAL_CEILING = 18920
 CEILINGS = {
     '__init__.py': 21,
@@ -35,6 +36,7 @@ CEILINGS = {
     'commands_nested.py': 616,
     'context.py': 615,
     'delegfile.py': 579,
+    'design_first.py': 77,    # the design-first rule, out of rules_edit.py, with the design-record decision
     'fallback.py': 526,
     'gaterole.py': 89,
     'hub.py': 407,
@@ -47,7 +49,7 @@ CEILINGS = {
     'rolepolicy.py': 662,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
     'rules.py': 740,
     'rules_base.py': 491,
-    'rules_edit.py': 1236,
+    'rules_edit.py': 1183,    # design-first moved out to design_first.py
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
     'rules_gitjail.py': 333,

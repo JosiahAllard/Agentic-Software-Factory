@@ -8,7 +8,7 @@ description: Use as a coordinator before any dispatch - pulling the record, the 
 ## Before the agent starts
 
 - **Pull at dispatch**, never after: `python <kit>/tools/backlog.py -C <worktree> pull <ID>` (`--session <key>`: session-owned). Finished work on an unpulled record gone from the offer: pre-emption. Unpriced: outside the offer, so `pull <ID> --reason "<why>"` (skill backlog-pricing); builder never prices.
-- **Design first: pull `--design`**: `pull <ID> --design` holds the record but claims no scope or resource, so a broad scope blocks no build while the design is written and reviewed; the guard holds the branch's source writes. Once the design is approved, claim the scope with a plain `pull <ID>` as that branch (`--as <branch>` from the store); a `STALE:` line means main changed the design's scope since it was read: have a design reviewer re-check it (`<kit>/docs/backlog.md` "Design pulls").
+- **Design first: pull `--design`**: `pull <ID> --design` holds the record but claims no scope or resource, so a broad scope blocks no build while the design is written and reviewed; the guard holds the branch's source writes. Before the claim, `set <ID> --add-scope <path>` for each `## Files` path the scope lacks (the claim narrows to Files and refuses a path outside the scope). Publishing the approving review with `record` claims it (skill branch-review, A.2); else claim with a plain `pull <ID>` as that branch (`--as <branch>` from the store); a `STALE:` line means main changed the design's scope since it was read: have a design reviewer re-check it (`<kit>/docs/backlog.md` "Design pulls").
 - **Fill free slots from plain `next`**, not `--session` alone: a session `next` offers only that key's records; its NOTE `the N untagged are in plain next` means records it does not offer. Empty session offer is not "nothing startable".
 - **Bundle** same-area open records, still reviewable; never high-risk with unrelated work.
 - **One workstream = one branch = one worktree**: `python <kit>/tools/new_worktree.py -C <repo> <branch>` unless profile differs; dispatch into it, never a host-isolated one.
@@ -23,7 +23,7 @@ Fields:
 - Role: role; why raised (roster.md).
 - Record: ID, observed failure, done state; no unneeded machinery (option, tool, seam). Removal: what goes; done when net lines fall; nothing added to enforce it.
 - Design: design-doc section + "design first: report your design and wait for approval" (skill builder, step 3); small change: approved home, contract, files. Split or new class: never small, never set by docs; design (parts, one job each, dependency direction, net size) reviewed.
-- Design review: its brief names the branch, the worktree and the design file path (`<agent temp>/<slug>/design.md`). On its APPROVE you write the pointer (skill branch-review, A.2); until then the guard holds the builder's source writes.
+- Design review: its brief names the branch, the worktree and the design file path (`<agent temp>/<slug>/design.md`). Before it, add-scope any `## Files` path the scope lacks. On its APPROVE you publish it with the record (skill branch-review, A.2); until then the guard holds the builder's source writes.
 - Read: exact files, sections, ranges, `path:Symbol` entries, code/tool/test extended; doc topics, never pasted rules. No paths: ~35 builder calls.
 - Scope: their files; others' files, whose.
 - Risk: level; risk-map path or why higher (unlisted no reason).

@@ -47,8 +47,12 @@ hosts.json "tiers" unread when the tier rule needs them, nothing written. Nothin
 A branch's design review is named, not recorded: the coordinator writes the approving analyst's agent
 id to kit-design-review in the git dir of the linked worktree that has the branch checked out
 (kitlib.records.design_review, which git removes with the worktree). design_go judges the report that
-id leads to, for the guard before a source write (kitlib.guard.rules_edit.design_first,
-docs/guard-rules.md `design-first`) and, through design_approval, for add().
+id leads to, for the guard before a source write (kitlib.guard.design_first.design_first,
+docs/guard-rules.md `design-first`) and, through design_approval, for add(). A publish naming the
+branch's record also writes the approval onto it (`design_by`, `design_sha`: the backlog verb
+`design-approve`), which then decides for both instead of the pointer while the record's
+`## Design` is the text approved (kitlib.backlog.opener.branch_designs; docs/backlog.md "Design
+pulls").
 
 Residual race (inference, not tested): two callers that find the same stale lock at once can
 both remove it, the second removing the lock the first just made; that needs a holder to have
@@ -663,9 +667,25 @@ def follow_up_why(entry, follow_ups):
     return '%s; nothing was queued\n%s' % ('; '.join(parts), instead)
 
 
-DESIGN_INSTEAD = ('Instead: have a fresh analyst review the design (skill branch-review, A.2); on APPROVE '
-                  'write its agent id, alone, to <worktree git dir>/kit-design-review (git -C <worktree> '
-                  'rev-parse --git-path kit-design-review)')
+DESIGN_INSTEAD = ('Instead: have a fresh analyst review the design (skill branch-review, A.2); on APPROVE, '
+                  'when the branch holds its record publish it onto the record (verdict.py design -C <worktree> '
+                  '--record <ID> --review <its agent id>, or the kit-coord tool design_review_publish with '
+                  'record), which decides while the record carries design_by; else write its agent id, alone, '
+                  'to <worktree git dir>/kit-design-review (git -C <worktree> rev-parse --git-path '
+                  'kit-design-review)')
+# A refused publish onto a record: while the record carries design_by the pointer is not read.
+RECORD_DESIGN_INSTEAD = ('Instead: the `## Design` of the record %s must be the text of the reviewed design file '
+                         '(backlog.py set %s --body-file); a design that changed needs a fresh analyst review '
+                         '(skill branch-review, A.2); on APPROVE publish it onto the record again (verdict.py '
+                         'design -C <worktree> --record %s --review <its agent id>, or the kit-coord tool '
+                         'design_review_publish with record). Do not write kit-design-review by hand: while %s '
+                         'carries design_by the pointer is not read')
+
+
+def design_instead(record=None):
+    """The Instead of a refused design review publish: RECORD_DESIGN_INSTEAD for a publish onto
+    `record`, else DESIGN_INSTEAD."""
+    return DESIGN_INSTEAD if record is None else RECORD_DESIGN_INSTEAD % ((record,) * 4)
 
 
 def approval_why(new, approval):
@@ -700,10 +720,17 @@ def design_path(root, branch, name):
 
 def design_approval(root, branch, reader):
     """Whether `branch` has an approved design review, for add(): `(reviewer, None)`, else `(None, why)`.
-    The review kit-design-review names in the branch's linked worktree (records.design_review) is
-    judged by design_go without the writer and the file hash (every guarded source write checked the
-    hash; the design file may be gone by landing time), `reader` the host's review reader (None:
-    NO_READER). VerdictError when git gives no answer."""
+    When a record `branch` holds carries a design approval (kitlib.backlog.opener.branch_designs, the
+    live store of `root`'s records; unreadable: none), the records decide, as the guard's design-first
+    does (opener.record_approval, no writer): approved when every such record's `## Design` is the
+    text approved, `reviewer` its `design_by`. Otherwise the review kit-design-review names in the
+    branch's linked worktree (records.design_review) is judged by design_go without the writer and the
+    file hash (every guarded source write checked the hash; the design file may be gone by landing
+    time), `reader` the host's review reader (None: NO_READER). VerdictError when git gives no answer."""
+    from kitlib.backlog import opener
+    held = opener.record_approval(opener.branch_designs(root, branch)[0] or [])
+    if held:
+        return (None, held[2]) if held[2] else (held[1], None)
     path = design_path(root, branch, dr.POINTER)
     rid = dr.read_pointer(os.path.dirname(path)) if path else None
     said = (reader(rid) if reader is not None else NO_READER) if rid else None
@@ -711,13 +738,17 @@ def design_approval(root, branch, reader):
     return (rid, None) if why is None else (None, why)
 
 
-def publish_design(worktree, rid, reader):
+def publish_design(worktree, rid, reader, record=None, session=None, environ=None, via='mcp'):
     """Publish `rid`'s design review into the linked worktree `worktree` (the kit-coord tool
     design_review_publish; docs/mcp-port.md F3): the worktree's branch, judged by design_go with
     checks a-i as the guard's design-first runs them (the design file's hash included, no writer),
     `reader` the host's review reader (None: NO_READER); on a pass the pointer is written
-    (records.design_review.write_pointer), never the pass record. `(lines to show, None)`, or
-    `(None, why)` when it refuses or git gives no answer (nothing written)."""
+    (records.design_review.write_pointer), never the pass record. With `record` (a backlog id the
+    branch holds) the approval is written onto it first: the backlog write `design-approve` of
+    `rid` and the design_sha of the design file's text (kitlib.backlog.write, `session`, `environ`
+    and `via` its caller's; the record's `## Design` must be that text), and a refused write writes
+    no pointer. `(lines to show, None)`, or `(None, why)` when it refuses or git gives no answer
+    (nothing written)."""
     why = dr.pointer_token_why(rid)
     if why:
         return None, why
@@ -733,12 +764,39 @@ def publish_design(worktree, rid, reader):
     design, why = design_go(rid, said, branch, sha=dr.file_sha256)
     if why:
         return None, 'not published: %s' % why
+    lines = []
+    if record is not None:
+        lines, why = _approve_record(worktree, record, rid, design[0], session, environ, via)
+        if why:
+            return None, 'not published: %s' % why
     try:
         dr.write_pointer(os.path.dirname(path), rid)
     except OSError as e:
         return None, '%s cannot be written: %s' % (path, e)
-    return ['published %s: %s (branch %s, design %s sha256:%s)' % (
+    return lines + ['published %s: %s (branch %s, design %s sha256:%s)' % (
         dr.POINTER, rid, branch, design[0], design[1])], None
+
+
+def _approve_record(worktree, record, rid, design_file, session, environ, via):
+    """The backlog write `design-approve` of `record` by `rid`, its sha the design_sha of the text
+    of `design_file` (UTF-8): `(lines, None)`, or `(None, why)` when the file cannot be read or the
+    write is refused."""
+    from kitlib.backlog import opener, plan_claim, policy, write
+    from kitlib.backlog.errors import Refusal
+    from kitlib.worktree import quiet as wquiet
+    try:
+        with open(design_file, 'rb') as f:
+            text = f.read().decode('utf-8')
+    except (OSError, UnicodeDecodeError) as e:
+        return None, 'the design file %s cannot be read as UTF-8 text: %s' % (design_file, e)
+    req = policy.request('design-approve', record, reviewer=rid, sha=plan_claim.design_sha(text))
+    try:
+        write.inputs(req)
+        ctx = opener.open_for(worktree, fetch=True, session=session, branch=None, probes=wquiet.PROBES)
+        out = write.run(ctx, req, via=via, environ=environ)
+    except Refusal as e:
+        return None, 'the approval of %s was not written: %s' % (record, e)
+    return list(out.lines), None
 
 
 def _git_diff(cwd, args, base, tip):

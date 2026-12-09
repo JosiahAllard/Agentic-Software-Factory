@@ -101,8 +101,8 @@ def check_preemptions(snap):
 
 
 def check_pull_records(snap, shared=(), collisions=True):
-    """`shared`: `.kit.json` "backlog".shared_paths, the literal files a scope collision may meet
-    on (scope.members_collide). `collisions` False leaves out the colliding-scope WARNs, which
+    """`shared`: `.kit.json` "backlog".shared_paths, the files and folders a scope collision may
+    meet on (scope.members_collide). `collisions` False leaves out the colliding-scope WARNs, which
     are never a FAIL (fail_findings)."""
     subjects = [r for r in snap.readable if r.get('state') == 'pulled']
     found, warned = [], []
@@ -192,9 +192,9 @@ SHARED_PATHS = 'shared paths'
 
 
 def check_shared_paths(entries):
-    """One FAIL per `.kit.json` "backlog".shared_paths entry that is no literal file (`entries`:
-    opener.repo_shared_paths, `[(path, why)]`, `why` None for a good one). Such an entry exempts
-    nothing (docs/backlog.md "Shared paths")."""
+    """One FAIL per `.kit.json` "backlog".shared_paths entry that is neither a literal file nor a
+    folder ending `/` (`entries`: opener.repo_shared_paths, `[(path, why)]`, `why` None for a good
+    one). Such an entry exempts nothing (docs/backlog.md "Shared paths")."""
     found = [rmod.Finding(SHARED_PATHS, '.kit.json "backlog".shared_paths', i, why)
              for i, (_p, why) in enumerate(entries, 1) if why is not None]
     return CheckResult(SHARED_PATHS, len(entries), found, unit='shared_paths entries')

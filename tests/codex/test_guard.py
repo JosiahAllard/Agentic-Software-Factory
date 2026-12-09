@@ -31,11 +31,12 @@ class Base(unittest.TestCase):
         body = ''.join('*** Add File: %s\n+x\n' % p for p in paths)
         return self.event('apply_patch', {'command': '*** Begin Patch\n' + body + '*** End Patch'})
 
-    def judge(self, payload, role='worker'):
-        """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's)."""
+    def judge(self, payload, role='worker', profile=None):
+        """The Decision hookrun reaches on `payload` in a session marked `role` (None: the owner's);
+        `profile` is the guard Ctx's host profile (None: the default host's)."""
         env = {'PM_KIT_ROLE': role} if role else {}
-        guard = SimpleNamespace(decide=lambda a, environ=None, profile=None, review=None:
-                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root())))
+        guard = SimpleNamespace(decide=lambda a, environ=None, review=None, **_:
+                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root(), profile=profile)))
         actions = ADAPTER.parse('PreToolUse', payload)
         return hookrun._judge(ADAPTER, guard, actions if isinstance(actions, tuple) else (actions,), env, None)
 
@@ -405,15 +406,8 @@ class Tools(Base):
         self.denied(self.event('mcp__kit-land__land_queue', {}), 'host-tool')   # a write server's
         self.denied(self.event('mcp__github__doc_find', {}), 'host-tool')       # another server's same name
 
-    def judge_on_codex(self, payload, role):
-        """judge, with the guard's Ctx given the profile hookrun hands it (Codex's), so kit-mcp-grant
-        reads Codex's tool names and an unmarked chat is never the owner's, as on Codex."""
-        env = {'PM_KIT_ROLE': role} if role else {}
-        guard = SimpleNamespace(decide=lambda a, environ=None, profile=None, review=None:
-                                decide(a, self.w.ctx(environ=environ, kit=kitroot.root(), profile=profile)))
-        actions = ADAPTER.parse('PreToolUse', payload)
-        return hookrun._judge(ADAPTER, guard, actions if isinstance(actions, tuple) else (actions,), env, None)
-
+    # The kit-records tests judge with Codex's profile, as hookrun hands it, so kit-mcp-grant reads
+    # Codex's tool names and an unmarked chat is never the owner's, as on Codex.
     def widen(self):
         return self.event('mcp__kit-records__backlog_set', {'checkout': self.w.wt, 'id': 'KIT-X', 'add_scope': ['a.py']})
 
@@ -421,7 +415,7 @@ class Tools(Base):
         # a coordinator widens a record's scope with no hub to-do (KIT-MCP-CODEX-WIRING)
         for role in ('worker', 'senior-worker', 'docs-writer', 'coordinator', 'deep-worker'):
             with self.subTest(role=role):
-                d = self.judge_on_codex(self.widen(), role)
+                d = self.judge(self.widen(), role, profile=ADAPTER.profile)
                 self.assertEqual(d.verdict, 'allow', d.reason)
 
     def test_the_kit_write_servers_are_refused_past_a_marked_roles_capabilities(self):
@@ -429,13 +423,14 @@ class Tools(Base):
                               ('worker', self.event('mcp__kit-records__no_such_tool', {})),
                               ('coordinator', self.event('mcp__kit-coord__worktree_new', {'checkout': self.w.main}))):
             with self.subTest(role=role, tool=payload['tool_name']):
-                d = self.judge_on_codex(payload, role)
+                d = self.judge(payload, role, profile=ADAPTER.profile)
                 self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
 
     def test_an_unmarked_chat_gets_the_kit_read_server_only(self):
-        read = self.judge_on_codex(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'KIT-X'}), None)
+        read = self.judge(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'KIT-X'}), None,
+                          profile=ADAPTER.profile)
         self.assertEqual(read.verdict, 'allow', read.reason)
-        d = self.judge_on_codex(self.widen(), None)
+        d = self.judge(self.widen(), None, profile=ADAPTER.profile)
         self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
 
     def test_a_lock_owner_tool_is_refused_to_a_marked_session(self):

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from hosts.codex.adapter.command_canary import answer_request, sse_body, tool_routes
-from hosts.codex.adapter.mcp_canary import (APPROVE, INCONCLUSIVE, SLOW_SECONDS,
+from hosts.codex.adapter.mcp_canary import (APPROVE, ENV_SEEN, FWD_ENV_VARS, INCONCLUSIVE, SLOW_SECONDS,
                                             ProbeServer, _server, facts, payload, resolve_tool)
 from kitlib.backlog import policy
 from kitlib.host import registry
@@ -197,3 +197,7 @@ class SharedProvider(unittest.TestCase):
 
     def test_every_canary_server_carries_the_named_approval(self):
         self.assertEqual(_server('s.py', 'K', ['PM_KIT_ROOT'])['default_tools_approval_mode'], APPROVE)
+
+    def test_the_forwarding_server_forwards_what_the_kit_records_entry_does(self):
+        """A re-run checks the rendered manifest's list: every variable the canary reads."""
+        self.assertEqual(sorted(FWD_ENV_VARS), sorted(ENV_SEEN))

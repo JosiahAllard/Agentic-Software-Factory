@@ -351,7 +351,8 @@ class AnEmptyCommit(LinkedCase):
     def test_no_paths_without_the_flag_is_not_an_empty_commit(self):
         head = self.head()
         code, out = self.commit('nothing')
-        self.assertEqual(code, 1, out)
+        self.assertEqual(code, C.USAGE, out)        # the CLI's usage error, now kitlib's own
+        self.assertIn('USAGE: name the paths to commit', out)
         self.assertEqual(self.head(), head)
 
     def test_anything_staged_is_refused(self):
@@ -1662,7 +1663,7 @@ class TheCommandLine(LinkedCase):
     def test_no_paths_without_allow_empty_is_still_a_usage_error(self):
         code, out = self.in_process('-m', 's', '--model', 'M')
         self.assertEqual(code, 2, out)
-        self.assertIn('required: paths', out)
+        self.assertIn('USAGE: name the paths to commit', out)
 
     def test_a_refusal_exits_1(self):
         code, out = self.in_process('-m', 's', '--model', 'M', 'missing.txt')

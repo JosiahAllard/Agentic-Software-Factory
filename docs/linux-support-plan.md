@@ -17,8 +17,9 @@ it was and is proved with the existing Windows suite.
 15. **Peer messaging.** Peer messaging is built: `hosts/claude/adapter/peer.py` writes to Claude
     Code's Linux Unix socket through `kitlib/platform/linux/unixsock.py`. The bridge (`optional/bridge/`)
     stays Windows only, by the owner's decision: the hub reaches Linux agents through peer
-    messaging. The live proof on Linux was made (129fe6a6a), and its re-run with no reply address
-    passed (run r-20261209T211557Z-9756c7). Still open:
+    messaging. The first live proof on Linux (129fe6a6a) failed on the reply address: the session's
+    reply to the push's `from` failed with ENOENT. Its re-run with no reply address passed (run
+    r-20261209T211557Z-9756c7). Still open:
     `kitlib/machinesetup/procwatch.py`. Risk High (networking).
 16. **Docs, the rest.** The owner setup docs' Linux blocks, and sorting the docs that mention
     PowerShell: most are Windows-internal and should say so.

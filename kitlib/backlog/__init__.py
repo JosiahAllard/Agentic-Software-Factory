@@ -19,7 +19,8 @@ docs/backlog-store.md). Logic only: no argparse, no printing, no exit.
   plan_narrow  the scope and resource rules the verbs share: next's offer and its narrowing,
             the live pulls and their diffs, the fold-in guard
   plan_edit  add, set, clear-review, and the keys only a verb writes (WRITTEN_BY)
-  plan_claim  pull (a takeover among them), release, and the stopped-pull notes
+  plan_claim  pull (a takeover among them), release, design-approve (a design review's approval
+            on the record, and design_sha), and the stopped-pull notes
   plan_hold  block, unblock, set-status, unpark, and filing the owner's answer
   plan_end  close, retire, delete
   plan_citations  uncite

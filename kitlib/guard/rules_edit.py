@@ -15,6 +15,7 @@ from . import cdtrack
 from . import commands_git as cg
 from . import context
 from . import jail
+from .design_first import DESIGN_FIRST_INSTEAD, design_first
 from . import modes
 from . import paths
 from . import shell as sh
@@ -689,60 +690,6 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         main_checkout(event, ctx, target, cwd, role, what, unknown_why, rewrite, run, redirect, shell, item, gone) or \
         write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what, code) or \
         ledger_unread(ctx, role, what)          # last: any refusal above wins over the unread ask
-
-
-DESIGN_FIRST_INSTEAD = ('report your design to your coordinator; it has a fresh analyst review the design file '
-                        '(skill branch-review, A.2) and writes that analyst\'s agent id, alone, to %s. A design file '
-                        'that changed or is gone (a reboot or cleanup can clear the agent temp folder) also needs a '
-                        'fresh review: write the design file again and report it.')
-DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source yet. Once the design is approved, '
-                       'claim the scope on this branch: `backlog.py pull %s` (it moves `design:` to `design_base:`; '
-                       'docs/backlog.md "Design pulls"), then write again.')
-
-
-def design_first(event, ctx, target, role, what, code=False):
-    """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
-    `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
-    writer is not that reviewer. Otherwise a branch that holds a design pull (opener.design_pulls; none when the store
-    cannot be read) is refused until it claims the scope, and then the host's reader (ctx.agent_review) is asked once and the landing judge
-    (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
-    place = ctx.place(target)
-    if code or place.kind != repo.LINKED:
-        return None
-    real, top = jail.real(target), jail.real(place.top)
-    rel = fwd(real[len(top):]).strip('/').lower() if jail.inside(real, top) else None   # outside its top: source
-    if rel is not None and (rel.endswith('.md') or rel.startswith('docs/') or kconfig.policy.is_test_path(rel)):
-        return None
-    from . import gaterole
-    if gaterole.may_allow(event, ctx):
-        return None
-    from kitlib.records import design_review as dr
-    branch, git_dir, writer = ctx._head_branch(target)[0], place.git_dir, getattr(event, 'agent', None)
-    if branch:
-        rid, done = dr.read_pointer(git_dir), dr.read_pass(git_dir)
-        if rid and done and done['reviewer'] == rid and done['branch'] == branch and writer != rid and \
-                dr.file_sha256(done['file'])[0] == done['sha256']:
-            return None
-        from kitlib.backlog import opener
-        held = opener.design_pulls(place.top, branch)[0] or []
-        if held:
-            return refuse('design-first', role, '%s: the branch %s of the worktree %s holds %s as a design pull '
-                          '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
-                          DESIGN_PULL_INSTEAD % held[0])
-        from kitlib.landing import verdicts
-        design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
-                                         sha=dr.file_sha256)
-        if why is None:
-            try:
-                dr.write_pass(git_dir, rid, branch, design[0], design[1])
-            except OSError:
-                pass
-            return None
-    else:
-        why = 'its HEAD is detached'
-    return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design review: %s.'
-                  % (what, branch or '(none)', fwd(place.top), why),
-                  DESIGN_FIRST_INSTEAD % fwd(os.path.abspath(os.path.join(git_dir, dr.POINTER))))
 
 
 # the rules a write the guard cannot place would otherwise be refused under (unplaced())

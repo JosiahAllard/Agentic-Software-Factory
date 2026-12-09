@@ -6,6 +6,7 @@ Parity: a refusal runs both calls on one state, which neither changes; a call th
 commit, a merge) runs through the tool, the fixture is put back, and the kitlib call runs on the
 same state, the lines compared with commit hashes masked.
 """
+import json
 import os
 import re
 import unittest
@@ -15,7 +16,10 @@ from kitlib.commit import run as C
 from kitlib.host import sessionmark
 from kitlib.kitmcp import server as srv
 from tests.commit import test_commit as TC
+from tests.commit import test_commit_narrowed as TN
+from tests.gitfixture import real_fixture
 from tests.home import machine_config
+from tests.realgit import real_git
 from tests.syncbase import test_sync as TS
 
 WORKER = {sessionmark.ENV: 'worker'}         # its role file lists mcp-kit-git
@@ -60,8 +64,8 @@ class Parity:
         return payload['error']
 
 
-class CommitParity(Parity, TC.LinkedCase):
-    """commit: kitlib.commit.run.commit as tools/commit.py calls it."""
+class CommitWorld(Parity, TC.LinkedCase):
+    """commit's fixture: kitlib.commit.run.commit as tools/commit.py calls it."""
 
     def setUp(self):
         super().setUp()
@@ -76,6 +80,9 @@ class CommitParity(Parity, TC.LinkedCase):
     def direct(self, subject='s', paths=(), body=None, model=None, allow_empty=False, checkout=None):
         return C.commit(C.request(checkout or self.top, subject, paths, b=body or '', model=model,
                                   provider=HOST, allow_empty=allow_empty, cwd=self.top, env=WORKER))
+
+
+class CommitParity(CommitWorld):
 
     def test_usage_errors(self):
         self.put('a.py', 'x\n')
@@ -99,6 +106,33 @@ class CommitParity(Parity, TC.LinkedCase):
         self.assertIn('nothing', self.same_refusal('commit', subject='s', paths=['seed.txt'], model='M').lower())
         self.put('CLAUDE.md', 'x\n')                   # owner-only: an agent commit never carries it
         self.assertIn('CLAUDE.md', self.same_refusal('commit', subject='s', paths=['CLAUDE.md'], model='M'))
+        self.assertIn('git add failed', self.same_refusal('commit', subject='s', paths=['missing.txt'], model='M'))
+
+    def test_a_foreign_staged_file(self):
+        self.put('a.py', 'x\n')
+        self.put('b.py', 'y\n')
+        self.git('add', '--', 'b.py')
+        self.assertIn('already staged and not in your list (another session?): b.py',
+                      self.same_refusal('commit', subject='s', paths=['a.py'], model='M'))
+
+    def test_an_unsynced_merge_in_progress(self):
+        side = self.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'unpushed')
+        self.git('merge', '-q', '--no-ff', '--no-commit', side)
+        self.put('a.txt', 'mine\n')
+        self.assertIn('refused: the merge in progress brings in %s' % side[:7],
+                      self.same_refusal('commit', subject='s', paths=['a.txt'], model='M'))
+
+    def test_a_failed_doc_budget_verdict(self):
+        # Advice after the commit, not a refusal: both calls commit (code 0) and say the same.
+        TC.TheDocBudgetVerdict.stub(self, 1, 'DOC BUDGET FAILED: too long')
+        self.put('docs/a.md', 'x\n')
+        payload, is_error = self.tool('commit', subject='s', paths=['docs/a.md'], model='M')
+        self.assertFalse(is_error, payload)
+        self.put('docs/a.md', 'y\n')
+        want = self.direct(subject='s', paths=['docs/a.md'], model='M')
+        self.assertEqual((payload['code'], masked(payload['lines'])), (want.code, masked(want.lines)))
+        self.assertEqual(want.code, 0, want.lines)
+        self.assertIn('fix it in a follow-up commit', '\n'.join(want.lines))
 
     def test_a_machine_path_in_the_message_and_staged(self):
         machine_config(self.home, {'machine_path_folders': ['GitHub']})
@@ -148,13 +182,17 @@ class CommitParity(Parity, TC.LinkedCase):
         self.assertIn('Claude Env Model <noreply@anthropic.com>', self.message())
 
 
-class ToolOnly(Parity, TC.LinkedCase):
-    """The tool's own checks, before any kitlib call."""
+class NarrowedParity(CommitWorld, TN.NarrowedCase):
 
-    def setUp(self):
-        super().setUp()
-        self.top = os.path.realpath(self.wt)
-        self.server = srv.Server('kit-git', environ=WORKER, host=HOST)
+    def test_a_path_given_to_another_record(self):
+        self.narrowed_pair()
+        self.put('kit/b/x.py', 'x\n')
+        self.assertIn('REFUSED: needs kit/b/x.py, held by L-ONE on kit/l (narrowed for C-ONE)',
+                      self.same_refusal('commit', subject='s', paths=['kit/b/x.py'], model='M'))
+
+
+class ToolOnly(CommitWorld):
+    """The tool's own checks, before any kitlib call."""
 
     def state(self):
         return self.head(), self.git('status', '--porcelain', '--untracked-files=all')
@@ -292,6 +330,30 @@ class SyncParity(SyncWorld):
         payload = self.writes_alike(target)
         self.assertEqual(payload['code'], syncbase.FAILED, payload)
         self.assertTrue(any('docs/rows.md' in line for line in payload['lines']), payload)
+
+    def test_a_configured_remote_that_is_not_a_rev(self):
+        target = self.stage_clean()
+        self.write('.kit.json', json.dumps({'repo': {'main_branch': 'master', 'remote': '-x'}}))
+        self.assertIn("sync_base: refused: not a rev: '-x'", self.same_refusal('sync_base', target=target, model='M'))
+
+    def test_regrowth(self):
+        target = TS.Regrowth.stage_regrowth(self)
+        payload = self.writes_alike(target)
+        self.assertEqual(payload['code'], syncbase.FAILED, payload)
+        self.assertIn('REGROWTH - the base deleted text', '\n'.join(payload['lines']))
+
+
+@real_fixture('the same fixture as tests/syncbase/test_sync.py OwnerOnlyFiles')
+@real_git('merge-tree, check-attr and merge-base --all over a three-way merge')
+class SyncOwnerOnly(SyncWorld, TS.OwnerCase):
+    """An owner-only change the merge would carry: both calls merge, refuse and abort the merge."""
+
+    def test_an_unapproved_branch_change_is_refused_and_aborted(self):
+        self.approve()
+        target = self.stage(TS.OwnerCase.bottom(self), TS.OwnerCase.top(self))
+        text = self.same_refusal('sync_base', target=target, model='M')
+        self.assertIn('owner-only %s' % self.F, text)
+        self.assertIn('The merge was aborted: nothing was merged.', text)
 
 
 

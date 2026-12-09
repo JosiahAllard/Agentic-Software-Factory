@@ -91,8 +91,8 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   stay lazy.
 - Rows inside a server (ledger_add, verdict_carry) are roles.py rows, not checked by the grant. A
   backlog tool's row is checked by the shared kitlib function. ledger_add's row (`ledger-add`, the
-  leads) is checked in its kitmcp handler (`policy.refusal`, worded as `policy.check` words a
-  refusal), not in the shared ledger function: the ledger (services) cannot import the backlog
+  leads) is checked in its kitmcp handler (`policy.role_refusal`, the text `policy.check` raises),
+  not in the shared ledger function: the ledger (services) cannot import the backlog
   (work), and the ledger CLI checks no role.
 
 ## Caller identity per host

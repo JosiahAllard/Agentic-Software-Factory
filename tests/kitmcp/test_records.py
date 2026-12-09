@@ -16,7 +16,7 @@ from unittest import mock
 from kitlib.backlog import errors as berr
 from kitlib.backlog import opener, policy, roles
 from kitlib.backlog import store as smod
-from kitlib.host import sessionmark
+from kitlib.host import registry, sessionmark
 from kitlib.kitmcp import records
 from kitlib.kitmcp import server as srv
 from kitlib.ledger import rulebook
@@ -302,6 +302,40 @@ class Ledger(Case):
         with mock.patch.object(lwrite, 'add_entry', return_value=got._replace(warnings=[], sha=None, pushed=None)) as add:
             self.ok(server, 'ledger_add', **self.ENTRY)
         self.assertIsNone(add.call_args[1]['commit'])
+
+    def test_with_no_entry_host_the_commit_host_is_pm_kit_host_else_the_default(self):
+        """The plugin entry passes no host (mcp/kit_server.py): the server environment's
+        PM_KIT_HOST names it, blank or unset is the hosts.json default; this process's own
+        PM_KIT_HOST is never read."""
+        got = lwrite.Written(rid(4), [], 'abc1234', None)
+        self.server(OWNER)
+        other = next(name for name in registry.load() if name != registry.default())
+        os.environ[registry.ENV] = other            # this process's: not the server's
+        for value, want in ((other, other), ('', registry.default()), (None, registry.default())):
+            with self.subTest(value=value):
+                env = dict(self.env, **OWNER)
+                env.pop(registry.ENV, None)
+                if value is not None:
+                    env[registry.ENV] = value
+                server = srv.Server('kit-records', environ=env)
+                with mock.patch.object(lwrite, 'add_entry', return_value=got) as add:
+                    self.ok(server, 'ledger_add', commit=True, **self.ENTRY)
+                self.assertEqual(add.call_args[1]['commit'].provider, want)
+
+    def test_a_host_name_hosts_json_lacks_is_usage_and_nothing_is_written(self):
+        self.server(OWNER)
+        for env, host in (({registry.ENV: 'no-such-host'}, None), ({}, 'no-such-host')):
+            with self.subTest(env=env, host=host):
+                server = srv.Server('kit-records', environ=dict(self.env, **dict(OWNER, **env)), host=host)
+                with mock.patch.object(lwrite, 'add_entry') as add:
+                    err = self.error(server, 'ledger_add', 'usage', push=True, **self.ENTRY)
+                self.assertTrue(err['message'].startswith('host: '), err)
+                self.assertIn('no-such-host', err['message'])
+                add.assert_not_called()
+        with mock.patch.object(lwrite, 'add_entry', return_value=lwrite.Written(rid(4), [], None, None)) as add:
+            self.ok(srv.Server('kit-records', environ=dict(self.env, **dict(OWNER, **{registry.ENV: 'no-such-host'}))),
+                    'ledger_add', **self.ENTRY)      # no commit: no host is read
+        add.assert_called_once()
 
 
 class Errors(Case):

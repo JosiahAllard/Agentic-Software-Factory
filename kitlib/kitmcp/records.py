@@ -10,8 +10,11 @@ an error result (server.refusal: usage, not-found, failed, refused).
 
 ledger_add is `ledger.py add` through kitlib.ledger.write (rule_change, add_entry), with the
 CLI's lines (the id, each `warning:`, `commit <sha>`, the push line) and no `when` or host: the
-host is the entry's. Its role check is the roles.py `ledger-add` row (the leads), made here before
-anything is read; the ledger CLI checks no role.
+commit's host is the entry's (Caller.host), else PM_KIT_HOST, else the hosts.json default. Its
+role check is the roles.py `ledger-add` row (the leads), made here before anything is read; the
+ledger CLI checks no role. Known limit: the role is the mark of the session that started the
+server, so a subagent of a coordinator session whose role lists mcp-kit-records (a builder, the
+docs writer) passes as the coordinator.
 
 Each takes `checkout` (an absolute path to any checkout; the record store is the one backlog.py
 -C <checkout> opens, and the branch the checkout's own: no `--as`) and the verb's own words
@@ -34,8 +37,9 @@ from .server import checkout, result, tool_error
 READ_ONLY = False
 INSTRUCTIONS = ('The kit\'s backlog record writes (docs/mcp-port.md F2): add, pull, set, block, unblock, '
                 'release, close and retire, each as backlog.py runs it (the same role check, refusals and '
-                'audit line), and ledger_add, as ledger.py add runs it (the coordinator and the owner '
-                'only). Each takes `checkout`, an absolute path to a checkout. Rows only the owner may '
+                'audit line), and ledger_add, as ledger.py add runs it (the roles.py ledger-add row, '
+                'read from the mark of the session that started this server: the coordinator and the '
+                'owner, and so a subagent of a coordinator session too). Each takes `checkout`, an absolute path to a checkout. Rows only the owner may '
                 'take are refused here for everyone.')
 
 # The tools, in order: backlog_<verb>, then ledger_add.
@@ -145,7 +149,8 @@ def _ledger_schema():
 # name -> (description, input schema)
 TOOLS = {'backlog_' + verb: (_SAYS[verb], _schema(verb)) for verb in VERBS}
 TOOLS['ledger_add'] = ('Append one rulings-ledger entry, with its rule change and commit when asked '
-                       '(ledger.py add). The coordinator and the owner only.', _ledger_schema())
+                       '(ledger.py add). The roles.py ledger-add row: the coordinator and the owner '
+                       '(by the session that started this server).', _ledger_schema())
 
 
 def _strings(args):
@@ -202,27 +207,22 @@ def t_backlog_retire(args, caller):
 
 
 def _ledger_refusal(environ):
-    """The roles.py refusal of the `ledger-add` row for the session whose environment is `environ`,
-    worded as policy.check words a backlog write's; None when its role may take the row. A
-    roles.py with no such row refuses every role (policy.refusal of no row: fail closed). The
-    check is here, not in kitlib.ledger.write.add_entry: the ledger (services) cannot import the
-    backlog (work)."""
+    """The roles.py refusal of the `ledger-add` row for the session whose environment is `environ`
+    (policy.role_refusal, the text policy.check raises for a backlog write); None when its role may
+    take the row. A roles.py with no such row refuses every role (policy.refusal of no row: fail
+    closed). The check is here, not in kitlib.ledger.write.add_entry: the ledger (services) cannot
+    import the backlog (work)."""
     from kitlib.backlog import policy, roles
-    from kitlib.host import sessionmark
-    role = policy.cli_role(environ)
-    text = policy.refusal(role, [n for n in (LEDGER_ROW,) if n in roles.ACTIONS])
-    if not text:
-        return None
-    why = policy.unowned() if role is None and sessionmark.mark(environ) is None else None
-    return '%s (kitlib/backlog/roles.py)%s; ask a session whose role may' % (
-        text, '; unmarked but not the owner: %s' % why if why else '')
+    return policy.role_refusal(policy.cli_role(environ), [n for n in (LEDGER_ROW,) if n in roles.ACTIONS],
+                               environ)
 
 
 def t_ledger_add(args, caller):
     """ledger.py add: the role check (the `ledger-add` row), then the rule's words
     (write.rule_change), then kitlib.ledger.write.add_entry with `here` the checkout. The host for
-    the commit trailer is the entry's (Caller.host), else the hosts.json choice over the server's
-    environment."""
+    the commit trailer is the entry's (Caller.host; the plugin entry passes none), else PM_KIT_HOST
+    in the server's environment, else the hosts.json default (registry.choose); a name hosts.json
+    lacks is usage."""
     from kitlib.host import registry
     from kitlib.ledger import views
     from kitlib.ledger import write as lwrite
@@ -237,7 +237,7 @@ def t_ledger_add(args, caller):
     commit = None
     if args.get('commit') or args.get('push'):
         try:
-            host = caller.host or registry.choose(None, caller.environ)
+            host = registry.choose(caller.host, caller.environ)
         except registry.RegistryError as e:
             raise Usage('host: %s' % e) from None
         commit = lwrite.Commit(bool(args.get('push')), args.get('title'), bool(args.get('branch_ok')),

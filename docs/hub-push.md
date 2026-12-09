@@ -124,7 +124,7 @@ store's git push (the `push` setting).
   checked against the record's creation time, and never logged or stored. The hub listens nowhere, so the
   message names no sender (no `from`) and the session has no address to reply to; a made-up one failed
   the session's reply with ENOENT on Linux. A push with no `from` is taken and answered in the session,
-  live on Windows (KIT-LINUX-PEER-REPLY-ADDRESS) and on Linux (Claude Code 2.1.339).
+  live on Windows and on Linux (the Linux run on Claude Code 2.1.339).
   The hub publishes no registry record of its own and gets no
   receipt: `written` means the bytes reached the pipe, not that the session read them. Two live sessions of one name: the one `pipes.json` names, else the newest, logged
   `ambiguous`. The key `pm` (an older hub's outbox entry) is no key of its own: it resolves as any

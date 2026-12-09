@@ -131,7 +131,7 @@ class SyncCase(unittest.TestCase):
 
     # -- running ----------------------------------------------------------------------------
     def sync(self, target, path=None, base=None, model=None):
-        return syncbase.sync(path or self.repo, target, model or self.MODEL, '--model', base)
+        return syncbase.sync(path or self.repo, target, model or self.MODEL, base)
 
     def out(self, outcome):
         return '\n'.join(outcome.lines)
@@ -399,7 +399,7 @@ class UsageAndTarget(SyncCase):
         done = self.cli(target)
         out = done.stdout + done.stderr
         self.assertEqual(done.returncode, 2, out)
-        self.assertIn('usage:', out)
+        self.assertIn('USAGE:', done.stdout)
         self.assertIn('--model', out)
         self.assertNotIn('efused', out)
         self.assertNotIn('conflict_advice()', out, 'the usage error is not the whole docstring')
@@ -411,8 +411,8 @@ class UsageAndTarget(SyncCase):
         done = self.cli(self.stage_clean(), '--host', 'claude')
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertIn('USAGE: %s\n' % attribution.resolve_model(False, None, {}, 'claude')[2],
-                      done.stderr)
-        self.assertIn('--model "<model name>"', done.stderr)
+                      done.stdout)
+        self.assertIn('--model "<model name>"', done.stdout)
 
     def test_a_blank_model_is_the_same_usage_error(self):
         target = self.stage_clean()
@@ -813,7 +813,7 @@ class WaitsForALandingInFlight(SyncCase):
 
     def sync_on(self, target, t, wait=True):
         said = []
-        done = syncbase.sync(self.repo, target, self.MODEL, '--model', None, wait=wait,
+        done = syncbase.sync(self.repo, target, self.MODEL, None, wait=wait,
                              say=said.append, sleep=t.sleep, clock=t.clock)
         return done, self.out(done), said
 

@@ -949,6 +949,95 @@ class KitGrant(unittest.TestCase):
         self.assertEqual(self.verdict(read, environ={}, profile=CODEX.profile), ('allow', None))
 
 
+class KitGitGrant(unittest.TestCase):
+    """kit-mcp-grant's kit-git arm (rolepolicy._git_grant), always on (guard.role_policy off here):
+    a role whose mode is read, test or lander is refused though `capabilities: all` lists the server,
+    the mode read from the roles table, then the role file, never through mode() (None for kit-git
+    and with the switch off); `checkout` must be a linked worktree of the session's repository
+    (jail.sibling): its own or a sibling, never the main checkout, another repository's worktree or
+    the PM data worktree."""
+    files = {'worker': ('write', '[read, edit, mcp-kit, mcp-kit-git]'), 'consultant': ('read', 'all'),
+             'test-runner': ('test', 'all'), 'lander': ('lander', 'all'), 'pm': (None, 'all'),
+             'analyst': ('read', '[read, mcp-kit]')}
+
+    def setUp(self):
+        from .test_jail import JailWorld
+        self.w = JailWorld()
+        self.addCleanup(self.w.cleanup)
+        folder = os.path.join(self.w.kit_dir, 'content', 'roles')
+        os.makedirs(folder)
+        for name, (m, caps) in self.files.items():
+            with open(os.path.join(folder, name + '.md'), 'wb') as f:
+                f.write(('---\nname: %s\ndescription: A test role.\ntier: light\nsandbox: workspace-write\n%s'
+                         'capabilities: %s\n---\nbody\n' % (name, 'mode: %s\n' % m if m else '', caps)).encode())
+
+    def call(self, role, checkout, tool='commit', cwd=None):
+        from kitlib.host import agentname
+        fmt = self.w.ctx().host_profile().mcp_tool_format
+        return Action('mcp', tool=fmt.format(plugin='pm-kit', server='kit-git', tool=tool), cwd=cwd or self.w.wt,
+                      agent='a1', agent_role=agentname.bare('pm-kit:' + role), params={'checkout': checkout})
+
+    def verdict(self, action):
+        d = decide(action, self.w.ctx())
+        return d.verdict, d.rule or None, d.reason
+
+    def test_a_no_edit_mode_is_refused_with_the_role_policy_off(self):
+        self.assertFalse(rolepolicy.enabled(self.w.ctx().config(self.w.wt)))      # the switch is off
+        for role, m in (('consultant', 'read'), ('test-runner', 'test'), ('lander', 'lander')):
+            for tool in ('commit', 'sync_base'):
+                with self.subTest(role=role, tool=tool):
+                    a = self.call(role, self.w.wt, tool)
+                    self.assertEqual(rolepolicy.mode(a, self.w.ctx()), (None, None))   # never read through mode()
+                    verdict, rule, reason = self.verdict(a)
+                    self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+                    self.assertIn('the %s role (mode %s) edits nothing' % (role, m), reason)
+
+    def test_the_roles_table_mode_comes_before_the_role_file(self):
+        self.w.kit({'repo': {'name': 'demo', 'push_block': True},
+                    'roles': {'worker': {'mode': 'read', 'why': 'test'}, 'consultant': {'mode': 'write', 'why': 'test'}}})
+        self.assertEqual(self.verdict(self.call('worker', self.w.wt))[:2], ('deny', 'kit-mcp-grant'))
+        self.assertEqual(self.verdict(self.call('consultant', self.w.wt))[:2], ('allow', None))
+
+    def test_a_write_role_that_lists_the_server_reaches_its_own_and_a_sibling_worktree(self):
+        for role in ('worker', 'pm'):
+            for target in (self.w.wt, self.w.sib, os.path.join(self.w.sib, 'sub')):
+                with self.subTest(role=role, target=target):
+                    self.assertEqual(self.verdict(self.call(role, target))[:2], ('allow', None))
+
+    def test_a_checkout_outside_the_sessions_worktrees_is_refused(self):
+        self.w.user_config({'pm_data': {'path': self.w.data}})
+        for name, target in (('main checkout', self.w.main), ('another repository', self.w.foreign),
+                             ('PM data worktree', self.w.data), ('relative', '.claude/worktrees/sib'),
+                             ('none', None), ('outside git', self.w.plain)):
+            for tool in ('commit', 'sync_base'):
+                with self.subTest(name, tool=tool):
+                    verdict, rule, reason = self.verdict(self.call('worker', target, tool))
+                    self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+                    self.assertIn('acts only on a linked worktree', reason)
+                    self.assertIn('Instead: Name %s as `checkout`' % self.w.wt, reason)
+
+    def test_a_role_that_does_not_list_the_server_is_still_refused_by_the_grant(self):
+        verdict, rule, reason = self.verdict(self.call('analyst', self.w.wt))
+        self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)   # mode read: the arm first
+        self.w.kit({'repo': {'name': 'demo', 'push_block': True}, 'roles': {'analyst': {'mode': 'write', 'why': 't'}}})
+        verdict, rule, reason = self.verdict(self.call('analyst', self.w.wt))
+        self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+        self.assertIn('mcp-kit-git', reason)
+
+    def test_codex_names(self):
+        from hosts.codex.adapter import ADAPTER as CODEX
+        fmt = CODEX.profile.mcp_tool_format
+        a = Action('mcp', tool=fmt.format(plugin='pm-kit', server='kit-git', tool='commit'), cwd=self.w.wt,
+                   params={'checkout': self.w.main})
+        self.assertEqual(a.tool, 'mcp__kit-git__commit')
+        ctx = self.w.ctx(environ={context.ROLE_ENV: 'worker'}, profile=CODEX.profile)
+        self.assertEqual(decide(a, ctx).rule, 'kit-mcp-grant')
+        ok = Action('mcp', tool=a.tool, cwd=self.w.wt, params={'checkout': self.w.wt})
+        self.assertEqual(decide(ok, ctx).verdict, 'allow')
+        consultant = self.w.ctx(environ={context.ROLE_ENV: 'consultant'}, profile=CODEX.profile)
+        self.assertEqual(decide(ok, consultant).rule, 'kit-mcp-grant')
+
+
 class RoleFiles(Base):
     """With the switch on, a role the roles table gives no mode takes its role file's."""
     modes = {'reviewer': 'write'}

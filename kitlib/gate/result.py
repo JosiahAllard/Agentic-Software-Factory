@@ -449,10 +449,10 @@ class Run(object):
 
 
 def read_path(path):
-    """`(record, None)`, `(None, 'none')` when there is none, or `(None, why)`."""
+    """`(record, None)`, `(None, 'none')` when there is none, or `(None, why)`. A refused open
+    (PermissionError: the record is being replaced) is waited out as _put's replace is."""
     try:
-        with open(path, encoding='utf-8') as f:
-            rec = json.loads(f.read())
+        rec = json.loads(fsreplace.read_text(path, wait=REPLACE_WAIT, pause=RETRY_SLEEP))
     except FileNotFoundError:
         return None, 'none'
     except (OSError, ValueError) as e:

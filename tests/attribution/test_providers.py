@@ -27,8 +27,6 @@ class Providers(unittest.TestCase):
 
     def test_codex_never_uses_claude_environment_model(self):
         self.assertIsNotNone(attribution.resolve_model(False, None, {'CLAUDE_AGENT_MODEL': 'Opus'}, 'codex')[2])
-        with self.assertRaises(ValueError):
-            syncbase.resolve_model(None, {'CLAUDE_AGENT_MODEL': 'Opus'}, 'codex')
 
     def test_openai_trailer_classifier_requires_codex_and_a_model(self):
         accepted = 'Codex gpt-6.1-sol <noreply@openai.com>'

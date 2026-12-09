@@ -46,8 +46,8 @@ CEILINGS = {
     'place.py': 360,
     'prepush.py': 582,
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
-    'rolepolicy.py': 662,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
-    'rules.py': 736,
+    'rolepolicy.py': 660,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
+    'rules.py': 735,
     'rules_base.py': 491,
     'rules_edit.py': 1150,    # design-first moved out to design_first.py; the design-record rule went
     'rules_gitcommit.py': 413,

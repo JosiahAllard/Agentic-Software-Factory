@@ -8,6 +8,7 @@
       "mcp__plugin_pm-kit_kit",
       "mcp__plugin_pm-kit_kit-records",
       "mcp__plugin_pm-kit_kit-coord",
+      "mcp__plugin_pm-kit_kit-git",
       "PowerShell(tools\\blender.cmd *)",
       "Bash(tools/blender.cmd *)",
       "Bash(./tools/blender.cmd *)"

@@ -125,7 +125,7 @@ class FakeHostSlot(unittest.TestCase):
         payload = {'cwd': 'C:/r', 'call': {'name': 'write_file', 'input': {'path': 'C:/r/a.py'}}}
         seen = []
 
-        def decide(action, ctx=None, environ=None, profile=None, review=None):
+        def decide(action, ctx=None, environ=None, profile=None, review=None, off=()):
             seen.append((action, profile()))
             return Decision('ask', 'r', 'owner')
         code, out = self.run_entry('before_tool', payload, decide)

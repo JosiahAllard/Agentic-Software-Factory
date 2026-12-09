@@ -2,7 +2,7 @@
 and its rule. The rules have run on what the parser did read; check() then looks at the raw text
 (parsed.text), so an unreadable line is never a way around a rule and a plain line is never denied
 by it. A refusal standing for a run the guard could not read is rules.KEPT's (`unreadable-kept`, a deny);
-`unreadable`, `heavy` and `unplaced` warn by default (kitlib.guard.modes).
+`unreadable`, `unreadable-match` (its text matches a rule), `heavy` and `unplaced` warn by default (kitlib.guard.modes).
 """
 import fnmatch
 import os
@@ -414,7 +414,7 @@ def check(event, ctx, cwd, role, parsed):
         if d is not None:
             return rules.reworded(d, '%s %s' % (why, d.reason))
         last, alt = plainly(ctx, parsed)
-        return rules.refuse('unreadable', role, '%s Its text matches the %s rule.%s' % (why, rule, last), alt)
+        return rules.refuse('unreadable-match', role, '%s Its text matches the %s rule.%s' % (why, rule, last), alt)
 
     owner = rules.is_owner_session(event, ctx)
     for rule, pat, what in () if owner else NAMED:

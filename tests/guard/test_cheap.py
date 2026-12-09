@@ -285,6 +285,10 @@ class Dropped(World):
     def busy_wait(self):
         return W.bash('while ! test -f done.txt; do sleep 5; done', self.w.wt, sub=True)
 
+    # unreadable's maker: an unreadable text that matches a rule, refused as unreadable-match, which
+    # takes unreadable's mode (modes.FOLLOWS)
+    RULE = {'unreadable': 'unreadable-match'}
+
     def unreadable(self):
         return W.bash("echo 'x ; git merge kit/wt", self.w.main)
 
@@ -310,7 +314,7 @@ class Dropped(World):
             with self.subTest(name):
                 d = self.decide(make())
                 self.assertEqual((d.verdict, d.rule), ('allow', rules.WARNED), d.reason)
-                self.assertIn('rule=%s' % name, d.reason)
+                self.assertIn('rule=%s role=' % self.RULE.get(name, name), d.reason)
 
     def test_the_kept_rules_still_judge_the_line(self):
         # an unreadable line: the fallback reads the matching part again (git-checkout in main)
@@ -331,7 +335,14 @@ class Dropped(World):
                            ('unreadable', self.unreadable), ('git-alias', self.alias)):
             with self.subTest(name):
                 d = self.decide(make())
-                self.assertEqual((d.verdict, d.rule), ('deny', name), d.reason)
+                self.assertEqual((d.verdict, d.rule), ('deny', self.RULE.get(name, name)), d.reason)
+
+    def test_the_owners_own_entry_for_a_following_rule_wins(self):
+        # unreadable set to deny, unreadable-match named warn: the match only warns
+        self.w.user_config({'guard_rules': {'unreadable': 'deny', 'unreadable-match': 'warn'}})
+        d = self.decide(self.unreadable())
+        self.assertEqual((d.verdict, d.rule), ('allow', rules.WARNED), d.reason)
+        self.assertIn('rule=unreadable-match role=', d.reason)
 
 
 class InlineAliasJudged(unittest.TestCase):
@@ -723,7 +734,7 @@ class HookRunner(unittest.TestCase):
 
         class Guard(object):
             @staticmethod
-            def decide(a, environ=None, profile=None, review=None):
+            def decide(a, environ=None, profile=None, review=None, off=()):
                 return next(it)
 
         class Adapter(object):

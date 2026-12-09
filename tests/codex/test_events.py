@@ -56,18 +56,53 @@ class Shell(unittest.TestCase):
         self.assertEqual(parse('PreToolUse', bash('Get-Location', 'pwsh')).shell, 'powershell')
         self.assertEqual(parse('PreToolUse', event('PowerShell', {'command': 'Get-Location'})).shell, 'powershell')
 
-    def test_the_default_dialect_follows_the_platform(self):
-        ev = event('shell_command', {'command': 'pwd'})
-        for name, want, named in (('windows', 'powershell', 'PowerShell or Git Bash'),
-                                  ('linux', 'bash', 'explicit bash shell')):
-            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+    def test_a_call_that_names_no_shell_is_read_in_each_shell_default_first(self):
+        """Codex's payload drops the shell (T-719): no refusal, one Action per reading."""
+        text = "Get-Content -Raw -LiteralPath 'a.txt'\r\ngit status"
+        cmd_first = "cmd /c 'Get-Content -Raw -LiteralPath ''a.txt'''"
+        for tool, key in (('Bash', 'command'), ('shell_command', 'command'), ('exec_command', 'cmd')):
+            with self.subTest(tool=tool, platform='windows'), mock.patch('kitlib.platform.NAME', 'windows'):
+                got = parse('PreToolUse', event(tool, {key: text}))
+                self.assertIsInstance(got, tuple)
+                self.assertEqual([(a.reading, a.shell, a.command) for a in got],
+                                 [('PowerShell', 'powershell', text), ('bash', 'bash', text),
+                                  ('cmd.exe', 'powershell', cmd_first)])
+                self.assertFalse(any(isinstance(a, CodexAction) for a in got))
+                self.assertEqual({(a.kind, a.tool, a.cwd) for a in got}, {('shell', tool, CWD)})
+            with self.subTest(tool=tool, platform='linux'), mock.patch('kitlib.platform.NAME', 'linux'):
+                got = parse('PreToolUse', event(tool, {key: text}))
+                self.assertEqual([(a.reading, a.shell) for a in got], [('bash', 'bash'), ('PowerShell', 'powershell')])
+
+    def test_cmd_reads_only_the_first_line_and_a_blank_one_not_at_all(self):
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            got = parse('PreToolUse', event('Bash', {'command': '\r\necho a > b'}))
+            self.assertEqual([a.reading for a in got], ['PowerShell', 'bash'])
+            got = parse('PreToolUse', event('Bash', {'command': 'echo a ^\necho b > c'}))
+            self.assertEqual(got[2].command, "cmd /c 'echo a ^'")
+
+    def test_a_named_shell_or_the_powershell_tool_gives_one_action(self):
+        for ev in (bash('pwd', 'bash.exe'), event('PowerShell', {'command': 'Get-Location'})):
+            with self.subTest(ev=ev):
                 a = parse('PreToolUse', ev)
-                self.assertEqual(a.shell, want)
-                self.assertIn(named, a.refusal)
-                self.assertEqual('PowerShell' in a.refusal, name == 'windows')
+                self.assertIsInstance(a, Action)
+                self.assertEqual(a.reading, '')
+
+    def test_a_readings_hint(self):
+        from hosts.codex.adapter.events import reading_hint
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            got = parse('PreToolUse', event('Bash', {'command': "cat <<'EOF'\nx\nEOF"}))
+            self.assertEqual([reading_hint(a) for a in got],
+                             ['use a PowerShell here-string piped into its cmdlet, or apply_patch',
+                              'if this is PowerShell, pipe the here-string into its cmdlet or use apply_patch',
+                              'put & | < > inside double quotes'])
+            self.assertEqual(reading_hint(parse('PreToolUse', event('Bash', {'command': 'pwd'}))[0]), '')
+            self.assertEqual(reading_hint(parse('PreToolUse', bash('pwd', 'bash.exe'))), '')
+        with mock.patch('kitlib.platform.NAME', 'linux'):
+            got = parse('PreToolUse', event('Bash', {'command': 'pwd'}))
+            self.assertEqual([reading_hint(a) for a in got], ['', ''])
 
     def test_an_unreadable_interpreters_refusal_follows_the_platform(self):
-        """As the no-shell refusal does: PowerShell or Git Bash on Windows, bash on Linux."""
+        """PowerShell or Git Bash on Windows, bash on Linux."""
         for name, use in (('windows', '; use PowerShell or Git Bash'), ('linux', '; use bash')):
             with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
                 a = parse('PreToolUse', bash('pwd', 'fish'))
@@ -76,9 +111,8 @@ class Shell(unittest.TestCase):
                 self.assertIn("'fish'", a.refusal)
                 self.assertEqual('PowerShell' in a.refusal, name == 'windows')
 
-    def test_a_missing_or_unknown_interpreter_carries_a_refusal(self):
-        for ev, shell in ((event('Bash', {'command': 'pwd'}), 'powershell'), (bash('dir', 'cmd.exe'), 'powershell'),
-                          (bash('x', 3), None), (event('shell_command', {'command': 'Get-Location'}), 'powershell')):
+    def test_an_unknown_interpreter_carries_a_refusal(self):
+        for ev, shell in ((bash('dir', 'cmd.exe'), 'powershell'), (bash('x', 3), None)):
             with self.subTest(ev=ev):
                 a = parse('PreToolUse', ev)
                 self.assertIsInstance(a, CodexAction)
@@ -101,6 +135,9 @@ class Shell(unittest.TestCase):
                 a = parse('PreToolUse', event('exec_command', dict(data, shell='pwsh.exe')))
                 self.assertEqual((a.kind, a.shell, a.command), ('shell', 'powershell', data['cmd']))
                 self.assertTrue(a.refusal)
+                with self.subTest(shell=None):      # every reading of a call that names no shell carries it
+                    got = parse('PreToolUse', event('exec_command', data))
+                    self.assertTrue(got and all(isinstance(r, CodexAction) and r.refusal for r in got))
         for data in ({'cmd': ''}, {'cmd': 3}, {'cmd': [3]}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 parse('PreToolUse', event('exec_command', dict(data, shell='pwsh.exe')))

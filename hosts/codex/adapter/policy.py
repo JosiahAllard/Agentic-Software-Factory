@@ -15,7 +15,9 @@ only by the shared rules, which count it as an agent session and never as the ow
     host-shell-patch  a shell command that runs apply_patch: a patch sent through the shell is not
                       seen as the edits it makes; the native apply_patch tool is (events.parse).
     host-shell        a call whose shape the guard cannot fully judge (events.CodexAction refusal:
-                      no named shell, cmd.exe, a TTY, input fed to a command or a running process).
+                      a named cmd.exe or unreadable shell, a TTY, input fed to a command or a
+                      running process). A call that names no shell is not refused here: events.parse
+                      reads it in each shell it may run in, and the guard judges every reading.
     host-role-edit    an edit inside the session's own checkout by a read, test or lander role (its
                       role file's mode), unless its role file's `writes` names the file: whatever the
                       repository's guard.role_policy says, since Codex agent files carry no tool

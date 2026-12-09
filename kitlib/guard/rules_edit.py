@@ -703,9 +703,14 @@ DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no s
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design review (docs/guard-rules.md
     `design-first`): the pass record (design_review.read_pass) passes when it holds the pointer's reviewer, the branch and the design file's hash now and the
-    writer is not that reviewer. Otherwise a branch that holds a design pull (opener.design_pulls; none when the store
-    cannot be read) is refused until it claims the scope, and then the host's reader (ctx.agent_review) is asked once and the landing judge
-    (verdicts.design_go) decides; a pass is written to the pass record, an OSError there ignored (it is a cache)."""
+    writer is not that reviewer. Otherwise a branch that holds a design pull (opener.branch_designs; none when the store
+    cannot be read) is refused until it claims the scope. A branch that holds a record with a design approval
+    (`design_by`) is decided by the record: it passes when every such record's `## Design` is the text approved
+    (`current`), and is refused naming a stale one; it writes no pass record. With none, the host's reader
+    (ctx.agent_review) is asked once and the landing judge (verdicts.design_go) decides; a pass is written to the pass
+    record, an OSError there ignored (it is a cache).
+    Known limit: a lead's main session may write `design_by` itself (kitlib.backlog.write, no judge), the same trust as
+    its pointer write; the record is not judged again on each write (that reads a transcript per write)."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
         return None
@@ -724,20 +729,29 @@ def design_first(event, ctx, target, role, what, code=False):
                 dr.file_sha256(done['file'])[0] == done['sha256']:
             return None
         from kitlib.backlog import opener
-        held = opener.design_pulls(place.top, branch)[0] or []
+        rows = opener.branch_designs(place.top, branch)[0] or []
+        held = [r[0] for r in rows if r[1]]
         if held:
             return refuse('design-first', role, '%s: the branch %s of the worktree %s holds %s as a design pull '
                           '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
                           DESIGN_PULL_INSTEAD % held[0])
-        from kitlib.landing import verdicts
-        design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
-                                         sha=dr.file_sha256)
-        if why is None:
-            try:
-                dr.write_pass(git_dir, rid, branch, design[0], design[1])
-            except OSError:
-                pass
+        approved = [r for r in rows if r[2]]
+        stale = [r[0] for r in approved if not r[3]]
+        if stale:
+            why = ('the `## Design` of %s is not the design its review approved (`design_by`): it changed or is '
+                   'gone since' % ', '.join(stale))
+        elif approved:
             return None
+        else:
+            from kitlib.landing import verdicts
+            design, why = verdicts.design_go(rid, ctx.agent_review(rid) if rid else None, branch, writer=writer,
+                                             sha=dr.file_sha256)
+            if why is None:
+                try:
+                    dr.write_pass(git_dir, rid, branch, design[0], design[1])
+                except OSError:
+                    pass
+                return None
     else:
         why = 'its HEAD is detached'
     return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design review: %s.'

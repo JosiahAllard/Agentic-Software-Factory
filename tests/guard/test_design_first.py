@@ -3,7 +3,9 @@ existing one, passes only when the pointer kit-design-review names an analyst wh
 and the design file's current hash (checks a-i). A pass is kept
 in kit-design-pass, so a later write reads no transcript. A test or a doc write is not held, and neither is the
 coordinator's own session. A branch that holds a design pull (`design:`) is held until it claims the scope, read from
-the store on a pass-cache miss only. Transcripts are planted under the world's temp home and read by the Claude reader."""
+the store on a pass-cache miss only; a branch whose record carries a design approval (`design_by`) is decided by the
+record, not the pointer: it passes while the record's `## Design` is the text approved. Transcripts are planted under
+the world's temp home and read by the Claude reader."""
 import hashlib
 import os
 import shutil
@@ -204,8 +206,8 @@ class DesignFirst(unittest.TestCase):
         def pulls(root, branch):
             seen.append((root, branch))
             return self.held
-        with mock.patch.object(opener, 'design_pulls', pulls):
-            self.held = (['FOO'], None)
+        with mock.patch.object(opener, 'branch_designs', pulls):
+            self.held = ([('FOO', True, None, False)], None)
             d = self.write('pkg', 'new.py')
             self.assertEqual((d.verdict, d.rule, d.instead), ('deny', RULE, DESIGN_PULL_INSTEAD % 'FOO'), d.reason)
             self.assertIn('holds FOO as a design pull', d.reason)
@@ -215,12 +217,51 @@ class DesignFirst(unittest.TestCase):
             self.held = (None, 'the store cannot be read')      # the pointer's judgement still decides
             self.passed(self.write('pkg', 'new.py'))
             self.assertIsNotNone(dr.read_pass(self.git_dir))
-            self.held = (['FOO'], None)
+            self.held = ([('FOO', True, None, False)], None)
             self.passed(self.write('pkg', 'new.py'))            # a cached pass reads no store (a known limit)
             self.assertEqual(len(seen), 2)
             os.remove(os.path.join(self.git_dir, dr.PASS_FILE))
             self.held = ([], None)
             self.passed(self.write('pkg', 'new.py'))
+
+    def designs(self, rows):
+        """opener.branch_designs mocked to give `rows` for the world's worktree and branch."""
+        def read(root, branch):
+            self.assertEqual((root, branch), (self.w.wt, 'kit/wt'))
+            return rows, None
+        return mock.patch.object(opener, 'branch_designs', read)
+
+    def test_a_record_approval_passes_with_no_pointer_and_writes_no_pass(self):
+        with self.designs([('FOO', False, AID, True), ('BAR', False, AID, True)]):
+            self.passed(self.write('pkg', 'new.py'))
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(dr.read_pass(self.git_dir))
+
+    def test_a_stale_design_section_is_refused_though_the_pointer_approves(self):
+        self.review()
+        self.point()
+        with self.designs([('BAR', False, AID, True), ('FOO', False, AID, False)]):
+            d = self.write('pkg', 'new.py')
+        self.refused(d)
+        self.assertIn('the `## Design` of FOO is not the design its review approved', d.reason)
+        self.assertEqual(self.calls, [])
+        self.assertIsNone(dr.read_pass(self.git_dir))
+
+    def test_with_no_approval_on_the_record_the_pointer_decides(self):
+        """A regression guard: a held record with no `design_by` leaves the pointer's judgement as it was."""
+        with self.designs([]):
+            self.refused(self.write('pkg', 'new.py'))
+            self.review()
+            self.point()
+            self.passed(self.write('pkg', 'new.py'))
+        self.assertEqual(self.calls, [AID])
+
+    def test_an_approval_a_release_dropped_holds_the_plain_re_pull(self):
+        """approve, release (it drops `design_by`), a plain re-pull: no approval and no pointer, so refused."""
+        with self.designs([('FOO', False, AID, True)]):
+            self.passed(self.write('pkg', 'new.py'))
+        with self.designs([]):
+            self.refused(self.write('pkg', 'new.py'))
 
     def test_a_test_or_a_doc_is_written_before_it(self):
         for parts in (('tests', 'test_new.py'), ('pkg', 'test_old.py'), ('src', 'test', 'X.java'),

@@ -47,7 +47,7 @@ hosts.json "tiers" unread when the tier rule needs them, nothing written. Nothin
 A branch's design review is named, not recorded: the coordinator writes the approving analyst's agent
 id to kit-design-review in the git dir of the linked worktree that has the branch checked out
 (kitlib.records.design_review, which git removes with the worktree). design_go judges the report that
-id leads to, for the guard before a source write (kitlib.guard.rules_edit.design_first,
+id leads to, for the guard before a source write (kitlib.guard.design_first.design_first,
 docs/guard-rules.md `design-first`) and, through design_approval, for add(). A publish naming the
 branch's record also writes the approval onto it (`design_by`, `design_sha`: the backlog verb
 `design-approve`), which then decides for both instead of the pointer while the record's

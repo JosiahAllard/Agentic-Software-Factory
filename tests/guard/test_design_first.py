@@ -15,7 +15,7 @@ from unittest import mock
 from hosts.claude.adapter import agent_models
 from kitlib.guard import context
 from kitlib.backlog import opener
-from kitlib.guard.rules_edit import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD, DESIGN_RECORD_INSTEAD
+from kitlib.guard.design_first import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD, DESIGN_RECORD_INSTEAD
 from kitlib.landing import verdicts
 from kitlib.records import design_review as dr
 from tests.landing.test_reviewer_verdict import handback_turn, plant

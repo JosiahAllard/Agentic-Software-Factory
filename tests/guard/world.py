@@ -125,7 +125,7 @@ class World(object):
     @staticmethod
     def approve(git_dir, branch):
         """The design approval of `branch` in the linked worktree git dir `git_dir`: the pointer and the pass record
-        design_first writes (rules_edit.design_first reads them), over a design file in `git_dir`. The reviewer id
+        design_first writes (kitlib.guard.design_first reads them), over a design file in `git_dir`. The reviewer id
         differs from world.event's agent id, which design_first would refuse as its own reviewer. ctx() writes wt's
         once, not __init__, so a subclass's own `git init` and `git worktree add` find no git dir there before them."""
         os.makedirs(git_dir, exist_ok=True)

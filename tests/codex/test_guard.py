@@ -427,6 +427,23 @@ class Tools(Base):
                 d = self.judge(payload, role, profile=ADAPTER.profile)
                 self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
 
+    def test_kit_git_acts_on_a_builders_linked_worktree_only(self):
+        """kit-git on Codex (docs/mcp-port.md F8): a builder's commit on its own linked worktree is
+        allowed; the main checkout is refused by the grant's checkout arm, a role without
+        mcp-kit-git by the screen."""
+        commit = lambda checkout: self.event('mcp__kit-git__commit', {'checkout': checkout, 'subject': 's',
+                                                                      'paths': ['a.py']})
+        for role in ('worker', 'senior-worker', 'deep-worker'):
+            with self.subTest(role=role):
+                d = self.judge(commit(self.w.wt), role, profile=ADAPTER.profile)
+                self.assertEqual(d.verdict, 'allow', d.reason)
+                d = self.judge(commit(self.w.main), role, profile=ADAPTER.profile)
+                self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
+        for role in ('analyst', 'coordinator', 'docs-writer'):
+            with self.subTest(role=role):
+                d = self.judge(commit(self.w.wt), role, profile=ADAPTER.profile)
+                self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
+
     def test_an_unmarked_chat_gets_the_kit_read_server_only(self):
         read = self.judge(self.event('mcp__kit__backlog_show', {'checkout': self.w.wt, 'id': 'EX-1'}), None,
                           profile=ADAPTER.profile)

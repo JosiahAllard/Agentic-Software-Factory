@@ -78,6 +78,20 @@
         "PM_KIT_ROLE",
         "PM_KIT_SESSION_NAME"
       ]
+    },
+    "kit-git": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "hosts/codex/shell/mcp/kit_server.py",
+        "kit-git"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "PM_KIT_ROOT",
+        "PM_KIT_ROLE",
+        "PM_KIT_SESSION_NAME"
+      ]
     }
   }
 }

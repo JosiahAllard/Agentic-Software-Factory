@@ -128,18 +128,8 @@ class Regrown(unittest.TestCase):
 
 
 class Arguments(unittest.TestCase):
-    """--model required and never blank (the flag, else CLAUDE_AGENT_MODEL), --base optional,
-    the trailer always naming Claude."""
-
-    def test_model_is_required_and_never_blank(self):
-        self.assertEqual(syncbase.resolve_model(None, {}), (None, None))
-        self.assertEqual(syncbase.resolve_model(' ', {}), (None, None))
-        self.assertEqual(syncbase.resolve_model(None, {'CLAUDE_AGENT_MODEL': ' '}), (None, None))
-
-    def test_the_flag_wins_over_the_environment(self):
-        self.assertEqual(syncbase.resolve_model('M', {'CLAUDE_AGENT_MODEL': 'E'}), ('M', '--model'))
-        self.assertEqual(syncbase.resolve_model(None, {'CLAUDE_AGENT_MODEL': 'E'}),
-                         ('E', 'CLAUDE_AGENT_MODEL'))
+    """--base optional, -C defaulting to here, the trailer always naming Claude. The model rule is
+    kitlib.attribution's (tests/attribution/test_model.py)."""
 
     def test_base_is_optional_and_taken_as_given(self):
         ap = cli.build_parser()

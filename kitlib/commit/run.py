@@ -616,7 +616,12 @@ def _usage(text):
 
 
 def _commit(req, lines):
-    root = req.root
+    if not req.paths and not req.allow_empty:
+        raise _usage('name the paths to commit; with no paths, --allow-empty commits only the '
+                     'message and its trailers')
+    root, why = repo.toplevel(os.path.abspath(req.root))
+    if root is None:
+        raise _usage('-C %s is not in a git work tree: %s' % (req.root, why))
     try:
         cfg = kconfig.load(root)
         opts = kconfig.commit_settings(cfg)

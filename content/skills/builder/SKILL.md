@@ -41,7 +41,7 @@ Caller: coordinator (deep-worker: requester; topic: the coordinator its brief na
 
 ## Commit
 
-`python <kit>/tools/commit.py -C <worktree> -m "<what and why>" --model "<model name>" <path> ...`. Explicit literal paths; small; per milestone, before revert/stash/checkout. Model unknown: say so; never amend trailers. Slices: `Part-of: <ID>`; final slice: `Closes: <ID>`. State note: scratch. Owner-only path: never yours to commit; ask approval (skill hub-ops, step 5); hub commits it on your branch.
+`python <kit>/tools/commit.py -C <worktree> -m "<what and why>" --model "<model name>" <path> ...`. Explicit literal paths; small; per milestone, before revert/stash/checkout. Model unknown: say so; never amend trailers. Slices: `Part-of: <ID>`; final slice: `Closes: <ID>`. State note: scratch. Owner-only path: never yours to commit; ask approval (skill hub-ops, step 5); hub commits it on your branch. Same as a tool, where served: `kit-git` `commit` (`checkout`: your worktree; `subject`, `paths`, `body`, `model`).
 
 ## Report
 

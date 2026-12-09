@@ -23,7 +23,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from kitlib import attribution                                     # noqa: E402
 from kitlib.commit import run as C                                 # noqa: E402
-from kitlib.git import repo                                         # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
 
 
@@ -89,17 +88,11 @@ def main(argv=None):
         return C.USAGE
     if a.subject is None:
         p.error('the following arguments are required: -m')
-    if not a.paths and not a.allow_empty:
-        p.error('the following arguments are required: paths')
     try:
         host = registry.choose(a.host)
     except registry.RegistryError as e:
         p.error('--host: %s' % e)
-    root, why = repo.toplevel(os.path.abspath(a.root))
-    if root is None:
-        print('USAGE: -C %s is not in a git work tree: %s' % (a.root, why), flush=True)
-        return C.USAGE
-    out = C.commit(C.request(root, a.subject, a.paths, b=a.b, body_file=a.body_file,
+    out = C.commit(C.request(a.root, a.subject, a.paths, b=a.b, body_file=a.body_file,
                              model=a.model, owner_authored=a.owner_authored,
                              owner_approved=a.owner_approved,
                              lander_main_checkout=a.lander_main_checkout, provider=host,

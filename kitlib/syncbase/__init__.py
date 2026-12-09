@@ -10,9 +10,11 @@ PM kit's tools/sync_base.py; docs/sync-base.md).
   (kitlib.git.checkout.main_refusal), naming the -C form.
 - `model` names the model actually running this: a clean merge makes a real merge commit, and
   every commit message ends with `Co-Authored-By: Claude <model name> <noreply@anthropic.com>`
-  ("Claude " is added unless the name already starts with it). resolve_model() reads the flag,
-  else the CLAUDE_AGENT_MODEL environment variable (a per-session fallback for the model name, not
-  a root or config override); neither is a usage error in the entry point.
+  ("Claude " is added unless the name already starts with it). It is commit.py's rule
+  (kitlib.attribution.resolve_model): the flag, else the host's model variable (a per-session
+  fallback for the model name, not a root or config override); neither is a usage error
+  (attribution.missing_model).
+- A `base` that is given is never blank: a blank one is a usage error, not the default.
 - The base defaults to the work base (kitlib.config.work_base: `.kit.json` "staging".branch when
   set, else "repo".main_branch); the remote is "repo".remote. While staging is turned on (the
   staging branch cannot be fetched and <remote>/<main>, fetched fresh, turns no staging on:
@@ -79,19 +81,6 @@ FETCH_TIMEOUT = 120       # seconds: a fetch is network
 MERGE_TIMEOUT = 600       # seconds: a merge of a large tree is slower than a ref read
 
 Outcome = collections.namedtuple('Outcome', 'code lines')
-
-
-def resolve_model(flag, env=None, provider=None):
-    """`(model, where it came from)`, or `(None, None)` when neither the flag nor MODEL_ENV (a
-    per-session fallback; blank counts as unset) names one."""
-    env = os.environ if env is None else env
-    model_env = attribution.model_environment(provider)
-    if attribution.requires_model_id(provider):
-        attribution.coauthor(flag, provider)
-    if flag and flag.strip():
-        return flag, '--model'
-    fallback = (env.get(model_env) or '').strip() if model_env else ''
-    return (fallback, model_env) if fallback else (None, None)
 
 
 def trailer(model, provider=None):
@@ -317,9 +306,10 @@ def _size(cat, rev, path):
     return got if got is not None else 0
 
 
-def sync(path, target, model, model_source='--model', base=None, wait=True, say=None,
-         sleep=time.sleep, clock=time.monotonic, provider=None):
-    """The whole command for the checkout `path` is in. Returns an Outcome; never prints. `wait`
+def sync(path, target, model=None, base=None, wait=True, say=None, sleep=time.sleep,
+         clock=time.monotonic, provider=None, env=None):
+    """The whole command for the checkout `path` is in. Returns an Outcome; never prints. `model`
+    is the --model flag (None: the host's model variable in `env`, default os.environ); `wait`
     False is --no-wait; `say(line)` gets the lines said while waiting for a landing in flight
     (None: they go in the Outcome's lines); `sleep` and `clock` are time's, for tests."""
     lines = []
@@ -328,6 +318,11 @@ def sync(path, target, model, model_source='--model', base=None, wait=True, say=
         lines.extend(more)
         return Outcome(code, lines)
 
+    model, model_source, err = attribution.resolve_model(False, model, env, provider)
+    if err:
+        return done(USAGE, 'USAGE: %s' % err)
+    if base is not None and not base.strip():
+        return done(USAGE, 'USAGE: --base needs a branch name')
     try:
         attribution_line = trailer(model, provider)
     except ValueError as error:

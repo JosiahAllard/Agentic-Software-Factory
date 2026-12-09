@@ -1,11 +1,11 @@
 """kit_server.py <server>: one of the kit's own MCP servers as Codex's stdio MCP server (mcp.json;
 docs/mcp-port.md; kitlib.kitmcp). The one argument is a kitlib.kitmcp.SERVERS name Codex serves
-(ON_CODEX, hosts.codex.adapter.policy.KIT_SERVED: the read server and kit-records; kit-coord and
-kit-land reach Codex only through the controller registry, docs/mcp-port.md "Owner decisions" Q2,
-F7); a name that is not built, not served on Codex, or none, is refused on stderr with exit 2. The
-server is Codex's (host='codex'), so a write's commit names Codex. It boots the kit before importing
-kitlib (boot/kitboot.py of the export or checkout it sits in, or PM_KIT_ROOT, verified) and exits on
-a kit that fails that check.
+(ON_CODEX, hosts.codex.adapter.policy.KIT_SERVED: the read server, kit-records and kit-git;
+kit-coord and kit-land reach Codex only through the controller registry, docs/mcp-port.md "Owner
+decisions" Q2, F7); a name that is not built, not served on Codex, or none, is refused on stderr
+with exit 2. The server is Codex's (host='codex'), so a write's commit names Codex. It boots the
+kit before importing kitlib (boot/kitboot.py of the export or checkout it sits in, or PM_KIT_ROOT,
+verified) and exits on a kit that fails that check.
 """
 import os
 import sys

@@ -853,10 +853,10 @@ class ChangeReports(unittest.TestCase):
 
 
 # the lock's three read tools, the whole kit read server (docs/mcp-port.md Q5) and the kit
-# record-writes and coordinator servers (F2, F3, each allowed once its stage is built)
+# record-writes, coordinator and builder git servers (F2, F3, F8, each allowed once its stage is built)
 LOCK_RULES = ['mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
               'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit',
-              'mcp__plugin_pm-kit_kit-records', 'mcp__plugin_pm-kit_kit-coord']
+              'mcp__plugin_pm-kit_kit-records', 'mcp__plugin_pm-kit_kit-coord', 'mcp__plugin_pm-kit_kit-git']
 PLUGIN_HOOKS_JSON = os.path.join(KIT, 'hosts', 'claude', 'shell', 'hooks', 'hooks.json')
 
 

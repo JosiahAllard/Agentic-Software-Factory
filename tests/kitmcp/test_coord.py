@@ -215,7 +215,11 @@ class Publish(Case):
 
     def test_a_checkout_outside_this_hosts_folder_is_refused(self):
         approve = lambda rid: (True, 'analyst', self.report())             # noqa: E731
-        self.publish(approve, tree=self.main, code='bad-checkout')
+        main = self.publish(approve, tree=self.main, code='bad-checkout')['error']['message']
+        self.assertIn('is in the MAIN checkout', main)                    # main_refusal's own text
+        self.assertIn('so a design review was not written', main)
+        self.assertIn('design_review_publish -C <worktree>', main)
+        self.assertIn(os.path.normcase(os.path.realpath(self.work)), os.path.normcase(main))
         scratch = self.outside()
         self.assertIn('kit-design-review', self.publish(approve, tree=scratch, code='refused')['error']['instead'])
         self.nothing_written(scratch)

@@ -20,7 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from kitlib import attribution, syncbase                           # noqa: E402
+from kitlib import syncbase                                         # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
 
 
@@ -57,20 +57,12 @@ def main(argv=None):
     a = p.parse_args(sys.argv[1:] if argv is None else argv)
     if not a.root or not a.root.strip():
         p.error('-C needs a directory')
-    if a.base is not None and (not a.base.strip() or a.base.startswith('-')):
-        p.error('--base needs a branch name')
     try:
         host = registry.choose(a.host)
     except registry.RegistryError as error:
         p.error('--host: %s' % error)
     try:
-        model, source = syncbase.resolve_model(a.model, provider=host)
-    except ValueError as error:
-        p.error(str(error))
-    if model is None:
-        p.error(attribution.missing_model(host))            # the chosen host's variable, not the default's
-    try:
-        out = syncbase.sync(a.root, a.hash, model, source, a.base, wait=a.wait,
+        out = syncbase.sync(a.root, a.hash, a.model, a.base, wait=a.wait,
                             say=lambda line: print(line, flush=True), provider=host)
     except KeyboardInterrupt:
         return 130

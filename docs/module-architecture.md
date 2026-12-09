@@ -352,6 +352,7 @@ None: no module is open to every other.
 | kitlib-root | platform | build | same layer (base): kitlib-root's row names platform |
 | kitlib-root | proc | build | same layer (base): kitlib-root's row names proc |
 | kitmcp | backlog | build | apps uses work |
+| kitmcp | commit | build | apps uses work |
 | kitmcp | config | build | apps uses facts |
 | kitmcp | content | build | apps uses facts |
 | kitmcp | docs | build | apps uses services |
@@ -367,6 +368,7 @@ None: no module is open to every other.
 | kitmcp | modulemap | build | apps uses services |
 | kitmcp | preflight | build | apps uses work |
 | kitmcp | reviewpack | build | apps uses work |
+| kitmcp | syncbase | build | apps uses work |
 | kitmcp | worktree | build | apps uses work |
 | landed | config | build | services uses facts |
 | landed | git | build | services uses facts |

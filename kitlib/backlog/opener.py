@@ -86,7 +86,7 @@ def open_store(root, fetch=True, session=None, branch=None, *, probes):
     # read lazily after all ask the one repository for it.
     listing = gitrepo.Worktrees()
     top, cfg, rules, own, _why = store_open.resolve_store(root, worktrees=listing)
-    branch = branch or own
+    given, branch = branch, branch or own
     section = cfg.section('backlog')
     backend = store_open.open_backend(top, cfg, fetch=fetch)
     store = smod.Store(backend, rules, session=session)
@@ -105,6 +105,7 @@ def open_store(root, fetch=True, session=None, branch=None, *, probes):
                        cap=lambda: repo_cap(top, worktrees=listing),
                        resources=lambda: repo_resources(top, worktrees=listing),
                        shared=lambda: repo_shared_paths(top, worktrees=listing))
+    ctx.caller = (root, given)          # what a suggested command repeats (Context.command)
     return ctx
 
 

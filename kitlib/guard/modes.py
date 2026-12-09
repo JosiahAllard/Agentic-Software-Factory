@@ -17,8 +17,7 @@ defaults apply and a warning goes nowhere.
   note(text)          keep a warning for the call being judged
   judging(ctx)        a context manager: the call's modes (resolve(ctx)) and warnings, yielding
                       the warnings list
-  resolve(ctx)        DEFAULTS overlaid with the machine config's guard_rules (FOLLOWS: a rule split
-                      from another takes its given mode until named itself)
+  resolve(ctx)        DEFAULTS overlaid with the machine config's guard_rules
 """
 import contextlib
 import contextvars
@@ -42,24 +41,17 @@ DEFAULTS = {
     # dropped as blocks, kept as warnings: what the guard cannot read it cannot place, and
     # it catches honest mistakes, not evasion
     'unreadable': WARN,         # a line the parser cannot read: the kept rules still judge its text
-    'unreadable-match': WARN,   # ... whose text matches a rule its part read again did not decide
-    'unreadable-run': WARN,     # ... that runs what its text does not name in a main checkout
-    'git-alias': WARN,         # an alias on the command line: the command it runs is judged
+    'git-alias': WARN,          # an alias on the command line: the command it runs is judged
     # turned into warnings
     'heavy': WARN,              # lock etiquette: a heavy program run with no machine lock held
 }
-
-# Rules split out of another: until the owner's config names one, it takes the mode the config
-# gives the rule it came from, so a guard_rules written before the split judges as it did.
-FOLLOWS = {'unreadable-match': 'unreadable', 'unreadable-run': 'unreadable'}
 
 _STATE = contextvars.ContextVar('kit_guard_modes', default=None)
 
 
 def resolve(ctx):
-    """DEFAULTS overlaid with the valid entries of the machine config's guard_rules (ctx.user()), a
-    FOLLOWS rule it does not name taking its source's given mode; any failure to read it leaves
-    the defaults."""
+    """DEFAULTS overlaid with the valid entries of the machine config's guard_rules (ctx.user());
+    any failure to read it leaves the defaults."""
     out = dict(DEFAULTS)
     try:
         user = ctx.user() if ctx is not None else None
@@ -67,11 +59,9 @@ def resolve(ctx):
     except Exception:                           # the defaults stand; the rules report a broken config
         given = None
     if isinstance(given, dict):
-        valid = {rule: m for rule, m in given.items() if isinstance(rule, str) and m in MODES}
-        out.update(valid)
-        for rule, source in FOLLOWS.items():
-            if rule not in valid and source in valid:
-                out[rule] = valid[source]
+        for rule, m in given.items():
+            if isinstance(rule, str) and m in MODES:
+                out[rule] = m
     return out
 
 

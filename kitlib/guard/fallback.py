@@ -2,12 +2,7 @@
 and its rule. The rules have run on what the parser did read; check() then looks at the raw text
 (parsed.text), so an unreadable line is never a way around a rule and a plain line is never denied
 by it. A refusal standing for a run the guard could not read is rules.KEPT's (`unreadable-kept`, a deny);
-`unreadable`, `unreadable-match`, `unreadable-run`, `heavy` and `unplaced` warn by default
-(kitlib.guard.modes). `unreadable` says only that the parser could not read the line;
-`unreadable-match` (its text matches a rule the part read again did not decide: MATCHED) and
-`unreadable-run` (a command on it runs what the text does not name in a main checkout: HIDDEN_RUN)
-say what such a line may do, so a later shell reading of a call that names no shell keeps them
-(kitlib.hookrun.main NOISE).
+`unreadable`, `heavy` and `unplaced` warn by default (kitlib.guard.modes).
 """
 import fnmatch
 import os
@@ -27,8 +22,6 @@ G = r'\bgit(?:\.exe)?\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)\s+|--?\S+\s+)*'
 GIT_WORD_RE = re.compile(r'(?i)(?<![\w.-])git(?:\.exe)?(?![\w-])')  # git as a word, not .git or GIT_DIR
 # programs that run text as commands: on an unclean line their commands may be what it hides
 RUNNERS = cm.BASH_SHELLS | cm.PS_SHELLS | {'cmd', 'eval', 'iex', 'invoke-expression', 'source', '.'}
-# the fallback's own rule names (module docstring; kitlib.guard.modes holds their modes)
-UNREADABLE, MATCHED, HIDDEN_RUN = 'unreadable', 'unreadable-match', 'unreadable-run'
 
 # git with no subcommand run by xargs: the input names the repository and the command, so it is
 # judged machine-wide, not by the record of the directory it runs in
@@ -421,7 +414,7 @@ def check(event, ctx, cwd, role, parsed):
         if d is not None:
             return rules.reworded(d, '%s %s' % (why, d.reason))
         last, alt = plainly(ctx, parsed)
-        return rules.refuse(MATCHED, role, '%s Its text matches the %s rule.%s' % (why, rule, last), alt)
+        return rules.refuse('unreadable', role, '%s Its text matches the %s rule.%s' % (why, rule, last), alt)
 
     owner = rules.is_owner_session(event, ctx)
     for rule, pat, what in () if owner else NAMED:
@@ -502,7 +495,7 @@ def check(event, ctx, cwd, role, parsed):
             return answer(d, 'heavy')
     last, alt = plainly(ctx, parsed)
     if role == 'subagent':
-        d = rules.refuse(UNREADABLE, role, why + last, alt)
+        d = rules.refuse('unreadable', role, why + last, alt)
         if d:
             return d                            # warned by default: judged below as a jailed session is
     if GIT_WORD_RE.search(text) and rules.agent_session(event, ctx):
@@ -522,7 +515,7 @@ def check(event, ctx, cwd, role, parsed):
                 return rules.reworded(d, '%s %s' % (why, d.reason))
             continue
         if main_like(ctx, c.cwd):
-            d = rules.refuse(HIDDEN_RUN, role, '%s It runs %s in a main checkout or a place git cannot '
+            d = rules.refuse('unreadable', role, '%s It runs %s in a main checkout or a place git cannot '
                              'tell.%s' % (why, hidden, last), alt)
             if d:
                 return d                        # warned by default: the PM data check below still runs

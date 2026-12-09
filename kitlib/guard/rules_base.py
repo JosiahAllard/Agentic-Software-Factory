@@ -22,7 +22,6 @@ DENY, ASK, ALLOW = 'deny', 'ask', 'allow'
 # kitlib.host.Action.shell -> the parser's dialect
 SHELLS = {'bash': sh.BASH, 'powershell': sh.PS}
 TAG = '[kit guard: rule=%s role=%s]'
-TAG_RE = re.compile(re.escape(TAG) % (r'([^\s\]]+)', r'[^\]]*'))     # a tag in a text; group 1, its rule
 
 
 def tag(rule, role):

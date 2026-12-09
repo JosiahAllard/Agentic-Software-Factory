@@ -76,7 +76,7 @@ Rules, in the order they are checked:
   git-alias        (a warning by default) a git alias defined on the command line (-c alias.<name>=...)
 A rule's mode (deny, warn or off) is kitlib.guard.modes'; a rule it does not name is deny.
 A command line the parser cannot read cleanly also goes through kitlib.guard.fallback (its rules:
-unreadable, unreadable-match and unreadable-run, warnings by default, and unreadable-kept, a deny).
+unreadable, a warning by default, and unreadable-kept, a deny).
 "Agent session" and "the owner's own" are the session mark's (docs/guard.md "Session mark").
 """
 import os
@@ -94,7 +94,7 @@ from . import modes
 from . import shell as sh
 from .rules_base import (AGENT_MARKS, ALLOW, ASK, Asked, CITE_MAX, DENY, ELIDED, LEDGER_GLOB_CHARS, PSCmdlet,
                          PS_ALIASES, PS_CMDLETS, PS_COMMON_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES,
-                         PS_NAMED_DYN_RE, SAFE_WORD_RE, SHELLS, TAG, TAG_RE, UNPLACED, WIN_OPT_RE, _COMMAND, _FILTERS, _PATHS,
+                         PS_NAMED_DYN_RE, SAFE_WORD_RE, SHELLS, TAG, UNPLACED, WIN_OPT_RE, _COMMAND, _FILTERS, _PATHS,
                          advice_kit, agent_session, bare, cited, fwd, here, is_owner_session, kept_word, kit_tool,
                          literal_word, lock_tool, own_index_lock, own_worktree, owner_host, ps_args, ps_bound,
                          ps_native_unsure, ps_param_word, ps_params, quote, refuse, reworded, same_dir, shell_word,
@@ -239,10 +239,8 @@ def _decide(event, ctx, rolepolicy):
         d = asked.firm(d) or asked.first
         if d:
             return d
-        if warnings:                            # a note with no tag (modes.note) after the tagged ones,
-            # so a reader that drops one rule's warning by its tag keeps it (kitlib.hookrun.main)
-            notes_last = sorted(warnings, key=lambda w: TAG_RE.search(w) is None)
-            return Decision(ALLOW, WARNED, WARNING + ' '.join(notes_last))
+        if warnings:
+            return Decision(ALLOW, WARNED, WARNING + ' '.join(warnings))
     return Decision(ALLOW)
 
 

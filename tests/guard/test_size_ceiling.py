@@ -35,18 +35,18 @@ CEILINGS = {
     'commands_nested.py': 616,
     'context.py': 615,
     'delegfile.py': 579,
-    'fallback.py': 533,       # unreadable-match and unreadable-run split from unreadable (MATCHED, HIDDEN_RUN)
+    'fallback.py': 526,
     'gaterole.py': 89,
     'hub.py': 407,
     'jail.py': 325,
-    'modes.py': 97,           # FOLLOWS: the split unreadable rules take unreadable's configured mode
+    'modes.py': 87,
     'paths.py': 154,
     'place.py': 360,
     'prepush.py': 582,
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 662,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
     'rules.py': 740,
-    'rules_base.py': 492,     # TAG_RE, which rules._decide and kitlib.hookrun.main read a warning's tags with
+    'rules_base.py': 491,
     'rules_edit.py': 1236,
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,

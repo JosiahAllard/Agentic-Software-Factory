@@ -126,8 +126,7 @@ class NoShell(Base):
     first line) and any reading's deny refuses it, saying which reading and its Instead hint."""
     T719 = "Get-Content -Raw -LiteralPath '%s'"
     # What a coordinator runs every day, read in all three shells with no deny and no warning: the
-    # bash and cmd.exe readings' parser noise (hookrun.NOISE: unreadable, unplaced, unreadable-run)
-    # gives no result.
+    # bash and cmd.exe readings' parser noise (unreadable, unplaced) gives no result.
     ORDINARY = ('git status', 'git log --oneline -5 2>$null', 'Get-ChildItem -Name | Select-Object -First 5',
                 "$env:X = '1'; git status", 'if ($?) { git status }',
                 "Get-Content -Encoding utf8 -LiteralPath 'README.md' | Select-Object -First 3",
@@ -231,23 +230,6 @@ class NoShell(Base):
         d = self.judge(self.call('Get-Item @(', 'wt'), role='coordinator')
         self.assertEqual((d.verdict, d.rule), ('deny', 'unreadable'), d.reason)
         self.assertFalse(d.reason.startswith('Read as'), d.reason)
-
-    def test_a_later_readings_refusal_of_a_rule_its_text_matches_is_kept_under_unreadable_deny(self):
-        # unreadable-match (kitlib.guard.fallback MATCHED) says what the line may do, not only that
-        # the parser could not read it: cmd.exe runs `git merge` after the `&` its PowerShell
-        # reading keeps inside quotes. It takes unreadable's mode from the config (modes.FOLLOWS).
-        text = "Write-Output 'a\" & git merge kit/wt'"
-        self.assertEqual(self.judge(self.call(text), role=None).verdict, 'allow')      # owner's own: warned
-        self.w.user_config({'guard_rules': {'unreadable': 'deny'}})
-        self.read_as(text, 'unreadable-match', 'cmd.exe', self.CMD_HINT, role=None)
-
-    def test_a_later_readings_hidden_run_is_noise(self):
-        # unreadable-run is dropped from a later reading (hookrun.NOISE): the bash reading of every
-        # PowerShell assignment and the cmd.exe reading of every line cmd cannot read give one on main
-        self.w.user_config({'guard_rules': {'unreadable': 'deny', 'unreadable-run': 'deny'}})
-        for text in ("$env:X = '1'; git status", '$x = Get-Item .; $x.Name', '@"\nnote\n"@ | Write-Output'):
-            with self.subTest(text=text):
-                self.assertEqual(self.judge(self.call(text), role='coordinator'), Decision('allow'))
 
     def test_another_rules_warning_from_a_later_reading_is_kept_and_says_its_reading(self):
         self.w.user_config({'guard_rules': {'git-push-main': 'warn'}})

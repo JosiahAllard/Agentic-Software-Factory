@@ -191,8 +191,8 @@ TOKENS = {
     'coordinator_profile_path': '.codex/coordinator-profile.md',
     'instructions_file': 'AGENTS.md',
     'config_dir_env': 'CODEX_HOME',
-    # Plans only on Codex: the launcher runs nothing yet (launcher.py; README.md).
-    'launch_agent': 'python <kit>/hosts/codex/shell/scripts/launch.py --role',
+    # docs/launcher.md "Another host": a Codex start is the coordinator only, so it takes no agent name.
+    'launch_coordinator': 'python <kit>/tools/launch.py start --host codex --repo-path <repo>',
 }
 # The tokens read from hosts.json's Codex entry (a registry.Host), as every renderer reads them.
 PROFILE_TOKENS = {

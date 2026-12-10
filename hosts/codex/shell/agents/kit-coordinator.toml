@@ -2,7 +2,7 @@
 # Installed into the Codex home's agents folder by plugin_refresh.py --apply (docs/plugin-source.md "Codex"); never edit the copy.
 # Codex hooks do not see which agent runs: hosts/codex/README.md, "Not verified".
 name = "kit-coordinator"
-description = "Multi-agent coordinator, run as the MAIN session (`python <kit>/hosts/codex/shell/scripts/launch.py --role kit-coordinator`), never a subagent. Writes no code."
+description = "Multi-agent coordinator, run as the MAIN session (`python <kit>/tools/launch.py start --host codex --repo-path <repo>`), never a subagent. Writes no code."
 model = "gpt-6.2-astra"
 model_reasoning_effort = "medium"
 sandbox_mode = "workspace-write"

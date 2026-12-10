@@ -95,12 +95,11 @@ WRITE_SERVERS = tuple(s for s in KIT_SERVERS if s != 'kit')
 #   long_context_model  a noun phrase for the model a launched long-context session runs on, filled
 #                       per role from the role's model (Role.model_for)
 #   coauthor_email      the address in the host's Co-Authored-By commit trailer
-#   launch_agent        the command that starts the host's main session as a named agent; the
-#                       agent's name ({{agent:<role>}}) follows it
+#   launch_coordinator  the whole command that starts the host's coordinator main session
 ARG_TOKENS = ('agent', 'model', 'tool')
 TOKENS = ARG_TOKENS + ('profile_path', 'coordinator_profile_path', 'instructions_file', 'worktrees_dir',
                        'owner_folder', 'user_folder', 'config_dir_env', 'long_context_model', 'coauthor_email',
-                       'launch_agent')
+                       'launch_coordinator')
 REQUIRED = ('name', 'description', 'tier', 'sandbox', 'capabilities')
 OPTIONAL = ('effort', 'cache', 'compact', 'mode', 'writes', 'group', 'run', 'summary')
 # A description's longest, in characters, once a host fills its tokens: every agent type's

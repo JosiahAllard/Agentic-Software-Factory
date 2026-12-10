@@ -36,7 +36,7 @@ renderer).
 | key | value |
 |---|---|
 | `name` | the file's stem |
-| `description` | one line: plain, or quoted as YAML needs (a `: ` inside). The dispatch trigger only: every session holds every agent type's description, so the routing detail is in skill coordinator-dispatch's roster.md. At most 160 characters once each host fills its tokens (`DESCRIPTION_MAX`, checked by each renderer: `{{tool:dispatch}}` and `{{launch_agent}}` fill much longer on Codex) |
+| `description` | one line: plain, or quoted as YAML needs (a `: ` inside). The dispatch trigger only: every session holds every agent type's description, so the routing detail is in skill coordinator-dispatch's roster.md. At most 160 characters once each host fills its tokens (`DESCRIPTION_MAX`, checked by each renderer: `{{tool:dispatch}}` and `{{launch_coordinator}}` fill much longer on Codex) |
 | `tier` | `light`, `standard`, `strong` or `deep`; each host maps a tier to a model (docs/ROSTER.md) |
 | `effort` | optional: `low`, `medium`, `high`, `xhigh`, `max` |
 | `sandbox` | `read-only` or `workspace-write` |
@@ -145,7 +145,7 @@ profile there, never written a second time in the renderer (Claude: `PROFILE_TOK
 | `{{config_dir_env}}` | the environment variable that moves that per-user folder | `CLAUDE_CONFIG_DIR` | `CODEX_HOME` |
 | `{{long_context_model}}` | a noun phrase for the model a launched long-context session (deep-worker, consultant) runs on | `the 1M-context <model> model`, `<model>` the role's own (hosts.json's Claude `role_models` entry, else its tier's): `fable` for deep-worker, `opus` for consultant | the role's own model the same way, else `the account's model` |
 | `{{coauthor_email}}` | the address in the host's Co-Authored-By trailer | `noreply@anthropic.com` (hosts.json profile `attribution.email`) | `noreply@openai.com` |
-| `{{launch_agent}}` | the command that starts the host's main session as a named agent; `{{agent:<role>}}` follows it | `claude --agent` | `python <kit>/hosts/codex/shell/scripts/launch.py --role` (a plan only) |
+| `{{launch_coordinator}}` | the whole command that starts the host's coordinator main session | `claude --agent pm-kit:coordinator` (the qualified agent name) | `python <kit>/tools/launch.py start --host codex --repo-path <repo>` |
 
 A neutral sentence is preferred to a token where it reads as well (`<kit>/optional/comfy/comfy_gen.py`,
 not a per-user link to it). tests/content `test_role_bodies_name_no_claude_value_a_token_covers`

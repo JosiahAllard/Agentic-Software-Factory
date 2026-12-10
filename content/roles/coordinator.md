@@ -1,6 +1,6 @@
 ---
 name: coordinator
-description: Multi-agent coordinator, run as the MAIN session (`{{launch_agent}} {{agent:coordinator}}`), never a subagent. Writes no code.
+description: Multi-agent coordinator, run as the MAIN session (`{{launch_coordinator}}`), never a subagent. Writes no code.
 tier: strong
 effort: medium
 sandbox: workspace-write

@@ -840,6 +840,7 @@ class KitGrant(unittest.TestCase):
     def setUp(self):
         self.w = W.World(kit=kit({}, on=False))
         self.addCleanup(self.w.cleanup)
+        self.own = {'checkout': self.w.wt}      # the session's own checkout (mcpcheckout)
         folder = os.path.join(self.w.kit_dir, 'content', 'roles')
         os.makedirs(folder)
         for name, caps in self.caps.items():
@@ -872,11 +873,11 @@ class KitGrant(unittest.TestCase):
                     self.assertTrue(d.reason.endswith('[kit guard: rule=kit-mcp-grant role=subagent]'), d.reason)
 
     def test_a_role_that_lists_the_server_calls_it(self):
-        self.assertEqual(self.verdict(self.mcp('kit-records', 'records_set', 'recorder')), ('allow', None))
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'records_set', 'recorder', params=self.own)), ('allow', None))
         self.assertEqual(self.verdict(self.mcp('kit-coord', 'coord_note', 'recorder')), ('deny', 'kit-mcp-grant'))
         for server in ('kit-records', 'kit-coord', 'kit-land'):
             with self.subTest(server=server):
-                self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm')), ('allow', None))   # capabilities: all
+                self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm', params=self.own)), ('allow', None))   # capabilities: all
 
     def test_the_read_server_and_other_servers_are_open_to_every_caller(self):
         for role in ('coordinator', 'analyst', 'no-such-role', None):
@@ -891,7 +892,7 @@ class KitGrant(unittest.TestCase):
             with self.subTest(server=server):
                 self.assertEqual(self.verdict(self.mcp(server, 'x'), environ={}), ('allow', None))
         # a marked main session is held by its mark; an unlisted mark is `main`, which lists nothing
-        a = self.mcp('kit-records', 'records_set')
+        a = self.mcp('kit-records', 'records_set', params=self.own)
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'coordinator'}), ('deny', 'kit-mcp-grant'))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'plain'}), ('deny', 'kit-mcp-grant'))
@@ -900,9 +901,9 @@ class KitGrant(unittest.TestCase):
         """A kit-records backlog_<verb> call whose params could take a row only the owner may take
         (kitlib.backlog.policy.top_refusal, no record read) is refused for a subagent, whatever its
         role grants: `capabilities: all` too."""
-        for name, params, row in (('backlog_retire', {'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'}, 'close-held'),
-                                  ('backlog_close', {'checkout': 'C:/r', 'id': 'A-1', 'reason': 'done'}, 'close-held'),
-                                  ('backlog_unblock', {'checkout': 'C:/r', 'id': 'A-1'}, 'unblock-owner')):
+        for name, params, row in (('backlog_retire', {'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'}, 'close-held'),
+                                  ('backlog_close', {'checkout': self.w.wt, 'id': 'A-1', 'reason': 'done'}, 'close-held'),
+                                  ('backlog_unblock', {'checkout': self.w.wt, 'id': 'A-1'}, 'unblock-owner')):
             for role in ('pm', 'recorder'):
                 with self.subTest(tool=name, role=role):
                     d = decide(self.mcp('kit-records', name, role, params=params), self.w.ctx())
@@ -914,23 +915,25 @@ class KitGrant(unittest.TestCase):
     def test_a_records_call_with_no_owner_row_or_unreadable_params_goes_to_the_server(self):
         """No owner row: the grant alone decides. Params the server refuses as a usage error (an
         unknown word, a non-object) or none pass here; the server's own check refuses them."""
-        ok = {'checkout': 'C:/r', 'id': 'A-1', 'body': 'more'}
+        ok = {'checkout': self.w.wt, 'id': 'A-1', 'body': 'more'}
         self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_set', 'pm', params=ok)), ('allow', None))
         self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_set', 'analyst', params=ok)),
                          ('deny', 'kit-mcp-grant'))   # the grant still holds
-        for params in (None, ['x'], {'checkout': 'C:/r', 'id': 'A-1', 'nope': 1}):
+        self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_retire', 'pm', params={
+            'checkout': self.w.wt, 'id': 'A-1', 'nope': 1})), ('allow', None))
+        for params in (None, ['x']):    # no `checkout` to read: the checkout arm refuses (mcpcheckout)
             with self.subTest(params=params):
                 self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_retire', 'pm', params=params)),
-                                 ('allow', None))
+                                 ('deny', 'kit-mcp-grant'))
         self.assertEqual(self.verdict(self.mcp('kit-records', 'backlog_nope', 'pm', params=ok)), ('allow', None))
         self.assertEqual(self.verdict(self.mcp('kit-coord', 'backlog_retire', 'pm',
-                                               params={'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'})),
+                                               params={'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'})),
                          ('allow', None))   # another server: not a records write
 
     def test_a_main_session_records_call_is_left_to_the_server(self):
         """Only a subagent is refused here; the owner's session and a marked main session reach the
         server, which refuses an owner row on this path for every caller (kitlib.backlog.write)."""
-        a = self.mcp('kit-records', 'backlog_retire', params={'checkout': 'C:/r', 'id': 'A-1', 'why': 'gone'})
+        a = self.mcp('kit-records', 'backlog_retire', params={'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'})
         self.assertEqual(self.verdict(a, environ={}), ('allow', None))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
 
@@ -938,7 +941,7 @@ class KitGrant(unittest.TestCase):
         """Codex's names (mcp__<server>__<tool>); its unmarked chat is never the owner, so it is
         `main` and refused the write servers (docs/mcp-port.md F2)."""
         from hosts.codex.adapter import ADAPTER as CODEX
-        a = self.mcp('kit-records', 'records_set', profile=CODEX.profile)
+        a = self.mcp('kit-records', 'records_set', profile=CODEX.profile, params=self.own)
         self.assertEqual(a.tool, 'mcp__kit-records__records_set')
         for environ, want in (({context.ROLE_ENV: 'recorder'}, ('allow', None)),
                               ({context.ROLE_ENV: 'coordinator'}, ('deny', 'kit-mcp-grant')),
@@ -949,13 +952,9 @@ class KitGrant(unittest.TestCase):
         self.assertEqual(self.verdict(read, environ={}, profile=CODEX.profile), ('allow', None))
 
 
-class KitGitGrant(unittest.TestCase):
-    """kit-mcp-grant's kit-git arm (rolepolicy._git_grant), always on (guard.role_policy off here):
-    a role whose mode is read, test or lander is refused though `capabilities: all` lists the server,
-    the mode read from the roles table, then the role file, never through mode() (None for kit-git
-    and with the switch off); `checkout` must be a linked worktree of the session's repository
-    (jail.sibling): its own or a sibling, never the main checkout, another repository's worktree or
-    the PM data worktree."""
+class KitMcpWorld(unittest.TestCase):
+    """No tests: a JailWorld (main, wt, sib, foreign, data, plain) with role files, and a subagent's
+    call to a kit write server with a `checkout`, for KitGitGrant and KitCheckoutJail."""
     files = {'worker': ('write', '[read, edit, mcp-kit, mcp-kit-git]'), 'consultant': ('read', 'all'),
              'test-runner': ('test', 'all'), 'lander': ('lander', 'all'), 'pm': (None, 'all'),
              'analyst': ('read', '[read, mcp-kit]')}
@@ -971,15 +970,24 @@ class KitGitGrant(unittest.TestCase):
                 f.write(('---\nname: %s\ndescription: A test role.\ntier: light\nsandbox: workspace-write\n%s'
                          'capabilities: %s\n---\nbody\n' % (name, 'mode: %s\n' % m if m else '', caps)).encode())
 
-    def call(self, role, checkout, tool='commit', cwd=None):
+    def call(self, role, checkout, tool='commit', cwd=None, server='kit-git'):
         from kitlib.host import agentname
         fmt = self.w.ctx().host_profile().mcp_tool_format
-        return Action('mcp', tool=fmt.format(plugin='pm-kit', server='kit-git', tool=tool), cwd=cwd or self.w.wt,
+        return Action('mcp', tool=fmt.format(plugin='pm-kit', server=server, tool=tool), cwd=cwd or self.w.wt,
                       agent='a1', agent_role=agentname.bare('pm-kit:' + role), params={'checkout': checkout})
 
     def verdict(self, action):
         d = decide(action, self.w.ctx())
         return d.verdict, d.rule or None, d.reason
+
+
+class KitGitGrant(KitMcpWorld):
+    """kit-mcp-grant's kit-git arm (rolepolicy._git_grant), always on (guard.role_policy off here):
+    a role whose mode is read, test or lander is refused though `capabilities: all` lists the server,
+    the mode read from the roles table, then the role file, never through mode() (None for kit-git
+    and with the switch off); `checkout` must be a linked worktree of the session's repository
+    (mcpcheckout, jail.sibling): its own or a sibling, never the main checkout, another repository's
+    worktree or the PM data worktree."""
 
     def test_a_no_edit_mode_is_refused_with_the_role_policy_off(self):
         self.assertFalse(rolepolicy.enabled(self.w.ctx().config(self.w.wt)))      # the switch is off
@@ -1036,6 +1044,31 @@ class KitGitGrant(unittest.TestCase):
         self.assertEqual(decide(ok, ctx).verdict, 'allow')
         consultant = self.w.ctx(environ={context.ROLE_ENV: 'consultant'}, profile=CODEX.profile)
         self.assertEqual(decide(ok, consultant).rule, 'kit-mcp-grant')
+
+
+class KitCheckoutJail(KitMcpWorld):
+    """kit-mcp-grant's checkout arm (kitlib.guard.mcpcheckout) on kit-records and kit-coord: `checkout`
+    must be a work tree of the session's repository (jail.same_repo): its main checkout, a linked
+    worktree or its PM data worktree, never another repository's; none or a relative one is refused."""
+    CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-coord', 'design_review_publish'))
+
+    def test_any_work_tree_of_the_sessions_repository_passes(self):
+        self.w.user_config({'pm_data': {'path': self.w.data}})
+        for target in (self.w.main, self.w.wt, self.w.sib, os.path.join(self.w.sib, 'sub'), self.w.data):
+            for server, tool in self.CALLS:
+                with self.subTest(target=target, tool=tool):
+                    self.assertEqual(self.verdict(self.call('pm', target, tool, server=server))[:2], ('allow', None))
+
+    def test_another_repository_or_no_absolute_checkout_is_refused(self):
+        for name, target in (('another repository', self.w.foreign), ('relative', '.claude/worktrees/sib'),
+                             ('none', None), ('outside git', self.w.plain)):
+            for server, tool in self.CALLS:
+                with self.subTest(name, tool=tool):
+                    verdict, rule, reason = self.verdict(self.call('pm', target, tool, server=server))
+                    self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+                    self.assertIn('acts only on a checkout of the repository this session works in', reason)
+                    self.assertIn('Instead: Name %s (this session\'s checkout) or another worktree of its '
+                                  'repository as `checkout`' % self.w.wt, reason)
 
 
 class RoleFiles(Base):

@@ -2398,6 +2398,12 @@
   },
   {
    "from": "landing",
+   "to": "docs",
+   "kind": "build",
+   "why": "work uses services"
+  },
+  {
+   "from": "landing",
    "to": "fs",
    "kind": "build",
    "why": "work uses base"
@@ -2435,6 +2441,12 @@
   {
    "from": "landing",
    "to": "lock",
+   "kind": "build",
+   "why": "work uses services"
+  },
+  {
+   "from": "landing",
+   "to": "modulemap",
    "kind": "build",
    "why": "work uses services"
   },

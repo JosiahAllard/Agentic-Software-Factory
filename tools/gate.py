@@ -15,7 +15,10 @@
       Refused (4), with --plan and as `land` too, while the repository's stash stack holds an
       entry, whichever checkout made it (kitlib.gate.stash; docs/gate-rerun-checkout.md "The stash guard").
       Refused (4) before its header when its stdout is a file another gate run is writing
-      (kitlib.gate.outfile; docs/gate-records.md "Whose run a log is")
+      (kitlib.gate.outfile; docs/gate-records.md "Whose run a log is").
+      Two flags help leaves out, a detached gate's (kitlib.gate.detached.start_gate): --output
+      FILE, every line from the parse on appended to FILE; --run-id ID (16 lower-case hex, else
+      USAGE), the run id its result records carry
   gate.py land BRANCH --expect-tip SHA [--expect-main SHA] [-C DIR] [--summary TEXT]
                       [--fresh] [--wait SECONDS] [--log-dir D] [--keep-branch]
                       [--reviewed-by REVIEWER_ID --submit]
@@ -95,7 +98,7 @@ from kitlib import gate as G                                       # noqa: E402
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.coordstate import log as coordlog                       # noqa: E402
 from kitlib.landing import lander as landmod                       # noqa: E402
-from kitlib.gate import budget, caller, measure, outfile, rerun, runner  # noqa: E402
+from kitlib.gate import budget, caller, detached, measure, outfile, rerun, runner  # noqa: E402
 from kitlib.gate import result as resultmod                       # noqa: E402
 from kitlib.gate import stop as stopmod                            # noqa: E402
 from kitlib.landing import submit as submitmod                     # noqa: E402
@@ -140,6 +143,10 @@ def gate_parser():
     p.add_argument('--measure', action='store_true', help='write a proposed kinds table')
     p.add_argument('--out', help='--measure: the proposal file (never the live kinds table)')
     p.add_argument('--days', type=int, default=30, help='--measure: history days (default 30)')
+    # A detached gate's own (kitlib.gate.detached.start_gate), never typed: its output file and
+    # the run id its result records carry.
+    p.add_argument('--output', help=argparse.SUPPRESS)
+    p.add_argument('--run-id', dest='run_id', help=argparse.SUPPRESS)
     return p
 
 
@@ -334,16 +341,28 @@ def main(argv):
         if argv[:1] == ['stop']:
             return do_stop(argv[1:])
         a = gate_parser().parse_args(argv)
+        if a.output:
+            # First: every line after this, a refusal before any record too, is in the file
+            # (and the claim below is on it).
+            try:
+                detached.redirect_output(a.output)
+            except OSError as e:
+                print('USAGE: --output %s cannot be opened: %s' % (a.output, e), file=sys.stderr)
+                return G.USAGE
+        if a.run_id is not None and not resultmod.RUN_ID.fullmatch(a.run_id):
+            print('USAGE: --run-id is 16 lower-case hex digits, not %r' % a.run_id,
+                  file=sys.stderr)
+            return G.USAGE
         if a.measure:
             if (a.only or a.full or a.rerun or a.plan or a.base or a.root is not None
-                    or a.slug or a.log_dir or a.again):
+                    or a.slug or a.log_dir or a.again or a.run_id or a.output):
                 print('USAGE: --measure takes only --out and --days', file=sys.stderr)
                 return G.USAGE
             return do_measure(a)
         if a.out:
             print('USAGE: --out goes with --measure', file=sys.stderr)
             return G.USAGE
-        if a.rerun and (a.plan or a.base or a.again):
+        if a.rerun and (a.plan or a.base or a.again or a.run_id):
             print('USAGE: --rerun takes only -C, --slug and --log-dir', file=sys.stderr)
             return G.USAGE
         if a.again and a.plan:
@@ -373,7 +392,7 @@ def main(argv):
                                     say=say, book_kw=book_kw))
             return emit(guarded(runner.branch_gate, root, base=a.base, full=a.full,
                                 only=a.only, plan=a.plan, slug=a.slug, log_dir=a.log_dir,
-                                say=say, book_kw=book_kw, again=a.again))
+                                say=say, book_kw=book_kw, again=a.again, run_id=a.run_id))
         finally:
             if held is not None:
                 held.release()

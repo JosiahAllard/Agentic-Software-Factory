@@ -89,6 +89,11 @@ class TheFoldedLanding(FoldCase):
                       'run %s; its outcome, from that landing\'s output %s:' % (a.run_id, a.output),
                       got.lines)
         self.assertIn(out.lines[-1], got.lines)
+        # By its run id alone (land_result): the same lines, the anchor's output found in the
+        # result folder the submission was found in.
+        by_id = submit.result_of(b.run_id, wait_s=0)
+        self.assertEqual((by_id.code, by_id.lines), (got.code, got.lines))
+        self.assertEqual(by_id.facts['run_id'], b.run_id)
 
 
 class OutOfTheQueue(FoldCase):

@@ -687,6 +687,189 @@ class TheDetachedLanding(SubmitCase):
         self.assertNotIn(running[BRANCH], ids)
 
 
+class ResultOf(SubmitCase):
+    """submit.result_of: a submission's answer by its run id alone, assembled by follow, the
+    lines land.py --wait-result --submit gives; only that run's record or ledger line answers."""
+
+    def gone(self, pid, ctime=None):
+        return False
+
+    def landed(self, branches, tips, run=None, **kw):
+        """Submit, then run the detached landing here, its lines going to the submission's
+        output: (the submission's run id, its output, the landing's Outcome or the exception
+        `run` raised)."""
+        out, detach = self.submit(branches, tips, expect_main=self.main)
+        self.assertEqual(out.code, G.OK, out.lines)
+        output = out.facts['output']
+        sub = self.restored(out, detach, branches, tips, expect_main=self.main)
+
+        def say(line):
+            with open(output, 'a', encoding='utf-8', newline='\n') as f:
+                f.write(line + '\n')
+        lander = self.lander(branches if len(branches) > 1 else branches[0], self.main,
+                             tips if len(tips) > 1 else tips[0], submitted=sub, say=say, **kw)
+        if run:
+            run(lander)
+        try:
+            got = lander.run()
+        except Exception as e:      # noqa: BLE001 - the error case: its record says so
+            return out.facts['run_id'], output, e
+        for line in got.lines:
+            say(line)
+        return out.facts['run_id'], output, got
+
+    def answer(self, run_id, **kw):
+        kw.setdefault('wait_s', 0)
+        kw.setdefault('alive', self.gone)
+        return submit.result_of(run_id, **kw)
+
+    def assert_same_as_follow(self, rid, branches, tips, output, verdict, code):
+        got = self.answer(rid)
+        fol = submit.follow(self.repo.root, branches, tips, output, exit_wait_s=0,
+                            alive=self.gone)
+        self.assertEqual((got.code, got.lines), (fol.code, fol.lines))
+        self.assertEqual(got.code, code, got.lines)
+        self.assertEqual(got.facts['run_id'], rid)
+        self.assertTrue(got.lines[-2].startswith('RESULT %s land %s at %s: ' % (
+            verdict, branches[-1], tips[-1][:10])), got.lines)
+        self.assertEqual(json.loads(got.lines[-1])['run_id'], rid)
+        return got
+
+    def test_the_submit_names_its_run_id(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        out, _ = self.submit([BRANCH], [tip], expect_main=self.main)
+        self.assertEqual(out.facts['run_id'], self.record(BRANCH)['run_id'])
+        self.assertEqual(submit.run_id_of(out.facts['payload']), out.facts['run_id'])
+
+    def test_a_landing_that_lands_answers_pass_with_its_outcome_lines(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        rid, output, got = self.landed([BRANCH], [tip])
+        self.assertEqual(got.code, G.OK, got.lines)
+        ans = self.assert_same_as_follow(rid, [BRANCH], [tip], output, 'pass', G.OK)
+        self.assertEqual(ans.lines[-2 - len(got.lines):-2], got.lines)  # its outcome's
+
+    def test_a_batch_answers_for_every_branch_in_batch_order(self):
+        branches = ['kit/one', 'kit/two']
+        _, t1 = self.branch('one', {'one.py': '1\n'})
+        _, t2 = self.branch('two', {'two.py': '2\n'})
+        rid, output, got = self.landed(branches, [t1, t2])
+        self.assertEqual(got.code, G.OK, got.lines)
+        ans = self.assert_same_as_follow(rid, branches, [t1, t2], output, 'pass', G.OK)
+        self.assertEqual([l.split(' at ')[0] for l in ans.lines if l.startswith('RESULT ')],
+                         ['RESULT pass land kit/one', 'RESULT pass land kit/two'])
+
+    def test_a_refusal_answers_refused(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        rid, output, got = self.landed([BRANCH], [self.repo.initial])  # not its tip
+        self.assertEqual(got.code, G.REFUSED, got.lines)
+        self.assert_same_as_follow(rid, [BRANCH], [self.repo.initial], output, 'refused',
+                                   G.REFUSED)
+
+    def test_a_conflict_answers_fail(self):
+        _, tip = self.branch('feature', {'README.md': 'branch\n'})
+        self.repo.write('README.md', 'main\n')
+        self.repo.commit('main edit', 'README.md')
+        self.repo.git('push', '-q', 'origin', 'main')
+        rid, output, got = self.landed([BRANCH], [tip])
+        self.assertEqual(got.code, G.FAILED, got.lines)
+        self.assert_same_as_follow(rid, [BRANCH], [tip], output, 'fail', G.FAILED)
+
+    def test_the_machine_locks_refusal_answers_not_run(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+
+        def busy(kind, repo, slug, **kw):
+            raise LockError(6, 'the queue is full')
+        rid, output, got = self.landed([BRANCH], [tip], book=busy)
+        self.assertEqual(got.code, 6, got.lines)
+        self.assert_same_as_follow(rid, [BRANCH], [tip], output, 'not-run', 6)
+
+    def test_an_exception_answers_error_as_failed(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+
+        def boom():
+            raise RuntimeError('boom')
+        rid, output, got = self.landed([BRANCH], [tip],
+                                       run=lambda lander: setattr(lander, 'preconditions', boom))
+        self.assertIsInstance(got, RuntimeError)
+        self.assert_same_as_follow(rid, [BRANCH], [tip], output, 'error', G.FAILED)
+
+    def test_a_landing_still_running_is_pending_within_the_wait(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        out, _ = self.submit([BRANCH], [tip], expect_main=self.main)
+        rid = out.facts['run_id']
+        now, slept = [0.0], []
+
+        def sleep(s):
+            slept.append(s)
+            now[0] += s
+        got = self.answer(rid, wait_s=5, poll_s=2, clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(got.code, result.TIMEOUT, got.lines)
+        self.assertEqual(got.lines, ['PENDING land %s at %s: call land_result %s again'
+                                     % (BRANCH, tip[:10], rid)])
+        self.assertEqual(slept, [2, 2, 1])
+
+    def test_a_later_runs_record_leaves_the_ledger_to_answer(self):
+        """A run that finished and appended its ledger line answers from that line once a
+        later run's record replaced its own."""
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        rid, output, got = self.landed([BRANCH], [tip])
+        self.assertEqual(got.code, G.OK, got.lines)
+        later = result.build(BRANCH, tip, self.main, 'land', None, verdict=result.RUNNING,
+                             pid=os.getpid())
+        result.write(self.repo.root, later)
+        ans = self.answer(rid)
+        self.assertEqual(ans.code, G.OK, ans.lines)
+        line = json.loads(ans.lines[-1])
+        self.assertEqual((line['run_id'], line['verdict']), (rid, 'pass'))
+        # The ledger line, with the submission's output as the log its RESULT line names.
+        self.assertEqual(sorted(line), sorted(result.LEDGER_FIELDS + result.LEDGER_BATCH
+                                              + ('log',)))
+        self.assertEqual(line['log'], output)
+        self.assertTrue(ans.lines[-2].endswith('(%s)' % output), ans.lines[-2])
+        self.assertEqual(ans.lines[-2 - len(got.lines):-2], got.lines)  # its outcome's
+
+    def test_a_record_replaced_with_no_ledger_line_is_superseded(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        out, _ = self.submit([BRANCH], [tip], expect_main=self.main)
+        rid = out.facts['run_id']
+        later = result.build(BRANCH, tip, self.main, 'land', G.OK)
+        result.write(self.repo.root, later)
+        ans = self.answer(rid, wait_s=30)
+        self.assertEqual(ans.code, G.REFUSED, ans.lines)
+        self.assertEqual(ans.lines, ['SUPERSEDED land %s %s by %s: a later landing of the branch '
+                                     'replaced its result record, and the land ledger has no '
+                                     'line of this run' % (BRANCH, rid, later['run_id'])])
+        self.assertEqual((ans.facts['run_id'], ans.facts['by']), (rid, later['run_id']))
+
+    def test_an_unknown_id_is_usage(self):
+        ans = self.answer('0' * 16)
+        self.assertEqual(ans.code, G.USAGE)
+        self.assertIn('no landing run %s on this machine' % ('0' * 16), ans.lines[0])
+
+    def test_a_payload_naming_another_run_is_usage(self):
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        out, _ = self.submit([BRANCH], [tip], expect_main=self.main)
+        with open(out.facts['payload'], encoding='utf-8') as f:
+            data = json.load(f)
+        data['output'] = out.facts['output'] + '.x'
+        with open(out.facts['payload'], 'w', encoding='utf-8') as f:
+            json.dump(data, f)
+        ans = self.answer(out.facts['run_id'])
+        self.assertEqual(ans.code, G.USAGE, ans.lines)
+        self.assertIn('does not name run %s' % out.facts['run_id'], ans.lines[0])
+
+    def test_a_malformed_id_is_usage_and_reads_no_folder(self):
+        for bad in ('../x', 'a' * 15, 'A' * 16, 'a' * 17, None, '..\\' + 'a' * 16):
+            with mock.patch.object(submit.os, 'listdir') as listed, \
+                    mock.patch.object(result, 'machine_root') as root:
+                ans = submit.result_of(bad, wait_s=0)
+            self.assertEqual(ans.lines, ['USAGE: a run id is 16 lower-case hex digits, not %r'
+                                         % (bad,)])
+            self.assertEqual(ans.code, G.USAGE)
+            listed.assert_not_called()
+            root.assert_not_called()
+
+
 class Resubmit(SubmitCase):
     """One submission never overwrites another's files or records: the payload and log are named
     by the run_id, a live running landing or a landed tip refuses the submission at once, and a

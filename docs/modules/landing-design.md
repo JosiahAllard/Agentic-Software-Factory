@@ -28,7 +28,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 |---|---|
 | `landing/verdicts.py`, `carry.py` | The verdict queue: add, read, mark, tiers; carrying a verdict over a main sync |
 | `landing/queueing.py` | Queueing a reviewed verdict and carrying one forward (`verdict.py add`, `carry`): the repository reads and the outcome lines |
-| `landing/submit.py` | The detached landing: its ticket, the wait command it prints (the start itself: `gate/detached.py`) |
+| `landing/submit.py` | The detached landing: its ticket, the wait command it prints (the start itself: `gate/detached.py`); `follow`, the one assembler of its result lines, and `result_of`, its answer by run id |
 | `landing/lander.py` | The landing's order of steps and its state |
 | `landing/checks.py` | Tip, verdict, record, owner-only and scope checks before the merge |
 | `landing/merge.py`, `mergedgate.py`, `push.py` | The merge and its undo; the merged-tree gate and what it runs; push and verify |

@@ -471,6 +471,83 @@ class Records(unittest.TestCase):
         self.assertIsNone(why)
         self.assertEqual((got['verdict'], got['run_id']), ('fail', run.run_id))
 
+    def test_a_new_run_id_has_the_run_id_form_and_every_maker_uses_it(self):
+        ids = set(result.new_run_id() for _ in range(50))
+        self.assertEqual(len(ids), 50)
+        self.assertTrue(all(result.RUN_ID.fullmatch(i) for i in ids), ids)
+        for bad in ('../x', 'a' * 15, 'a' * 17, 'A' * 16, 'g' * 16, ''):
+            self.assertIsNone(result.RUN_ID.fullmatch(bad), bad)
+        with mock.patch.object(result, 'new_run_id', return_value='c' * 16):
+            self.assertEqual(self.rec()['run_id'], 'c' * 16)
+            self.assertEqual(result.Run(self.repo.root, 'gate', 'kit/x', self.tip).run_id, 'c' * 16)
+
+    def test_a_run_given_an_id_writes_it_into_its_running_and_final_records(self):
+        rid = 'd' * 16
+        run = result.Run.maybe(self.repo.root, 'gate', 'kit/x', self.tip, run_id=rid)
+        run.start()
+        self.assertEqual(result.read(self.repo.root, 'kit/x')[0]['run_id'], rid)
+        run.finish(G.Outcome(G.OK, ['GATE OK']))
+        got = result.read(self.repo.root, 'kit/x')[0]
+        self.assertEqual((got['verdict'], got['run_id']), ('pass', rid))
+        self.assertNotEqual(result.Run.maybe(self.repo.root, 'gate', 'kit/x', self.tip).run_id,
+                            rid)
+
+    def test_wait_in_a_folder_reads_that_folder_only_with_no_checkout(self):
+        folder = result.result_dir(self.repo.root)
+        result.write(self.repo.root, self.rec())
+        got, why = result.wait(None, 'kit/x', self.tip, timeout_s=0, folder=folder)
+        self.assertEqual((got['tip'], why), (self.tip, None))
+        self.assertEqual(result.wait(None, 'kit/y', self.tip, timeout_s=0, folder=folder),
+                         (None, 'timeout'))
+        old = result.legacy_path(self.repo.root, 'kit/z')       # the old folder is not read
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        with open(old, 'w', encoding='utf-8') as f:
+            json.dump(self.rec(branch='kit/z'), f)
+        self.assertEqual(result.wait(self.repo.root, 'kit/z', self.tip, timeout_s=0)[0]['tip'],
+                         self.tip)
+        self.assertEqual(result.wait(None, 'kit/z', self.tip, timeout_s=0, folder=folder),
+                         (None, 'timeout'))
+
+    def test_wait_with_accept_answers_and_finishes_only_a_record_it_accepts(self):
+        result.write(self.repo.root, self.rec())
+        mine = lambda rid: (lambda rec: rec.get('run_id') == rid)       # noqa: E731
+        self.assertEqual(self.fake_wait('kit/x', self.tip, accept=mine('e' * 16)),
+                         (None, 'timeout', 5))
+        run = result.Run(self.repo.root, 'gate', 'kit/x', self.tip)
+        run.pid, run.ctime = self.dead_pid(), None
+        run.start()
+        self.assertEqual(result.wait(self.repo.root, 'kit/x', self.tip, timeout_s=0,
+                                     accept=mine('e' * 16)), (None, 'timeout'))
+        self.assertEqual(result.read(self.repo.root, 'kit/x')[0]['verdict'], 'running')
+        got, why = result.wait(self.repo.root, 'kit/x', self.tip, timeout_s=0,
+                               accept=mine(run.run_id))
+        self.assertEqual((got['verdict'], got['run_id'], why), ('error', run.run_id, None))
+
+    def test_machine_files_lists_every_result_folders_files_with_the_suffix(self):
+        path = result.write(self.repo.root, self.rec())
+        folder = os.path.dirname(path)
+        other = os.path.join(os.path.dirname(folder), 'other-000000000000')
+        os.makedirs(other)
+        for name in ('kit%2Fb.aaaaaaaaaaaaaaaa.gate.start', 'kit%2Fa.aaaaaaaaaaaaaaaa.gate.start',
+                     'kit%2Fa.bbbbbbbbbbbbbbbb.gate.start'):
+            open(os.path.join(other, name), 'w').close()
+        self.assertEqual(result.machine_files('.aaaaaaaaaaaaaaaa.gate.start'),
+                         [os.path.join(other, 'kit%2Fa.aaaaaaaaaaaaaaaa.gate.start'),
+                          os.path.join(other, 'kit%2Fb.aaaaaaaaaaaaaaaa.gate.start')])
+        self.assertEqual(result.machine_files('.gate.json'), [path])
+        self.assertEqual([p for p, _ in result.machine_records('gate')], [path])
+
+    def test_running_ids_spares_running_runs_and_an_unreadable_record_spares_all(self):
+        folder = os.path.dirname(result.write(self.repo.root, self.rec()))
+        run = result.build('kit/y', self.tip, None, 'gate', None, verdict='running')
+        result.write(self.repo.root, run)
+        self.assertEqual(result.running_ids(folder, 'gate'), {run['run_id']})
+        self.assertEqual(result.running_ids(folder, 'land'), set())
+        self.assertEqual(result.running_ids(os.path.join(folder, 'none'), 'gate'), set())
+        with open(os.path.join(folder, result.file_name('kit/z', 'gate')), 'w') as f:
+            f.write('{not json')
+        self.assertIsNone(result.running_ids(folder, 'gate'))
+
 
 class Folder(unittest.TestCase):
     """The result folder is <dev_drive>/pm-kit/kit-gate-result/<repo key>, outside every checkout

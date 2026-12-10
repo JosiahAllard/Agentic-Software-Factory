@@ -100,6 +100,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import time
 
@@ -135,6 +136,9 @@ SAFE = frozenset('abcdefghijklmnopqrstuvwxyz0123456789._-')
 DEVICES = frozenset(['con', 'prn', 'aux', 'nul'] + ['com%d' % i for i in range(10)]
                     + ['lpt%d' % i for i in range(10)])
 LEDGER = 'land-ledger.jsonl'
+# A run's id (new_run_id): every record, ledger line, submission and detached gate start names its
+# run by one, and every reader that builds a file name from an id it was given checks it first.
+RUN_ID = re.compile(r'[0-9a-f]{16}')
 LEDGER_FIELDS = ('branch', 'tip', 'run_id', 'started_at', 'finished_at', 'verdict', 'code',
                  'summary', 'gate_once', 'escalated')
 # The ledger line's batch facts, beyond LEDGER_FIELDS (which the hub's landing feed carries too,
@@ -150,6 +154,11 @@ VERDICTS = {G.OK: 'pass', G.FAILED: 'fail', G.USAGE: 'usage', G.STUCK: 'stuck',
 
 class ResultError(Exception):
     """A result record could not be written."""
+
+
+def new_run_id():
+    """A new run id: 16 lower-case hex digits (RUN_ID)."""
+    return secrets.token_hex(8)
 
 
 def verdict_of(code):
@@ -206,20 +215,21 @@ def record_dirs(root):
     return [os.path.join(machine_root(), place.repo_key(common)), os.path.join(common, DIR_NAME)]
 
 
-def _file_name(branch, kind):
+def file_name(branch, kind):
+    """`<stem>.<kind>.json`: the file name of `branch`'s `kind` record in a result folder."""
     if kind not in KINDS:
         raise ResultError('a result kind is one of %s, not %r' % (', '.join(KINDS), kind))
     return '%s.%s.json' % (file_stem(branch), kind)
 
 
 def result_path(root, branch, kind='gate'):
-    return os.path.join(result_dir(root), _file_name(branch, kind))
+    return os.path.join(result_dir(root), file_name(branch, kind))
 
 
 def legacy_path(root, branch, kind='gate'):
     """The record's path in the old folder (legacy_dir): read, and written only when finish_dead
     finishes a dead old-folder record in place."""
-    return os.path.join(legacy_dir(root), _file_name(branch, kind))
+    return os.path.join(legacy_dir(root), file_name(branch, kind))
 
 
 def source_of(rec):
@@ -235,7 +245,7 @@ def build(branch, tip, base, kind, code, log=None, summary=None, gate_ok_record=
     verdict = verdict or verdict_of(code)
     now = gate_ok.utc()
     return {'schema': SCHEMA, 'kind': kind, 'branch': branch, 'tip': tip, 'base': base,
-            'run_id': run_id or secrets.token_hex(8), 'started_at': started_at or now,
+            'run_id': run_id or new_run_id(), 'started_at': started_at or now,
             'finished_at': None if verdict == RUNNING else (finished_at or now),
             'verdict': verdict, 'code': None if verdict in (RUNNING, ERROR) else code,
             'log': log, 'summary': summary or '', 'gate_ok_record': gate_ok_record,
@@ -384,9 +394,9 @@ class Run(object):
     `folded_into` and `fold_dropped` go into every record it writes (FOLD_KEYS; a submitted
     landing's, landing.submit), `batch` into its final and error records."""
 
-    def __init__(self, root, kind, branch, tip, base=None):
+    def __init__(self, root, kind, branch, tip, base=None, run_id=None):
         self.root, self.kind, self.branch, self.tip, self.base = root, kind, branch, tip, base
-        self.run_id = secrets.token_hex(8)
+        self.run_id = run_id or new_run_id()
         self.started_at = gate_ok.utc()
         self.pid, self.ctime = own_process()
         self.last = None
@@ -395,11 +405,13 @@ class Run(object):
         self.fold_dropped = False
 
     @classmethod
-    def maybe(cls, root, kind, branch, tip, base=None):
-        """A Run, or None when there is no branch or no full tip to name the record by."""
+    def maybe(cls, root, kind, branch, tip, base=None, run_id=None):
+        """A Run, or None when there is no branch or no full tip to name the record by.
+        `run_id`: the id its records carry (a detached gate's start, detached.start_gate); None
+        makes a new one."""
         if not branch or not refs.is_sha(tip or ''):
             return None
-        return cls(root, kind, branch, tip, base)
+        return cls(root, kind, branch, tip, base, run_id=run_id)
 
     def _write(self, when=None, **kw):
         self.last = None    # the record this write built (written or not), for the land ledger
@@ -462,7 +474,8 @@ def read_path(path):
     return rec, None
 
 
-def _stamp(rec):
+def started_epoch(rec):
+    """`rec`'s started_at in seconds since the epoch (whole seconds), or None."""
     try:
         return calendar.timegm(time.strptime(rec.get('started_at'), '%Y-%m-%dT%H:%M:%SZ'))
     except (AttributeError, TypeError, ValueError):
@@ -477,7 +490,7 @@ def newer_old(new, old):
         return False
     if not isinstance(new, dict):
         return True
-    a, b = _stamp(new), _stamp(old)
+    a, b = started_epoch(new), started_epoch(old)
     return a is not None and b is not None and b > a
 
 
@@ -594,10 +607,11 @@ def finish_stopped(rec, path, why):
     return final
 
 
-def machine_records(kind):
-    """[(path, record)] of the `kind` records of every repository on this machine: how a run is
-    found from its process (pid, ctime) with no checkout to start from (kitlib.gate.stop). [] with
-    no result folder; a file that cannot be read is skipped, and the old folders are not read."""
+def machine_files(suffix):
+    """[path] of the files whose names end with `suffix` in every repository's result folder on
+    this machine (machine_root), each folder's in name order: how a run is found with no checkout
+    to start from. [] with no result folder; a folder that cannot be listed is skipped, and the
+    old folders are not read."""
     try:
         top = machine_root()
         repos = sorted(os.listdir(top))
@@ -610,13 +624,43 @@ def machine_records(kind):
             names = sorted(os.listdir(folder))
         except OSError:
             continue
-        for name in names:
-            if name.endswith('.%s.json' % kind):
-                path = os.path.join(folder, name)
-                rec, _ = read_path(path)
-                if isinstance(rec, dict) and rec.get('kind') == kind:
-                    found.append((path, rec))
+        found += [os.path.join(folder, n) for n in names if n.endswith(suffix)]
     return found
+
+
+def machine_records(kind):
+    """[(path, record)] of the `kind` records of every repository on this machine (machine_files):
+    how a run is found from its process (pid, ctime) with no checkout to start from
+    (kitlib.gate.stop). A file that cannot be read is skipped."""
+    found = []
+    for path in machine_files('.%s.json' % kind):
+        rec, _ = read_path(path)
+        if isinstance(rec, dict) and rec.get('kind') == kind:
+            found.append((path, rec))
+    return found
+
+
+def running_ids(folder, kind):
+    """The run_ids of the `kind` records in the result folder `folder` whose verdict is not final
+    (running, or none: counted as running), for a prune that must spare the runs still going; an
+    empty set when the folder cannot be listed. None when a record cannot be read: it may be such
+    a run, so the caller deletes nothing (one replaced or removed since the listing is skipped)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return set()
+    ids = set()
+    for name in names:
+        if not name.endswith('.%s.json' % kind):
+            continue
+        rec, why = read_path(os.path.join(folder, name))
+        if rec is None:
+            if why == 'none':
+                continue
+            return None
+        if rec.get('verdict') in (None, RUNNING):
+            ids.add(rec.get('run_id'))
+    return ids
 
 
 def running_records(root, kind, run_id):
@@ -658,24 +702,36 @@ def valid_timeout(timeout_s):
 
 
 def wait(root, branch, tip, kind='gate', timeout_s=None, poll_s=POLL_S, clock=time.monotonic,
-         sleep=time.sleep):
+         sleep=time.sleep, folder=None, accept=None):
     """Poll until the final `kind` record of `branch` names a tip starting with `tip`:
     `(record, None)`, or `(None, 'timeout')` once `timeout_s` passed (None: never). A running
     record at that tip whose process died is finished `error` (finish_dead, in the folder it was
     read from) and returned; any other running record, one at another tip or of another branch,
     a missing one, or one that cannot be read is waited past. Each poll reads the record's file
     in the new folder and in the old one and takes the one read() would (pick). ResultError when
-    the record path cannot be worked out (not a repository, or no result folder: result_dir)."""
+    the record path cannot be worked out (not a repository, or no result folder: result_dir).
+    `folder`: read the record in that result folder only (no checkout needed: `root` may be None;
+    a run found by its id, detached.gate_result_of). `accept`: a record also has to pass
+    accept(record) to be finished or answered (its run_id is the one asked for)."""
     if not valid_timeout(timeout_s):
         raise ValueError('timeout_s must be None or a finite number >= 0, not %r' % (timeout_s,))
-    paths = (result_path(root, branch, kind), legacy_path(root, branch, kind))
+    if folder is not None:
+        paths = (os.path.join(folder, file_name(branch, kind)),)
+    else:
+        paths = (result_path(root, branch, kind), legacy_path(root, branch, kind))
     end = None if timeout_s is None else clock() + timeout_s
+
+    def ours(rec):
+        return at_tip(rec, branch, kind, tip) and (accept is None or accept(rec))
     while True:
-        (rec, _), at = pick(read_path(paths[0]), read_path(paths[1]))
-        if (rec is not None and rec.get('verdict') == RUNNING and at_tip(rec, branch, kind, tip)
+        if len(paths) == 1:
+            (rec, _), at = read_path(paths[0]), 0
+        else:
+            (rec, _), at = pick(read_path(paths[0]), read_path(paths[1]))
+        if (rec is not None and rec.get('verdict') == RUNNING and ours(rec)
                 and running_state(rec) == 'dead'):
             rec = finish_dead(root, rec, path=paths[at])
-        if rec is not None and answers(rec, branch, kind, tip):
+        if rec is not None and answers(rec, branch, kind, tip) and ours(rec):
             return rec, None
         if end is not None and clock() >= end:
             return None, 'timeout'

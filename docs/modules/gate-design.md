@@ -27,7 +27,7 @@ Low-level design of `kitlib/gate`, `kitlib/loadnode` and `kitlib/dailyfull`. The
 | `gate/runner.py` | The steps run in a lock slot; the branch gate and the merged-tree gate |
 | `gate/reuse.py`, `rerun.py`, `reports.py`, `result.py`, `outfile.py` | Reuse; the targeted rerun; the JUnit, gradle and dotnet reports it and red-first read; the result record; whose run a log is |
 | `gate/budget.py`, `gatecap.py`, `measure.py`, `stop.py`, `stash.py`, `caller.py`, `gitstatus.py`, `pin.py` | One concern each |
-| `gate/detached.py` | A tool's detached start: its command, its environment, the aged-file prune, the output redirect |
+| `gate/detached.py` | A tool's detached start: its command, its environment, the aged-file prune, the output redirect; a branch gate started detached by run id (`start_gate`) and its answer by that id (`gate_result_of`) |
 | `gate/strict_defaults.py` | The kit's default strict landing paths (owner-only) |
 | `loadnode/` | `registry`, `remote`, `route`, `dispatch`, `job`, `box`, `frames`, `reply`, `mirror`, and the node's side of a gate and of a landing's gate |
 | `dailyfull/` | The run, `bisect`, `file` (the record it files), `promote` (staging to main; also the push the promotion run makes, docs/modules/staging-design.md) |

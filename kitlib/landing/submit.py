@@ -28,12 +28,17 @@
             a submission: the Instead: command's arguments, the detached landing's arguments
             (each tool's order kept, named in their docstrings), and the --submitted run's
             restore, redirect and refusal
-  follow    `land.py --wait-result --submit`, once submit gave OK: wait for the batch's last
-            land record to be final (result.wait), then up to EXIT_WAIT_S for the landing's
-            process to exit, and give the outcome's own lines from the output file (those after
-            its last `result record:` line, at most BLOCK_MAX), then each branch's RESULT line
-            and record (result.result_lines, as gate.py wait-result gives them), the code the
-            last record's
+  follow    `land.py --wait-result --submit`, once submit gave OK, and result_of: wait for the
+            batch's last land record to be final (result.wait), then up to EXIT_WAIT_S for the
+            landing's process to exit, and give the outcome's own lines from the output file
+            (those after its last `result record:` line, at most BLOCK_MAX), then each branch's
+            RESULT line and record (result.result_lines, as gate.py wait-result gives them), the
+            code the last record's; the one place a landing's result lines are put together
+  result_of a submission's answer by its run id alone (find_submission, under the machine's
+            result folder): follow, capped at RESULT_WAIT_S, only that run's records answering
+            and the land ledger's line of the run when a later run replaced its record
+            (ledger_reader); SUPERSEDED (4) when neither answers and another run's record is the
+            branch's, PENDING (result.TIMEOUT, 7) while it runs
 
 The detached tool is started the way `machine_lock.py run --detach` starts its wrapper
 (kitlib.lock.detach, "Why WMI" and "Why the carrier"): `create` asks Win32_Process.Create, through
@@ -131,6 +136,7 @@ LANDED = ('pass', 'landed-ungated')    # landed-ungated: an old record's (exit 9
 EXIT_WAIT_S = 60.0
 EXIT_POLL_S = 0.25
 BLOCK_MAX = 60
+RESULT_WAIT_S = 10.0    # result_of: the most one call waits for a landing's answer
 RECORD_LINE = 'result record: '     # result.Run's progress line: the outcome's lines follow the last
 
 
@@ -182,7 +188,7 @@ def run_id_of(payload):
     if not name.endswith(PAYLOAD_EXT):
         return None
     rid = name[:-len(PAYLOAD_EXT)].rsplit('.', 1)[-1]
-    return rid if detached.RUN_ID.fullmatch(rid) else None
+    return rid if result.RUN_ID.fullmatch(rid) else None
 
 
 def prune(root, now=None, keep_s=detached.KEEP_S):
@@ -442,10 +448,10 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
     branch's landing is running or it landed at its tip already (blocked), REFUSED when the
     records or the payload cannot be written or the start fails (records written are finished
     `refused`), or when the detached landing died before it recorded itself (claim: its
-    records are finished `error`). The export a pinned tool runs from is leased to the carrier
-    `detach` started and to the landing (`landing_of(carrier)`, default
-    kitlib.lock.detach.wrapper_pid; the tests' stand-in), and the claim watches the landing, or
-    the carrier when no landing was found."""
+    records are finished `error`). OK's facts: pid, payload, output and run_id (result_of's id). The
+    export a pinned tool runs from is leased to the carrier `detach` started and to the landing
+    (`landing_of(carrier)`, default kitlib.lock.detach.wrapper_pid; the tests' stand-in), and the
+    claim watches the landing, or the carrier when no landing was found."""
     from kitlib.landing.lander import Lander   # imports nothing from here; late, as runner does
     branches, tips = list(branches), list(tips)
     why = Lander(root, branches, expect_main, tips).usage()
@@ -455,7 +461,7 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
         out = named_review(root, branches, tips, list(reviewed_by), again)
         if out is not None:
             return out
-    run_id = secrets.token_hex(8)
+    run_id = result.new_run_id()
     try:
         payload, output = files(root, branches, run_id)
     except result.ResultError as e:
@@ -513,7 +519,7 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
     except Exception:   # noqa: BLE001 - the landing is submitted whatever the prune meets
         pass
     return G.Outcome(G.OK, review_lines(root, branches, tips) + [wait_line(branches, tips, root, kit)],
-                     pid=pid, payload=payload, output=output)
+                     pid=pid, payload=payload, output=output, run_id=run_id)
 
 
 def submit_landing(root, tool_file, branches, tips, reviewed_by, expect_main=None, summary=None,
@@ -560,26 +566,62 @@ def review_lines(root, branches, tips):
     return lines
 
 
-def follow(root, branches, tips, output, exit_wait_s=EXIT_WAIT_S, poll_s=result.POLL_S,
-           clock=time.monotonic, sleep=time.sleep, alive=None):
-    """The landing `submit` started for `branches` at `tips`, followed to its end, for
-    `land.py --wait-result --submit`: an Outcome whose lines are a WARNING when its process had
-    not exited `exit_wait_s` after the last record went final (the lines are then what the
-    output held), the outcome's lines from `output` (outcome_block), then result.result_lines
-    for each branch in batch order; its code the last record's code, FAILED when that is null
-    (error). The wait has no timeout of its own: the landing bounds it ("landing".wait_s, then
-    its run), and a record whose process died is finished `error` (result.wait). Each branch
-    before the last is read once, its record final before the last's (Lander.run's order); one
-    that is not is a WARNING with its wait-result command. Ctrl+C is raised to the caller: the
-    landing goes on."""
+class ResultFolder(str):
+    """A result folder given to follow in place of a checkout: the folder of a submission found
+    by its id (result_of), whose records are read there with no checkout."""
+
+
+def follow(root_or_folder, branches, tips, output, run_id=None, timeout_s=None,
+           exit_wait_s=EXIT_WAIT_S, read=None, poll_s=result.POLL_S, clock=time.monotonic,
+           sleep=time.sleep, alive=None):
+    """The landing `submit` started for `branches` at `tips`, followed to its end: the one
+    assembler of a landing's result lines, for `land.py --wait-result --submit` and result_of.
+    An Outcome whose lines are a WARNING when its process had not exited `exit_wait_s` after the
+    last record went final (the lines are then what the output held), the outcome's lines from
+    `output` (outcome_block), then result.result_lines for each branch in batch order; its code
+    the last record's code, FAILED when that is null (error). With no `timeout_s` the wait has
+    no end of its own: the landing bounds it ("landing".wait_s, then its run), and a record whose
+    process died is finished `error` (result.wait). Each branch before the last is read once, its
+    record final before the last's (Lander.run's order); one that is not is a WARNING with its
+    wait-result command. Ctrl+C is raised to the caller: the landing goes on.
+    `root_or_folder`: a checkout of the repository, or a ResultFolder. `run_id` (result_of): only
+    that run's records answer, and `read(branch)` (the land ledger's line of that run, the
+    authority once a later run replaced the record) answers when the record does not; a branch
+    whose record another run replaced with no answer of this run is `SUPERSEDED land <branch>
+    <id> by <other id>`, REFUSED (4). Past `timeout_s` with no answer: `PENDING land <branch> at
+    <tip10>: ...`, result.TIMEOUT (7)."""
     branches, tips = list(branches), list(tips)
     alive = alive or process.alive
+    folder = root_or_folder if isinstance(root_or_folder, ResultFolder) else None
+    root = None if folder is not None else root_or_folder
     try:
-        last, _ = result.wait(root, branches[-1], tips[-1], 'land', poll_s=poll_s, clock=clock,
-                              sleep=sleep)
+        if run_id is None:
+            last, _ = result.wait(root, branches[-1], tips[-1], 'land', timeout_s=timeout_s,
+                                  poll_s=poll_s, clock=clock, sleep=sleep, folder=folder)
+        else:
+            end = None if timeout_s is None else clock() + timeout_s
+            while True:
+                last, other = _answer(root, folder, branches[-1], tips[-1], run_id, read)
+                if last is not None:
+                    break
+                if other:
+                    return G.Outcome(G.REFUSED, ['SUPERSEDED land %s %s by %s: a later landing '
+                                                 'of the branch replaced its result record, and '
+                                                 'the land ledger has no line of this run' % (
+                                                     branches[-1], run_id, other)],
+                                     run_id=run_id, by=other)
+                if end is not None and clock() >= end:
+                    break
+                sleep(poll_s if end is None else max(0.0, min(poll_s, end - clock())))
     except result.ResultError as e:
         return G.Outcome(G.FAILED, ['WARNING: the land record of %s cannot be waited for: %s; '
                                     'the landing goes on' % (branches[-1], e)])
+    if last is None:
+        again = ('call land_result %s again' % run_id if run_id else
+                 'wait for it with gate.py wait-result %s --tip %s --kind land' % (
+                     branches[-1], tips[-1]))
+        return G.Outcome(result.TIMEOUT, ['PENDING land %s at %s: %s' % (
+            branches[-1], tips[-1][:10], again)], run_id=run_id)
     lines = []
     pid, ctime = last.get('pid'), last.get('ctime')
     if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
@@ -599,7 +641,7 @@ def follow(root, branches, tips, output, exit_wait_s=EXIT_WAIT_S, poll_s=result.
             sleep(max(0.0, min(EXIT_POLL_S, end - clock())))
     into = last.get('folded_into')
     if into:            # landed in another landing's batch: its outcome is in that one's output
-        anchor = output_of_run(root, into)
+        anchor = output_of_run(root, into, folder=folder)
         lines.append('FOLDED: the landing of %s was folded into the batch of the landing run %s; '
                      'its outcome, from that landing\'s output %s:' % (
                          '+'.join(branches), into, anchor or '(not found)'))
@@ -608,7 +650,11 @@ def follow(root, branches, tips, output, exit_wait_s=EXIT_WAIT_S, poll_s=result.
     lines += outcome_block(output)
     for b, t in zip(branches[:-1], tips[:-1]):
         try:
-            rec, _ = result.wait(root, b, t, 'land', timeout_s=0, clock=clock, sleep=sleep)
+            if run_id is None:
+                rec, _ = result.wait(root, b, t, 'land', timeout_s=0, clock=clock, sleep=sleep,
+                                     folder=folder)
+            else:
+                rec, _ = _answer(root, folder, b, t, run_id, read)
         except result.ResultError:
             rec = None
         if rec is None:
@@ -620,7 +666,120 @@ def follow(root, branches, tips, output, exit_wait_s=EXIT_WAIT_S, poll_s=result.
     code = last.get('code')
     if not isinstance(code, int) or isinstance(code, bool):
         code = G.FAILED
-    return G.Outcome(code, lines)
+    return G.Outcome(code, lines, run_id=run_id) if run_id else G.Outcome(code, lines)
+
+
+def _answer(root, folder, branch, tip, run_id, read):
+    """(answer, other) for follow's run `run_id` on `branch`: its final land record (a running one
+    whose process died is finished `error`, result.wait), else read(branch), the land ledger's
+    line of the run; else (None, the run_id of the record that replaced the run's), or (None,
+    None) while the run's own record is the branch's (or there is none to tell). The ledger is
+    read again after a replacement is seen: the run may have finished in between."""
+    rec, _ = result.wait(root, branch, tip, 'land', timeout_s=0, folder=folder,
+                         accept=lambda r: r.get('run_id') == run_id)
+    if rec is not None:
+        return rec, None
+    line = read(branch) if read else None
+    if line is not None:
+        return line, None
+    if folder is not None:
+        now, _ = result.read_path(os.path.join(folder, result._file_name(branch, 'land')))
+    else:
+        now, _ = result.read(root, branch, 'land', legacy=False)
+    other = now.get('run_id') if isinstance(now, dict) else None
+    if not other or other == run_id:
+        return None, None
+    line = read(branch) if read else None
+    return (line, None) if line is not None else (None, other)
+
+
+def find_submission(run_id):
+    """`(folder, branches, tips, output, None)` of the submission `run_id` under
+    result.machine_root() (its payload, files()), else `(None, None, None, None, why)`. The id
+    is checked (result.RUN_ID) before any file is read; the payload must name the run at the
+    paths files() gives it."""
+    none = (None, None, None, None)
+    if not isinstance(run_id, str) or not result.RUN_ID.fullmatch(run_id):
+        return none + ('a run id is 16 lower-case hex digits, not %r' % (run_id,),)
+    try:
+        top = result.machine_root()
+        repos = sorted(os.listdir(top))
+    except (OSError, result.ResultError) as e:
+        return none + ('no landing run %s on this machine: %s' % (run_id, e),)
+    end = '.%s%s' % (run_id, PAYLOAD_EXT)
+    for name in repos:
+        folder = os.path.join(top, name)
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for n in names:
+            if not n.endswith(end):
+                continue
+            payload = os.path.join(folder, n)
+            try:
+                with open(payload, encoding='utf-8') as f:
+                    data = json.loads(f.read())
+                runs = data['runs']
+                branches = [r['branch'] for r in runs]
+                tips = [r['tip'] for r in runs]
+                ids = set(r['run_id'] for r in runs)
+                output = data['output']
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                return none + ('the payload %s cannot be read: %s' % (payload, e),)
+            if not branches or ids != {run_id} or not all(
+                    isinstance(b, str) and b for b in branches):
+                return none + ('the payload %s does not name run %s' % (payload, run_id),)
+            stem = os.path.join(folder, '%s.%s' % (result.file_stem(branches[0]), run_id))
+            if not _same_path(payload, stem + PAYLOAD_EXT) or not isinstance(output, str) \
+                    or not _same_path(output, stem + OUTPUT_EXT):
+                return none + ('the payload %s does not name run %s' % (payload, run_id),)
+            return folder, branches, tips, output, None
+    return none + ('no landing run %s on this machine: an unknown id, or one whose submission '
+                   'was pruned (after %d days)' % (run_id, detached.KEEP_S // 86400),)
+
+
+def result_of(run_id, wait_s=RESULT_WAIT_S, poll_s=result.POLL_S, clock=time.monotonic,
+              sleep=time.sleep, alive=None):
+    """The answer for the submitted landing `run_id` (submit's run_id), waiting up to `wait_s`
+    for it: follow's Outcome on the submission found by its id (find_submission), its records
+    read in their result folder, only this run's answering, the land ledger read when its record
+    was replaced (ledger_reader), with no wait for the process's exit (EXIT_WAIT_S does not fit
+    in the cap). USAGE for a malformed, unknown or pruned id, with no file read for a malformed
+    one."""
+    if not result.valid_timeout(wait_s):
+        raise ValueError('wait_s must be a finite number >= 0, not %r' % (wait_s,))
+    end = clock() + wait_s
+    folder, branches, tips, output, why = find_submission(run_id)
+    if folder is None:
+        return G.Outcome(G.USAGE, ['USAGE: %s' % why])
+    return follow(ResultFolder(folder), branches, tips, output, run_id=run_id,
+                  timeout_s=max(0.0, end - clock()), exit_wait_s=0,
+                  read=ledger_reader(folder, run_id), poll_s=poll_s, clock=clock, sleep=sleep,
+                  alive=alive)
+
+
+def ledger_reader(folder, run_id):
+    """read(branch) for follow: the last land ledger line in the result folder `folder` of
+    `branch` and run `run_id`, or None (none yet, or a ledger that cannot be read)."""
+    def read(branch):
+        try:
+            with open(os.path.join(folder, result.LEDGER), encoding='utf-8',
+                      errors='replace') as f:
+                text = f.read()
+        except OSError:
+            return None
+        found = None
+        for raw in text.splitlines():
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                continue
+            if (isinstance(line, dict) and line.get('branch') == branch
+                    and line.get('run_id') == run_id):
+                found = line
+        return found
+    return read
 
 
 def outcome_block(output, most=BLOCK_MAX):
@@ -897,10 +1056,11 @@ def same_flags(a, b):
     return norm(a) == norm(b)
 
 
-def output_of_run(root, run_id):
-    """The output file of the submission `run_id` (<stem>.<run_id>.land.log), or None."""
+def output_of_run(root, run_id, folder=None):
+    """The output file of the submission `run_id` (<stem>.<run_id>.land.log), or None. `folder`:
+    the result folder to look in, in place of `root`'s."""
     try:
-        folder = result.result_dir(root)
+        folder = folder or result.result_dir(root)
         names = sorted(os.listdir(folder))
     except (OSError, result.ResultError):
         return None

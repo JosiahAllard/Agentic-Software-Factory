@@ -9,7 +9,7 @@ from unittest import mock
 
 from kitlib import gate as G
 import kitlib.config as kconfig
-from kitlib.gate import runner
+from kitlib.gate import result, runner
 from kitlib.records import gate_ok
 from tests import gitfixture
 from tests.gate import fixtures
@@ -43,6 +43,25 @@ class BranchGate(fixtures.GateRepoCase):
         self.assertIsNotNone(gate_ok.verify(wt, later)[1])
         # the run went through the scratch lock store
         self.assertTrue(any(d.get('kind') == 'test' for d in self.store.history_records(1)))
+
+    def test_a_run_id_given_is_the_one_both_result_records_carry(self):
+        """gate.py --run-id (a detached start's, kitlib.gate.detached.start_gate) reaches the
+        running record and the final one; with none, the run makes its own."""
+        wt, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        rid, seen = 'f' * 16, []
+
+        def say(line):
+            if line.startswith('result record: '):
+                rec = result.read(wt, 'kit/feature')[0]
+                seen.append((rec['verdict'], rec['run_id']))
+        out = self.gate(wt, run_id=rid, say=say)
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(seen, [('running', rid), ('pass', rid)])
+        self.assertEqual(result.read(wt, 'kit/feature')[0]['tip'], tip)
+        self.assertEqual(self.gate(wt, again=True).code, G.OK)
+        other = result.read(wt, 'kit/feature')[0]['run_id']
+        self.assertNotEqual(other, rid)
+        self.assertTrue(result.RUN_ID.fullmatch(other), other)
 
     def test_the_lock_run_is_a_gate_run(self):
         """The gate books as a gate (book(gate=True)), so the lock stops the build daemons it

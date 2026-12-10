@@ -765,20 +765,21 @@ def book_refusal(e, log_dir=None, base=None):
 # ---------------------------------------------------------------- the branch gate
 
 def branch_gate(root, base=None, full=False, only=None, plan=False, slug=None, log_dir=None,
-                say=None, book_kw=None, again=False):
+                say=None, book_kw=None, again=False, run_id=None):
     """_branch_gate() between the two result records of the branch at HEAD (kitlib.gate.result):
     `running` before it, the outcome's after it, or `error` when an exception, SystemExit or
     Ctrl+C escapes it (raised again, unchanged); the `error` record names the run's log folder
     once it was made, else none. None with `plan` or on a detached HEAD. The record lines are
     said as progress, never added to the outcome's lines. A gate that only repeats one already
     queued (queued_refusal) is REFUSED before either record: the queued run's records stay its
-    own."""
+    own. `run_id`: the id both records carry (gate.py --run-id, from detached.start_gate); None
+    makes a new one."""
     say = say or _quiet
     if not plan:
         twin = queued_refusal(root, base, full, only, book_kw)
         if twin is not None:
             return twin
-    run = None if plan else _result_run(root)
+    run = None if plan else _result_run(root, run_id)
     if run is not None:
         say(run.start()[1])
     known = {}                      # _gate_checkout: 'log_dir', once the run's folder is made
@@ -839,15 +840,16 @@ def queued_refusal(root, base, full, only, book_kw):
         record=None, no_record='the same gate is already queued (run %s)' % rid, queued=rid)
 
 
-def _result_run(root):
-    """The result.Run of the checkout `root` is in (branch and HEAD now), or None."""
+def _result_run(root, run_id=None):
+    """The result.Run of the checkout `root` is in (branch and HEAD now), its id `run_id` (None:
+    a new one), or None."""
     try:
         top, _ = repo.toplevel(root)
         if not top:
             return None
         head, _ = refs.head(top)
         branch, _ = refs.current_branch(top)
-        return result.Run.maybe(top, 'gate', branch, head)
+        return result.Run.maybe(top, 'gate', branch, head, run_id=run_id)
     except Exception:               # noqa: BLE001 - no record, and the gate still runs
         return None
 

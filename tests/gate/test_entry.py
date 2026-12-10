@@ -3,16 +3,20 @@
 None of these runs reaches a booking, so the machine's lock store is never touched: usage errors
 stop in argparse or before the gate selects, --plan books nothing, and the live-table refusal
 comes before the store is read."""
+import contextlib
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
+from kitlib import gate as G
 from kitlib.config import policy
 from kitlib.gate import budget, steps
-from tests import gitfixture
+from tests import gitfixture, inproc
 from tests.gate import fixtures
 
 GATE_PY = os.path.join(steps.KIT_TOOLS, 'gate.py')
@@ -65,6 +69,12 @@ class Entry(UsageCase):
             self.assertEqual(rc, 2, (args, out, err))
             self.assertIn(said, err, args)
 
+    def test_a_malformed_run_id_is_usage(self):
+        """Not 16 lower-case hex digits (result.RUN_ID): USAGE before any checkout is read."""
+        for bad in ('../x', 'a' * 15, 'A' * 16, 'a' * 16 + '/..'):
+            self.assert_usage('--run-id', bad, '-C', os.path.join(tempfile.gettempdir(), 'none'))
+        self.assert_usage('--measure', '--out', 'x.json', '--run-id', 'a' * 16)
+
     def test_land_needs_both_hashes(self):
         self.assert_usage('land')
         self.assert_usage('land', 'kit/x', '--expect-main', SHA)
@@ -88,6 +98,24 @@ class EntryInRepo(UsageCase):
         self.repo.write('.kit.json', '{"gate": {"steps": [{"name": "unit", "always": true, '
                                      '"cmd": ["{python}", "-c", "print(1)"]}]}}\n')
         self.repo.commit('kit', '.kit.json')
+
+    def test_a_run_id_reaches_the_branch_gate(self):
+        """--run-id (a detached gate's, kitlib.gate.detached.start_gate) is the run_id
+        runner.branch_gate gives its result records; with none, None (it makes its own). Run in
+        this process with branch_gate and the lock store stood in for: nothing is booked."""
+        tool = inproc.load_tool('gate')
+        got = []
+
+        def fake_gate(root, **kw):
+            got.append(kw.get('run_id'))
+            return G.Outcome(G.OK, ['GATE OK (stand-in)'])
+        for extra, want in ((['--run-id', 'c' * 16], 'c' * 16), ([], None)):
+            with mock.patch.object(tool.runner, 'branch_gate', fake_gate), \
+                    mock.patch.object(tool, 'Store'), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                code = tool.main(['-C', self.repo.root] + extra)
+            self.assertEqual(code, G.OK, out.getvalue())
+            self.assertEqual(got.pop(), want)
 
     def test_unknown_only_step_is_usage(self):
         self.assert_usage('--only', 'nosuch', '--base', 'HEAD', cwd=self.repo.root)

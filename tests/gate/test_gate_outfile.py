@@ -207,6 +207,38 @@ class TwoGatesOneLog(fixtures.GateRepoCase):
             self.assertIsNotNone(held, refused)
             held.release()
 
+    def test_output_redirects_before_the_claim_so_its_refusal_is_in_the_file(self):
+        """--output (a detached gate's, kitlib.gate.detached.start_gate): the gate's lines go to
+        that file from the parse on, so the claim is on it and an early refusal is there too;
+        nothing is said on the gate's own stdout."""
+        one, _ = self.branch('one', {'one.txt': '1\n'})
+        two, _ = self.branch('two', {'two.txt': '2\n'})
+        with open(self.hold, 'w'):
+            pass
+        first = self.start(one, hold=self.hold)
+        self.addCleanup(self.stop, first)
+        self.wait_for(self.hold + '.in', first)
+        env = dict(self.env)
+        env.pop(HOLD_VAR, None)
+        r = subprocess.run([sys.executable, GATE_PY, '-C', two, '--log-dir', self.logs,
+                            '--output', self.log], cwd=two, env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=120)
+        text = self.text()          # before the first gate, held, writes on at its own position
+        self.stop(first)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (G.REFUSED, '', ''), text)
+        self.assertIn('REFUSED: this gate\'s output file ', text)
+        self.assertNotIn('gate kit/two at ', text)
+
+    def test_output_takes_a_usage_refusal_too(self):
+        two, _ = self.branch('two', {'two.txt': '2\n'})
+        out = os.path.join(self.tmp, 'detached.gate.log')
+        r = subprocess.run([sys.executable, GATE_PY, '-C', two, '--plan', '--again', '--output',
+                            out], cwd=two, env=self.env, stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (G.USAGE, '', ''))
+        with open(out, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'USAGE: --again runs a gate; --plan runs nothing\n')
+
 
 if __name__ == '__main__':
     unittest.main()

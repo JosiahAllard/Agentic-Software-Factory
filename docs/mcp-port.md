@@ -188,11 +188,12 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   55 s `WAIT_MAX_S`: a gate or a landing takes minutes, so a short poll costs little, while a 55 s
   wait would stall a lead's or lander's other kit-land calls. 10 s also stays well under Codex's tool
   timeout (no limit observed at 90 s: "Observed by the Codex canary").
-- **Checkouts in arguments.** Absolute, judged by real path, in the session's own repository:
+- **Checkouts in arguments.** Absolute, judged by real path; a write server's in the session's own repository:
 
   | tool | allowed checkout |
   |---|---|
-  | read tools, kit-records | any work tree of the session's repository (the store is a ref in its common git dir) |
+  | read tools | any git work tree (not checked by the guard) |
+  | kit-records | any work tree of the session's repository (the store is a ref in its common git dir) |
   | ledger_add | any work tree of the session's repository: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
   | worktree_new, land_submit | the main checkout only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |

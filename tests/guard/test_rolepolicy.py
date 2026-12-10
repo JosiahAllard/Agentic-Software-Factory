@@ -875,9 +875,9 @@ class KitGrant(unittest.TestCase):
     def test_a_role_that_lists_the_server_calls_it(self):
         self.assertEqual(self.verdict(self.mcp('kit-records', 'records_set', 'recorder', params=self.own)), ('allow', None))
         self.assertEqual(self.verdict(self.mcp('kit-coord', 'coord_note', 'recorder')), ('deny', 'kit-mcp-grant'))
-        for server in ('kit-records', 'kit-coord', 'kit-land'):
-            with self.subTest(server=server):
-                self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm', params=self.own)), ('allow', None))   # capabilities: all
+        for server, params in (('kit-records', self.own), ('kit-coord', self.own), ('kit-land', None)):
+            with self.subTest(server=server):     # capabilities: all; kit-land has no checkout row (mcpcheckout)
+                self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm', params=params)), ('allow', None))
 
     def test_the_read_server_and_other_servers_are_open_to_every_caller(self):
         for role in ('coordinator', 'analyst', 'no-such-role', None):

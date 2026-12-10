@@ -29,6 +29,7 @@ The note is held to CAP bytes by dropping the oldest lines of the least needed s
   landing(root, events, branch, tip, read, block)
                                      the latest landing of `branch` judged, or None
   main_as_fetched(root)              (main as last fetched, None) or (None, why); no network
+                                     (kitlib.landing.queueing's, imported here)
   queued_for(common_dir, session, main, main_why)
                                      (entries, a caveat or None), or (None, why)
   text(...)                          the note
@@ -39,6 +40,7 @@ import datetime
 import os
 
 from kitlib.coordstate.log import NOTE_HEAD
+from kitlib.landing.queueing import main_as_fetched     # noqa: F401 - render.main_as_fetched
 
 CAP = 8 * 1024
 SHOWN_DONE = 5
@@ -200,22 +202,6 @@ def landing(root, events, branch, tip=None, read=None, block=None):
         if item['branch'] == branch and at_tip(item, tip):
             return _judged(root, item, read or result.read, block or submit.outcome_block)
     return None
-
-
-def main_as_fetched(root):
-    """`(<remote>/<work base> as last fetched, None)`, or `(None, why)`; no network (the work base,
-    kitlib.config.work_base: the main branch, or the staging branch landings merge onto). Shared
-    with tools/verdict.py."""
-    from kitlib import config as kconfig
-    from kitlib.git import refs
-    root = os.path.abspath(root)
-    try:
-        cfg = kconfig.load(root)
-    except kconfig.ConfigError as e:
-        return None, 'the kit configuration cannot be read: %s' % e
-    base = kconfig.work_base(cfg)
-    sha, why = refs.remote_tip(cfg.remote, base, root)
-    return (sha, None) if sha else (None, '%s/%s: %s' % (cfg.remote, base, why))
 
 
 def queued_for(common_dir, session, main=None, main_why=None):

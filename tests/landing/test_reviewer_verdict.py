@@ -21,6 +21,7 @@ from hosts.codex.adapter.host import ADAPTER as CODEX
 from kitlib.backlog import record as RECORD
 from kitlib.config import pmdata
 from kitlib.host import registry
+from kitlib.landing import queueing
 from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
 from tests.backlog.helpers import priced
@@ -375,8 +376,9 @@ runpy.run_path(entry, run_name='__main__')
         self.assertEqual((code, out.strip()), (0, 'QUEUED kit/a %s' % self.tip))
 
     def backlog(self, states):
-        """verdict.py's backlog store read, as `states` ({id: state}; an id missing: no record)."""
-        return mock.patch.object(self.tool, 'follow_up_states',
+        """verdict.py add's backlog store read (queueing.follow_up_states), as `states` ({id:
+        state}; an id missing: no record)."""
+        return mock.patch.object(queueing, 'follow_up_states',
                                  side_effect=lambda root, ids, branch, tip, main: {
                                      i: (states.get(i), states.get(i) in RECORD.STATES, False)
                                      for i in ids})
@@ -421,7 +423,7 @@ runpy.run_path(entry, run_name='__main__')
         self.assertIn('the --follow-up records cannot be checked: the PM data worktree cannot be '
                       'read; nothing was queued', out + err)
         self.assertEqual(got.call_args[0][1], ['EX-9'])
-        self.assertEqual(self.tool.follow_up_states('/r', [], 'kit/a', self.tip, None), {})
+        self.assertEqual(queueing.follow_up_states('/r', [], 'kit/a', self.tip, None), {})
 
     def test_a_follow_up_the_landing_closes_is_refused(self):
         """The CLI wiring: the read gets --branch, the reviewed --tip and main as fetched;
@@ -436,7 +438,7 @@ runpy.run_path(entry, run_name='__main__')
         self.assertIn('\nInstead: if no Closes: EX-9 line is on it and the branch lands one part '
                       'of EX-9', out)
         self.assertEqual(got.call_args[0][1:],
-                         (['EX-9'], 'kit/a', self.tip, self.tool.main_as_fetched(self.repo.root)[0]))
+                         (['EX-9'], 'kit/a', self.tip, queueing.main_as_fetched(self.repo.root)[0]))
 
     def new_class_branch(self):
         wt, tip = self.branch('b', {'pkg/mod.py': 'class Fresh:\n    pass\n',
@@ -507,23 +509,23 @@ runpy.run_path(entry, run_name='__main__')
     def test_new_sources_leaves_out_tests_renames_and_moved_classes(self):
         body = 'class Fresh:\n' + ''.join('    x%d = %d\n' % (i, i) for i in range(12))
         wt, t1 = self.branch('c', {'pkg/mod.py': body, 'notes.txt': 'x\n'})
-        self.assertEqual(self.tool.new_sources(self.repo.root, '%s..%s' % (self.main, t1)),
+        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (self.main, t1)),
                          ['pkg/mod.py', 'pkg/mod.py:Fresh'])
         os.makedirs(os.path.join(wt, 'lib'))
         self.repo.git('mv', 'pkg/mod.py', 'lib/mod.py', cwd=wt)
         self.repo.write('lib/mod.py', body + '\n\nclass Second:\n    pass\n', root=wt)
         t2 = self.repo.commit('move', 'lib/mod.py', cwd=wt)
-        self.assertEqual(self.tool.new_sources(self.repo.root, '%s..%s' % (t1, t2)),
+        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (t1, t2)),
                          ['lib/mod.py:Second'])
         # diff.noprefix changes nothing (the prefixes are given), and a path holding a space,
         # which git ends with a tab on its ---/+++ lines, is read whole
         self.repo.git('config', 'diff.noprefix', 'true')
         self.repo.write('lib/my mod.py', 'class Spaced:\n    pass\n', root=wt)
         t3 = self.repo.commit('spaced', 'lib/my mod.py', cwd=wt)
-        self.assertEqual(self.tool.new_sources(self.repo.root, '%s..%s' % (t2, t3)),
+        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (t2, t3)),
                          ['lib/my mod.py', 'lib/my mod.py:Spaced'])
         with self.assertRaises(VE.VerdictError):
-            self.tool.new_sources(self.repo.root, 'nosuch..%s' % t2)
+            queueing.new_sources(self.repo.root, 'nosuch..%s' % t2)
 
     def test_new_sources_leaves_out_what_a_sync_merge_brought_from_main(self):
         """The observed refusal: a range from the pre-sync tip counted main's files as added."""
@@ -534,13 +536,13 @@ runpy.run_path(entry, run_name='__main__')
         self.repo.git('merge', '-q', '--no-edit', landed, cwd=wt)
         t2 = self.repo.git('rev-parse', 'HEAD', cwd=wt).strip()
         rng = '%s..%s' % (t1, t2)
-        self.assertEqual(self.tool.new_sources(self.repo.root, rng), [])
+        self.assertEqual(queueing.new_sources(self.repo.root, rng), [])
         # the branch's own file is still new
-        self.assertEqual(self.tool.new_sources(self.repo.root, '%s..%s' % (self.main, t2)),
+        self.assertEqual(queueing.new_sources(self.repo.root, '%s..%s' % (self.main, t2)),
                          ['pkg/own.py', 'pkg/own.py:Own'])
         # main unreadable keeps today's answer: nothing is loosened
-        with mock.patch.object(self.tool, 'main_as_fetched', return_value=(None, 'no ref')):
-            self.assertEqual(self.tool.new_sources(self.repo.root, rng),
+        with mock.patch.object(queueing, 'main_as_fetched', return_value=(None, 'no ref')):
+            self.assertEqual(queueing.new_sources(self.repo.root, rng),
                              ['pkg/from_main.py', 'pkg/from_main.py:FromMain'])
         # a class main adds to a file that already exists is left out the same way
         self.repo.write('pkg/from_main.py', 'class FromMain:\n    pass\n\n\nclass Later:\n    pass\n')
@@ -549,9 +551,9 @@ runpy.run_path(entry, run_name='__main__')
         self.repo.git('merge', '-q', '--no-edit', landed, cwd=wt)
         t3 = self.repo.git('rev-parse', 'HEAD', cwd=wt).strip()
         rng = '%s..%s' % (t2, t3)
-        self.assertEqual(self.tool.new_sources(self.repo.root, rng), [])
-        with mock.patch.object(self.tool, 'main_as_fetched', return_value=(None, 'no ref')):
-            self.assertEqual(self.tool.new_sources(self.repo.root, rng), ['pkg/from_main.py:Later'])
+        self.assertEqual(queueing.new_sources(self.repo.root, rng), [])
+        with mock.patch.object(queueing, 'main_as_fetched', return_value=(None, 'no ref')):
+            self.assertEqual(queueing.new_sources(self.repo.root, rng), ['pkg/from_main.py:Later'])
 
 
 class SkillIds(unittest.TestCase):

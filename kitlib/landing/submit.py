@@ -1,6 +1,7 @@
 """A submitted landing (docs/gate-landing.md "Submitting a landing"): `land.py --submit` and `gate.py land
 --submit` start the same landing as a detached, windowless process and return at once.
 
+  submit_landing  land.py --submit: its flags made into the arguments below, then submit
   submit    check the arguments (USAGE); with `reviewed_by` (both tools pass it), check that each
             branch has a verdict queued at its tip and that the submission names its reviewer
             (named_review: a missing or miscounted --reviewed-by is USAGE with an `Instead:`
@@ -14,8 +15,8 @@
             <sha>[,<sha>] wait: python <kit>/tools/gate.py wait-result <branch> --tip <sha>
             --kind land -C <main checkout>` (wait_line; a batch's last branch and tip), and
             prune old submissions' files (prune)
-  prune     delete the payload and output files of submissions older than KEEP_S whose run no
-            land record has running
+  prune     delete the payload and output files of submissions older than detached.KEEP_S
+            whose run no land record has running
   restore   the payload, read back by the detached tool: the result.Run of each branch (the same
             run_id and started_at), the output file and the land records those runs replaced,
             for kitlib.landing.lander.Lander(submitted=...); it writes its own pid into the records.
@@ -23,7 +24,6 @@
             detached tool (else Untrusted, with nothing written: Trust, below)
   abandon   the detached tool that cannot read its payload (at the path submit names it)
             finishes the submission's records `refused`, found by the run_id in the payload's name
-  redirect_output  the detached tool's stdout and stderr, appended to the output file
   again_args, child_args, restore_landing  the one copy of what both tools build and do around
             a submission: the Instead: command's arguments, the detached landing's arguments
             (each tool's order kept, named in their docstrings), and the --submitted run's
@@ -37,11 +37,11 @@
 
 The detached tool is started the way `machine_lock.py run --detach` starts its wrapper
 (kitlib.lock.detach, "Why WMI" and "Why the carrier"): `create` asks Win32_Process.Create, through
-PowerShell's CIM cmdlets, to start `command`'s argv: the pythonw.exe beside this interpreter
+PowerShell's CIM cmdlets, to start detached.command's argv: the pythonw.exe beside this interpreter
 running the carrier tools/no_window.py beside the tool, which starts the python.exe beside it
-running the tool with CREATE_NO_WINDOW and waits for it. WMI's process is outside this process
-tree and its job (it outlives the shell and the agent that submitted it); pythonw has no console,
-so the tool gets a console with no window, and nothing rests on ShowWindow. The pid `detach` gives
+running the tool with CREATE_NO_WINDOW and waits for it. WMI's process is outside this process tree
+and its job (it outlives the shell and the agent that submitted it); pythonw has no console, so the
+tool gets a console with no window, and nothing rests on ShowWindow. The pid detached.detach gives
 is the carrier's: it ends with the tool's exit code, and it runs from the same folder (a pinned
 export). The tool is the python.exe the carrier started (kitlib.lock.detach.wrapper_pid finds it),
 which outlives a carrier that is killed: the export is leased to both pids, and the claim watches
@@ -95,19 +95,18 @@ import json
 import os
 import re
 import secrets
-import sys
 import time
+import types
 
 from kitlib import gate as G
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.fs import atomic
+from kitlib.gate import detached
 from kitlib.gate import pin
 from kitlib.gate import result
 from kitlib.landing import verdicts
 from kitlib.git import repo
 from kitlib.lock import detach as lockdetach
-from kitlib.lock import run as lockrun
-from kitlib.lock import run_held
 from kitlib.proc import process
 from kitlib.records import gate_ok, verdict_entry
 
@@ -120,19 +119,12 @@ ID_SPLIT = re.compile(r'[/,;\s]+')
 # older kit's, is a SubmitError: its records are finished refused, and it is submitted again.
 SCHEMA = 2
 TOKEN_ENV = 'KIT_LAND_SUBMIT_TOKEN'
-START_TIMEOUT_S = 60
 PAYLOAD_EXT = '.land.submit'
 OUTPUT_EXT = '.land.log'
-RUN_ID = re.compile(r'[0-9a-f]{16}')
 # How long submit() waits for the detached landing to record itself (its pid in the records).
 CLAIM_WAIT_S = 15.0
 CLAIM_POLL_S = 0.25
 LANDED = ('pass', 'landed-ungated')    # landed-ungated: an old record's (exit 9 is retired)
-# How old a finished submission's payload and output are before prune deletes them: 14 days, 14
-# times the longest a landing may wait for its turn ("landing".wait_s at most 86400 s,
-# kitlib/config/schema.py), so the age alone never reaches a landing still queued; prune also
-# keeps every run a land record has running whatever its age.
-KEEP_S = 14 * 86400
 # follow: how long, once the last record is final, it waits for the landing's process to exit
 # (after its records it appends the land ledger and posts the hub feed, 3 s an event, then prints
 # its outcome lines), and the most outcome lines it gives from the output file.
@@ -190,17 +182,17 @@ def run_id_of(payload):
     if not name.endswith(PAYLOAD_EXT):
         return None
     rid = name[:-len(PAYLOAD_EXT)].rsplit('.', 1)[-1]
-    return rid if RUN_ID.fullmatch(rid) else None
+    return rid if detached.RUN_ID.fullmatch(rid) else None
 
 
-def prune(root, now=None, keep_s=KEEP_S):
+def prune(root, now=None, keep_s=detached.KEEP_S):
     """Delete the payload and output files (files()) in the result folder modified more than
     `keep_s` seconds before `now` (default: the time now) whose run_id no land record names with
     a verdict that is not final (running: a submitted landing's records are running from the
     submission, through its wait in the queue, until it ends; a record with no verdict counts as
     running). A land record that cannot be read may be such a run, so then nothing is deleted. A
-    file that cannot be deleted (in use: the detached landing holds its output open) is left.
-    The paths deleted; never raises."""
+    file that cannot be deleted (in use: the detached landing holds its output open) is left
+    (detached.prune_aged). The paths deleted; never raises."""
     try:
         folder = result.result_dir(root)
         names = os.listdir(folder)
@@ -217,59 +209,16 @@ def prune(root, now=None, keep_s=KEEP_S):
             return []
         if rec.get('verdict') in (None, result.RUNNING):
             running.add(rec.get('run_id'))
-    now = time.time() if now is None else now
-    gone = []
-    for name in names:
-        ext = next((e for e in (PAYLOAD_EXT, OUTPUT_EXT) if name.endswith(e)), None)
-        if ext is None:
-            continue
-        rid = name[:-len(ext)].rsplit('.', 1)[-1]
-        if not RUN_ID.fullmatch(rid) or rid in running:
-            continue
-        path = os.path.join(folder, name)
-        try:
-            if now - os.path.getmtime(path) <= keep_s:
-                continue
-            os.remove(path)
-        except OSError:
-            continue
-        gone.append(path)
-    return gone
-
-
-def command(tool_file, args, python=None):
-    """The detached tool's argv (kitlib.lock.detach.tool_command): the pythonw.exe beside `python`
-    (default: this interpreter), the carrier beside `tool_file`, the python.exe beside `python`,
-    then `-B tool_file` and `args`; on Linux `python -B tool_file args`. kitlib.lock.detach
-    .command's shape, without the lock's --detached-id."""
-    return lockdetach.tool_command(python or sys.executable, tool_file, args)
-
-
-def detach(argv, cwd, env, run=None, timeout=START_TIMEOUT_S):
-    """Start `command`'s argv detached and windowless (kitlib.lock.detach.create): (the carrier's
-    pid, None), or (None, why), with nothing started when its pythonw.exe, carrier or python.exe
-    is not a file. run: the tests' stand-in for spawn.run."""
-    why = lockdetach.missing(argv)
-    if why:
-        return None, 'the detached start: %s' % why
-    pid, why = lockdetach.create(argv, cwd, env, run=run, timeout=timeout)
-    if pid is None:
-        return None, 'the detached start %s' % ' '.join(why.split())
-    return pid, None
+    return detached.prune_aged(folder, (PAYLOAD_EXT, OUTPUT_EXT), running, keep_s, now)
 
 
 def child_env(environ=None, token=None):
-    """The detached tool's environment: this one, without MACHINE_LOCK_RUN, with this process's
-    ancestry in MACHINE_LOCK_ORIGIN, its output in UTF-8, and the submission's `token` in
+    """The detached tool's environment: detached.base_env, with the submission's `token` in
     TOKEN_ENV (never one inherited)."""
-    env = dict(os.environ if environ is None else environ)
-    env.pop(run_held.NEST_ENV, None)
+    env = detached.base_env(environ)
     env.pop(TOKEN_ENV, None)
     if token is not None:
         env[TOKEN_ENV] = token
-    env[run_held.ORIGIN_ENV] = lockrun.origin_value()
-    env['PYTHONIOENCODING'] = 'utf-8'
-    env['PYTHONUNBUFFERED'] = '1'
     return env
 
 
@@ -407,11 +356,11 @@ def child_args(tool, a, root, branches, tips):
 
 def restore_landing(root, payload, branches, tips, expect_main=None):
     """`--submitted <payload>` read back by either tool's detached landing: (submitted, Outcome).
-    Restored (restore): its output then goes to the submission's output file (redirect_output),
-    and the Outcome is OK, its lines a WARNING when that file could not be opened (the output
-    stays on the hidden console). Not restored, submitted None and the Outcome REFUSED: an
-    Untrusted payload's one line (untrusted_refusal, also in the submission's log), with the fact
-    stderr=True, no record written; a payload that cannot be read (SubmitError), abandon's
+    Restored (restore): its output then goes to the submission's output file
+    (detached.redirect_output), and the Outcome is OK, its lines a WARNING when that file could not
+    be opened (the output stays on the hidden console). Not restored, submitted None and the Outcome
+    REFUSED: an Untrusted payload's one line (untrusted_refusal, also in the submission's log), with
+    the fact stderr=True, no record written; a payload that cannot be read (SubmitError), abandon's
     Outcome, its records finished refused."""
     try:
         sub = restore(root, payload, branches, tips, expect_main=expect_main)
@@ -422,7 +371,7 @@ def restore_landing(root, payload, branches, tips, expect_main=None):
     lines = []
     if sub.get('output'):
         try:
-            redirect_output(sub['output'])
+            detached.redirect_output(sub['output'])
         except OSError as e:
             lines.append('WARNING: the output stays on the hidden console: %s' % e)
     return sub, G.Outcome(G.OK, lines)
@@ -542,9 +491,9 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
                 '+'.join(branches), ','.join(t[:10] for t in tips), runs[0].started_at))
     except OSError as e:
         return _refused(runs, 'the submission could not write %s: %s' % (payload, e))
-    argv = command(tool_file, list(child_args) + [FLAG, payload])
+    argv = detached.command(tool_file, list(child_args) + [FLAG, payload])
     env = child_env(environ, token)
-    pid, why = (detach_fn or detach)(argv, root, env)
+    pid, why = (detach_fn or detached.detach)(argv, root, env)
     if pid is None:
         return _refused(runs, 'the landing could not be started: %s' % why)
     landing = _landing(pid, landing_of)
@@ -565,6 +514,23 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
         pass
     return G.Outcome(G.OK, review_lines(root, branches, tips) + [wait_line(branches, tips, root, kit)],
                      pid=pid, payload=payload, output=output)
+
+
+def submit_landing(root, tool_file, branches, tips, reviewed_by, expect_main=None, summary=None,
+                   fresh=False, keep_branch=False, wait=None, log_dir=None, wait_result=False,
+                   environ=None):
+    """`land.py --submit`: submit the landing of `branches` at `tips` by tools/land.py
+    (`tool_file`), naming each branch's reviewer in `reviewed_by`. The flags are land.py's own;
+    they make the arguments child_args and again_args read, as land.py parses them. submit's
+    Outcome."""
+    a = types.SimpleNamespace(expect_main=expect_main, summary=summary, fresh=fresh,
+                              keep_branch=keep_branch, wait=wait, log_dir=log_dir,
+                              wait_result=wait_result)
+    branches, tips = list(branches), list(tips)
+    return submit(root, tool_file, child_args(LAND_TOOL, a, root, branches, tips), branches, tips,
+                  expect_main=expect_main, environ=environ, reviewed_by=reviewed_by,
+                  again=lambda ids: again_line(LAND_TOOL, again_args(LAND_TOOL, a, root, branches,
+                                                                     tips), ids))
 
 
 def review_lines(root, branches, tips):
@@ -882,19 +848,6 @@ def abandon(root, payload, why):
                 and now.get('run_id') == rid and not now.get('folded_into')))[1])
         _note(payload[:-len(PAYLOAD_EXT)] + OUTPUT_EXT, out.lines[-1])
     return G.Outcome(G.REFUSED, lines + out.lines)
-
-
-def redirect_output(path):
-    """This process's stdout and stderr, and the standard handles the programs it starts inherit,
-    appended to `path` (line-buffered UTF-8). The stream; OSError when `path` cannot be opened."""
-    stream = open(path, 'a', encoding='utf-8', buffering=1, newline='\n')
-    for fd in (1, 2):
-        try:
-            os.dup2(stream.fileno(), fd)
-        except OSError:
-            pass
-    sys.stdout = sys.stderr = stream
-    return stream
 
 
 # ---------------------------------------------------------------- folding

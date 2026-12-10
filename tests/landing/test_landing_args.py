@@ -1,6 +1,6 @@
 """kitlib.landing.submit's one copy of the submitted landing's arguments and restore path, shared by
 `gate.py land` and tools/land.py: again_args (the Instead: command), child_args (the detached
-landing's) and restore_landing; and kitlib.gate.measure.write_proposal (`gate.py --measure`).
+landing's), submit_landing (land.py --submit's) and restore_landing; and kitlib.gate.measure.write_proposal (`gate.py --measure`).
 
 The expected lists are what the tools' own copies (tools/gate.py land_again_args and
 land_child_args, tools/land.py again_args and child_args) gave before they moved here."""
@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
-from kitlib.gate import measure
+from kitlib.gate import detached, measure
 from kitlib.landing import submit
 
 ROOT = 'Z:\\repo\\main'
@@ -91,6 +91,24 @@ class LandToolArgs(unittest.TestCase):
             submit.flags_of(submit.child_args(submit.GATE_TOOL, a, ROOT, ['kit/x'], [TIP])),
             submit.flags_of(submit.child_args(submit.LAND_TOOL, a, ROOT, ['kit/x'], [TIP])))
 
+    def test_submit_landing_gives_submit_the_land_tools_arguments(self):
+        """land.py --submit's flags, made into the child's arguments and the Instead: command's."""
+        with mock.patch.object(submit, 'submit', return_value='out') as sub, \
+                mock.patch.object(submit, 'again_line',
+                                  side_effect=lambda t, args, ids: (t, args, ids)):
+            self.assertEqual(submit.submit_landing(ROOT, 'land.py', ('kit/x',), (TIP,), ['r1'],
+                                                   wait_result=True, **EVERYTHING), 'out')
+            (root, tool, child, branches, tips), kw = sub.call_args
+            again = kw['again'](['r2'])
+        self.assertEqual((root, tool, branches, tips), (ROOT, 'land.py', ['kit/x'], [TIP]))
+        self.assertEqual(child, submit.child_args(submit.LAND_TOOL, ns(**EVERYTHING), ROOT,
+                                                  ['kit/x'], [TIP]))
+        self.assertEqual((kw['expect_main'], kw['reviewed_by'], kw['environ']),
+                         (MAIN, ['r1'], None))
+        again_wants = submit.again_args(submit.LAND_TOOL, ns(wait_result=True, **EVERYTHING), ROOT,
+                                        ['kit/x'], [TIP])
+        self.assertEqual(again, (submit.LAND_TOOL, again_wants, ['r2']))
+
 
 class RestoreLanding(unittest.TestCase):
     """restore_landing: what each tool says and exits with on its --submitted run."""
@@ -115,7 +133,7 @@ class RestoreLanding(unittest.TestCase):
 
     def test_restored_redirects_its_output(self):
         with mock.patch.object(submit, 'restore', return_value={'output': 'o.log'}) as restore, \
-                mock.patch.object(submit, 'redirect_output') as redirect:
+                mock.patch.object(detached, 'redirect_output') as redirect:
             sub, out = submit.restore_landing('R', 'p', ['kit/x'], [TIP], expect_main=MAIN)
         restore.assert_called_once_with('R', 'p', ['kit/x'], [TIP], expect_main=MAIN)
         redirect.assert_called_once_with('o.log')
@@ -123,7 +141,7 @@ class RestoreLanding(unittest.TestCase):
 
     def test_an_output_that_cannot_be_opened_is_a_warning(self):
         with mock.patch.object(submit, 'restore', return_value={'output': 'o.log'}), \
-                mock.patch.object(submit, 'redirect_output', side_effect=OSError('denied')):
+                mock.patch.object(detached, 'redirect_output', side_effect=OSError('denied')):
             sub, out = submit.restore_landing('R', 'p', ['kit/x'], [TIP])
         self.assertEqual(out.code, G.OK)
         self.assertEqual(out.lines, ['WARNING: the output stays on the hidden console: denied'])

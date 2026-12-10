@@ -188,12 +188,13 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   55 s `WAIT_MAX_S`: a gate or a landing takes minutes, so a short poll costs little, while a 55 s
   wait would stall a lead's or lander's other kit-land calls. 10 s also stays well under Codex's tool
   timeout (no limit observed at 90 s: "Observed by the Codex canary").
-- **Checkouts in arguments.** Absolute, judged by real path, in a known repository:
+- **Checkouts in arguments.** Absolute, judged by real path; a write server's in the session's own repository:
 
   | tool | allowed checkout |
   |---|---|
-  | read tools, kit-records | any work tree of the repository (the store is a ref in its common git dir) |
-  | ledger_add | any work tree: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
+  | read tools | any git work tree (not checked by the guard) |
+  | kit-records | any work tree of the session's repository (the store is a ref in its common git dir) |
+  | ledger_add | any work tree of the session's repository: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
   | worktree_new, land_submit | the main checkout only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |
   | design_review_publish, gate_run | a worktree inside the worktrees folder, never the main checkout |
@@ -201,8 +202,12 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | verdict_add, verdict_carry | the main checkout |
   | land_result, gate_result | none (by id) |
 
-  Never a token folder, a store or an owner path (the hub `_readable` precedent). The guard applies
-  the write jail to the structured `checkout` field.
+  The guard's `kit-mcp-grant` holds a write server's `checkout` to the session's own repository, by
+  its common git dir (`kitlib/guard/mcpcheckout.py`, `refusal`; docs/guard-rules.md): `kit-records`
+  and `kit-coord` take its main checkout, a linked worktree or its PM data worktree
+  (`jail.same_repo`), `kit-git` a linked worktree only (`jail.sibling`); another repository's
+  checkout, a relative one and none are refused. `kit-land` and the read tools are not checked
+  there; each server's own checks above still hold.
 
 ## Each CLI tool
 
@@ -445,7 +450,8 @@ only parsing and printing.
   `server.linked_worktree`; the `mcp-kit-git` grant in the worker, weak-worker, senior-worker and
   strong-worker role files; the guard's kit-git arm in `kit_grant` (`rolepolicy._git_grant`: a
   no-edit mode is refused, read from the roles table and the role file whether or not role_policy
-  is on, and `checkout` must be a linked worktree of the session's repository, `jail.sibling`); the
+  is on; the checkout arm, `mcpcheckout.refusal`, holds `checkout` to a linked worktree of the
+  session's repository, `jail.sibling`); the
   allow rule `mcp__plugin_pm-kit_kit-git` (`PLUGIN_ALLOW`; the managed settings line by owner
   approval); on Codex, `kit-git` in `policy.KIT_SERVED` and the Windows mcp.json only. Not yet
   observed: a live Codex session's `kit-git` call.

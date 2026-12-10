@@ -35,7 +35,8 @@ here; a host's unmarked chat that is never the owner's is `main`, held to the mo
                   MCP_VERBS is). First, a subagent's kit-records call that could take an owner-only row
                   (kitlib.backlog.policy.top_refusal; the server refuses it too), whatever its role, and a
                   kit-git call (_git_grant) by a NO_EDIT mode, read always on (the roles table, then the role
-                  file), or on a `checkout` that is not a linked worktree jail.sibling gives the session
+                  file). Last, once the grant passes, a `checkout` outside the session's repository
+                  (mcpcheckout.refusal: kit-git a linked worktree, kit-records and kit-coord any of its)
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its role
@@ -80,6 +81,7 @@ from kitlib.git import repo
 from . import commands as cm
 from . import commands_nested as cn
 from . import jail
+from . import mcpcheckout
 from . import paths
 from . import rules
 from . import shell as sh
@@ -530,7 +532,7 @@ def kit_grant(action, ctx):
                          'Report the change to your caller: the owner runs it in their own shell.')
     cap = KIT_SERVERS[server]
     if kit and kcontent.role_lists(role, cap, kit):
-        return None
+        return mcpcheckout.refusal(action, ctx, server, tool[len(rules.host_mcp_prefix(profile, server)):])
     return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit MCP tool %s is on the %s server, which the %s role\'s '
                  'capabilities do not list (%s, in its role file; docs/mcp-port.md "Grants and the shared operation"). '
                  'Report the change to your caller. To look first, the kit read server\'s tools:'
@@ -540,21 +542,14 @@ def kit_grant(action, ctx):
 def _git_grant(action, ctx, role, kit):
     """kit-mcp-grant's kit-git arm (module docstring); the mode is never mode()'s, off with the switch."""
     cwd = action.cwd or os.getcwd()
-    cfg, params = ctx.config(cwd), getattr(action, 'params', None)
+    cfg = ctx.config(cwd)
     table = kconfig.roles(cfg) if cfg is not None else {}
     m = next((x for x in (table.get(n, {}).get('mode') for n in kcontent.names_of(role)) if x), None) \
         or (kcontent.role_mode(role, kit) if kit else None)
-    target = params.get('checkout') if isinstance(params, dict) else None
     if m in NO_EDIT:
         return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit-git tool %s commits or merges, and the %s '
                      'role (mode %s) edits nothing.' % (action.tool, role, m), 'Report the change to your caller.')
-    if isinstance(target, str) and os.path.isabs(target) and jail.sibling(ctx, target, action.cwd):
-        return None
-    own = ctx.place(cwd)
-    return _deny('kit-mcp-grant', rules.tag_role(action), 'The kit-git tool %s acts only on a linked worktree of '
-                 'the repository this session works in, never its main checkout, another repository or the PM '
-                 'data worktree; `checkout` was %r.' % (action.tool, target), 'Name %s as `checkout`.'
-                 % (own.top if own.kind == repo.LINKED and own.top else 'your own linked worktree'))
+    return None
 
 
 def rules_for(m):

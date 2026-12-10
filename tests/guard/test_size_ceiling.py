@@ -41,6 +41,7 @@ CEILINGS = {
     'gaterole.py': 89,
     'hub.py': 407,
     'jail.py': 325,
+    'mcpcheckout.py': 50,     # kit-mcp-grant's checkout arm: a write server's `checkout` held to the session's repo
     'modes.py': 87,
     'paths.py': 154,
     'place.py': 360,

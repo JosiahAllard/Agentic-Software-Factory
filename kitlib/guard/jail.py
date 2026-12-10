@@ -8,8 +8,8 @@ An agent session writes only inside its roots:
                    on, over or inside either home machine config folder, or on or inside the
                    PM repository's (config_dirs, touches_config).
   its worktrees    every linked worktree of the same repository under its main checkout
-                   (sibling), so a session in one worktree reaches the others as a session in the
-                   main checkout does. The main checkout itself stays outside. Not a listed
+                   (sibling, on same_repo), so a session in one worktree reaches the others as a session
+                   in the main checkout does. The main checkout itself stays outside. Not a listed
                    Root: write_jail and git_jail ask sibling() about an OUTSIDE verdict only.
   temp             the system temp folder (Ctx.tempdir, and TMP when it differs), and the agents'
                    temp folder AGENT_TEMP names when it is set. The session scratch folder
@@ -104,27 +104,27 @@ def own_root(ctx, cwd, is_root):
     return None if touches_config(ctx, own) else own
 
 
+def same_repo(ctx, target, cwd):
+    """The Place of `target` when it lies in a work tree (main, linked or the PM data worktree) of the repository
+    `cwd` belongs to, by its common git dir; else None: another repository, outside git, a target a link carries
+    out of its work tree, or a work tree that touches a machine config folder (touches_config)."""
+    if not target or not cwd:
+        return None
+    here, there, strict = ctx.place(cwd), ctx.place(target), paths.posix()   # what it allows: real, strict
+    if not here.common or not there.common or not there.top or {here.kind, there.kind} - {repo.MAIN, repo.LINKED} \
+            or real(there.common, strict) != real(here.common, strict):
+        return None
+    return None if not inside(real(target, strict), real(there.top, strict)) or touches_config(ctx, there.top) else there
+
+
 def sibling(ctx, target, cwd):
-    """True when `target` lies in a linked worktree of the repository `cwd` belongs to, under that
-    repository's main checkout: what a session in the main checkout already reaches through its own
-    root, given to a session in a linked worktree too. Never the main checkout itself, the PM data
-    worktree (Ctx.place answers it as MAIN; none at all while the guard cannot tell which it is,
-    Ctx.pm_data_error), another repository's worktree, a target a link carries out of its
-    worktree, or a worktree that touches a machine config folder (touches_config)."""
-    if not target or not cwd or ctx.pm_data_error(target):
-        return False
-    here, there = ctx.place(cwd), ctx.place(target)
-    if here.kind not in (repo.MAIN, repo.LINKED) or not here.common:
-        return False
-    strict = paths.posix()                      # what it allows: real, strict
-    if there.kind != repo.LINKED or not there.top or not there.common or \
-            real(there.common, strict) != real(here.common, strict):
-        return False
-    main = ctx.main_top(cwd)
-    t, top = real(target, strict), real(there.top, strict)
-    if not main or not inside(t, top) or not inside(top, real(main, strict)):
-        return False
-    return not touches_config(ctx, there.top)
+    """True when `target` lies in a linked worktree under the main checkout of the repository `cwd`
+    belongs to (same_repo): what a session in the main checkout reaches through its own root, given to
+    one in a linked worktree too. Never the main checkout, nor the PM data worktree (Ctx.place answers
+    it as MAIN; none while the guard cannot tell which it is, Ctx.pm_data_error)."""
+    there = None if not target or ctx.pm_data_error(target) else same_repo(ctx, target, cwd)
+    main = there is not None and there.kind == repo.LINKED and ctx.main_top(cwd)
+    return bool(main) and inside(real(there.top, paths.posix()), real(main, paths.posix()))
 
 
 def touches_config(ctx, path):

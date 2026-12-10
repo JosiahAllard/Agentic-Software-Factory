@@ -881,8 +881,8 @@ def tier_why(entry, strict, tiers):
 
 def _retry(fn, *args):
     """fn(*args), tried RETRIES times RETRY_SLEEP apart while it fails with PermissionError. Kept
-    for the entry read (kitlib.fs.replace has no read) and drop()'s remove (a file already gone
-    is False there, where kitlib.fs.replace.remove returns as on success)."""
+    for drop()'s remove: a file already gone is False there, where kitlib.fs.replace.remove
+    returns as on success."""
     for i in range(RETRIES):
         try:
             return fn(*args)
@@ -892,16 +892,11 @@ def _retry(fn, *args):
             time.sleep(RETRY_SLEEP)
 
 
-def _read_text(path):
-    with open(path, encoding='utf-8') as f:
-        return f.read()
-
-
 def _load(path, branch):
     """`entry` read from `path`; None when there is no file. Raises VerdictError when the file
     cannot be read or is not a well-formed entry for `branch`."""
     try:
-        text = _retry(_read_text, path)
+        text = fsreplace.read_text(path, wait=REPLACE_WAIT, pause=RETRY_SLEEP)
     except FileNotFoundError:
         return None
     except OSError as e:

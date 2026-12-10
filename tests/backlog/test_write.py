@@ -23,7 +23,7 @@ VALID = {
     'release': dict(reason='r'), 'close': dict(reason='r'), 'clear-review': dict(reason='r'),
     'retire': dict(why='w'), 'delete': dict(why='w'), 'set-status': dict(status='parked'), 'unpark': {},
     'retarget': dict(old='A', new='B'), 'uncite': {}, 'catch-up': dict(apply=['FOO.md']),
-    'design-approve': dict(reviewer='a1', sha='0' * 64),
+    'design-approve': dict(reviewer='a1'),
 }
 
 

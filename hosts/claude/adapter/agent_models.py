@@ -23,8 +23,8 @@ record (observed in the kit machine's transcripts on 2026-10-31), or, where it h
 the text of its last assistant turn.
 
 agent_review() reads the same final report, with the "agentType" of `agent-<id>.meta.json` beside
-the transcript, for the design review the pointer names (the guard's design-first and tools/verdict.py
-add, through ADAPTER.agent_review(): kitlib.landing.verdicts.design_go).
+the transcript, for a design review publish (tools/verdict.py design and the kit-coord tool
+design_review_publish, through ADAPTER.agent_review(): kitlib.landing.verdicts.design_said).
 """
 import glob
 import json
@@ -192,7 +192,7 @@ def verdict(agent_id, environ=None, home=None):
 
 
 def agent_review(agent_id, environ=None, home=None):
-    """The design review reader (docs/new-host.md `agent_review`; kitlib.landing.verdicts.design_go
+    """The design review reader (docs/new-host.md `agent_review`; kitlib.landing.verdicts.design_said
     judges its answer): None when `agent_id` is not a Claude agent id; `(False, None, None)` when no
     transcript of it is found; `(True, type, None)` when one found cannot be read; else `(True, type,
     report)`, `type` the "agentType" of the meta file beside the newest transcript (None when it has

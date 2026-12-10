@@ -1,8 +1,7 @@
 """Codex's design review reader (hosts.codex.adapter.rollouts.agent_review, ADAPTER.agent_review): a
 spawned kit-analyst thread's rollout, planted under a temp Codex home, read for its kit role and
-final report; and through the guard's design-first, an approving Codex analyst report lets a source
-write through while a flawed one is refused."""
-import hashlib
+final report; and through a design review publish's judge (verdicts.design_said), an approving Codex
+analyst report passes while a flawed one is refused."""
 import json
 import os
 import shutil
@@ -13,11 +12,14 @@ from unittest import mock
 
 from hosts.codex.adapter import rollouts as R
 from hosts.codex.adapter.host import ADAPTER
-from kitlib.records import design_review as dr
-from tests.guard import world as W
-from tests.guard.claudehost import decide
-from tests.guard.test_design_first import block
-from tests.guard.world import event
+from kitlib.landing import verdicts
+
+ALL_PASS = ', '.join('%s PASS' % c for c in verdicts.DESIGN_CHECKS)
+
+
+def block(branch='kit/wt', checks=ALL_PASS, design='APPROVE'):
+    """A design review's report block (skill specialty-review): Branch, Checks and Design lines."""
+    return 'Branch: %s\nChecks: %s\nDesign: %s\n' % (branch, checks, design)
 
 try:
     from compression import zstd
@@ -142,48 +144,32 @@ class Reader(unittest.TestCase):
         self.assertEqual(self.read(), (True, None, None))
 
 
-class DesignFirstOnCodex(unittest.TestCase):
-    """The record's Done when: an approving Codex analyst report passes design-first, a flawed one is
-    refused, read through ADAPTER.agent_review."""
+class DesignSaidOnCodex(unittest.TestCase):
+    """A design review publish on Codex (verdicts.design_said over ADAPTER.agent_review()): an
+    approving Codex analyst report passes, a flawed one is refused."""
 
     def setUp(self):
-        self.w = W.World()
-        self.addCleanup(self.w.cleanup)
-        self.git_dir = os.path.join(self.w.main, '.git', 'worktrees', 'wt')
-        self.w.approve_wt = False
-        os.makedirs(self.git_dir)
-        os.makedirs(os.path.join(self.w.wt, 'pkg'))
-        self.design = os.path.join(self.w.temp, 'design.md')
-        with open(self.design, 'wb') as f:
-            f.write(b'# the design\n')
-        self.sha = hashlib.sha256(b'# the design\n').hexdigest()
-        with open(os.path.join(self.git_dir, dr.POINTER), 'w', encoding='utf-8') as f:
-            f.write(TID + '\n')
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home, True)
 
-    def write(self, report, **kw):
-        shutil.rmtree(os.path.join(self.w.home, '.codex'), True)
-        plant(self.w.home, lines(report, **kw))
-        ctx = self.w.ctx(environ={})
-        ctx.review = ADAPTER.agent_review
-        return decide(event('Write', {'file_path': os.path.join(self.w.wt, 'pkg', 'new.py'), 'content': 'x'},
-                            self.w.wt, True), ctx)
+    def said(self, report, **kw):
+        shutil.rmtree(os.path.join(self.home, '.codex'), True)
+        plant(self.home, lines(report, **kw))
+        return verdicts.design_said(TID, ADAPTER.agent_review()(TID, {}, self.home), 'kit/wt')
 
     def test_an_approving_codex_analyst_passes_and_a_flawed_report_is_refused(self):
-        line = 'Design-file: %s sha256:%s' % (self.design, self.sha)
         rows = [
-            ('REVISE', block(file_line=line, design='REVISE'), {}),
-            ('a non-analyst role', block(file_line=line), dict(role='kit-worker')),
-            ('a hand-started thread', block(file_line=line), dict(source='vscode')),
+            ('REVISE', block(design='REVISE'), {}, 'said REVISE'),
+            ('a non-analyst role', block(), dict(role='kit-worker'), 'analyst'),
+            ('a hand-started thread', block(), dict(source='vscode'), 'analyst'),
+            ('another branch', block(branch='kit/other'), {}, 'kit/wt'),
         ]
-        for name, report, kw in rows:
+        for name, report, kw, why in rows:
             with self.subTest(name):
-                d = self.write(report, **kw)
-                self.assertIsNotNone(d)
-                self.assertEqual((d.verdict, d.rule), ('deny', 'design-first'), d.reason)
-                self.assertIsNone(dr.read_pass(self.git_dir))
-        d = self.write(block(file_line=line))
-        self.assertIsNone(d, d and d.reason)
-        self.assertEqual(dr.read_pass(self.git_dir)['reviewer'], TID)
+                got = self.said(report, **kw)
+                self.assertIsNotNone(got)
+                self.assertIn(why, got)
+        self.assertIsNone(self.said(block()))
 
 
 if __name__ == '__main__':

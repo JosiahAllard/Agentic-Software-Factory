@@ -2,9 +2,8 @@
 
 decide(action, ctx) -> kitlib.host.Decision ('allow' when no rule refuses). `action` is the neutral
 kitlib.host.Action a host adapter parsed its hook payload into (hosts/claude/adapter/events.py for
-Claude Code); no rule here reads a host's payload. Every rule is a read-only check of real state, except
-the one record design-first writes, the design pass record (records.design_review), and every deny names the
-exact command to use instead (also in Decision.instead). Each rule below
+Claude Code); no rule here reads a host's payload. Every rule is a read-only check of real state, and every
+deny names the exact command to use instead (also in Decision.instead). Each rule below
 takes the Action as its first argument, named `event` from before the split; a rule answers None
 for an allow, and decide() turns that into Decision('allow'). A deny reason ends with the tag
 `[kit guard: rule=<rule> role=<role>]`; hosts.claude.adapter.guard_selftest reads those tags back out of
@@ -206,20 +205,17 @@ from .rules_gitref import (BRANCH_FLAGS, BRANCH_VALUES, CHECKOUT_FLAGS, CHECKOUT
 
 # ---------------------------------------------------------------- entry
 
-def decide(event, ctx=None, environ=None, profile=None, review=None, off=()):
+def decide(event, ctx=None, environ=None, profile=None, off=()):
     """The Decision on the kitlib.host.Action `event`: 'allow', or the first rule's deny or ask. With no `ctx`, a context.Ctx of
     `environ` (default os.environ) and the host `profile` (a HostProfile or a callable returning one) is built here, so its reads
     fail inside decide. The shared rules judge first, so a call they refuse is refused as it always was; a call they allow or ask
     then meets the role policy (kitlib.guard.rolepolicy; its refusal wins over an ask): its always-on kit-mcp-grant, then the
     rest, off for a role whose .kit.json entry names no mode, and, when it adds write-jail roots, the shared rules again. Each refusal meets its rule's mode
     (kitlib.guard.modes): an allow that a warn-mode rule refused carries the warnings (rule WARNED, reason WARNING plus each
-    refusal's reason), each quoting at most CITE_MAX characters of a shell call's text (refuse, cited). `review`, the hook
-    adapter's review reader maker, is set as ctx.review when given (context.Ctx.agent_review). `off`: rule names held off for
-    this call (modes.judging), as kitlib.hookrun.main holds its NOISE rules off for a shell reading after the first."""
+    refusal's reason), each quoting at most CITE_MAX characters of a shell call's text (refuse, cited). `off`: rule names
+    held off for this call (modes.judging), as kitlib.hookrun.main holds its NOISE rules off for a shell reading after the first."""
     from . import rolepolicy
     ctx = ctx or context.Ctx(environ=environ, profile=profile)
-    if review is not None:
-        ctx.review = review
     command = getattr(event, 'command', None) if getattr(event, 'kind', None) == 'shell' else None
     token = _COMMAND.set(command if isinstance(command, str) else None)
     try:

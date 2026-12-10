@@ -70,7 +70,7 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
 |---|---|---|---|
 | `kit` | read | doc_find, doc_section, doc_tools, codemap, module_map_scope, ledger_rules, ledger_list, ledger_show, backlog_next, backlog_show, backlog_find, backlog_list, preflight, landed, review_pack, branch_overlap, worktree_paths, land_queue | `mcp-kit`: every role file. Open to every caller, an unlisted one too, as the lock's read tools are |
 | `kit-records` | bookkeeping | backlog_add, backlog_pull, backlog_set, backlog_block, backlog_unblock, backlog_release, backlog_close, backlog_retire; ledger_add (lead row) | `mcp-kit-records`: lead, builder, docs |
-| `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (checked with `verdicts.design_go` first; with `record`, the record's approval, then the pointer; never kit-design-pass) | `mcp-kit-coord`: lead |
+| `kit-coord` | lead | worktree_new, worktree_remove, design_review_publish (checked with `verdicts.design_said` first; then the approval onto the required `record`, and nothing else) | `mcp-kit-coord`: lead |
 | `kit-land` | landing | verdict_add, verdict_carry (lead row), land_submit, land_result, gate_run, gate_result | `mcp-kit-land`: lead, lander |
 | `kit-git` | builder | commit, sync_base (F8; sync_base never waits for a landing in flight, as `--no-wait`) | `mcp-kit-git`: builder |
 | `machine-lock` | read | unchanged: read-only (Q3, decided) | all |
@@ -268,7 +268,7 @@ each port, the skills name the tool first. One row per tools/*.py:
 | sync_base | `kit-git` (F8): sync_base, always `--no-wait` (a wait can pass Codex's tool timeout) |
 | tool_deps | check runner, not ported now |
 | trailers | check runner, not ported now |
-| verdict | design-review pointer in `kit-coord` (F3); add and carry in `kit-land` (F4) |
+| verdict | design review publish in `kit-coord` (F3); add and carry in `kit-land` (F4) |
 | worktree_paths | `kit` (F1) |
 | worktree_remove | `kit-coord` (F3) |
 | worktree_sweep_task | owner and machine tool, never ported |
@@ -403,15 +403,15 @@ only parsing and printing.
   senior-worker, strong-worker and docs-writer role files; the helper has none. The `capabilities:
   all` roles (deep-worker, topic, consultant) get the tools by the ceiling, and roles.py
   still refuses a write their role may not take.
-- **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the pointer publish
-  (one token, never kit-design-pass); main-checkout and jail parity; allow rules for its tools (Q5).
+- **F3 The coordinator tools** (after F1): `kit-coord`; checkouts as above; the design review
+  publish onto the record; main-checkout and jail parity; allow rules for its tools (Q5).
   Claude first; on Codex only through the controller registry (Q2), after the Codex
   controller-authority work.
   Built (Claude): `kit-coord` with worktree_new, worktree_remove and design_review_publish
   (kitlib/kitmcp/coord.py); the server's own role ceiling for a write server; the main checkout
   only for the worktree tools, a target or published tree one folder in this host's worktree
-  folder; the pointer through verdicts.publish_design, which with `record` first writes the
-  design approval onto that backlog record (the `design-approve` write, under the server's
+  folder; the publish through verdicts.publish_design, which writes the design approval onto
+  the required `record` and nothing else (the `design-approve` write, under the server's
   session and environment; docs/backlog.md "Design pulls"); the allow rule in machine setup's
   PLUGIN_ALLOW and the managed settings; the coordinator's `mcp-kit-coord`; the module map's
   kitmcp -> content edge. The Codex entry serves the read server and, since F7, `kit-records`

@@ -37,11 +37,8 @@
       verdicts.follow_up_why). A store that cannot be read, or a held one while main as fetched
       or its commits' lines cannot be read, is NOT DONE. When --range adds a new non-test source file or
       class (verdicts.new_sources), the branch's design review must approve it
-      (verdicts.design_approval, approval_why): the analyst whose agent id kit-design-review in its
-      linked worktree's git dir names, its report read through the ADAPTER's optional
-      agent_review() (Claude: hosts.claude.adapter.agent_models.agent_review; Codex:
-      hosts.codex.adapter.rollouts.agent_review; a host without one refuses) and judged as the guard judges it (verdicts.design_go, docs/guard-rules.md
-      `design-first`) but for the design file's hash.
+      (verdicts.design_approval, approval_why): a record the branch holds pulled carries the
+      approval, read as the guard's `design-first` reads it (docs/guard-rules.md).
       Each refusal prints `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).
       A High-risk verdict whose --reviewer-model is not a strong-tier model (hosts.json "tiers",
       or a full model id naming one) prints `REFUSED: ...` and an `Instead:` line naming a fresh
@@ -51,11 +48,11 @@
   verdict.py design -C WORKTREE --record ID --review AGENT_ID [--session S]
       publish an approving design review of WORKTREE's branch (the coordinator, after reading it;
       the CLI form of the kit-coord tool design_review_publish with `record`;
-      verdicts.publish_design): the review judged as the guard judges it (verdicts.design_go,
-      the design file's hash included), then the approval written onto the record ID the branch
-      holds (the backlog write `design-approve`, as backlog.py writes: the role check, the audit
-      line; ID's `## Design` must be the design file's text), then the pointer kit-design-review.
-      Prints the record write's lines and `published kit-design-review: ...`; a refusal prints
+      verdicts.publish_design): the analyst's report read through the ADAPTER's optional
+      agent_review() (a host without one refuses) and judged (verdicts.design_said), then the
+      approval written onto the record ID the branch holds (the backlog write `design-approve`,
+      as backlog.py writes: the role check, the audit line; the sha of ID's `## Design` now).
+      Prints the record write's lines and `published the design review ...`; a refusal prints
       `REFUSED: ...` and an `Instead:` line (exit 2, nothing written).
   verdict.py carry --branch B [-C DIR]
       after a main sync of a queued branch: move B's verdict to B's head when every commit after
@@ -142,7 +139,7 @@ def parser():
                     help='an open backlog record for the unmet part of a LAND WITH FOLLOW-UP '
                          '(repeatable)')
     common(ad)
-    de = sub.add_parser('design', help='publish an approving design review onto the record and the pointer')
+    de = sub.add_parser('design', help='publish an approving design review onto the record')
     de.add_argument('--record', required=True, metavar='ID', help='the backlog record the branch holds')
     de.add_argument('--review', required=True, metavar='AGENT_ID', help="the design reviewer's agent id")
     de.add_argument('--session', default=None, help="the coordinator session (the record write's commit)")
@@ -256,10 +253,11 @@ def carry(a, common_dir):
 
 def design(a, adapter):
     """`design`: verdicts.publish_design with the record, written as backlog.py writes (via CLI)."""
-    lines, why = verdicts.publish_design(os.path.abspath(a.root), a.review, _reader(adapter, 'agent_review'),
-                                         record=a.record, session=a.session, environ=os.environ, via='cli')
+    lines, why = verdicts.publish_design(os.path.abspath(a.root), a.record, a.review,
+                                         _reader(adapter, 'agent_review'), session=a.session,
+                                         environ=os.environ, via='cli')
     if why:
-        return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.design_instead(a.record)), USAGE)
+        return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.DESIGN_INSTEAD), USAGE)
     for text in lines:
         print(text, flush=True)
     return DONE
@@ -289,8 +287,7 @@ def run(a, common_dir, adapter):
                 said = verdicts.seen_verdicts(entry, _reader(adapter, 'agent_verdict'))
         follow_ups = follow_up_states(a.root, a.follow_up, a.branch, a.tip, main) if well else None
         new = new_sources(a.root, a.range) if well else None
-        approval = verdicts.design_approval(a.root, a.branch, _reader(adapter, 'agent_review')) \
-            if new else None
+        approval = verdicts.design_approval(a.root, a.branch) if new else None
         _, stored = verdicts.add(common_dir, entry, seen=seen, said=said, follow_ups=follow_ups,
                                  new=new, approval=approval)
         for rid in sorted(r for r, models in seen.items() if not models):

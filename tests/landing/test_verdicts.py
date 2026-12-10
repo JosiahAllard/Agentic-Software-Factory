@@ -1,7 +1,6 @@
 """kitlib.landing.verdicts: the verdict queue on the scratch repository of tests/gate/fixtures.py
 GateRepoCase."""
 import contextlib
-import hashlib
 import json
 import os
 import threading
@@ -228,94 +227,73 @@ class ReportLines(unittest.TestCase):
         self.assertIsNone(V.follow_up_why(fu, {'EX-9': ('pulled', True, False),
                                                'EX-8': ('open', True, False)}))
 
-    def test_design_go_judges_the_branchs_one_block(self):
-        hexa, hexb = 'a' * 64, 'b' * 64
-        line = 'Design-file: C:/t/design v4.md sha256:%s' % hexa
-        approve = 'Branch: kit/b\n%s\n%s\nDesign: APPROVE' % (ALL_DESIGN, line)
+    def test_design_said_judges_the_review(self):
+        """design_said, publish_design's judge: one reviewer id, an analyst's final report naming the
+        branch alone, its last Design: line APPROVE and every design check PASS. A Design-file line is
+        read no more: it neither approves nor refuses."""
+        approve = 'Branch: kit/b\n%s\nDesign: APPROVE' % ALL_DESIGN
         other = approve.replace('kit/b', 'kit/a')
-        sha = {'C:/t/design v4.md': (hexa, None)}.get
-        hashes = lambda path: sha(path, (None, 'it is gone'))           # noqa: E731
 
-        def go(said, rid='d1', writer='w1', sha=hashes, branch='kit/b'):
-            return V.design_go(rid, said, branch, writer=writer, sha=sha)
-        for text, design in ((approve, ('C:/t/design v4.md', hexa)),
-                             (other + '\n' + approve, ('C:/t/design v4.md', hexa)),
-                             (approve.replace(line, '- **Design-file:** `C:/t/design v4.md` sha256:%s' % hexa.upper()),
-                              ('C:/t/design v4.md', hexa)),
-                             (approve.replace('layering PASS', 'layering PASS.'), ('C:/t/design v4.md', hexa)),
-                             # a repository's observed shape: one block, Design-file above Branch, list dashes
-                             ('Re-review: I approve it.\n- %s\n- Branch: kit/b\n- %s\n- Design: APPROVE'
-                              % (line, ALL_DESIGN), ('C:/t/design v4.md', hexa)),
-                             (approve.replace(line + '\n', '') + '\n' + line, ('C:/t/design v4.md', hexa)),
-                             # one block, so its Checks line may sit above its Branch line
-                             (ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', ''),
-                              ('C:/t/design v4.md', hexa))):
-            self.assertEqual(go((True, 'pm-kit:analyst', text)), (design, None), text)
-            self.assertEqual(go((True, 'analyst', text), writer=None), (design, None), text)
-        self.assertEqual(go((True, 'analyst', approve), sha=None), (('C:/t/design v4.md', hexa), None))
-        self.assertEqual(go((True, 'analyst', approve.replace(line, '')), sha=None), (None, None))
+        def said(report, rid='d1', kind='pm-kit:analyst', branch='kit/b'):
+            return V.design_said(rid, (True, kind, report), branch)
+        for text in (approve,
+                     approve.replace('Branch: kit/b', '- **Branch:** `kit/b`'),
+                     approve.replace('layering PASS', 'layering PASS.'),
+                     approve + '\nDesign-file: C:/t/gone.md sha256:%s' % ('a' * 64),
+                     # a repository's observed shape: list dashes, its Checks line above the Branch line
+                     'Re-review: I approve it.\n- %s\n- Branch: kit/b\n- Design: APPROVE' % ALL_DESIGN,
+                     approve + '\nBranch: kit/b'):
+            self.assertIsNone(said(text), text)
+        self.assertIsNone(said(approve, kind='analyst'))
+        self.assertIsNone(said(approve.replace('kit/b', 'kit/b_'), branch='kit/b_'))
         cases = [
-            (None, {'rid': None}, 'kit-design-review names no one agent id'),
-            (V.NO_READER, {}, 'this host has no design review reader'),
-            (None, {}, 'd1 in kit-design-review is not an agent id'),
-            ((False, None, None), {}, 'no transcript of the agent d1'),
-            ((True, 'analyst', None), {}, 'a transcript of the agent d1 cannot be read'),
-            ((True, 'pm-kit:senior-worker', approve), {}, 'is of type pm-kit:senior-worker, not analyst'),
-            ((True, None, approve), {}, 'is of type unknown'),
-            ((True, 'analyst', approve), {'writer': 'd1'}, 'the agent d1 is the one writing'),
-            ((True, 'analyst', other), {}, 'has no Branch: block for kit/b'),
-            ((True, 'analyst', approve + '\n' + approve), {}, 'has 2 Branch: blocks for kit/b'),
-            ((True, 'analyst', approve + '\n' + other.replace('kit/a', 'kit/b').replace('APPROVE', 'REVISE')), {},
-             'has 2 Branch: blocks'),
-            ((True, 'analyst', approve.replace('APPROVE', 'REVISE')), {}, 'd1 said REVISE'),
-            ((True, 'analyst', approve.replace('Design: APPROVE', '') + '\n' + other), {}, 'gave no Design: line'),
-            ((True, 'analyst', approve.replace('scope PASS', 'scope FAIL')), {}, 'Checks: line has scope FAIL'),
-            ((True, 'analyst', approve.replace('size PASS', 'size N/A')), {}, 'Checks: line has size N/A'),
-            ((True, 'analyst', approve.replace(', layering PASS', '')), {}, 'Checks: line has layering missing'),
-            # the observed tails: a repository's design review and the kit's code review
-            ((True, 'analyst', approve.replace('layering PASS', 'layering PASS (PASS conditional on FIX-HERE 1, 2)')), {},
-             "Checks: line has layering: state 'PASS (PASS conditional on FIX-HERE 1' is not PASS, FAIL or N/A"),
-            ((True, 'analyst', approve.replace('layering PASS', 'layering N/A (tip 4e5d3b9003)')), {},
-             "Checks: line has layering: state 'N/A (tip 4e5d3b9003)' is not PASS, FAIL or N/A"),
-            ((True, 'analyst', approve.replace('layering PASS', 'layering FAIL (was PASS)')), {},
-             "Checks: line has layering: state 'FAIL (was PASS)' is not PASS, FAIL or N/A"),
-            # two blocks: kit/a's lines after its Design: line are kit/a's, never kit/b's
-            ((True, 'analyst', other + '\n' + ALL_DESIGN + '\n' + approve.replace(ALL_DESIGN + '\n', '')), {},
-             'the design review d1 has no Checks: line in its Branch: kit/b block'),
-            ((True, 'analyst', other + '\n' + line + '\n' + approve.replace(line + '\n', '')), {},
-             "the design review d1's Branch: kit/b block has no Design-file: <absolute path> sha256:<hex> line"),
-            ((True, 'analyst', approve.replace('reuse PASS', 'reuse FAIL, reuse PASS')), {},
-             'Checks: line has reuse is given 2 times (FAIL, PASS)'),
-            ((True, 'analyst', approve.replace('scope PASS', 'scope PASS, scope PASS')), {},
-             'Checks: line has scope is given 2 times (PASS, PASS)'),
-            ((True, 'analyst', approve.replace(line, '')), {},
-             "the design review d1's Branch: kit/b block has no Design-file: <absolute path> sha256:<hex> line"),
-            ((True, 'analyst', approve.replace(line, line[:-1])), {}, 'has no Design-file:'),
-            ((True, 'analyst', approve.replace(hexa, hexb)), {},
-             'changed since its review: sha256:%s reviewed, sha256:%s now' % (hexb, hexa)),
-            ((True, 'analyst', approve.replace('C:/t/design', 'C:/t/gone')), {},
-             'the design file C:/t/gone v4.md it reviewed (sha256:%s): it is gone' % hexa),
+            ({'rid': None}, None, 'the reviewer must be one agent id, with no whitespace'),
+            ({'rid': ''}, None, 'the reviewer must be one agent id'),
+            ({'rid': 'd1 d2'}, None, 'the reviewer must be one agent id'),
+            ({'rid': 'd' * (V.REVIEWER_ID_MAX + 1)}, None, 'the reviewer id is longer than 256 bytes'),
+            ({}, V.NO_READER, 'this host has no design review reader'),
+            ({}, None, 'd1 is not an agent id'),
+            ({}, (False, None, None), 'no transcript of the agent d1'),
+            ({}, (True, 'analyst', None), 'a transcript of the agent d1 cannot be read'),
+            ({}, (True, 'pm-kit:senior-worker', approve), 'is of type pm-kit:senior-worker, not analyst'),
+            ({}, (True, None, approve), 'is of type unknown'),
         ]
-        for said, kw, want in cases:
-            got, why = go(said, **kw)
-            self.assertIsNone(got, (said, kw))
-            self.assertIn(want, why or '', (said, kw))
-
-    def test_branch_block_splits_a_report_by_its_branch_lines(self):
+        for kw, answer, want in cases:
+            why = V.design_said(kw.get('rid', 'd1'), answer, 'kit/b')
+            self.assertIn(want, why or '', (kw, answer))
+        alone = 'the final report of d1 does not name kit/b alone on its Branch: lines'
         for text, want in (
-                ('Branch: kit/b\nDesign: APPROVE', ['Branch: kit/b\nDesign: APPROVE']),
-                # one Branch: line: the report whole is its block
-                ('x\nDesign-file: f\nBranch: kit/b\nDesign: APPROVE', ['x\nDesign-file: f\nBranch: kit/b\nDesign: APPROVE']),
-                ('x\nBranch: kit/a\ny', []),
-                ('Design: REVISE\nBranch: kit/a\nx\nBranch: kit/b\ny', ['Branch: kit/b\ny']),
-                ('Branch: kit/b\nx\nBranch: kit/a\ny', ['Branch: kit/b\nx']),
-                ('Branch: kit/b\nBranch: kit/a\nBranch: kit/b', ['Branch: kit/b', 'Branch: kit/b']),
-                ('Branch: kit/bb\nBranch: kit/B\nBranch: kit/b_\nBranch: kit/b and kit/a', []),
-                ('My branch: kit/b', []), ('', []), (None, [])):
-            self.assertEqual(V.branch_block(text, 'kit/b'), want, text)
-        for line in ('**Branch:** `kit/b`', '- Branch: **kit/b**', '> `Branch: kit/b`', '__Branch:__ kit/b',
-                     'branch:kit/b  '):
-            self.assertEqual(V.branch_block(line, 'kit/b'), [line], line)
+                (other, alone),
+                (other + '\n' + approve, alone),
+                (approve + '\n' + other.replace('APPROVE', 'REVISE'), alone),
+                (approve.replace('Branch: kit/b\n', ''), alone),
+                (approve.replace('kit/b', 'kit/B'), alone),
+                (approve.replace('kit/b', 'kit/b and kit/a'), alone),
+                (approve.replace('APPROVE', 'REVISE'), 'd1 said REVISE'),
+                (approve.replace('Design: APPROVE', ''), 'gave no Design: line'),
+                (approve.replace(ALL_DESIGN + '\n', ''), 'the design review d1 has no Checks: line'),
+                (approve.replace('scope PASS', 'scope FAIL'), 'Checks: line has scope FAIL'),
+                (approve.replace('size PASS', 'size N/A'), 'Checks: line has size N/A'),
+                (approve.replace(', layering PASS', ''), 'Checks: line has layering missing'),
+                # the observed tails: a repository's design review and the kit's code review
+                (approve.replace('layering PASS', 'layering PASS (PASS conditional on FIX-HERE 1, 2)'),
+                 "Checks: line has layering: state 'PASS (PASS conditional on FIX-HERE 1' is not PASS, FAIL or N/A"),
+                (approve.replace('layering PASS', 'layering FAIL (was PASS)'),
+                 "Checks: line has layering: state 'FAIL (was PASS)' is not PASS, FAIL or N/A"),
+                (approve.replace('reuse PASS', 'reuse FAIL, reuse PASS'),
+                 'Checks: line has reuse is given 2 times (FAIL, PASS)')):
+            self.assertIn(want, said(text) or '', text)
+
+    def test_names_branch_takes_one_branch_alone(self):
+        for text in ('Branch: kit/b', 'Branch: kit/b\nx\nBranch: kit/b', '**Branch:** `kit/b`',
+                     '- Branch: **kit/b**', '> `Branch: kit/b`', '__Branch:__ kit/b', 'branch:kit/b  ',
+                     'x\nDesign: APPROVE\nBranch: kit/b'):
+            self.assertTrue(V.names_branch(text, 'kit/b'), text)
+        for text in ('Branch: kit/b\nBranch: kit/a', 'Branch: kit/a\nBranch: kit/b', 'Branch: kit/bb',
+                     'Branch: kit/B', 'Branch: kit/b_', 'Branch: kit/b and kit/a', 'Branch:',
+                     'My branch: kit/b', 'kit/b', '', None):
+            self.assertFalse(V.names_branch(text, 'kit/b'), text)
+        self.assertTrue(V.names_branch('Branch: kit/b_', 'kit/b_'))
 
     def test_approval_why_needs_an_approving_design_review(self):
         new = ['pkg/mod.py', 'pkg/old.py:Foo']
@@ -326,7 +304,10 @@ class ReportLines(unittest.TestCase):
             self.assertIn('the diff adds pkg/mod.py, pkg/old.py:Foo, but the branch has no approved design '
                           'review: %s; nothing was queued' % want, why)
             self.assertTrue(why.endswith(V.DESIGN_INSTEAD), why)
-        self.assertIn('kit-design-review', V.DESIGN_INSTEAD)
+        for said in ('the `## Design` of the record the branch holds pulled', 'design_review_publish with record',
+                     'a design that changed needs a fresh review'):
+            self.assertIn(said, V.DESIGN_INSTEAD)
+        self.assertNotIn('kit-design-review', V.DESIGN_INSTEAD)
 
 
 class FakeClock(object):
@@ -404,41 +385,31 @@ class Queue(QueueCase):
         self.assertEqual(VE.branch_of('a%252Fb.json'), 'a%2Fb')
         self.assertIsNone(VE.branch_of('kit%2fdeep%2fx.json'))       # not a name file_name makes
 
-    def test_design_approval_reads_the_pointer(self):
+    def test_design_approval_reads_the_records_alone(self):
+        """A leftover kit-design-review file in the worktree's git dir approves nothing: the records the
+        branch holds pulled decide (opener.branch_designs, then record_approval with no writer)."""
         wt, tip = self.branch('a', {'a.txt': 'a\n'})
-        pointer = V.design_path(self.repo.root, 'kit/a', 'kit-design-review')
-        self.assertEqual(os.path.normcase(os.path.normpath(pointer)),
-                         os.path.normcase(os.path.join(self.common, 'worktrees', os.path.basename(wt),
-                                                       'kit-design-review')))
-        approve = 'Branch: kit/a\n%s\nDesign: APPROVE' % ALL_DESIGN
-        said = {'d1': (True, 'pm-kit:analyst', approve), 'd2': (True, 'analyst', approve.replace('APPROVE', 'REVISE')),
-                'coord-1': (True, None, approve)}
-        reader = said.get
+        with open(os.path.join(self.common, 'worktrees', os.path.basename(wt), 'kit-design-review'), 'w',
+                  encoding='utf-8') as f:
+            f.write('d1\n')
 
-        def approval(branch='kit/a', read=reader):
-            return V.design_approval(self.repo.root, branch, read)
-
-        def write(path, text):
-            with open(path, 'w', encoding='utf-8') as f:
-                f.write(text)
-        self.assertIn('kit-design-review names no one agent id', approval()[1])
-        self.assertIn('names no one agent id', approval('kit/nosuch')[1])
-        for rid, want in (('d2', 'd2 said REVISE'), ('coord-1', 'is of type unknown'),
-                          ('d9', 'd9 in kit-design-review')):
-            write(pointer, rid + '\n')
-            got, why = approval()
-            self.assertIsNone(got, rid)
-            self.assertIn(want, why, rid)
-        self.assertIn('this host has no design review reader', approval(read=None)[1])
-        write(pointer, 'd1\n')
-        self.assertEqual(approval(), ('d1', None))
+        def approval(rows, why=None):
+            with mock.patch.object(opener, 'branch_designs', return_value=(rows, why)) as read:
+                got = V.design_approval(self.repo.root, 'kit/a')
+            read.assert_called_once_with(self.repo.root, 'kit/a')
+            return got
+        self.assertIn('it holds no pulled record', approval([])[1])
+        self.assertIn('no record it holds (FOO) carries an approved design', approval([('FOO', True, None, False)])[1])
+        stale = approval([('FOO', False, 'd1', False)])
+        self.assertIn('the `## Design` of FOO is not the design its review approved', stale[1])
+        self.assertEqual(approval(None, 'bad json'), (None, 'the backlog store cannot be read: bad json'))
+        self.assertEqual(approval([('FOO', False, 'd1', True)]), ('d1', None))
         new = ['a.py']
-        _, stored = V.add(self.common, given('kit/a', tip), new=new, approval=approval())
+        _, stored = V.add(self.common, given('kit/a', tip), new=new, approval=approval([('FOO', False, 'd1', True)]))
         self.assertEqual(stored['tip'], tip)
-        write(pointer, 'd2')                                    # a REVISE: no approval
         with self.assertRaises(V.ReviewerSaid) as cm:
-            V.add(self.common, given('kit/a', tip), new=new, approval=approval())
-        self.assertIn('d2 said REVISE', str(cm.exception))
+            V.add(self.common, given('kit/a', tip), new=new, approval=stale)
+        self.assertIn('is not the design its review approved', str(cm.exception))
 
     def test_add_refuses_a_tip_that_is_not_the_branch_head(self):
         self.branch('a', {'a.txt': 'a\n'})
@@ -868,69 +839,83 @@ class Lock(QueueCase):
 
 
 class RecordApproval(unittest.TestCase):
-    """A design approval on the record (docs/backlog.md "Design pulls"): publish_design with `record` writes
-    `design_by` and `design_sha` (the backlog write `design-approve`) before the pointer, and design_approval reads
-    the record before the pointer. A real two-store layout (tests/backlog/helpers.py live_store); the role check
-    is stubbed, its `design-approve` row being the owner's (tests/backlog/test_roles.py holds it)."""
+    """A design approval on the record (docs/backlog.md "Design pulls"): publish_design judges the review
+    (design_said), then writes `design_by` and `design_sha` (the backlog write `design-approve`) and nothing
+    else; design_approval reads the record. A real two-store layout (tests/backlog/helpers.py live_store); the
+    role check is stubbed, its `design-approve` row being the owner's (tests/backlog/test_roles.py holds it)."""
     BRANCH, AID = 'kit/x', 'a1b2c3d4e5f60718a'
     DESIGN = '### The design\nIt changes `pkg/a.py`.'
+    APPROVE = 'Branch: %s\n%s\nDesign: APPROVE' % (BRANCH, ALL_DESIGN)
 
     def layout(self, **over):
         fields = dict(state='pulled', pulled_at=TODAY, pulled_by=self.BRANCH, scope='pkg/**', **over)
         body = 'Why.\n\n## Design\n\n%s\n\n## Files\n\n- `pkg/a.py`' % self.DESIGN
         self.repo, _pm, self.wt = live_store(self, priced('FOO', body=body, **fields), self.BRANCH)
-        self.pointer = V.design_path(self.repo.root, self.BRANCH, 'kit-design-review')
+        self.git_dir = os.path.join(self.repo.common_dir(), 'worktrees', os.path.basename(self.wt))
 
-    def reader(self, data):
-        """The design file holding `data`, and a reader whose analyst AID approves it."""
-        path = os.path.join(self.repo.base, 'design.md')
-        with open(path, 'wb') as f:
-            f.write(data)
-        report = 'Branch: %s\n%s\nDesign-file: %s sha256:%s\nDesign: APPROVE' % (
-            self.BRANCH, ALL_DESIGN, path, hashlib.sha256(data).hexdigest())
+    def reader(self, report=APPROVE):
+        """A reader whose analyst AID gave `report`."""
         return {self.AID: (True, 'pm-kit:analyst', report)}.get
 
     def rows(self):
         return opener.branch_designs(self.wt, self.BRANCH)[0]
 
-    def publish(self, reader):
+    def publish(self, reader, record='FOO', rid=AID):
         with mock.patch.object(policy, 'check', return_value=[]):
-            return V.publish_design(self.wt, self.AID, reader, record='FOO', environ={}, via='cli')
+            return V.publish_design(self.wt, record, rid, reader, environ={}, via='cli')
 
-    def test_design_approval_reads_the_record_before_the_pointer(self):
+    def test_design_approval_reads_the_record(self):
         sha = plan_claim.design_sha(self.DESIGN)
         for over, approved, said in (({'design_by': 'd1', 'design_sha': sha}, 'd1', None),
                                      ({'design_by': 'd1', 'design_sha': '0' * 64}, None,
                                       'the `## Design` of FOO is not the design its review approved'),
-                                     ({}, None, 'kit-design-review names no one agent id')):
+                                     ({}, None, 'no record it holds (FOO) carries an approved design')):
             with self.subTest(over=over):
                 self.layout(**over)
-                got, why = V.design_approval(self.repo.root, self.BRANCH, None)
+                got, why = V.design_approval(self.repo.root, self.BRANCH)
                 self.assertEqual(got, approved)
                 if said:
                     self.assertIn(said, why)
 
-    def test_publish_with_a_record_writes_the_record_then_the_pointer(self):
-        """A CRLF design file with a byte-order mark and trailing blanks matches the record's LF `## Design`."""
+    def test_publish_writes_the_record_and_nothing_in_the_git_dir(self):
         self.layout()
-        data = ('﻿' + self.DESIGN.replace('\n', '\r\n') + '  \r\n\r\n').encode('utf-8')
-        lines, why = self.publish(self.reader(data))
+        before = sorted(os.listdir(self.git_dir))
+        lines, why = self.publish(self.reader())
         self.assertIsNone(why)
         self.assertEqual(self.rows(), [('FOO', False, self.AID, True)])
         self.assertTrue(any(l.startswith('APPROVED FOO') for l in lines), lines)
-        self.assertTrue(lines[-1].startswith('published kit-design-review: %s' % self.AID), lines)
-        with open(self.pointer, encoding='utf-8') as f:
-            self.assertEqual(f.read().strip(), self.AID)
-        self.assertEqual(V.design_approval(self.repo.root, self.BRANCH, None), (self.AID, None))
+        self.assertEqual(lines[-1], 'published the design review %s onto FOO (branch %s)' % (self.AID, self.BRANCH))
+        self.assertEqual(sorted(os.listdir(self.git_dir)), before)
+        self.assertEqual(V.design_approval(self.repo.root, self.BRANCH), (self.AID, None))
 
-    def test_a_refused_record_write_writes_no_pointer(self):
+    def test_publish_refuses_and_writes_nothing(self):
+        """No record named, a review the judge refuses, or a reviewer id that is none: refused before
+        any write."""
         self.layout()
-        lines, why = self.publish(self.reader(b'### Another design\n'))
+        approve = self.reader()
+        for kw, said in (({'record': None}, 'a design review is published onto the record the branch holds: name it'),
+                         ({'record': ''}, 'name it'),
+                         ({'reader': self.reader(self.APPROVE.replace('APPROVE', 'REVISE'))},
+                          'not published: the design review %s said REVISE' % self.AID),
+                         ({'reader': self.reader(self.APPROVE + '\nBranch: kit/other')},
+                          'does not name %s alone' % self.BRANCH),
+                         ({'reader': None}, 'not published: this host has no design review reader'),
+                         ({'rid': 'a b'}, 'not published: the reviewer must be one agent id')):
+            with self.subTest(kw=kw):
+                lines, why = self.publish(**dict({'reader': approve}, **kw))
+                self.assertIsNone(lines)
+                self.assertIn(said, why)
+                self.assertEqual(self.rows(), [('FOO', False, None, False)])
+
+    def test_the_cheap_close_refuses_a_republish_onto_a_changed_design(self):
+        """The record names AID as its reviewer of another text: AID's approval again is refused and the
+        record keeps what it had."""
+        self.layout(design_by=self.AID, design_sha='0' * 64)
+        lines, why = self.publish(self.reader())
         self.assertIsNone(lines)
-        self.assertIn('not published: the approval of FOO was not written', why)
-        self.assertIn('is not the design file the review approved', why)
-        self.assertFalse(os.path.exists(self.pointer))
-        self.assertEqual(self.rows(), [])
+        self.assertIn('not published: the approval of FOO was not written: the `## Design` of `FOO` changed since '
+                      '%s approved it: a changed design needs a fresh review' % self.AID, why)
+        self.assertEqual(self.rows(), [('FOO', False, self.AID, False)])
 
 
 if __name__ == '__main__':

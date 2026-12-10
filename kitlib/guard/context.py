@@ -1,7 +1,6 @@
 """What the guard reads of real state (docs/guard-core.md "State"; every rule is a read-only
-check, except the one record design-first writes, the design pass record: records.design_review).
-Ctx gathers it behind one object so tests hand the rules a fake machine: every reader but
-`review` (agent_review) is a constructor argument, and the defaults read this machine.
+check). Ctx gathers it behind one object so tests hand the rules a fake machine: every reader is
+a constructor argument, and the defaults read this machine.
 
   place(path)        kitlib.guard.place.classify (repo.classify's answer, read from the filesystem
                      where it can be; git otherwise), cached per path. The one change to it: the
@@ -89,11 +88,6 @@ Ctx gathers it behind one object so tests hand the rules a fake machine: every r
   host_capabilities()  the HostCapabilities of the hosts.json entry whose profile is
                      host_profile()'s, read once, or None when no entry has it: an unmarked main
                      session reads it (rules.agent_session).
-  agent_review(rid)  what the host's review reader says of the agent id rid (design-first, on a
-                     miss of its pass record), or kitlib.landing.verdicts.NO_READER when it has none.
-                     `review`, the reader's maker, is the one reader rules.decide sets from the hook's
-                     adapter (Ctx.review), not a constructor argument, because the constructor is at
-                     its cap.
 
 The pm_data argument replaces the machine-config read (a callable returning
 kitlib.config.pmdata.machine_settings's answer, or raising its errors). The pointer argument replaces the
@@ -258,8 +252,6 @@ def _same_dir(a, b):
 
 
 class Ctx(object):
-    review = None       # the hook adapter's review reader maker (rules.decide sets it; agent_review)
-
     def __init__(self, environ=None, home=None, store=None, classify=None, load=None,
                  gate_ok=None, git=None, lock_held=None, role_resolver=None, tempdir=None,
                  pm_data=None, kit=None, profile=None, pointer=None, location=None):
@@ -279,7 +271,6 @@ class Ctx(object):
         self._role = role_resolver or default_session_role
         self._profile = profile
         self._caps = _UNREAD                     # host_capabilities' answer, read once
-        self._reader = _UNREAD                   # agent_review's reader, made once
         self.tempdir = tempdir or self.environ.get('TEMP') or _gettempdir()
         self._places, self._configs, self._config_errors = {}, {}, {}
         self._raw_places = {}                    # key -> self._classify's answer, unadjusted
@@ -597,13 +588,3 @@ class Ctx(object):
             profile = self.host_profile()
             self._caps = next((h.capabilities for h in registry.load().values() if h.profile == profile), None)
         return self._caps
-
-    def agent_review(self, rid):
-        """What the host's review reader says of the agent id `rid` (docs/new-host.md `agent_review`), the reader made
-        once from `review`; kitlib.landing.verdicts.NO_READER when there is none."""
-        if self._reader is _UNREAD:
-            self._reader = self.review() if self.review is not None else None
-        if self._reader is None:
-            from kitlib.landing import verdicts
-            return verdicts.NO_READER
-        return self._reader(rid, environ=self.environ, home=self.home)

@@ -20,11 +20,11 @@ GUARD = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abs
 SLACK_PERCENT = 5
 # raised for judging a git write after a cd that may fail or may not run in every folder it may run in: cdfail.py,
 # cdtrack.track's other folders (the cd block moved out of shell.py), commands_git.alt_dirs and the git rules'
-# judging in each (rules_gitjail.git_place, git_named_refusal); raised as design-first came to judge the
-# review the kit-design-review pointer names, with its pass record, and a record's design approval (design_first.py,
-# split out of rules_edit.py), the design-record rule (rules_edit.py), and the review reader decide() hands the
-# rules (context.py, rules.py)
-TOTAL_CEILING = 18920
+# judging in each (rules_gitjail.git_place, git_named_refusal); raised for design-first (design_first.py, split out
+# of rules_edit.py), then lowered by 79 as it came to read the record's design approval alone: the kit-design-review
+# pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
+# (context.py, rules.py) went
+TOTAL_CEILING = 18841
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1100,   # the own-pull and --as worktree reads went (backlog-role judges TOP rows only)
@@ -34,9 +34,9 @@ CEILINGS = {
     'commands_env.py': 302,
     'commands_git.py': 169,
     'commands_nested.py': 616,
-    'context.py': 615,
+    'context.py': 596,
     'delegfile.py': 579,
-    'design_first.py': 77,    # the design-first rule, out of rules_edit.py, with the design-record decision
+    'design_first.py': 54,    # the design-first rule, out of rules_edit.py: it reads the record's approval alone
     'fallback.py': 526,
     'gaterole.py': 89,
     'hub.py': 407,
@@ -47,9 +47,9 @@ CEILINGS = {
     'prepush.py': 582,
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 660,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
-    'rules.py': 740,
+    'rules.py': 735,
     'rules_base.py': 491,
-    'rules_edit.py': 1183,    # design-first moved out to design_first.py
+    'rules_edit.py': 1150,    # design-first moved out to design_first.py; the design-record rule went
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
     'rules_gitjail.py': 333,

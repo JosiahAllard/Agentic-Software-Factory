@@ -10,7 +10,6 @@ Low-level design of `kitlib/records` and `kitlib/landed`. The high-level design 
 - **Landing lock**: one per repository, held from a landing's merge to its push or its end. It names the branch being landed.
 - **In flight**: is a landing in flight for this repository, and waiting for it to end. `new_worktree` and `sync_base` ask before they fetch.
 - **Verdict-queue entry**: where a branch's entry is, how it reads, and whether it has expired against main. The queue's writes are `landing`'s.
-- **Design review files**: the names, formats and readers of the two design files in a linked worktree's git dir: the pointer `kit-design-review` (the coordinator writes it) and the design pass record `kit-design-pass` (the guard's design-first writes it).
 - **`landed.look(root, sha)`**: has this commit landed. One read-only look, never a wait.
 - `records` imports the facts layer only. It knows nothing of how a gate runs or a landing proceeds.
 
@@ -23,7 +22,6 @@ Low-level design of `kitlib/records` and `kitlib/landed`. The high-level design 
 | `records/landing.py` | The landing lock |
 | `records/inflight.py` | Landing in flight |
 | `records/verdict_entry.py` | A verdict-queue entry: path, parse, expired |
-| `records/design_review.py` | The design review files: their names (`GUARD_OWNED`, the two the guard owns), `read_pointer`, `read_pass`, `write_pass`, `file_sha256`, `pointer_of` (whether a path is a pointer of one repository's checkouts) |
 | `landed/` | `look` |
 
 ## State

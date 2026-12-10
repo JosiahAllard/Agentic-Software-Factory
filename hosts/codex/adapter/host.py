@@ -35,9 +35,9 @@ hands it to kitlib.hookrun.main.dispatch.
                        --apply runs to install the export into Codex
                        (hosts.codex.adapter.plugin_copy.Step; docs/plugin-source.md)
   content()            hosts.codex.adapter.content (the content renderer)
-  agent_review()       the design review reader (hosts.codex.adapter.rollouts.agent_review) the
-                       guard's design-first and tools/verdict.py add judge the kit-design-review
-                       pointer with: a spawned kit-analyst thread's rollout
+  agent_review()       the design review reader (hosts.codex.adapter.rollouts.agent_review) a
+                       design review publish judges the analyst's report with
+                       (verdicts.design_said): a spawned kit-analyst thread's rollout
   agent_code_review()  the strict code-review snapshot reader. agent_models() and agent_verdict()
                        project its model list and verdict for conventional callers.
 """

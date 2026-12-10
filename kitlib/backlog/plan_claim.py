@@ -271,14 +271,15 @@ DESIGN_HEADING = 'design'                 # section_span's title: casefolded
 APPROVE_SUBJECT = 'backlog: approve design of %s on %s'
 
 
-def plan_approve(snap, ctx, rid, reviewer, sha):
+def plan_approve(snap, ctx, rid, reviewer):
     """`design-approve`: the approval of the record `rid`'s `## Design` by the design review
-    `reviewer`, whose design file's text has the design_sha `sha`. Only
+    `reviewer`, `design_sha` the section's own design_sha now. Only
     kitlib.landing.verdicts.publish_design runs it, after its judge passed (no backlog.py or
     kit-records form). Refused unless the record is pulled by the caller's branch and its
-    `## Design` has text whose design_sha is `sha`. A design pull (`design:`) is claimed with it
-    (claim_design, no collision taken: a lead claims over one with `pull --reason` first); a pull
-    already claimed gets `design_by` and `design_sha` alone."""
+    `## Design` has text; refused too when `reviewer` already approved it and the section changed
+    since (the cheap close: a changed design needs a fresh review). A design pull (`design:`) is
+    claimed with it (claim_design, no collision taken: a lead claims over one with `pull --reason`
+    first); a pull already claimed gets `design_by` and `design_sha` alone."""
     rec = require(snap, rid)
     branch = ctx.current_branch()
     if rec.get('state') != 'pulled' or rec.get('pulled_by') != branch:
@@ -286,13 +287,12 @@ def plan_approve(snap, ctx, rid, reviewer, sha):
                       'on it' % (rid, branch))
     text = design_section(rec.body)
     if text is None or not design_text(text):
-        raise Refusal('`%s` has no `## Design` text: the approved design is copied into the record\'s '
-                      '`## Design` section (skill builder, step 3) before it is published' % rid)
-    have = design_sha(text)
-    if have != sha:
-        raise Refusal('the `## Design` of `%s` is not the design file the review approved (sha256 %s '
-                      'of the section, %s of the file): copy the file into the section, then publish '
-                      'again' % (rid, have[:12], sha[:12]))
+        raise Refusal('`%s` has no `## Design` text: the design is written into the record\'s '
+                      '`## Design` section (skill builder, step 3) before it is reviewed' % rid)
+    sha = design_sha(text)
+    if rec.get('design_by') == reviewer and rec.get('design_sha') not in (None, sha):
+        raise Refusal('the `## Design` of `%s` changed since %s approved it: a changed design needs a '
+                      'fresh review' % (rid, reviewer))
     approval = [('design_by', [reviewer]), ('design_sha', [sha])]
     if rec.has('design'):
         return claim_design(snap, ctx, rec, None, False, None, approval=approval)
@@ -312,7 +312,7 @@ def design_section(body):
 
 
 def design_text(text):
-    """`text` (a design file's or a `## Design` section's) as the approval compares it: no
+    """`text` (a `## Design` section's) as the approval compares it: no
     leading byte-order mark, each line without its ending (CRLF, CR or LF) and trailing white
     space, no blank line at either end, the lines joined by LF."""
     lines = [line.rstrip() for line in text.lstrip('﻿').splitlines()]

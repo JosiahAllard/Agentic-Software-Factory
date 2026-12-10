@@ -1,33 +1,32 @@
 """The `kit-coord` server (kitlib.kitmcp.coord over kitlib.kitmcp.server): the session ceiling (the
 role read once, at start), worktree_new and worktree_remove from the main checkout on this host's
-worktree folder only, design_review_publish (verdicts.publish_design) writing the pointer only on a
+worktree folder only, design_review_publish (verdicts.publish_design) writing the record's approval only on a
 pass, and the two entries (Claude serves it; Codex refuses it, Q2).
 
 Each case runs on a throwaway repository with a bare origin (tests/gitfixture.py); the first-use
 repo prep is patched out."""
-import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from kitlib.backlog import policy
+from kitlib.backlog import opener, policy
+from kitlib.backlog import write as bwrite
 from kitlib.git import repo as gitrepo
 from kitlib.host import sessionmark
 from kitlib.kitmcp import coord
 from kitlib.kitmcp import server as srv
 from kitlib.landing import verdicts as V
-from kitlib.records import design_review as dr
 from kitlib.worktree import prep as gitprep
 from tests import gitfixture
 from tests.lock.helpers import REPO, clean_env
 
 NAMES = ['worktree_new', 'worktree_remove', 'design_review_publish']
 COORD = {sessionmark.ENV: 'coordinator'}
+INSTEAD = V.DESIGN_INSTEAD[len('Instead: '):]   # the error's `instead` field: its lead dropped
 CHECKS = 'Checks: ' + ', '.join('%s PASS' % c for c in V.DESIGN_CHECKS)
 
 
@@ -157,46 +156,57 @@ class WorktreeRemove(Case):
 
 
 class Publish(Case):
+    """The backlog write itself is stubbed here and recorded (its end to end: tests/landing/test_verdicts.py
+    RecordApproval): an approving review makes the one `design-approve` request, and nothing else is written."""
 
     def setUp(self):
         super().setUp()
         self.work = self.tree('.claude', 'worktrees', 'designed')
-        folder = tempfile.mkdtemp(prefix='kit-coord-design-')
-        self.addCleanup(shutil.rmtree, folder, True)
-        self.design = os.path.join(folder, 'design.md')
-        with open(self.design, 'wb') as f:
-            f.write(b'# design\n')
-        self.sha = hashlib.sha256(b'# design\n').hexdigest()
+        self.writes = []
 
-    def report(self, verdict='APPROVE', sha=None, branch='kit/designed'):
-        return 'Branch: %s\n%s\nDesign-file: %s sha256:%s\nDesign: %s' % (
-            branch, CHECKS, self.design, sha or self.sha, verdict)
+        def run(ctx, req, via, environ=None):
+            self.writes.append((ctx, req.verb, req.id, req.words, via))
+            return SimpleNamespace(lines=['APPROVED %s' % req.id])
+        for target, name, fake in ((bwrite, 'run', run), (opener, 'open_for', lambda *a, **kw: 'ctx')):
+            patch = mock.patch.object(target, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def git_dir(self, tree):
-        path, why = gitrepo.git_path(tree, dr.POINTER)
-        self.assertIsNone(why)
-        return os.path.dirname(path)
+    def report(self, verdict='APPROVE', branch='kit/designed'):
+        return 'Branch: %s\n%s\nDesign: %s' % (branch, CHECKS, verdict)
 
-    def publish(self, said, tree=None, rid='a1b2c3', code=None):
+    def publish(self, said, tree=None, rid='a1b2c3', code=None, record='FOO'):
         server = srv.Server('kit-coord', environ=COORD, review=said)
-        payload, is_error = self.call('design_review_publish', server=server, checkout=tree or self.work,
-                                      reviewer=rid)
+        args = {'reviewer': rid} if record is None else {'reviewer': rid, 'record': record}
+        payload, is_error = self.call('design_review_publish', server=server, checkout=tree or self.work, **args)
         if code is not None:
             self.assertTrue(is_error, payload)
             self.assertEqual(payload['error']['code'], code, payload)
         return payload
 
     def nothing_written(self, tree=None):
-        d = self.git_dir(tree or self.work)
-        self.assertFalse(os.path.exists(os.path.join(d, dr.POINTER)))
-        self.assertFalse(os.path.exists(os.path.join(d, dr.PASS_FILE)))
+        """No backlog write, and no file in the worktree's git dir (the old pointer and pass file)."""
+        self.assertEqual(self.writes, [])
+        path, why = gitrepo.git_path(tree or self.work, 'kit-design-review')
+        self.assertIsNone(why)
+        for name in ('kit-design-review', 'kit-design-pass'):
+            self.assertFalse(os.path.exists(os.path.join(os.path.dirname(path), name)))
 
-    def test_an_approving_review_writes_the_pointer_and_never_the_pass(self):
+    def test_an_approving_review_writes_the_record_alone(self):
         payload = self.publish(lambda rid: (True, 'pm-kit:analyst', self.report()))
         self.assertTrue(payload['ok'], payload)
-        self.assertIn(self.sha, payload['lines'][0])
-        self.assertEqual(dr.read_pointer(self.git_dir(self.work)), 'a1b2c3')
-        self.assertFalse(os.path.exists(os.path.join(self.git_dir(self.work), dr.PASS_FILE)))
+        self.assertEqual(payload['lines'], ['APPROVED FOO',
+                                            'published the design review a1b2c3 onto FOO (branch kit/designed)'])
+        self.assertEqual(self.writes, [('ctx', 'design-approve', 'FOO', {'reviewer': 'a1b2c3'}, 'mcp')])
+        self.writes[:] = []
+        self.nothing_written()
+
+    def test_the_record_is_required(self):
+        self.assertEqual(self.server.tool_list()[2]['inputSchema']['required'], ['checkout', 'reviewer', 'record'])
+        self.publish(lambda rid: (True, 'analyst', self.report()), record=None, code='invalid')
+        err = self.publish(lambda rid: (True, 'analyst', self.report()), record='', code='refused')['error']
+        self.assertIn('a design review is published onto the record the branch holds: name it', err['message'])
+        self.nothing_written()
 
     def test_a_review_that_does_not_approve_writes_nothing(self):
         for name, said, words in (
@@ -204,12 +214,14 @@ class Publish(Case):
                 ('not an agent', lambda rid: None, 'is not an agent id'),
                 ('revise', lambda rid: (True, 'analyst', self.report('REVISE')), 'said REVISE'),
                 ('wrong type', lambda rid: (True, 'strong-worker', self.report()), 'not analyst'),
-                ('changed', lambda rid: (True, 'analyst', self.report(sha='0' * 64)), 'changed since its review'),
-                ('other branch', lambda rid: (True, 'analyst', self.report(branch='kit/other')), 'no Branch: block')):
+                ('other branch', lambda rid: (True, 'analyst', self.report(branch='kit/other')),
+                 'does not name kit/designed alone'),
+                ('two branches', lambda rid: (True, 'analyst', self.report() + '\nBranch: kit/other'),
+                 'does not name kit/designed alone')):
             with self.subTest(name):
                 err = self.publish(said, code='refused')['error']
                 self.assertIn(words, err['message'])
-                self.assertIn('kit-design-review', err['instead'])         # the coordinator's own Write
+                self.assertEqual(err['instead'], INSTEAD)
                 self.nothing_written()
         self.assertIn('one agent id', self.publish(lambda rid: None, rid='a b', code='refused')['error']['message'])
 
@@ -221,7 +233,7 @@ class Publish(Case):
         self.assertIn('design_review_publish -C <worktree>', main)
         self.assertIn(os.path.normcase(os.path.realpath(self.work)), os.path.normcase(main))
         scratch = self.outside()
-        self.assertIn('kit-design-review', self.publish(approve, tree=scratch, code='refused')['error']['instead'])
+        self.assertEqual(self.publish(approve, tree=scratch, code='refused')['error']['instead'], INSTEAD)
         self.nothing_written(scratch)
         codex = self.tree('.codex', 'worktrees', 'designed-cx', branch='kit/designed-cx')
         err = self.publish(approve, tree=codex, code='refused')['error']
@@ -232,22 +244,19 @@ class Publish(Case):
 
     def test_record_is_passed_through_with_the_servers_session_and_environment(self):
         """`record` reaches verdicts.publish_design with the session and environment the server read once,
-        never an argument's (the record write itself: tests/landing/test_verdicts.py RecordApproval)."""
+        never an argument's."""
         seen = []
 
-        def publish(worktree, rid, reader, **kw):
-            seen.append((rid, kw))
+        def publish(worktree, record, rid, reader, **kw):
+            seen.append((record, rid, kw))
             return ['published'], None
         env = dict(COORD, **{sessionmark.SESSION_NAME_ENV: 'kit-a'})
         server = srv.Server('kit-coord', environ=env, review=lambda rid: None)
         with mock.patch.object(V, 'publish_design', publish):
-            for given, want in (({'record': 'FOO'}, 'FOO'), ({}, None)):
-                with self.subTest(given=given):
-                    seen[:] = []
-                    payload, is_error = self.call('design_review_publish', server=server, checkout=self.work,
-                                                  reviewer='a1b2c3', **given)
-                    self.assertFalse(is_error, payload)
-                    self.assertEqual(seen, [('a1b2c3', {'record': want, 'session': 'kit-a', 'environ': env})])
+            payload, is_error = self.call('design_review_publish', server=server, checkout=self.work,
+                                          reviewer='a1b2c3', record='FOO')
+        self.assertFalse(is_error, payload)
+        self.assertEqual(seen, [('FOO', 'a1b2c3', {'session': 'kit-a', 'environ': env})])
 
     def test_a_detached_head_is_refused(self):
         loose = self.tree('.claude', 'worktrees', 'loose', detach=True)

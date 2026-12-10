@@ -30,7 +30,8 @@ Routes, below `/api/v1`:
 - POST `/approvals` (agent): body `repo`, `title`, `head`, `files`, optional `reason`, `branch` and `record`; adds
   a pending request. A repository this machine has no checkout of is refused (`invalid`, field `repo`),
   and so is a `base_blob` that is not the file at `head` (field `files`). A `record` (`approvals add
-  --record REPO:ID`) parks the record until the request is decided (docs/hub-questions.md "A question bound to a record"); an
+  --record REPO:ID`) parks the record until the request is decided (docs/hub-questions.md "A question bound to a record"),
+  dropping a pulled record's pull and design approval, so a branch's own request takes none; an
   `op` approval takes none (`invalid`, field `record`).
 - POST `/approvals/{id}/decide` (role `approver`: the strong owner alone, docs/hub-remote-access.md "The
   strong owner"): body `decision` (`approve` or `deny`) and `if_version`. Only a pending request is

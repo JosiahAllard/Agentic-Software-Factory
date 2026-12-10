@@ -193,12 +193,10 @@ def main(argv):
     if a.submit and a.submitted:
         p.error('--submit starts the landing that --submitted runs; not both')
     if a.submit:
-        tool = submitmod.LAND_TOOL
-        out = submitmod.submit(
-            root, __file__, submitmod.child_args(tool, a, root, a.branches, a.expect_tip),
-            a.branches, a.expect_tip, expect_main=a.expect_main, reviewed_by=a.reviewed_by,
-            again=lambda ids: submitmod.again_line(
-                tool, submitmod.again_args(tool, a, root, a.branches, a.expect_tip), ids))
+        out = submitmod.submit_landing(
+            root, __file__, a.branches, a.expect_tip, a.reviewed_by, expect_main=a.expect_main,
+            summary=a.summary, fresh=a.fresh, keep_branch=a.keep_branch, wait=a.wait,
+            log_dir=a.log_dir, wait_result=a.wait_result)
         code = emit(out)        # flushed first: a killed wait leaves the wait-result command
         coordlog.note_submit(out, a.branches, a.expect_tip, a.reviewed_by)   # docs/coord-state.md
         if not a.wait_result or out.code != G.OK:

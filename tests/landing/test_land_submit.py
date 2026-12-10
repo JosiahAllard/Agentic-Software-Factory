@@ -3,9 +3,8 @@ wait-result command, after a REVIEW line for each verdict queued at a tip submit
 landing (Lander(submitted=...)) finishing those same records whatever it ends with, refusals and
 the machine lock's included. pin.lease_child: the lease a pinned tool's detached child holds. On a
 scratch repository with a bare remote and the scratch lock store (tests/gate/fixtures.py); the
-detached start is a fake, except in RealCarrier, which starts a sleeping python through the
-carrier and finds no console window, and RealDetach, which starts tools/land.py and tools/gate.py
-detached on a landing they refuse at once."""
+detached start is a fake, except in RealDetach, which starts tools/land.py and tools/gate.py
+detached on a landing they refuse at once (the start itself: tests/gate/test_detached.py)."""
 import json
 import os
 import subprocess
@@ -18,7 +17,7 @@ from unittest import mock
 
 from kitlib import gate as G
 from kitlib.allowrules import rules
-from kitlib.gate import pin, result
+from kitlib.gate import detached, pin, result
 from kitlib.landing import submit, verdicts
 from kitlib.records import verdict_entry
 from kitlib.git import repo
@@ -29,7 +28,6 @@ from kitlib.proc import process
 from tests import gitfixture, testutil
 from tests.landing.test_land import BRANCH, HANG_S, KIT_ROOT, LandCase
 from tests.home import machine_config
-from tests.lock.test_detach_cli import console_windows_of
 from tests.platforms import windows_only
 
 LAND_PY = os.path.join(KIT_ROOT, 'tools', 'land.py')
@@ -40,7 +38,7 @@ CONSOLE_PY = os.path.join(os.path.dirname(sys.executable), 'python.exe')
 
 
 class Detach(object):
-    """A fake submit.detach: records each start; (pid, None), or (None, why) when pid is None."""
+    """A fake detached.detach: records each start; (pid, None), or (None, why) when pid is None."""
 
     def __init__(self, pid=None, why=None):
         self.pid, self.why, self.calls = pid, why, []
@@ -180,7 +178,7 @@ class TheLine(SubmitCase):
             def run(args, **kw):
                 answers.append(outs[min(len(answers), len(outs) - 1)])
                 return subprocess.CompletedProcess(args, 0, answers[-1], '')
-            return lambda argv, cwd, env: submit.detach(argv, cwd, env, run=run)
+            return lambda argv, cwd, env: detached.detach(argv, cwd, env, run=run)
         with mock.patch.object(lockdetach, 'RETRY_DELAY_S', 0):
             out, _ = self.submit([BRANCH], [tip], detach=wmi('8 \n'))
             self.assertEqual(out.code, G.REFUSED, out.lines)
@@ -193,73 +191,6 @@ class TheLine(SubmitCase):
             out, _ = self.submit([BRANCH], [tip], detach=wmi('8 \n', '0 %d\n' % os.getpid()))
             self.assertEqual(out.code, G.OK, out.lines)
             self.assertEqual(len(answers), 2)
-
-    def test_the_command_is_the_carrier_beside_the_tool(self):
-        """The machine lock's detach shape (kitlib.lock.detach.command), with no --detached-id:
-        the pythonw and python.exe beside the interpreter, the carrier beside the tool."""
-        tool = os.path.join(self.tmp, 'export', 'tools', 'land.py')
-        py = os.path.join(self.tmp, 'py', 'pythonw.exe')
-        self.assertEqual(submit.command(tool, ['-C', 'r', 'b'], python=py),
-                         [py, os.path.join(self.tmp, 'export', 'tools', 'no_window.py'),
-                          os.path.join(self.tmp, 'py', 'python.exe'), '-B', tool, '-C', 'r', 'b'])
-        self.assertEqual(submit.command(LAND_PY, [])[:5],
-                         [PYTHONW, CARRIER, CONSOLE_PY, '-B', LAND_PY])
-
-    def test_on_linux_the_command_is_the_python_and_the_tool_and_the_start_its_backend(self):
-        """kitlib.platform.linux.detach: no pythonw, no carrier; the start is its trampoline."""
-        from kitlib.platform.linux import detach as ld
-        tool = os.path.join(self.tmp, 'export', 'tools', 'land.py')
-        with mock.patch('kitlib.platform.NAME', 'linux'):
-            argv = submit.command(tool, ['-C', 'r', 'b'], python='/usr/bin/python3')
-            self.assertEqual(argv, [os.path.abspath('/usr/bin/python3'), '-B', tool,
-                                    '-C', 'r', 'b'])
-            self.assertEqual(submit.detach(argv, '/w', {}),
-                             (None, 'the detached start: python is not a file: %s' % argv[0]))
-            with mock.patch.object(ld, 'create', return_value=(4242, None)) as made:
-                ok = submit.command(LAND_PY, ['b'], python=sys.executable)
-                self.assertEqual(submit.detach(ok, '/w', {'A': '1'}), (4242, None))
-            self.assertEqual(made.call_args[0][0], ok)
-            self.assertEqual(made.call_args[0][2]['A'], '1')
-
-    def test_the_detach_reads_the_start_scripts_answer(self):
-        argv = submit.command(LAND_PY, ['b'])
-        seen = []
-
-        def ran(stdout, rc=0):
-            def run(args, **kw):
-                data = json.loads(kw['input'])
-                self.assertEqual(data['cwd'], 'C:\\cwd')
-                self.assertEqual(data['cmd'], subprocess.list2cmdline(argv))
-                seen.append(args[-1])
-                return subprocess.CompletedProcess(args, rc, stdout, 'err text')
-            return run
-        self.assertEqual(submit.detach(argv, 'C:\\cwd', {}, run=ran('0 4242\n')), (4242, None))
-        # the WMI start of the rule's home, which sets no ShowWindow: nothing rests on it
-        self.assertEqual(seen, [lockdetach.CREATE_PS])
-        self.assertNotIn('ShowWindow', seen[0])
-        with mock.patch.object(lockdetach, 'RETRY_DELAY_S', 0):
-            for stdout, rc in (('8 0\n', 0), ('', 1), ('0 notapid', 0)):
-                pid, why = submit.detach(argv, 'C:\\cwd', {}, run=ran(stdout, rc))
-                self.assertIsNone(pid)
-                self.assertIn('the detached start got', why)
-            self.assertIn('the detached start got WMI code 8 (unknown failure) after 3 tries',
-                          submit.detach(argv, 'C:\\cwd', {}, run=ran('8 \n'))[1])
-
-        def broken(args, **kw):
-            raise OSError('no powershell')
-        self.assertEqual(submit.detach(argv, 'C:\\cwd', {}, run=broken),
-                         (None, 'the detached start failed: no powershell'))
-
-    def test_a_missing_pythonw_or_carrier_starts_nothing(self):
-        def run(args, **kw):
-            raise AssertionError('started')
-        gone = os.path.join(self.tmp, 'nowhere', 'pythonw.exe')
-        argv = submit.command(LAND_PY, ['b'])
-        for i, what in ((0, 'pythonw.exe'), (1, 'the carrier'), (2, 'python.exe')):
-            bad = list(argv)
-            bad[i] = gone
-            self.assertEqual(submit.detach(bad, 'C:\\cwd', {}, run=run),
-                             (None, 'the detached start: %s is not a file: %s' % (what, gone)))
 
     def test_a_payload_that_cannot_be_read_is_a_submit_error(self):
         """At the path submit names it: elsewhere it is untrusted (test_land_restore_trust).
@@ -1065,7 +996,7 @@ class Resubmit(SubmitCase):
 
 
 class Prune(SubmitCase):
-    """submit.prune, run by each submission: a payload and log older than KEEP_S whose run no
+    """submit.prune, run by each submission: a payload and log older than detached.KEEP_S whose run no
     land record still has running (queued or landing) are deleted; nothing else is."""
 
     def finished(self, branch='feature'):
@@ -1077,7 +1008,7 @@ class Prune(SubmitCase):
 
     def age(self, *paths, by=None):
         """Set the files' modified time `by` seconds back (default: an hour past KEEP_S)."""
-        then = time.time() - (submit.KEEP_S + 3600 if by is None else by)
+        then = time.time() - (detached.KEEP_S + 3600 if by is None else by)
         for p in paths:
             os.utime(p, (then, then))
 
@@ -1085,7 +1016,7 @@ class Prune(SubmitCase):
         old = self.finished('one')
         young = self.finished('two')
         self.age(*old)
-        self.age(*young, by=submit.KEEP_S - 3600)
+        self.age(*young, by=detached.KEEP_S - 3600)
         self.assertEqual(sorted(submit.prune(self.repo.root)), sorted(old))
         self.assertEqual([os.path.exists(p) for p in old + young], [False, False, True, True])
 
@@ -1184,39 +1115,6 @@ class LeaseChild(unittest.TestCase):
 
 
 @windows_only('the detached start is Windows only')
-class RealCarrier(unittest.TestCase):
-    """submit.detach for real, on the command's pythonw, carrier and python.exe running a 2 s
-    sleep: the process WMI starts is pythonw.exe, the python.exe that runs the program is its
-    child, and no process of the tree owns a console window, hidden or shown (a console python.exe
-    WMI starts itself has a ConsoleWindowClass window, hidden only by ShowWindow)."""
-
-    def test_the_detached_program_runs_under_the_carrier_with_no_console_window(self):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(gitfixture.rmtree, tmp)
-        said = os.path.join(tmp, 'said.txt')
-        code = ('import os, sys, time; f = open(%r, "w"); f.write("%%d %%s" %% (os.getppid(), '
-                'sys.executable)); f.close(); time.sleep(2)' % said)
-        argv = submit.command(LAND_PY, [])[:3] + ['-c', code]
-        pid, why = submit.detach(argv, tmp, dict(os.environ))
-        self.assertIsNotNone(pid, why)
-        ctime = process.proc_ctime(pid)
-        self.assertIsNotNone(ctime, 'the carrier ended at once')
-        names = dict((p, n) for p, _pp, n in process.snapshot())
-        self.assertEqual(names.get(pid, '').lower(), 'pythonw.exe')
-        seen, end = [], time.monotonic() + HANG_S
-        while process.alive(pid, ctime) and time.monotonic() < end:
-            tree = {pid} | {p for p, _c in process.descendants(pid, ctime)}
-            seen += console_windows_of(tree)
-            time.sleep(0.05)
-        self.assertFalse(process.alive(pid, ctime), 'the carrier did not end')
-        with open(said, encoding='utf-8') as f:
-            parent, exe = f.read().split(' ', 1)
-        self.assertEqual(int(parent), pid)                      # the carrier started it
-        self.assertEqual(os.path.basename(exe).lower(), 'python.exe')
-        self.assertEqual(seen, [], 'a console window belonged to the detached start')
-
-
-@windows_only('the detached start is Windows only')
 class RealDetach(SubmitCase):
     """tools/land.py --submit and tools/gate.py land --submit, run for real on a landing from a
     linked worktree, naming its queued reviewer: each prints its REVIEW line, then its SUBMITTED
@@ -1273,7 +1171,7 @@ class RealDetach(SubmitCase):
     @staticmethod
     def submission_processes(payload):
         """[(pid, ctime)] of the pythonw.exe and python.exe processes whose command line names
-        `payload`: the carrier and the landing it started (submit.command), while they run."""
+        `payload`: the carrier and the landing it started (detached.command), while they run."""
         want, out = os.path.normcase(payload), []
         for pid, _ppid, name in process.snapshot():
             if name.lower() not in ('pythonw.exe', 'python.exe'):

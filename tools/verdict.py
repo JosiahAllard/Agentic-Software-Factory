@@ -1,4 +1,5 @@
-"""verdict.py: the verdict queue, reviewed branches waiting to land (kitlib/landing/verdicts.py).
+"""verdict.py: the verdict queue, reviewed branches waiting to land (kitlib/landing/verdicts.py;
+add and carry are kitlib/landing/queueing.py's).
 
   verdict.py add --branch B --tip SHA --verdict V --risk R --reviewer TYPE --reviewer-model M
                  --reviewer-id ID --author A --range BASE..TIP --session S [--record ID ...]
@@ -94,9 +95,7 @@ from kitlib.host import registry                                    # noqa: E402
 STARTUP_ERROR = None
 try:
     import _host
-    from kitlib import config as kconfig
-    from kitlib.coordstate.render import main_as_fetched
-    from kitlib.landing import verdicts
+    from kitlib.landing import queueing, verdicts
     from kitlib.records import verdict_entry
     from kitlib.git import refs, repo
 except registry.RegistryError as exc:
@@ -188,69 +187,6 @@ def _reader(adapter, name):
         raise verdict_entry.VerdictError('cannot load the selected review reader: %s' % exc) from exc
 
 
-def follow_up_states(root, ids, branch, tip, main):
-    """`{id: (state, open, closes)}` for each --follow-up id (verdicts.follow_up_why), read from
-    the live store, `closes` whether the landing of `branch` at the reviewed `tip` onto `main` (main
-    as fetched, None when unread) would close it (kitlib.backlog.opener.follow_up_states).
-    VerdictError (NOT DONE) when that cannot be read or told."""
-    if not ids:
-        return {}
-    from kitlib.backlog import opener
-    got, why = opener.follow_up_states(root, [i.strip() for i in ids], branch, tip, main)
-    if why:
-        raise verdict_entry.VerdictError('the --follow-up records cannot be checked: %s; nothing '
-                                         'was queued' % why)
-    return got
-
-
-def test_source(root):
-    """The repo module map's ModuleMap.is_test_source (.kit.json "modules".map), or the default
-    map's (DEFAULT_TEST_SOURCES) when none is named or it cannot be read."""
-    from kitlib.modulemap import MapError, ModuleMap, load_map
-    from kitlib.modulemap.check import map_paths
-    try:
-        return load_map(map_paths(root, kconfig.load(root), require_owner=False)[0]).is_test_source
-    except (MapError, kconfig.ConfigError, OSError):
-        return ModuleMap({'modules': {}}).is_test_source
-
-
-def new_sources(root, rng):
-    """verdicts.new_sources for the range `rng` in `root`, with kitlib.docs.codemap's source
-    extensions and type patterns, the repo's test sources (test_source) and main as fetched."""
-    from kitlib.docs import codemap
-    main, _ = main_as_fetched(root)
-    return verdicts.new_sources(root, rng, codemap.EXTS, test_source(root),
-                                (('.gd', codemap.GD_TYPE), (None, codemap.TYPE)), main)
-
-
-def carry(a, common_dir):
-    root = os.path.abspath(a.root)
-    try:
-        cfg = kconfig.load(root)
-        remote, main = cfg.remote, kconfig.work_base(cfg)
-    except kconfig.ConfigError as e:
-        return fail('NOT CARRIED', 'the kit configuration cannot be read: %s' % e, NOT_DONE)
-    base, why = refs.remote_tip(remote, main, root)
-    if not base:
-        return fail('NOT CARRIED', 'main as fetched (%s/%s) cannot be read: %s; fetch first'
-                    % (remote, main, why), NOT_DONE)
-    try:
-        got = verdicts.carry(common_dir, root, a.branch, base)
-    except verdicts.CarryRefused as e:
-        return fail('NOT CARRIED', '%s; review and queue the head instead' % e, NOT_DONE)
-    if got is None:
-        return fail('NOT QUEUED', a.branch, NOT_DONE)
-    _, e = got
-    c = e['carried']
-    n = len(c['merges'])
-    print('CARRIED %s %s from reviewed %s: %d main merge%s, no conflict, the branch\'s own diff '
-          'unchanged against %s/%s %s; %s by %s/%s (%s)'
-          % (e['branch'], e['tip'], c['from'], n, '' if n == 1 else 's', remote, main,
-             c['main'][:10], e['verdict'], e['reviewer'], e['reviewer_model'], e['reviewer_id']),
-          flush=True)
-    return DONE
-
-
 def design(a, adapter):
     """`design`: verdicts.publish_design with the record, written as backlog.py writes (via CLI)."""
     lines, why = verdicts.publish_design(os.path.abspath(a.root), a.record, a.review,
@@ -263,9 +199,21 @@ def design(a, adapter):
     return DONE
 
 
-def run(a, common_dir, adapter):
+def emit(p, out):
+    """Print the queueing Outcome's lines; one with the fact `usage` goes to stderr after the usage
+    text, as argparse's errors do. Its code."""
+    for text in out.lines:
+        if out.facts.get('usage'):
+            p.print_usage(sys.stderr)
+            sys.stderr.write('%s\n' % text)
+        else:
+            print(text, flush=True)
+    return out.code
+
+
+def run(a, common_dir, adapter, p):
     if a.cmd == 'carry':
-        return carry(a, common_dir)
+        return emit(p, queueing.carry(a.root, common_dir, a.branch))
     if a.cmd == 'design':
         return design(a, adapter)
     if a.cmd == 'add':
@@ -273,36 +221,11 @@ def run(a, common_dir, adapter):
                  'reviewer': a.reviewer, 'reviewer_model': a.reviewer_model,
                  'reviewer_id': a.reviewer_id, 'author': a.author, 'range': a.range,
                  'session': a.session, 'records': a.record}
-        main = main_as_fetched(a.root)[0] if a.follow_up else None
-        well = not verdict_entry.check(entry, stored=False)
-        if well and (why := verdicts.self_review_why(entry)):
-            raise verdicts.SelfReview(why)
-        seen, said = {}, {}
-        if well:
-            strict = _reader(adapter, 'agent_code_review')
-            if strict is not None:
-                seen, said = verdicts.strict_evidence(entry, strict)
-            else:
-                seen = verdicts.seen_models(entry, _reader(adapter, 'agent_models'))
-                said = verdicts.seen_verdicts(entry, _reader(adapter, 'agent_verdict'))
-        follow_ups = follow_up_states(a.root, a.follow_up, a.branch, a.tip, main) if well else None
-        new = new_sources(a.root, a.range) if well else None
-        approval = verdicts.design_approval(a.root, a.branch) if new else None
-        _, stored = verdicts.add(common_dir, entry, seen=seen, said=said, follow_ups=follow_ups,
-                                 new=new, approval=approval)
-        for rid in sorted(r for r, models in seen.items() if not models):
-            print('NOTE: --reviewer-model %s is not checked: no transcript found for the reviewer '
-                  'id %s' % (stored['reviewer_model'], rid), flush=True)
-        for rid in sorted(r for r, (found, _, _) in said.items() if not found):
-            print('NOTE: the reviewer\'s verdict is not checked: no transcript found for the '
-                  'reviewer id %s' % rid, flush=True)
-        for text in verdicts.said_lines(stored, said):
-            print(text, flush=True)
-        print('QUEUED %s %s' % (stored['branch'], stored['tip']), flush=True)
-        return DONE
+        return emit(p, queueing.queue(a.root, common_dir, entry, a.follow_up,
+                                      lambda name: _reader(adapter, name)))
     if a.cmd == 'list':
         good, bad = verdicts.scan(common_dir)
-        main, why = main_as_fetched(a.root) if good else (None, None)
+        main, why = queueing.main_as_fetched(a.root) if good else (None, None)
         if good and not main:
             print('KEPT ALL: main as fetched cannot be read (%s), so no entry is dropped as landed '
                   'or superseded' % why)
@@ -338,16 +261,11 @@ def main(argv=None):
         common_dir, why = repo.common_dir(root)
         if not common_dir:
             return fail('NOT DONE', 'no git repository at %s: %s' % (root, why), NOT_DONE)
-        return run(a, common_dir, adapter)
-    except (verdicts.SelfReview, verdicts.ModelMismatch, verdicts.ReviewerSaid,
-            verdicts.LightReview) as e:
-        return fail('REFUSED', str(e), USAGE)
+        return run(a, common_dir, adapter, p)
     except verdict_entry.BadEntry as e:
         p.print_usage(sys.stderr)
         sys.stderr.write('USAGE: %s\n' % e)
         return USAGE
-    except verdicts.TipMismatch as e:
-        return fail('TIP MISMATCH', str(e), TIP_MISMATCH)
     except verdict_entry.VerdictError as e:
         return fail('NOT DONE', str(e), NOT_DONE)
 

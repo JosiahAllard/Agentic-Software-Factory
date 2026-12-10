@@ -376,6 +376,7 @@ None: no module is open to every other.
 | landing | backlog | build | same layer (work): landing's row names backlog |
 | landing | config | build | work uses facts |
 | landing | content | build | work uses facts |
+| landing | docs | build | work uses services |
 | landing | fs | build | work uses base |
 | landing | gate | build | same layer (work): landing's row names gate |
 | landing | git | build | work uses facts |
@@ -383,6 +384,7 @@ None: no module is open to every other.
 | landing | hubclient | build | work uses services |
 | landing | loadnode | build | same layer (work): landing's row names loadnode |
 | landing | lock | build | work uses services |
+| landing | modulemap | build | work uses services |
 | landing | ownerfiles | build | work uses services |
 | landing | pluginsource | build | work uses services |
 | landing | proc | build | work uses base |

@@ -36,7 +36,7 @@ Caller: coordinator (deep-worker: requester; topic: the coordinator its brief na
 - Thin: state/return value. Log text only for named-constant tokens. Shared doubles in test-support. Own test data. Port 0.
 - **Delete stale tests**; commit names what covers it now.
 - Red first: `python <kit>/tools/redfirst.py -C <worktree> --tests FILE[::FILTER]` (`<kit>/docs/redfirst.md`); never revert tracked files. Name the observable absent without your change.
-- Changing tracked text (docs, tests, content): run tests.scrub.test_builtin too; record ids and commit hashes in tracked text fail it.
+- Kit: changing tracked text (docs, tests, content): run tests.scrub.test_builtin too; record ids and commit hashes in tracked text fail it.
 - Building: touched tests only, selector's diff pick, without smoke (kit: `python <kit>/tools/kit_tests.py -C <worktree> --select`); with no selector: the test files the change edits. Outside the lock queue; not a gate. Filtered (`gradlew test --tests`, `dotnet test --filter`) sent to lock: `--kind quick-test --expect <estimate>` (skill machine-lock-run step 4); `full suite: ...`: machine lock.
 - Gate: once, after review, when asked: `python <kit>/tools/gate.py -C <worktree>` to a log; read it (`<kit>/docs/gate-run.md` "The final gate"; waiting: `<kit>/docs/gate-records.md` "Waiting on a gate: who arms what"; own gate: no Monitor). Red: one `python <kit>/tools/gate.py -C <worktree> --rerun`; any further gate run needs the coordinator's word; FLAKE: lands, report its `backlog.py add` line; REAL/twice: fix, never lands. Base moved: skill branch-sync.
 

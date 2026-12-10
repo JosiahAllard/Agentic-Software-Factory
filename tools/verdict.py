@@ -96,14 +96,13 @@ STARTUP_ERROR = None
 try:
     import _host
     from kitlib.landing import queueing, verdicts
+    from kitlib.landing.queueing import DONE, NOT_DONE, USAGE
     from kitlib.records import verdict_entry
     from kitlib.git import refs, repo
 except registry.RegistryError as exc:
     if not os.environ.get(registry.ENV, '').strip():
         raise
     STARTUP_ERROR = str(exc)
-
-DONE, NOT_DONE, USAGE, TIP_MISMATCH = 0, 1, 2, 3
 
 
 class Parser(argparse.ArgumentParser):
@@ -251,7 +250,8 @@ def run(a, common_dir, adapter, p):
 
 def main(argv=None):
     if STARTUP_ERROR is not None:
-        return fail('NOT DONE', 'the selected host registry cannot be read: %s' % STARTUP_ERROR, NOT_DONE)
+        # 1 is queueing.NOT_DONE, which could not be imported: kitlib.landing reads the registry
+        return fail('NOT DONE', 'the selected host registry cannot be read: %s' % STARTUP_ERROR, 1)
     argv = sys.argv[1:] if argv is None else list(argv)
     p = parser()
     a = p.parse_args(argv)

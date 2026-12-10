@@ -35,8 +35,8 @@
             RESULT line and record (result.result_lines, as gate.py wait-result gives them), the
             code the last record's; the one place a landing's result lines are put together
   result_of a submission's answer by its run id alone (find_submission, under the machine's
-            result folder): follow, capped at RESULT_WAIT_S, only that run's records answering
-            and the land ledger's line of the run when a later run replaced its record
+            result folder): follow, capped at detached.RESULT_WAIT_S, only that run's records
+            answering and the land ledger's line of the run when a later run replaced its record
             (ledger_reader); SUPERSEDED (4) when neither answers and another run's record is the
             branch's, PENDING (result.TIMEOUT, 7) while it runs
 
@@ -111,7 +111,6 @@ from kitlib.gate import pin
 from kitlib.gate import result
 from kitlib.landing import verdicts
 from kitlib.git import repo
-from kitlib.lock import detach as lockdetach
 from kitlib.proc import process
 from kitlib.records import gate_ok, verdict_entry
 
@@ -136,7 +135,6 @@ LANDED = ('pass', 'landed-ungated')    # landed-ungated: an old record's (exit 9
 EXIT_WAIT_S = 60.0
 EXIT_POLL_S = 0.25
 BLOCK_MAX = 60
-RESULT_WAIT_S = 10.0    # result_of: the most one call waits for a landing's answer
 RECORD_LINE = 'result record: '     # result.Run's progress line: the outcome's lines follow the last
 
 
@@ -196,25 +194,17 @@ def prune(root, now=None, keep_s=detached.KEEP_S):
     `keep_s` seconds before `now` (default: the time now) whose run_id no land record names with
     a verdict that is not final (running: a submitted landing's records are running from the
     submission, through its wait in the queue, until it ends; a record with no verdict counts as
-    running). A land record that cannot be read may be such a run, so then nothing is deleted. A
+    running: result.running_ids). A land record that cannot be read may be such a run, so then
+    nothing is deleted. A
     file that cannot be deleted (in use: the detached landing holds its output open) is left
     (detached.prune_aged). The paths deleted; never raises."""
     try:
         folder = result.result_dir(root)
-        names = os.listdir(folder)
-    except (OSError, result.ResultError):
+    except result.ResultError:
         return []
-    running = set()
-    for name in names:
-        if not name.endswith('.land.json'):
-            continue
-        rec, why = result.read_path(os.path.join(folder, name))
-        if rec is None:
-            if why == 'none':       # replaced or removed since the listing
-                continue
-            return []
-        if rec.get('verdict') in (None, result.RUNNING):
-            running.add(rec.get('run_id'))
+    running = result.running_ids(folder, 'land')
+    if running is None:
+        return []
     return detached.prune_aged(folder, (PAYLOAD_EXT, OUTPUT_EXT), running, keep_s, now)
 
 
@@ -502,7 +492,7 @@ def submit(root, tool_file, child_args, branches, tips, expect_main=None, enviro
     pid, why = (detach_fn or detached.detach)(argv, root, env)
     if pid is None:
         return _refused(runs, 'the landing could not be started: %s' % why)
-    landing = _landing(pid, landing_of)
+    landing = detached.child_pid(pid, landing_of)
     for p in (pid, landing):
         if p is None:
             continue
@@ -586,10 +576,10 @@ def follow(root_or_folder, branches, tips, output, run_id=None, timeout_s=None,
     wait-result command. Ctrl+C is raised to the caller: the landing goes on.
     `root_or_folder`: a checkout of the repository, or a ResultFolder. `run_id` (result_of): only
     that run's records answer, and `read(branch)` (the land ledger's line of that run, the
-    authority once a later run replaced the record) answers when the record does not; a branch
-    whose record another run replaced with no answer of this run is `SUPERSEDED land <branch>
-    <id> by <other id>`, REFUSED (4). Past `timeout_s` with no answer: `PENDING land <branch> at
-    <tip10>: ...`, result.TIMEOUT (7)."""
+    authority once a later run replaced the record; its RESULT line names `output` as its log)
+    answers when the record does not; a branch whose record another run replaced with no answer
+    of this run is `SUPERSEDED land <branch> <id> by <other id>`, REFUSED (4). Past `timeout_s`
+    with no answer: `PENDING land <branch> at <tip10>: ...`, result.TIMEOUT (7)."""
     branches, tips = list(branches), list(tips)
     alive = alive or process.alive
     folder = root_or_folder if isinstance(root_or_folder, ResultFolder) else None
@@ -661,12 +651,20 @@ def follow(root_or_folder, branches, tips, output, run_id=None, timeout_s=None,
             lines.append('WARNING: no final land record of %s at %s yet; wait for it with '
                          'gate.py wait-result %s --tip %s --kind land' % (b, t[:10], b, t))
             continue
-        lines += result.result_lines(rec, 'land', b)
-    lines += result.result_lines(last, 'land', branches[-1])
+        lines += result.result_lines(_shown(rec, output), 'land', b)
+    lines += result.result_lines(_shown(last, output), 'land', branches[-1])
     code = last.get('code')
     if not isinstance(code, int) or isinstance(code, bool):
         code = G.FAILED
     return G.Outcome(code, lines, run_id=run_id) if run_id else G.Outcome(code, lines)
+
+
+def _shown(rec, output):
+    """The record follow's RESULT lines give for `rec`: a land ledger line (it has no `log` key)
+    names the submission's output `output` as its log; a record is given as it is."""
+    if 'log' in rec or not output:
+        return rec
+    return dict(rec, log=output)
 
 
 def _answer(root, folder, branch, tip, run_id, read):
@@ -683,7 +681,7 @@ def _answer(root, folder, branch, tip, run_id, read):
     if line is not None:
         return line, None
     if folder is not None:
-        now, _ = result.read_path(os.path.join(folder, result._file_name(branch, 'land')))
+        now, _ = result.read_path(os.path.join(folder, result.file_name(branch, 'land')))
     else:
         now, _ = result.read(root, branch, 'land', legacy=False)
     other = now.get('run_id') if isinstance(now, dict) else None
@@ -701,45 +699,31 @@ def find_submission(run_id):
     none = (None, None, None, None)
     if not isinstance(run_id, str) or not result.RUN_ID.fullmatch(run_id):
         return none + ('a run id is 16 lower-case hex digits, not %r' % (run_id,),)
-    try:
-        top = result.machine_root()
-        repos = sorted(os.listdir(top))
-    except (OSError, result.ResultError) as e:
-        return none + ('no landing run %s on this machine: %s' % (run_id, e),)
-    end = '.%s%s' % (run_id, PAYLOAD_EXT)
-    for name in repos:
-        folder = os.path.join(top, name)
+    for payload in result.machine_files('.%s%s' % (run_id, PAYLOAD_EXT)):
+        folder = os.path.dirname(payload)
         try:
-            names = sorted(os.listdir(folder))
-        except OSError:
-            continue
-        for n in names:
-            if not n.endswith(end):
-                continue
-            payload = os.path.join(folder, n)
-            try:
-                with open(payload, encoding='utf-8') as f:
-                    data = json.loads(f.read())
-                runs = data['runs']
-                branches = [r['branch'] for r in runs]
-                tips = [r['tip'] for r in runs]
-                ids = set(r['run_id'] for r in runs)
-                output = data['output']
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-                return none + ('the payload %s cannot be read: %s' % (payload, e),)
-            if not branches or ids != {run_id} or not all(
-                    isinstance(b, str) and b for b in branches):
-                return none + ('the payload %s does not name run %s' % (payload, run_id),)
-            stem = os.path.join(folder, '%s.%s' % (result.file_stem(branches[0]), run_id))
-            if not _same_path(payload, stem + PAYLOAD_EXT) or not isinstance(output, str) \
-                    or not _same_path(output, stem + OUTPUT_EXT):
-                return none + ('the payload %s does not name run %s' % (payload, run_id),)
-            return folder, branches, tips, output, None
+            with open(payload, encoding='utf-8') as f:
+                data = json.loads(f.read())
+            runs = data['runs']
+            branches = [r['branch'] for r in runs]
+            tips = [r['tip'] for r in runs]
+            ids = set(r['run_id'] for r in runs)
+            output = data['output']
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            return none + ('the payload %s cannot be read: %s' % (payload, e),)
+        if not branches or ids != {run_id} or not all(
+                isinstance(b, str) and b for b in branches):
+            return none + ('the payload %s does not name run %s' % (payload, run_id),)
+        stem = os.path.join(folder, '%s.%s' % (result.file_stem(branches[0]), run_id))
+        if (not detached.same_path(payload, stem + PAYLOAD_EXT) or not isinstance(output, str)
+                or not detached.same_path(output, stem + OUTPUT_EXT)):
+            return none + ('the payload %s does not name run %s' % (payload, run_id),)
+        return folder, branches, tips, output, None
     return none + ('no landing run %s on this machine: an unknown id, or one whose submission '
                    'was pruned (after %d days)' % (run_id, detached.KEEP_S // 86400),)
 
 
-def result_of(run_id, wait_s=RESULT_WAIT_S, poll_s=result.POLL_S, clock=time.monotonic,
+def result_of(run_id, wait_s=detached.RESULT_WAIT_S, poll_s=result.POLL_S, clock=time.monotonic,
               sleep=time.sleep, alive=None):
     """The answer for the submitted landing `run_id` (submit's run_id), waiting up to `wait_s`
     for it: follow's Outcome on the submission found by its id (find_submission), its records
@@ -799,16 +783,6 @@ def outcome_block(output, most=BLOCK_MAX):
         return ['... %d earlier line(s) of the landing\'s output: %s' % (len(got) - most, output)] \
             + got[-most:]
     return got
-
-
-def _landing(carrier, landing_of=None):
-    """The pid of the landing (the python.exe) the carrier `carrier` started, or None: not seen
-    (it and the carrier ended already) or the lookup failed. The carrier ends with the landing,
-    but a carrier that is killed leaves it running."""
-    try:
-        return (landing_of or lockdetach.wrapper_pid)(carrier)
-    except Exception:       # noqa: BLE001 - the carrier's pid still names the submission
-        return None
 
 
 def claim(root, runs, pid, output, wait_s=CLAIM_WAIT_S, poll_s=CLAIM_POLL_S, clock=time.monotonic,
@@ -898,7 +872,7 @@ def restore(root, payload, branches, tips, expect_main=None, environ=None):
         want, want_output = files(root, branches, rid)
     except result.ResultError as e:
         raise Untrusted('no result folder: %s' % e)
-    if not _same_path(payload, want):
+    if not detached.same_path(payload, want):
         raise Untrusted('not the payload a submission of %s wrote (%s)' % (
             '+'.join(branches), want))
     if not token:       # before the payload is opened: no SubmitError, so no abandon, without one
@@ -956,7 +930,7 @@ def untrusted_why(root, runs, output, digest, token, branches, tips, expect_main
     if len(branches) != len(tips) or got != want:
         return 'the payload names the landing %s, not this one\'s %s' % (
             _runs_text(got), _runs_text(want))
-    if not isinstance(output, str) or not _same_path(output, want_output):
+    if not isinstance(output, str) or not detached.same_path(output, want_output):
         return 'the payload\'s output %r is not the submission\'s %s' % (output, want_output)
     mine = (None, os.getpid(), os.getppid())
     for rr in runs:
@@ -979,13 +953,6 @@ def untrusted_why(root, runs, output, digest, token, branches, tips, expect_main
 def _runs_text(runs):
     return '+'.join('%s at %s base %s run %s' % (b, str(t)[:10], str(base)[:10], r)
                     for b, t, base, r in runs) or 'none'
-
-
-def _same_path(a, b):
-    try:
-        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
-    except (OSError, TypeError, ValueError):
-        return False
 
 
 def abandon(root, payload, why):
@@ -1180,8 +1147,8 @@ def _read_payload(root, payload, rid):
     except result.ResultError:
         return None
     output = data.get('output')
-    if not _same_path(payload, want) or not isinstance(output, str) \
-            or not _same_path(output, want_output):
+    if not detached.same_path(payload, want) or not isinstance(output, str) \
+            or not detached.same_path(output, want_output):
         return None
     return data, items, branches
 

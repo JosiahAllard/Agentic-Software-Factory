@@ -215,20 +215,21 @@ def record_dirs(root):
     return [os.path.join(machine_root(), place.repo_key(common)), os.path.join(common, DIR_NAME)]
 
 
-def _file_name(branch, kind):
+def file_name(branch, kind):
+    """`<stem>.<kind>.json`: the file name of `branch`'s `kind` record in a result folder."""
     if kind not in KINDS:
         raise ResultError('a result kind is one of %s, not %r' % (', '.join(KINDS), kind))
     return '%s.%s.json' % (file_stem(branch), kind)
 
 
 def result_path(root, branch, kind='gate'):
-    return os.path.join(result_dir(root), _file_name(branch, kind))
+    return os.path.join(result_dir(root), file_name(branch, kind))
 
 
 def legacy_path(root, branch, kind='gate'):
     """The record's path in the old folder (legacy_dir): read, and written only when finish_dead
     finishes a dead old-folder record in place."""
-    return os.path.join(legacy_dir(root), _file_name(branch, kind))
+    return os.path.join(legacy_dir(root), file_name(branch, kind))
 
 
 def source_of(rec):
@@ -473,7 +474,8 @@ def read_path(path):
     return rec, None
 
 
-def _stamp(rec):
+def started_epoch(rec):
+    """`rec`'s started_at in seconds since the epoch (whole seconds), or None."""
     try:
         return calendar.timegm(time.strptime(rec.get('started_at'), '%Y-%m-%dT%H:%M:%SZ'))
     except (AttributeError, TypeError, ValueError):
@@ -488,7 +490,7 @@ def newer_old(new, old):
         return False
     if not isinstance(new, dict):
         return True
-    a, b = _stamp(new), _stamp(old)
+    a, b = started_epoch(new), started_epoch(old)
     return a is not None and b is not None and b > a
 
 
@@ -605,10 +607,11 @@ def finish_stopped(rec, path, why):
     return final
 
 
-def machine_records(kind):
-    """[(path, record)] of the `kind` records of every repository on this machine: how a run is
-    found from its process (pid, ctime) with no checkout to start from (kitlib.gate.stop). [] with
-    no result folder; a file that cannot be read is skipped, and the old folders are not read."""
+def machine_files(suffix):
+    """[path] of the files whose names end with `suffix` in every repository's result folder on
+    this machine (machine_root), each folder's in name order: how a run is found with no checkout
+    to start from. [] with no result folder; a folder that cannot be listed is skipped, and the
+    old folders are not read."""
     try:
         top = machine_root()
         repos = sorted(os.listdir(top))
@@ -621,13 +624,43 @@ def machine_records(kind):
             names = sorted(os.listdir(folder))
         except OSError:
             continue
-        for name in names:
-            if name.endswith('.%s.json' % kind):
-                path = os.path.join(folder, name)
-                rec, _ = read_path(path)
-                if isinstance(rec, dict) and rec.get('kind') == kind:
-                    found.append((path, rec))
+        found += [os.path.join(folder, n) for n in names if n.endswith(suffix)]
     return found
+
+
+def machine_records(kind):
+    """[(path, record)] of the `kind` records of every repository on this machine (machine_files):
+    how a run is found from its process (pid, ctime) with no checkout to start from
+    (kitlib.gate.stop). A file that cannot be read is skipped."""
+    found = []
+    for path in machine_files('.%s.json' % kind):
+        rec, _ = read_path(path)
+        if isinstance(rec, dict) and rec.get('kind') == kind:
+            found.append((path, rec))
+    return found
+
+
+def running_ids(folder, kind):
+    """The run_ids of the `kind` records in the result folder `folder` whose verdict is not final
+    (running, or none: counted as running), for a prune that must spare the runs still going; an
+    empty set when the folder cannot be listed. None when a record cannot be read: it may be such
+    a run, so the caller deletes nothing (one replaced or removed since the listing is skipped)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return set()
+    ids = set()
+    for name in names:
+        if not name.endswith('.%s.json' % kind):
+            continue
+        rec, why = read_path(os.path.join(folder, name))
+        if rec is None:
+            if why == 'none':
+                continue
+            return None
+        if rec.get('verdict') in (None, RUNNING):
+            ids.add(rec.get('run_id'))
+    return ids
 
 
 def running_records(root, kind, run_id):
@@ -683,7 +716,7 @@ def wait(root, branch, tip, kind='gate', timeout_s=None, poll_s=POLL_S, clock=ti
     if not valid_timeout(timeout_s):
         raise ValueError('timeout_s must be None or a finite number >= 0, not %r' % (timeout_s,))
     if folder is not None:
-        paths = (os.path.join(folder, _file_name(branch, kind)),)
+        paths = (os.path.join(folder, file_name(branch, kind)),)
     else:
         paths = (result_path(root, branch, kind), legacy_path(root, branch, kind))
     end = None if timeout_s is None else clock() + timeout_s

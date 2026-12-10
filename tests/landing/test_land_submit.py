@@ -821,7 +821,11 @@ class ResultOf(SubmitCase):
         self.assertEqual(ans.code, G.OK, ans.lines)
         line = json.loads(ans.lines[-1])
         self.assertEqual((line['run_id'], line['verdict']), (rid, 'pass'))
-        self.assertEqual(sorted(line), sorted(result.LEDGER_FIELDS + result.LEDGER_BATCH))
+        # The ledger line, with the submission's output as the log its RESULT line names.
+        self.assertEqual(sorted(line), sorted(result.LEDGER_FIELDS + result.LEDGER_BATCH
+                                              + ('log',)))
+        self.assertEqual(line['log'], output)
+        self.assertTrue(ans.lines[-2].endswith('(%s)' % output), ans.lines[-2])
         self.assertEqual(ans.lines[-2 - len(got.lines):-2], got.lines)  # its outcome's
 
     def test_a_record_replaced_with_no_ledger_line_is_superseded(self):

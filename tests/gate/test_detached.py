@@ -183,7 +183,6 @@ class RedirectOutput(unittest.TestCase):
         self.assertEqual((sys.stdout, sys.stderr), before)
 
 
-@windows_only('the detached start is Windows only')
 class StartGateCase(unittest.TestCase):
     """start_gate with its start faked: the carrier 4242, the gate it started 4243 (ctime 99)."""
     CARRIER_PID, GATE_PID, CTIME = 4242, 4243, 99
@@ -288,6 +287,20 @@ class StartGate(StartGateCase):
         self.assertEqual(self.start().code, G.OK)
         self.assertEqual(sorted(k for k, p in names.items() if os.path.exists(p)),
                          [(RID2, '.gate.log'), (RID2, '.gate.start')])
+
+    def test_a_gate_record_that_cannot_be_read_prunes_nothing(self):
+        """result.running_ids' rule, as landing.submit.prune keeps it: an unreadable record may
+        be a gate still running, so no start file or log goes."""
+        old = time.time() - detached.KEEP_S - 60
+        os.makedirs(self.folder, exist_ok=True)
+        aged = os.path.join(self.folder, '%s.%s.gate.log' % (result.file_stem('kit/y'), RID))
+        with open(aged, 'w'):
+            pass
+        os.utime(aged, (old, old))
+        with open(os.path.join(self.folder, result.file_name('kit/z', 'gate')), 'w') as f:
+            f.write('{not json')
+        self.assertEqual(self.start().code, G.OK)
+        self.assertTrue(os.path.exists(aged))
 
 
 class GateResultOf(StartGateCase):
@@ -429,6 +442,7 @@ class GateResultOf(StartGateCase):
             root.assert_not_called()
 
 
+@windows_only('the detached start is Windows only')
 class RealCarrier(unittest.TestCase):
     """detached.detach for real, on the command's pythonw, carrier and python.exe running a 2 s
     sleep: the process WMI starts is pythonw.exe, the python.exe that runs the program is its

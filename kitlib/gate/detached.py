@@ -7,6 +7,8 @@ the gate can start a tool the same way.
   base_env         the detached tool's environment, before what its caller adds
   prune_aged       delete a run's files older than KEEP_S, sparing the runs still going
   redirect_output  the detached tool's stdout and stderr, appended to its output file
+  child_pid        the pid of the tool a carrier started, or None
+  same_path        whether two paths name one file (a payload's or start file's paths checked)
   start_gate       a branch gate of a worktree, started detached with its run id (gate.py
                    --run-id) and output file (gate.py --output); its start file names both
   gate_result_of   that gate's answer, found by its run id alone, within RESULT_WAIT_S
@@ -36,7 +38,8 @@ START_TIMEOUT_S = 60
 START_EXT = '.gate.start'
 LOG_EXT = '.gate.log'
 START_SCHEMA = 1
-# gate_result_of: how long one call waits for a final record, and the most output lines it gives.
+# gate_result_of and landing.submit.result_of: the most one call waits for its answer; and the
+# most output lines gate_result_of gives.
 RESULT_WAIT_S = 10.0
 TAIL_MAX = 20
 # How old a finished submission's payload and output are before prune deletes them: 14 days, 14
@@ -125,14 +128,30 @@ def _gate_files(folder, branch, run_id):
     return os.path.join(folder, stem + START_EXT), os.path.join(folder, stem + LOG_EXT)
 
 
-def _started(carrier, wrapper_of=None):
-    """(pid, ctime) of the gate the carrier `carrier` started (kitlib.lock.detach.wrapper_pid: on
-    Linux the run itself), else of the carrier, as landing.submit's claim watches it; (None, None)
-    when neither can be seen any more."""
+def child_pid(carrier, wrapper_of=None):
+    """The pid of the tool (the python.exe) the carrier `carrier` started
+    (`wrapper_of`, default kitlib.lock.detach.wrapper_pid: on Linux the run itself), or None: not
+    seen (it and the carrier ended already) or the lookup failed. The carrier ends with the tool,
+    but a carrier that is killed leaves it running."""
     try:
-        pid = (wrapper_of or lockdetach.wrapper_pid)(carrier)
-    except Exception:       # noqa: BLE001 - the carrier still names the start
-        pid = None
+        return (wrapper_of or lockdetach.wrapper_pid)(carrier)
+    except Exception:       # noqa: BLE001 - the carrier's pid still names the start
+        return None
+
+
+def same_path(a, b):
+    """Whether the paths `a` and `b` name one file (realpath, normcase); False for a path that
+    cannot be resolved."""
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _started(carrier, wrapper_of=None):
+    """(pid, ctime) of the gate the carrier `carrier` started (child_pid), else of the carrier,
+    as landing.submit's claim watches it; (None, None) when neither can be seen any more."""
+    pid = child_pid(carrier, wrapper_of)
     for p in (pid, carrier):
         if p is None:
             continue
@@ -145,27 +164,14 @@ def _started(carrier, wrapper_of=None):
     return None, None
 
 
-def _running_gate_ids(folder):
-    ids = set()
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return ids
-    for name in names:
-        if name.endswith('.gate.json'):
-            rec, _ = result.read_path(os.path.join(folder, name))
-            if isinstance(rec, dict) and rec.get('verdict') in (None, result.RUNNING):
-                ids.add(rec.get('run_id'))
-    return ids
-
-
 def start_gate(worktree, gate_tool, environ=None, detach_fn=None, wrapper_of=None, lease=None):
     """Start the branch gate of the worktree `worktree` detached: `gate_tool` (<kit>/tools/gate.py)
     with `-C <top> --run-id <id> --output <stem>.<id>.gate.log`, the id a new one
     (result.new_run_id), so the gate's result records carry it (runner.branch_gate). Then write
     the start file `<stem>.<id>.gate.start` in the worktree's result folder (checkout, branch,
     tip, run_id, started_at, the started process's pid and ctime: _started, and output), and
-    prune old start files and logs (prune_aged, sparing the gates still running). No gate
+    prune old start files and logs (prune_aged, sparing the gates still running:
+    result.running_ids; none at all when a gate record cannot be read). No gate
     options: the default diff-selected gate. The export a pinned gate.py runs from is leased to
     the carrier and the gate (`lease`, default pin.lease_child). An Outcome: OK, `STARTED gate
     <branch> at <tip10>: run <id>`, facts run_id, output, start and pid; USAGE for a folder that
@@ -215,7 +221,9 @@ def start_gate(worktree, gate_tool, environ=None, detach_fn=None, wrapper_of=Non
                                      'with gate.py wait-result %s --tip %s -C %s' % (
                                          branch, run_id, output, start, e, branch, tip, top)],
                          **facts)
-    prune_aged(folder, (START_EXT, LOG_EXT), _running_gate_ids(folder) | {run_id})
+    running = result.running_ids(folder, 'gate')
+    if running is not None:     # a gate record that cannot be read: delete nothing
+        prune_aged(folder, (START_EXT, LOG_EXT), running | {run_id})
     return G.Outcome(G.OK, ['STARTED gate %s at %s: run %s; its output %s' % (
         branch, tip[:10], run_id, output)], **facts)
 
@@ -240,42 +248,20 @@ def find_start(run_id):
     any file is read; the start file must name the run at the paths start_gate gives it."""
     if not isinstance(run_id, str) or not result.RUN_ID.fullmatch(run_id):
         return None, None, 'a run id is 16 lower-case hex digits, not %r' % (run_id,)
-    try:
-        top = result.machine_root()
-        repos = sorted(os.listdir(top))
-    except (OSError, result.ResultError) as e:
-        return None, None, 'no gate run %s on this machine: %s' % (run_id, e)
-    end = '.%s%s' % (run_id, START_EXT)
-    for name in repos:
-        folder = os.path.join(top, name)
-        try:
-            names = sorted(os.listdir(folder))
-        except OSError:
-            continue
-        for n in names:
-            if not n.endswith(end):
-                continue
-            path = os.path.join(folder, n)
-            got, why = result.read_path(path)
-            if got is None:
-                return None, None, 'the start file %s cannot be read: %s' % (path, why)
-            branch = got.get('branch')
-            if (got.get('run_id') != run_id or not isinstance(branch, str) or not branch
-                    or not refs.is_sha(got.get('tip') or '')
-                    or not _same(_gate_files(folder, branch, run_id),
-                                 (path, got.get('output')))):
-                return None, None, 'the start file %s does not name run %s' % (path, run_id)
-            return path, got, None
+    for path in result.machine_files('.%s%s' % (run_id, START_EXT)):
+        got, why = result.read_path(path)
+        if got is None:
+            return None, None, 'the start file %s cannot be read: %s' % (path, why)
+        branch = got.get('branch')
+        if (got.get('run_id') != run_id or not isinstance(branch, str) or not branch
+                or not refs.is_sha(got.get('tip') or '')
+                or not all(same_path(a, b) for a, b in zip(
+                    _gate_files(os.path.dirname(path), branch, run_id),
+                    (path, got.get('output'))))):
+            return None, None, 'the start file %s does not name run %s' % (path, run_id)
+        return path, got, None
     return None, None, ('no gate run %s on this machine: an unknown id, or one whose start file '
                         'was pruned (after %d days)' % (run_id, KEEP_S // 86400))
-
-
-def _same(paths, others):
-    try:
-        return all(os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
-                   for a, b in zip(paths, others))
-    except (OSError, TypeError, ValueError):
-        return False
 
 
 def _pid_of(start):
@@ -306,10 +292,10 @@ def gate_result_of(run_id, wait_s=RESULT_WAIT_S, poll_s=result.POLL_S, clock=tim
         return G.Outcome(G.USAGE, ['USAGE: %s' % why])
     folder, branch, tip, output = (os.path.dirname(path), start['branch'], start['tip'],
                                    start['output'])
-    since = result._stamp(start)
+    since = result.started_epoch(start)
     pid, ctime = _pid_of(start)
     alive = alive or process.alive
-    record = os.path.join(folder, result._file_name(branch, 'gate'))
+    record = os.path.join(folder, result.file_name(branch, 'gate'))
 
     def ours(rec):
         return rec.get('run_id') == run_id
@@ -328,7 +314,7 @@ def gate_result_of(run_id, wait_s=RESULT_WAIT_S, poll_s=result.POLL_S, clock=tim
         other = now.get('run_id')
         if other == run_id:
             return None, True
-        stamp = result._stamp(now)
+        stamp = result.started_epoch(now)
         if other and since is not None and stamp is not None and stamp >= since:
             return G.Outcome(G.REFUSED, ['SUPERSEDED gate %s %s by %s: a later gate of the branch '
                                          'replaced its result record' % (branch, run_id, other)]

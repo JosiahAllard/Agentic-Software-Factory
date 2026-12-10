@@ -194,7 +194,7 @@ TOKENS = {
     'coordinator_profile_path': '.claude/coordinator-profile.md',
     'instructions_file': 'CLAUDE.md',
     'config_dir_env': 'CLAUDE_CONFIG_DIR',
-    'launch_agent': 'claude --agent',
+    'launch_coordinator': 'claude --agent ' + agentname.qualified('coordinator'),
 }
 # The tokens read from hosts.json's Claude entry (a registry.Host): token -> its value from it.
 PROFILE_TOKENS = {

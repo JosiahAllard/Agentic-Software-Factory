@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 ROLE = (b'---\nname: alpha\ndescription: "Builds: things. Ask {{agent:beta}} first."\ntier: deep\n'
         b'sandbox: read-only\ncapabilities: [read]\nmode: read\n---\n'
         b'Read {{profile_path}} and {{instructions_file}} in {{worktrees_dir}}; "quote" \\ back.\n'
-        b'Trailer <{{coauthor_email}}>. Run as `{{launch_agent}} {{agent:beta}}` on {{model:strong}}; '
+        b'Trailer <{{coauthor_email}}>. Run as `{{launch_coordinator}}` on {{model:strong}}; '
         b'ask by {{tool:message}}, edit with {{tool:edit}}, in {{owner_folder}} and {{user_folder}}.\n')
 BETA = (b'---\nname: beta\ndescription: b\ntier: light\neffort: high\nsandbox: workspace-write\n'
         b'capabilities: all\n---\r\nbody\r\n')
@@ -41,8 +41,8 @@ class Agents(unittest.TestCase):
             'name': 'kit-alpha', 'description': 'Builds: things. Ask kit-beta first.',
             'model': tiers['deep'], 'model_reasoning_effort': 'xhigh', 'sandbox_mode': 'read-only',
             'developer_instructions': 'Read .codex/agent-profile.md and AGENTS.md in .codex/worktrees; "quote" \\ back.\n'
-                                      'Trailer <noreply@openai.com>. Run as `python <kit>/hosts/codex/shell/scripts/'
-                                      'launch.py --role kit-beta` on ' + tiers['strong'] + '; ask by send_message (not available '
+                                      'Trailer <noreply@openai.com>. Run as `python <kit>/tools/launch.py start '
+                                      '--host codex --repo-path <repo>` on ' + tiers['strong'] + '; ask by send_message (not available '
                                       'to a Codex agent: ask your caller), edit with apply_patch, in .codex/ and ~/.codex.\n'})
         beta = files['hosts/codex/shell/agents/kit-beta.toml']
         self.assertIn(b'\r\n', beta, 'the role file\'s line endings')

@@ -123,7 +123,7 @@
       paint(on); status.className = "status"; status.textContent = "";
       writeQuick("/todos/" + seg(t.id) + "/done", note ? { done: on, note } : { done: on }, () => paint(!on), status, () => { if (note) clearDraft(t.id); });
     });
-    const noteIn = !isDone ? el("textarea", {id: "tn-" + t.id, rows: "2", maxlength: "2000", "aria-label": "Note for " + t.id + " (optional)", placeholder: "Note (optional): sent with the done mark"}) : null;
+    const noteIn = !isDone ? el("textarea", {id: "tn-" + t.id, rows: "2","aria-label": "Note for " + t.id + " (optional)", placeholder: "Note (optional): sent with the done mark"}) : null;
     if (noteIn) {
       const kept = readDraft(t.id);
       if (kept && typeof kept.note === "string") noteIn.value = kept.note;

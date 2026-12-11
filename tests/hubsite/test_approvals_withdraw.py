@@ -1,6 +1,7 @@
 """POST /approvals/{id}/delete and `hub.py approvals withdraw`: the requester takes back a pending
 approval request (docs/hub-approvals.md "approvals/A-NNN"). Beside tests/ownerfiles/test_approvals_op.py."""
 import datetime
+from unittest import mock
 
 from kitlib.ownerfiles import approvals
 from kitlib.hubsite import api
@@ -108,12 +109,14 @@ class ExtraSessionTest(test_api.ApiCase):
     def setUp(self):
         super().setUp()
         self.names = {REPO: 'alpha'}
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: [
+            ('alpha-coord', {'agent': True, 'repo': 'alpha'}),
+            ('alpha-extra', {'agent': True, 'repo': 'alpha', 'by': 'alpha-coord'})])
+        sessions.start()
+        self.addCleanup(sessions.stop)
         self.api = api.Api(self.store, clock=test_api.CLOCK,
                            session_keys=lambda: {'alpha-coord', 'alpha-extra'},
-                           repo_name=self.names.get, coordinator_entries=lambda: [
-                               ('alpha-coord', {'agent': True, 'repo': 'alpha'}),
-                               ('alpha-extra', {'agent': True, 'repo': 'alpha',
-                                                'by': 'alpha-coord'})])
+                           repo_name=self.names.get)
 
     def supersede(self, doc_id, who):
         return ('/approvals/%s/supersede' % doc_id, AGENT,

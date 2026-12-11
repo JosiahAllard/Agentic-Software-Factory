@@ -3306,18 +3306,22 @@ def finding(**kw):
 
 
 class CoordinatorEntriesTest(ApiCase):
-    """With coordinator_entries and no coordinators hook, Api derives a repository's coordinator
-    sessions itself: an agent entry with no `by` (kitlib.launcher.state.repo_coordinators' rule);
-    starter gives an extra's `by` (docs/hub-push.md "Who hears")."""
+    """With no coordinators hook, Api derives a repository's coordinator sessions from
+    sessions.json's entries itself: an agent entry with no `by`
+    (kitlib.launcher.state.repo_coordinators' rule); starter gives an extra's `by`
+    (docs/hub-push.md "Who hears")."""
 
     def setUp(self):
         ApiCase.setUp(self)
-        self.entries = [('kitc', {'agent': True, 'repo': 'Kit'}),
-                        ('combat', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
+        entries = [('kitc', {'agent': True, 'repo': 'Kit'}),
+                   ('combat', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: list(entries))
+        sessions.start()
+        self.addCleanup(sessions.stop)
         self.api = api.Api(self.store, clock=CLOCK, session_keys=KNOWN,
                            schedule_repos=lambda: [('kit', '', 'Kit')],
                            repo_name={'example.org/kit': 'Kit'}.get, kit_key=lambda: 'Kit',
-                           pm_folder=lambda: '', coordinator_entries=lambda: list(self.entries))
+                           pm_folder=lambda: '')
 
     def test_an_extra_is_none_of_its_repositorys_coordinator_sessions(self):
         self.assertEqual(self.api.coordinator_keys('example.org/kit'), ['Kit', 'kitc'])

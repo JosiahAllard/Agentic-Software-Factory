@@ -124,13 +124,16 @@ class ApiPendingCase(Clocked):
         self.assertEqual(self.pending('coord'), [])
 
     def test_an_extra_session_of_the_repository_is_never_its_coordinator(self):
-        # Api derives the coordinators from the entries: the extra (`by` coord) is left out
+        # Api derives the coordinators from sessions.json's entries: the extra (`by` coord) is left out
         self.otherwise()
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: [
+            ('extra', {'agent': True, 'repo': 'alpha', 'by': 'coord'}),
+            ('coord', {'agent': True, 'repo': 'alpha'})])
+        sessions.start()
+        self.addCleanup(sessions.stop)
         self.api = api.Api(self.store, clock=lambda: iso(self.t),
                            session_keys=lambda: {'extra', 'coord'},
-                           repo_name=lambda repo: self.names.get(repo), coordinator_entries=lambda: [
-                               ('extra', {'agent': True, 'repo': 'alpha', 'by': 'coord'}),
-                               ('coord', {'agent': True, 'repo': 'alpha'})])
+                           repo_name=lambda repo: self.names.get(repo))
         self.decide()
         self.assertEqual(self.pending(''), [('approval', 'A-001', 'coord')])
 

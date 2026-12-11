@@ -29,8 +29,8 @@ SESSIONS = {'kit', 'zeta', 'combat', 'sib'}
 
 
 def entries(repo='kit'):
-    """sessions.json's agent entries for an Api's coordinator_entries: `kit` the main coordinator
-    of `repo`, `combat` and `sib` its extras (`by` kit), so Api derives the coordinators itself."""
+    """sessions.json's agent entries (PushCase.sessions): `kit` the main coordinator of `repo`,
+    `combat` and `sib` its extras (`by` kit), so Api derives the coordinators itself."""
     return [('kit', {'agent': True, 'repo': repo}),
             ('combat', {'agent': True, 'repo': repo, 'by': 'kit'}),
             ('sib', {'agent': True, 'repo': repo, 'by': 'kit'})]
@@ -77,11 +77,14 @@ class PushCase(unittest.TestCase):
         self.store = Store.open(os.path.join(self.root, 'store'), clock=self.ticks)
         self.addCleanup(self.store.close)
         # `kit` is a configured repository (a story naming it goes to its coordinator); its one
-        # coordinator session is its name, `combat` and `sib` its extras (not the machine's
-        # sessions.json: the home fence)
+        # coordinator session is its name, `combat` and `sib` its extras: self.sessions stands in
+        # for the machine's sessions.json (the home fence), read by Api's default hooks
+        self.sessions = entries()
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: list(self.sessions))
+        sessions.start()
+        self.addCleanup(sessions.stop)
         self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: SESSIONS,
-                           schedule_repos=lambda: [('kit', '', 'kit')],
-                           coordinator_entries=entries, pm_folder=lambda: '')
+                           schedule_repos=lambda: [('kit', '', 'kit')], pm_folder=lambda: '')
         self.push = FakePush()
         self.t = 1000000.0
         self.worker = self.make()
@@ -1067,10 +1070,9 @@ class ApprovalRouteTest(PushCase):
     REPO = 'example.org/team/kit'
 
     def route(self, live):
+        self.sessions = entries(self.NAME) + [('zeta', {'agent': True, 'repo': 'Other-Repo'})]
         self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: SESSIONS,
-                           repo_name=lambda repo: self.NAME if repo == self.REPO else None,
-                           coordinator_entries=lambda: entries(self.NAME) + [
-                               ('zeta', {'agent': True, 'repo': 'Other-Repo'})])
+                           repo_name=lambda repo: self.NAME if repo == self.REPO else None)
         self.push = ResolvingPush(live)
         self.push.states[self.NAME] = push.NO_SESSION      # no session is keyed by the name
         self.worker = self.make()
@@ -1133,7 +1135,7 @@ class FiledPushCase(PushCase):
     def bind(self, before, after=None, live=None):
         self.views = RecordViews(before, after)
         self.api = api.Api(self.store, views=self.views, clock=self.ticks,
-                           session_keys=lambda: SESSIONS, coordinator_entries=entries,
+                           session_keys=lambda: SESSIONS,
                            schedule_repos=lambda: [('kit', '', 'kit')])
         if live is not None:
             self.push = ResolvingPush(live)

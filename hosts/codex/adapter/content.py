@@ -9,7 +9,9 @@ role's effort, else TIER_EFFORT of its tier), `sandbox_mode` (read-only for a re
 role, else the role's `sandbox`: sandbox_mode) and
 `developer_instructions`, the role body with its tokens filled from TOKENS, as a TOML multi-line
 string. Codex agent files carry no tool list, so `capabilities` and `cache` are not rendered; the
-sandbox is what limits a role. Lines end as the role file's do. The skills are not copied: the plugin
+sandbox is what limits a role the kit launches (adapter/launcher.py passes it as `--sandbox`), while a
+child spawned inside a Codex session runs its parent's sandbox and approval whatever its file says
+(hosts/codex/README.md "Code reviews"). Lines end as the role file's do. The skills are not copied: the plugin
 root is the whole export, and plugin.json names the kit's own `content/skills/` and each pack's
 `content/packs/<pack>/skills/`. `retired()` names
 the folders the renderer no longer writes (`hosts/codex/shell/skills` and `hosts/codex/shell/boot`,

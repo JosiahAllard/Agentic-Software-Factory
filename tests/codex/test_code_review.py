@@ -247,7 +247,7 @@ class CodeReview(unittest.TestCase):
                 self.assertEqual(self.read(deepcopy(rows[:1] + [row] + rows[1:])).status, 'unverifiable')
 
     def test_real_analyst_rollouts(self):
-        """Cut from real analysts (CLI 0.167; `_cli174`: Codex Desktop 0.174.0-alpha.17) and scrubbed. A
+        """Cut from real analysts (CLI 0.167; `_cli174`: `codex exec` 0.174.0-alpha.17, originator codex_exec) and scrubbed. A
         fork-none child verifies; a fork-all child (it inherits its parent's history) is refused at its
         forked header, and the 0.174 one keeps its parent's header and first start after it."""
         expected = {'review_1': ('verified', None),     # its report has no verdict line
@@ -270,7 +270,9 @@ class CodeReview(unittest.TestCase):
     def test_a_0174_rollout_that_is_not_read_only_stays_refused(self):
         rows = [json.loads(line) for line in (FIXTURES / 'sendback_2_cli174.jsonl').read_text('utf-8').splitlines()]
         rid = rows[0]['payload']['id']
-        context, applied = 'unsupported analyst permissions', 'contradictory applied thread settings'
+        context = ('unsupported analyst permissions (an analyst runs its parent session\'s sandbox and approval: '
+                   'hosts/codex/README.md "Code reviews")')
+        applied = 'contradictory applied thread settings'
         cases = {'sandbox': ('turn_context', lambda p: p.update(sandbox_policy={'type': 'workspace-write'}), context),
                  'context profile': ('turn_context', lambda p: p.update(permission_profile={'type': 'disabled'}), context),
                  'applied profile': ('thread_settings_applied',

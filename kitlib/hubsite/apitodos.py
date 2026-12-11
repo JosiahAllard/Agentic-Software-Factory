@@ -79,7 +79,7 @@ def _asks_report(b):
     return None
 
 
-TODO_NOTE_MAX = 2000        # characters of the owner's note on marking a to-do done
+TODO_NOTE_MAX = 64000       # characters of the owner's note on marking a to-do done
 _NOTE_CONTROL = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
 
 

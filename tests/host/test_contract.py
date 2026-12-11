@@ -32,7 +32,7 @@ class Types(unittest.TestCase):
     def test_profile_holds_only_consumed_fields(self):
         self.assertEqual([f.name for f in dataclasses.fields(host.HostProfile)],
                          ['owner_paths', 'worktrees_directory', 'state_directory',
-                          'process_names', 'mcp_tool_format', 'session_env',
+                          'process_names', 'mcp_tool_format', 'mcp_server_rewrite', 'session_env',
                           'skills_directory', 'attribution', 'agent_name_format',
                           'session_process', 'env_prefixes', 'cli_program', 'cli_package'])
 

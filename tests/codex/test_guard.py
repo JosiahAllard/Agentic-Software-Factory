@@ -394,7 +394,7 @@ class Tools(Base):
             self.allowed(self.event(tool, {}))
 
     def test_mcp_is_the_locks_read_tools_in_a_marked_session(self):
-        self.allowed(self.event('mcp__machine-lock__lock_snapshot', {}))
+        self.allowed(self.event('mcp__machine_lock__lock_snapshot', {}))
         self.denied(self.event('mcp__other__do_things', {}), 'host-tool')
         self.denied(self.event('mcp__github__lock_snapshot', {}), 'host-tool')   # another server's same name
         self.allowed(self.event('mcp__other__do_things', {}), role=None)
@@ -404,13 +404,13 @@ class Tools(Base):
         for tool in read.TOOLS:
             self.allowed(self.event('mcp__kit__' + tool, {'checkout': 'C:/r'}))
         self.denied(self.event('mcp__kit__lock_snapshot', {}), 'host-tool')     # not a kit read tool
-        self.denied(self.event('mcp__kit-land__land_queue', {}), 'host-tool')   # a write server's
+        self.denied(self.event('mcp__kit_land__land_queue', {}), 'host-tool')   # a write server's
         self.denied(self.event('mcp__github__doc_find', {}), 'host-tool')       # another server's same name
 
     # The kit-records tests judge with Codex's profile, as hookrun hands it, so kit-mcp-grant reads
     # Codex's tool names and an unmarked chat is never the owner's, as on Codex.
     def widen(self):
-        return self.event('mcp__kit-records__backlog_set', {'checkout': self.w.wt, 'id': 'EX-1', 'add_scope': ['a.py']})
+        return self.event('mcp__kit_records__backlog_set', {'checkout': self.w.wt, 'id': 'EX-1', 'add_scope': ['a.py']})
 
     def test_kit_records_is_open_to_a_marked_role_whose_role_file_lists_it(self):
         # a coordinator widens a record's scope with no hub to-do
@@ -421,8 +421,8 @@ class Tools(Base):
 
     def test_the_kit_write_servers_are_refused_past_a_marked_roles_capabilities(self):
         for role, payload in (('analyst', self.widen()), ('test-runner', self.widen()), ('helper', self.widen()),
-                              ('worker', self.event('mcp__kit-records__no_such_tool', {})),
-                              ('coordinator', self.event('mcp__kit-coord__worktree_new', {'checkout': self.w.main}))):
+                              ('worker', self.event('mcp__kit_records__no_such_tool', {})),
+                              ('coordinator', self.event('mcp__kit_coord__worktree_new', {'checkout': self.w.main}))):
             with self.subTest(role=role, tool=payload['tool_name']):
                 d = self.judge(payload, role, profile=ADAPTER.profile)
                 self.assertEqual((d.verdict, d.rule), ('deny', 'host-tool'), d.reason)
@@ -431,7 +431,7 @@ class Tools(Base):
         """kit-git on Codex (docs/mcp-port.md F8): a builder's commit on its own linked worktree is
         allowed; the main checkout is refused by the grant's checkout arm, a role without
         mcp-kit-git by the screen."""
-        commit = lambda checkout: self.event('mcp__kit-git__commit', {'checkout': checkout, 'subject': 's',
+        commit = lambda checkout: self.event('mcp__kit_git__commit', {'checkout': checkout, 'subject': 's',
                                                                       'paths': ['a.py']})
         for role in ('worker', 'senior-worker', 'deep-worker'):
             with self.subTest(role=role):
@@ -452,7 +452,7 @@ class Tools(Base):
         self.assertEqual((d.verdict, d.rule), ('deny', 'kit-mcp-grant'), d.reason)
 
     def test_a_lock_owner_tool_is_refused_to_a_marked_session(self):
-        d = self.judge(self.event('mcp__machine-lock__lock_hold_create', {'spec': {}}))
+        d = self.judge(self.event('mcp__machine_lock__lock_hold_create', {'spec': {}}))
         self.assertEqual(d.verdict, 'deny', d.reason)
 
 

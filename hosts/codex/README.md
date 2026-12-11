@@ -102,8 +102,10 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 - **Hook payloads.** The shapes come from the Codex hooks documentation and the branch's tests. One
   live fact is observed (T-719, 2026-12-09, CLI 0.167.0-alpha.4.1): a shell call reaches PreToolUse
   as tool `Bash` with no `shell`, so the old "names no shell" refusal met every marked call ("Shell
-  readings"); the exact `tool_input` keys are inferred. No full payload was captured; the MCP tool-name format (`mcp__<server>__<tool>`),
-  the session variable (`CODEX_THREAD_ID`) and the tool names the rendered roles show
+  readings"); the exact `tool_input` keys are inferred. The MCP tool names are observed on the same
+  CLI as `mcp__<server>__<tool>` with the server's `-` written `_` (hosts.json `mcp_server_rewrite`):
+  `mcp__machine_lock__lock_snapshot` (2026-12-09) and `mcp__kit_records__backlog_set` (2026-12-11),
+  in the kit's refusal log. No full payload was captured; the session variable (`CODEX_THREAD_ID`) and the tool names the rendered roles show
   (`adapter/content.py` `TOOLS`) are inferred. Agent spawning and messaging are refused in a marked
   session; the rendered roles say so where they name them. `adapter/evidence.py` checks a captured
   payload against a binding.

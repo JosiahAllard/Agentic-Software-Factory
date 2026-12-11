@@ -2034,6 +2034,7 @@ class QuickWriteTest(unittest.TestCase):
             const note = $("#tn-T-1");
             note.value = "sha256 <b>abc</b>"; await fire(note, "input");
             const kept = localStorage.getItem("oq.draft.T-1");
+            const capped = note.getAttribute("maxlength");     // a long paste is never cut: the hub refuses one over its cap
             await start();                                     // a reload: the draft is read back
             const again = $("#tn-T-1").value;
             const box = $("#t-T-1");
@@ -2041,8 +2042,9 @@ class QuickWriteTest(unittest.TestCase):
             const sent = calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body);
             const during = localStorage.getItem("oq.draft.T-1");
             held[0](ok()); await settle();
-            return { kept, again, sent, during, after: localStorage.getItem("oq.draft.T-1") };
+            return { kept, capped, again, sent, during, after: localStorage.getItem("oq.draft.T-1") };
         """, snapshot(collections=LISTS), hash="#todo")
+        self.assertIsNone(got["capped"])
         self.assertEqual(json.loads(got["kept"]), {"note": "sha256 <b>abc</b>"})
         self.assertEqual(got["again"], "sha256 <b>abc</b>")
         self.assertEqual(got["sent"], [{"done": True, "note": "sha256 <b>abc</b>"}])

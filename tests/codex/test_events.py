@@ -155,7 +155,7 @@ class Kinds(unittest.TestCase):
     def test_file_tools_mcp_and_others(self):
         w = parse('PreToolUse', event('Write', {'file_path': 'a.py', 'content': ''}))
         self.assertEqual((w.kind, w.path, w.retarget), ('edit', 'a.py', 'Write(file_path="{path}")'))
-        self.assertEqual(parse('PreToolUse', event('mcp__machine-lock__lock_free', {})).kind, 'mcp')
+        self.assertEqual(parse('PreToolUse', event('mcp__machine_lock__lock_free', {})).kind, 'mcp')
         for tool in ('Read', 'update_plan', 'spawn_agent', 'unknown_writer'):
             self.assertEqual(parse('PreToolUse', event(tool, {})), Action('other', tool=tool, cwd=CWD), tool)
 

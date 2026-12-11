@@ -78,8 +78,8 @@ deletes an agent's to-do (never edits it) while it is open (`todos_edit`, `todos
 text trimmed and stored as `done_note`: a remark on the done mark, which only the push carries. It is
 filed into no record, even a bound to-do's, so a result a record needs (which checks held, a hash) is
 asked as a question bound to that record (docs/hub-questions.md "Filing the answer"); an agent's to-do that asks for one gets
-the `todo-asks-report` warning ("todos/T-NNN"). It is at most `TODO_NOTE_MAX` (2000) characters with no control character other than tab and line
-breaks, and comes only with a done mark; otherwise `invalid`, field `note`. An empty note changes nothing,
+the `todo-asks-report` warning ("todos/T-NNN"). It is at most `TODO_NOTE_MAX` (64000) characters with no control character other than tab and line
+breaks, and comes only with a done mark; otherwise `invalid`, field `note`. The web box has no length limit of its own: over the cap the write is refused and the card says so. Done notes ride uncut in GET /snapshot and GET /todos, so every browser poll carries them; `hub todos show` prints a note on one line (whitespace collapsed; `--json` keeps the line breaks). An empty note changes nothing,
 and a done mark with no note keeps its wire format (no `done_note`). Marking done again replaces the note
 (none given drops it); a reopen drops it. The page shows a note field on each open to-do, keeps its draft
 in the browser's storage as an answer's (`oq.draft.T-n`, so it survives a redraw and the tunnel sign-in

@@ -180,6 +180,7 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 - **No Codex Desktop review the bridge accepts on the kit machine.** Reviews run by the `codex exec`
   route; why Desktop fails, and the untried owner experiments, are in "Not verified", "Codex Desktop
   reviews (blocked)".
+- **No header-follow on Codex.** No `headers/` record is written for a Codex session and no header-update line is given (the adapter has no `tool_context`; docs/plugin-source.md "Layout"). Observed (2026-12-11, CLI 0.167): a stray `headers/` folder in `<CODEX_HOME>\plugins\cache\pm-kit\pm-kit\`, which holds no plugin.json, made Codex load no pm-kit plugin (no kit MCP servers, no kit skills); removing the folder restores loading.
 - **Agent spawning and messaging are refused in marked sessions.** The launcher can plan a launch,
   and managed launcher, controller and landing execution stay disabled. The rendered coordinator
   guidance applies where the host exposes and permits native collaboration with its own kit workers.

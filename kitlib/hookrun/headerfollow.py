@@ -27,9 +27,12 @@ undoes the line. A startup SessionStart keeps its own folder.
                                  guard names (advice_kit) when `kit` and that folder are exports,
                                  else `kit`. Never raises
   note(kit, payload, agent)      at a start event whose text holds the header: when `kit` is an
-                                 export (it holds pluginsource.layout.MARKER), write the folder to
+                                 export (it holds pluginsource.layout.MARKER and is named by 12 hex
+                                 digits, the guard's EXPORT_NAME_RE), write the folder to
                                  <export root>/headers/<key>; at a SessionStart, drop records
-                                 older than MAX_AGE_DAYS first. Nothing for a kit checkout
+                                 older than MAX_AGE_DAYS first. Nothing for a kit checkout or a
+                                 host's plugin cache copy (Codex's <version> folder: a headers/
+                                 folder beside it was seen to make Codex load no pm-kit plugin)
   line(kit, payload, agent, environ)   at a tool event: the line naming the kit folder the guard
                                  names (advice_kit) when this session's or agent's record names
                                  another folder, and that folder is gone or the record is at
@@ -86,9 +89,11 @@ def _write(path, text):
 def note(kit, payload, agent=None, event=None, now=None):
     """Record that this session's (or agent's) header named the export `kit`. True when written."""
     try:
+        from kitlib.guard import rolepolicy
         from kitlib.pluginsource import layout as plugin_layout
         k = key(payload, agent)
-        if not k or not kit or not os.path.isfile(os.path.join(kit, plugin_layout.MARKER)):
+        if not k or not kit or not os.path.isfile(os.path.join(kit, plugin_layout.MARKER)) \
+                or not rolepolicy.EXPORT_NAME_RE.fullmatch(os.path.basename(os.path.normpath(kit))):
             return False
         folder = os.path.join(os.path.dirname(os.path.normpath(kit)), HEADERS)
         os.makedirs(folder, exist_ok=True)

@@ -39,7 +39,15 @@ main-checkout rule and the write jail apply to it as to a subagent on any host, 
 by its mode. A Codex coordinator therefore cannot edit the main checkout or land from it:
 stricter than the default host, where a launched lead's main session may. Its refusals' tag reads
 `role=subagent` (the tag names a main session or an agent, not the kit role); the role policy
-judges it with agent role `coordinator`. An **unmarked** chat, the one no launcher started,
+judges it with agent role `coordinator`. Its `kit-records` calls, like its `backlog.py` runs, are
+left to the tool's own role check by its mark, against the record it reads (docs/guard-rules.md,
+the kit-mcp-grant row; a row only the owner may take is refused there for everyone). A real child passes
+as its session's mark there: under a coordinator's mark it reaches `set-price`, `set-other` for
+`priority_by` on a record the owner did not price, `unblock` without `on` of a record not blocked
+on the owner, `close` of any record not blocked on the owner and `retire` of one the owner neither
+blocked nor priced; under a marked builder session whose role lists `mcp-kit-records` (deep-worker,
+topic, worker, weak-worker, senior-worker, strong-worker; topic within its batch only), `unblock`
+without `on` of its own pulled record not blocked on the owner. An **unmarked** chat, the one no launcher started,
 skips the hook policy but not the shared rules, and the guard holds it two ways (docs/guard-fallback.md
 "Session mark"):
 

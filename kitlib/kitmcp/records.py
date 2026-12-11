@@ -25,8 +25,9 @@ them. The store is fetched first, as the CLI does. Identity is the server's (doc
 Caller.environ: read by the ceiling at start and by the check on each call), the session the server's
 PM_KIT_SESSION_NAME; no tool takes a role, session or branch.
 A row only the owner may take (policy.top_only) is refused on this path for every caller, the
-owner included (write.run, via MCP); the guard refuses a subagent's such call before it runs
-(kitlib.guard.rolepolicy.kit_grant). Above the read server's ceiling: the owner and a role whose
+owner included (write.run, via MCP); the guard refuses such a call by a subagent the host tells
+apart before it runs (kitlib.guard.rolepolicy.kit_grant), and leaves a main session's call and one
+Codex cannot tell apart (kitlib.hookrun.main.UNIDENTIFIED) to this refusal. Above the read server's ceiling: the owner and a role whose
 capabilities list mcp-kit-records (or are `capabilities: all`) get the tools (server.ceiling).
 Nothing here prints: stdio is the wire.
 """

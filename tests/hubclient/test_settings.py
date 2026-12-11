@@ -210,18 +210,18 @@ class RefusalTest(HomeCase):
                          settings.Demo(8790))
 
     def test_the_demo_audience_tag_is_optional_and_never_the_owners(self):
-        self.assertEqual(settings.settings({'demo': {'port': 9003}}).demo,
-                         settings.Demo(9003, ''))
-        self.assertEqual(settings.Demo(9003).aud, '')
-        self.assertEqual(settings.settings({'demo': {'port': 9003, 'aud': None}}).demo.aud, '')
-        for bad in ('', 'two words', 7):
-            self.refused({'demo': {'port': 9003, 'aud': bad}}, 'demo.aud')
         same = {'access': {'team': 't', 'aud': 'abc123', 'emails': ['a@example.invalid']},
                 'demo': {'port': 9003, 'aud': 'abc123'}}
         self.assertEqual(settings.check(same), [
             'hub.demo.aud and hub.access.aud must differ: the demo needs its own Access '
             'application'])
         self.refused(same, 'must differ')
+        self.assertEqual(settings.settings({'demo': {'port': 9003}}).demo,
+                         settings.Demo(9003, ''))
+        self.assertEqual(settings.Demo(9003).aud, '')
+        self.assertEqual(settings.settings({'demo': {'port': 9003, 'aud': None}}).demo.aud, '')
+        for bad in ('', 'two words', 7):
+            self.refused({'demo': {'port': 9003, 'aud': bad}}, 'demo.aud')
         # a demo with no owner's application at all is its own
         self.assertEqual(settings.settings({'access': {'team': 't'},
                                             'demo': {'port': 9003, 'aud': 'abc123'}}).demo,

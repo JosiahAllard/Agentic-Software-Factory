@@ -25,14 +25,14 @@ OPTIONS = [{'label': 'first', 'description': 'b'}, {'label': 'second', 'descript
 R1 = 'R-' + '0001'
 PLANTED = 'PUSHPROOF title text'
 NOTE = 'PUSHPROOF note text'
-SESSIONS = {'kit', 'zeta', 'combat', 'sib'}
+SESSIONS = {'kit', 'zeta', 'xtra', 'sib'}
 
 
 def entries(repo='kit'):
     """sessions.json's agent entries (PushCase.sessions): `kit` the main coordinator of `repo`,
-    `combat` and `sib` its extras (`by` kit), so Api derives the coordinators itself."""
+    `xtra` and `sib` its extras (`by` kit), so Api derives the coordinators itself."""
     return [('kit', {'agent': True, 'repo': repo}),
-            ('combat', {'agent': True, 'repo': repo, 'by': 'kit'}),
+            ('xtra', {'agent': True, 'repo': repo, 'by': 'kit'}),
             ('sib', {'agent': True, 'repo': repo, 'by': 'kit'})]
 
 
@@ -77,7 +77,7 @@ class PushCase(unittest.TestCase):
         self.store = Store.open(os.path.join(self.root, 'store'), clock=self.ticks)
         self.addCleanup(self.store.close)
         # `kit` is a configured repository (a story naming it goes to its coordinator); its one
-        # coordinator session is its name, `combat` and `sib` its extras: self.sessions stands in
+        # coordinator session is its name, `xtra` and `sib` its extras: self.sessions stands in
         # for the machine's sessions.json (the home fence), read by Api's default hooks
         self.sessions = entries()
         sessions = mock.patch.object(api, '_launcher_entries', lambda: list(self.sessions))
@@ -1096,7 +1096,7 @@ class ApprovalRouteTest(PushCase):
         self.assertEqual(self.attempts('kit'), [1])
 
     def test_an_approval_push_skips_an_extra(self):
-        # combat and sib are extras of the repository (`by` kit): never its coordinator
+        # xtra and sib are extras of the repository (`by` kit): never its coordinator
         self.route({'sib'})
         self.push.states['kit'] = push.NO_SESSION
         self.decide()
@@ -1480,7 +1480,7 @@ class ExtraStandInTest(FiledPushCase):
     """An item whose asker is an extra session (`by` kit) that is not running goes once to the
     coordinator that starts it, told to take it up (Q-2659, owner, 2026-12-11); a sibling extra is
     never a stand-in (docs/hub-push.md "Who hears")."""
-    OPEN = 'You stand in for combat, which is not running: this is yours to take up.'
+    OPEN = 'You stand in for xtra, which is not running: this is yours to take up.'
 
     def told(self, step):
         """The one push, to kit: the stand-in's opening, its step, and no step on the item."""
@@ -1495,30 +1495,30 @@ class ExtraStandInTest(FiledPushCase):
     def test_a_stand_in_is_the_askers_by_coordinator_told_to_take_each_item_up(self):
         with self.subTest('filed, auto-done on'):
             self.bind('blocked', 'open', live={'kit'})
-            qid = self.ask_bound(asker='combat')
+            qid = self.ask_bound(asker='xtra')
             self.answer(qid)
             self.worker.poll()
-            self.told('Start combat (it reads the answer at its start)')
+            self.told('Start xtra (it reads the answer at its start)')
             self.assertEqual(self.store.get('questions', qid)['status'], 'filed', 'not done')
-            self.pick_up('combat')
+            self.pick_up('xtra')
             self.later(130)
             self.assertEqual(self.store.get('questions', qid)['status'], 'done')
         with self.subTest('answered, unbound, its repo none configured'):
             self.bind('open', live={'kit'})
-            qid = self.ask(**{'from': 'combat', 'repo': 'nowhere'})
+            qid = self.ask(**{'from': 'xtra', 'repo': 'nowhere'})
             self.answer(qid)
             self.worker.poll()
-            self.told('Start combat, or act on the answer yourself')
+            self.told('Start xtra, or act on the answer yourself')
         for code, step in (('store', 'Nothing to do yet'), ('not_found', 'bound to no record')):
             with self.subTest(filing=code):
                 self.bind('pulled', live={'kit'})
                 self.views.fail = HubError(code, 'disk full', 'views')
-                self.answer(self.ask_bound(asker='combat'))
+                self.answer(self.ask_bound(asker='xtra'))
                 self.worker.poll()
                 self.told(step)
         with self.subTest('ended'):
             self.bind('open', live={'kit'})
-            qid = self.ask_bound(asker='combat')
+            qid = self.ask_bound(asker='xtra')
             self.worker.poll()
             version = self.store.get('questions', qid)['version']
             self.store.update('questions', qid, {
@@ -1528,18 +1528,18 @@ class ExtraStandInTest(FiledPushCase):
             self.told('tell it the question ended')
         with self.subTest('done to-do'):
             self.bind('open', live={'kit'})
-            tid = self.todo(**{'from': 'combat'})
+            tid = self.todo(**{'from': 'xtra'})
             self.done(tid)
             self.worker.poll()
             self.told('follow-on')
             self.assertIn(tid, [p['id'] for p in self.ok('GET', '/pending', AGENT,
-                                                          query={'for': 'combat'})['items']])
+                                                          query={'for': 'xtra'})['items']])
 
     def test_a_sibling_extra_is_never_a_stand_in(self):
-        for live, to in (({'sib'}, 'combat'), ({'sib', 'kit'}, 'kit')):
+        for live, to in (({'sib'}, 'xtra'), ({'sib', 'kit'}, 'kit')):
             with self.subTest(live=live):
                 self.bind('blocked', 'open', live=live)
-                self.answer(self.ask_bound(asker='combat'))
+                self.answer(self.ask_bound(asker='xtra'))
                 self.worker.poll()
                 self.assertEqual([r for r, _t in self.push.calls], [to])
                 self.assertNotIn('sib', self.push.resolved)
@@ -1548,11 +1548,11 @@ class ExtraStandInTest(FiledPushCase):
             raise OSError('sessions.json')
         self.bind('blocked', 'open', live={'sib', 'kit'})
         self.api.coordinator_entries = unreadable
-        self.assertEqual((self.api.starter('combat'), self.api.keys_named('kit')), ('', ['kit']))
-        self.answer(self.ask_bound(asker='combat'))
+        self.assertEqual((self.api.starter('xtra'), self.api.keys_named('kit')), ('', ['kit']))
+        self.answer(self.ask_bound(asker='xtra'))
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
-        self.assertEqual(self.push.resolved, ['combat', 'kit'], 'the record repo\'s name key')
+        self.assertEqual(self.push.resolved, ['xtra', 'kit'], 'the record repo\'s name key')
 
 
 class StandingPushTest(FiledPushCase):

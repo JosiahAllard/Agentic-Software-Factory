@@ -3315,7 +3315,7 @@ class CoordinatorEntriesTest(ApiCase):
     def setUp(self):
         ApiCase.setUp(self)
         entries = [('kitc', {'agent': True, 'repo': 'Kit'}),
-                   ('combat', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
+                   ('xtra', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
         sessions = mock.patch.object(api, '_launcher_entries', lambda: list(entries))
         sessions.start()
         self.addCleanup(sessions.stop)
@@ -3330,13 +3330,13 @@ class CoordinatorEntriesTest(ApiCase):
         self.assertEqual(self.api.kit_session_keys(), ['kitc', 'Kit'])
 
     def test_starter_is_an_extras_by_and_empty_for_any_other(self):
-        self.assertEqual([self.api.starter(k) for k in ('combat', 'kitc', 'ghost')],
+        self.assertEqual([self.api.starter(k) for k in ('xtra', 'kitc', 'ghost')],
                          ['kitc', '', ''])
 
         def unreadable():
             raise OSError('sessions.json')
         self.api.coordinator_entries = unreadable
-        self.assertEqual(self.api.starter('combat'), '')
+        self.assertEqual(self.api.starter('xtra'), '')
 
 
 class SettingsTest(ApiCase):

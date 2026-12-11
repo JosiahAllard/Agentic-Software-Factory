@@ -6,9 +6,11 @@
   normalise_email(text)            an email as the allow-list compares it: stripped, lower-cased
 
 kitlib.config.user registers `hub` as an object this module checks (HUB). An unknown key is
-refused, so nothing here can name an address to bind: both listeners are loopback in code, and
-`bind`, `public_url` and `owner_logins` are not keys. The server runs without the key: load()
-then returns the defaults, with `store` None on a machine that has no `pm_data` either.
+refused, so nothing here can name an address to bind: every listener is loopback in code, and
+`bind`, `public_url` and `owner_logins` are not keys. `demo` turns on the reviewers' demo
+listener (kitlib.hubsite.demo), a door with no hub power; absent or null, it is off. The server
+runs without the key: load() then returns the defaults, with `store` None on a machine that has
+no `pm_data` either.
 
 Nothing here writes, binds or fetches. A value that cannot be used is a kitlib.config
 ConfigError naming every problem.
@@ -40,6 +42,10 @@ ACCESS = Obj({
                     'the emails a token may carry on the tunnel listener; empty: it does not start'),
 }, what='{team, aud, emails}')
 
+DEMO = Obj({
+    'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
+}, required=('port',), what='{port}')
+
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
     'tunnel_port': Field(Int(1, 65535), TUNNEL_PORT, 'the tunnel listener, loopback only'),
@@ -50,6 +56,7 @@ HUB = Obj({
                                 'the data worktree)'),
     'backlog_refresh_s': Field(Int(30, 86400), BACKLOG_REFRESH_S, 'seconds between two backlog fetches'),
     'access': Field(ACCESS, None, 'what the tunnel listener requires of an Access token'),
+    'demo': Field(DEMO, None, 'the reviewers\' demo listener; unset: it does not start'),
 }, what='hub settings')
 
 
@@ -96,23 +103,40 @@ class Access(collections.namedtuple('Access', 'team aud emails')):
         return bool(e) and e in self.allowed_emails
 
 
+Demo = collections.namedtuple('Demo', 'port')
+Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port."""
+
 Settings = collections.namedtuple(
-    'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access')
+    'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
+    defaults=(None,))
 Settings.__doc__ = """The hub's settings. `store`: an absolute folder, or None when neither
-hub.store nor pm_data is set. `push`: a bool. `access`: an Access."""
+hub.store nor pm_data is set. `push`: a bool. `access`: an Access. `demo`: a Demo, or None
+when hub.demo is unset (the demo listener is off)."""
 
 
 def check(obj, where=KEY):
     """The problems in the `hub` object `obj` (None: none): HUB's, and two ports that are equal.
-    The port is the one fact a local client cannot choose, so the two listeners never share one."""
+    The port is the one fact a local client cannot choose, so no two listeners share one: the
+    local, the tunnel and the demo listener's (their defaults when unset)."""
     errs = []
     if obj is None:
         return errs
     # `relay` was a setting for a feature that never shipped; a file still carrying it loads, ignored.
     HUB.check({k: v for k, v in obj.items() if k != 'relay'} if isinstance(obj, dict) else obj,
               where, errs)
-    if not errs and obj.get('port', PORT) == obj.get('tunnel_port', TUNNEL_PORT):
+    demo = obj.get('demo') if isinstance(obj, dict) else None
+    if isinstance(demo, dict) and 'port' in demo and demo['port'] is None:
+        # Obj lets a null through for a field with no default; this one has no unset meaning
+        DEMO.fields['port'].type.check(None, '%s.demo.port' % where, errs)
+    if errs:
+        return errs
+    port, tunnel_port = obj.get('port', PORT), obj.get('tunnel_port', TUNNEL_PORT)
+    if port == tunnel_port:
         errs.append('%s.port and %s.tunnel_port must differ' % (where, where))
+    if demo is not None:
+        for key, other in (('port', port), ('tunnel_port', tunnel_port)):
+            if demo['port'] == other:
+                errs.append('%s.demo.port and %s.%s must differ' % (where, where, key))
     return errs
 
 
@@ -135,6 +159,7 @@ def settings(obj, pm_data=None, where=KEY):
         store = os.path.join(pm_data['path'], STORE_DIR)
     push = obj.get('push')
     access = obj.get('access') or {}
+    demo = obj.get('demo')
     return Settings(
         port=_value(obj, 'port', PORT),
         tunnel_port=_value(obj, 'tunnel_port', TUNNEL_PORT),
@@ -143,7 +168,8 @@ def settings(obj, pm_data=None, where=KEY):
         push=derived if push is None else push,
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
-                      tuple(access.get('emails') or ())))
+                      tuple(access.get('emails') or ())),
+        demo=Demo(demo['port']) if demo is not None else None)
 
 
 def _home(environ):

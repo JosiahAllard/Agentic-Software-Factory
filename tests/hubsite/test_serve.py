@@ -275,6 +275,14 @@ class ServeCase(unittest.TestCase):
         self.agent = auth.read_token(self.tokens, auth.AGENT)
         return hub
 
+    def taken_port(self):
+        """A loopback port another program listens on."""
+        other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(other.close)
+        other.bind((httpd.LOOPBACK, 0))
+        other.listen(1)
+        return other.getsockname()[1]
+
     def locked(self, root=None):
         """True when the store folder is locked by a server."""
         try:
@@ -2510,14 +2518,6 @@ class TunnelCase(ServeCase):
         return send(port, 'GET', path, [(tunnel.HEADER, ak.token(ak.KEY_A))],
                     host='hub.example.invalid')
 
-    def taken_port(self):
-        """A loopback port another program listens on."""
-        other = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.addCleanup(other.close)
-        other.bind((httpd.LOOPBACK, 0))
-        other.listen(1)
-        return other.getsockname()[1]
-
     def test_a_server_with_no_access_settings_binds_no_second_port_and_says_nothing(self):
         # the tunnel port is another program's: a server that tried to bind it would say so
         hub = self.build(self.settings._replace(tunnel_port=self.taken_port()))
@@ -2733,6 +2733,29 @@ class TunnelCase(ServeCase):
         self.assertIs(hub.close(), True)
         self.assertEqual(hub.tunnel, 'off: ' + servehealth.TUNNEL_BIND)
 
+    def test_a_third_listener_with_no_api_serves_and_closes_with_the_hub(self):
+        hub = self.build(self.tunnelled._replace(demo=hub_settings.Demo(0)))
+        self.assertEqual(len(hub.listeners), 3)
+        local, tunnelled, door = hub.listeners
+        self.assertIs(tunnelled.api, hub.api)
+        self.assertIsNone(door.api)
+        self.assertIn(serve.DEMO_ON_NOTE % door.url, hub.notes)
+        self.assertEqual(httpfix.http_threads(), [])        # built: nothing is started
+        hub.start()
+        self.assertEqual(httpfix.http_threads(),
+                         sorted('hub-http-%d' % lis.port for lis in hub.listeners))
+        r = get(door.port, '/health')
+        self.assertEqual((r.status, r.json()), (200, {'ok': True}))
+        self.assertEqual(get(door.port, HEALTH, self.owner).status, 404)
+        self.assertEqual(get(hub.port, HEALTH, self.owner).json()['demo'],
+                         servehealth.DEMO_ON)
+        # the tunnel's fixed answer never says it
+        self.assertNotIn('demo', self.through(tunnelled.port, HEALTH).json())
+        self.assertIs(hub.close(), True)
+        self.assertEqual(door._server.socket.fileno(), -1, 'the demo port was left open')
+        self.assertEqual(httpfix.http_threads(), [])
+        self.assertEqual(self.errors(), [])
+
     def test_status_lines_print_what_a_running_servers_health_says_of_the_tunnel(self):
         # the health answer of a real hub, not a dict written here: a wrong health text for a
         # state makes its line wrong
@@ -2763,10 +2786,11 @@ class TunnelCase(ServeCase):
                 for token in (self.owner, self.agent):
                     said = lines(hub, token)
                     self.assertEqual([s for s in said if s.startswith('tunnel')], [line], said)
-                    # after the backlog line, the last line of a server with nothing missing
-                    self.assertEqual(said[-1], line, said)
+                    # after the backlog line, the last line but the demo's of a server with
+                    # nothing missing
+                    self.assertEqual(said[-2:], [line, 'demo: off: hub.demo is not set'], said)
                     # a real server's `code` and `jobs` (none built here) read as these lines
-                    self.assertEqual(said[-3:-1], ['code: current', 'jobs: none'], said)
+                    self.assertEqual(said[-4:-2], ['code: current', 'jobs: none'], said)
                 self.assertIs(hub.close(), True)
         self.assertEqual(self.errors(), [])
 
@@ -2797,6 +2821,58 @@ class TunnelCase(ServeCase):
             self.assertEqual(len(servehealth.status_lines(health, NOW)), 5, value)
         del health['tunnel']
         self.assertEqual(len(servehealth.status_lines(health, NOW)), 5)
+
+
+class DemoCase(ServeCase):
+    """The demo listener in the server's life: built after the others, started and closed with
+    them, never given the Api. What it answers is tests.hubsite.test_demo's."""
+
+    def demoed(self, settings=None, port=0):
+        return (settings or self.settings)._replace(demo=hub_settings.Demo(port))
+
+    def health(self, hub):
+        r = get(hub.port, HEALTH, self.owner)
+        self.assertEqual(r.status, 200, r.body)
+        return r.json()
+
+    def test_unset_there_is_no_demo_listener_and_health_says_so(self):
+        hub = self.build(self.settings)
+        self.assertEqual((len(hub.listeners), hub.notes), (1, []))
+        hub.start()
+        self.assertEqual(self.health(hub)['demo'],
+                         servehealth.DEMO_OFF % servehealth.DEMO_UNSET)
+        self.assertIs(hub.close(), True)
+
+    def test_a_taken_demo_port_is_a_note_and_the_local_listener_still_serves(self):
+        port = self.taken_port()
+        hub = self.build(self.demoed(port=port))
+        self.assertEqual(len(hub.listeners), 1)
+        self.assertEqual(len(hub.notes), 1, hub.notes)
+        self.assertTrue(hub.notes[0].startswith(
+            'the demo listener is off: cannot listen on 127.0.0.1:%d: ' % port), hub.notes[0])
+        hub.start()
+        for token in (self.owner, self.agent):
+            r = get(hub.port, HEALTH, token)
+            self.assertEqual((r.status, r.json()['demo']),
+                             (200, 'off: ' + servehealth.DEMO_BIND))
+        self.assertEqual(post(hub.port, BASE + '/todos', {'title': 't'}, self.owner).status, 200)
+        self.assertIs(hub.close(), True)
+        self.assertEqual(self.errors(), [])
+
+    def test_status_lines_print_the_demo_line_after_the_tunnel(self):
+        taken = self.taken_port()
+        for settings, line in ((self.demoed(), 'demo: on'),
+                               (self.settings, 'demo: off: hub.demo is not set'),
+                               (self.demoed(port=taken), 'demo: off: ' + servehealth.DEMO_BIND)):
+            with self.subTest(line=line):
+                hub = self.build(settings)
+                hub.start()
+                said = servehealth.status_lines(self.health(hub), NOW)
+                self.assertIs(hub.close(), True)
+                self.assertEqual(said[-2:], ['tunnel: off: ' + tunnel.UNSET, line], said)
+        # an older server's answer, without the field: no line
+        self.assertEqual(servehealth.status_lines({'revision': 1, 'git': None, 'backlog': None,
+                                                   'tunnel': 'on'}, NOW)[-1], 'tunnel: on')
 
 
 if __name__ == '__main__':

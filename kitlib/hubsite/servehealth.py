@@ -1,10 +1,11 @@
 """kitlib.hubsite.servehealth: GET health of the hub server's listeners, and what `hub status`
 prints of it (kitlib.hubsite.serve gives each listener its health_route).
 
-  health_route(api, views, tunnel='', fixed=False)
+  health_route(api, views, tunnel='', fixed=False, demo='')
                                   a listener's route for GET health (below)
   status_lines(health, now=None)  what `hub status` prints for a GET health answer
   TUNNEL_*, WORD_*                the words health's `tunnel` and the tunnel's answer say
+  DEMO_*                          the words health's `demo` says
 
 GET health and the sync's reason (health_route). The Api's health carries no `detail` for
 anyone. The route adds `git.detail`, the reason of a failing sync with scrub() applied, for the
@@ -29,6 +30,9 @@ After Hub.close() was called, `Hub.tunnel` of a hub that had a tunnel listener i
 not TUNNEL_BOUND: the gate is stopped and its keys are no longer asked for. Only `Hub.tunnel`
 says that word; no GET health answer does (a request the close finds in flight on the local
 listener is answered from the stopped gate, so with TUNNEL_BOUND).
+The local listener's 200 answers also carry `demo`, what is of the demo listener
+(kitlib.hubsite.demo): DEMO_ON when it is bound, else DEMO_OFF with DEMO_UNSET or DEMO_BIND.
+The tunnel's fixed answer never carries it.
 
 GET health through the tunnel (health_route with fixed=True, _fixed_health). The tunnel
 listener's answer holds fixed words and no other value: {ok: true, version, store: WORD_OK,
@@ -55,6 +59,10 @@ TUNNEL_BIND = 'the tunnel port could not be bound: the server console says why'
 TUNNEL_FAILED = 'the tunnel listener could not be made: the server console says why'
 # GET health through the tunnel listener: these words and no other value
 WORD_OK, WORD_FAILED, WORD_OFF, WORD_UNKNOWN = 'ok', 'failed', 'off', 'unknown'
+DEMO_ON = 'on'                  # GET health's `demo`, on the local listener only
+DEMO_OFF = 'off: %s'
+DEMO_UNSET = 'hub.demo is not set'
+DEMO_BIND = 'the demo port could not be bound: the server console says why'
 HEALTH_REFUSED = 'health could not be answered'
 
 
@@ -98,14 +106,15 @@ def _fixed_health(status, obj, tunnel):
     return httpd.json_response(200, said)
 
 
-def health_route(api, views, tunnel='', fixed=False):
+def health_route(api, views, tunnel='', fixed=False, demo=''):
     """The route a listener answers GET health with (module docstring, "GET health and the
     sync's reason"): the answer of `api` (an Api), and for the owner role `git.detail` from
     `views` (a SiteViews) when the sync is failing at the step the answer names. `tunnel` is
     added to every 200 answer when given: a text (TUNNEL_OFF with a fixed reason), or a callable
     giving one, asked at each request (_tunnel_state). With `fixed`, the tunnel listener's
     route, the answer is _fixed_health's instead: the Api is asked all the same, and nothing of
-    its answer but a fixed word leaves."""
+    its answer but a fixed word leaves. `demo` (a text) is added to every 200 answer when given
+    and not `fixed`."""
     def route(request):
         # raise_unexpected: as the listener's own Api call, so an error is logged there; and
         # strong, as that call, only for the request its gate marked (httpd.strong_words)
@@ -122,6 +131,8 @@ def health_route(api, views, tunnel='', fixed=False):
                 git['detail'] = detail
         if status == 200 and said and isinstance(obj, dict):
             obj['tunnel'] = said
+        if status == 200 and demo and isinstance(obj, dict):
+            obj['demo'] = demo
         return httpd.json_response(status, obj)
     return route
 
@@ -195,8 +206,9 @@ def status_lines(health, now=None):
     tunnel
     listener in one line (`tunnel: on`, `tunnel: bound, keys not fetched` with the reason in
     brackets when health gave one, or `tunnel: off: ` and why; none when the answer has no such
-    text, as an older server's) and what is unavailable. `now`: an aware datetime (default the
-    UTC clock)."""
+    text, as an older server's), the demo listener in one line (`demo: on` or `demo: off: ` and
+    why; none when the answer has no such text, as an older server's) and what is unavailable.
+    `now`: an aware datetime (default the UTC clock)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     lines = ['revision %s' % health.get('revision')]
     if health.get('store'):
@@ -233,6 +245,9 @@ def status_lines(health, now=None):
     said = health.get('tunnel')
     if isinstance(said, str) and said:
         lines.append('tunnel: %s' % scrub.scrub(said))    # fixed words; scrubbed all the same
+    said = health.get('demo')
+    if isinstance(said, str) and said:
+        lines.append('demo: %s' % scrub.scrub(said))      # fixed words; scrubbed all the same
     missing = health.get('unavailable')
     if isinstance(missing, dict) and missing:
         lines.append('unavailable: %s' % ', '.join('%s (%s)' % (k, missing[k])

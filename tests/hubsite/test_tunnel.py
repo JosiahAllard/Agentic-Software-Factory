@@ -1004,15 +1004,18 @@ class TunnelHealthTest(TunnelCase):
                                        'backlog_timer_running', 'code', 'corrupt', 'git', 'jobs',
                                        'ok', 'push', 'revision', 'store', 'unavailable',
                                        'version', 'watcher'])
-        # byte for byte: the Api's own answer, git's reason for the owner, and `tunnel` last
+        # byte for byte: the Api's own answer, git's reason for the owner, then `tunnel` and
+        # `demo` last (this hub sets no hub.demo)
         obj['git']['detail'] = GIT_WHY
         obj['tunnel'] = 'on'
+        obj['demo'] = 'off: hub.demo is not set'
         r = get(self.lport, HEALTH, self.owner)
         self.assertEqual(r.body, httpd.json_response(200, obj).body)
         self.assertEqual((r.json()['store'], r.json()['git']), (store, self.sync.status()))
         # the agent is told neither the folder nor git's reason
         status, obj = self.hub.api.call('GET', HEALTH, auth.AGENT)
         obj['tunnel'] = 'on'
+        obj['demo'] = 'off: hub.demo is not set'
         r = get(self.lport, HEALTH, self.agent)
         self.assertEqual(r.body, httpd.json_response(200, obj).body)
         self.assertNotIn('store', r.json())

@@ -521,7 +521,8 @@ class SelfCheckCase(unittest.TestCase):
     def test_the_default_scratch_hub_is_the_machines_on_a_temp_store_and_tokens_with_no_parts(self):
         from kitlib.hubclient import settings as settings_module
         machine = hub_settings.settings(None)._replace(
-            port=8790, store=os.path.join(tempfile.gettempdir(), 'the-machine-store'), push=True)
+            port=8790, store=os.path.join(tempfile.gettempdir(), 'the-machine-store'), push=True,
+            demo=hub_settings.Demo(8792))
         asked, built = [], []
 
         def machine_sources(**kw):
@@ -548,8 +549,9 @@ class SelfCheckCase(unittest.TestCase):
         self.assertTrue(os.path.basename(tmp).startswith('hub-self-check-'))
         self.assertEqual(settings.store, os.path.join(tmp, 'store'))
         self.assertEqual(src.tokens, os.path.join(tmp, 'tokens'))
-        self.assertEqual((settings.port, settings.push, settings.access),
-                         (0, False, hub_settings.Access()))
+        # no demo listener either: the scratch hub never binds the machine's demo port
+        self.assertEqual((settings.port, settings.push, settings.access, settings.demo),
+                         (0, False, hub_settings.Access(), None))
         self.assertEqual((src.backlog, src.lock, src.push, src.push_dir, src.jobs),
                          (None, None, None, None, []))
         self.assertFalse(os.path.exists(tmp), 'its temp folder is removed')

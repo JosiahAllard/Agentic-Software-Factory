@@ -179,6 +179,16 @@ class VerdictTools(Case):
         payload = self.ok('verdict_carry', server, checkout=self.main, branch='kit/a')
         self.assertEqual((payload['code'], payload['lines']), (1, ['NOT QUEUED: kit/a']))
 
+    def test_a_server_with_no_readers_refuses_verdict_add_and_queues_nothing(self):
+        server = srv.Server('kit-land', environ=dict(COORD))          # no load_adapter
+        self.assertIsNone(server.caller.readers)
+        payload = self.ok('verdict_add', server, **self.entry())
+        self.assertEqual(payload['code'], 2, payload)
+        self.assertEqual(len(payload['lines']), 1)
+        self.assertTrue(payload['lines'][0].startswith('REFUSED: this server was built with no '
+                                                       'review host readers'), payload)
+        self.assertIsNone(self.queued())
+
     def test_verdict_carry_answers_as_verdict_py_carry(self):
         self.ok('verdict_add', **self.entry())
         payload = self.ok('verdict_carry', checkout=self.main, branch='kit/a')

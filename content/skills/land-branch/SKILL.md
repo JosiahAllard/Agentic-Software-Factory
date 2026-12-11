@@ -5,7 +5,7 @@ description: Use as a coordinator or lander before queueing a branch for landing
 
 # Land a branch
 
-Submit each LAND at once. A session with the kit-land tools (coordinator, lander) uses each tool first, the CLI as fallback: same checks, lines and exit codes; `checkout` is the main checkout; the session is the server's, never an argument.
+Submit each LAND at once. A session with the kit-land tools uses each tool first, the CLI as fallback: same checks, lines and exit codes. `verdict_add` and `verdict_carry` are the coordinator's only (the verdict-queue row refuses a lander); a lander uses land_submit, land_result, gate_run and gate_result. `checkout` is the main checkout (gate_run: a linked worktree); the session is the server's, never an argument.
 
 ## 1. Queue the verdict
 

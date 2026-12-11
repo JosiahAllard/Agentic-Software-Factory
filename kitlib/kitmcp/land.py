@@ -20,7 +20,8 @@ result waits at most detached.RESULT_WAIT_S, then answers PENDING (code 7); code
 SUPERSEDED gate and a refusal, told apart by the first word. The verdict tools check the roles.py
 row VERDICT_ROW themselves (server.row_refusal: verdict.py checks no role) and need the server's
 session (PM_KIT_SESSION_NAME), the session a queued verdict names; no tool takes a session. The
-review host's readers are the Caller's (Caller.readers). The tool files are kitroot.tool's, the
+review host's readers are the Caller's (Caller.readers); a Server given none refuses verdict_add
+(code 2). The tool files are kitroot.tool's, the
 kit this kitlib is in. Every shared call gets the Server's environment (Caller.environ).
 """
 from kitlib.mcpwire import ToolError
@@ -138,6 +139,10 @@ def t_verdict_add(args, caller):
     top, common_dir, why = _queue_place(args, caller)
     if not common_dir:
         return _no_repo(top, why)
+    if caller.readers is None:      # an entry that passed no load_adapter: no review evidence read
+        return result(2, ['REFUSED: this server was built with no review host readers (its entry '
+                          'passed no adapter loader), so the review cannot be checked; nothing was '
+                          'queued'])
     entry = {k: args[k] for k in ('branch', 'tip', 'verdict', 'risk', 'reviewer', 'reviewer_model',
                                   'reviewer_id', 'author', 'range')}
     entry.update(session=caller.session, records=list(args.get('records') or []))

@@ -20,14 +20,14 @@ an op approval used (below). Decide and consume take the `if_version` the caller
 pinned to it, and an ApprovalError is answered as a HubError of its code and field. POST
 approvals/{id}/delete (AGENT) withdraws a request still undecided (pending, or
 expired undecided: a decided one is `conflict`, field status): the body gives `from` (a
-coordinator session of the approval's repo, Api.coordinator_keys: a claim, as approvals store
-no requester) and `if_version`; an approval whose repo has no configured coordinator is
+coordinator session of the approval's repo, Api.coordinator_keys: its name or an agent entry
+with no `by`, never an extra session; a claim, as approvals store no requester) and `if_version`; an approval whose repo has no configured coordinator is
 `forbidden`, field from. A file request may give `record` {repo, id} (checked as a question's, _bound): the record
 waits on the owner until the approval is decided (park_item, `until: owner approval:A-n
 decided`), and the withdrawal drops that line (unpark_item); an op request takes none. POST
 approvals/{id}/supersede (AGENT) marks a decided approval nobody consumed superseded
 (approvals.supersede_fields): the body gives `from` (a coordinator session of the approval's
-repo, Api.coordinator_keys: a claim, as for a withdrawal), `by` (the approval that replaces it,
+repo, Api.coordinator_keys, never an extra session: a claim, as for a withdrawal), `by` (the approval that replaces it,
 which must exist, or a commit this machine's checkout of the repo has on main as last fetched,
 approvals.on_main) and `if_version`; it leaves pending and is never consumed. GET approvals/{id}/verify
 (AGENT, query repo, head, files as JSON {path: blob} and an optional commit) answers
@@ -61,8 +61,8 @@ def _approval(make, *args):
 
 def _coordinator_claim(api, b, doc_id, d, what):
     """The `from` b gives, checked against the coordinator sessions of d's repository
-    (Api.coordinator_keys): refused `forbidden`, field from, when it is none of them, or when
-    the repository has none. A claim, as _creator's: all agents share one token."""
+    (Api.coordinator_keys: its name or an agent entry with no `by`): refused `forbidden`, field
+    from, when it is none of them (an extra session is none), or when the repository has none. A claim, as _creator's: all agents share one token."""
     claimed = b['from'].strip()
     allowed = api.coordinator_keys(d.get('repo'))
     if claimed not in allowed:
@@ -219,7 +219,8 @@ def approvals_delete(api, req):
 
 
 def approvals_supersede(api, req):
-    """A coordinator session of the approval's repository (coordinator_keys) marks a decided
+    """A coordinator session of the approval's repository (coordinator_keys: never an extra
+    session) marks a decided
     approval nobody consumed superseded by another approval or a commit on main
     (approvals.supersede_fields, on_main). The `from` is a claim (_coordinator_claim), checked
     before anything else about the approval is said; the decision and the stored status

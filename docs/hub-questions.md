@@ -96,8 +96,9 @@ record closes nothing, since a closing cannot be undone. The question becomes `d
 `done_why` `record <how>: <repo>:<id>`, pinned to the version read, so an answer that arrived first stays
 and is filed as below. It is not pending for anyone and takes no new answer or promote. The owner's hub moves its
 card to the done ones, saying `<done_why>, no answer needed`, with no answer box; `questions` lines it `(done by the hub:
-<done_why>)`. Its asker is told once by push, or the record's coordinator when it is not running
-(docs/hub-push.md "Push notifications", `ended`); nothing else tells it. An answer the owner gave
+<done_why>)`. Its asker is told once by push, or, when it is not running, its stand-in: its `by`
+coordinator, else the record's coordinator, which tells the asker when it starts it (docs/hub-push.md
+"Push notifications", `ended`); nothing else tells it. An answer the owner gave
 before the hub saw the end is filed as "Filing the answer" says: `not_found` (the record is completed
 or gone) leaves it `answered`, pushed to its asker as an answer not filed.
 
@@ -232,9 +233,11 @@ hub marks the question done itself once its asker has it, and nobody has to (`ki
   stay as they are, for their asker.
 - When: never in the filing's own write. The push worker writes it once the asker has the answer: its
   pick-up (`pending --for` or `wait --pending --for` hands it over), or the first written try of a push
-  sent to it once; an asker that picked it up before the push fired has it at once. When the push goes
-  to a stand-in (the record's coordinator), the asker is still owed it, unsent: it is done once the
-  asker reads it, and the stand-in's push runs its course first. An asker that never reads it leaves it `filed` (no gave-up line for it).
+  sent to it once; an asker that picked it up before the push fired has it at once. When the asker is
+  not running the push goes to a stand-in (its `by` coordinator, else the record's coordinator), which
+  takes it up: it starts the asker or acts on the answer itself (docs/hub-push.md "Push
+  notifications"). The asker is still owed it, unsent: it is done once the asker reads it, never by the
+  stand-in, and the stand-in's push runs its course first. An asker that never reads it leaves it `filed` (no gave-up line for it).
 - How: status `done`, `done_by` `hub`, `done_why` `filed into <repo>:<id>`, `done_at`, via `hub-push`,
   pinned to the version the question had when its push fired: a new answer, a promote, the asker's own
   log or done, or any other write since wins, the question stays as it is and the server logs `push: Q-n

@@ -59,7 +59,7 @@ Verbs (the docstrings of `kitlib/hubsite/cli/` are the source), with the line ea
 | `approvals [--status S] [--repo R]` | `A-1 pending [repo] title` |
 | `approvals show A-1` | status, repo, head, title, reason, then `<path> <base_blob> -> <blob>` per file |
 | `approvals add --title T --file PATH CONTENT_FILE [--file ...] [--checkout DIR] [--repo R] [--head SHA] [--reason TEXT]` | `REQUESTED A-001` (docs/hub-approvals.md "approvals/A-NNN") |
-| `approvals withdraw A-1 --from KEY --if-version V` | `WITHDRAWN A-1`; KEY a coordinator session of the approval's repository |
+| `approvals withdraw A-1 --from KEY --if-version V` | `WITHDRAWN A-1`; KEY a coordinator session of the approval's repository (an agent entry with no `by`) |
 | `pending [--for KEY]` | `<kind> <id> [repo] from=<key> [class=C] title` |
 | `wait [--since REV] [--timeout S] [--pending [--for KEY] [--except ID ...]]` | `HUB <rev> <kind> <id> from=<key> <title>` (pending) or `HUB <rev> <collection> <id> <op> <status>`; `HUB <rev> reset: the store is behind --since; read it again` after a reset |
 | `validate [--store PATH]` | `VALIDATE <LEVEL> <document> <field>: <message> [<code>]` |
@@ -83,7 +83,8 @@ Notes on the table:
   to-do was posted with (`kitlib.hubsite.api.Api.pending`). An approval has no `from`: it is for the
   coordinator of its repository, the configured repository whose origin remote is the approval's
   `repo`, keyed by the first of that repository's coordinator keys (its name first, then its
-  coordinator sessions in sessions.json) that is in sessions.json, else the first of them. A story is
+  coordinator sessions in sessions.json, agent entries with no `by`: an extra session is never one)
+  that is in sessions.json, else the first of them. A story is
   for the coordinator of the configured repository it names, or the kit's for the PM folder's name
   (`Api.named_keys`, the one rule the push keeps too). An item with none
   (the owner's own, or an older hub's stored with no `from`) is for nobody: `--for` never lists it,
@@ -105,10 +106,12 @@ note when it is not `ok` (docs/pm-start.md).
 
 Each pending item is its `from` key's until it is handled, whether or not that session can be reached
 now: nothing hands it to another session, and nothing falls to anyone else (owner,
-2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). Only the push of an answer or a done
-mark whose creator is not running goes once, for information, to its repository's live coordinator
-(Q-2626, owner, 2026-12-08; docs/hub-push.md "Push notifications"); the item stays its creator's,
-and the coordinator acts on nothing in it. It stays on the owner's hub, and a
+2026-12-02; "Routes" in the `kitlib/hubsite/api.py` docstring). Only the push of an answer, an
+ended question or a done mark whose creator is not running goes once to a stand-in: its `by`
+coordinator, else its repository's live coordinator (Q-2659, owner, 2026-12-11, replacing Q-2626;
+docs/hub-push.md "Push notifications"). The stand-in takes it up: it starts the creator or acts on
+the item itself and tells the creator what it did when it starts it; it never acks, picks up or
+marks the item done, which stays its creator's. It stays on the owner's hub, and a
 session with the same key reads it at `pending --for <key>`:
 - An item with a `from`, a to-do's free-text name included, is listed under that name. One with none,
   or the owner's, is nobody's: it stays on the owner's hub until the owner handles it.
@@ -127,7 +130,8 @@ session with the same key reads it at `pending --for <key>`:
   and answers ok, with its version and `done_by` `hub`; the `from` check comes first, so another key is
   still `forbidden`.
 - A decided approval is for its repository's coordinator, and only a coordinator session of that
-  repository withdraws or supersedes one; a repository with no configured coordinator leaves it to the
+  repository (its name or an agent entry with no `by`; an extra session is refused) withdraws or
+  supersedes one; a repository with no configured coordinator leaves it to the
   owner. It stops being pending with no write: once consumed, at its expiry, or 24 hours after a
   denial.
 - A submitted story is for the coordinator of the repository it names; it stops being pending when that

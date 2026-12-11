@@ -98,6 +98,7 @@ class ApiCase(unittest.TestCase):
         # more: the error's own keys past code, field and message (a schedule conflict names its id)
         before = self.store.snapshot()
         status, obj = self.call(method, path, role, body, query, **kw)
+        self.assertIn('error', obj, 'not refused')
         self.assertEqual(obj['error']['code'], code, obj)
         self.assertEqual(status, api.STATUS[code])
         self.assertIs(obj['ok'], False)
@@ -3303,6 +3304,39 @@ def finding(**kw):
            'started': '2026-01-02T03:04:05Z'}
     out.update(kw)
     return out
+
+
+class CoordinatorEntriesTest(ApiCase):
+    """With no coordinators hook, Api derives a repository's coordinator sessions from
+    sessions.json's entries itself: an agent entry with no `by`
+    (kitlib.launcher.state.repo_coordinators' rule); starter gives an extra's `by`
+    (docs/hub-push.md "Who hears")."""
+
+    def setUp(self):
+        ApiCase.setUp(self)
+        entries = [('kitc', {'agent': True, 'repo': 'Kit'}),
+                   ('xtra', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: list(entries))
+        sessions.start()
+        self.addCleanup(sessions.stop)
+        self.api = api.Api(self.store, clock=CLOCK, session_keys=KNOWN,
+                           schedule_repos=lambda: [('kit', '', 'Kit')],
+                           repo_name={'example.org/kit': 'Kit'}.get, kit_key=lambda: 'Kit',
+                           pm_folder=lambda: '')
+
+    def test_an_extra_is_none_of_its_repositorys_coordinator_sessions(self):
+        self.assertEqual(self.api.coordinator_keys('example.org/kit'), ['Kit', 'kitc'])
+        self.assertEqual(self.api.named_keys('kit'), ['Kit', 'kitc'])
+        self.assertEqual(self.api.kit_session_keys(), ['kitc', 'Kit'])
+
+    def test_starter_is_an_extras_by_and_empty_for_any_other(self):
+        self.assertEqual([self.api.starter(k) for k in ('xtra', 'kitc', 'ghost')],
+                         ['kitc', '', ''])
+
+        def unreadable():
+            raise OSError('sessions.json')
+        self.api.coordinator_entries = unreadable
+        self.assertEqual(self.api.starter('xtra'), '')
 
 
 class SettingsTest(ApiCase):

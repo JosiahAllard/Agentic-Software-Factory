@@ -100,16 +100,21 @@ class Follow(unittest.TestCase):
         checkout = tempfile.mkdtemp(prefix='headerfollow-kit-')
         self.addCleanup(shutil.rmtree, checkout, True)
         self.assertFalse(headerfollow.note(checkout, self.payload))
-        # a Codex plugin cache copy holds the marker but is named by its version: a headers/
-        # folder beside it is a broken plugin version to Codex, which then loads no pm-kit plugin
-        cache_copy = self.kit('0.4.0-main.8522')
-        os.makedirs(cache_copy)
-        with open(os.path.join(cache_copy, plugin_layout.MARKER), 'w') as fh:
-            fh.write('{}')
-        self.assertFalse(headerfollow.note(cache_copy, self.payload, event='SessionStart'))
         for bad in ({}, {'session_id': '../x'}, {'session_id': 7}, 'not a dict'):
             self.assertFalse(headerfollow.note(self.kit(OLD), bad))
         self.assertFalse(headerfollow.note(self.kit(OLD), self.payload, agent='a/b'))
+        self.assertFalse(os.path.isdir(os.path.join(self.root, headerfollow.HEADERS)))
+
+    def test_a_header_from_a_host_plugin_cache_copy_is_not_noted(self):
+        # a Codex plugin cache copy holds the marker but is named by its version: a headers/
+        # folder beside it made Codex load no pm-kit plugin. A name holding a 12-hex run is no
+        # export either: the whole name must be one
+        for name in ('0.4.0-main.8522', '1.0.0-abcdef012345'):
+            cache_copy = self.kit(name)
+            os.makedirs(cache_copy)
+            with open(os.path.join(cache_copy, plugin_layout.MARKER), 'w') as fh:
+                fh.write('{}')
+            self.assertFalse(headerfollow.note(cache_copy, self.payload, event='SessionStart'), name)
         self.assertFalse(os.path.isdir(os.path.join(self.root, headerfollow.HEADERS)))
 
     def test_a_session_start_drops_old_records_and_a_subagent_start_does_not(self):

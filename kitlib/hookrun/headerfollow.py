@@ -31,8 +31,8 @@ undoes the line. A startup SessionStart keeps its own folder.
                                  digits, the guard's EXPORT_NAME_RE), write the folder to
                                  <export root>/headers/<key>; at a SessionStart, drop records
                                  older than MAX_AGE_DAYS first. Nothing for a kit checkout or a
-                                 host's plugin cache copy (Codex's <version> folder: Codex reads any
-                                 folder beside it as a broken plugin version and loads no plugin)
+                                 host's plugin cache copy (Codex's <version> folder: a headers/
+                                 folder beside it was seen to make Codex load no pm-kit plugin)
   line(kit, payload, agent, environ)   at a tool event: the line naming the kit folder the guard
                                  names (advice_kit) when this session's or agent's record names
                                  another folder, and that folder is gone or the record is at

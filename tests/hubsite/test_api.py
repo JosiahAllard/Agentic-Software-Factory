@@ -3305,6 +3305,35 @@ def finding(**kw):
     return out
 
 
+class CoordinatorEntriesTest(ApiCase):
+    """With coordinator_entries and no coordinators hook, Api derives a repository's coordinator
+    sessions itself: an agent entry with no `by` (kitlib.launcher.state.repo_coordinators' rule);
+    starter gives an extra's `by` (docs/hub-push.md "Who hears")."""
+
+    def setUp(self):
+        ApiCase.setUp(self)
+        self.entries = [('kitc', {'agent': True, 'repo': 'Kit'}),
+                        ('combat', {'agent': True, 'repo': 'Kit', 'by': 'kitc'})]
+        self.api = api.Api(self.store, clock=CLOCK, session_keys=KNOWN,
+                           schedule_repos=lambda: [('kit', '', 'Kit')],
+                           repo_name={'example.org/kit': 'Kit'}.get, kit_key=lambda: 'Kit',
+                           pm_folder=lambda: '', coordinator_entries=lambda: list(self.entries))
+
+    def test_an_extra_is_none_of_its_repositorys_coordinator_sessions(self):
+        self.assertEqual(self.api.coordinator_keys('example.org/kit'), ['Kit', 'kitc'])
+        self.assertEqual(self.api.named_keys('kit'), ['Kit', 'kitc'])
+        self.assertEqual(self.api.kit_session_keys(), ['kitc', 'Kit'])
+
+    def test_starter_is_an_extras_by_and_empty_for_any_other(self):
+        self.assertEqual([self.api.starter(k) for k in ('combat', 'kitc', 'ghost')],
+                         ['kitc', '', ''])
+
+        def unreadable():
+            raise OSError('sessions.json')
+        self.api.coordinator_entries = unreadable
+        self.assertEqual(self.api.starter('combat'), '')
+
+
 class SettingsTest(ApiCase):
     """POST settings (the owner's) and GET settings (anybody's): docs/hub-records.md
     "settings/<setting>"."""

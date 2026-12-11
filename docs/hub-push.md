@@ -3,8 +3,9 @@
 ### Push notifications
 
 When the owner answers a question or marks a to-do done, the server tells the session that asked, so
-it does not have to be waiting, or, when that session is not running, its repository's live
-coordinator, for information ("Who hears") (`kitlib/hubsite/push.py` docstring is the source). It is not the
+it does not have to be waiting, or, when that session is not running, a live stand-in that takes
+it up: its `by` coordinator, else its repository's live coordinator ("Who hears")
+(`kitlib/hubsite/push.py` docstring is the source). It is not the
 store's git push (the `push` setting).
 
 - Who runs it: `hub.py serve` on the live store asks the host adapter for its delivery (`push(settings)`;
@@ -30,21 +31,32 @@ store's git push (the `push` setting).
 - Who hears: the item's `from` alone. An item with none, or the owner's own, is pushed to nobody: it
   stays on the owner's hub until it is handled. The item waits for its key (owner, 2026-12-02), but
   the push of an answer (`answered`), an ended record (`ended`) or a done mark (`done`) whose creator is not running goes once
-  to a stand-in: the first live coordinator of the record's repository, then of the item's repo
-  (`push.py` `_live_session`: `Api.named_keys`, then `Api.coordinator_keys`, then the name), with
-  the entry's `coordinator` flag (Q-2626, owner, 2026-12-08). Its text is for information only
-  ("It was asked/added by <from>, which is not running: hub view <id>. For your information, no
-  ack needed."): never `todo ack`, `questions done` or `pending --for`, and the item stays its
-  creator's. With nobody live it goes to its creator all the same. Liveness is read once, when the
+  to a stand-in: the coordinator that starts the creator (its sessions.json `by`, `Api.starter`),
+  else the first live coordinator of the record's repository, then of the item's repo (`push.py`
+  `_live_session`: `Api.named_keys`, then `Api.coordinator_keys`, then the name), with the entry's
+  `coordinator` flag (Q-2659, owner, 2026-12-11, replacing Q-2626's "for information"). The
+  stand-in takes it up: its text opens "You stand in for <from>, which is not running: this is
+  yours to take up.", then the event's own sentence and its step (a filed or unbound answer: start
+  <from>, or act on it yourself and tell <from> what you did when you start it; a filing the hub
+  tries again: nothing to do yet, the `filed` push follows; a final filing failure: start <from>
+  to handle it, or act on it yourself, only <from> marks it done `--unfiled`; an ended question:
+  tell <from> when you start it and replan what waited on it; a done to-do: verify each step,
+  then start <from> or take up the follow-on yourself), and ends "Never ack it, pick it up or mark
+  it done: it stays <from>'s (hub view <id>)." It never says `todo ack`, `questions done` or
+  `pending --for`: the item stays its creator's, and auto-done still waits for the creator's own
+  read. With nobody live it goes to its creator all the same. Liveness is read once, when the
   push fires: a creator that starts after its stand-in was told reads the item at its start
   (`pending --for`); nothing re-checks. An answer whose filing failed (`filing` set, the
   `answered` event again) goes to its asker even when the asker picked the answer up while it
   was being filed (then once), naming "not filed into <repo>:<id> (<code>)": a final code
   (`api.FINAL_FILING`) says `questions done <id> --unfiled "<why>" --why "<what you did>" --from <key>
   --if-version N` (or log it `--unfiled`); any other says the hub files it again. A stand-in is
-  only ever a coordinator key (never a repo name tried as it is), and its items past MAX_ITEMS are
-  named by id for information, never `pending --for` it. For an approval, its repository's
-  coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
+  only ever a coordinator key (never a repo name tried as it is, nor a sibling extra session), and
+  its items past MAX_ITEMS are named by id ("+N more you stand in for (not running), each yours
+  to take up: hub view ..."), never `pending --for` it. A repository's coordinator session is an
+  agent entry of sessions.json with no `by` (`Api.coordinators`, the rule of
+  `kitlib.launcher.state.repo_coordinators`): an extra session is never one. For an approval, its
+  repository's coordinator (docs/hub-pm.md "Who handles a pending item"): the first live key of
   `Api.coordinator_keys` (the repository's name, then its coordinator sessions, as the kit's `kit`),
   with none live its first coordinator session, else the name (`push.py` `_coordinator`); for a story,
   the coordinator of the configured repository it names, or the kit's for the PM folder's name
@@ -61,9 +73,10 @@ store's git push (the `push` setting).
   - `freed` (the record was parked or blocked and is now open) and `held` (the record still waits on
     more): one recipient, by who is live (the delivery's `resolve`; a delivery with no `resolve` counts
     as none live, and a key whose `resolve` raises as not live, logged; `push.py` `_live_session`): the
-    asker while it is live, until it picks it up; else the coordinator of the record's repository or of
-    the question's repo (each through the coordinator keys an approval's push uses, `Api.coordinator_keys`,
-    then as it is) while one is live, sent once; else the asker all the same (it also reads it at
+    asker while it is live, until it picks it up; else its `by` coordinator (`Api.starter`), then the
+    coordinator of the record's repository or of the question's repo (each through the coordinator
+    keys an approval's push uses, `Api.coordinator_keys`, then as it is) while one is live, sent once
+    to take up ("Who hears"); else the asker all the same (it also reads it at
     its next start). Until 2026-10-27 `held` went to nobody and `freed` only to the PM (a role since retired), on the
     assumption that a live session would find the answer by itself; live coordinators did not, and owner
     answers sat unread (KIT-HUB-FILED-ANSWER-NO-PUSH).
@@ -83,15 +96,16 @@ store's git push (the `push` setting).
   ledger-ops), then `hub questions log <id> --if-version N`, which acknowledges it. A `freed` or `held` line says
   first what the filing did: `frees record <repo>:<id>` (open to take up), or `does not free record
   <repo>:<id>: the record stays as it was (still parked or blocked if it was), so do not take it up as
-  freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a coordinator,
-  `hub view <id>` with no ack needed (it names the asker that is not running).
+  freed`; then read it (`hub pending --for <asker>`, which acknowledges it), or, to a stand-in, the
+  step to take it up and `hub view <id>` ("Who hears").
 - **An ended record** (`ended`): the hub's refile job (docs/hub-questions.md "A question bound to a
   record") closes an open bound question whose record is completed (closed, retired or deleted): status
   `done`, `done_by` `hub-ended`. Its asker is told once, naming the record and how it ended (`Record
   <repo>:<id> ended (closed) with this question still open: ... no answer is coming. Stop waiting on
-  it: hub view <id>`), or, when the asker is not running, the first live coordinator of the record's
-  repository or the question's repo, for information (`push.py` `_live_session`, the stand-in rule of
-  "Who hears"); with nobody live it goes to the asker all the same. Only a written try acknowledges
+  it: hub view <id>`), or, when the asker is not running, its stand-in (its `by` coordinator, else
+  the first live coordinator of the record's repository or the question's repo: `push.py`
+  `_live_session`, "Who hears"), which tells the asker when it starts it and replans what waited
+  on it; with nobody live it goes to the asker all the same. Only a written try acknowledges
   it. This push is the only way the asker learns of it: a done question is not pending, so it is not
   read at the asker's next start. An undelivered one is retried on the usual schedule until it gives up
   (24 hours); `hub view <id>` shows the question after that. An answer the owner gave before the hub
@@ -161,7 +175,8 @@ store's git push (the `push` setting).
   `bgfail`, `overrun`, `idle`, `stopped`), each owed once per
   detail, so two records unblocked in one round are two pushes: `[hub push] job <name> <word>
   detail:<detail> route:<key> attempt:<k>`, to the coordinator of the configured repository the
-  detail's first field names. `idle` and
+  detail's first field names (`push.py` `_job_to`: `Api.named_keys`, so never an extra session;
+  the `_coordinator_named` walk, or the first live key for a `LIVE_ONLY` word). `idle` and
   `stopped` (`<repo>:<session>`) go to a live coordinator only (`push.LIVE_ONLY`): with none live, or a
   host with no key-resolving `resolve`, they are dropped at once, logged, not retried. Every
   other word, and one whose repository has no coordinator, is pushed to nobody: the job's health block

@@ -2272,6 +2272,12 @@
   },
   {
    "from": "kitmcp",
+   "to": "coordstate",
+   "kind": "build",
+   "why": "apps uses work"
+  },
+  {
+   "from": "kitmcp",
    "to": "docs",
    "kind": "build",
    "why": "apps uses services"

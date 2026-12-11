@@ -902,7 +902,9 @@ class KitGrant(unittest.TestCase):
         role grants: `capabilities: all` too."""
         for name, params, row in (('backlog_retire', {'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'}, 'close-held'),
                                   ('backlog_close', {'checkout': self.w.wt, 'id': 'A-1', 'reason': 'done'}, 'close-held'),
-                                  ('backlog_unblock', {'checkout': self.w.wt, 'id': 'A-1'}, 'unblock-owner')):
+                                  ('backlog_unblock', {'checkout': self.w.wt, 'id': 'A-1'}, 'unblock-owner'),
+                                  ('backlog_set', {'checkout': self.w.wt, 'id': 'A-1', 'priority': 4,
+                                                   'priority_by': 'agent'}, 'set-price-owner')):
             for role in ('pm', 'recorder'):
                 with self.subTest(tool=name, role=role):
                     d = decide(self.mcp('kit-records', name, role, params=params), self.w.ctx())
@@ -930,11 +932,22 @@ class KitGrant(unittest.TestCase):
                          ('allow', None))   # another server: not a records write
 
     def test_a_main_session_records_call_is_left_to_the_server(self):
-        """Only a subagent is refused here; the owner's session and a marked main session reach the
-        server, which refuses an owner row on this path for every caller (kitlib.backlog.write)."""
+        """Only a subagent the host tells apart is refused here; the owner's session, a marked main
+        session and a call Codex cannot tell apart (hookrun.UNIDENTIFIED, agent_role the mark) reach
+        the server, which refuses an owner row on this path for every caller against the record it
+        reads (kitlib.backlog.write)."""
+        from hosts.codex.adapter import ADAPTER as CODEX
+        from kitlib.hookrun import main as hookrun
         a = self.mcp('kit-records', 'backlog_retire', params={'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'})
         self.assertEqual(self.verdict(a, environ={}), ('allow', None))
         self.assertEqual(self.verdict(a, environ={context.ROLE_ENV: 'recorder'}), ('allow', None))
+        env = {context.ROLE_ENV: 'recorder'}
+        for name, params in (('backlog_set', {'checkout': self.w.wt, 'id': 'A-1', 'priority': 4, 'priority_by': 'agent'}),
+                             ('backlog_retire', {'checkout': self.w.wt, 'id': 'A-1', 'why': 'gone'})):
+            with self.subTest(codex=name):
+                a = hookrun.unidentified(CODEX, self.mcp('kit-records', name, profile=CODEX.profile, params=params), env)
+                self.assertEqual((a.agent, a.agent_role), (hookrun.UNIDENTIFIED, 'recorder'))
+                self.assertEqual(self.verdict(a, environ=env, profile=CODEX.profile), ('allow', None))
 
     def test_codex_names_and_its_unmarked_chat(self):
         """Codex's names (mcp__<server>__<tool>); its unmarked chat is never the owner, so it is

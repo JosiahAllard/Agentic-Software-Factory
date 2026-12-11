@@ -187,8 +187,23 @@ class Writes(Case):
         self.assertIn('`close-held`', err['message'])
         self.assertIn("the owner's own included", err['message'])
         self.assertEqual(self.tip(), before)
+        # a coordinator's price of the owner-held record (the call the Codex hook leaves to the server)
+        err = self.error(self.server({sessionmark.ENV: 'coordinator'}), 'backlog_set', 'refused', id='FOO',
+                         priority=4, priority_by='agent')
+        self.assertIn('`set-price-owner`', err['message'])
+        self.assertEqual(self.tip(), before)
         self.cli('close', 'FOO', '--reason', 'the work is finished')
         self.assertNotEqual(self.tip(), before)
+
+    def test_a_coordinator_prices_an_agent_priced_record(self):
+        """A coordinator-marked server's price of a record with no owner hold or price is written
+        (set-price, a lead's row): the call the Codex hook leaves to the server."""
+        self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
+        self.ok(self.server({sessionmark.ENV: 'coordinator'}), 'backlog_set', id='FOO', priority=4,
+                priority_by='agent')
+        shown = [l.strip() for l in self.record('FOO')]
+        self.assertIn('priority: 4', shown)
+        self.assertIn('priority_by: agent', shown)
 
     def test_a_block_with_no_end_gets_the_end_refusal(self):
         """The server's block meets plan.hold_end_error as the CLI's does, and writes nothing."""

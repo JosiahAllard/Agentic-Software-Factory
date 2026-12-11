@@ -348,8 +348,9 @@ class Manifests(unittest.TestCase):
         for rel in ('.claude-plugin/plugin.json', 'hosts/claude/shell/packs/creative/.claude-plugin/plugin.json'):
             with open(os.path.join(ROOT, *rel.split('/')), encoding='utf-8') as f:
                 claude |= set(json.load(f)['mcpServers'])
-        # less kit-coord: on Codex only through the controller registry (docs/mcp-port.md "Owner decisions" Q2)
-        self.assertEqual(codex, claude - {'kit-coord'})
+        # less kit-coord and kit-land, both Claude-only: on Codex only through the controller
+        # registry (docs/mcp-port.md "Owner decisions" Q2)
+        self.assertEqual(codex, claude - {'kit-coord', 'kit-land'})
         self.assertEqual(codex, {'machine-lock', 'hub', 'blender', 'comfy', 'kit', 'kit-records', 'kit-git'})
 
     def test_the_hook_events_must_match_hosts_json(self):

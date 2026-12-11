@@ -140,12 +140,12 @@ class Ceiling(Case):
 class VerdictTools(Case):
 
     def test_verdict_add_queues_with_the_servers_session(self):
-        payload = self.ok('verdict_add', **self.entry(records=['KIT-X']))
+        payload = self.ok('verdict_add', **self.entry(records=['EX-1']))
         self.assertEqual((payload['code'], payload['lines'][-1]), (0, 'QUEUED kit/a %s' % self.tip),
                          payload)
         got = self.queued()
         self.assertEqual((got['session'], got['reviewer_id'], got['records']),
-                         (SESSION, 'agent-r1', ['KIT-X']))
+                         (SESSION, 'agent-r1', ['EX-1']))
         # agent_code_review, then (none made) agent_models and agent_verdict: each ask loads
         self.assertEqual(self.loads, [1, 1, 1])
 
@@ -160,7 +160,7 @@ class VerdictTools(Case):
         self.assertEqual(self.loads, [])                # no reader asked for a malformed entry
 
     def test_a_non_string_record_is_invalid(self):
-        err = self.error('verdict_add', 'invalid', **self.entry(follow_ups=['KIT-X', 3]))
+        err = self.error('verdict_add', 'invalid', **self.entry(follow_ups=['EX-1', 3]))
         self.assertEqual(err['field'], 'follow_ups')
         self.assertIsNone(self.queued())
 

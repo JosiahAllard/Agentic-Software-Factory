@@ -115,6 +115,9 @@ ACTIONS = collections.OrderedDict([
     # A rulings-ledger entry over MCP (kit-records ledger_add, kitlib/kitmcp/records.py checks it;
     # no backlog.py verb takes it). LOW: the backlog audit expects no line for it.
     ('ledger-add', Row(('ledger-add',), LOW, LEADS, (), ())),
+    # The verdict queue over MCP (kit-land verdict_add and verdict_carry; kitlib/kitmcp/land.py
+    # checks it; verdict.py checks no role). LOW: the backlog audit expects no line for it.
+    ('verdict-queue', Row(('verdict-add', 'verdict-carry'), LOW, LEADS, (), ())),
     # A raw write: a direct edit of a record file or a ref write (refs/backlog, git update-ref),
     # judged at the write; a commit of what the backlog tool wrote (land.py's deletions) is not.
     ('raw-write', Row((), HIGH, (), (), ())),

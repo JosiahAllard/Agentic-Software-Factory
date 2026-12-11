@@ -7,7 +7,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 - **One hub server per machine** (`tools/hub.py serve`) holds what waits on the owner: questions, to-dos, approvals, story intake, the owner's inbox, published pages, the landing feed, and the lock section.
 - **Three listeners.** The local one tells callers apart by token and role. The tunnel listener is the only remote door to the hub, and its only gate is the access token check: a token it refuses is not the owner. The demo listener (off unless `hub.demo` is set) is a door with no hub power: it is never given the Api, no request on it carries a hub role or the strong mark, it reads no hub credential, and it has no admin route (the demo's admin is hub Api routes).
 - **Owner writes are the owner's.** Answering, marking done, approving, sending and deleting are not agent tools; the guard refuses an agent the hub's secrets and its owner verbs.
-- **The split.** `hubvalidate` is the data's shapes: field tables, constants, the page check, to-do steps; pure, no I/O. `hubclient` is everything another package needs to talk to the server: settings, the token, the client, its errors, the push result words, the stale-code notice. `hubsite` is the server. Nothing below the apps layer imports `hubsite`.
+- **The split.** `hubvalidate` is the data's shapes: field tables, constants, the page check, to-do steps; pure, no I/O. `hubclient` is everything another package needs to talk to the server: settings, the token, the client, its errors, the push result words, the stale-code notice. `demosite` is the demo portal's data (the versioned artifact store): no HTTP and no import of `hubsite`; the demo listener reads it. `hubsite` is the server. Nothing below the apps layer imports `hubsite`.
 - **Nothing waits on an answer.** An agent posts, goes on with other work, and is told by push when the owner acts: the server tells the session that asked through the host's push delivery (one not running: its repository's live coordinator, for information; docs/hub-push.md "Push notifications"). With no delivery the hub serves as before.
 - **The hub is the owner's proxy for the backlog.** A bound ask parks its record; when the ask is answered the hub lifts the block itself (`hubjobs.unblock_conditions`).
 - **Timed jobs** are modules of `hubjobs`, one thread each, run by `hubsite.jobs`. The server is handed its jobs at start; it does not import them.
@@ -21,6 +21,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 |---|---|
 | `hubvalidate/` | Field tables and checks, `pagecheck`, `todosteps`, the API's constants |
 | `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `scrub` (a URL's user and password taken out of a text), `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
+| `demosite/` | `artifacts`: the demo artifact store, one folder per project and version with its manifest and payload; publish under a write lock, reads with none |
 | `hubsite/store.py`, `schema.py`, `storecheck.py`, `gitsync.py` | The store and its sync |
 | `hubsite/api*.py` | The verbs as functions over the store, one file per family (ask, to-dos, approvals, pages, posts, log, lock, schedules, settings, skills, read) |
 | `hubsite/httpd.py`, `auth.py`, `access.py`, `tunnel.py`, `demo.py` | The listeners and who a request is |
@@ -36,7 +37,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 
 ## State
 
-The hub store, in the PM-data worktree: one writer (the server) under the store's tree lock. Every write fsyncs its temp file before the rename; a file a crash left all NUL bytes is set aside in `_corrupt/` at open (docs/hub-serving.md, its Damaged files bullet). Each job keeps its own small state file in the store folder. The server's token and the tunnel's keys are secrets the guard closes to agents.
+The hub store, in the PM-data worktree: one writer (the server) under the store's tree lock. Every write fsyncs its temp file before the rename; a file a crash left all NUL bytes is set aside in `_corrupt/` at open (docs/hub-serving.md, its Damaged files bullet). Each job keeps its own small state file in the store folder. The demo artifact store is apart: its folder is `hub.demo.artifacts.dir`, which must be outside every git work tree (pm_data's among them), so a payload is never committed; a published version is never changed, and a switched-off kind is hidden but still counts toward the caps. The server's token and the tunnel's keys are secrets the guard closes to agents.
 
 ## Errors
 
@@ -48,7 +49,7 @@ A new collection: its fields in `hubsite/schema.py` (`FIELDS`), its routes in on
 
 ## Tests
 
-`tests/hubsite`, `tests/hubjobs`, `tests/hubmcp`, `tests/hubclient`, `tests/hubvalidate`, `tests/autotasks`. A job is tested with a fake clock and fake delivery.
+`tests/hubsite`, `tests/demosite`, `tests/hubjobs`, `tests/hubmcp`, `tests/hubclient`, `tests/hubvalidate`, `tests/autotasks`. A job is tested with a fake clock and fake delivery.
 
 ## Reference
 

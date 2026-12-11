@@ -51,6 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
+| `demosite` | The demo portal's data: the versioned artifact store (projects, versions, manifests, payloads, caps). No HTTP; the hub's listeners read it. | - | hub |
 | `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
@@ -154,6 +155,7 @@ One package writes each kind of data; others read it through that package.
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |
 | The rulings ledger, rulebooks | `ledger` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
+| Demo artifacts (versions, manifests, payloads) | `demosite` | `hub.demo.artifacts.dir`, outside every git work tree |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
 | The kit export and its marker | `pluginsource` | the live root |
@@ -238,7 +240,7 @@ None open.
 | `docs/modules/config-design.md` | `config` |
 | `docs/modules/lock-design.md` | `lock`, `lockui`, `lockmcp` |
 | `docs/modules/records-design.md` | `records`, `landed` |
-| `docs/modules/hub-design.md` | `hubvalidate`, `hubclient`, `hubsite`, `hubjobs`, `hubbacklog`, `hubmcp`, `autotasks` |
+| `docs/modules/hub-design.md` | `hubvalidate`, `hubclient`, `demosite`, `hubsite`, `hubjobs`, `hubbacklog`, `hubmcp`, `autotasks` |
 | `docs/modules/owner-files-design.md` | `ownerfiles`, `delegations` |
 | `docs/modules/ledger-design.md` | `ledger` |
 | `docs/modules/checks-design.md` | `docs`, the repo checks, `modulemap`, `maintlint` |

@@ -98,6 +98,7 @@ class ApiCase(unittest.TestCase):
         # more: the error's own keys past code, field and message (a schedule conflict names its id)
         before = self.store.snapshot()
         status, obj = self.call(method, path, role, body, query, **kw)
+        self.assertIn('error', obj, 'not refused')
         self.assertEqual(obj['error']['code'], code, obj)
         self.assertEqual(status, api.STATUS[code])
         self.assertIs(obj['ok'], False)

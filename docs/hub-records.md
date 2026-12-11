@@ -1,4 +1,4 @@
-# Action Hub: inbox, to-dos, stories, repos, schedules, settings, finding marks
+# Action Hub: inbox, to-dos, stories, repos, schedules, settings, demo reviewers, finding marks
 
 ## inbox/M-NNN
 The owner's inbox: an agent's answer to every question the owner asks in a note (on a question, a to-do or
@@ -236,6 +236,32 @@ only the Access-verified owner is the owner (docs/hub-remote-access.md "The stro
 `forbidden` on every listener; a repo not listed or with a `problem`, or an account not listed, is `invalid` naming the
 field; a hub with no restart job (no launcher state_dir) is `unavailable`. The hub never deletes a
 sessions.json entry.
+
+## Demo reviewers
+The people the demo listener lets in (docs/hub-serving.md "The demo listener"), kept by the owner on
+the page's Demo reviewers section (`kitlib.hubsite.apidemo` over `kitlib.hubsite.reviewers`). They are
+not in the store: the roster is `demo-reviewers.json` in the hub token folder, machine-local and never
+synced, read once at start and written whole on each change. Each row is {name, email, projects}:
+`name` the pseudonym the hub drew (`reviewer-` and six random base32 letters, chosen by nobody), which
+is all an agent, a log or the demo ever shows; `email` compared as the Access gate compares it;
+`projects` the project names that reviewer may see. At most 200 reviewers and 50 projects each.
+
+Every route is the owner's alone (on this machine or through the tunnel); an agent is `forbidden` and
+learns nothing of the roster, and no MCP tool or hub.py verb reaches it. A hub started with no roster
+answers `unavailable`.
+
+- `GET /api/v1/demo/reviewers` answers {reviewers: [{name, email, projects}]}, sorted by name.
+- `POST /api/v1/demo/reviewers` takes {email, projects} and answers {name}. An email with no `@` or
+  a bad project name is `invalid` naming the field; an email already listed, or a full roster, is
+  `conflict`.
+- `POST /api/v1/demo/reviewers/<name>/projects` takes {projects}, the whole new list, and answers
+  {name}; a name not listed is `not_found`.
+- `POST /api/v1/demo/reviewers/<name>/delete` takes {} and answers {name}. The demo refuses that
+  reviewer's next request, a token Cloudflare still honours included.
+
+An add or a projects change is written before it takes effect: a failed write is `store` and changes
+nothing. A removal takes effect first: a failed write is `store` saying the removal lasts only until
+the hub restarts.
 
 ## finding_marks/<fingerprint>
 The owner's mark on one maintenance-lint finding (docs/maint-lint.md), so it stops showing: {status, repo,

@@ -113,9 +113,15 @@
   the loopback address only, and `hub.port`, `hub.tunnel_port` and `hub.demo.port` must all differ.
   With `hub.demo` set, the server also listens on `hub.demo.port` for the reviewers' demo portal: a
   door with no hub power (no Api, no hub role, no strong mark, no hub credential read;
-  docs/modules/hub-design.md "Three listeners"). A bind failure there leaves the hub serving, and
-  `status` says `demo: off: ...`. Do not map a public hostname to the demo port yet: until reviewer
-  login lands it is an unauthenticated placeholder (`/health` and a "not open yet" page). If
+  docs/modules/hub-design.md "Three listeners"). It needs `hub.access.team` and `hub.demo.aud`, the
+  audience tag of the demo's own Cloudflare Access application (a second application, never the
+  hub's: `aud` equal to `hub.access.aud` is refused). Every request there, `/health` included, needs
+  that application's token in `Cf-Access-Jwt-Assertion` with an email on the reviewer roster, which
+  the owner keeps on the page's Demo reviewers section (docs/hub-records.md "Demo reviewers"); any
+  other request is one 403. The roster is a second lock: the application's own email list is the
+  first, and removing a reviewer on the hub refuses its next request even while Cloudflare still
+  honours its login. A bind failure, a missing team or `aud`, or a demo that cannot be made leaves
+  the hub serving, and `status` says `demo: off: ...` with the reason. If
   `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
   why. The owner's guide to reach the hub from a phone:
   docs/hub-remote-access.md. A valid Access token also makes the caller the strong owner, the only
@@ -156,17 +162,19 @@
   copy on the machine that would refuse the `hub` key (`kitlib.config.copies`). It ends `READY: ...`
   (exit 0) or `NOT READY: ...` (exit 1). Run it before writing the `hub` key (docs/hub-remote-access.md
   "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
-  refuses `hub.demo`: before setting that, check that each kit copy's `kitlib/hubclient/settings.py`
-  names `demo` in `HUB`, or that its `kit.json` version is at or past the one `hub.demo` came in.
+  refuses `hub.demo` or `hub.demo.aud`: before setting either, check that each kit copy's
+  `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` in `DEMO`), or that its `kit.json`
+  version is at or past the one each came in.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 
 The machine config's `hub` key: docs/kit-json.md "Machine config keys". Its settings are `port`,
 `tunnel_port`, `store` (an absolute path), `commit_every_s`, `push`, `backlog_refresh_s`, `access` and
 `demo`; an unknown key is refused, except a leftover `relay`, which is ignored. `demo` is `{"port":
-<1-65535>}`, the port required and different from `port` and `tunnel_port` (their defaults when
-unset); absent or null, there is no demo listener. Set it only once every kit copy on the machine knows
-it: an older copy refuses the whole `hub` key, so every one of its hub-settings readers fails (the
+<1-65535>, "aud": "<tag>"}`, the port required and different from `port` and `tunnel_port` (their
+defaults when unset), `aud` optional (without it, or without `access.team`, the listener stays off)
+and different from `access.aud`; absent or null, there is no demo listener. Set each only once every
+kit copy on the machine knows it: an older copy refuses the whole `hub` key, so every one of its hub-settings readers fails (the
 backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 
 Exit codes of every verb: 0 ok, 1 refused (also a Ctrl+C other than the one that closes a running

@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import socket
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -568,7 +569,8 @@ class ApiCase(httpfix.ListenerCase):
                     processes=list, launcher_accounts=lambda: list(roles.ACCOUNTS),
                     # the branch a skill edit's done names holds its text
                     kit_blob=lambda branch, skill: (roles.skilledits.source_path(skill), roles.skilledits.git_blob(
-                        roles.SKILL_EDIT.encode('utf-8'))))
+                        roles.SKILL_EDIT.encode('utf-8'))),
+                    reviewers=roles.roster(tempfile.mkdtemp(dir=self.root)))
         a.coord_start = roles.queued     # serve.build sets it from the restart job
         lis = self.listener(a)
         for route in api.ROUTES:
@@ -1490,6 +1492,49 @@ class NoApiCase(httpfix.ListenerCase):
         self.assertEqual(seen, [(None, False), (None, False)])
         self.assertEqual([t for level, t in self.lines if level == 'access'],
                          ['127.0.0.1 GET /x 200 -'] * 2)
+
+    def test_exactly_the_reviewer_answer_gives_the_reviewer_role_and_never_strong(self):
+        seen = []
+        marker = object()
+
+        def route(request):
+            seen.append((request.role, request.strong, request.reviewer))
+            return httpd.json_response(200, {'ok': True})
+
+        class Str(str):
+            pass
+
+        def gate_of(answer):
+            def gate(request):
+                request.strong = True
+                request.reviewer = marker
+                return answer
+            return gate
+        cases = ((httpd.REVIEWER, (httpd.REVIEWER, False, marker)),
+                 (None, (None, False, None)), ('', (None, False, None)),
+                 ('Reviewer', (None, False, None)), (Str(httpd.REVIEWER), (None, False, None)),
+                 ([httpd.REVIEWER], (None, False, None)), (OWNER, (None, False, None)))
+        for answer, want in cases:
+            with self.subTest(answer=repr(answer)):
+                del seen[:]
+                lis = self.no_api(gate_of(answer), {('GET', '/x'): route})
+                self.assertEqual(get(lis.port, '/x').status, 200)
+                lis.close_door()
+                self.assertEqual(seen, [want])
+        self.assertEqual(httpd.REVIEWER, 'reviewer')
+        self.assertNotIn(httpd.REVIEWER, auth.ROLES)
+
+    def test_the_reviewer_answer_is_no_role_on_a_listener_with_an_api(self):
+        rec = Recorder()
+
+        def gate(request):
+            request.reviewer = object()
+            return httpd.REVIEWER
+        lis = httpd.Listener((httpd.LOOPBACK, 0), rec, gate, log=self.log)
+        self.addCleanup(self.close, lis)
+        self.assertTrue(lis.start())
+        send(lis.port, 'GET', HEALTH)
+        self.assertEqual([c['role'] for c in rec.calls], [None])
 
     def test_the_owners_own_routes_refuse_there_even_when_wired(self):
         creds = auth.Credentials(self.tokens, port=0)

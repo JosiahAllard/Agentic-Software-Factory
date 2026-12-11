@@ -13,6 +13,8 @@
       .await_idle(n, timeout)      ... until n connections are open with no request read yet
       .await_reads(n, timeout)     ... until n writes are having their body read
   Request   .method .target .path .query .headers .client .port, then .role .strong .via .body
+            .reviewer
+  REVIEWER                         the demo listener's one role (step 1)
   Response(status, body=b'', content_type=JSON, headers=())
   json_response(status, obj, headers=())    refusal(status, code, message, field='', headers=())
   gzipped(response, accept)        the body to send and its encoding headers ("Compression")
@@ -42,8 +44,10 @@ One request, in this order, for every method and every path:
      local_gate for the cookie of a strong session alone (auth, "Strong sessions"), which only
      a code from strong_pair_route pairs: the owner token, a browser paired from it and an
      agent are never strong. A listener made with no Api (api None: the demo listener,
-     kitlib.hubsite.demo) has no hub power: whatever its gate answers, the request has no role
-     and is never strong.
+     kitlib.hubsite.demo) has no hub power: no auth role, never strong. Its one role is
+     REVIEWER, given when the gate answers exactly that string (anything else, None included,
+     is no role); a listener with an Api never gives it. request.reviewer, which the demo gate
+     sets, is cleared unless the role is REVIEWER.
   2. host_rule(the Host header or None, the port), when the listener has one: False is a 403.
      local_hosts allows 127.0.0.1:<port> and localhost:<port>, which is what stops a page on
      another origin from reaching this server under a name it controls (DNS rebinding).
@@ -159,6 +163,9 @@ GZIP_LEVEL = 6
 SLOW_S = 2.0                    # a request that took this long or longer is a 'slow' line
 _clock = time.monotonic         # what a request's time is read from (a test's seam)
 INDEX = 'index.html'
+# the demo listener's one role (kitlib.hubsite.demo): never an auth role, never given on a
+# listener with an Api
+REVIEWER = 'reviewer'
 TUNNEL_VIA = 'tunnel'               # the tunnel listener's own source: no VIA_HEADER may claim it
 PAIR_ROUTE = _api.BASE + '/pair'    # POST, the owner's token: a one-time link for the browser
 PAIR_PATH = '/pair'                 # GET ?code=...: redeems it and sets the session cookie
@@ -212,10 +219,11 @@ class Request(object):
     whatever answer the request gets, refusals too; they go before the answer's own headers, so
     a header the answer sets as well (a route's Set-Cookie) comes last and wins. `strong` starts
     False; only a gate sets it (module docstring, step 1). `waited` is True once the request
-    took a wait slot (a GET wait: it is slow by design, so it is no 'slow' line)."""
+    took a wait slot (a GET wait: it is slow by design, so it is no 'slow' line). `reviewer`
+    is the demo gate's reviewers.Reviewer for a request whose role is REVIEWER, else None."""
 
     __slots__ = ('method', 'target', 'path', 'query_text', 'query', 'headers', 'client', 'port',
-                 'role', 'via', 'body', 'reply_headers', 'strong', 'waited')
+                 'role', 'via', 'body', 'reply_headers', 'strong', 'waited', 'reviewer')
 
     def __init__(self, method, target, headers, client='', port=None):
         self.method = method
@@ -231,6 +239,7 @@ class Request(object):
         self.reply_headers = ()
         self.strong = False
         self.waited = False
+        self.reviewer = None
 
     def header(self, name):
         """The header's value when it was sent exactly once, else None."""
@@ -668,8 +677,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         answer = gate(request)
         if isinstance(answer, Response):
             return answer
-        # a listener with no Api has no hub power: no gate's answer gives a role there
-        request.role = answer if answer in auth.ROLES and listener.api is not None else None
+        # a listener with no Api has no hub power: no gate's answer gives a hub role there, and
+        # the one role it can have is REVIEWER, answered as exactly that string
+        if listener.api is not None:
+            request.role = answer if answer in auth.ROLES else None
+        else:
+            request.role = REVIEWER if type(answer) is str and answer == REVIEWER else None
+        if request.role != REVIEWER:
+            request.reviewer = None
         # a gate's strong mark holds for the owner alone, and only as True itself
         request.strong = request.strong is True and request.role == auth.OWNER
         # 2. the name the client reached this server under

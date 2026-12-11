@@ -44,7 +44,10 @@ ACCESS = Obj({
 
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
-}, required=('port',), what='{port}')
+    'aud': Field(Str(pattern=r'\S+', what='an audience tag without spaces'), None,
+                 'the audience tag of the demo\'s own Access application (never hub.access.aud); '
+                 'unset: the demo listener does not start'),
+}, required=('port',), what='{port, aud}')
 
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
@@ -103,8 +106,9 @@ class Access(collections.namedtuple('Access', 'team aud emails')):
         return bool(e) and e in self.allowed_emails
 
 
-Demo = collections.namedtuple('Demo', 'port')
-Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port."""
+Demo = collections.namedtuple('Demo', 'port aud', defaults=('',))
+Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port, and `aud`,
+the audience tag of the demo's own Access application ('' when unset: the listener is off)."""
 
 Settings = collections.namedtuple(
     'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
@@ -115,9 +119,11 @@ when hub.demo is unset (the demo listener is off)."""
 
 
 def check(obj, where=KEY):
-    """The problems in the `hub` object `obj` (None: none): HUB's, and two ports that are equal.
-    The port is the one fact a local client cannot choose, so no two listeners share one: the
-    local, the tunnel and the demo listener's (their defaults when unset)."""
+    """The problems in the `hub` object `obj` (None: none): HUB's, two ports that are equal, and
+    a demo audience tag that is the owner's. The port is the one fact a local client cannot
+    choose, so no two listeners share one: the local, the tunnel and the demo listener's (their
+    defaults when unset). The demo's Access application is a second one: were its tag the
+    owner's, a reviewer's token would be one the tunnel listener takes."""
     errs = []
     if obj is None:
         return errs
@@ -137,6 +143,10 @@ def check(obj, where=KEY):
         for key, other in (('port', port), ('tunnel_port', tunnel_port)):
             if demo['port'] == other:
                 errs.append('%s.demo.port and %s.%s must differ' % (where, where, key))
+        access = obj.get('access') or {}
+        if demo.get('aud') and demo.get('aud') == access.get('aud'):
+            errs.append('%s.demo.aud and %s.access.aud must differ: the demo needs its own '
+                        'Access application' % (where, where))
     return errs
 
 
@@ -169,7 +179,7 @@ def settings(obj, pm_data=None, where=KEY):
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
                       tuple(access.get('emails') or ())),
-        demo=Demo(demo['port']) if demo is not None else None)
+        demo=Demo(demo['port'], demo.get('aud') or '') if demo is not None else None)
 
 
 def _home(environ):

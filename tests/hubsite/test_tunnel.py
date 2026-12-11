@@ -1504,6 +1504,45 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.lines, [
             ('error', tunnel.REFUSAL_LINE % tunnel.GATE_ERROR + ' (AttributeError)')])
 
+    def test_a_token_of_the_demos_application_is_refused_here(self):
+        # the demo's Access application is a second one, in the same team, with its own tag
+        demo = ak.token(ak.KEY_A, ak.claims(aud=['demo-audience-tag']))
+        request = _Request(demo)
+        self.assertRefusal(self.gate()(request))
+        self.assertFalse(hasattr(request, 'strong'))
+        self.assertEqual(self.lines, [('note', tunnel.REFUSAL_LINE % 'wrong-audience')])
+
+    def test_an_admit_that_answers_no_role_is_refused(self):
+        for answer in (None, '', 0, b'owner', ['owner']):
+            self.lines[:] = []
+            self.clock[0] += tunnel.SAY_EVERY_S
+            gate = self.gate()
+            gate._admit = lambda request, claims, answer=answer: answer
+            self.assertRefusal(gate(_Request(self.good)))
+            self.assertEqual(self.lines, [
+                ('error', tunnel.REFUSAL_LINE % tunnel.GATE_ERROR + ' (TypeError)')], answer)
+
+    def test_admit_runs_after_the_token_passed_and_never_once_stopped(self):
+        seen = []
+        gate = self.gate()
+        gate._admit = lambda request, claims: seen.append(claims['email']) or 'x'
+        self.assertRefusal(gate(_Request(self.good + 'x')))
+        self.assertEqual(seen, [])
+        self.assertEqual(gate(_Request(self.good)), 'x')
+        self.assertEqual(seen, [ak.EMAIL])
+        gate.stop()
+        self.assertRefusal(gate(_Request(self.good)))
+        self.assertEqual(seen, [ak.EMAIL])
+
+    def test_the_allow_list_is_asked_for_each_token(self):
+        gate = self.gate()
+        emails = [(ak.EMAIL,)]
+        gate._allowed_emails = lambda: emails[0]
+        self.assertEqual(gate(_Request(self.good)), auth.OWNER)
+        emails[0] = ('someone.else@example.com',)
+        self.assertRefusal(gate(_Request(self.good)))
+        self.assertEqual(self.lines, [('note', tunnel.REFUSAL_LINE % 'email-not-allowed')])
+
     def test_the_clock_of_the_gate_is_asked_for_every_token(self):
         times = [ak.NOW]
         gate = self.gate(now=lambda: times[0])

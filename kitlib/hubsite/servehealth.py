@@ -31,7 +31,8 @@ not TUNNEL_BOUND: the gate is stopped and its keys are no longer asked for. Only
 says that word; no GET health answer does (a request the close finds in flight on the local
 listener is answered from the stopped gate, so with TUNNEL_BOUND).
 The local listener's 200 answers also carry `demo`, what is of the demo listener
-(kitlib.hubsite.demo): DEMO_ON when it is bound, else DEMO_OFF with DEMO_UNSET or DEMO_BIND.
+(kitlib.hubsite.demo): DEMO_ON when it is bound, else DEMO_OFF with DEMO_UNSET, DEMO_BIND,
+DEMO_FAILED or the fixed phrase of settings it cannot serve (demo.DemoConfigError).
 The tunnel's fixed answer never carries it.
 
 GET health through the tunnel (health_route with fixed=True, _fixed_health). The tunnel
@@ -63,6 +64,7 @@ DEMO_ON = 'on'                  # GET health's `demo`, on the local listener onl
 DEMO_OFF = 'off: %s'
 DEMO_UNSET = 'hub.demo is not set'
 DEMO_BIND = 'the demo port could not be bound: the server console says why'
+DEMO_FAILED = 'the demo listener could not be made: the server console says why'
 HEALTH_REFUSED = 'health could not be answered'
 
 

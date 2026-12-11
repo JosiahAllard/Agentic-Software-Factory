@@ -755,8 +755,7 @@ class BlenderMcp(Base):
     "Allow rules"); its other tools, and every tool for a write or controller role, pass."""
 
     def mcp(self, name, role='reviewer', server='blender'):
-        fmt = self.w.ctx().host_profile().mcp_tool_format
-        tool = fmt.format(plugin='pm-kit', server=server, tool=name)
+        tool = self.w.ctx().host_profile().mcp_prefix('pm-kit', server) + name
         return Action('mcp', tool=tool, cwd=self.w.wt, agent='a1' if role else None, agent_role=role)
 
     def test_exec_and_render_are_refused_to_the_no_edit_roles(self):
@@ -1244,8 +1243,7 @@ class Rules(Base):
                 self.denied(self.shell('Get-Location', role, workdir=self.w.plain), 'role-workdir')
                 self.denied(self.shell('python -i', role), 'role-shell')
                 self.denied(self.shell(LOCK + ' status --force', role), 'role-lock')
-                tool = self.w.ctx().host_profile().mcp_tool_format.format(plugin='pm-kit', server='blender',
-                                                                          tool='blender_exec')
+                tool = self.w.ctx().host_profile().mcp_prefix('pm-kit', 'blender') + 'blender_exec'
                 exec_ = Action('mcp', tool=tool, cwd=self.w.wt, agent='a1', agent_role=role)
                 if 'role-blender' in held:
                     self.denied(exec_, 'role-blender')

@@ -61,6 +61,7 @@ class DefaultsTest(HomeCase):
         self.assertIs(s.push, False)
         self.assertEqual(s.access, settings.Access('', '', ()))
         self.assertEqual(s.access.allowed_emails, frozenset())
+        self.assertIsNone(s.demo)                   # the demo listener is off
 
     def test_a_machine_config_without_the_key_gives_the_defaults(self):
         self.write({'pm_start': {}})
@@ -93,11 +94,13 @@ class ValuesTest(HomeCase):
                     'hub': {'port': 9001, 'tunnel_port': 9002, 'store': store, 'commit_every_s': 5,
                             'push': False, 'backlog_refresh_s': 600,
                             'access': {'team': 'example-team', 'aud': 'abc123',
-                                       'emails': ['a@example.invalid']}}})
+                                       'emails': ['a@example.invalid']},
+                            'demo': {'port': 9003}}})
         s = settings.load(home=self.home)
         self.assertEqual(s, settings.Settings(
             9001, 9002, store, 5, False, 600,
-            settings.Access('example-team', 'abc123', ('a@example.invalid',))))
+            settings.Access('example-team', 'abc123', ('a@example.invalid',)),
+            settings.Demo(9003)))
 
     def test_a_leftover_relay_key_of_the_retired_setting_is_ignored(self):
         for relay in ({'source': 'https://example.invalid/a'}, {'source': None}, None, True):
@@ -107,7 +110,7 @@ class ValuesTest(HomeCase):
             self.assertFalse(hasattr(s, 'relay'))
 
     def test_a_null_is_unset_where_unset_has_a_meaning(self):
-        self.write({'hub': {'store': None, 'push': None, 'access': None}})
+        self.write({'hub': {'store': None, 'push': None, 'access': None, 'demo': None}})
         self.assertEqual(settings.load(home=self.home), settings.settings(None))
         self.write({'hub': {'access': {'team': None, 'aud': None, 'emails': None}}})
         self.assertEqual(settings.load(home=self.home), settings.settings(None))
@@ -187,6 +190,24 @@ class RefusalTest(HomeCase):
         self.refused({'port': 9000, 'tunnel_port': 9000}, 'must differ')
         self.refused({'port': 8791}, 'must differ')
         self.refused({'tunnel_port': 8790}, 'must differ')
+
+    def test_a_demo_object_needs_a_port_of_its_own(self):
+        for bad, why in (({}, 'demo needs "port"'),
+                         ({'port': 9003, 'host': 'x'}, 'unknown key(s) host'),
+                         ({'port': None}, 'demo.port must be a whole number'),
+                         ({'port': 0}, 'demo.port must be a whole number'),
+                         ({'port': '9003'}, 'demo.port must be a whole number'),
+                         ([9003], 'demo must be an object')):
+            self.refused({'demo': bad}, why)
+        # never a port of the local or the tunnel listener, set or default
+        for hub, other in (({}, 8790), ({}, 8791), ({'port': 9000}, 9000),
+                           ({'tunnel_port': 9001}, 9001)):
+            key = 'tunnel_port' if other in (8791, 9001) else 'port'
+            self.assertEqual(settings.check(dict(hub, demo={'port': other})),
+                             ['hub.demo.port and hub.%s must differ' % key])
+        self.refused({'demo': {'port': 8790}}, 'must differ')
+        self.assertEqual(settings.settings({'port': 9000, 'demo': {'port': 8790}}).demo,
+                         settings.Demo(8790))
 
     def test_a_relative_or_empty_store_is_refused(self):
         self.refused({'store': 'hub'}, 'store must be an absolute path')

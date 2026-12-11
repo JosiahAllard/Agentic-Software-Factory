@@ -105,13 +105,19 @@
   console window, so its output is only in that log. `tools/hub.py`, `tools/_hub_args.py` and
   `kitlib/hubsite/cli/` are not in the stamp (a change there alone neither warns nor restarts), nor
   are other packages the hub imports beyond those four folders.
-- Remote access is only through the tunnel listener: with `hub.access` set (an Access `team`, the
+- Remote access with hub power is only through the tunnel listener: with `hub.access` set (an Access `team`, the
   application's audience tag `aud` and the allowed `emails`; all three), the server also listens on
   `hub.tunnel_port` (default 8791, loopback too) for a Cloudflare tunnel, and every request there needs a
   Cloudflare Access token in the header `Cf-Access-Jwt-Assertion` (`kitlib.hubsite.tunnel`). The tool
-  never runs the tunnel program. Both listeners bind the loopback address only, and `hub.port` and
-  `hub.tunnel_port` must differ. If `hub.access` is incomplete the tunnel stays off and the local
-  listener keeps serving; `status` says why. The owner's guide to reach the hub from a phone:
+  never runs the tunnel program. Every listener (local, tunnel and, with `hub.demo` set, demo) binds
+  the loopback address only, and `hub.port`, `hub.tunnel_port` and `hub.demo.port` must all differ.
+  With `hub.demo` set, the server also listens on `hub.demo.port` for the reviewers' demo portal: a
+  door with no hub power (no Api, no hub role, no strong mark, no hub credential read;
+  docs/modules/hub-design.md "Three listeners"). A bind failure there leaves the hub serving, and
+  `status` says `demo: off: ...`. Do not map a public hostname to the demo port yet: until reviewer
+  login lands it is an unauthenticated placeholder (`/health` and a "not open yet" page). If
+  `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
+  why. The owner's guide to reach the hub from a phone:
   docs/hub-remote-access.md. A valid Access token also makes the caller the strong owner, the only
   caller a route of role `approver` (`kitlib.hubsite.api.APPROVER`) answers; from it the tunnel's
   `/api/v1/pair/strong` makes a one-time link that pairs the PC's browser as the strong owner on the
@@ -149,13 +155,19 @@
   cannot serve, fetches the Access keys once when it can serve (`access keys: ...`), and lists each kit
   copy on the machine that would refuse the `hub` key (`kitlib.config.copies`). It ends `READY: ...`
   (exit 0) or `NOT READY: ...` (exit 1). Run it before writing the `hub` key (docs/hub-remote-access.md
-  "Before you start").
+  "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
+  refuses `hub.demo`: before setting that, check that each kit copy's `kitlib/hubclient/settings.py`
+  names `demo` in `HUB`, or that its `kit.json` version is at or past the one `hub.demo` came in.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 
 The machine config's `hub` key: docs/kit-json.md "Machine config keys". Its settings are `port`,
-`tunnel_port`, `store` (an absolute path), `commit_every_s`, `push`, `backlog_refresh_s` and `access`;
-an unknown key is refused, except a leftover `relay`, which is ignored.
+`tunnel_port`, `store` (an absolute path), `commit_every_s`, `push`, `backlog_refresh_s`, `access` and
+`demo`; an unknown key is refused, except a leftover `relay`, which is ignored. `demo` is `{"port":
+<1-65535>}`, the port required and different from `port` and `tunnel_port` (their defaults when
+unset); absent or null, there is no demo listener. Set it only once every kit copy on the machine knows
+it: an older copy refuses the whole `hub` key, so every one of its hub-settings readers fails (the
+backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 
 Exit codes of every verb: 0 ok, 1 refused (also a Ctrl+C other than the one that closes a running
 server, or a server that did not close cleanly), 2 usage error or an unreadable machine config, 3 the

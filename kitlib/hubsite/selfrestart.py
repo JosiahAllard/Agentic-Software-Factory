@@ -214,8 +214,10 @@ def self_check(kit_root=None, make_settings=None, make_sources=None):
     runpy.run_path(os.path.join(kit_root, 'tools', 'hub.py'), run_name='hub_self_check')
 
     def machine_settings(tmp):
+        # no tunnel and no demo listener: a scratch hub never binds the machine's ports
         return hub_settings.load()._replace(store=os.path.join(tmp, 'store'), port=0,
-                                             push=False, access=hub_settings.Access())
+                                             push=False, access=hub_settings.Access(),
+                                             demo=None)
 
     def machine_sources(tmp):
         src = servesources.machine_sources(sync=False)

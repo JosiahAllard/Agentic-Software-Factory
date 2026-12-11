@@ -1459,6 +1459,55 @@ class StrongCase(httpfix.ListenerCase):
                     self.assertIn('Access', r.json()['error']['message'])
 
 
+class NoApiCase(httpfix.ListenerCase):
+    """A listener made with no Api (kitlib.hubsite.demo's) has no hub power: no gate's answer
+    gives a request there a role or the strong mark, and no /api/ path reaches a call."""
+
+    def no_api(self, gate, routes=None):
+        lis = httpd.Listener((httpd.LOOPBACK, 0), None, gate, routes=routes, log=self.log)
+        self.addCleanup(self.close, lis)
+        self.assertTrue(lis.start())
+        return lis
+
+    @staticmethod
+    def owner_gate(request):
+        request.strong = True
+        return OWNER
+
+    def test_no_gate_answer_gives_a_role_or_the_strong_mark(self):
+        seen = []
+
+        def route(request):
+            seen.append((request.role, request.strong))
+            return httpd.json_response(200, {'ok': True})
+
+        def agent_gate(request):
+            return AGENT
+        for gate in (self.owner_gate, agent_gate):
+            lis = self.no_api(gate, {('GET', '/x'): route})
+            self.assertEqual(get(lis.port, '/x', self.owner).status, 200)
+            lis.close_door()
+        self.assertEqual(seen, [(None, False), (None, False)])
+        self.assertEqual([t for level, t in self.lines if level == 'access'],
+                         ['127.0.0.1 GET /x 200 -'] * 2)
+
+    def test_the_owners_own_routes_refuse_there_even_when_wired(self):
+        creds = auth.Credentials(self.tokens, port=0)
+        routes = dict(httpd.pair_routes(creds))
+        routes.update(httpd.stop_route(creds, lambda: self.fail('stopped'), {}))
+        lis = self.no_api(self.owner_gate, routes)
+        for path in (httpd.PAIR_ROUTE, httpd.STOP_ROUTE):
+            with self.subTest(path=path):
+                r = post(lis.port, path, None, self.owner)
+                self.assertEqual((r.status, r.code()), (403, 'forbidden'))
+
+    def test_an_api_path_is_a_404_and_no_call(self):
+        lis = self.no_api(self.owner_gate)
+        for r in (get(lis.port, HEALTH, self.owner), post(lis.port, TODOS, {'title': 't'},
+                                                          self.owner)):
+            self.assertEqual((r.status, r.code()), (404, 'not_found'))
+
+
 class StrongPairCase(httpfix.ListenerCase):
     """Strong pairing: the owner logged in through Access asks the tunnel
     listener for a code, and the PC's browser that redeems it on the local listener is the

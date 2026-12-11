@@ -1,4 +1,4 @@
-"""kitlib.hubsite.httpd: one loopback HTTP listener in front of the hub's Api.
+"""kitlib.hubsite.httpd: one loopback HTTP listener in front of the hub's Api, or of no Api.
 
   Listener(addr, api, gate, static_dir=None, host_rule=None, routes=None, via='', log=None,
            max_waits=MAX_WAITS, max_body=MAX_BODY, max_connections=MAX_CONNECTIONS,
@@ -41,7 +41,9 @@ One request, in this order, for every method and every path:
      alone (strong_words). kitlib.hubsite.tunnel's gate sets it for a valid Access token, and
      local_gate for the cookie of a strong session alone (auth, "Strong sessions"), which only
      a code from strong_pair_route pairs: the owner token, a browser paired from it and an
-     agent are never strong.
+     agent are never strong. A listener made with no Api (api None: the demo listener,
+     kitlib.hubsite.demo) has no hub power: whatever its gate answers, the request has no role
+     and is never strong.
   2. host_rule(the Host header or None, the port), when the listener has one: False is a 403.
      local_hosts allows 127.0.0.1:<port> and localhost:<port>, which is what stops a page on
      another origin from reaching this server under a name it controls (DNS rebinding).
@@ -57,8 +59,8 @@ One request, in this order, for every method and every path:
      body is not waited for. So after close_door() and then a drain() that answered True, no
      write is in flight and none can begin.
   5. Routing: `routes` ({(method, path): fn(request) -> Response}), then every path under /api/
-     through Api.call with the request's role, body, query and via, then for GET and HEAD a
-     file of static_dir ("/" is INDEX), else 404.
+     through Api.call with the request's role, body, query and via (a listener with no Api:
+     a 404, never a call), then for GET and HEAD a file of static_dir ("/" is INDEX), else 404.
 A request line or a header block http.server cannot read, and a request line with no HTTP
 version (it carries no headers), is refused before step 1 with http.server's own status (400,
 414, 431, 505), a fixed body and no routing. A request answered before all it sent was read (a
@@ -666,7 +668,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         answer = gate(request)
         if isinstance(answer, Response):
             return answer
-        request.role = answer if answer in auth.ROLES else None
+        # a listener with no Api has no hub power: no gate's answer gives a role there
+        request.role = answer if answer in auth.ROLES and listener.api is not None else None
         # a gate's strong mark holds for the owner alone, and only as True itself
         request.strong = request.strong is True and request.role == auth.OWNER
         # 2. the name the client reached this server under
@@ -699,6 +702,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if route is not None:
             return route(request)
         if request.path.startswith('/api/'):
+            if listener.api is None:
+                return refusal(404, 'not_found', 'there is nothing at this path', 'path')
             return self._api(listener, request)
         if request.method in ('GET', 'HEAD'):
             found = static_file(listener.static_dir, request.path)
@@ -807,7 +812,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
 class Listener(object):
     """One loopback HTTP listener (module docstring). `addr` is (LOOPBACK, port); port 0 takes a
-    free one. `api` is a kitlib.hubsite.api.Api (anything with its `call`)."""
+    free one. `api` is a kitlib.hubsite.api.Api (anything with its `call`), or None for a
+    listener with no hub power (steps 1 and 5)."""
 
     def __init__(self, addr, api, gate, static_dir=None, host_rule=None, routes=None, via='',
                  log=None, max_waits=MAX_WAITS, max_body=MAX_BODY,

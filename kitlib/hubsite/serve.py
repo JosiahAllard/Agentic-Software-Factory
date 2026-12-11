@@ -59,6 +59,10 @@ text is for the owner's console (it may name a folder):
      of its text, and the reason is TUNNEL_FAILED. `Hub.tunnel` is then TUNNEL_OFF with the
      reason in fixed words. With a listener bound, a note says which port needs an Access
      token and `Hub.tunnel` is what "GET health and the sync's reason" gives below.
+  5b. the demo listener on settings.demo.port (kitlib.hubsite.demo.start), only when
+     settings.demo is set, with a line in `Hub.notes`. A port that cannot be bound is a line
+     in `Hub.notes` and the hub serves without it; the local listener's health says which
+     (servehealth.DEMO_*).
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
      Sources.push_dir are both set, with a line in `Hub.notes`. It is made here and started by
      start(); one that fails to start is an 'error' line and the hub serves without it.
@@ -70,7 +74,8 @@ text is for the owner's console (it may name a folder):
      out. Their events are pushed through the push worker when there is one, their
      failures are 'error' lines of the log, and GET health's `jobs` reads them. Started by
      start(), before the listeners.
-`Hub.listeners` is a list: the local listener first, then the tunnel's when there is one.
+`Hub.listeners` is a list: the local listener first, then the tunnel's when there is one, then
+the demo listener's when there is one (it has no Api, so no hub route: kitlib.hubsite.demo).
 start() and close() carry every listener in it, and a start-up that fails after one was bound
 closes its door. Each gets a health_route of its own: the local listener's answers as it did
 with no tunnel, the tunnel's (fixed=True) answers fixed words only, so the tunnel's owner is
@@ -176,7 +181,7 @@ from . import api as _api
 from . import jobs as _jobs
 from . import push as _push
 from . import refile as _refile
-from . import auth, gitsync, httpd, tunnel
+from . import auth, demo, gitsync, httpd, tunnel
 from . import selfrestart, servehealth, serverepos, serveviews
 from .store import HubError, Store, StoreBusy
 
@@ -189,6 +194,8 @@ TUNNEL_OFF_NOTE = 'the tunnel listener is off: %s'
 TUNNEL_FAILED_NOTE = 'it could not be made (%s)'    # the exception's class name, never its text
 TUNNEL_ON_NOTE = ('the tunnel listener is on %s: every request there needs a Cloudflare Access '
                   'token')
+DEMO_OFF_NOTE = 'the demo listener is off: %s'
+DEMO_ON_NOTE = 'the demo listener is on %s: it has no hub power and no login yet'
 STOP_ASKED = 'closing: the owner asked the server to stop (hub.py stop)'
 GIT_WAIT_THREAD = 'hub-close-git'       # the thread a wait for git is made on at the close
 _GIT_LIMITS = ('git may take %d s for a fetch and again for a push' % gitsync.NET_TIMEOUT)
@@ -273,6 +280,23 @@ def _make_tunnel(settings, sources, api, notes, log):
         return None, servehealth.TUNNEL_OFF % servehealth.TUNNEL_FAILED
     notes.append(TUNNEL_ON_NOTE % lis.url)
     return lis, None
+
+
+def _make_demo(settings, notes, log):
+    """(the demo listener, DEMO_ON) or (None, what health says of there being none): module
+    docstring, "Start-up", step 5b. The listener is bound and not started. Its log is the
+    tunnel's (_tunnel_line: no 'slow' line, which would time the remote network)."""
+    if settings.demo is None:
+        return None, servehealth.DEMO_OFF % servehealth.DEMO_UNSET
+    try:
+        # through the module, never a name bound at import: a test replaces demo.start
+        lis = demo.start(settings.demo,
+                         log=None if log is None else functools.partial(_tunnel_line, log))
+    except httpd.BindRefused as e:
+        notes.append(scrub.scrub(DEMO_OFF_NOTE % e))
+        return None, servehealth.DEMO_OFF % servehealth.DEMO_BIND
+    notes.append(DEMO_ON_NOTE % lis.url)
+    return lis, servehealth.DEMO_ON
 
 
 def _job_line(log, text):
@@ -456,7 +480,10 @@ def build(settings, sources, log=None):
             said = functools.partial(servehealth._tunnel_state, tunnelled, True)
             tunnelled.routes[health] = servehealth.health_route(
                 api, views, functools.partial(servehealth._tunnel_state, tunnelled), fixed=True)
-        local.routes[health] = servehealth.health_route(api, views, said)
+        demo_lis, demo_said = _make_demo(settings, notes, log)
+        if demo_lis is not None:
+            listeners.append(demo_lis)    # at once: a failure below closes its door too
+        local.routes[health] = servehealth.health_route(api, views, said, demo=demo_said)
         pusher = None
         if sources.push is not None and sources.push_dir:
             pusher = _push.PushWorker(store, api, sources.push, sources.push_dir,

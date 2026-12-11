@@ -131,10 +131,10 @@ def serve_stdio():
 
 def resolve_tool(routes, server, tool):
     """(name, namespace) of `server`'s `tool` among a request's tool_routes; ValueError unless one.
-    Codex may write a server name's `-` as `_`, so both are read alike."""
-    wanted = server.replace('-', '_')
-    found = [(name, namespace) for namespace, name, _spec in routes
-             if name.endswith(tool) and wanted in ((namespace or '') + name).replace('-', '_')]
+    Its full name is Codex's tool name for it (kitlib.lockmcp.tool_prefix: a server's `-` is `_`)."""
+    from kitlib import lockmcp
+    wanted = lockmcp.tool_prefix('codex', server=server) + tool
+    found = [(name, namespace) for namespace, name, _spec in routes if (namespace or '') + name == wanted]
     if len(found) != 1:
         raise ValueError('no single %s tool of %s among %s' % (
             tool, server, sorted('%s%s' % (namespace or '', name) for namespace, name, _spec in routes)))

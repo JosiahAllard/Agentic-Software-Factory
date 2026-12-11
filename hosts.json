@@ -18,6 +18,7 @@
       "state_directory": ".claude",
       "process_names": {"windows": ["claude.exe", "node.exe"], "linux": ["claude", "node"]},
       "mcp_tool_format": "mcp__plugin_{plugin}_{server}__{tool}",
+      "mcp_server_rewrite": {},
       "session_env": "CLAUDE_CODE_SESSION_ID",
       "skills_directory": ".claude/skills",
       "attribution": {
@@ -64,6 +65,7 @@
       "state_directory": ".codex",
       "process_names": {"windows": ["codex.exe"], "linux": ["codex"]},
       "mcp_tool_format": "mcp__{server}__{tool}",
+      "mcp_server_rewrite": {"-": "_"},
       "session_env": "CODEX_THREAD_ID",
       "skills_directory": ".codex/skills",
       "attribution": {

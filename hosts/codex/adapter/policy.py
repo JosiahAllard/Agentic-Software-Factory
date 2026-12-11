@@ -89,7 +89,7 @@ def lock_read_tools():
 
 def lock_read_call(tool):
     """True for one of the lock MCP server's read tools under the server's own name
-    (kitlib.lockmcp.tool_prefix for Codex: mcp__machine-lock__<tool>), never another server's
+    (kitlib.lockmcp.tool_prefix for Codex: mcp__machine_lock__<tool>), never another server's
     tool of the same name."""
     from kitlib import lockmcp
     prefix = lockmcp.tool_prefix('codex')
@@ -98,7 +98,7 @@ def lock_read_call(tool):
 
 def kit_tool(tool):
     """(server, tool name) for one of a KIT_SERVED server's own tools (kitlib.kitmcp.tool_module(server)
-    .TOOLS) under that server's own name (kitlib.lockmcp.tool_prefix for Codex: mcp__<server>__<tool>),
+    .TOOLS) under that server's own name (kitlib.lockmcp.tool_prefix for Codex: mcp__<server>__<tool>, kit-records as kit_records),
     else None: never another server's tool of the same name. A server's tool module is imported only
     for a call under its name."""
     if not isinstance(tool, str):

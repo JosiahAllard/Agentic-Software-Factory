@@ -17,6 +17,7 @@
       "state_directory": ".fakehost",
       "process_names": {"windows": ["fakehost.exe"]},
       "mcp_tool_format": "{server}.{tool}",
+      "mcp_server_rewrite": {},
       "session_env": "FAKEHOST_SESSION_ID",
       "skills_directory": ".fakehost/skills",
       "attribution": {

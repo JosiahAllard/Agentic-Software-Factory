@@ -58,6 +58,7 @@ checks the whole file, and one bad field refuses all of it. The fake host's entr
 | `state_directory` | Its per-user folder name |
 | `process_names` | Its agent process images on each platform: `{"windows": ["claude.exe", "node.exe"], "linux": ["claude", "node"]}`, with an entry for each of the host's `platforms` (a platform it does not declare yet may be listed ahead). The lock uses the running platform's list to tell an agent host from other processes, and treats every caller as an agent when no host lists any for it. |
 | `mcp_tool_format` | How it names an MCP tool, using `{plugin}`, `{server}` and `{tool}` |
+| `mcp_server_rewrite` | Characters it writes differently in a server's name inside those names, as `{"from": "to"}` (Codex: `{"-": "_"}`); `{}` for none |
 | `session_env` | The variable that holds its session id. The lock shows it but never trusts it. |
 | `skills_directory` | The repo path it reads a repository's own skills from |
 | `attribution` | The commit trailer: `name`, `email`, `model_env` (or `null`), and `model_pattern` (`null` allows any model name); optional `session_trailer` (`{"key", "env", "url"}` with one `{id}` in `url`, or `null`), the session line its commits carry (docs/commit.md) |

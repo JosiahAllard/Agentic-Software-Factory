@@ -850,8 +850,8 @@ class KitGrant(unittest.TestCase):
 
     def mcp(self, server, name, role=None, profile=None, params=None):
         from kitlib.host import agentname
-        fmt = (profile or self.w.ctx().host_profile()).mcp_tool_format
-        return Action('mcp', tool=fmt.format(plugin='pm-kit', server=server, tool=name), cwd=self.w.wt,
+        prefix = (profile or self.w.ctx().host_profile()).mcp_prefix('pm-kit', server)
+        return Action('mcp', tool=prefix + name, cwd=self.w.wt,
                       agent='a1' if role else None, agent_role=agentname.bare('pm-kit:' + role) if role else None,
                       params=params)
 
@@ -942,7 +942,7 @@ class KitGrant(unittest.TestCase):
         `main` and refused the write servers (docs/mcp-port.md F2)."""
         from hosts.codex.adapter import ADAPTER as CODEX
         a = self.mcp('kit-records', 'records_set', profile=CODEX.profile, params=self.own)
-        self.assertEqual(a.tool, 'mcp__kit-records__records_set')
+        self.assertEqual(a.tool, 'mcp__kit_records__records_set')
         for environ, want in (({context.ROLE_ENV: 'recorder'}, ('allow', None)),
                               ({context.ROLE_ENV: 'coordinator'}, ('deny', 'kit-mcp-grant')),
                               ({}, ('deny', 'kit-mcp-grant'))):
@@ -972,8 +972,8 @@ class KitMcpWorld(unittest.TestCase):
 
     def call(self, role, checkout, tool='commit', cwd=None, server='kit-git'):
         from kitlib.host import agentname
-        fmt = self.w.ctx().host_profile().mcp_tool_format
-        return Action('mcp', tool=fmt.format(plugin='pm-kit', server=server, tool=tool), cwd=cwd or self.w.wt,
+        prefix = self.w.ctx().host_profile().mcp_prefix('pm-kit', server)
+        return Action('mcp', tool=prefix + tool, cwd=cwd or self.w.wt,
                       agent='a1', agent_role=agentname.bare('pm-kit:' + role), params={'checkout': checkout})
 
     def verdict(self, action):
@@ -1034,10 +1034,9 @@ class KitGitGrant(KitMcpWorld):
 
     def test_codex_names(self):
         from hosts.codex.adapter import ADAPTER as CODEX
-        fmt = CODEX.profile.mcp_tool_format
-        a = Action('mcp', tool=fmt.format(plugin='pm-kit', server='kit-git', tool='commit'), cwd=self.w.wt,
+        a = Action('mcp', tool=CODEX.profile.mcp_prefix('pm-kit', 'kit-git') + 'commit', cwd=self.w.wt,
                    params={'checkout': self.w.main})
-        self.assertEqual(a.tool, 'mcp__kit-git__commit')
+        self.assertEqual(a.tool, 'mcp__kit_git__commit')
         ctx = self.w.ctx(environ={context.ROLE_ENV: 'worker'}, profile=CODEX.profile)
         self.assertEqual(decide(a, ctx).rule, 'kit-mcp-grant')
         ok = Action('mcp', tool=a.tool, cwd=self.w.wt, params={'checkout': self.w.wt})

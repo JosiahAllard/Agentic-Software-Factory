@@ -55,8 +55,7 @@ class Base(unittest.TestCase):
         return self.payload('PowerShell', {'command': command})
 
     def mcp(self, adapter, tool):
-        return self.payload(adapter.profile.mcp_tool_format.format(
-            plugin=registry.PLUGIN_NAME, server=lockmcp.SERVER_NAME, tool=tool), {})
+        return self.payload(adapter.profile.mcp_prefix(registry.PLUGIN_NAME, lockmcp.SERVER_NAME) + tool, {})
 
     def refused_on_codex_only(self, make, rule):
         """`make(adapter)` builds the payload: an unmarked Codex chat is refused by `rule`, the

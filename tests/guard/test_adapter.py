@@ -112,8 +112,8 @@ class Render(unittest.TestCase):
         """host_mcp_prefix names the server it is given; the lock's is the default."""
         codex = registry.host('codex').profile
         self.assertEqual(rules.host_mcp_prefix(ADAPTER.profile, 'kit-records'), 'mcp__plugin_pm-kit_kit-records__')
-        self.assertEqual(rules.host_mcp_prefix(codex, 'kit-records'), 'mcp__kit-records__')
-        self.assertEqual(rules.host_mcp_prefix(codex), 'mcp__machine-lock__')
+        self.assertEqual(rules.host_mcp_prefix(codex, 'kit-records'), 'mcp__kit_records__')   # observed live
+        self.assertEqual(rules.host_mcp_prefix(codex), 'mcp__machine_lock__')
 
     def test_the_settings_entry_matches_the_guarded_tools(self):
         entry = ADAPTER.settings_entry('C:/k/boot/hook.py', executable='py')

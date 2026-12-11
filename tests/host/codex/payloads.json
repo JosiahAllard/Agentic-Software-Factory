@@ -286,13 +286,13 @@
     "cwd": "C:/r/.codex/worktrees/w",
     "model": "gpt-6.1-sol",
     "hook_event_name": "PreToolUse",
-    "tool_name": "mcp__machine-lock__lock_snapshot",
+    "tool_name": "mcp__machine_lock__lock_snapshot",
     "tool_input": {},
     "tool_use_id": "call_1"
    },
    "action": {
     "kind": "mcp",
-    "tool": "mcp__machine-lock__lock_snapshot",
+    "tool": "mcp__machine_lock__lock_snapshot",
     "cwd": "C:/r/.codex/worktrees/w"
    }
   },

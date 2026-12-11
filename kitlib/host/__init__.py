@@ -134,7 +134,9 @@ class HostProfile:
     worktrees go in, `state_directory` its per-user folder name, `process_names` its agent process
     images per platform, ((platform, images), ...) (the lock's agent-host test reads the running
     platform's: registry.process_names), `mcp_tool_format` how it names an MCP tool, with
-    {plugin}, {server} and {tool} fields, `session_env` the environment variable its session id
+    {plugin}, {server} and {tool} fields, `mcp_server_rewrite` the characters it writes differently
+    in a server's name there, ((character, replacement), ...) (Codex writes `-` as `_`, observed
+    live: mcp__kit_records__backlog_set; mcp_prefix), `session_env` the environment variable its session id
     is in (the lock shows it, never trusts it), `skills_directory` the repo path it reads a
     repository's own skills from, `attribution` its commits' Co-Authored-By (Attribution),
     `agent_name_format` how it names an agent a plugin bundles, with {plugin} and {name} fields
@@ -149,6 +151,7 @@ class HostProfile:
     state_directory: str
     process_names: tuple
     mcp_tool_format: str
+    mcp_server_rewrite: tuple
     session_env: str
     skills_directory: str
     attribution: Attribution
@@ -157,6 +160,14 @@ class HostProfile:
     env_prefixes: tuple
     cli_program: str
     cli_package: str
+
+    def mcp_prefix(self, plugin, server):
+        """What the tool names of the MCP server `server` (of the plugin `plugin`) start with on this
+        host: mcp_tool_format up to {tool}, with the server's name as the host writes it
+        (mcp_server_rewrite). The one place a kit MCP tool-name prefix is built."""
+        for char, replacement in self.mcp_server_rewrite:
+            server = server.replace(char, replacement)
+        return self.mcp_tool_format.split('{tool}', 1)[0].format(plugin=plugin, server=server)
 
 
 @dataclass(frozen=True)

@@ -300,10 +300,19 @@ def _process_names(where, value, platforms):
     return tuple((k, _texts('%s.%s' % (where, k), v)) for k, v in value.items())
 
 
+def _rewrite(where, value):
+    """{character: replacement} as ((character, replacement), ...): each key one character, each
+    value a string (HostProfile.mcp_server_rewrite)."""
+    if not isinstance(value, dict) or not all(isinstance(k, str) and len(k) == 1 and isinstance(v, str)
+                                              for k, v in value.items()):
+        raise RegistryError('hosts.json: %s must map single characters to strings' % where)
+    return tuple(value.items())
+
+
 def _profile(name, raw, platforms):
     w = '%s.profile' % name
     p = _object(w, raw, ('owner_paths', 'worktrees_directory', 'state_directory', 'process_names',
-                         'mcp_tool_format', 'session_env', 'skills_directory', 'attribution',
+                         'mcp_tool_format', 'mcp_server_rewrite', 'session_env', 'skills_directory', 'attribution',
                          'agent_name_format', 'session_process', 'env_prefixes', 'cli_program',
                          'cli_package'))
     session_env = _text(w + '.session_env', p['session_env'])
@@ -315,6 +324,7 @@ def _profile(name, raw, platforms):
         _text(w + '.state_directory', p['state_directory']),
         _process_names(w + '.process_names', p['process_names'], platforms),
         _text(w + '.mcp_tool_format', p['mcp_tool_format']),
+        _rewrite(w + '.mcp_server_rewrite', p['mcp_server_rewrite']),
         session_env,
         _relpath(w + '.skills_directory', p['skills_directory']),
         _attribution(w + '.attribution', p['attribution']),

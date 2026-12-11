@@ -138,9 +138,10 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 - **The supported review route: a `codex exec` parent.** Observed (2026-12-04, -08 and -09, CLI
   0.167 to 0.174, checkouts on Z:): a parent started by `codex exec`, run read-only with approval
   never, spawned fork-none kit-analyst children that ran their sandboxed commands and verified. The
-  parent is an unmarked session (no `PM_KIT_ROLE`; a marked session refuses agent spawning), and its
-  prompt only spawns the analysts with `spawn_agent`, `fork_turns` none, each message naming skill
-  `specialty-review`, the tip and the brief, then waits. Inferred, as no rollout records the command
+  recommended prompt (inferred from those runs, not a tested recipe): an unmarked session (no
+  `PM_KIT_ROLE`; a marked session refuses agent spawning) whose prompt only spawns the analysts with
+  `spawn_agent`, `fork_turns` none, each message naming skill `specialty-review`, the tip and the
+  brief, then waits. Also inferred, as no rollout records the command
   line: the command was `codex exec --cd <checkout> --sandbox read-only "<that prompt>"`, with
   approval never as `codex exec`'s own setting (the rollouts show approval never; no flag is
   recorded). `verdict.py add` then takes each analyst's thread id as the reviewer.
@@ -155,13 +156,13 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   every Desktop thread fails at start, whatever its sandbox: `MXC launcher: ...
   CreateProcessSecurityEnvironment failed (HRESULT = 0x8007000F)` (ERROR_INVALID_DRIVE; seen
   2026-12-02 to -11, CLI 0.173 and 0.174). Codex's Windows sandbox page says Desktop prefers its
-  MXC backend; `codex exec` sessions on the same Z: checkouts ran sandboxed commands without it.
-  Z: is a fixed local ReFS volume; every Desktop thread seen had its working folder on Z:, so
-  whether the drive causes the MXC failure is open. That question is tracked by the Desktop-review
-  backlog record; the deployed-proof record stays blocked on it and re-runs by the `codex exec`
-  route. Untried, and the owner's alone (agents never change Codex config): a Desktop thread on a
-  C: checkout, `windows.sandbox = "elevated"`, and the Custom (config.toml) mode with
-  `default_permissions = ":read-only"`.
+  MXC backend; `codex exec` sessions on the same Z: checkouts ran sandboxed commands without the
+  failure. Z: is a fixed local ReFS volume; every Desktop thread seen had its working folder on Z:,
+  so whether the drive causes the MXC failure is open. It stays open as untried experiments, the
+  owner's alone (agents never change Codex config): a Desktop thread on a C: checkout,
+  `windows.sandbox = "elevated"`, and the Custom (config.toml) mode with
+  `default_permissions = ":read-only"`. Until one succeeds, a deployed review proof runs by the
+  `codex exec` route.
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
 - **The coordinator root's mark (partly observed).**
@@ -176,6 +177,9 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 
 ## Known limits
 
+- **No Codex Desktop review the bridge accepts on the kit machine.** Reviews run by the `codex exec`
+  route; why Desktop fails, and the untried owner experiments, are in "Not verified", "Codex Desktop
+  reviews (blocked)".
 - **Agent spawning and messaging are refused in marked sessions.** The launcher can plan a launch,
   and managed launcher, controller and landing execution stay disabled. The rendered coordinator
   guidance applies where the host exposes and permits native collaboration with its own kit workers.

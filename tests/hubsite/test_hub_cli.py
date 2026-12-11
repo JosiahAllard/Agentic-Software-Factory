@@ -1757,6 +1757,10 @@ class WriteCase(VerbCase):
         self.assertIn('note: sha256 abc', lines)
         self.assertIn('detail: Why.', lines)
         self.assertIn('command 1: tool one', lines)
+        long = 'x' * 60000                 # pasted run output: past the old 2000, whole in the show
+        self.ok('todos', 'add', '--title', 'big', '--command', 'tool two', '--from', 'coordinator')
+        self.assertEqual(self.ok('todos', 'done', 'T-002', '--note', long), ['DONE T-002'])
+        self.assertIn('note: ' + long, self.ok('todos', 'show', 'T-002'))
         code, out, err = self.run_cli('todos', 'show', 'T-099', '--port', self.port)
         self.assertEqual(code, 1)
 

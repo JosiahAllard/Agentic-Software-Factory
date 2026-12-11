@@ -1503,6 +1503,16 @@ class ExtraStandInTest(FiledPushCase):
             self.pick_up('xtra')
             self.later(130)
             self.assertEqual(self.store.get('questions', qid)['status'], 'done')
+        with self.subTest('bound in another repository whose coordinator is live'):
+            # the starter comes before the record's coordinator (zeta), both live
+            self.sessions = entries() + [('zeta', {'agent': True, 'repo': 'other'})]
+            self.bind('blocked', 'open', live={'kit', 'zeta'})
+            self.api.schedule_repos = lambda: [('kit', '', 'kit'), ('other', '', 'other')]
+            self.views.also = {'other': 'EX-2'}
+            self.answer(self.ask(**{'from': 'xtra', 'record': {'repo': 'other', 'id': 'EX-2'}}))
+            self.worker.poll()
+            self.told('Start xtra')
+            self.sessions = entries()
         with self.subTest('answered, unbound, its repo none configured'):
             self.bind('open', live={'kit'})
             qid = self.ask(**{'from': 'xtra', 'repo': 'nowhere'})

@@ -984,13 +984,14 @@ class PushWorker(object):
                     recipients[sender] = {'attempt': 0, 'next_at': now, 'last': None,
                                           'once': held == sender}
             elif filed_as in ('freed', 'held'):
-                # the asker while it is live, else the record's coordinator while it is; with
-                # neither, it stays owed to its asker (it reads it at its next start too)
+                # the asker while it is live, else its stand-in while live (its `by` coordinator,
+                # else the record's coordinator); with none, it stays owed to its asker (it
+                # reads it at its next start too)
                 live = self._live_session(doc, sender)
                 if live is None or live == sender:
                     r = sender
                 else:
-                    r = live                    # the record's coordinator: told once
+                    r = live                    # the stand-in (`by`, else the record's): told once
                     flags['coordinator'] = live
                 if not (r == sender and held == r and first):   # picked it up already
                     recipients[r] = {'attempt': 0, 'next_at': now, 'last': None,

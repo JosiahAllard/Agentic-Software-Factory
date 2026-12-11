@@ -36,7 +36,8 @@ here; a host's unmarked chat that is never the owner's is `main`, held to the mo
                   (kitlib.backlog.policy.top_refusal; the server refuses it too), whatever its role, and a
                   kit-git call (_git_grant) by a NO_EDIT mode, read always on (the roles table, then the role
                   file). Last, once the grant passes, a `checkout` outside the session's repository
-                  (mcpcheckout.refusal: kit-git a linked worktree, kit-records and kit-coord any of its)
+                  (mcpcheckout.refusal: kit-git a linked worktree, kit-records and kit-coord any of its;
+                  kit-land any of its, gate_run a linked worktree, land_result and gate_result unchecked)
   rules_for(mode)       [(rule, plain text)]: the RULES rows that hold a mode (tools/agent_view.py)
   check(action, ctx)    a Decision, or None to go on to the shared rules:
     role-edit     an edit inside the session's checkout by a read, test or lander role, unless its role

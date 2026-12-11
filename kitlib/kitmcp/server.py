@@ -15,9 +15,9 @@ none), `host` the hosts.json name of the host whose entry serves it (None: the e
 never read from PM_KIT_HOST, `environ` the Server's own (a write tool's role check reads the role
 there, as the ceiling did), and `readers` the review host's readers the verdict queue asks
 (kitlib.landing.queueing.host_readers over `load_adapter`, the entry's probe of the host's adapter
-module, strict; None when the entry hands no loader). Making `readers` loads nothing, so a broken
-adapter never stops a server's start; and kitlib.landing is imported only when a loader is given.
-No tool takes a `session`, `role` or `branch` argument (docs/mcp-port.md "Invariants").
+module, strict; None when the entry hands no loader). Making `readers` imports and loads nothing:
+kitlib.landing.queueing is imported at its first ask, so a broken adapter never stops a server's
+start. No tool takes a `session`, `role` or `branch` argument (docs/mcp-port.md "Invariants").
 
 The session ceiling (docs/mcp-port.md "Invariants", "Fail closed"; grant check (c)): for a kit
 write server (kitlib.host.content.WRITE_SERVERS) the session's role is read once, at start
@@ -35,7 +35,9 @@ Results (docs/mcp-port.md "Results"):
 
 refusal(exc) -> ToolError or None    a kitlib refusal as its error code (message before
                                       "Instead:", instead after it)
-checkout(args, field)                 the checkout argument: absolute, real path, a git work tree;
+row_refusal(row, environ)             the roles.py refusal of a row a handler checks itself
+                                      (kit-records ledger_add, kit-land's verdict tools), or None
+checkout(args, field)                the checkout argument: absolute, real path, a git work tree;
                                       its top level
 main_checkout(args)                   that top level when it is the repository's main checkout
                                       (kit-coord's worktree tools, kit-land's land_submit and
@@ -113,6 +115,16 @@ def refusal(exc):
     if isinstance(exc, MapError):
         return tool_error('failed', 'NOT CHECKED: %s' % exc)
     return None
+
+
+def row_refusal(row, environ):
+    """The roles.py refusal of the row `row` for the session whose environment is `environ`
+    (policy.role_refusal, the text policy.check raises for a backlog write); None when its role may
+    take the row. A roles.py with no such row refuses every role (policy.refusal of no row: fail
+    closed). For a row whose shared function checks no role: ledger_add's (the ledger, services,
+    cannot import the backlog) and kit-land's verdict tools (verdict.py checks none)."""
+    from kitlib.backlog import policy, roles
+    return policy.role_refusal(policy.cli_role(environ), [n for n in (row,) if n in roles.ACTIONS], environ)
 
 
 def checkout(args, field='checkout'):
@@ -235,6 +247,19 @@ def ceiling(name, environ, kit=None):
             'kit read server\'s tools to look first' % (name, role or 'unlisted', cap))
 
 
+def _readers(load_adapter):
+    """Caller.readers over `load_adapter`: queueing.host_readers(load_adapter, strict=True), made
+    at the first ask, so no server imports kitlib.landing at start (an edge the map has)."""
+    made = []
+
+    def readers(name):
+        if not made:
+            from kitlib.landing import queueing
+            made.append(queueing.host_readers(load_adapter, strict=True))
+        return made[0](name)
+    return readers
+
+
 class Server:
     """The tools of one kit server: `name` a kitlib.kitmcp.SERVERS name, `module` its tool module
     (default: that server's), `environ` where the session name and, for a write server, the role
@@ -247,11 +272,7 @@ class Server:
         self.name = name
         self.tools = module if module is not None else kitmcp.tool_module(name)
         env = os.environ if environ is None else environ
-        readers = None
-        if load_adapter is not None:
-            # late: only a server handed a loader loads kitlib.landing (an edge the map has)
-            from kitlib.landing import queueing
-            readers = queueing.host_readers(load_adapter, strict=True)
+        readers = _readers(load_adapter) if load_adapter is not None else None
         self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host, env, readers)
         self.refused = ceiling(name, env)
         self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,

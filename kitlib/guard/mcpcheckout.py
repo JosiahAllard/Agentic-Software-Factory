@@ -3,11 +3,11 @@ repository (docs/mcp-port.md "Checkouts in arguments"; docs/guard-rules.md, kit-
 asks refusal() last, once the role's grant passes; the owner's own session never reaches it.
 
   CHECKOUT_JAIL   {server: {tool or None (the server's default): kind, or None for a tool that reads no checkout}}
-  kinds           LINKED     a linked worktree under the main checkout (jail.sibling): kit-git
+  kinds           LINKED     a linked worktree under the main checkout (jail.sibling): kit-git, kit-land gate_run
                   SAME_REPO  any work tree of the repository: its main checkout, a linked worktree or its PM
-                             data worktree (jail.same_repo): kit-records and kit-coord
-A server with no row (kit-land, the read server) is not checked here. A `checkout` that is missing, not a
-string or not absolute is refused: the arm fails closed.
+                             data worktree (jail.same_repo): kit-records, kit-coord and kit-land's default
+Every write server (WRITE_SERVERS) has a row; a tool mapped to None is not checked. A `checkout` that is
+missing, not a string or not absolute is refused: the arm fails closed.
 """
 import os
 
@@ -22,13 +22,13 @@ SAME_REPO = (jail.same_repo, 'a checkout of the repository this session works in
              'of that repository (its main checkout, a linked worktree or its PM data worktree), never another '
              'repository\'s')
 
-CHECKOUT_JAIL = {'kit-git': {None: LINKED}, 'kit-records': {None: SAME_REPO}, 'kit-coord': {None: SAME_REPO}}
+CHECKOUT_JAIL = {'kit-git': {None: LINKED}, 'kit-records': {None: SAME_REPO}, 'kit-coord': {None: SAME_REPO},
+                 'kit-land': {None: SAME_REPO, 'gate_run': LINKED, 'land_result': None, 'gate_result': None}}
 
 
 def refusal(action, ctx, server, tool):
     """kit-mcp-grant's refusal of the call to `tool` on `server` for its `checkout`, or None (module docstring)."""
-    row = CHECKOUT_JAIL.get(server)
-    kind = row.get(tool, row.get(None)) if row else None
+    kind = CHECKOUT_JAIL[server].get(tool, CHECKOUT_JAIL[server].get(None))
     if kind is None:
         return None
     test, what = kind

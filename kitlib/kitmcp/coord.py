@@ -19,7 +19,7 @@ The session is the server's, never an argument.
 """
 from kitlib.mcpwire import ToolError
 
-from .server import checkout, host_name, host_slug, linked_worktree, result, tool_error
+from .server import host_name, host_slug, linked_worktree, main_checkout, result, tool_error
 
 READ_ONLY = False
 INSTRUCTIONS = ('The kit coordinator\'s tools (docs/mcp-port.md F3): make a worktree, remove a landed one, '
@@ -60,16 +60,6 @@ TOOLS = {
 }
 
 
-def _main(args):
-    """The top of args['checkout'] when it is the repository's main checkout; else bad-checkout."""
-    from kitlib.git import repo
-    top = checkout(args)
-    if repo.classify(top).kind != repo.MAIN:
-        raise ToolError('bad-checkout', '%s is not the main checkout: the worktree tools act from it' % top,
-                        'checkout')
-    return top
-
-
 def _remove_instead(main):
     """The route for a remove target outside the worktree folders: worktree_remove.py, only for a
     tree git registers that is not the main checkout (the CLI's own checks then decide)."""
@@ -97,7 +87,7 @@ def _outcome(outcome):
 
 def t_worktree_new(args, caller):
     from kitlib.worktree import new
-    top = _main(args)
+    top = main_checkout(args)
     why = new.check_args(args['branch'], bool(args.get('existing')), args.get('base'))
     if why:
         raise ToolError('usage', why, 'branch')
@@ -107,7 +97,7 @@ def t_worktree_new(args, caller):
 
 def t_worktree_remove(args, caller):
     from kitlib.worktree import remove
-    top = _main(args)
+    top = main_checkout(args)
     return _outcome(remove.remove(top, host_slug(top, args['target'], 'target', host_name(caller),
                                                  _remove_instead(top))))
 

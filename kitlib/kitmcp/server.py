@@ -7,13 +7,17 @@ A tool module holds:
   INSTRUCTIONS   the server's initialize instructions
   t_<name>(args, caller) -> payload     one handler per tool, raising ToolError to refuse
 
-Server(name, module=None, environ=None, review=None, host=None) reads the session name once, at
-start, from kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or empty) and hands every
-handler a Caller(session, review, host, environ): `review` is the host's design review reader the entry
-passes in (docs/new-host.md `agent_review`; None: the host has none), `host` the hosts.json name of
-the host whose entry serves it (None: the entry names none), never read from PM_KIT_HOST, and
-`environ` the Server's own (a write tool's role check reads the role there, as the ceiling did). No tool takes a `session`, `role` or
-`branch` argument (docs/mcp-port.md "Invariants").
+Server(name, module=None, environ=None, review=None, host=None, load_adapter=None) reads the
+session name once, at start, from kitlib.host.sessionmark.SESSION_NAME_ENV (None when unset or
+empty) and hands every handler a Caller(session, review, host, environ, readers): `review` is the
+host's design review reader the entry passes in (docs/new-host.md `agent_review`; None: the host has
+none), `host` the hosts.json name of the host whose entry serves it (None: the entry names none),
+never read from PM_KIT_HOST, `environ` the Server's own (a write tool's role check reads the role
+there, as the ceiling did), and `readers` the review host's readers the verdict queue asks
+(kitlib.landing.queueing.host_readers over `load_adapter`, the entry's probe of the host's adapter
+module, strict; None when the entry hands no loader). Making `readers` loads nothing, so a broken
+adapter never stops a server's start; and kitlib.landing is imported only when a loader is given.
+No tool takes a `session`, `role` or `branch` argument (docs/mcp-port.md "Invariants").
 
 The session ceiling (docs/mcp-port.md "Invariants", "Fail closed"; grant check (c)): for a kit
 write server (kitlib.host.content.WRITE_SERVERS) the session's role is read once, at start
@@ -33,6 +37,9 @@ refusal(exc) -> ToolError or None    a kitlib refusal as its error code (message
                                       "Instead:", instead after it)
 checkout(args, field)                 the checkout argument: absolute, real path, a git work tree;
                                       its top level
+main_checkout(args)                   that top level when it is the repository's main checkout
+                                      (kit-coord's worktree tools, kit-land's land_submit and
+                                      verdict tools); else bad-checkout
 
 The worktree check of the tools that act on a branch's worktree (kit-coord's publish, kit-git):
 host_name(caller)                     the host whose worktree folder they use: the entry's, else
@@ -58,8 +65,8 @@ PROTOCOLS = ('2025-06-18', '2025-03-26', '2024-11-05')    # newest first
 UNKNOWN_TOOL = 'unknown_tool'
 
 # What a handler gets of its caller: the session name, the host's design review reader, the
-# host the entry serves and the Server's environment (module docstring).
-Caller = collections.namedtuple('Caller', 'session review host environ', defaults=(None,))
+# host the entry serves, the Server's environment and the verdict queue's readers (module docstring).
+Caller = collections.namedtuple('Caller', 'session review host environ readers', defaults=(None, None))
 
 
 def split_instead(text):
@@ -119,6 +126,16 @@ def checkout(args, field='checkout'):
     top, why = repo.toplevel(os.path.realpath(path))
     if top is None:
         raise ToolError('bad-checkout', why, field)
+    return top
+
+
+def main_checkout(args):
+    """The top of args['checkout'] when it is the repository's main checkout; else bad-checkout."""
+    from kitlib.git import repo
+    top = checkout(args)
+    if repo.classify(top).kind != repo.MAIN:
+        raise ToolError('bad-checkout', '%s is not the main checkout: this tool acts from the main '
+                        'checkout only' % top, 'checkout')
     return top
 
 
@@ -222,14 +239,20 @@ class Server:
     """The tools of one kit server: `name` a kitlib.kitmcp.SERVERS name, `module` its tool module
     (default: that server's), `environ` where the session name and, for a write server, the role
     are read once (default os.environ), `review` the host's design review reader, `host` the
-    entry's host."""
+    entry's host, `load_adapter` the entry's loader of the review host's adapter module (the
+    verdict queue's readers; module docstring)."""
 
-    def __init__(self, name, module=None, environ=None, review=None, host=None):
+    def __init__(self, name, module=None, environ=None, review=None, host=None, load_adapter=None):
         from kitlib import kitmcp
         self.name = name
         self.tools = module if module is not None else kitmcp.tool_module(name)
         env = os.environ if environ is None else environ
-        self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host, env)
+        readers = None
+        if load_adapter is not None:
+            # late: only a server handed a loader loads kitlib.landing (an edge the map has)
+            from kitlib.landing import queueing
+            readers = queueing.host_readers(load_adapter, strict=True)
+        self.caller = Caller(env.get(sessionmark.SESSION_NAME_ENV) or None, review, host, env, readers)
         self.refused = ceiling(name, env)
         self.info = {'name': name, 'version': SERVER_VERSION, 'protocols': PROTOCOLS,
                      'instructions': self.tools.INSTRUCTIONS}

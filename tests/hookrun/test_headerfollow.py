@@ -100,6 +100,13 @@ class Follow(unittest.TestCase):
         checkout = tempfile.mkdtemp(prefix='headerfollow-kit-')
         self.addCleanup(shutil.rmtree, checkout, True)
         self.assertFalse(headerfollow.note(checkout, self.payload))
+        # a Codex plugin cache copy holds the marker but is named by its version: a headers/
+        # folder beside it is a broken plugin version to Codex, which then loads no pm-kit plugin
+        cache_copy = self.kit('0.4.0-main.8522')
+        os.makedirs(cache_copy)
+        with open(os.path.join(cache_copy, plugin_layout.MARKER), 'w') as fh:
+            fh.write('{}')
+        self.assertFalse(headerfollow.note(cache_copy, self.payload, event='SessionStart'))
         for bad in ({}, {'session_id': '../x'}, {'session_id': 7}, 'not a dict'):
             self.assertFalse(headerfollow.note(self.kit(OLD), bad))
         self.assertFalse(headerfollow.note(self.kit(OLD), self.payload, agent='a/b'))

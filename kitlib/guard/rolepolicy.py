@@ -32,8 +32,11 @@ here; a host's unmarked chat that is never the owner's is `main`, held to the mo
                   (KIT_SERVERS; kitlib.content.role_lists, or `capabilities: all`), the role as role_of reads
                   it; `main` lists nothing. The owner's own session, the `kit` read server and every other
                   server pass (by prefix only: a write tool under another server name is F2's to pin, as
-                  MCP_VERBS is). First, a subagent's kit-records call that could take an owner-only row
-                  (kitlib.backlog.policy.top_refusal; the server refuses it too), whatever its role, and a
+                  MCP_VERBS is). First, a kit-records call by a subagent the host tells apart
+                  (backlogrole._judged_subagent) that could take an owner-only row
+                  (kitlib.backlog.policy.top_refusal), whatever its role; a main session's call and a
+                  host's unidentified one (kitlib.hookrun.main.UNIDENTIFIED: Codex) are left to the server,
+                  which refuses every owner-only row over MCP against the record it reads (kitlib.backlog.write), and a
                   kit-git call (_git_grant) by a NO_EDIT mode, read always on (the roles table, then the role
                   file). Last, once the grant passes, a `checkout` outside the session's repository
                   (mcpcheckout.refusal: kit-git a linked worktree, kit-records and kit-coord any of its;
@@ -79,6 +82,7 @@ from kitlib import content as kcontent
 from kitlib.host.content import KIT_SERVERS, MODES, WRITE_SERVERS
 from kitlib.git import repo
 
+from . import backlogrole
 from . import commands as cm
 from . import commands_nested as cn
 from . import jail
@@ -525,7 +529,7 @@ def kit_grant(action, ctx):
     d = _git_grant(action, ctx, role, kit) if server == 'kit-git' else None
     if d:
         return d
-    if server == 'kit-records' and rules.subagent(action):
+    if server == 'kit-records' and backlogrole._judged_subagent(action):
         from kitlib.backlog import policy
         top = policy.top_refusal(tool[len(rules.host_mcp_prefix(profile, server)):], getattr(action, 'params', None))
         if top:

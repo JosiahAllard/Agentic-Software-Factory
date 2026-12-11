@@ -140,9 +140,10 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   - (b) a new guard rule, `kit-mcp-grant`, always on (not behind `guard.role_policy`). The `kit` read
     server is open to every caller, as `lock_read_call` is; the capability check covers only the
     three write servers. For those it takes the role as `rolepolicy.role_of` does and refuses a server
-    the role's capabilities do not list. It also refuses a subagent's `kit-records` `backlog_*` call
-    whose params could take a row `policy.top_only` names, sorted without the record
-    (`policy.top_refusal`; docs/guard-rules.md); a main session's call is left to the server. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
+    the role's capabilities do not list. It also refuses a `kit-records` `backlog_*` call by a subagent the host
+    tells apart whose params could take a row `policy.top_only` names, sorted without the record
+    (`policy.top_refusal`; docs/guard-rules.md); a main session's call, and one Codex cannot tell
+    apart (`kitlib.hookrun.main.UNIDENTIFIED`), is left to the server. Codex's `policy.screen` keeps the lock's read tools open, opens the `kit`
     read tools the same way, and applies the same capability check to the write servers Codex
     serves (`kit_write_call`, `kitlib.content.role_lists`); `kit-mcp-grant` then judges the call as
     on any host.
@@ -403,7 +404,7 @@ only parsing and printing.
   `_release`, `_close`, `_retire`; `backlog_set` takes `priority_by` and `effort` beside `priority`,
   since a price needs its `priority_by`), on Claude (on Codex since F7, Windows only); the shared write `kitlib.backlog.write`
   (`inputs`, `run`, `catch_up`) and its ledger counterpart `kitlib.ledger.write.add_entry`; the top_only
-  refusal over MCP for every caller and in `kit-mcp-grant` for a subagent; the `via` field and
+  refusal over MCP for every caller and in `kit-mcp-grant` for a subagent the host tells apart; the `via` field and
   SESSIONLESS; the parity tests (tests/backlog/test_policy.py: the tool's request against the
   CLI's, and each roles.py row of the 8 verbs). Then `ledger_add` (`ledger.py add` through
   `kitlib.ledger.write.rule_change` and `add_entry`, the CLI's shared pair; no `when` or host; the

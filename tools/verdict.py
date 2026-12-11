@@ -168,28 +168,10 @@ def line(e):
                     + (['last=%s' % last[0]] if last else []))
 
 
-def _adapter(environ=None):
-    env = os.environ if environ is None else environ
-    try:
-        return _host.adapter_module(environ=env).ADAPTER
-    except (ImportError, AttributeError, registry.RegistryError) as exc:
-        if env.get(registry.ENV, '').strip():
-            raise verdict_entry.VerdictError('cannot load the selected review host: %s' % exc) from exc
-        return None
-
-
-def _reader(adapter, name):
-    try:
-        make = getattr(adapter, name, None)
-        return make() if make is not None else None
-    except (ImportError, registry.RegistryError) as exc:
-        raise verdict_entry.VerdictError('cannot load the selected review reader: %s' % exc) from exc
-
-
-def design(a, adapter):
+def design(a, readers):
     """`design`: verdicts.publish_design with the record, written as backlog.py writes (via CLI)."""
     lines, why = verdicts.publish_design(os.path.abspath(a.root), a.record, a.review,
-                                         _reader(adapter, 'agent_review'), session=a.session,
+                                         readers('agent_review'), session=a.session,
                                          environ=os.environ, via='cli')
     if why:
         return fail('REFUSED', '%s; nothing was written\n%s' % (why, verdicts.DESIGN_INSTEAD), USAGE)
@@ -210,18 +192,17 @@ def emit(p, out):
     return out.code
 
 
-def run(a, common_dir, adapter, p):
+def run(a, common_dir, readers, p):
     if a.cmd == 'carry':
         return emit(p, queueing.carry(a.root, common_dir, a.branch))
     if a.cmd == 'design':
-        return design(a, adapter)
+        return design(a, readers)
     if a.cmd == 'add':
         entry = {'branch': a.branch, 'tip': a.tip, 'verdict': a.verdict, 'risk': a.risk,
                  'reviewer': a.reviewer, 'reviewer_model': a.reviewer_model,
                  'reviewer_id': a.reviewer_id, 'author': a.author, 'range': a.range,
                  'session': a.session, 'records': a.record}
-        return emit(p, queueing.queue(a.root, common_dir, entry, a.follow_up,
-                                      lambda name: _reader(adapter, name)))
+        return emit(p, queueing.queue(a.root, common_dir, entry, a.follow_up, readers))
     if a.cmd == 'list':
         good, bad = verdicts.scan(common_dir)
         main, why = queueing.main_as_fetched(a.root) if good else (None, None)
@@ -256,12 +237,15 @@ def main(argv=None):
     p = parser()
     a = p.parse_args(argv)
     root = os.path.abspath(a.root)
+    env = os.environ
+    # the review host's readers, loaded when add or design asks one (queueing.host_readers)
+    readers = queueing.host_readers(lambda: _host.adapter_module(environ=env),
+                                    strict=bool(env.get(registry.ENV, '').strip()))
     try:
-        adapter = _adapter() if a.cmd in ('add', 'design') else None
         common_dir, why = repo.common_dir(root)
         if not common_dir:
             return fail('NOT DONE', 'no git repository at %s: %s' % (root, why), NOT_DONE)
-        return run(a, common_dir, adapter, p)
+        return run(a, common_dir, readers, p)
     except verdict_entry.BadEntry as e:
         p.print_usage(sys.stderr)
         sys.stderr.write('USAGE: %s\n' % e)

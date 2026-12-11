@@ -11,6 +11,8 @@ MCP tools, each calling the kitlib function its CLI calls, over the kitlib.mcpwi
               _unblock, _release, _close, _retire, through kitlib.backlog.write
   git.py      the `kit-git` server's builder writes (F8): commit and sync_base, through
               kitlib.commit.run.commit and kitlib.syncbase.sync
+  land.py     the `kit-land` server's landing tools (F4): verdict_add, verdict_carry, land_submit,
+              land_result, gate_run, gate_result, through kitlib.landing and kitlib.gate.detached
 
 The server names are kitlib.host.content.KIT_SERVERS, never restated here. SERVERS maps each name
 that is built to its tool module's import path; a KIT_SERVERS name it does not hold is not built
@@ -20,7 +22,8 @@ kitlib.lockmcp.tool_prefix(host, server=<name>) + the tool.
 import importlib
 
 SERVERS = {'kit': 'kitlib.kitmcp.read', 'kit-coord': 'kitlib.kitmcp.coord',
-           'kit-records': 'kitlib.kitmcp.records', 'kit-git': 'kitlib.kitmcp.git'}
+           'kit-records': 'kitlib.kitmcp.records', 'kit-git': 'kitlib.kitmcp.git',
+           'kit-land': 'kitlib.kitmcp.land'}
 
 
 def tool_module(name):

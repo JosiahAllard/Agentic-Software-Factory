@@ -5,6 +5,7 @@ is what reads the repository for them and words the outcome, the one copy every 
 
   queue(root, common_dir, entry, follow_ups, readers)   verdict.py add
   carry(root, common_dir, branch)                       verdict.py carry
+  host_readers(load, strict)     the readers(name) queue asks: the review host's reader of a name
   main_as_fetched(root)          (main as last fetched, None) or (None, why); no network
   follow_up_states(root, ids, branch, tip, main)        the --follow-up records' states
   test_source(root)              the repo module map's test-source test
@@ -89,6 +90,33 @@ def _outcome(write):
         return G.Outcome(TIP_MISMATCH, ['TIP MISMATCH: %s' % e])
     except verdict_entry.VerdictError as e:
         return G.Outcome(NOT_DONE, ['NOT DONE: %s' % e])
+
+
+def host_readers(load, strict):
+    """The `readers(name)` queue asks, the one copy verdict.py and the kit-land server pass (and
+    verdict.py design asks for agent_review). `load()` gives the review host's adapter module: the
+    entry point's probe (ARCHITECTURE.md dependency rule 3), so kitlib imports no host. Nothing
+    loads until a name is asked, and each ask loads afresh (a failed import is tried again).
+    Per ask: `load().ADAPTER`, whose ImportError, AttributeError or RegistryError is
+    VerdictError('cannot load the selected review host: ...') when `strict` (the host was named
+    explicitly), else the answer None; then the adapter's `name` made (`make()`), whose ImportError
+    or RegistryError is VerdictError('cannot load the selected review reader: ...'); an adapter
+    without `name` answers None. queue turns a VerdictError into NOT DONE."""
+    from kitlib.host import registry
+
+    def readers(name):
+        try:
+            adapter = load().ADAPTER
+        except (ImportError, AttributeError, registry.RegistryError) as exc:
+            if strict:
+                raise verdict_entry.VerdictError('cannot load the selected review host: %s' % exc) from exc
+            return None
+        try:
+            make = getattr(adapter, name, None)
+            return make() if make is not None else None
+        except (ImportError, registry.RegistryError) as exc:
+            raise verdict_entry.VerdictError('cannot load the selected review reader: %s' % exc) from exc
+    return readers
 
 
 def queue(root, common_dir, entry, follow_ups, readers):

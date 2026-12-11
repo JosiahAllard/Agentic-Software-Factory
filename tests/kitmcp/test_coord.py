@@ -1,14 +1,17 @@
 """The `kit-coord` server (kitlib.kitmcp.coord over kitlib.kitmcp.server): the session ceiling (the
 role read once, at start), worktree_new and worktree_remove from the main checkout on this host's
 worktree folder only, design_review_publish (verdicts.publish_design) writing the record's approval only on a
-pass, and the two entries (Claude serves it; Codex refuses it, Q2).
+pass, and the two entries (Claude serves it; Codex refuses it, Q2), the Claude entry's review reader
+built for kit-coord alone and kit-land's adapter loaded at no start.
 
 Each case runs on a throwaway repository with a bare origin (tests/gitfixture.py); the first-use
 repo prep is patched out."""
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -302,6 +305,53 @@ class Entries(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         second = json.loads(r.stdout.splitlines()[1])
         self.assertEqual([t['name'] for t in second['result']['tools']], NAMES)
+
+    BLOCK = """import sys
+
+class _Block:
+    def find_spec(self, name, path=None, target=None):
+        if name == 'hosts.claude.adapter' or name.startswith('hosts.claude.adapter.'):
+            raise ImportError('blocked for the test: %s' % name)
+        return None
+
+sys.meta_path.insert(0, _Block())
+"""
+
+    def test_a_broken_adapter_stops_only_kit_coord(self):
+        """review() is kit-coord's one eager adapter load: with the Claude adapter unimportable
+        (a sitecustomize.py on the child's PYTHONPATH blocks it), kit-land still starts and lists
+        its six tools, and kit-coord exits non-zero."""
+        from kitlib.kitmcp import land
+        folder = tempfile.mkdtemp(prefix='kit-sitecustom-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        with open(os.path.join(folder, 'sitecustomize.py'), 'w', encoding='utf-8') as f:
+            f.write(self.BLOCK)
+        env = dict(COORD, PYTHONPATH=folder)
+        requests = ''.join(json.dumps(q) + '\n' for q in (
+            {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},
+            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'}))
+        entry = os.path.join(REPO, 'mcp', 'kit_server.py')
+        r = self.run_entry(entry, 'kit-land', env=env, text=requests)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        tools = json.loads(r.stdout.splitlines()[1])['result']['tools']
+        self.assertEqual([t['name'] for t in tools], list(land.TOOLS))
+        self.assertEqual(len(tools), 6)
+        coord_run = self.run_entry(entry, 'kit-coord', env=env, text=requests)
+        self.assertNotEqual(coord_run.returncode, 0, coord_run.stdout)
+        self.assertIn('blocked for the test', coord_run.stderr)
+
+    def test_a_server_with_no_loader_has_no_readers_and_imports_no_queueing(self):
+        """Server makes Caller.readers only from a loader, and imports kitlib.landing.queueing at
+        no start, with a loader or without (a child process: this one may have imported it)."""
+        code = ('import json, sys\n'
+                'from kitlib.kitmcp.server import Server\n'
+                'plain = Server("kit-coord", environ=%r)\n'
+                'loaded = Server("kit-land", environ=%r, load_adapter=lambda: 1 / 0)\n'
+                'print(json.dumps([plain.caller.readers is None, callable(loaded.caller.readers),\n'
+                '                  "kitlib.landing.queueing" in sys.modules]))\n' % (COORD, COORD))
+        r = self.run_entry('-c', code)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), [True, True, False])
 
     def test_codex_refuses_the_claude_only_servers(self):
         for name in ('kit-coord', 'kit-land'):

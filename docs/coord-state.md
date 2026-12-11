@@ -22,7 +22,7 @@ One JSON object per line: `{"v":1,"kind":...,"utc":...,<fields>}`, a field that 
 
 | `kind` | Fields | Said by |
 |---|---|---|
-| `land_submit` | `branches`, `tips`, `reviewed_by`, `output` (the submission's `.land.log`) | `land.py --submit`, `gate.py land --submit`, once a submission was taken (exit 0) |
+| `land_submit` | `branches`, `tips`, `reviewed_by`, `output` (the submission's `.land.log`) | `land.py --submit`, `gate.py land --submit`, the kit-land MCP tool `land_submit`, once a submission was taken (exit 0) |
 | `backlog` | `verb`, `id`, `branch` | `backlog.py`, after a write it published (the same place as its audit line); `id` and `branch` when the verb has them |
 | `reported` | `branch`, `tip` | `coord_state.py reported` |
 

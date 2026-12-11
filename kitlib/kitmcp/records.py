@@ -11,8 +11,8 @@ an error result (server.refusal: usage, not-found, failed, refused).
 ledger_add is `ledger.py add` through kitlib.ledger.write (rule_change, add_entry), with the
 CLI's lines (the id, each `warning:`, `commit <sha>`, the push line) and no `when` or host: the
 commit's host is the entry's (Caller.host), else PM_KIT_HOST, else the hosts.json default. Its
-role check is the roles.py `ledger-add` row (the leads), made here before anything is read; the
-ledger CLI checks no role. Known limit: the role is the mark of the session that started the
+role check is the roles.py `ledger-add` row (the leads), made here (server.row_refusal) before
+anything is read; the ledger CLI checks no role. Known limit: the role is the mark of the session that started the
 server, so a subagent of a coordinator session whose role lists mcp-kit-records (a builder, the
 docs writer) passes as the coordinator.
 
@@ -32,7 +32,7 @@ Nothing here prints: stdio is the wire.
 """
 from kitlib.mcpwire import ToolError
 
-from .server import checkout, result, tool_error
+from .server import checkout, result, row_refusal, tool_error
 
 READ_ONLY = False
 INSTRUCTIONS = ('The kit\'s backlog record writes (docs/mcp-port.md F2): add, pull, set, block, unblock, '
@@ -206,19 +206,9 @@ def t_backlog_retire(args, caller):
     return _write('retire', args, caller)
 
 
-def _ledger_refusal(environ):
-    """The roles.py refusal of the `ledger-add` row for the session whose environment is `environ`
-    (policy.role_refusal, the text policy.check raises for a backlog write); None when its role may
-    take the row. A roles.py with no such row refuses every role (policy.refusal of no row: fail
-    closed). The check is here, not in kitlib.ledger.write.add_entry: the ledger (services) cannot
-    import the backlog (work)."""
-    from kitlib.backlog import policy, roles
-    return policy.role_refusal(policy.cli_role(environ), [n for n in (LEDGER_ROW,) if n in roles.ACTIONS],
-                               environ)
-
-
 def t_ledger_add(args, caller):
-    """ledger.py add: the role check (the `ledger-add` row), then the rule's words
+    """ledger.py add: the role check (the `ledger-add` row, server.row_refusal: here, not in
+    kitlib.ledger.write.add_entry, as the ledger cannot import the backlog), then the rule's words
     (write.rule_change), then kitlib.ledger.write.add_entry with `here` the checkout. The host for
     the commit trailer is the entry's (Caller.host; Claude's entry passes none; the Codex entry passes
     `codex`), else PM_KIT_HOST
@@ -228,7 +218,7 @@ def t_ledger_add(args, caller):
     from kitlib.ledger import views
     from kitlib.ledger import write as lwrite
     from kitlib.ledger.errors import Usage
-    text = _ledger_refusal(caller.environ)
+    text = row_refusal(LEDGER_ROW, caller.environ)
     if text:
         raise tool_error('refused', text)
     top = checkout(args)

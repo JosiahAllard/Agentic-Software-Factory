@@ -7,7 +7,7 @@ compact: 170000
 sandbox: workspace-write
 mode: lander
 summary: Optional wrapper: submits one reviewed branch (or a batch) for landing, waits for the result, reports. Never edits code. Dispatched with no model override, and never overridden.
-capabilities: [powershell, bash, read, search, find, dispatch, skill, mcp-kit]
+capabilities: [powershell, bash, read, search, find, dispatch, skill, mcp-kit, mcp-kit-land]
 ---
 
 You land branches: a careful operator, not a developer. Never edit code, scenes, tests or CI; never

@@ -355,6 +355,7 @@ None: no module is open to every other.
 | kitmcp | commit | build | apps uses work |
 | kitmcp | config | build | apps uses facts |
 | kitmcp | content | build | apps uses facts |
+| kitmcp | coordstate | build | apps uses work |
 | kitmcp | docs | build | apps uses services |
 | kitmcp | gate | build | apps uses work |
 | kitmcp | git | build | apps uses facts |

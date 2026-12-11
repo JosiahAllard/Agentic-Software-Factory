@@ -5,13 +5,13 @@ description: Use as a coordinator or lander before queueing a branch for landing
 
 # Land a branch
 
-Submit each LAND at once.
+Submit each LAND at once. A session with the kit-land tools uses each tool first, the CLI as fallback: same checks, lines and exit codes. `verdict_add` and `verdict_carry` are the coordinator's only (the verdict-queue row refuses a lander); a lander uses land_submit, land_result, gate_run and gate_result. `checkout` is the main checkout (gate_run: a linked worktree); the session is the server's, never an argument.
 
 ## 1. Queue the verdict
 
-- `python <kit>/tools/verdict.py add -C <main checkout> --branch <branch> --tip <full sha> --verdict LAND --risk <Low|Medium|High> --reviewer <type> --reviewer-model <model> --reviewer-id <id> --author "<commit author> / <author agent type>" --range <base>..<tip> --session <session> [--follow-up <ID>]` (`<kit>/docs/gate-landing-policy.md` "Strict paths"). Refuses: own review at any risk; sub-strong reviewer at High; LAND over `Verdict: SEND BACK`; reviewer's report not naming `--tip`; no full `Checks:` line; plain LAND over UNMET Done-when; `--follow-up` with no open record, or naming a record the branch holds pulled that its landing closes (no `Part-of: <ID>` line); new non-test source file/class, and no approving design review: a record the branch holds pulled carrying `design_by` while its `## Design` is unchanged (skill branch-review, A.2).
+- `python <kit>/tools/verdict.py add -C <main checkout> --branch <branch> --tip <full sha> --verdict LAND --risk <Low|Medium|High> --reviewer <type> --reviewer-model <model> --reviewer-id <id> --author "<commit author> / <author agent type>" --range <base>..<tip> --session <session> [--follow-up <ID>]` (`<kit>/docs/gate-landing-policy.md` "Strict paths"). Refuses: own review at any risk; sub-strong reviewer at High; LAND over `Verdict: SEND BACK`; reviewer's report not naming `--tip`; no full `Checks:` line; plain LAND over UNMET Done-when; `--follow-up` with no open record, or naming a record the branch holds pulled that its landing closes (no `Part-of: <ID>` line); new non-test source file/class, and no approving design review: a record the branch holds pulled carrying `design_by` while its `## Design` is unchanged (skill branch-review, A.2). Tool: `verdict_add` (the same fields; `records`, `follow_ups` arrays).
 - `--author`: never an approval or ruling; hub commit: `PM kit hub / hub`; the landing reads the Owner-Approval trailer.
-- Main merged into reviewed branch: `python <kit>/tools/verdict.py carry -C <main checkout> --branch <branch>`. `CARRIED`: clean merge, verdict moves. `NOT CARRIED`: re-review, re-queue.
+- Main merged into reviewed branch: `python <kit>/tools/verdict.py carry -C <main checkout> --branch <branch>`. `CARRIED`: clean merge, verdict moves. `NOT CARRIED`: re-review, re-queue. Tool: `verdict_carry`.
 - Needs its gate green on that tip (author's `gate.py -C <worktree>`); `land.py` says what it lacks (`<kit>/docs/gate-run.md` "The final gate"). Accepted scoped gate: never bounce.
 
 ## 2. Submit
@@ -20,6 +20,7 @@ Main checkout; one bare background call; flags before `--submit`:
 
 `python <kit>/tools/land.py -C <main checkout> <branch> --expect-tip <reviewed tip> --reviewed-by <reviewer id> --wait-result --submit`
 
+- Tool: `land_submit` (`branches`, `expect_tips`, `reviewed_by` arrays, same order; never waits), then `land_result` with `SUBMITTED`'s run id, again while `PENDING` (code 7, at most 10 s a call). Gate: `gate_run` (`checkout` a linked worktree), then `gate_result` likewise.
 - `--reviewed-by`: verdict's `reviewer_id` (Medium+: analyst's; never your own session). Batch: `--expect-tip` + `--reviewed-by` per branch, same order; miscount: USAGE + `Instead:`; no verdict: REFUSED.
 - Prints `REVIEW` lines, `SUBMITTED ... wait: ...` (missing: report), `RESULT`, JSON per branch; exit = landing's. Wait for host exit notice; no poll, sleep, Monitor (`<kit>/docs/gate-landing.md` "Submitting a landing", "Waiting in the same call").
 - Killed before `RESULT`: background `gate.py wait-result <branch> --tip <sha> --kind land -C <main checkout>` from `SUBMITTED`. Queue: `python <kit>/tools/land.py -C <main checkout> --queue` (tool `land_queue` first; CLI fallback).

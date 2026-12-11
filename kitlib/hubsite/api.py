@@ -143,9 +143,12 @@ on are left out, and such a wait is woken only by another item, so an answer tha
 log is not returned again at once. It too only hides: nothing is marked.
 
 Routes. A pending item is its `from` key's until it is handled, whether or not that session can
-be reached now: nothing hands it to another (owner, 2026-12-02). Only the push of an answer or a
-done mark whose creator is not running goes, for information, to its repository's live
-coordinator (Q-2626, owner, 2026-12-08; kitlib.hubsite.push); the item stays its creator's. It stays on the owner's hub, and
+be reached now: nothing hands it to another (owner, 2026-12-02). Only the push of an answer, an
+ended question or a done mark whose creator is not running goes to a live stand-in, which takes
+it up: the creator's `by` coordinator (Api.starter), else its repository's live coordinator
+(Q-2659, owner, 2026-12-11; kitlib.hubsite.push); the item stays its creator's. A repository's
+coordinator session is an agent entry with no `by` (Api.coordinators): an extra session is never
+one, here or for an approval's authority (apiapprovals). It stays on the owner's hub, and
 a session with the same key reads it at `pending --for`. An item whose `from` is none or the
 owner's (the owner's to-dos, an item an older hub stored with none) is no session's: it is
 listed only with no `for`, and stays on the owner's hub until it is handled. A story has no
@@ -155,7 +158,8 @@ launcher.repos), or the kit's for the PM folder's name, by coordinator_keys' rul
 which the push keeps too); a name that is none is no session's.
 An approval has no `from`: it is for the coordinator of its repository, the configured repository whose origin remote is the approval's `repo` (Api's
 repo_name): the first of its coordinator keys (coordinator_keys, the name first, then its
-coordinator sessions) that is in sessions.json, else the first of them. A skill edit has no
+coordinator sessions, agent entries with no `by`) that is in sessions.json, else the first of
+them. A skill edit has no
 `from` either: it is for the kit's coordinator, the key Api's kit_key gives (kit_session_key).
 A GET pending or GET wait `for` a key notes each of its items it returns as handed to it, the
 first time only (Api.handed, handed_to: the push worker's sign that the asker has it). That note
@@ -301,7 +305,7 @@ def launcher_keys():
 
 def _launcher_entries():
     """[(key, entry)] of sessions.json, read now (inside sessions_once(), read once there and
-    shared by launcher_keys and launcher_coordinators)."""
+    shared by launcher_keys and launcher_agents)."""
     memo = _ONCE.get()
     if memo is None:
         return list(lstate.entries(lstate.read_sessions(lsettings.load())))
@@ -314,13 +318,6 @@ def _launcher_entries():
     if err is not None:
         raise err
     return list(got)
-
-
-def launcher_coordinators():
-    """{session key: its `repo`} of the launcher's sessions.json entries that run a coordinator
-    (`agent` set, as hubjobs.fill_watch.is_coordinator and kitlib.launcher.handoff read
-    it), read now. Raises as launcher_keys does; Api.coordinator_keys says so."""
-    return {k: e.get('repo') for k, e in _launcher_entries() if e.get('agent')}
 
 
 def machine_pm_folder():
@@ -372,9 +369,9 @@ class Api(object):
     read is None, so the done route is refused; `kit_text(blob)` gives the text of that blob in
     the kit checkout (CRLF read as LF), or None (default: always None) ("Skill edits" in apiskills).
     `coordinators()` gives {session key: repo} of sessions.json's coordinator sessions, read on
-    each supersede (default: launcher_coordinators; coordinator_keys).
+    each use (default: _coordinators_of_entries, the agent entries with no `by`; coordinator_keys).
     `coordinator_entries()` gives [(key, entry)] of sessions.json's agent entries, read on each
-    settings call (default: launcher_agents; "Settings" in apisettings).
+    use (default: launcher_agents; "Settings" in apisettings, coordinators, starter).
     `pm_folder()` gives the PM repository's folder name, under which the kit's records are bound,
     '' when unknown (default: machine_pm_folder; named_keys).
     `processes()` gives this machine's process rows and `launcher_accounts()` [{n, signed_in}] of
@@ -392,7 +389,7 @@ class Api(object):
         config = ApiConfig(**hooks) if config is None else dataclasses.replace(config, **hooks)
         self.store = store
         self.config = config
-        self.coordinators = config.coordinators or launcher_coordinators
+        self.coordinators = config.coordinators or self._coordinators_of_entries
         self.coordinator_entries = config.coordinator_entries or launcher_agents
         self.processes = config.processes or machine_processes
         self.launcher_accounts = config.launcher_accounts or machine_accounts
@@ -628,15 +625,36 @@ class Api(object):
 
     def coordinator_keys(self, repo):
         """The session keys that may act as the coordinator of the repository whose remote is the
-        repo_id `repo` (approvals supersede): repo_key(repo), and every coordinator session of
-        sessions.json (coordinators()) whose `repo` is that repository's configured name, matched
-        without case, so a coordinator keyed otherwise (the kit's `kit`) is one. [] when the
-        repository has no name; only repo_key's when sessions.json cannot be read."""
+        repo_id `repo` (approvals withdraw, supersede and mark; pushes; pending): repo_key(repo),
+        and every coordinator session of sessions.json (coordinators(): an agent entry with no
+        `by`, so an extra session is never one) whose `repo` is that repository's configured name,
+        matched without case, so a coordinator keyed otherwise (the kit's `kit`) is one. [] when
+        the repository has no name; only repo_key's when sessions.json cannot be read."""
         return self.keys_named(self.repo_key(repo))
+
+    def _coordinators_of_entries(self):
+        """{session key: its `repo`} of coordinator_entries() but those with a `by` (an extra its
+        coordinator starts, kitlib.launcher.state.extra_of): repo_coordinators' rule that an extra
+        is not its repository's coordinator, applied once, here. Api's default coordinators.
+        Raises as coordinator_entries does."""
+        return {k: e.get('repo') for k, e in self.coordinator_entries()
+                if isinstance(e, dict) and not lstate.extra_of(e)}
+
+    def starter(self, key):
+        """The key of the coordinator that starts session `key` (its entry's `by`,
+        kitlib.launcher.state.extra_of), '' when it is no extra, unknown, or sessions.json cannot
+        be read. A missing hook's HomeFenced is not caught."""
+        try:
+            entries = self.coordinator_entries()
+            by = next((lstate.extra_of(e) for k, e in entries if k == key), None)
+        except Exception:           # noqa: BLE001 - unreadable: no starter known
+            return ''
+        return by if isinstance(by, str) else ''
 
     def keys_named(self, name):
         """coordinator_keys' rule for a configured repository name: [name, then the coordinator
-        sessions whose `repo` is it], [] for no name."""
+        sessions whose `repo` is it (coordinators(): never an extra session)], [] for no
+        name."""
         if not name:
             return []
         out = [name]

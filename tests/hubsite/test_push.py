@@ -25,6 +25,15 @@ OPTIONS = [{'label': 'first', 'description': 'b'}, {'label': 'second', 'descript
 R1 = 'R-' + '0001'
 PLANTED = 'PUSHPROOF title text'
 NOTE = 'PUSHPROOF note text'
+SESSIONS = {'kit', 'zeta', 'xtra', 'sib'}
+
+
+def entries(repo='kit'):
+    """sessions.json's agent entries (PushCase.sessions): `kit` the main coordinator of `repo`,
+    `xtra` and `sib` its extras (`by` kit), so Api derives the coordinators itself."""
+    return [('kit', {'agent': True, 'repo': repo}),
+            ('xtra', {'agent': True, 'repo': repo, 'by': 'kit'}),
+            ('sib', {'agent': True, 'repo': repo, 'by': 'kit'})]
 
 
 class Ticks(object):
@@ -67,11 +76,15 @@ class PushCase(unittest.TestCase):
         self.ticks = Ticks()
         self.store = Store.open(os.path.join(self.root, 'store'), clock=self.ticks)
         self.addCleanup(self.store.close)
-        # `kit` is a configured repository (a story naming it goes to its coordinator); no
-        # coordinator session beyond its name (not the machine's sessions.json: the home fence)
-        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
-                           schedule_repos=lambda: [('kit', '', 'kit')], coordinators=dict,
-                           pm_folder=lambda: '')
+        # `kit` is a configured repository (a story naming it goes to its coordinator); its one
+        # coordinator session is its name, `xtra` and `sib` its extras: self.sessions stands in
+        # for the machine's sessions.json (the home fence), read by Api's default hooks
+        self.sessions = entries()
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: list(self.sessions))
+        sessions.start()
+        self.addCleanup(sessions.stop)
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: SESSIONS,
+                           schedule_repos=lambda: [('kit', '', 'kit')], pm_folder=lambda: '')
         self.push = FakePush()
         self.t = 1000000.0
         self.worker = self.make()
@@ -170,7 +183,7 @@ class FiresTest(PushCase):
 
     def test_an_answer_or_done_mark_whose_creator_is_gone_goes_once_to_its_repos_live_coordinator(self):
         # red proof: before this change both went to the creator alone, no-live-session each try
-        # (Q-2626, owner, 2026-12-08)
+        # (Q-2626, owner, 2026-12-08; its text Q-2659's: the stand-in takes it up)
         for live, to in (({'kit'}, 'kit'), ((), 'zeta')):
             with self.subTest(live=live):
                 self.push = ResolvingPush(live)
@@ -184,10 +197,10 @@ class FiresTest(PushCase):
                 text = self.push.to(to)[0]
                 if to == 'zeta':
                     continue                # nobody live: its creator, as before
-                self.assertIn('asked by zeta, which is not running', text)
-                self.assertIn('added by zeta, which is not running', text)
-                self.assertIn('no ack needed', text)
-                for step in ('todo ack', 'pending --for', 'questions done'):
+                self.assertEqual(text.count('You stand in for zeta, which is not running: this '
+                                            'is yours to take up.'), 2)
+                self.assertIn('it stays zeta\'s', text)
+                for step in ('todo ack', 'pending --for', 'questions done', 'no ack needed'):
                     self.assertNotIn(step, text, 'a stand-in never acts on the item')
                 self.later(3 * 3600)
                 self.assertEqual(self.attempts('kit'), [1, 1], 'told once')
@@ -197,9 +210,10 @@ class FiresTest(PushCase):
 
     def test_a_stand_in_is_found_by_the_configured_name_or_label_its_repo_gives(self):
         # the item's repo is a launcher label; the coordinator is keyed otherwise (Api.named_keys)
-        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: SESSIONS,
                            schedule_repos=lambda: [('apm', '', 'Some-Repo')],
-                           coordinators=lambda: {'kitc': 'Some-Repo'},
+                           coordinator_entries=lambda: [('kitc', {'agent': True,
+                                                                  'repo': 'Some-Repo'})],
                            pm_folder=lambda: '')
         self.push = ResolvingPush({'kitc'})
         self.worker = self.make()
@@ -224,7 +238,8 @@ class FiresTest(PushCase):
             self.worker.poll()
         text = self.push.to('kit')[0]
         self.assertNotIn('pending --for', text)
-        self.assertIn('+1 more, for your information (no ack needed): hub view', text)
+        self.assertIn('+1 more you stand in for (not running), each yours to take up: hub view',
+                      text)
         self.assertTrue(any(text.endswith(t) for t in tids), text)
 
     def test_an_item_with_no_asker_is_pushed_to_nobody(self):
@@ -1055,9 +1070,9 @@ class ApprovalRouteTest(PushCase):
     REPO = 'example.org/team/kit'
 
     def route(self, live):
-        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: {'kit', 'zeta'},
-                           repo_name=lambda repo: self.NAME if repo == self.REPO else None,
-                           coordinators=lambda: {'kit': self.NAME, 'zeta': 'Other-Repo'})
+        self.sessions = entries(self.NAME) + [('zeta', {'agent': True, 'repo': 'Other-Repo'})]
+        self.api = api.Api(self.store, clock=self.ticks, session_keys=lambda: SESSIONS,
+                           repo_name=lambda repo: self.NAME if repo == self.REPO else None)
         self.push = ResolvingPush(live)
         self.push.states[self.NAME] = push.NO_SESSION      # no session is keyed by the name
         self.worker = self.make()
@@ -1079,6 +1094,13 @@ class ApprovalRouteTest(PushCase):
         self.assertEqual(self.worker._outbox, {}, 'sent once: nothing more is owed')
         self.later(push.schedule(1))
         self.assertEqual(self.attempts('kit'), [1])
+
+    def test_an_approval_push_skips_an_extra(self):
+        # xtra and sib are extras of the repository (`by` kit): never its coordinator
+        self.route({'sib'})
+        self.push.states['kit'] = push.NO_SESSION
+        self.decide()
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'], 'waits on the main key')
 
     def test_with_no_coordinator_live_it_waits_on_the_coordinators_session_key(self):
         self.route(())
@@ -1113,7 +1135,7 @@ class FiledPushCase(PushCase):
     def bind(self, before, after=None, live=None):
         self.views = RecordViews(before, after)
         self.api = api.Api(self.store, views=self.views, clock=self.ticks,
-                           session_keys=lambda: {'kit', 'zeta'}, coordinators=dict,
+                           session_keys=lambda: SESSIONS,
                            schedule_repos=lambda: [('kit', '', 'kit')])
         if live is not None:
             self.push = ResolvingPush(live)
@@ -1163,8 +1185,10 @@ class EndedPushTest(FiledPushCase):
         self.worker.poll()
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
         text = self.push.to('kit')[0]
-        self.assertIn('asked by zeta, which is not running', text)
+        self.assertTrue(text.split('\n')[1].startswith(
+            'You stand in for zeta, which is not running: this is yours to take up.'), text)
         self.assertIn('kit:EX-1 ended (closed)', text)
+        self.assertIn('tell it the question ended', text)
         self.later(3 * 3600)
         self.assertEqual(self.attempts('kit'), [1])
 
@@ -1227,7 +1251,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
         text = self.push.to('kit')[0]
         self.assertIn('does not free record kit:EX-1', text)
-        self.assertIn('asked by zeta', text)
+        self.assertIn('You stand in for zeta', text)
         self.assertIn('hub view %s' % qid, text)
 
     def test_a_held_or_freed_answer_with_nobody_live_stays_owed_to_its_asker(self):
@@ -1275,7 +1299,7 @@ class FiledRecipientsTest(FiledPushCase):
         self.assertEqual([r for r, _t in self.push.calls], ['kit'])
         text = self.push.to('kit')[0]
         self.assertIn('frees record kit:EX-1', text)
-        self.assertIn('asked by zeta', text)
+        self.assertIn('You stand in for zeta', text)
         self.assertEqual(self.push.to('pm'), [])
 
     def test_the_records_coordinator_is_found_through_the_repo_key_map(self):
@@ -1450,6 +1474,95 @@ class FiledRecipientsTest(FiledPushCase):
         self.answer(qid, choice=1)
         self.worker.poll()
         self.assertEqual(self.attempts('kit'), [1, 1], 'the re-answer is sent to the asker')
+
+
+class ExtraStandInTest(FiledPushCase):
+    """An item whose asker is an extra session (`by` kit) that is not running goes once to the
+    coordinator that starts it, told to take it up (Q-2659, owner, 2026-12-11); a sibling extra is
+    never a stand-in (docs/hub-push.md "Who hears")."""
+    OPEN = 'You stand in for xtra, which is not running: this is yours to take up.'
+
+    def told(self, step):
+        """The one push, to kit: the stand-in's opening, its step, and no step on the item."""
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+        text = self.push.to('kit')[0]
+        self.assertIn(self.OPEN, text)
+        self.assertIn(step, text)
+        for never in ('pending --for', 'questions done', 'todo ack', 'no ack needed'):
+            self.assertNotIn(never, text)
+        return text
+
+    def test_a_stand_in_is_the_askers_by_coordinator_told_to_take_each_item_up(self):
+        with self.subTest('filed, auto-done on'):
+            self.bind('blocked', 'open', live={'kit'})
+            qid = self.ask_bound(asker='xtra')
+            self.answer(qid)
+            self.worker.poll()
+            self.told('Start xtra (it reads the answer at its start)')
+            self.assertEqual(self.store.get('questions', qid)['status'], 'filed', 'not done')
+            self.pick_up('xtra')
+            self.later(130)
+            self.assertEqual(self.store.get('questions', qid)['status'], 'done')
+        with self.subTest('bound in another repository whose coordinator is live'):
+            # the starter comes before the record's coordinator (zeta), both live
+            self.sessions = entries() + [('zeta', {'agent': True, 'repo': 'other'})]
+            self.bind('blocked', 'open', live={'kit', 'zeta'})
+            self.api.schedule_repos = lambda: [('kit', '', 'kit'), ('other', '', 'other')]
+            self.views.also = {'other': 'EX-2'}
+            self.answer(self.ask(**{'from': 'xtra', 'record': {'repo': 'other', 'id': 'EX-2'}}))
+            self.worker.poll()
+            self.told('Start xtra')
+            self.sessions = entries()
+        with self.subTest('answered, unbound, its repo none configured'):
+            self.bind('open', live={'kit'})
+            qid = self.ask(**{'from': 'xtra', 'repo': 'nowhere'})
+            self.answer(qid)
+            self.worker.poll()
+            self.told('Start xtra, or act on the answer yourself')
+        for code, step in (('store', 'Nothing to do yet'), ('not_found', 'bound to no record')):
+            with self.subTest(filing=code):
+                self.bind('pulled', live={'kit'})
+                self.views.fail = HubError(code, 'disk full', 'views')
+                self.answer(self.ask_bound(asker='xtra'))
+                self.worker.poll()
+                self.told(step)
+        with self.subTest('ended'):
+            self.bind('open', live={'kit'})
+            qid = self.ask_bound(asker='xtra')
+            self.worker.poll()
+            version = self.store.get('questions', qid)['version']
+            self.store.update('questions', qid, {
+                'status': 'done', 'done_by': api.END_BY, 'done_why': 'record closed: kit:EX-1',
+                'done_at': self.ticks(), 'via': 'hub-refile'}, if_version=version)
+            self.worker.poll()
+            self.told('tell it the question ended')
+        with self.subTest('done to-do'):
+            self.bind('open', live={'kit'})
+            tid = self.todo(**{'from': 'xtra'})
+            self.done(tid)
+            self.worker.poll()
+            self.told('follow-on')
+            self.assertIn(tid, [p['id'] for p in self.ok('GET', '/pending', AGENT,
+                                                          query={'for': 'xtra'})['items']])
+
+    def test_a_sibling_extra_is_never_a_stand_in(self):
+        for live, to in (({'sib'}, 'xtra'), ({'sib', 'kit'}, 'kit')):
+            with self.subTest(live=live):
+                self.bind('blocked', 'open', live=live)
+                self.answer(self.ask_bound(asker='xtra'))
+                self.worker.poll()
+                self.assertEqual([r for r, _t in self.push.calls], [to])
+                self.assertNotIn('sib', self.push.resolved)
+
+        def unreadable():
+            raise OSError('sessions.json')
+        self.bind('blocked', 'open', live={'sib', 'kit'})
+        self.api.coordinator_entries = unreadable
+        self.assertEqual((self.api.starter('xtra'), self.api.keys_named('kit')), ('', ['kit']))
+        self.answer(self.ask_bound(asker='xtra'))
+        self.worker.poll()
+        self.assertEqual([r for r, _t in self.push.calls], ['kit'])
+        self.assertEqual(self.push.resolved, ['xtra', 'kit'], 'the record repo\'s name key')
 
 
 class StandingPushTest(FiledPushCase):

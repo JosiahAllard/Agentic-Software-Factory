@@ -126,12 +126,42 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   role file says for another host. An analyst spawned inside a Codex session instead inherits that
   session's sandbox (Code reviews).
 - **Code reviews.** The code review reader is checked against fixtures cut from real CLI
-  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. Codex Desktop
-  0.174.0-alpha.17 (run T-720) writes it for a fork-none analyst, which verifies; a fork-all child
-  inherits its parent's history and is refused at its header. An analyst runs its parent's sandbox and
-  approval, whatever its role file says, so a review is read-only only under a read-only parent. No
-  review has yet gone through an installed client and `verdict.py add`. A High-risk or
-  strict-path branch lands only on a review whose model is a strong tier's in `hosts.json` "tiers".
+  0.167.0-alpha.4.1 analyst rollouts; 0.173.0-alpha.4.1 writes the same shape. `codex exec`
+  0.174.0-alpha.17 (run T-720, originator `codex_exec`, not Desktop) writes it for a fork-none
+  analyst, which verifies; a fork-all child inherits its parent's history and is refused at its
+  header. An analyst runs its parent's sandbox and approval, whatever its role file says: the Codex
+  Subagents documentation says `sandbox_mode` and `approval_policy` in an agent file "don't override
+  the parent configuration" and subagents "inherit the parent turn's current sandbox and approval
+  settings". So a review verifies only under a read-only, approval-never parent. No review has yet
+  gone through an installed client and `verdict.py add`. A High-risk or strict-path branch lands
+  only on a review whose model is a strong tier's in `hosts.json` "tiers".
+- **The supported review route: a `codex exec` parent.** Observed (2026-12-04, -08 and -09, CLI
+  0.167 to 0.174, checkouts on Z:): a parent started by `codex exec`, run read-only with approval
+  never, spawned fork-none kit-analyst children that ran their sandboxed commands and verified. The
+  parent is an unmarked session (no `PM_KIT_ROLE`; a marked session refuses agent spawning), and its
+  prompt only spawns the analysts with `spawn_agent`, `fork_turns` none, each message naming skill
+  `specialty-review`, the tip and the brief, then waits. Inferred, as no rollout records the command
+  line: the command was `codex exec --cd <checkout> --sandbox read-only "<that prompt>"`, with
+  approval never as `codex exec`'s own setting (the rollouts show approval never; no flag is
+  recorded). `verdict.py add` then takes each analyst's thread id as the reviewer.
+- **Codex Desktop reviews (blocked).** No Desktop analyst has written a rollout the bridge accepts.
+  Desktop has no built-in preset that is read-only with approval never (Codex Permission modes:
+  Ask for approval and Approve for me both run workspace-write), and its analysts in the owner's
+  proof (2026-12-11, 0.174.0-alpha.17) ran workspace-write and on-request, inherited, so
+  `rollouts.py` refused them. Desktop's own read-only, approval-never threads (its auto-review
+  threads) write an 18-entry permission profile (workspace roots, temp folders, `.git`), not the
+  root-only profile the reader accepts; that an analyst under a read-only Desktop parent would be
+  refused for it is inferred, as no such rollout exists. On this machine every sandboxed command in
+  every Desktop thread fails at start, whatever its sandbox: `MXC launcher: ...
+  CreateProcessSecurityEnvironment failed (HRESULT = 0x8007000F)` (ERROR_INVALID_DRIVE; seen
+  2026-12-02 to -11, CLI 0.173 and 0.174). Codex's Windows sandbox page says Desktop prefers its
+  MXC backend; `codex exec` sessions on the same Z: checkouts ran sandboxed commands without it.
+  Z: is a fixed local ReFS volume; every Desktop thread seen had its working folder on Z:, so
+  whether the drive causes the MXC failure is open. That question is tracked by the Desktop-review
+  backlog record; the deployed-proof record stays blocked on it and re-runs by the `codex exec`
+  route. Untried, and the owner's alone (agents never change Codex config): a Desktop thread on a
+  C: checkout, `windows.sandbox = "elevated"`, and the Custom (config.toml) mode with
+  `default_permissions = ":read-only"`.
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
 - **The coordinator root's mark (partly observed).**

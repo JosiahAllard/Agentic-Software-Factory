@@ -252,7 +252,8 @@ def _analyst(meta, rid):
 def _context(payload):
     if (payload.get('approval_policy') != 'never' or payload.get('sandbox_policy') != {'type': 'read-only'}
             or payload.get('permission_profile') != _READ_PROFILE):
-        raise _Ineligible('unsupported analyst permissions')
+        raise _Ineligible('unsupported analyst permissions (an analyst runs its parent session\'s sandbox '
+                          'and approval: hosts/codex/README.md "Code reviews")')
     model, effort = payload.get('model'), payload.get('effort')
     if not all(isinstance(s, str) and s.strip() and s == s.strip() for s in (model, effort)):
         raise _Ineligible('missing actual model or effort')

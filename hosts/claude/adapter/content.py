@@ -92,7 +92,8 @@ MCP_SERVERS = {'machine-lock': {'command': 'python', 'args': [PLUGIN_ROOT + '/mc
                'kit': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit']},
                'kit-coord': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-coord']},
                'kit-records': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-records']},
-               'kit-git': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-git']}}
+               'kit-git': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-git']},
+               'kit-land': {'command': 'python', 'args': [PLUGIN_ROOT + '/mcp/kit_server.py', 'kit-land']}}
 
 
 # The plugin each MCP_SERVERS server is in: a pack's server is in its pack's plugin

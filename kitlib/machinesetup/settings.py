@@ -804,18 +804,18 @@ def plugin_sources(kit, home, event):
 # The kit plugin's MCP tools an account's settings allow once the plugin is enabled
 # (plugin.edit_settings): exactly the lock's three (lock_wait_change and lock_stats stay out), and
 # the whole kit read server, every tool of which is a read (docs/mcp-port.md Q5, "start all and allow by stage"),
-# and the kit record-writes, coordinator and builder git servers once their stages are built (F2, F3,
-# F8; the owner's
+# and the kit record-writes, coordinator, landing and builder git servers once their stages are built
+# (F2, F3, F4, F8; the owner's
 # allow-by-stage rule), whose tools the guard's kit-mcp-grant and the server's own ceiling let
 # through only for the owner, a role whose capabilities list the server's and a role whose
 # capabilities are `all`.
-# INFERRED: Claude Code matches a server rule by its exact name, so the other kit write server
-# (kit-land) is not covered; the guard's kit-mcp-grant refuses it either way. Only the owner widens
-# a permissions grant.
+# INFERRED: Claude Code matches a server rule by its exact name, so `mcp__plugin_pm-kit_kit` covers
+# none of the kit write servers: each has its own rule here. Only the owner widens a permissions
+# grant.
 PLUGIN_ALLOW = ('mcp__plugin_pm-kit_machine-lock__lock_snapshot', 'mcp__plugin_pm-kit_machine-lock__lock_run',
                 'mcp__plugin_pm-kit_machine-lock__lock_hold', 'mcp__plugin_pm-kit_kit',
                 'mcp__plugin_pm-kit_kit-records', 'mcp__plugin_pm-kit_kit-coord',
-                'mcp__plugin_pm-kit_kit-git')
+                'mcp__plugin_pm-kit_kit-git', 'mcp__plugin_pm-kit_kit-land')
 REPLACED_EVENT = 'SessionStart'
 
 

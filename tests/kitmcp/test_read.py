@@ -375,7 +375,7 @@ class Entry(unittest.TestCase):
         self.assertEqual([t['name'] for t in second['result']['tools']], list(NAMES))
 
     def test_a_server_not_built_or_none_exits_2(self):
-        for args in (('kit-land',), (), ('kit', 'more')):
+        for args in (('kit-nope',), (), ('kit', 'more')):
             with self.subTest(args=args):
                 r = self.run_entry(*args)
                 self.assertEqual(r.returncode, 2, r.stdout)

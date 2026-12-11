@@ -61,6 +61,13 @@
         "${CLAUDE_PLUGIN_ROOT}/mcp/kit_server.py",
         "kit-git"
       ]
+    },
+    "kit-land": {
+      "command": "python",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/kit_server.py",
+        "kit-land"
+      ]
     }
   }
 }

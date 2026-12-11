@@ -292,6 +292,17 @@ class ReviewerVerdict(GateRepoCase):
                     self.assertIn(str(fault), got[1])
                     self.assertFalse(Path(VE.entry_path(self.repo.common_dir(), 'kit/a')).exists())
 
+    def test_explicit_host_load_failure_leaves_a_malformed_entry_usage(self):
+        """The adapter loads when a reader is asked, so a broken explicit host does not hide the
+        entry's own USAGE (queueing.host_readers: no reader is asked for a malformed entry)."""
+        with mock.patch.dict(os.environ, {'PM_KIT_HOST': 'codex'}), \
+                mock.patch.object(self.tool._host, 'adapter_module', side_effect=ImportError('missing adapter')):
+            code, out, err = self.strict_add(**{'--range': 'not-a-range'})
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn('USAGE: range is <base>..<tip>', err)
+        self.assertNotIn('missing adapter', out + err)
+        self.assertFalse(Path(VE.entry_path(self.repo.common_dir(), 'kit/a')).exists())
+
     def test_registry_failure_before_eager_import_returns_not_done(self):
         self.assertEqual(self.add()[0], 0)
         queued = Path(VE.entry_path(self.repo.common_dir(), 'kit/a'))

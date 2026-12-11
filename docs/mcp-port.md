@@ -92,9 +92,11 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   stay lazy.
 - Rows inside a server (ledger_add, verdict_carry) are roles.py rows, not checked by the grant. A
   backlog tool's row is checked by the shared kitlib function. ledger_add's row (`ledger-add`, the
-  leads) is checked in its kitmcp handler (`policy.role_refusal`, the text `policy.check` raises),
-  not in the shared ledger function: the ledger (services) cannot import the backlog
-  (work), and the ledger CLI checks no role.
+  leads) is checked in its kitmcp handler (`server.row_refusal`: `policy.role_refusal`, the text
+  `policy.check` raises), not in the shared ledger function: the ledger (services) cannot import
+  the backlog (work), and the ledger CLI checks no role. verdict_add and verdict_carry's row
+  (`verdict-queue`, the leads) is checked the same way, in their kitmcp handler through
+  `server.row_refusal`, since verdict.py checks no role either.
 
 ## Caller identity per host
 
@@ -195,19 +197,22 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | read tools | any git work tree (not checked by the guard) |
   | kit-records | any work tree of the session's repository (the store is a ref in its common git dir) |
   | ledger_add | any work tree of the session's repository: it writes the ledger files the machine config names for it, and a repo's own rulings/ only in a linked worktree of that repo |
-  | worktree_new, land_submit | the main checkout only |
+  | worktree_new | the main checkout only |
   | worktree_remove | the main checkout; the target must resolve inside the repository's worktrees folder |
-  | design_review_publish, gate_run | a worktree inside the worktrees folder, never the main checkout |
+  | design_review_publish | a worktree inside the worktrees folder, never the main checkout |
   | commit, sync_base | a linked worktree directly in this host's worktrees folder; the main checkout gets the CLI's own main-checkout refusal (`gitcheckout.main_refusal`), and the guard's kit-git arm also refuses any checkout outside the session's repository |
-  | verdict_add, verdict_carry | the main checkout |
-  | land_result, gate_result | none (by id) |
+  | land_submit, verdict_add, verdict_carry | the main checkout only (`server.main_checkout`); the guard's kit-land row also refuses any checkout outside the session's repository |
+  | gate_run | a linked worktree directly in this host's worktrees folder (`server.linked_worktree`); the main checkout gets `gitcheckout.main_refusal` with gate.py's name, and the guard holds it to a linked worktree of the session's repository |
+  | land_result, gate_result | none: `run_id` only, which the shared function checks (`result.RUN_ID`; a malformed, unknown or pruned id is its USAGE result) |
 
   The guard's `kit-mcp-grant` holds a write server's `checkout` to the session's own repository, by
   its common git dir (`kitlib/guard/mcpcheckout.py`, `refusal`; docs/guard-rules.md): `kit-records`
   and `kit-coord` take its main checkout, a linked worktree or its PM data worktree
   (`jail.same_repo`), `kit-git` a linked worktree only (`jail.sibling`); another repository's
-  checkout, a relative one and none are refused. `kit-land` and the read tools are not checked
-  there; each server's own checks above still hold.
+  checkout, a relative one and none are refused. `kit-land` is held by its row: land_submit,
+  verdict_add and verdict_carry as `kit-records` (`jail.same_repo`), gate_run a linked worktree
+  (`jail.sibling`), land_result and gate_result not checked (they take no checkout). The read
+  tools are not checked there; each server's own checks above still hold.
 
 ## Each CLI tool
 
@@ -424,6 +429,17 @@ only parsing and printing.
 - **F4 The landing tools** (after F1 and F2): `kit-land`; verdict lead rows with the session from the
   environment; submit and poll (10 s) for land and gate; lander check parity; every RESULT verdict;
   allow rules for its tools (Q5). On Codex as F3 (Q2).
+  Built (Claude): `kit-land` with verdict_add, verdict_carry, land_submit, land_result, gate_run
+  and gate_result (kitlib/kitmcp/land.py), each through the one kitlib function its CLI calls
+  (`queueing.queue` and `carry`, `submit.submit_landing` then `coordlog.note_submit`,
+  `submit.result_of`, `detached.start_gate`, `detached.gate_result_of`); the verdict tools'
+  `verdict-queue` row through `server.row_refusal` and the server's session, never an argument;
+  the review host's readers made once by `queueing.host_readers`, shared with verdict.py, and
+  loaded at a verdict call's first ask, so a broken adapter answers that call NOT DONE and never
+  stops the server's start; checkouts as above, held by the guard's kit-land row
+  (kitlib/guard/mcpcheckout.py); the allow rule `mcp__plugin_pm-kit_kit-land` in machine setup's
+  PLUGIN_ALLOW and the managed settings; `mcp-kit-land` in the coordinator and lander role files.
+  The Codex entry still refuses `kit-land`.
 - **F5 Lock writes**: retired (Q3). The lock server stays read-only.
 - **F6 The comfy work**: in flight and not blocked here; this design takes it as given (the shared
   shell's new parts, the servers moved onto it, kitlib/comfymcp, the `mcp-comfy` capability).

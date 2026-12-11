@@ -874,8 +874,8 @@ class KitGrant(unittest.TestCase):
     def test_a_role_that_lists_the_server_calls_it(self):
         self.assertEqual(self.verdict(self.mcp('kit-records', 'records_set', 'recorder', params=self.own)), ('allow', None))
         self.assertEqual(self.verdict(self.mcp('kit-coord', 'coord_note', 'recorder')), ('deny', 'kit-mcp-grant'))
-        for server, params in (('kit-records', self.own), ('kit-coord', self.own), ('kit-land', None)):
-            with self.subTest(server=server):     # capabilities: all; kit-land has no checkout row (mcpcheckout)
+        for server, params in (('kit-records', self.own), ('kit-coord', self.own), ('kit-land', self.own)):
+            with self.subTest(server=server):     # capabilities: all; `x` takes each row's default (mcpcheckout)
                 self.assertEqual(self.verdict(self.mcp(server, 'x', 'pm', params=params)), ('allow', None))
 
     def test_the_read_server_and_other_servers_are_open_to_every_caller(self):
@@ -1045,10 +1045,39 @@ class KitGitGrant(KitMcpWorld):
 
 
 class KitCheckoutJail(KitMcpWorld):
-    """kit-mcp-grant's checkout arm (kitlib.guard.mcpcheckout) on kit-records and kit-coord: `checkout`
-    must be a work tree of the session's repository (jail.same_repo): its main checkout, a linked
-    worktree or its PM data worktree, never another repository's; none or a relative one is refused."""
-    CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-coord', 'design_review_publish'))
+    """kit-mcp-grant's checkout arm (kitlib.guard.mcpcheckout) on kit-records, kit-coord and kit-land's
+    default: `checkout` must be a work tree of the session's repository (jail.same_repo): its main
+    checkout, a linked worktree or its PM data worktree, never another repository's; none or a
+    relative one is refused. kit-land's gate_run takes a linked worktree only (jail.sibling), and its
+    result tools, which take no checkout, are not checked. Every write server has a row."""
+    CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-coord', 'design_review_publish'),
+             ('kit-land', 'land_submit'), ('kit-land', 'verdict_add'), ('kit-land', 'verdict_carry'))
+
+    def test_every_write_server_has_a_row(self):
+        from kitlib.guard import mcpcheckout
+        from kitlib.host.content import WRITE_SERVERS
+        self.assertEqual(set(mcpcheckout.CHECKOUT_JAIL), set(WRITE_SERVERS))
+
+    def test_gate_run_takes_a_linked_worktree_only(self):
+        for target in (self.w.wt, self.w.sib):
+            with self.subTest(target=target):
+                self.assertEqual(self.verdict(self.call('pm', target, 'gate_run', server='kit-land'))[:2],
+                                 ('allow', None))
+        for name, target in (('main checkout', self.w.main), ('another repository', self.w.foreign), ('none', None)):
+            with self.subTest(name):
+                verdict, rule, reason = self.verdict(self.call('pm', target, 'gate_run', server='kit-land'))
+                self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+                self.assertIn('acts only on a linked worktree', reason)
+
+    def test_the_result_tools_with_no_params_pass(self):
+        from kitlib.host import agentname
+        prefix = self.w.ctx().host_profile().mcp_prefix('pm-kit', 'kit-land')
+        for tool in ('land_result', 'gate_result'):
+            for params in (None, {'run_id': '0' * 16}):
+                with self.subTest(tool=tool, params=params):
+                    a = Action('mcp', tool=prefix + tool, cwd=self.w.wt, agent='a1',
+                               agent_role=agentname.bare('pm-kit:pm'), params=params)
+                    self.assertEqual(self.verdict(a)[:2], ('allow', None))
 
     def test_any_work_tree_of_the_sessions_repository_passes(self):
         self.w.user_config({'pm_data': {'path': self.w.data}})

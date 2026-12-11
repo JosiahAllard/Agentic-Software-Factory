@@ -163,6 +163,7 @@ class Entries(unittest.TestCase):
         self.assertEqual([t['name'] for t in second['result']['tools']], list(read.TOOLS))
         bad = self.run_entry(PLUGIN, MCP + 'kit_server.py', args=('kit-land',))
         self.assertEqual((bad.returncode, bad.stdout), (2, ''), bad.stderr)
+        self.assertIn('not served on Codex yet', bad.stderr)   # built, Claude only (Q2)
 
     def test_the_blender_server_lists_its_tools_and_starts_no_blender(self):
         requests = [{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}},

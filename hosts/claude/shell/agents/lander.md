@@ -2,7 +2,7 @@
 # Generated from content/roles/lander.md: edit that, then run python tools/render_content.py --write. Never edit this file by hand.
 name: lander
 description: Optional wrapper that lands one reviewed branch or a batch, waits for the result and verifies the push. Never edits code.
-tools: PowerShell, Bash, Read, Grep, Glob, Agent, Skill, mcp__plugin_pm-kit_kit__*
+tools: PowerShell, Bash, Read, Grep, Glob, Agent, Skill, mcp__plugin_pm-kit_kit__*, mcp__plugin_pm-kit_kit-land__*
 model: haiku
 effort: medium
 autoCompactWindow: 170000

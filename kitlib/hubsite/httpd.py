@@ -7,14 +7,16 @@
       .closing                     close_door() was called
       .start()                     serve on a thread; .stop(timeout) = close_door() then join()
       .close_door()                stop accepting; requests being answered go on ("Closing")
-      .drain(timeout)              wait for the requests in flight that are not long waits
+      .drain(timeout)              wait for the requests in flight but long waits and streams
       .join(timeout)               wait for every handler thread
       .await_waits(n, timeout)     block until n waits are counted (tests need no sleep)
+      .await_streams(n, timeout)   ... until n streams are sending
       .await_idle(n, timeout)      ... until n connections are open with no request read yet
       .await_reads(n, timeout)     ... until n writes are having their body read
   Request   .method .target .path .query .headers .client .port, then .role .strong .via .body
-  Response(status, body=b'', content_type=JSON, headers=())
+  Response(status, body=b'', content_type=JSON, headers=(), stream=None)
   json_response(status, obj, headers=())    refusal(status, code, message, field='', headers=())
+  stream_response(file, size, content_type, headers=())   a file's bytes, streamed ("Streams")
   gzipped(response, accept)        the body to send and its encoding headers ("Compression")
   strong_words(request)            {'strong': True} for the strong owner's request, else {}
   local_hosts(host, port)          the local listener's host_rule
@@ -90,7 +92,14 @@ its request (a browser's spare connection) ends at once and join() is not kept w
 and a write whose body is still arriving is refused (step 4) so drain() is not kept waiting
 either. What close_door() does not end: a request the Api is still answering, a response a
 client is slow to take (SOCKET_TIMEOUT_S a send) and the reading away after an early answer
-(LINGER_S).
+(LINGER_S). A stream being sent is stopped at its next chunk.
+
+Streams. A stream_response sends `size` bytes of an open binary file in STREAM_CHUNK reads, with
+that Content-Length and never gzipped; HEAD sends the headers alone. The file is closed whatever
+happens. A file that runs short ends the answer early with an 'error' line (the client sees a
+body shorter than its Content-Length). While its bytes are being sent a stream is counted apart,
+like a wait: drain() does not wait for it, and close_door() stops it at its next chunk, so a
+restart cuts a download in progress rather than waiting for a slow client to take gigabytes.
 
 What a client is told. Every answer is JSON in the Api's error shape, with the Api's codes plus
 `busy`. An exception in a handler is a 500 `internal` with a fixed message: its text and its
@@ -106,7 +115,7 @@ response closes its connection and carries SECURITY_HEADERS; none names the soft
 Compression. A JSON answer of at least GZIP_MIN bytes is sent gzipped (Content-Encoding: gzip)
 when the request's one Accept-Encoding header takes gzip (a q of 0 refuses it), and says Vary:
 Accept-Encoding either way; GET snapshot is several megabytes and compresses to about a quarter.
-A static file and a smaller answer go as they are.
+A static file, a stream and a smaller answer go as they are.
 
 log(level, text). level is 'access' (one line a request: client address, method, path, status,
 role), 'error', or 'slow': one line for a request that took SLOW_S seconds or longer from its
@@ -157,6 +166,7 @@ LINGER_BYTES = 4 << 20          # and never more than this much of it
 METHODS = ('GET', 'HEAD', 'POST')
 GZIP_MIN = 1024                 # bytes of a JSON body below which it is never gzipped
 GZIP_LEVEL = 6
+STREAM_CHUNK = 64 << 10         # one read of a streamed file
 SLOW_S = 2.0                    # a request that took this long or longer is a 'slow' line
 _clock = time.monotonic         # what a request's time is read from (a test's seam)
 INDEX = 'index.html'
@@ -239,15 +249,22 @@ class Request(object):
 
 class Response(object):
     """What a gate or a route answers: a status, the body's bytes, its content type and extra
-    (name, value) headers."""
+    (name, value) headers; or, with `stream` = (file, size), that file's bytes in place of the
+    body ("Streams")."""
 
-    __slots__ = ('status', 'body', 'content_type', 'headers')
+    __slots__ = ('status', 'body', 'content_type', 'headers', 'stream')
 
-    def __init__(self, status, body=b'', content_type=JSON, headers=()):
+    def __init__(self, status, body=b'', content_type=JSON, headers=(), stream=None):
         self.status = status
         self.body = body
         self.content_type = content_type
         self.headers = tuple(headers)
+        self.stream = stream
+
+
+def stream_response(file, size, content_type, headers=()):
+    """A 200 that sends `size` bytes of the open binary `file`, which the listener closes."""
+    return Response(200, b'', content_type, headers, stream=(file, size))
 
 
 def json_response(status, obj, headers=()):
@@ -642,6 +659,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                                        _shown(request.path), response.status, request.role or '-')
         # logged before it is sent: a client that has its answer finds the line written
         self.server.listener._say('access', line)
+        if response.stream is not None:
+            self._send_stream(response, request)
+            return
         body, coded = gzipped(response, request.header('Accept-Encoding')
                               if request is not None else None)
         try:
@@ -658,6 +678,50 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
         except OSError:
             pass                    # the client went away: nothing to tell it
+
+    def _send_stream(self, response, request):
+        """Send a stream_response: its headers, then for all but HEAD its file's bytes in
+        STREAM_CHUNK reads, counted as a stream; the file is closed whatever happens."""
+        listener = self.server.listener
+        file, size = response.stream
+        try:
+            self.send_response_only(response.status)
+            self.send_header('Content-Type', response.content_type)
+            self.send_header('Content-Length', str(size))
+            extra = request.reply_headers if request is not None else ()
+            for name, value in SECURITY_HEADERS + tuple(extra) + response.headers:
+                self.send_header(name, value)
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            if getattr(self, 'command', None) != 'HEAD':
+                listener._stream_enter()
+                try:
+                    self._copy(listener, file, size, request)
+                finally:
+                    listener._stream_leave()
+            self.wfile.flush()
+        except OSError:
+            pass                    # the client went away: nothing to tell it
+        finally:
+            try:
+                file.close()
+            except OSError:
+                pass
+
+    def _copy(self, listener, file, size, request):
+        left = size
+        while left > 0:
+            if listener.closing:
+                return
+            chunk = file.read(STREAM_CHUNK)
+            if not chunk:
+                listener._say('error', '%s %s: the file ran short by %d of %d bytes' % (
+                    _shown(request.method, 20) if request is not None else '-',
+                    _shown(request.path) if request is not None else '-', left, size))
+                return
+            chunk = chunk[:left]
+            self.wfile.write(chunk)
+            left -= len(chunk)
 
     def _answer(self, listener, request):
         # 1. the gate, before anything is read from the method, the path or the body
@@ -848,6 +912,7 @@ class Listener(object):
         self._cond = threading.Condition(threading.Lock())    # the counters and _threads
         self._active = 0            # requests being answered
         self._waits = 0             # of those, the ones counted as a wait
+        self._streams = 0           # of those, the ones sending a stream's bytes
         # connections with no request read yet; writes whose body is being read
         self._marks = {'idle': 0, 'reads': 0}
         self._threads = []
@@ -900,6 +965,21 @@ class Listener(object):
             self._waits -= 1
             self._cond.notify_all()
 
+    def _stream_enter(self):
+        with self._cond:
+            self._streams += 1
+            self._cond.notify_all()
+
+    def _stream_leave(self):
+        with self._cond:
+            self._streams -= 1
+            self._cond.notify_all()
+
+    def await_streams(self, n, timeout=None):
+        """True once at least `n` streams are sending, False when `timeout` seconds pass first."""
+        with self._cond:
+            return self._cond.wait_for(lambda: self._streams >= n, timeout)
+
     def await_waits(self, n, timeout=None):
         """True once at least `n` waits are counted, False when `timeout` seconds pass first."""
         with self._cond:
@@ -924,9 +1004,11 @@ class Listener(object):
 
     def drain(self, timeout=None):
         """True once no request is being answered except the counted waits (which end when the
-        store closes or their time is up), False when `timeout` seconds pass first."""
+        store closes or their time is up) and the streams being sent (which close_door() stops
+        at their next chunk), False when `timeout` seconds pass first."""
         with self._cond:
-            return self._cond.wait_for(lambda: self._active - self._waits <= 0, timeout)
+            return self._cond.wait_for(
+                lambda: self._active - self._waits - self._streams <= 0, timeout)
 
     # ---- the threads --------------------------------------------------------------------------
 

@@ -1,11 +1,15 @@
 """kitlib.hubsite.demo: the demo listener, a door with no hub power. Every test binds port 0 on
 the loopback address, talks to it over a real socket, and stops what it started."""
+import hashlib
+import io
 import json
+import os
 import re
 import shutil
 import tempfile
 import unittest
 
+from kitlib.demosite import artifacts
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubsite import api, auth, demo, httpd
 from tests.hubsite import access_keys as ak
@@ -33,10 +37,14 @@ def filled(pattern):
 
 
 class DemoCase(unittest.TestCase):
+    def store(self):
+        """The artifact store the listener serves: none here."""
+        return None
+
     def setUp(self):
         self.lines = []
-        self.lis = demo.start(hub_settings.Demo(0), log=lambda level, text:
-                              self.lines.append((level, text)))
+        self.lis = demo.start(hub_settings.Demo(0), store=self.store(),
+                              log=lambda level, text: self.lines.append((level, text)))
         self.addCleanup(self.close)
         self.assertTrue(self.lis.start())
         self.port = self.lis.port
@@ -98,6 +106,77 @@ class RoutesTest(DemoCase):
                              ('POST', demo.HEALTH_PATH), ('POST', demo.PAGE_PATH)):
             with self.subTest(method=method, path=path):
                 self.assertEqual(self.ask(method, path).status, 404)
+
+
+class ArtifactsTest(DemoCase):
+    REPO = 'example.invalid/owner/game'
+
+    def store(self):
+        root = tempfile.mkdtemp(prefix='kit-hubdemo-art-')
+        self.addCleanup(shutil.rmtree, root, True)
+        self.artifacts = artifacts.Store(os.path.join(root, 'store'),
+                                         artifacts.Limits(1 << 20, 4 << 20, None))
+        return self.artifacts
+
+    def publish(self, version, data, now, **kw):
+        args = dict(project='griffball', version=version, kind='download',
+                    filename='griffball-%s.exe' % version, stream=io.BytesIO(data),
+                    size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                    changes=['Version %s' % version], repo=self.REPO, now=now)
+        args.update(kw)
+        return self.artifacts.publish(**args)
+
+    def test_the_page_lists_versions_newest_first_with_every_value_escaped(self):
+        self.publish('1.0', b'one', 1765400000.0, changes=['<script>alert(1)</script> & more'])
+        self.publish('1.1', b'two', 1765500000.0)
+        r = self.ask('GET', demo.PAGE_PATH)
+        self.assertEqual(r.status, 200)
+        page = r.body.decode('utf-8')
+        self.assertNotIn('<script>', page)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt; &amp; more', page)
+        self.assertLess(page.index('<h3>1.1</h3>'), page.index('<h3>1.0</h3>'))
+        self.assertIn('href="/download?project=griffball&amp;version=1.0"', page)
+        self.assertIn('2025-12-10', page)
+        self.assertIn('griffball-1.1.exe', page)
+        self.assertNotIn(self.REPO, page)
+
+    def test_a_download_streams_the_payload_as_an_attachment_and_head_sends_no_body(self):
+        data = os.urandom(200 << 10)
+        self.publish('1.0', data, 1765400000.0)
+        path = demo.DOWNLOAD_PATH + '?project=griffball&version=1.0'
+        r = self.ask('GET', path)
+        self.assertEqual((r.status, r.body), (200, data))
+        self.assertEqual(r.header('Content-Type'), [demo.DOWNLOAD_TYPE])
+        self.assertEqual(r.header('Content-Disposition'),
+                         ['attachment; filename="griffball-1.0.exe"'])
+        self.assertEqual(r.header('Content-Length'), [str(len(data))])
+        r = self.ask('HEAD', path)
+        self.assertEqual((r.status, r.body, r.header('Content-Length')),
+                         (200, b'', [str(len(data))]))
+        self.assertEqual(self.access()[0], '127.0.0.1 GET %s 200 -' % demo.DOWNLOAD_PATH)
+
+    def test_an_unknown_bad_or_missing_name_is_a_404(self):
+        self.publish('1.0', b'one', 1765400000.0)
+        for query in ('', '?project=griffball', '?project=griffball&version=9',
+                      '?project=..&version=1.0', '?project=griffball&version=..%2F..',
+                      '?project=griffball&version=con', '?project=GRIFFBALL&version=1.0'):
+            with self.subTest(query=query):
+                r = self.ask('GET', demo.DOWNLOAD_PATH + query)
+                self.assertEqual((r.status, r.code()), (404, 'not_found'))
+
+    def test_a_switched_off_kind_is_neither_listed_nor_served(self):
+        self.publish('site-1', b'site', 1765400000.0, kind='site', entry='index.html',
+                     filename='site.zip')
+        self.lis.close_door()
+        self.lis.join(TIMEOUT)
+        off = artifacts.Store(self.artifacts.root, artifacts.Limits(1 << 20, 4 << 20,
+                                                                    ('download',)))
+        self.lis = demo.start(hub_settings.Demo(0), store=off)
+        self.assertTrue(self.lis.start())
+        self.port = self.lis.port
+        self.assertEqual(self.ask('GET', demo.PAGE_PATH).body, demo.PAGE)
+        r = self.ask('GET', demo.DOWNLOAD_PATH + '?project=griffball&version=site-1')
+        self.assertEqual(r.status, 404)
 
 
 class CredentialsTest(DemoCase):

@@ -20,7 +20,8 @@ from unittest import mock
 
 from kitlib.config.types import ConfigError
 from kitlib.hubclient import client, scrub
-from kitlib.hubsite import access, auth, backlog, gitsync, httpd, selfrestart, serve
+from kitlib.git import cmd as gitcmd
+from kitlib.hubsite import access, auth, backlog, demo, gitsync, httpd, selfrestart, serve
 from kitlib.hubsite import servehealth, servesources, serveviews
 from kitlib.hubsite import tunnel
 from kitlib.hubclient import settings as hub_settings
@@ -2873,6 +2874,50 @@ class DemoCase(ServeCase):
         # an older server's answer, without the field: no line
         self.assertEqual(servehealth.status_lines({'revision': 1, 'git': None, 'backlog': None,
                                                    'tunnel': 'on'}, NOW)[-1], 'tunnel: on')
+
+    def stored(self, folder, kinds=None):
+        """Demo settings whose artifact store is at `folder`."""
+        return self.settings._replace(demo=hub_settings.Demo(0, hub_settings.Artifacts(
+            folder, 1 << 20, 4 << 20, kinds)))
+
+    def demo_page(self, hub):
+        door = hub.listeners[-1]
+        return get(door.port, '/', None)
+
+    def test_an_artifact_store_is_served_by_the_demo_with_a_note(self):
+        folder = os.path.join(self.root, 'artifacts')
+        hub = self.build(self.stored(folder))
+        self.assertEqual(len(hub.listeners), 2)
+        self.assertEqual(len(hub.notes), 2, hub.notes)
+        self.assertTrue(hub.notes[0].startswith('the demo artifact store is '), hub.notes)
+        self.assertTrue(os.path.isdir(folder))
+        hub.start()
+        self.assertEqual(self.demo_page(hub).status, 200)
+        self.assertIs(hub.close(), True)
+
+    def test_a_store_that_cannot_open_is_a_note_and_the_demo_serves_without_it(self):
+        checkout = os.path.join(self.root, 'checkout')
+        os.makedirs(checkout)
+        self.assertIsNotNone(gitcmd.run_text(['init', '-q'], checkout)[0])
+        a_file = os.path.join(self.root, 'a-file')
+        with open(a_file, 'w') as f:
+            f.write('x')
+        cases = (('in a git work tree', self.stored(os.path.join(checkout, 'artifacts'))),
+                 ('a file at the folder', self.stored(a_file)),
+                 ('an unknown kind', self.stored(os.path.join(self.root, 'ok'), ('zip',))))
+        for what, settings in cases:
+            with self.subTest(what=what):
+                hub = self.build(settings)
+                self.assertEqual(len(hub.listeners), 2)
+                self.assertTrue(hub.notes[0].startswith('the demo artifact store is off: '),
+                                hub.notes)
+                hub.start()
+                r = self.demo_page(hub)
+                self.assertEqual((r.status, r.body), (200, demo.PAGE))
+                self.assertEqual(get(hub.port, HEALTH, self.owner).status, 200)
+                self.assertIs(hub.close(), True)
+        self.assertFalse(os.path.exists(os.path.join(checkout, 'artifacts')))
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'ok')))
 
 
 if __name__ == '__main__':

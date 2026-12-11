@@ -8,7 +8,9 @@
 kitlib.config.user registers `hub` as an object this module checks (HUB). An unknown key is
 refused, so nothing here can name an address to bind: every listener is loopback in code, and
 `bind`, `public_url` and `owner_logins` are not keys. `demo` turns on the reviewers' demo
-listener (kitlib.hubsite.demo), a door with no hub power; absent or null, it is off. The server
+listener (kitlib.hubsite.demo), a door with no hub power; absent or null, it is off. Its
+`artifacts` names the demo artifact store (kitlib.demosite.artifacts) and its caps; which words
+of `kinds` are kinds is the store's check, not this module's (hubclient does not import demosite). The server
 runs without the key: load() then returns the defaults, with `store` None on a machine that has
 no `pm_data` either.
 
@@ -42,9 +44,25 @@ ACCESS = Obj({
                     'the emails a token may carry on the tunnel listener; empty: it does not start'),
 }, what='{team, aud, emails}')
 
+MIB = 1 << 20
+MAX_FILE_MIB = 2048           # one demo artifact's payload
+MAX_TOTAL_MIB = 20480         # every demo artifact's payload together
+
+ARTIFACTS = Obj({
+    'dir': Field(user.AbsPath(), None, 'the demo artifact store\'s folder, outside every git '
+                                       'work tree (pm_data\'s among them)'),
+    'max_file_mib': Field(Int(1, 65536), MAX_FILE_MIB, 'the largest payload of one version, in MiB'),
+    'max_total_mib': Field(Int(1, 1048576), MAX_TOTAL_MIB,
+                           'the most every version\'s payload may take together, in MiB'),
+    'kinds': Field(ListOf(Str(pattern=r'[a-z]{1,20}', what='a short lower-case word')), None,
+                   'the artifact kinds served and published (kitlib.demosite.artifacts.KINDS); '
+                   'unset: every kind; empty: none'),
+}, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds}')
+
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
-}, required=('port',), what='{port}')
+    'artifacts': Field(ARTIFACTS, None, 'the demo artifact store; unset: there is none'),
+}, required=('port',), what='{port, artifacts}')
 
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
@@ -103,8 +121,14 @@ class Access(collections.namedtuple('Access', 'team aud emails')):
         return bool(e) and e in self.allowed_emails
 
 
-Demo = collections.namedtuple('Demo', 'port')
-Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port."""
+Artifacts = collections.namedtuple('Artifacts', 'dir max_file max_total kinds')
+Artifacts.__doc__ = """The demo artifact store's settings (hub.demo.artifacts): `dir`, its folder;
+`max_file` and `max_total`, bytes; `kinds`, a tuple of words, or None for every kind
+(kitlib.demosite.artifacts judges which words are kinds)."""
+
+Demo = collections.namedtuple('Demo', 'port artifacts', defaults=(None,))
+Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `artifacts`,
+an Artifacts, or None when hub.demo.artifacts is unset."""
 
 Settings = collections.namedtuple(
     'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
@@ -128,6 +152,13 @@ def check(obj, where=KEY):
     if isinstance(demo, dict) and 'port' in demo and demo['port'] is None:
         # Obj lets a null through for a field with no default; this one has no unset meaning
         DEMO.fields['port'].type.check(None, '%s.demo.port' % where, errs)
+    store = demo.get('artifacts') if isinstance(demo, dict) else None
+    if isinstance(store, dict) and 'dir' in store and store['dir'] is None:
+        ARTIFACTS.fields['dir'].type.check(None, '%s.demo.artifacts.dir' % where, errs)
+    kinds = store.get('kinds') if isinstance(store, dict) else None
+    if isinstance(kinds, list):
+        for kind in sorted({k for k in kinds if isinstance(k, str) and kinds.count(k) > 1}):
+            errs.append('%s.demo.artifacts.kinds names %s more than once' % (where, kind))
     if errs:
         return errs
     port, tunnel_port = obj.get('port', PORT), obj.get('tunnel_port', TUNNEL_PORT)
@@ -169,7 +200,18 @@ def settings(obj, pm_data=None, where=KEY):
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
                       tuple(access.get('emails') or ())),
-        demo=Demo(demo['port']) if demo is not None else None)
+        demo=Demo(demo['port'], _artifacts(demo.get('artifacts'))) if demo is not None else None)
+
+
+def _artifacts(obj):
+    """The Artifacts of a checked hub.demo.artifacts object, or None for none."""
+    if obj is None:
+        return None
+    kinds = obj.get('kinds')
+    return Artifacts(os.path.normpath(obj['dir']),
+                     obj.get('max_file_mib', MAX_FILE_MIB) * MIB,
+                     obj.get('max_total_mib', MAX_TOTAL_MIB) * MIB,
+                     tuple(kinds) if kinds is not None else None)
 
 
 def _home(environ):

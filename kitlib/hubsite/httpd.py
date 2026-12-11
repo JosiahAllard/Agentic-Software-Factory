@@ -138,6 +138,7 @@ import traceback
 import urllib.parse
 
 from kitlib import platform
+from kitlib.fs import names
 from kitlib.hubclient.localask import JSON, LOOPBACK, VIA_HEADER
 
 from . import api as _api
@@ -193,8 +194,6 @@ CONTENT_TYPES = {
 }
 
 _SEGMENT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\Z')
-_DEVICES = frozenset(['con', 'prn', 'aux', 'nul'] + ['com%d' % i for i in range(1, 10)]
-                     + ['lpt%d' % i for i in range(1, 10)])
 _VIA = re.compile(r'[a-z0-9][a-z0-9:._-]{0,39}\Z')
 _DIGITS = re.compile(r'[0-9]{1,12}\Z')
 
@@ -425,7 +424,7 @@ def static_file(static_dir, path):
     parts = (path[1:] or INDEX).split('/')
     for part in parts:
         if not _SEGMENT.match(part) or '..' in part or part.endswith('.') \
-                or part.split('.')[0].lower() in _DEVICES:
+                or names.device_name(part):
             return None
     ctype = CONTENT_TYPES.get(os.path.splitext(parts[-1])[1].lower())
     if ctype is None:

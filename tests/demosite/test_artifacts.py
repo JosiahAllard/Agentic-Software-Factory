@@ -1,0 +1,252 @@
+"""kitlib.demosite.artifacts: the demo artifact store, on temp folders outside every git work
+tree (one test makes a repository to show the store refuses it)."""
+import hashlib
+import io
+import json
+import os
+import tempfile
+import unittest
+
+from kitlib.demosite import artifacts
+from kitlib.fs.rmtree import rmtree_force
+from kitlib.git import cmd
+
+REPO = 'example.invalid/owner/game'
+OTHER_REPO = 'example.invalid/owner/other'
+LIMITS = artifacts.Limits(1 << 20, 4 << 20, None)
+
+
+class Reader(object):
+    """A stream that records every read size it was asked for."""
+
+    def __init__(self, data):
+        self._data = io.BytesIO(data)
+        self.asked = []
+
+    def read(self, n=-1):
+        self.asked.append(n)
+        return self._data.read(n)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class StoreCase(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix='kit-demoart-')
+        self.addCleanup(rmtree_force, self.base, True)
+        self.root = os.path.join(self.base, 'store')
+        self.store = artifacts.Store(self.root, LIMITS)
+
+    def publish(self, version='1.0', data=b'game bytes', store=None, **kw):
+        args = dict(project='griffball', version=version, kind='download',
+                    filename='griffball-setup.exe', stream=io.BytesIO(data), size=len(data),
+                    sha256=sha(data), changes=['First playable'], repo=REPO,
+                    now=kw.pop('now', 1765400000.0))
+        args.update(kw)
+        return (store or self.store).publish(**args)
+
+    def folders(self):
+        """Every folder under the store root but its staging area's own folder."""
+        out = []
+        for top, dirs, _ in os.walk(self.store.root):
+            out += [os.path.relpath(os.path.join(top, d), self.store.root) for d in dirs]
+        return sorted(out)
+
+
+class PublishTest(StoreCase):
+    def test_a_published_version_reads_back_with_every_manifest_field(self):
+        m = self.publish(changes=['First playable', 'Sound\tfixed'])
+        self.assertEqual(m, {
+            'project': 'griffball', 'version': '1.0', 'kind': 'download',
+            'filename': 'griffball-setup.exe', 'size': 10, 'sha256': sha(b'game bytes'),
+            'changes': ['First playable', 'Sound\tfixed'], 'created_at': '2025-12-10T20:53:20Z',
+            'repo': REPO, 'entry': None})
+        f, size, got = self.store.open_payload('griffball', '1.0')
+        with f:
+            self.assertEqual((f.read(), size, got), (b'game bytes', 10, m))
+        with open(os.path.join(self.store.root, 'griffball', '1.0', 'manifest.json'),
+                  encoding='utf-8') as fh:
+            self.assertEqual(json.load(fh), m)
+        self.assertEqual(self.store.projects(), [('griffball', REPO, [m])])
+
+    def test_republishing_a_version_is_refused_and_leaves_the_first_untouched(self):
+        self.publish(data=b'first')
+        for version in ('1.0', '1.0'.upper()):
+            with self.assertRaises(artifacts.VersionExists):
+                self.publish(version=version, data=b'second')
+        self.publish(version='V1', data=b'v')
+        with self.assertRaises(artifacts.VersionExists):
+            self.publish(version='v1', data=b'v')        # case-blind duplicate
+        f, _, _ = self.store.open_payload('griffball', '1.0')
+        with f:
+            self.assertEqual(f.read(), b'first')
+        self.assertEqual(self.folders(), ['.staging', 'griffball', os.path.join('griffball', '1.0'),
+                                          os.path.join('griffball', 'V1')])
+
+    def test_a_short_or_long_stream_or_another_digest_is_refused_and_leaves_nothing(self):
+        cases = (dict(size=11), dict(size=9), dict(sha256=sha(b'other')))
+        for kw in cases:
+            with self.subTest(kw=kw):
+                with self.assertRaises(artifacts.PublishRefused) as cm:
+                    self.publish(**kw)
+                self.assertNotIsInstance(cm.exception, artifacts.VersionExists)
+        self.assertEqual(self.folders(), ['.staging'])
+        self.assertEqual(os.listdir(os.path.join(self.store.root, '.staging')), [])
+
+    def test_a_long_stream_is_never_read_past_one_byte_beyond_its_size(self):
+        reader = Reader(b'x' * (300 << 10))
+        with self.assertRaises(artifacts.PublishRefused):
+            self.publish(stream=reader, size=100 << 10, sha256=sha(b'x' * (100 << 10)))
+        self.assertLessEqual(sum(n for n in reader.asked), (100 << 10) + 1)
+        self.assertTrue(all(0 < n <= artifacts.CHUNK for n in reader.asked), reader.asked)
+
+    def test_a_file_over_the_cap_is_refused_before_its_stream_is_read(self):
+        reader = Reader(b'x')
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(stream=reader, size=(1 << 20) + 1, sha256=sha(b'x'))
+        self.assertEqual((cm.exception.field, reader.asked), ('size', []))
+
+    def test_the_total_cap_counts_every_version(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, 25, None))
+        self.publish(version='1', data=b'x' * 10, store=store)
+        self.publish(version='2', data=b'x' * 10, store=store)
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(version='3', data=b'x' * 10, store=store)
+        self.assertEqual(cm.exception.field, 'size')
+        self.publish(version='3', data=b'x' * 5, store=store)
+
+    def test_a_switched_off_kind_is_hidden_yet_still_counts_and_binds_the_repo(self):
+        self.publish(version='site-1', kind='site', entry='index.html', filename='site.zip',
+                     data=b's' * 20)
+        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 25, ('download',)))
+        self.assertEqual(off.projects(), [])
+        self.assertIsNone(off.open_payload('griffball', 'site-1'))
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(version='2', data=b'x' * 10, store=off)       # 20 hidden + 10 > 25
+        self.assertEqual(cm.exception.field, 'size')
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(version='2', data=b'x', repo=OTHER_REPO, store=off)
+        self.assertEqual(cm.exception.field, 'repo')
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(version='3', kind='site', entry='index.html', store=off)
+        self.assertEqual(cm.exception.field, 'kind')
+
+    def test_a_project_belongs_to_one_repo(self):
+        self.publish()
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(version='2.0', repo=OTHER_REPO)
+        self.assertEqual(cm.exception.field, 'repo')
+        self.publish(project='other-game', repo=OTHER_REPO)
+
+    def test_a_site_needs_an_entry_and_a_download_takes_none(self):
+        m = self.publish(kind='site', entry='web/index.html', filename='site.zip')
+        self.assertEqual((m['kind'], m['entry']), ('site', 'web/index.html'))
+        for kw in (dict(version='2', kind='site'), dict(version='2', kind='site', entry='../x'),
+                   dict(version='2', kind='site', entry='/abs.html'),
+                   dict(version='2', kind='site', entry='a//b'),
+                   dict(version='2', kind='site', entry='con.html'),
+                   dict(version='2', entry='index.html')):
+            with self.subTest(kw=kw):
+                with self.assertRaises(artifacts.PublishRefused) as cm:
+                    self.publish(**kw)
+                self.assertEqual(cm.exception.field, 'entry')
+
+    def test_bad_names_and_fields_are_refused(self):
+        bad = (('project', 'Griffball'), ('project', '-x'), ('project', 'a' * 65),
+               ('project', 'con'), ('project', '.staging'),
+               ('version', '..'), ('version', 'a/b'), ('version', 'a\\b'), ('version', '1.'),
+               ('version', 'con'), ('version', 'con.txt'), ('version', ''),
+               ('filename', 'a/b.exe'), ('filename', 'nul.exe'), ('filename', '.hidden'),
+               ('filename', 'x"y'), ('kind', 'zip'), ('repo', 'not a repo'), ('repo', ''),
+               ('changes', []), ('changes', 'one'), ('changes', ['x' * 501]),
+               ('changes', ['a\nb']), ('changes', ['x'] * 101), ('sha256', 'ABC'),
+               ('size', True))
+        for field, value in bad:
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(artifacts.PublishRefused) as cm:
+                    self.publish(**{field: value})
+                self.assertEqual(cm.exception.field, field)
+        self.assertEqual(self.folders(), [])
+
+
+class ReadTest(StoreCase):
+    def test_versions_are_listed_newest_first_and_a_broken_manifest_is_left_out(self):
+        a = self.publish(version='1.0', now=1765400000.0)
+        c = self.publish(version='0.9', now=1765400100.0)      # later, whatever its name
+        b = self.publish(version='1.1', now=1765400100.0)      # same time: the name breaks it
+        self.publish(project='aaa', now=1765400000.0)
+        broken = os.path.join(self.store.root, 'griffball', '2.0')
+        os.makedirs(broken)
+        with open(os.path.join(broken, 'manifest.json'), 'w', encoding='utf-8') as f:
+            f.write('{not json')
+        projects = self.store.projects()
+        self.assertEqual([p[0] for p in projects], ['aaa', 'griffball'])
+        self.assertEqual(projects[1][2], [b, c, a])
+        self.assertIsNone(self.store.open_payload('griffball', '2.0'))
+
+    def test_a_manifest_must_name_its_own_folder(self):
+        m = self.publish(version='1.0')
+        moved = os.path.join(self.store.root, 'griffball', '1.1')
+        os.rename(os.path.join(self.store.root, 'griffball', '1.0'), moved)
+        self.assertEqual(self.store.projects(), [])
+        self.assertIsNone(self.store.open_payload('griffball', '1.1'))
+        self.assertEqual(m['version'], '1.0')
+
+    def test_a_payload_of_another_size_than_its_manifest_is_not_opened(self):
+        self.publish()
+        with open(os.path.join(self.store.root, 'griffball', '1.0', 'payload'), 'ab') as f:
+            f.write(b'!')
+        self.assertIsNone(self.store.open_payload('griffball', '1.0'))
+        self.assertIsNone(self.store.open_payload('griffball', '9.9'))
+        self.assertIsNone(self.store.open_payload('../x', '1.0'))
+
+
+class RootTest(unittest.TestCase):
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix='kit-demoart-')
+        self.addCleanup(rmtree_force, self.base, True)
+
+    def test_a_root_in_a_git_work_tree_is_refused_and_never_made(self):
+        checkout = os.path.join(self.base, 'checkout')
+        os.makedirs(checkout)
+        self.assertIsNotNone(cmd.run_text(['init', '-q'], checkout)[0])
+        for root in (checkout, os.path.join(checkout, 'artifacts', 'deeper')):
+            with self.subTest(root=root):
+                with self.assertRaises(artifacts.StoreRefused):
+                    artifacts.Store(root, LIMITS)
+        self.assertFalse(os.path.exists(os.path.join(checkout, 'artifacts')))
+
+    def test_a_link_into_a_git_work_tree_is_refused(self):
+        checkout = os.path.join(self.base, 'checkout')
+        os.makedirs(os.path.join(checkout, 'inside'))
+        self.assertIsNotNone(cmd.run_text(['init', '-q'], checkout)[0])
+        link = os.path.join(self.base, 'link')
+        try:
+            os.symlink(os.path.join(checkout, 'inside'), link, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest('this machine cannot make a folder link')
+        with self.assertRaises(artifacts.StoreRefused):
+            artifacts.Store(link, LIMITS)
+
+    def test_a_relative_root_a_file_at_the_root_and_an_unknown_kind_are_refused(self):
+        path = os.path.join(self.base, 'a-file')
+        with open(path, 'w') as f:
+            f.write('x')
+        for root, limits in (('relative', LIMITS), (path, LIMITS),
+                             (os.path.join(self.base, 'ok'),
+                              artifacts.Limits(1, 1, ('download', 'zip')))):
+            with self.subTest(root=root):
+                with self.assertRaises(artifacts.StoreRefused):
+                    artifacts.Store(root, limits)
+
+    def test_a_good_root_is_made_and_kinds_default_to_every_kind(self):
+        root = os.path.join(self.base, 'new', 'store')
+        store = artifacts.Store(root, LIMITS)
+        self.assertTrue(os.path.isdir(root))
+        self.assertEqual(store.limits.kinds, artifacts.KINDS)
+
+
+if __name__ == '__main__':
+    unittest.main()

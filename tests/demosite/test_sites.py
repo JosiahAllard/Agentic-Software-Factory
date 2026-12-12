@@ -205,7 +205,8 @@ class Members(SiteCase):
         self.make([('secret.txt', b'secret')])
         patch_field(self.zip, LOCAL, 6, '<H', 0x801)
         patch_field(self.zip, CENTRAL, 8, '<H', 0x801)
-        self.assertIn('encrypted', self.refused())
+        # refused by the flag check, before zipfile's own read would refuse it
+        self.assertEqual(self.refused(), 'the member secret.txt is encrypted')
 
     def test_a_bad_crc_is_refused(self):
         self.make([('a.txt', b'hello world')])

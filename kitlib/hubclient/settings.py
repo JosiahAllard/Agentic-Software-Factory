@@ -61,8 +61,11 @@ ARTIFACTS = Obj({
 
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
+    'aud': Field(Str(pattern=r'\S+', what='an audience tag without spaces'), None,
+                 'the audience tag of the demo\'s own Access application (never hub.access.aud); '
+                 'unset: the demo listener does not start'),
     'artifacts': Field(ARTIFACTS, None, 'the demo artifact store; unset: there is none'),
-}, required=('port',), what='{port, artifacts}')
+}, required=('port',), what='{port, aud, artifacts}')
 
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
@@ -126,9 +129,10 @@ Artifacts.__doc__ = """The demo artifact store's settings (hub.demo.artifacts): 
 `max_file` and `max_total`, bytes; `kinds`, a tuple of words, or None for every kind
 (kitlib.demosite.artifacts judges which words are kinds)."""
 
-Demo = collections.namedtuple('Demo', 'port artifacts', defaults=(None,))
-Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `artifacts`,
-an Artifacts, or None when hub.demo.artifacts is unset."""
+Demo = collections.namedtuple('Demo', 'port aud artifacts', defaults=('', None))
+Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `aud`, the
+audience tag of the demo's own Access application ('' when unset: the listener is off);
+`artifacts`, an Artifacts, or None when hub.demo.artifacts is unset."""
 
 Settings = collections.namedtuple(
     'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
@@ -139,9 +143,11 @@ when hub.demo is unset (the demo listener is off)."""
 
 
 def check(obj, where=KEY):
-    """The problems in the `hub` object `obj` (None: none): HUB's, and two ports that are equal.
-    The port is the one fact a local client cannot choose, so no two listeners share one: the
-    local, the tunnel and the demo listener's (their defaults when unset)."""
+    """The problems in the `hub` object `obj` (None: none): HUB's, two ports that are equal, and
+    a demo audience tag that is the owner's. The port is the one fact a local client cannot
+    choose, so no two listeners share one: the local, the tunnel and the demo listener's (their
+    defaults when unset). The demo's Access application is a second one: were its tag the
+    owner's, a reviewer's token would be one the tunnel listener takes."""
     errs = []
     if obj is None:
         return errs
@@ -168,6 +174,10 @@ def check(obj, where=KEY):
         for key, other in (('port', port), ('tunnel_port', tunnel_port)):
             if demo['port'] == other:
                 errs.append('%s.demo.port and %s.%s must differ' % (where, where, key))
+        access = obj.get('access') or {}
+        if demo.get('aud') and demo.get('aud') == access.get('aud'):
+            errs.append('%s.demo.aud and %s.access.aud must differ: the demo needs its own '
+                        'Access application' % (where, where))
     return errs
 
 
@@ -200,7 +210,8 @@ def settings(obj, pm_data=None, where=KEY):
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
                       tuple(access.get('emails') or ())),
-        demo=Demo(demo['port'], _artifacts(demo.get('artifacts'))) if demo is not None else None)
+        demo=Demo(demo['port'], demo.get('aud') or '', _artifacts(demo.get('artifacts')))
+        if demo is not None else None)
 
 
 def _artifacts(obj):

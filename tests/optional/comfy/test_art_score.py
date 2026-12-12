@@ -243,6 +243,15 @@ class Numbers(unittest.TestCase):
         self.assertGreater(nums['fg_bg_dl'], 30)
         self.assertEqual(nums['value_range'], 0.0)
 
+    def test_an_off_centre_subject_names_its_direction_even_inside_the_centre_region(self):
+        for cx, cy, want in ((38, 32, 'right'), (26, 26, 'top-left'), (32, 44, 'bottom'),
+                             (42, 42, 'bottom-right')):
+            with self.subTest(at=(cx, cy)):
+                im = self.img(64, 64, disc(cx, cy, 8, (240, 240, 240), GREY))
+                nums, where = A.frame_numbers(*A.grid_maps(im)[:2])
+                self.assertGreater(nums['centroid_offset'], 0.05)
+                self.assertEqual(where['centroid_offset'], want)
+
     def test_a_cropped_subject_and_a_second_blob(self):
         im = self.img(64, 64, lambda x, y: (240, 240, 240) if (x - 60) ** 2 + (y - 32) ** 2 <= 144
                       or (x < 10 and y > 54) else GREY)
@@ -300,8 +309,14 @@ class Rubric(unittest.TestCase):
         bad_edges = json.loads(json.dumps(good))
         bad_edges['bands']['value_diff']['edges'] = [0.1, 0.2]
         no_cutoff = dict(good, off_palette_cutoff=0)
+        unordered = json.loads(json.dumps(good))
+        unordered['bands']['value_diff']['edges'] = [0.1, 0.06, 0.03, 0.15]
+        extra = json.loads(json.dumps(good))
+        extra['bands']['detail_ratio'] = {'axis': 'shape', 'kind': 'ceiling', 'better': 'lower',
+                                          'edges': [1, 2, 3, 4]}
         for name, body in (('missing', None), ('notjson', '{'), ('no_table', no_table),
-                           ('bad_edges', bad_edges), ('no_cutoff', no_cutoff)):
+                           ('bad_edges', bad_edges), ('no_cutoff', no_cutoff),
+                           ('unordered', unordered), ('extra_without_framing', extra)):
             with self.subTest(name=name):
                 path = os.path.join(tmp, name + '.json')
                 if body is not None:
@@ -417,6 +432,17 @@ class Cli(unittest.TestCase):
             code, _, err = self.run_main(self.concept, self.render, '--palette', '#ffffff', '--out', out)
         self.assertEqual(code, 2)
         self.assertIn('cannot read the rubric', err)
+        with open(A.RUBRIC, encoding='utf-8') as f:
+            bad = json.load(f)
+        bad['bands']['extra'] = {'axis': 'composition', 'better': 'lower', 'edges': [1, 2, 3, 4]}
+        bad_path = os.path.join(self.tmp, 'bad.json')
+        with open(bad_path, 'w', encoding='utf-8') as f:
+            json.dump(bad, f)
+        with mock.patch.object(A, 'RUBRIC', bad_path):
+            code, _, err = self.run_main('--sheet', self.concept, '--palette', '#ffffff', '--out', out,
+                                         '--name', 'x', '--framing', 'centred')
+        self.assertEqual(code, 2)
+        self.assertIn('band table for extra', err)
         self.assertFalse(os.path.exists(out))
 
 

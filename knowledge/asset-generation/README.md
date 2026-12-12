@@ -90,7 +90,7 @@ python <kit>/optional/comfy/motion_check.py MODEL.glb|MODEL.blend --out DIR [--c
   shaded tone stays on) and framing numbers (`edge_touch`, `components`, `fg_share`,
   `centroid_offset`, and the printed `fg_bg_dl` and `value_range`). `optional/comfy/rubric.json`,
   beside it, bands them 0-4 per art-critique axis into an `axes` block, each banded number with
-  a `where` (a 3x3 region of the frame); the framing numbers are banded only under `--framing`.
+  a `where` (a 3x3 region of the frame, the sides touched or a direction); the framing numbers are banded only under `--framing`.
   `--sheet` scores each image alone (a Step 0 sheet, or a concept with no render yet) into
   `<stem>_score.json` and `<stem>_sheet.html`, its tiles labelled with the bands. Its docstring
   defines each number; the critic's rules for the bands are skill specialty-art-critique.

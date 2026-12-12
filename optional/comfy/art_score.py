@@ -45,7 +45,8 @@ has a `where`, a place in the frame's 3x3 regions (top-left ... bottom-right): o
 the region with the most off-palette pixels, their mean colour and its nearest entry; value_diff,
 the region of the largest luminance difference; silhouette_iou, the region where the masks
 disagree most; edge_touch, the sides touched; components, the regions of the blobs beyond the
-largest; centroid_offset, the centroid's region; fg_share, `foreground`. A missing or bad
+largest; centroid_offset, its direction from the frame centre (top ... top-left, or `centre`
+within one grid cell); fg_share, `foreground`. A missing or bad
 rubric.json is refused.
 
 DIR must be inside a git checkout (blender_run.py's --out rule). The first form writes
@@ -532,6 +533,15 @@ def blobs(mask, n):
     return out
 
 
+def direction(dx, dy, still):
+    """The compass name (top, top-right ... top-left; y grows down) of the offset (dx, dy), or
+    'centre' when it is shorter than `still`."""
+    if math.hypot(dx, dy) < still:
+        return "centre"
+    names = ("right", "bottom-right", "bottom", "bottom-left", "left", "top-left", "top", "top-right")
+    return names[int(round(math.degrees(math.atan2(dy, dx)) / 45)) % 8]
+
+
 def _centroid(cells, n):
     return (sum((i % n + 0.5) / n for i in cells) / len(cells),
             sum((i // n + 0.5) / n for i in cells) / len(cells))
@@ -562,7 +572,7 @@ def frame_numbers(lum, mask, n=GRID):
     if fg:
         cx, cy = _centroid(fg, n)
         nums["centroid_offset"] = math.hypot(cx - 0.5, cy - 0.5)
-        where["centroid_offset"] = region(cx, cy)
+        where["centroid_offset"] = direction(cx - 0.5, cy - 0.5, 1 / n)
     else:
         nums["centroid_offset"] = math.hypot(0.5, 0.5)
         where["centroid_offset"] = "no foreground"
@@ -586,26 +596,37 @@ def load_rubric(path=None):
     if not isinstance(cutoff, (int, float)) or cutoff <= 0:
         raise ScoreError(f"the rubric {path} has no positive off_palette_cutoff")
     bands = data.get("bands")
-    for name in BANDED:
-        spec = bands.get(name) if isinstance(bands, dict) else None
-        if not _good_spec(spec):
+    if not isinstance(bands, dict):
+        raise ScoreError(f"the rubric {path} has no bands table")
+    for name in sorted(set(BANDED) | set(bands)):
+        if not _good_spec(bands.get(name)):
             raise ScoreError(f"the rubric {path} has no well-formed band table for {name}")
     return data
 
 
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _good_spec(spec):
+    """True when `spec` names an axis, a kind (a ceiling with its framing), which way is better,
+    and four edges, each 4-to-1 edge no stricter than the one before."""
     if not isinstance(spec, dict) or spec.get("axis") not in AXES:
         return False
     if spec.get("kind") not in ("score", "ceiling") or (
             spec["kind"] == "ceiling" and not isinstance(spec.get("framing"), str)):
         return False
-    edges = spec.get("edges")
+    edges, better = spec.get("edges"), spec.get("better")
     if not isinstance(edges, list) or len(edges) != 4:
         return False
-    if spec.get("better") == "within":
-        return all(isinstance(e, list) and len(e) == 2 and all(isinstance(v, (int, float)) for v in e)
-                   for e in edges)
-    return spec.get("better") in ("lower", "higher") and all(isinstance(e, (int, float)) for e in edges)
+    pairs = list(zip(edges, edges[1:]))
+    if better == "within":
+        return (all(isinstance(e, list) and len(e) == 2 and all(_num(v) for v in e) and e[0] <= e[1]
+                    for e in edges)
+                and all(b[0] <= a[0] and a[1] <= b[1] for a, b in pairs))
+    if better not in ("lower", "higher") or not all(_num(e) for e in edges):
+        return False
+    return all(a <= b if better == "lower" else a >= b for a, b in pairs)
 
 
 def band(value, spec):

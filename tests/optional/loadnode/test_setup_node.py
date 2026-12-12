@@ -1,5 +1,5 @@
 """optional/loadnode/setup-node.sh, the one-time load-node setup the owner runs with sudo on an
-Ubuntu 24.04 box. Nothing here runs it for real: the checks are shell functions the script defines
+Ubuntu 24.04 or later box. Nothing here runs it for real: the checks are shell functions the script defines
 when sourced with PMKIT_SETUP_NODE_LIB=1, run under sh (Git Bash on Windows, in POSIX mode), and
 the argument refusals run the script itself, which stops before it reads or changes anything."""
 import os
@@ -106,15 +106,44 @@ class SetupNodeSh(unittest.TestCase):
             f.write(text)
         return p.replace('\\', '/')
 
-    def test_only_ubuntu_24_04(self):
+    def test_ubuntu_24_04_or_later(self):
         noble = self.os_release('PRETTY_NAME="Ubuntu 24.04.3 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\n'
                                 'ID=ubuntu\nID_LIKE=debian\n')
         self.assertTrue(self.ok('os_release_ok', noble))
-        for text in ('PRETTY_NAME="Ubuntu 26.04.1 LTS"\nVERSION_ID="26.04"\nID=ubuntu\n',
-                     'PRETTY_NAME="Ubuntu 22.04.5 LTS"\nVERSION_ID="22.04"\nID=ubuntu\n',
+        for ver in ('24.10', '25.04', '26.04', '26.08', '30.04'):     # 26.08: no arithmetic on 08
+            text = 'VERSION_ID="%s"\nID=ubuntu\n' % ver
+            self.assertTrue(self.ok('os_release_ok', self.os_release(text)), ver)
+        for ver in ('22.04', '20.04', '23.10', '24.03', '24', '24.4', '024.04', '24.04.1', '24.004', ''):
+            text = 'VERSION_ID="%s"\nID=ubuntu\n' % ver
+            self.assertFalse(self.ok('os_release_ok', self.os_release(text)), ver)
+        for text in ('VERSION_ID="26.04"\n',                                      # no ID
                      'PRETTY_NAME="Debian GNU/Linux 12"\nVERSION_ID="12"\nID=debian\n',
                      'PRETTY_NAME="Mint"\nVERSION_ID="24.04"\nID=linuxmint\nID_LIKE="ubuntu debian"\n'):
             self.assertFalse(self.ok('os_release_ok', self.os_release(text)), text)
+
+    def packages_step(self, candidate):
+        """Run step_packages on a dry run for a box with no python3.14, no deadsnakes sources and
+        no add-apt-repository, whose apt-cache reports `candidate` for python3.14: stdout."""
+        call = ('DRY=1; PY=/nonexistent/python3.14; pkg_installed() { return 0; }; '
+                'apt-cache() { printf "python3.14:\\n  Installed: (none)\\n  Candidate: %s\\n"; }; '
+                'ls() { return 1; }; command() { return 1; }; step_packages 2>&1; :' % candidate)
+        code, out = self.lib(call)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def test_python_comes_from_the_archive_when_it_has_one(self):
+        out = self.packages_step('3.14.1-1')
+        self.assertIn('python3.14 source: the configured apt sources', out)
+        self.assertNotIn('add-apt-repository', out)
+        self.assertNotIn('software-properties-common', out)
+        self.assertIn('would run: env DEBIAN_FRONTEND=noninteractive apt-get install -y python3.14', out)
+
+    def test_python_comes_from_deadsnakes_when_the_archive_has_none(self):
+        out = self.packages_step('(none)')
+        self.assertIn('python3.14 source: the deadsnakes PPA', out)
+        self.assertIn('would run: add-apt-repository -y ppa:deadsnakes/ppa', out)
+        # add-apt-repository is missing here: its package goes in first
+        self.assertLess(out.index('software-properties-common'), out.index('would run: add-apt-repository'))
 
     def test_sshd_drop_in(self):
         code, out = self.lib('sshd_conf_text', 'pmnode owner')
@@ -259,7 +288,7 @@ class SetupNodeSh(unittest.TestCase):
         # Here (Windows, or a test box) the first box check stops it: no step runs.
         code, out = self.run_script('--dry-run', '--allow-user', 'owner', IP, KEY)
         self.assertEqual(code, 2, out)
-        self.assertRegex(out, r'REFUSED - (no /etc/os-release|this is .*, not Ubuntu 24\.04|systemd|run it as root with sudo)')
+        self.assertRegex(out, r'REFUSED - (no /etc/os-release|this is .*, not Ubuntu 24\.04 or later|systemd|run it as root with sudo)')
         self.assertNotIn('[b]', out)
 
 

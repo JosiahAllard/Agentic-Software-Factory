@@ -5,10 +5,16 @@ tree, for the demo listener to list and stream and the upload route to publish
 Layout under the store's root:
 
   <project>/<version>/manifest.json   {project, version, kind, filename, size, sha256, changes,
-                                       created_at, repo, entry}
+                                       created_at, repo, entry, unpacked}
   <project>/<version>/payload         the artifact's bytes
+  <project>/<version>/site/           a site's zip unpacked (kitlib.demosite.sites); `entry`
+                                       names its entry page there, `unpacked` its bytes
   .staging/                           uploads in progress, one fresh folder each
   .lock                               the write lock (kitlib.fs.writelock)
+
+A site's payload is a zip that kitlib.demosite.sites unpacks in staging, under the per-file
+cap: a zip it refuses, or an entry that names no file it unpacked, refuses the publish. The
+total cap counts each version's payload and its unpacked bytes (`unpacked`, None for a download).
 
 A project is its folder and its repo is in its manifests: every manifest of a project names the
 same repo (publish checks it), so a reviewer's feedback on (project, version) routes to that
@@ -42,22 +48,23 @@ from kitlib import ident
 from kitlib.fs import atomic, names, replace, rmtree, writelock
 from kitlib.git import repo as gitrepo
 
+from . import sites
+
 KINDS = ('download', 'site')
 CHUNK = 64 << 10              # one read of an upload's stream
 LOCK_WAIT = 10.0              # seconds a publish waits for another to finish
 MANIFEST = 'manifest.json'
 PAYLOAD = 'payload'
 STAGING = '.staging'
+SITE = 'site'
 LOCK = '.lock'
 
 PROJECT = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 VERSION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,63}')
 FILENAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}')
-SEGMENT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}')
 # kitlib.ownerfiles.approvals.repo_id's shape: a host with a dot, an optional port, a path
 REPO = re.compile(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+')
 MAX_REPO = 200
-MAX_ENTRY = 512
 MAX_CHANGES = 100
 MAX_CHANGE = 500
 CONTROL = re.compile(r'[\x00-\x08\x0a-\x1f\x7f]')
@@ -129,9 +136,7 @@ def _filename_ok(value):
 
 
 def _entry_ok(value):
-    if type(value) is not str or not value or len(value) > MAX_ENTRY:
-        return False
-    return all(_plain(SEGMENT, part) and not part.endswith('.') for part in value.split('/'))
+    return names.plain_path(value)
 
 
 def _changes_ok(value):
@@ -179,12 +184,20 @@ def _why(project, version, kind, filename, size, sha256, changes, repo, entry):
     return None
 
 
+def _held(m):
+    """The bytes a version holds in the store: its payload and what it unpacked."""
+    return m['size'] + (m['unpacked'] or 0)
+
+
 def _valid_manifest(m, project, version):
     """True when `m` is a well-formed manifest of exactly (project, version)."""
     if type(m) is not dict or set(m) != {'project', 'version', 'kind', 'filename', 'size',
-                                         'sha256', 'changes', 'created_at', 'repo', 'entry'}:
+                                         'sha256', 'changes', 'created_at', 'repo', 'entry',
+                                         'unpacked'}:
         return False
     if m['project'] != project or m['version'] != version or type(m['created_at']) is not str:
+        return False
+    if not (_size_ok(m['unpacked']) if m['kind'] == 'site' else m['unpacked'] is None):
         return False
     return _why(m['project'], m['version'], m['kind'], m['filename'], m['size'], m['sha256'],
                 m['changes'], m['repo'], m['entry']) is None
@@ -295,7 +308,7 @@ class Store(object):
         manifest = {'project': project, 'version': version, 'kind': kind, 'filename': filename,
                     'size': size, 'sha256': sha256, 'changes': list(changes),
                     'created_at': time.strftime(STAMP, time.gmtime(now)),
-                    'repo': repo, 'entry': entry}
+                    'repo': repo, 'entry': entry, 'unpacked': None}
         staging = self._stage(stream, size, sha256, manifest)
         try:
             try:
@@ -334,6 +347,8 @@ class Store(object):
                                      % ('longer than' if got > size else 'short of', size))
             if digest.hexdigest() != sha256:
                 raise PublishRefused('sha256', 'the upload\'s SHA-256 is %s' % digest.hexdigest())
+            if manifest['kind'] == 'site':
+                manifest['unpacked'] = self._unpack(staging, manifest['entry'])
             atomic.write_text(os.path.join(staging, MANIFEST),
                               json.dumps(manifest, indent=1, sort_keys=True) + '\n', fsync=True)
             staged = True
@@ -360,6 +375,24 @@ class Store(object):
         leaves = stamps[len(stamps) - limit] + DAY_S      # then one fewer than the bound is left
         raise TooMany(project, limit, max(1, int(math.ceil(leaves - now))))
 
+    def _unpack(self, staging, entry):
+        """Unpack the staged payload, a site's zip, into <staging>/site; its bytes. Refused when
+        sites refuses the zip or the entry page is not a file it unpacked (spelled exactly)."""
+        site = os.path.join(staging, SITE)
+        try:
+            unpacked = sites.unpack(os.path.join(staging, PAYLOAD), site, self.limits.max_file)
+        except sites.SiteRefused as e:
+            raise PublishRefused('payload', 'the site\'s zip is refused: %s' % e)
+        folder = site
+        for part in entry.split('/'):
+            if part not in os.listdir(folder):
+                folder = None
+                break
+            folder = os.path.join(folder, part)
+        if folder is None or not os.path.isfile(folder):
+            raise PublishRefused('entry', 'the site\'s zip has no file %s' % entry)
+        return unpacked
+
     def _place(self, staging, manifest, now):
         """Under the write lock: the version, day bound, total and repo checks, then the
         rename."""
@@ -369,7 +402,7 @@ class Store(object):
             raise VersionExists(project, version)
         every = self._all()
         self._day_bound(project, now, every)
-        total = sum(m['size'] for ms in every.values() for m in ms) + manifest['size']
+        total = sum(_held(m) for ms in every.values() for m in ms) + _held(manifest)
         if total > self.limits.max_total:
             raise PublishRefused('size', 'the store would hold %d bytes, over its cap of %d'
                                  % (total, self.limits.max_total))

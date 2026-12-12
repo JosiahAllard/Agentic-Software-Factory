@@ -21,7 +21,8 @@ every job. Do not ask for a different model.
 
 ## Required inputs
 
-Missing one: say so and stop (research: ask for the constraints).
+Missing one: say so and stop (research: ask for the constraints). An input the brief says does not exist
+(no design record, no tests run, no logs) counts as supplied; only one the brief neither gives nor rules out stops you.
 - **A design review**: the brief, the author's design, the design docs to read.
 - **A code review**: the brief as the author received it; the approved design; the diff range
   (merge base and tip) and the worktree; the author's touched-test results and log paths.

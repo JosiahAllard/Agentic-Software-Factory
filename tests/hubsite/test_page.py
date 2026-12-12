@@ -2018,6 +2018,7 @@ class QuickWriteTest(unittest.TestCase):
             const before = reads();
             let box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             const card = $("#todo-T-1");
             const painted = { checked: box.checked, done: card.classList.contains("done"), off: box.disabled,
                               sent: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body), pending: held.length, reads: reads() - before };
@@ -2027,6 +2028,27 @@ class QuickWriteTest(unittest.TestCase):
         self.assertEqual(got["painted"], {"checked": True, "done": True, "off": False, "sent": [{"done": True}], "pending": 1, "reads": 0})
         self.assertEqual(got["after"], 1)               # the lists are read again once the POST has answered
         self.assertFalse(got["off"])
+
+    def test_one_tick_sends_nothing_until_done_is_confirmed_and_an_untick_takes_it_back(self):
+        got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
+            await start();
+            const before = reads();
+            const sent =() => calls.filter(c => c.path === "/todos/T-1/done").length;
+            const row = () => !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]"));
+            const box = $("#t-T-1");
+            box.checked = true; await fire(box, "change");          // the box, its title label and Space all fire change
+            const armed = { sent: sent(), reads: reads() - before, row: row(), card: text($("#todo-T-1")) };
+            box.checked = false; await fire(box, "change");
+            const undone = { sent: sent(), reads: reads() - before, row: row(), done: $("#todo-T-1").classList.contains("done") };
+            box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
+            const confirmed = { sent: sent(), body: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body), row: row() };
+            return { armed, undone, confirmed };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual((got["armed"]["sent"], got["armed"]["reads"], got["armed"]["row"]), (0, 0, True))
+        self.assertIn("Not marked done yet.", got["armed"]["card"])
+        self.assertEqual(got["undone"], {"sent": 0, "reads": 0, "row": False, "done": False})
+        self.assertEqual(got["confirmed"], {"sent": 1, "body": [{"done": True}], "row": False})
 
     def test_a_typed_note_goes_with_the_tick_and_its_draft_survives_a_reload_until_sent(self):
         got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
@@ -2039,6 +2061,7 @@ class QuickWriteTest(unittest.TestCase):
             const again = $("#tn-T-1").value;
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             const sent = calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body);
             const during = localStorage.getItem("oq.draft.T-1");
             held[0](ok()); await settle();
@@ -2079,21 +2102,36 @@ class QuickWriteTest(unittest.TestCase):
             for (const [status, why] of [[500, "disk full"], [409, "todos/T-1 changed"]]) {
               const box = $("#t-T-1");
               box.checked = true; await fire(box, "change");
+              await click(button($("#todo-T-1"), "Confirm done"));
+              await fire(box, "change");                     // ticked again while the send is out: armed, its row shows
               held.shift()(refuse(status, why)); await settle();
               const now = $("#t-T-1");
-              out.push({ checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
+              const row = !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]"));
+              out.push({ row, checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
             }
             return out;
         """, snapshot(collections=LISTS), hash="#todo")
         for one, why in zip(got, ["disk full", "todos/T-1 changed"]):
-            self.assertEqual((one["checked"], one["off"], one["done"]), (False, False, False))
+            self.assertEqual((one["checked"], one["off"], one["done"], one["row"]), (False, False, False, False))
             self.assertIn("Not saved: " + why + ".", one["card"])
+
+    def test_a_tick_on_a_card_older_than_the_hubs_state_only_arms(self):
+        # Drawn open, then the hub says done (the CLI, another tab): a tick must not send a done that rewrites its note and time.
+        got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
+            await start();
+            const box = $("#t-T-1");
+            state.todos.find(x => x.id === "T-1").status = "done";
+            box.checked = true; await fire(box, "change");
+            return { sent: calls.filter(c => c.path === "/todos/T-1/done").length, row: !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]")) };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual(got, {"sent": 0, "row": True})
 
     def test_two_quick_ticks_both_go_out_before_either_answers(self):
         got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
             await start();
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             box.checked = false; await fire(box, "change");
             return { sent: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body.done), pending: held.length, off: box.disabled };
         """, snapshot(collections=LISTS), hash="#todo")
@@ -2104,6 +2142,7 @@ class QuickWriteTest(unittest.TestCase):
             await start();
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             box.checked = false; await fire(box, "change");
             held[0](ok()); held[1](refuse(500, "no space")); await settle();
             return { checked: $("#t-T-1").checked, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) };
@@ -3887,6 +3926,7 @@ class TriageListTest(unittest.TestCase):
             await click($("#sections [data-s=todo]"));
             await click($("#row-T-2"));
             const box = $("#t-T-2"); box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-2"), "Confirm done"));
             await click($("#sections [data-s=approvals]"));
             await click($("#row-A-1"));
             await click(button($("#approval-A-1"), "Approve"));

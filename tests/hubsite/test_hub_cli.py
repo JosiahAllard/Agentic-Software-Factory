@@ -910,15 +910,19 @@ class SetupCheckCase(CliCase):
             ('no team', {'demo': no_access}, 1, 'demo: cannot serve: %s' % demo.NO_TEAM),
         )
         for name, hub, want_code, line in states:
-            calls = []
+            calls, fetched = [], []
 
             def probe(team):
                 calls.append(team)
                 return True, 'access keys: 1 fetched from x'
-            with self.subTest(name), mock.patch.object(access, 'probe', probe):
+            with self.subTest(name), mock.patch.object(access, 'probe', probe), \
+                    mock.patch.object(access, 'fetch_keys',
+                                      lambda *a, **k: fetched.append(a) or {}):
                 code, out, err = self.check(hub or None)
-            # only the owner's Access settings fetch keys, when they serve; the demo line never does
+            # only the owner's Access settings are probed, when they serve; the probe is the
+            # check's one key fetch, so a fetch of any other kind is the demo line's
             self.assertEqual(calls, ['example-team'] if name in ('set', 'no aud') else [], name)
+            self.assertEqual(fetched, [], name)
             self.assertEqual((code, err), (want_code, ''))
             self.assertIn(line, out)
             self.assertEqual('NOT READY: ' in out, want_code == 1)

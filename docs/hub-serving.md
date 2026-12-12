@@ -171,8 +171,7 @@
   "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
   refuses `hub.demo`, `hub.demo.aud` or `hub.demo.artifacts`: before setting any of them, check that
   each kit copy's `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` and `artifacts` in
-  `DEMO`), or that its `kit.json` version is at or past the one each came in. The `demo:` line judges the
-  settings only as the copy that runs the check reads them.
+  `DEMO`), or that its `kit.json` version is at or past the one each came in.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 

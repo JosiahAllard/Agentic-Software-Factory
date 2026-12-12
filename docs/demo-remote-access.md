@@ -24,8 +24,7 @@ owner's tunnel listener). Any valid token of the owner's Access application on t
 makes a strong owner; a reviewer must never reach it. The three ports must differ
 (`kitlib.hubclient.settings.check`).
 
-Names in angle brackets are yours, as in docs/hub-remote-access.md: `<domain>`, `<team>`,
-`<owner email>`. New here:
+Names in angle brackets are yours, as in docs/hub-remote-access.md: `<domain>` and `<team>`. New here:
 
 - `<demo hostname>`: the public name you pick, for example `demo.<domain>`.
 - `<demo port>`: `hub.demo.port`.
@@ -44,7 +43,7 @@ demo's application is in that team (the demo listener stays off without it).
 On the tunnel's Routes tab (docs/hub-remote-access.md step 5), add a route: your subdomain and
 `<domain>` make `<demo hostname>`; service type HTTP, URL `127.0.0.1:<demo port>`. Never `8790` or
 `8791`. Leave HTTP Host Header empty, for the reason step 5.3 of that guide gives (a write needs an
-`https` Origin naming its Host; the demo listener has the same rule).
+`https` Origin naming its Host).
 
 ## 2. Protect it with its own Access application
 
@@ -75,8 +74,8 @@ entry). Add `demo` inside the `hub` key of the machine config:
 
 Then run `python tools/hub.py setup --check`. It prints one `demo:` line: `demo: set`, `demo: not
 set (hub.demo)`, or `demo: cannot serve: ` and a fixed phrase. A `hub.demo` that cannot serve
-makes the check `NOT READY`, which also blocks the tunnel step of docs/hub-remote-access.md until
-you mend it. The line judges only the kit copy that runs it: `READY` does not say that an older kit
+makes the check `NOT READY`. That blocks only step 7 of docs/hub-remote-access.md ("Tell the hub"):
+its steps 1 to 6 run at any time. Mend the line first. The line judges only the kit copy that runs it: `READY` does not say that an older kit
 copy still in use knows `hub.demo` (docs/hub-serving.md, the `setup --check` entry).
 
 ## 4. Restart the hub
@@ -110,7 +109,8 @@ answers an unauthenticated demo request with 403 JSON (`forbidden`, field `acces
    curl.exe -sS -i -H "Cf-Access-Jwt-Assertion: <owner app token>" http://127.0.0.1:<demo port>/
    ```
 
-   Expect the hub's 403 `access`. Then read the hub console's `demo listener refused` line: it must
+   Expect the hub's 403 `access`. The console prints each refusal reason at most once per 60
+   seconds, so wait a minute between tries. Then read the hub console's `demo listener refused` line: it must
    say `wrong-audience`. Another reason (keys not fetched, say) also refuses, and proves nothing
    about the audience.
 3. Open `https://<demo hostname>` as a reviewer on the roster: the page lists only that reviewer's

@@ -83,9 +83,11 @@ class Sources(object):
                    or None: the Api's own (kitlib.hubsite.serverepos, its remembered remotes and
                    its tie-break on the launcher's keys). Set by build() as `pending` is; None
                    before.
-      demo_store   the demo artifact store the hub opened (kitlib.demosite.artifacts.Store), or
-                   None when hub.demo.artifacts is off or it could not open. Set by build() as
-                   `pending` is; None before.
+      demo_untriaged  callable() -> [(project, repo_id, untriaged, total, problem)] of the demo
+                   artifact store the hub opened (kitlib.demosite.triage.counts), or None when
+                   hub.demo.artifacts is off or it could not open: the demo-feedback job's one
+                   reach into demosite, which hubjobs never imports. Set by build() as `pending`
+                   is; None before.
       run_job      callable(job name) -> one run of that timed job now (jobs.Jobs.run_now). Set by
                    build() once the jobs are made; None before.
       coord_start, coord_starts
@@ -105,7 +107,7 @@ class Sources(object):
         self.handoffs = None
         self.settings = None
         self.repo_name = None
-        self.demo_store = None
+        self.demo_untriaged = None
         self.run_job = None
         self.coord_start = None
         self.coord_starts = None

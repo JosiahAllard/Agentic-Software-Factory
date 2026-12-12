@@ -207,8 +207,11 @@ store's git push (the `push` setting).
   back nothing it offers.
   `demo-feedback` (`kitlib/hubjobs/demo_feedback.py`, every 300 s; made only when the hub serves a
   demo artifact store) reads each project of the store and its feedback with each entry's triage
-  mark (docs/hub-mcp.md "Demo versions"). A project with an entry not yet marked raises one word
-  `demo-feedback`, detail `<repo>:<project>:<entry count>`, `repo` the configured name of the
+  mark (docs/hub-mcp.md "Demo versions"), through `Sources.demo_untriaged`, which the server binds
+  to `kitlib.demosite.triage.counts` on the store it opened: hubjobs never imports demosite. A project with an entry not yet marked raises one word
+  `demo-feedback`, detail `<repo>:<entry count>:<project>` (the count before the project: the
+  push header cuts a detail at 64 characters and writes `_` for a character outside its alphabet,
+  so a long project name is what it loses, and `demo_versions` names it), `repo` the configured name of the
   repository whose origin is the project's manifest repo (the Api's own repo_name): in `JOB_EACH`,
   so it goes to that repository's coordinator, and its text gives the triage steps (a bug fixed
   without asking, a feature or gameplay change asked of the owner with no record until the

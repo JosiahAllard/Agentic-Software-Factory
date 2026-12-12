@@ -1922,11 +1922,11 @@ class JobPushTest(PushCase):
         self.assertEqual(len(self.jobs_sent()), 2, 'all written: nothing owed')
 
     def test_new_demo_feedback_goes_to_the_bound_repos_coordinator(self):
-        self.worker.job_event('demo-feedback', 'demo-feedback', 'kit:puzzlebox:3')
+        self.worker.job_event('demo-feedback', 'demo-feedback', 'kit:3:puzzlebox')
         self.worker.send_jobs()
         sent = self.jobs_sent()
         self.assertEqual([t.splitlines()[0] for t in sent], [
-            '[hub push] job demo-feedback demo-feedback detail:kit:puzzlebox:3 route:kit '
+            '[hub push] job demo-feedback demo-feedback detail:kit:3:puzzlebox route:kit '
             'attempt:1'])
         for word in ('demo_feedback', 'hub_ask', 'until the owner', 'html',
                      'demo_feedback_triage'):

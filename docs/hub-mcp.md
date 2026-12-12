@@ -135,7 +135,7 @@ entries out.
 the entry numbers, `outcome` `fix` (a bug, fixed without asking: the owner's rule), `ask` (a feature
 or gameplay change, asked of the owner with `hub_ask`) or `none` (with a `note` saying why), `ref`
 the record or question id (required unless `none`), `page` the hub page that quotes the entries,
-`by` the session's hub key. Marks sit beside the feedback in `.feedback/<project>/<version>.triage`,
+`by` the configured name of the repository whose coordinator marks them. Marks sit beside the feedback in `.feedback/<project>/<version>.triage`,
 under the feedback's write lock; an entry is marked once (a second mark, or an unknown `n`, is
 `invalid` with field `n`), and a version with no feedback is `invalid` with field `version`. No
 backlog record comes from feedback until the owner answers its question; a bug is the only

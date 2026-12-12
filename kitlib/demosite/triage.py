@@ -16,7 +16,8 @@ themselves are never edited.
 
 mark() writes under the feedback store's own write lock, reading the version's entries and marks
 whole first, and through kitlib.fs.atomic (fsync). Paths are built only from the folder's own
-names (feedback._files), never from the caller's. annotated() and untriaged() read with no lock,
+names (feedback._files), never from the caller's. annotated(), untriaged() and counts() (each
+project's untriaged and total, the demo-feedback job's view, handed it by the server) read with no lock,
 as feedback.entries does. Every refusal is a feedback.Refused naming its field (version, n,
 outcome, ref, page, note, by, store).
 """
@@ -82,6 +83,23 @@ def annotated(root, project, version=None):
     marks = {v: _marks(_path(path), p, v) for p, v, path in feedback._files(root, project, version)}
     return [dict(e, triage=marks.get(e['version'], {}).get(e['n']))
             for e in feedback.entries(root, project, version)]
+
+
+def counts(store):
+    """[(project, repo_id, untriaged, total, problem)] of each project `store` serves
+    (artifacts.Store.projects): its entries not yet marked and all its entries, problem None; a
+    project whose feedback or marks cannot be read is (project, repo_id, None, None, the
+    Refused's message). Reads only, with no lock."""
+    out = []
+    for project, repo_id, _versions in store.projects():
+        try:
+            entries = annotated(store.root, project)
+        except feedback.Refused as e:
+            out.append((project, repo_id, None, None, e.message))
+            continue
+        out.append((project, repo_id, sum(1 for e in entries if e['triage'] is None),
+                    len(entries), None))
+    return out
 
 
 def untriaged(root, project, version=None):

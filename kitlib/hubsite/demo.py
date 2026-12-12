@@ -15,6 +15,8 @@
                                 BAD_TEAM
   HEALTH_PATH, PAGE_PATH        GET
   DOWNLOAD_PATH                 GET and HEAD, ?project=<name>&version=<name>
+  FEEDBACK_PATH                 POST {project, version, text}: a reviewer's feedback
+  SCRIPT_PATH                   GET: SCRIPT, the page's one script, fixed bytes
   VIA                           the source it records (it records nothing yet)
 
 A door with no hub power (docs/modules/hub-design.md "Contract", "Three listeners"). It is never
@@ -29,6 +31,18 @@ its manifest (httpd "Streams"); a missing or unknown name, a kind switched off, 
 reviewer may not see, is the same 404. Every other path is a 404. It has no admin route: the
 reviewer roster is changed through the hub's own routes on the owner's listeners
 (kitlib.hubsite.apidemo); publishing is not a route here.
+
+Feedback (kitlib.demosite.feedback, beside the store). Under each version the page has a form
+and the reviewer's own entries on that version, each escaped like every other value, so a text
+is shown and never read as markup; a feedback file that cannot be read leaves them out and the
+page serves. SCRIPT (no inline script, and no value of any request in it) posts the form to
+FEEDBACK_PATH as JSON and shows the answer's message as text. FEEDBACK_PATH takes exactly the
+keys project, version and text (any other key, a file among them, is 400 `invalid`, field body):
+a project the reviewer may not see, or a version the store does not serve, is the 404 a download
+gets; then 400 `invalid` (the field at fault), 409 `conflict` (the version's feedback is full),
+429 `busy` with Retry-After (the reviewer's day bound), 503 `store` (FEEDBACK_SAYS, fixed: the
+store's own words name its folder); 200 {ok, entry: {n, at}}. With no store there is neither
+form nor route.
 
 What a reviewer sees: only the projects on its own roster row (request.reviewer.projects), as
 _visible() judges for each request. A project not on that row is left off the page, and its
@@ -58,10 +72,11 @@ loopback port, and a request may carry an Authorization header. Nothing here rea
 stores a Cookie or an Authorization header: the gate reads the one header tunnel.HEADER, the
 routes read none, and the listener is made with via_header False, so httpd reads no client
 header beyond what its own steps need (Host, Origin, Content-Type, Content-Length,
-Accept-Encoding). httpd's access line holds no header and no query. The one value a request
-sends that a route reads is DOWNLOAD_PATH's query, two names checked against the store's own
-patterns before any file is named; what an answer shows comes from the store's manifests, never
-from the request, so none can echo what a request sent.
+Accept-Encoding). httpd's access line holds no header and no query. The values a request sends
+that a route reads are DOWNLOAD_PATH's query, two names checked against the store's own
+patterns before any file is named, and FEEDBACK_PATH's body, kept only once feedback.clean()
+passes it; what an answer shows comes from the store's manifests and the reviewer's own kept
+feedback, escaped, never from the request itself.
 
 Like the tunnel listener: no Host rule (the tunnel program hands on the public host name), and
 a write needs an `https` Origin that names its Host. Closing: the hub stops its gate as it stops
@@ -69,6 +84,8 @@ the tunnel's (tunnel.Gate.stop).
 """
 import html
 import urllib.parse
+
+from kitlib.demosite import feedback
 
 from . import access, httpd, tunnel
 
@@ -78,6 +95,28 @@ HEALTH_PATH = '/health'
 PAGE_PATH = '/'
 DOWNLOAD_PATH = '/download'
 DOWNLOAD_TYPE = 'application/octet-stream'
+FEEDBACK_PATH = '/feedback'
+SCRIPT_PATH = '/feedback.js'
+FEEDBACK_KEYS = frozenset(('project', 'version', 'text'))
+FEEDBACK_SAYS = 'the feedback could not be kept just now; try again in a moment'
+SCRIPT = (b"'use strict';\n"
+          b"document.addEventListener('submit', function (ev) {\n"
+          b"  var form = ev.target;\n"
+          b"  if (!form.classList || !form.classList.contains('feedback')) { return; }\n"
+          b"  ev.preventDefault();\n"
+          b"  var out = form.querySelector('output');\n"
+          b"  out.textContent = 'Sending...';\n"
+          b"  fetch('" + FEEDBACK_PATH.encode('ascii') + b"', {method: 'POST', headers: "
+          b"{'Content-Type': 'application/json'},\n"
+          b"    body: JSON.stringify({project: form.dataset.project, version: "
+          b"form.dataset.version,\n"
+          b"                          text: form.querySelector('textarea').value})})\n"
+          b"    .then(function (r) { return r.json().then(function (b) { return [r.ok, b]; }); })\n"
+          b"    .then(function (a) {\n"
+          b"      if (a[0]) { location.reload(); return; }\n"
+          b"      out.textContent = (a[1].error && a[1].error.message) || 'Not sent';\n"
+          b"    }, function () { out.textContent = 'Not sent: the demo could not be reached'; });\n"
+          b"});\n")
 PAGE = (b'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         b'<meta name="viewport" content="width=device-width, initial-scale=1">'
         b'<title>Demo</title></head>\n<body><h1>Demo</h1><p>Not open yet.</p></body></html>\n')
@@ -157,23 +196,36 @@ def _size(n):
     return ''
 
 
-def _listing(projects):
-    """The page of `projects` (Store.projects()), every value escaped."""
+def _listing(projects, mine):
+    """The page of `projects` (Store.projects()), with a feedback form under each version and
+    `mine` ({(project, version): [entry, ...]}, the reviewer's own feedback), every value
+    escaped."""
     e = lambda v: html.escape(str(v), quote=True)       # noqa: E731
     out = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-           '<title>Demo</title></head>\n<body><h1>Demo</h1>\n']
+           '<title>Demo</title><script src="%s" defer></script></head>\n'
+           '<body><h1>Demo</h1>\n' % SCRIPT_PATH]
     for project, _repo, versions in projects:
         out.append('<section><h2>%s</h2>\n' % e(project))
         for m in versions:
             link = '%s?%s' % (DOWNLOAD_PATH, urllib.parse.urlencode(
                 (('project', m['project']), ('version', m['version']))))
+            sent = mine.get((m['project'], m['version']), ())
             out.append('<article><h3>%s</h3><p>%s, %s, %s</p><ul>%s</ul>'
-                       '<p><a href="%s" download>%s</a></p></article>\n' % (
+                       '<p><a href="%s" download>%s</a></p>'
+                       '<form class="feedback" data-project="%s" data-version="%s">'
+                       '<textarea name="text" maxlength="%d" required></textarea>'
+                       '<button type="submit">Send feedback</button><output></output></form>'
+                       '%s</article>\n' % (
                            e(m['version']), e(m['kind']), e(_size(m['size'])),
                            e(m['created_at'][:10]),
                            ''.join('<li>%s</li>' % e(c) for c in m['changes']),
-                           e(link), e(m['filename'])))
+                           e(link), e(m['filename']), e(m['project']), e(m['version']),
+                           feedback.MAX_TEXT,
+                           ('<ul class="sent">%s</ul>' % ''.join(
+                               '<li><time>%s</time> <span style="white-space: pre-wrap">%s'
+                               '</span></li>' % (e(f['at']), e(f['text'])) for f in sent))
+                           if sent else ''))
         out.append('</section>\n')
     out.append('</body></html>\n')
     return ''.join(out).encode('utf-8')
@@ -188,12 +240,57 @@ def _visible(request, project):
             and isinstance(project, str) and project in reviewer.projects)
 
 
+def _mine(store, request, projects):
+    """{(project, version): [entry, ...]} of the reviewer's own feedback on `projects`; a
+    project whose feedback cannot be read has none shown."""
+    out = {}
+    for project, _repo, _versions in projects:
+        try:
+            found = feedback.entries(store.root, project)
+        except feedback.Refused:
+            continue
+        for f in found:
+            if f['reviewer'] == request.reviewer.name:
+                out.setdefault((f['project'], f['version']), []).append(f)
+    return out
+
+
+def _script(request):
+    return httpd.Response(200, SCRIPT, httpd.CONTENT_TYPES['.js'])
+
+
 def _routes(store):
+    notes = feedback.Feedback(store) if store is not None else None
+
     def page(request):
         projects = store.projects() if store is not None else []
         projects = [p for p in projects if _visible(request, p[0])]
-        body = _listing(projects) if projects else PAGE
+        body = _listing(projects, _mine(store, request, projects)) if projects else PAGE
         return httpd.Response(200, body, httpd.CONTENT_TYPES['.html'])
+
+    def post(request):
+        body = request.body
+        if type(body) is not dict or set(body) != FEEDBACK_KEYS:
+            return httpd.refusal(400, 'invalid', 'the body is {project, version, text} and '
+                                 'nothing else', 'body')
+        if notes is None or not _visible(request, body['project']):
+            return httpd.refusal(404, 'not_found', 'there is no such version')
+        try:
+            entry = notes.post(body['project'], body['version'], request.reviewer.name,
+                               body['text'])
+        except feedback.TooMany as e:
+            return httpd.refusal(429, httpd.BUSY, e.message, e.field,
+                                 (('Retry-After', str(e.retry_after)),))
+        except feedback.VersionFull as e:
+            return httpd.refusal(409, 'conflict', e.message, e.field)
+        except feedback.Refused as e:
+            if e.field == 'store':
+                return httpd.refusal(503, 'store', FEEDBACK_SAYS, 'store')
+            if e.field == 'version':
+                return httpd.refusal(404, 'not_found', 'there is no such version')
+            return httpd.refusal(400, 'invalid', e.message, e.field)
+        return httpd.json_response(200, {'ok': True, 'entry': {'n': entry['n'],
+                                                               'at': entry['at']}})
 
     def download(request):
         query = request.query or {}
@@ -207,8 +304,11 @@ def _routes(store):
         return httpd.stream_response(file, size, DOWNLOAD_TYPE, (
             ('Content-Disposition', 'attachment; filename="%s"' % manifest['filename']),))
 
-    return {('GET', HEALTH_PATH): _health, ('GET', PAGE_PATH): page,
-            ('GET', DOWNLOAD_PATH): download, ('HEAD', DOWNLOAD_PATH): download}
+    routes = {('GET', HEALTH_PATH): _health, ('GET', PAGE_PATH): page,
+              ('GET', DOWNLOAD_PATH): download, ('HEAD', DOWNLOAD_PATH): download}
+    if notes is not None:
+        routes.update({('GET', SCRIPT_PATH): _script, ('POST', FEEDBACK_PATH): post})
+    return routes
 
 
 def start(settings, roster, store=None, log=None, keys=None, now=None):

@@ -2787,8 +2787,10 @@ class TunnelCase(ServeCase):
         local, tunnelled, door = hub.listeners
         path, octets = demoadmin.VERSIONS_PATH, demoadmin.UPLOAD_TYPE
         body = body_of(b'game')
-        # served on the local listener: an agent lists, and publishes there alone
+        feed = demoadmin.FEEDBACK_PATH + '?project=puzzlebox'
+        # served on the local listener: an agent lists, reads feedback and publishes there alone
         self.assertEqual(get(local.port, path, self.agent).status, 200)
+        self.assertEqual(get(local.port, feed, self.agent).status, 200)
         owner = [(tunnel.HEADER, ak.token(ak.KEY_A))]
         reviewer = [(tunnel.HEADER, ak.token(ak.KEY_A, ak.claims(aud=[DEMO_AUD],
                                                                  email=REVIEWER_EMAIL)))]
@@ -2806,9 +2808,13 @@ class TunnelCase(ServeCase):
                  + origin, body, 415),
                 ('POST json', 'POST', login + [('Content-Type', httpd.JSON),
                                                bearer(self.agent)] + origin, b'{}', 404))
+            rows += (('feedback no login GET', 'GET', [bearer(self.agent)], None, 403),
+                     ('feedback GET', 'GET', login + [bearer(self.agent)], None, 404),
+                     ('feedback HEAD', 'HEAD', login + [bearer(self.agent)], None, 404))
             for row, method, headers, data, status in rows:
                 with self.subTest(listener=name, row=row):
-                    r = send(lis.port, method, path, headers, data, host=host)
+                    r = send(lis.port, method, feed if row.startswith('feedback') else path,
+                             headers, data, host=host)
                     self.assertEqual(r.status, status, r.body)
         self.assertEqual(os.listdir(store.dir), [])     # nothing was published through them
         self.assertIs(hub.close(), True)

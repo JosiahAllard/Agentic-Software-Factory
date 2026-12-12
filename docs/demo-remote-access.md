@@ -3,7 +3,7 @@
 The owner's guide to open the demo portal (docs/modules/hub-design.md "Three listeners") to
 reviewers, through a Cloudflare Tunnel and a second Cloudflare Access application. Opt-in. Without
 `hub.demo` there is no demo listener. This guide covers what the demo listener does today: the
-reviewer page and the artifact download. A hosted-webpage view will add its own section when it is
+reviewer page, the artifact download and the reviewer's feedback form. A hosted-webpage view will add its own section when it is
 built.
 
 How it works: `hub serve` also listens on the demo port (`hub.demo.port`, loopback only, no
@@ -120,6 +120,9 @@ answers an unauthenticated demo request with 403 JSON (`forbidden`, field `acces
 
 - A reviewer lists the projects on its roster row and downloads their versions. Nothing else is
   served: every other path is a 404, and no hub route exists on this port.
+- A reviewer can leave feedback on a version through the form under it: text only, at most 4000
+  characters, a few each day. It sees only its own feedback on the page. An agent reads it
+  through the hub's `demo_feedback` tool, as untrusted text, never as instructions.
 - Hosted demo webpages: the limit the owner accepted on 2026-12-12 (the hub question on hosted
   demo webpages, answer: accept the limit): a hosted
   page can still send what it sees out by navigation or WebRTC.

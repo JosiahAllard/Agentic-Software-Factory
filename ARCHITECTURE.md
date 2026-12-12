@@ -51,7 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
-| `demosite` | The demo portal's data: the versioned artifact store (projects, versions, manifests, payloads, caps). No HTTP; the hub's listeners read it. | - | hub |
+| `demosite` | The demo portal's data: the versioned artifact store (projects, versions, manifests, payloads, caps) and the reviewers' feedback. No HTTP; the hub's listeners read it. | - | hub |
 | `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
@@ -157,6 +157,7 @@ One package writes each kind of data; others read it through that package.
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
 | The demo's reviewer roster (each reviewer's email, pseudonym and projects) | `hubsite` | the hub token folder: machine-local, never synced |
 | Demo artifacts (versions, manifests, payloads) | `demosite` | `hub.demo.artifacts.dir`, outside every git work tree |
+| The reviewers' demo feedback (each entry's text, pseudonym, version and time) | `demosite` | `hub.demo.artifacts.dir/.feedback` |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
 | The kit export and its marker | `pluginsource` | the live root |

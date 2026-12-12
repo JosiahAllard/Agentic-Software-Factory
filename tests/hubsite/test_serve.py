@@ -22,7 +22,8 @@ from kitlib.config.types import ConfigError
 from kitlib.hubclient import client, scrub
 from kitlib.git import cmd as gitcmd
 from kitlib.git import repo as gitrepo
-from kitlib.hubsite import access, auth, backlog, demo, gitsync, httpd, selfrestart, serve
+from kitlib.hubsite import access, auth, backlog, demo, demoadmin, gitsync, httpd, selfrestart
+from kitlib.hubsite import serve
 from kitlib.hubsite import servehealth, servesources, serveviews
 from kitlib.hubsite import reviewers, tunnel
 from kitlib.hubclient import settings as hub_settings
@@ -39,6 +40,7 @@ from tests.hubsite import httpfix
 from tests.hubsite import test_gitsync as gitcase       # its Case: a data work tree on the fake git
 from tests.hubsite.test_store import question
 from tests.hubsite.test_demo import DEMO_AUD, REVIEWER_EMAIL, REVIEWER_NAME
+from tests.hubsite.test_demoadmin import body_of
 from tests.hubsite.test_reviewers import write_roster
 from tests.hubsite.httpfix import TIMEOUT, bearer, get, post, send
 
@@ -2774,6 +2776,43 @@ class TunnelCase(ServeCase):
         self.assertEqual(httpfix.http_threads(), [])
         self.assertEqual(self.errors(), [])
 
+    def test_the_demo_admin_routes_are_never_served_on_the_tunnel_or_the_demo_port(self):
+        os.makedirs(self.tokens)
+        write_roster(os.path.join(self.tokens, reviewers.FILE_NAME),
+                     [(REVIEWER_NAME, REVIEWER_EMAIL, [])])
+        store = hub_settings.Artifacts(os.path.join(self.root, 'artifacts'), 1 << 20, 4 << 20,
+                                       None)
+        hub = self.build(self.tunnelled._replace(demo=hub_settings.Demo(0, DEMO_AUD, store)))
+        hub.start()
+        local, tunnelled, door = hub.listeners
+        path, octets = demoadmin.VERSIONS_PATH, demoadmin.UPLOAD_TYPE
+        body = body_of(b'game')
+        # served on the local listener: an agent lists, and publishes there alone
+        self.assertEqual(get(local.port, path, self.agent).status, 200)
+        owner = [(tunnel.HEADER, ak.token(ak.KEY_A))]
+        reviewer = [(tunnel.HEADER, ak.token(ak.KEY_A, ak.claims(aud=[DEMO_AUD],
+                                                                 email=REVIEWER_EMAIL)))]
+        for name, lis, login, host in (
+                ('tunnel', tunnelled, owner, 'hub.example.invalid'),
+                ('demo', door, reviewer, 'demo.example.invalid')):
+            origin = [('Origin', 'https://' + host)]
+            rows = (
+                ('no login GET', 'GET', [bearer(self.agent)], None, 403),
+                ('no login POST', 'POST', [('Content-Type', octets), bearer(self.agent)]
+                 + origin, body, 403),
+                ('GET', 'GET', login + [bearer(self.agent)], None, 404),
+                ('HEAD', 'HEAD', login + [bearer(self.agent)], None, 404),
+                ('POST octets', 'POST', login + [('Content-Type', octets), bearer(self.agent)]
+                 + origin, body, 415),
+                ('POST json', 'POST', login + [('Content-Type', httpd.JSON),
+                                               bearer(self.agent)] + origin, b'{}', 404))
+            for row, method, headers, data, status in rows:
+                with self.subTest(listener=name, row=row):
+                    r = send(lis.port, method, path, headers, data, host=host)
+                    self.assertEqual(r.status, status, r.body)
+        self.assertEqual(os.listdir(store.dir), [])     # nothing was published through them
+        self.assertIs(hub.close(), True)
+
     def test_status_lines_print_what_a_running_servers_health_says_of_the_tunnel(self):
         # the health answer of a real hub, not a dict written here: a wrong health text for a
         # state makes its line wrong
@@ -2985,6 +3024,30 @@ class DemoCase(ServeCase):
                 hub = self.build(settings)
                 self.assertNotIn(serve.DEMO_EMPTY_NOTE, hub.notes)
                 self.assertIs(hub.close(), True)
+
+    def test_the_local_listener_publishes_and_lists_versions_under_the_day_bound(self):
+        folder = os.path.join(self.root, 'artifacts')
+        settings = self.stored(folder)
+        settings = settings._replace(demo=settings.demo._replace(
+            artifacts=settings.demo.artifacts._replace(max_per_day=1)))
+        hub = self.build(settings)
+        hub.start()
+        c = client.Client(hub.port, tokens=self.tokens)
+        got = c.upload('/demo/versions', client.AGENT, demoadmin.UPLOAD_TYPE,
+                       [body_of(b'game')], len(body_of(b'game')))
+        self.assertEqual(got['manifest']['version'], '1.0')
+        with self.assertRaises(huberrors.Refused) as cm:     # the setting's bound: one a day
+            body = body_of(b'game', version='1.1')
+            c.upload('/demo/versions', client.AGENT, demoadmin.UPLOAD_TYPE, [body], len(body))
+        self.assertEqual((cm.exception.status, cm.exception.code), (429, 'busy'))
+        listed = c.get('/demo/versions')['projects']
+        self.assertEqual([m['version'] for m in listed[0]['versions']], ['1.0'])
+        self.assertIs(hub.close(), True)
+        # no store (no artifacts, or a demo that is off): no admin route
+        hub = self.build(self.demoed())
+        hub.start()
+        self.assertEqual(get(hub.port, demoadmin.VERSIONS_PATH, self.agent).status, 404)
+        self.assertIs(hub.close(), True)
 
     def stored(self, folder, kinds=None, port=0):
         """Demo settings whose artifact store is at `folder`, and a reviewer on the roster."""

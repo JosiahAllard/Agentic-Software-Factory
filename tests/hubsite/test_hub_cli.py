@@ -896,6 +896,37 @@ class SetupCheckCase(CliCase):
         self.assertIn('access: cannot serve: %s' % tunnel.NO_EMAILS, out)
         self.assertNotIn('access keys:', out)
 
+    def test_the_demo_line_names_each_state_and_never_fetches_keys(self):
+        from kitlib.hubsite import demo
+        self.export('aaaaaaaaaaaa', self.NEW, current=True)
+        acc = {'team': 'example-team', 'aud': 'aud-tag', 'emails': ['owner@example.invalid']}
+        no_access = {'port': 8793, 'aud': 'demo-tag'}
+        states = (
+            ('not set', {}, 0, 'demo: not set (hub.demo)'),
+            ('set', {'demo': {'port': 8793, 'aud': 'demo-tag'}, 'access': acc}, 0,
+             'demo: set'),
+            ('no aud', {'demo': {'port': 8793}, 'access': acc}, 1,
+             'demo: cannot serve: %s' % demo.NO_AUD),
+            ('no team', {'demo': no_access}, 1, 'demo: cannot serve: %s' % demo.NO_TEAM),
+        )
+        for name, hub, want_code, line in states:
+            calls, fetched = [], []
+
+            def probe(team):
+                calls.append(team)
+                return True, 'access keys: 1 fetched from x'
+            with self.subTest(name), mock.patch.object(access, 'probe', probe), \
+                    mock.patch.object(access, 'fetch_keys',
+                                      lambda *a, **k: fetched.append(a) or {}):
+                code, out, err = self.check(hub or None)
+            # only the owner's Access settings are probed, when they serve; the probe is the
+            # check's one key fetch, so a fetch of any other kind is the demo line's
+            self.assertEqual(calls, ['example-team'] if name in ('set', 'no aud') else [], name)
+            self.assertEqual(fetched, [], name)
+            self.assertEqual((code, err), (want_code, ''))
+            self.assertIn(line, out)
+            self.assertEqual('NOT READY: ' in out, want_code == 1)
+
     def test_kit_copies_that_cannot_be_looked_at_are_not_ready(self):
         from kitlib.pluginsource import layout as plugin_layout
         with mock.patch.object(plugin_layout, 'load',

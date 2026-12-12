@@ -136,6 +136,14 @@ def retry_after(stamps, limit, now):
     return max(1, int(math.ceil(leaves - now)))
 
 
+def list_names(path):
+    """The sorted names in the folder `path`; [] when it cannot be listed (gone, not a folder)."""
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return []
+
+
 def _plain(pattern, value):
     """True when `value` is a str matching `pattern` whole and is no Windows device name."""
     return (type(value) is str and pattern.fullmatch(value) is not None
@@ -264,19 +272,12 @@ class Store(object):
     def _all(self):
         """{project: [manifest, ...]} of every valid manifest, whatever its kind."""
         out = {}
-        for project in self._list(self.root):
-            for version in self._list(os.path.join(self.root, project)):
+        for project in list_names(self.root):
+            for version in list_names(os.path.join(self.root, project)):
                 m = self._manifest(project, version)
                 if m is not None:
                     out.setdefault(project, []).append(m)
         return out
-
-    @staticmethod
-    def _list(path):
-        try:
-            return sorted(os.listdir(path))
-        except OSError:
-            return []
 
     def projects(self):
         """[(project, repo, [manifest, ...])]: projects by name, each version newest first
@@ -409,7 +410,7 @@ class Store(object):
         rename."""
         project, version = manifest['project'], manifest['version']
         folded = version.lower()
-        if any(name.lower() == folded for name in self._list(os.path.join(self.root, project))):
+        if any(name.lower() == folded for name in list_names(os.path.join(self.root, project))):
             raise VersionExists(project, version)
         every = self._all()
         self._day_bound(project, now, every)

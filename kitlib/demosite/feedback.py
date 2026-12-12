@@ -44,8 +44,8 @@ MAX_ENTRIES = 500             # entries of one version
 MAX_PER_DAY = 20              # entries of one reviewer in any 24 hours
 # control characters but LF and TAB; the bidi embeddings, overrides and isolates; the zero-width
 # characters but U+200D, the joiner emoji are made of
-REFUSED = re.compile('[\x00-\x08\x0b-\x1f\x7f​‌‎‏‪-‮'
-                     '⁠⁦-⁩﻿]')
+REFUSED = re.compile('[\x00-\x08\x0b-\x1f\x7f\u200b\u200c\u200e\u200f\u202a-\u202e'
+                     '\u2060\u2066-\u2069\ufeff]')
 KEYS = ('n', 'project', 'version', 'reviewer', 'at', 'text')
 
 
@@ -101,13 +101,6 @@ def _valid(e, project, version):
             and all(type(e[k]) is str for k in KEYS[1:]))
 
 
-def _list(path):
-    try:
-        return sorted(os.listdir(path))
-    except OSError:
-        return []
-
-
 def _read(path, project, version):
     """The valid entries of one version's file; Refused (store) when it cannot be read whole."""
     try:
@@ -125,11 +118,11 @@ def _files(root, project=None, version=None):
     `project`, and only `version`, when given."""
     top = os.path.join(root, FOLDER)
     out = []
-    for p in _list(top):
+    for p in artifacts.list_names(top):
         folder = os.path.join(top, p)
         if (project is not None and p != project) or not os.path.isdir(folder):
             continue
-        for name in _list(folder):
+        for name in artifacts.list_names(folder):
             v = name[:-len(SUFFIX)]
             if name.endswith(SUFFIX) and v and (version is None or v == version):
                 out.append((p, v, os.path.join(folder, name)))

@@ -4,10 +4,12 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 from kitlib.demosite import artifacts, feedback
+from kitlib.fs import writelock
 from kitlib.fs.rmtree import rmtree_force
 
 REPO = 'example.invalid/owner/game'
@@ -52,13 +54,13 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(feedback.clean('  a\r\nb\rc\td  '), 'a\nb\nc\td')
 
     def test_the_joiner_of_an_emoji_is_kept(self):
-        family = '\U0001f468‍\U0001f469‍\U0001f467'
+        family = '\U0001f468\u200d\U0001f469\u200d\U0001f467'
         self.assertEqual(feedback.clean(family), family)
 
     def test_refused_text(self):
         for bad in (None, 3, b'bytes', '', ' \n\t ', 'x' * (feedback.MAX_TEXT + 1), 'a\x00b',
-                    'a\x1bb', 'a\x7fb', 'a‮b', 'a⁦b', 'a​b', 'a‎b',
-                    'a⁠b', 'a﻿b', 'a\ud800b'):
+                    'a\x1bb', 'a\x7fb', 'a\u202eb', 'a\u2066b', 'a\u200bb', 'a\u200eb',
+                    'a\u2060b', 'a\ufeffb', 'a\ud800b'):
             with self.subTest(text=bad):
                 with self.assertRaises(feedback.Refused) as cm:
                     feedback.clean(bad)
@@ -128,6 +130,36 @@ class PostTest(FeedbackCase):
             self.assertEqual(cm.exception.field, 'store')
         with open(self.path(), encoding='utf-8') as f:
             self.assertEqual(f.read(), '{not json')
+
+
+    def test_a_held_lock_or_a_failed_write_is_refused_store_and_writes_nothing(self):
+        lock = os.path.join(self.store.root, feedback.FOLDER, feedback.LOCK)
+        taken, done = threading.Event(), threading.Event()
+
+        def holder():
+            with writelock.locked(lock, 5, what='test'):
+                taken.set()
+                done.wait(30)
+        t = threading.Thread(target=holder)
+        t.start()
+        self.addCleanup(t.join, 30)
+        self.addCleanup(done.set)
+        self.assertTrue(taken.wait(30))
+        with mock.patch.object(feedback, 'LOCK_WAIT', 0.2):
+            with self.assertRaises(feedback.Refused) as cm:
+                self.post()
+        self.assertEqual(cm.exception.field, 'store')
+        self.assertIn('busy', cm.exception.message)
+        done.set()
+        t.join(30)
+        self.assertFalse(os.path.exists(self.path()))
+        with mock.patch.object(feedback.atomic, 'write_text', side_effect=OSError(28, 'no space')):
+            with self.assertRaises(feedback.Refused) as cm:
+                self.post()
+        self.assertEqual(cm.exception.field, 'store')
+        self.assertIn('cannot be written', cm.exception.message)
+        self.assertFalse(os.path.exists(self.path()))
+        self.assertEqual(self.post()['n'], 1)       # the lock was let go after each
 
 
 class EntriesTest(FeedbackCase):

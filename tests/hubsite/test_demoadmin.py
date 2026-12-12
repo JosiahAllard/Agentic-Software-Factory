@@ -9,6 +9,7 @@ from unittest import mock
 
 from kitlib.demosite import artifacts
 from kitlib.fs import writelock
+from kitlib.hubclient import client, errors, localask
 from kitlib.hubsite import demoadmin, httpd
 from kitlib.hubsite.api import AGENT, OWNER
 from tests.hubsite import httpfix
@@ -310,6 +311,24 @@ class PublishTest(AdminCase):
         self.assertEqual(sorted(demoadmin.routes(self.art)),
                          [('GET', PATH), ('HEAD', PATH), ('POST', PATH)])
         self.assertEqual(demoadmin.CALLERS, (OWNER, AGENT))
+
+
+class ClientUploadTest(AdminCase):
+    """kitlib.hubclient's upload: Client.upload through localask.ask's `upload`."""
+
+    def test_the_client_uploads_chunks_and_reads_the_answer(self):
+        data = os.urandom(200000)
+        body = body_of(data)
+        chunks = (body[i:i + 65536] for i in range(0, len(body), 65536))
+        c = client.Client(self.lis.port, tokens=self.tokens, via=localask.VIA_MCP)
+        with mock.patch('time.time', return_value=NOW):
+            got = c.upload('/demo/versions', AGENT, OCTETS, chunks, len(body))
+        self.assertEqual((got['ok'], got['manifest']['sha256']), (True, sha(data)))
+        with self.assertRaises(errors.Refused) as cm:
+            c.upload('/demo/versions', AGENT, OCTETS, [body], len(body))
+        self.assertEqual((cm.exception.status, cm.exception.code), (409, 'conflict'))
+        self.assertEqual(c.get('/demo/versions')['projects'][0]['project'], 'puzzlebox')
+        self.assertEqual(localask.UPLOAD_TIMEOUT_S, 300)
 
 
 if __name__ == '__main__':

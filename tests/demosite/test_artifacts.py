@@ -203,9 +203,9 @@ class PublishTest(StoreCase):
 
     def test_a_site_is_unpacked_beside_its_payload_and_counts_its_bytes(self):
         m = self.publish(kind='site', entry='web/index.html', filename='site.zip', data=SITE)
-        self.assertEqual((m['size'], m['unpacked']), (len(SITE), SITE_BYTES))
         version = os.path.join(self.store.root, 'puzzlebox', '1.0')
         self.assertEqual(sorted(os.listdir(version)), ['manifest.json', 'payload', 'site'])
+        self.assertEqual((m['size'], m.get('unpacked')), (len(SITE), SITE_BYTES))
         with open(os.path.join(version, 'site', 'web', 'index.html'), 'rb') as f:
             self.assertEqual(f.read(), b'<p>play</p>')
         f, size, got = self.store.open_payload('puzzlebox', '1.0')

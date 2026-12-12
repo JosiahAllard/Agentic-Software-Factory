@@ -173,6 +173,13 @@
    "why": "The owner's delegation list",
    "layer": "work"
   },
+  "demosite": {
+   "paths": [
+    "kitlib/demosite"
+   ],
+   "why": "The demo portal's data: the versioned artifact store, then reviewers' feedback",
+   "layer": "services"
+  },
   "docs": {
    "paths": [
     "kitlib/docs"
@@ -1395,6 +1402,24 @@
    "why": "work uses base"
   },
   {
+   "from": "demosite",
+   "to": "fs",
+   "kind": "build",
+   "why": "services uses base"
+  },
+  {
+   "from": "demosite",
+   "to": "git",
+   "kind": "build",
+   "why": "services uses facts"
+  },
+  {
+   "from": "demosite",
+   "to": "kitlib-root",
+   "kind": "build",
+   "why": "services uses base"
+  },
+  {
    "from": "docs",
    "to": "config",
    "kind": "build",
@@ -2113,6 +2138,12 @@
    "to": "content",
    "kind": "build",
    "why": "apps uses facts"
+  },
+  {
+   "from": "hubsite",
+   "to": "demosite",
+   "kind": "build",
+   "why": "apps uses services"
   },
   {
    "from": "hubsite",

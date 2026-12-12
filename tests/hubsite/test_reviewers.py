@@ -75,7 +75,10 @@ class LoadTest(RosterCase):
         # json.loads gives up on such nesting with RecursionError, not ValueError
         with open(self.path, 'w', encoding='utf-8') as f:
             f.write('[' * 200000)
-        r = self.roster()
+        try:
+            r = self.roster()
+        except RecursionError:
+            self.fail('a roster file nested too deep stopped the roster, and so the hub start')
         self.assertEqual((r.emails(), r.note),
                          ((), reviewers.UNREADABLE_NOTE % 'not a reviewer list'))
 

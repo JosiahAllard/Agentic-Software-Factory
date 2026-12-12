@@ -224,6 +224,19 @@ class RefusalTest(HomeCase):
             'dir': folder, 'kinds': ['download', 'whatever']}}})
         self.assertEqual(got.demo.artifacts.kinds, ('download', 'whatever'))   # the Store judges
 
+    def test_the_demo_day_bound_defaults_to_three_and_is_in_range(self):
+        folder = os.path.join(self.home, 'artifacts')
+        got = settings.settings({'demo': {'port': 9003, 'artifacts': {'dir': folder}}})
+        self.assertEqual(got.demo.artifacts.max_per_day, 3)
+        got = settings.settings({'demo': {'port': 9003, 'artifacts': {
+            'dir': folder, 'max_versions_per_day': 1000}}})
+        self.assertEqual(got.demo.artifacts.max_per_day, 1000)
+        for bad in (0, 1001, '3', 1.5):
+            with self.subTest(max_versions_per_day=bad):
+                self.refused({'demo': {'port': 9003, 'artifacts': {
+                    'dir': folder, 'max_versions_per_day': bad}}},
+                    'max_versions_per_day must be a whole number')
+
     def test_a_demo_artifact_store_needs_a_folder_caps_in_range_and_word_kinds(self):
         folder = os.path.join(self.home, 'artifacts')
         for bad, why in (({}, 'artifacts needs "dir"'),

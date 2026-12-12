@@ -47,6 +47,7 @@ ACCESS = Obj({
 MIB = 1 << 20
 MAX_FILE_MIB = 2048           # one demo artifact's payload
 MAX_TOTAL_MIB = 20480         # every demo artifact's payload together
+MAX_VERSIONS_PER_DAY = 3      # one demo project's publishes in any 24 hours
 
 ARTIFACTS = Obj({
     'dir': Field(user.AbsPath(), None, 'the demo artifact store\'s folder, outside every git '
@@ -57,7 +58,9 @@ ARTIFACTS = Obj({
     'kinds': Field(ListOf(Str(pattern=r'[a-z]{1,20}', what='a short lower-case word')), None,
                    'the artifact kinds served and published (kitlib.demosite.artifacts.KINDS); '
                    'unset: every kind; empty: none'),
-}, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds}')
+    'max_versions_per_day': Field(Int(1, 1000), MAX_VERSIONS_PER_DAY,
+                                  'the versions one project may publish in any 24 hours'),
+}, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds, max_versions_per_day}')
 
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
@@ -121,10 +124,12 @@ class Access(collections.namedtuple('Access', 'team aud emails')):
         return bool(e) and e in self.allowed_emails
 
 
-Artifacts = collections.namedtuple('Artifacts', 'dir max_file max_total kinds')
+Artifacts = collections.namedtuple('Artifacts', 'dir max_file max_total kinds max_per_day',
+                                   defaults=(MAX_VERSIONS_PER_DAY,))
 Artifacts.__doc__ = """The demo artifact store's settings (hub.demo.artifacts): `dir`, its folder;
 `max_file` and `max_total`, bytes; `kinds`, a tuple of words, or None for every kind
-(kitlib.demosite.artifacts judges which words are kinds)."""
+(kitlib.demosite.artifacts judges which words are kinds); `max_per_day`, the versions one project
+may publish in any 24 hours."""
 
 Demo = collections.namedtuple('Demo', 'port artifacts', defaults=(None,))
 Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `artifacts`,
@@ -211,7 +216,8 @@ def _artifacts(obj):
     return Artifacts(os.path.normpath(obj['dir']),
                      obj.get('max_file_mib', MAX_FILE_MIB) * MIB,
                      obj.get('max_total_mib', MAX_TOTAL_MIB) * MIB,
-                     tuple(kinds) if kinds is not None else None)
+                     tuple(kinds) if kinds is not None else None,
+                     obj.get('max_versions_per_day', MAX_VERSIONS_PER_DAY))
 
 
 def _home(environ):

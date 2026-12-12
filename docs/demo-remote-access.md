@@ -120,7 +120,8 @@ answers an unauthenticated demo request with 403 JSON (`forbidden`, field `acces
 
 - A reviewer lists the projects on its roster row and downloads their versions. Nothing else is
   served: every other path is a 404, and no hub route exists on this port.
-- Hosted demo webpages: the limit the owner accepted on 2026-12-12 (Q-2664, option 0): a hosted
+- Hosted demo webpages: the limit the owner accepted on 2026-12-12 (the hub question on hosted
+  demo webpages, answer: accept the limit): a hosted
   page can still send what it sees out by navigation or WebRTC.
 
 ## Remove access

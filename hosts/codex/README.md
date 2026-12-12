@@ -165,7 +165,8 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   line: the command was `codex exec --cd <checkout> --sandbox read-only "<that prompt>"`, with
   approval never as `codex exec`'s own setting (the rollouts show approval never; no flag is
   recorded). `verdict.py add` then takes each analyst's thread id as the reviewer.
-- **Codex Desktop reviews (blocked).** No Desktop analyst has written a rollout the bridge accepts.
+- **Codex Desktop reviews (blocked).** No Desktop analyst has written a rollout the bridge accepts,
+  unless run 3's parent (see Code reviews) was the Desktop client, which was not recorded.
   Desktop has no built-in preset that is read-only with approval never (Codex Permission modes:
   Ask for approval and Approve for me both run workspace-write), and its analysts in the owner's
   proof (2026-12-11, 0.174.0-alpha.17) ran workspace-write and on-request, inherited, so
@@ -173,7 +174,7 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   threads) write an 18-entry permission profile (workspace roots, temp folders, `.git`), not the
   root-only profile the reader accepts; that an analyst under a read-only Desktop parent would be
   refused for it is inferred, as no such rollout exists. On this machine every sandboxed command in
-  every Desktop thread fails at start, whatever its sandbox: `MXC launcher: ...
+  every Desktop thread seen before run 3 fails at start, whatever its sandbox: `MXC launcher: ...
   CreateProcessSecurityEnvironment failed (HRESULT = 0x8007000F)` (ERROR_INVALID_DRIVE; seen
   2026-12-02 to -11, CLI 0.173 and 0.174). Codex's Windows sandbox page says Desktop prefers its
   MXC backend; `codex exec` sessions on the same Z: checkouts ran sandboxed commands without the

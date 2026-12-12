@@ -9,6 +9,7 @@ import re
 import shutil
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 from kitlib.demosite import artifacts
@@ -402,7 +403,10 @@ class ArtifactsTest(DemoCase):
         self.assertEqual(opened, [], 'a file of a project the reviewer may not see was opened')
 
     def test_a_switched_off_kind_is_neither_listed_nor_served(self):
-        self.publish('site-1', b'site', 1765400000.0, kind='site', entry='index.html',
+        site = io.BytesIO()
+        with zipfile.ZipFile(site, 'w') as zf:         # a site's payload is a zip it unpacks
+            zf.writestr('index.html', b'<p>site</p>')
+        self.publish('site-1', site.getvalue(), 1765400000.0, kind='site', entry='index.html',
                      filename='site.zip')
         self.lis.close_door()
         self.lis.join(TIMEOUT)

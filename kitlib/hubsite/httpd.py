@@ -130,11 +130,12 @@ state). The path is logged without its query, and no header is ever
 logged, so a line holds no token, no cookie and no pairing code. With no `log` nothing is
 written anywhere (kitlib.hubsite.hublog files the 'error', 'note' and 'slow' lines).
 
-Static files. Only a regular file below static_dir whose every path segment is plain (letters,
-digits, `_`, `-`, `.`, not starting with a dot) and whose extension is in CONTENT_TYPES. The
-path is never percent-decoded, so an encoded dot or separator names nothing; `..`, a backslash,
-a drive letter, an alternate stream, a device name and a link that leaves the folder name
-nothing either. A missing INDEX is a plain 404.
+Static files. Only a regular file below static_dir whose path is a kitlib.fs.names plain path
+(each segment letters, digits, `_`, `.`, `+`, `-`, not starting with a dot, at most 128
+characters; the path at most 512) and whose extension is in CONTENT_TYPES; kitlib.fs.below
+finds it. The path is never percent-decoded, so an encoded dot or separator names nothing;
+`..`, a backslash, a drive letter, an alternate stream, a device name and a link that leaves
+the folder name nothing either. A missing INDEX is a plain 404.
 
 Nothing here reads a setting, opens the store, prints or exits; kitlib.hubsite.serve wires it.
 """
@@ -152,7 +153,7 @@ import traceback
 import urllib.parse
 
 from kitlib import platform
-from kitlib.fs import names
+from kitlib.fs import below
 from kitlib.hubclient.localask import JSON, LOOPBACK, VIA_HEADER
 
 from . import api as _api
@@ -211,7 +212,6 @@ CONTENT_TYPES = {
     '.webmanifest': 'application/manifest+json',
 }
 
-_SEGMENT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\Z')
 _VIA = re.compile(r'[a-z0-9][a-z0-9:._-]{0,39}\Z')
 _DIGITS = re.compile(r'[0-9]{1,12}\Z')
 
@@ -465,23 +465,12 @@ def static_file(static_dir, path):
     content type), or None (module docstring, "Static files")."""
     if not static_dir or not isinstance(path, str) or not path.startswith('/'):
         return None
-    parts = (path[1:] or INDEX).split('/')
-    for part in parts:
-        if not _SEGMENT.match(part) or '..' in part or part.endswith('.') \
-                or names.device_name(part):
-            return None
-    ctype = CONTENT_TYPES.get(os.path.splitext(parts[-1])[1].lower())
+    rel = path[1:] or INDEX
+    ctype = CONTENT_TYPES.get(os.path.splitext(rel.rsplit('/', 1)[-1])[1].lower())
     if ctype is None:
         return None
-    try:
-        root = os.path.realpath(static_dir)
-        full = os.path.realpath(os.path.join(root, *parts))
-        inside = os.path.normcase(os.path.commonpath([root, full])) == os.path.normcase(root)
-    except (OSError, ValueError):
-        return None
-    if not inside or os.path.normcase(full) == os.path.normcase(root) or not os.path.isfile(full):
-        return None
-    return full, ctype
+    full = below.file_below(static_dir, rel)
+    return None if full is None else (full, ctype)
 
 
 def _query(text):

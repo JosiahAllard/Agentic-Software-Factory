@@ -14,7 +14,10 @@
 - rmtree: rmtree_force, shutil.rmtree that also removes read-only files (git's objects), and
   plain_dir, whether a path is a folder itself (not a link or junction) before a sweep removes it.
 - names: DEVICES and device_name, whether one path segment is a Windows device name (`con`,
-  `con.txt`), which the hub's static files and the demo artifact store refuse.
+  `con.txt`); plain_name and plain_path, the one rule for a name or /-path the hub serves from a
+  folder or a demo artifact holds (plain names, no `..`, no device name, length caps).
+- below: file_below, the regular file a plain path names below a folder, links seen through and
+  held inside it (the hub's static files).
 
 Nothing here prints or exits, and nothing here imports a feature package.
 """

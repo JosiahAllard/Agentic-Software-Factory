@@ -1,4 +1,4 @@
-"""kitlib.fs.names: the Windows device-name test."""
+"""kitlib.fs.names: the Windows device-name test, and the one plain name and path rule."""
 import unittest
 
 from kitlib.fs import names
@@ -14,6 +14,38 @@ class DeviceNameTest(unittest.TestCase):
         for segment in ('console', 'icon.png', 'com10', 'com0', 'xcon', 'aux_', 'v1.con'):
             with self.subTest(segment=segment):
                 self.assertFalse(names.device_name(segment))
+
+
+class PlainNameTest(unittest.TestCase):
+    def test_plain_names_pass(self):
+        for segment in ('index.html', 'a', '_x', '0', 'c++.js', 'v1.2-rc.3', 'A_b-C.d',
+                        'a' * names.MAX_NAME, 'console', 'icon.png', 'a.b.c'):
+            with self.subTest(segment=segment):
+                self.assertTrue(names.plain_name(segment))
+
+    def test_names_that_are_not_plain_fail(self):
+        for segment in ('', '.', '..', '.hidden', '-x', '+x', 'a..b', 'app.js.', 'app.js ',
+                        'a b', 'a/b', 'a\\b', 'C:', 'app.js:stream', 'a*', 'a?', 'a%2e',
+                        'a\x00', 'a\n', '\u00e4pp', 'APP~1', 'con', 'nul.js', 'Lpt9.txt',
+                        'a' * (names.MAX_NAME + 1), None, 7, b'app.js'):
+            with self.subTest(segment=segment):
+                self.assertFalse(names.plain_name(segment))
+
+
+class PlainPathTest(unittest.TestCase):
+    def test_paths_of_plain_names_pass(self):
+        long = '/'.join(['a' * 127] * 4)                                # 511 characters
+        for path in ('index.html', 'web/app.js', 'a/b/c/d.txt', 'c++/x.js', long,
+                     long + 'b'):
+            with self.subTest(path=path):
+                self.assertTrue(names.plain_path(path))
+
+    def test_paths_that_are_not_plain_fail(self):
+        too_long = '/'.join(['a' * 127] * 4) + 'bc'                     # 513 characters
+        for path in ('', '/', '/a', 'a/', 'a//b', '../a', 'a/../b', 'a/./b', 'a\\b',
+                     'C:/a', 'a/con', 'a/.git/x', 'a/b.', too_long, None, 7, ['a']):
+            with self.subTest(path=path):
+                self.assertFalse(names.plain_path(path))
 
 
 if __name__ == '__main__':

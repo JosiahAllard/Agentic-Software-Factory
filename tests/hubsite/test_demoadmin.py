@@ -12,6 +12,7 @@ from kitlib.fs import writelock
 from kitlib.hubclient import client, errors, localask
 from kitlib.hubsite import demoadmin, httpd
 from kitlib.hubsite.api import AGENT, OWNER
+from kitlib.hubvalidate import pagecheck
 from tests.hubsite import httpfix
 from tests.hubsite.httpfix import TIMEOUT, send
 
@@ -311,7 +312,7 @@ class PublishTest(AdminCase):
         feed = demoadmin.FEEDBACK_PATH
         self.assertEqual(sorted(demoadmin.routes(self.art)),
                          [('GET', feed), ('GET', PATH), ('HEAD', feed), ('HEAD', PATH),
-                          ('POST', PATH)])
+                          ('POST', demoadmin.TRIAGE_PATH), ('POST', PATH)])
         self.assertEqual(demoadmin.CALLERS, (OWNER, AGENT))
 
 
@@ -331,14 +332,19 @@ class FeedbackTest(AdminCase):
         return send(self.lis.port, 'GET', self.FEED + query,
                     [httpfix.bearer(token or self.agent)] if token is not False else [])
 
+    def shown(self, entry, mark=None):
+        return dict(entry, triage=mark, html=pagecheck.esc(entry['text']))
+
     def test_the_entries_by_project_and_version_with_the_untrusted_note(self):
         for token in (self.agent, self.owner):
             r = self.get('?project=puzzlebox', token)
             self.assertEqual(r.status, 200)
             self.assertEqual(r.json(), {'ok': True, 'untrusted': demoadmin.UNTRUSTED,
-                                        'entries': [self.one, self.two]})
+                                        'entries': [self.shown(self.one), self.shown(self.two)]})
         self.assertEqual(self.get('?project=puzzlebox&version=1.1').json()['entries'],
-                         [self.two])
+                         [self.shown(self.two)])
+        self.assertEqual(self.get('?project=puzzlebox').json()['entries'][0]['html'],
+                         '&lt;b&gt;floaty&lt;/b&gt; jump')
         self.assertEqual(self.get('?project=nobox').json()['entries'], [])
         r = send(self.lis.port, 'HEAD', self.FEED + '?project=puzzlebox',
                  [httpfix.bearer(self.agent)])
@@ -356,6 +362,42 @@ class FeedbackTest(AdminCase):
         r = self.get('?project=puzzlebox')
         self.assertEqual((r.status, r.code()), (503, 'store'))
         self.assertEqual(r.json()['error']['message'], demoadmin.FEEDBACK_SAYS)
+
+    def triage(self, body, token=None):
+        return httpfix.post(self.lis.port, demoadmin.TRIAGE_PATH, body,
+                            token=self.agent if token is None else token)
+
+    def test_a_mark_is_written_and_untriaged_leaves_its_entry_out(self):
+        body = {'project': 'puzzlebox', 'version': '1.0', 'n': [1], 'outcome': 'ask',
+                'ref': 'Q-7', 'page': 'demo-puzzlebox-1.0', 'by': 'game'}
+        r = self.triage(body)
+        self.assertEqual(r.status, 200)
+        mark = r.json()['marks'][0]
+        self.assertEqual((mark['n'], mark['outcome'], mark['ref'], mark['note']),
+                         (1, 'ask', 'Q-7', ''))
+        self.assertEqual(self.get('?project=puzzlebox').json()['entries'],
+                         [self.shown(self.one, mark), self.shown(self.two)])
+        self.assertEqual(self.get('?project=puzzlebox&untriaged=1').json()['entries'],
+                         [self.shown(self.two)])
+        r = self.triage(body)
+        self.assertEqual((r.status, r.code(), r.json()['error']['field']), (400, 'invalid', 'n'))
+
+    def test_a_triage_refused_by_role_body_or_store(self):
+        body = {'project': 'puzzlebox', 'version': '1.0', 'n': [1], 'outcome': 'fix',
+                'ref': 'GAME-1', 'page': 'p', 'by': 'game'}
+        r = self.triage(body, token=False)
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'role'))
+        r = self.triage(dict(body, extra=1))
+        self.assertEqual((r.status, r.json()['error']['field']), (400, 'body'))
+        r = self.triage({k: v for k, v in body.items() if k != 'page'})
+        self.assertEqual((r.status, r.json()['error']['field']), (400, 'body'))
+        r = self.triage(dict(body, outcome='later'))
+        self.assertEqual((r.status, r.json()['error']['field']), (400, 'outcome'))
+        path = os.path.join(self.art.root, feedback.FOLDER, 'puzzlebox', '1.0' + feedback.SUFFIX)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{torn')
+        r = self.triage(body)
+        self.assertEqual((r.status, r.code()), (503, 'store'))
 
 
 class ClientUploadTest(AdminCase):

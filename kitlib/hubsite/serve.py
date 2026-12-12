@@ -62,7 +62,11 @@ text is for the owner's console (it may name a folder):
   5b. the demo listener on settings.demo.port (kitlib.hubsite.demo.start), only when
      settings.demo is set, with a line in `Hub.notes`. A port that cannot be bound is a line
      in `Hub.notes` and the hub serves without it; the local listener's health says which
-     (servehealth.DEMO_*).
+     (servehealth.DEMO_*). With settings.demo.artifacts set it serves the artifact store
+     there (kitlib.demosite.artifacts.Store), opened only once the port is bound, so a demo
+     that cannot listen makes no store folder and prints no store note; a store that cannot open (a folder in a git work
+     tree, an unknown kind, an OSError) is a line in `Hub.notes` and the demo serves with no
+     store.
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
      Sources.push_dir are both set, with a line in `Hub.notes`. It is made here and started by
      start(); one that fails to start is an 'error' line and the hub serves without it.
@@ -114,7 +118,9 @@ owner's stop route):
      new connection, and no write begins (httpd refuses it);
   2. the backlog timer, then the timed jobs (no job begins a run after this; one in flight, a
      plugin refresh say, may outlast `timeout`, and its thread, a daemon, ends with the process);
-  3. the requests in flight, except the long waits: after this no write is in flight;
+  3. the requests in flight, except the long waits and the streams being sent (a download:
+     step 1's closed door stops it at its next chunk, so a restart cuts it): after this no
+     write is in flight;
   4. the git sync, only when the server was started: a 'note' line says that the wait for git
      begins, the sync's thread is stopped, then one last pass (sync_once) runs while the store
      is still open and locked, so what was written since the last pass is committed whole. A
@@ -173,6 +179,7 @@ import threading
 import time
 
 from kitlib.config import user
+from kitlib.demosite import artifacts
 from kitlib.hubclient import codestale, scrub
 from kitlib.hubclient.errors import ServeError, TokenFileError
 from kitlib.proc import process
@@ -196,6 +203,8 @@ TUNNEL_ON_NOTE = ('the tunnel listener is on %s: every request there needs a Clo
                   'token')
 DEMO_OFF_NOTE = 'the demo listener is off: %s'
 DEMO_ON_NOTE = 'the demo listener is on %s: it has no hub power and no login yet'
+DEMO_STORE_OFF_NOTE = 'the demo artifact store is off: %s'
+DEMO_STORE_ON_NOTE = 'the demo artifact store is %s: anyone who reaches the demo can download it'
 STOP_ASKED = 'closing: the owner asked the server to stop (hub.py stop)'
 GIT_WAIT_THREAD = 'hub-close-git'       # the thread a wait for git is made on at the close
 _GIT_LIMITS = ('git may take %d s for a fetch and again for a push' % gitsync.NET_TIMEOUT)
@@ -295,8 +304,28 @@ def _make_demo(settings, notes, log):
     except httpd.BindRefused as e:
         notes.append(scrub.scrub(DEMO_OFF_NOTE % e))
         return None, servehealth.DEMO_OFF % servehealth.DEMO_BIND
+    # the store opens (and may make its folder) only once the port is bound
+    store = _demo_store(settings.demo.artifacts, notes)
+    if store is not None:
+        demo.attach(lis, store)
     notes.append(DEMO_ON_NOTE % lis.url)
     return lis, servehealth.DEMO_ON
+
+
+def _demo_store(settings, notes):
+    """The demo's artifact store for `settings` (a settings.Artifacts), or None: unset, or it
+    cannot open (a line in `notes`)."""
+    if settings is None:
+        return None
+    try:
+        store = artifacts.Store(settings.dir, artifacts.Limits(settings.max_file,
+                                                               settings.max_total,
+                                                               settings.kinds))
+    except artifacts.StoreRefused as e:
+        notes.append(scrub.scrub(DEMO_STORE_OFF_NOTE % e))
+        return None
+    notes.append(DEMO_STORE_ON_NOTE % store.root)
+    return store
 
 
 def _job_line(log, text):
@@ -714,8 +743,9 @@ class Hub(object):
             self.push.job_event(STALE_JOB, STALE_EVENT)
 
     def _quiet(self):
-        """True when no request is in flight on any listener (its counted waits aside: they end
-        with the close) and no timed job is running: when a restart may begin."""
+        """True when no request is in flight on any listener (its counted waits and streams
+        aside: the waits end with the close, and the closed door cuts a stream, a download in
+        progress) and no timed job is running: when a restart may begin."""
         for lis in self.listeners:
             if lis.drain(0) is not True:
                 return False

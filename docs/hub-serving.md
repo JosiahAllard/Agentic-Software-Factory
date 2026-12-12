@@ -72,7 +72,8 @@
      `tools/hub.py`'s top level, and builds, starts and asks GET health of a hub on a temp store and
      temp token folder.
   4. It waits until no request is in flight on its listeners (an answer being written is let finish;
-     a long `wait` does not hold it) and no timed job is running.
+     a long `wait` and a download being streamed do not hold it: the restart cuts a download) and no
+     timed job is running.
   5. It starts a detached restarter, which runs `hub.py restart --port <port>`: the server's clean
      close, then the task started again (the `restart` bullet below). Before it starts it, the server
      logs `restarting itself: code <old> -> <new>` (the old and new code stamps) to the hub log;
@@ -115,7 +116,9 @@
   door with no hub power (no Api, no hub role, no strong mark, no hub credential read;
   docs/modules/hub-design.md "Three listeners"). A bind failure there leaves the hub serving, and
   `status` says `demo: off: ...`. Do not map a public hostname to the demo port yet: until reviewer
-  login lands it is an unauthenticated placeholder (`/health` and a "not open yet" page). If
+  login lands it has no login at all. With `hub.demo.artifacts` set, that port lists and serves the
+  owner's published downloads, executables included, to anyone who reaches it; without it, it is a
+  placeholder (`/health` and a "not open yet" page). If
   `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
   why. The owner's guide to reach the hub from a phone:
   docs/hub-remote-access.md. A valid Access token also makes the caller the strong owner, the only
@@ -164,8 +167,12 @@
 The machine config's `hub` key: docs/kit-json.md "Machine config keys". Its settings are `port`,
 `tunnel_port`, `store` (an absolute path), `commit_every_s`, `push`, `backlog_refresh_s`, `access` and
 `demo`; an unknown key is refused, except a leftover `relay`, which is ignored. `demo` is `{"port":
-<1-65535>}`, the port required and different from `port` and `tunnel_port` (their defaults when
-unset); absent or null, there is no demo listener. Set it only once every kit copy on the machine knows
+<1-65535>, "artifacts": {...}}`, the port required and different from `port` and `tunnel_port` (their
+defaults when unset); absent or null, there is no demo listener. `artifacts` (optional) is the demo
+artifact store (`kitlib.demosite.artifacts`): `dir` (required, absolute, outside every git work tree;
+a folder in one, or one that cannot be made, is a start-up note and the demo serves with no store),
+`max_file_mib` (default 2048), `max_total_mib` (default 20480) and `kinds` (the kinds served and
+published, `download` and `site`; unset: both; an unknown word is a start-up note). Set it only once every kit copy on the machine knows
 it: an older copy refuses the whole `hub` key, so every one of its hub-settings readers fails (the
 backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 

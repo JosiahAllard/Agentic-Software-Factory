@@ -209,6 +209,37 @@ class RefusalTest(HomeCase):
         self.assertEqual(settings.settings({'port': 9000, 'demo': {'port': 8790}}).demo,
                          settings.Demo(8790))
 
+    def test_the_demo_artifact_store_is_carried_in_bytes_with_its_defaults(self):
+        folder = os.path.join(self.home, 'artifacts')
+        self.assertIsNone(settings.settings({'demo': {'port': 9003}}).demo.artifacts)
+        self.assertIsNone(settings.settings({'demo': {'port': 9003, 'artifacts': None}})
+                          .demo.artifacts)
+        got = settings.settings({'demo': {'port': 9003, 'artifacts': {'dir': folder}}})
+        self.assertEqual(got.demo, settings.Demo(9003, settings.Artifacts(
+            folder, 2048 << 20, 20480 << 20, None)))
+        got = settings.settings({'demo': {'port': 9003, 'artifacts': {
+            'dir': folder, 'max_file_mib': 5, 'max_total_mib': 7, 'kinds': []}}})
+        self.assertEqual(got.demo.artifacts, settings.Artifacts(folder, 5 << 20, 7 << 20, ()))
+        got = settings.settings({'demo': {'port': 9003, 'artifacts': {
+            'dir': folder, 'kinds': ['download', 'whatever']}}})
+        self.assertEqual(got.demo.artifacts.kinds, ('download', 'whatever'))   # the Store judges
+
+    def test_a_demo_artifact_store_needs_a_folder_caps_in_range_and_word_kinds(self):
+        folder = os.path.join(self.home, 'artifacts')
+        for bad, why in (({}, 'artifacts needs "dir"'),
+                         ({'dir': None}, 'artifacts.dir must be'),
+                         ({'dir': 'rel'}, 'artifacts.dir must be an absolute path'),
+                         ({'dir': folder, 'size': 1}, 'unknown key(s) size'),
+                         ({'dir': folder, 'max_file_mib': 0}, 'max_file_mib must be a whole number'),
+                         ({'dir': folder, 'max_total_mib': 1048577},
+                          'max_total_mib must be a whole number'),
+                         ({'dir': folder, 'kinds': 'download'}, 'kinds must be a list'),
+                         ({'dir': folder, 'kinds': ['Download']}, 'kinds[0] must be'),
+                         ({'dir': folder, 'kinds': ['site', 'site']},
+                          'artifacts.kinds names site more than once'),
+                         ([folder], 'artifacts must be an object')):
+            self.refused({'demo': {'port': 9003, 'artifacts': bad}}, why)
+
     def test_a_relative_or_empty_store_is_refused(self):
         self.refused({'store': 'hub'}, 'store must be an absolute path')
         self.refused({'store': ''}, 'store must be')

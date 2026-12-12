@@ -2,6 +2,7 @@
 talks to it over a real socket, and stops what it started."""
 import gzip
 import http.client
+import io
 import json
 import os
 import socket
@@ -774,6 +775,91 @@ class CloseCase(httpfix.ListenerCase):
         self.assertTrue(lis.drain(TIMEOUT))
         t.join(TIMEOUT)
         self.assertEqual([r.status for r in got], [200])
+
+
+# ------------------------------------------------------------------ streams
+class StreamFile(object):
+    """A file a stream_response sends: records each read's size and whether it was closed. With
+    `hold`, every read after the first waits for it, and `reading` is set at that wait."""
+
+    def __init__(self, data, hold=None):
+        self.data = io.BytesIO(data)
+        self.asked = []
+        self.closed = False
+        self.hold = hold
+        self.reading = threading.Event()
+
+    def read(self, n=-1):
+        self.asked.append(n)
+        if self.hold is not None and len(self.asked) > 1:
+            self.reading.set()
+            self.hold.wait(TIMEOUT)
+        return self.data.read(n)
+
+    def close(self):
+        self.closed = True
+
+
+class StreamCase(httpfix.ListenerCase):
+    def serve(self, file, size):
+        route = lambda request: httpd.stream_response(          # noqa: E731
+            file, size, 'application/octet-stream', (('Content-Disposition', 'attachment'),))
+        return self.listener(gate=lambda request: None,
+                             routes={('GET', '/file'): route, ('HEAD', '/file'): route})
+
+    def test_a_stream_arrives_whole_with_its_length_in_chunk_reads_and_its_file_closed(self):
+        data = os.urandom(3 * httpd.STREAM_CHUNK + 17)
+        f = StreamFile(data)
+        lis = self.serve(f, len(data))
+        r = send(lis.port, 'GET', '/file', [('Accept-Encoding', 'gzip')])
+        self.assertEqual((r.status, r.body), (200, data))
+        self.assertEqual(r.header('Content-Length'), [str(len(data))])
+        self.assertEqual(r.header('Content-Type'), ['application/octet-stream'])
+        self.assertEqual(r.header('Content-Disposition'), ['attachment'])
+        self.assertEqual(r.header('Content-Encoding'), [])
+        self.assertEqual(r.header('X-Content-Type-Options'), ['nosniff'])
+        self.assertEqual(set(f.asked), {httpd.STREAM_CHUNK})
+        self.assertTrue(f.closed)
+        self.assertEqual(self.errors(), [])
+
+    def test_head_sends_no_body_and_still_closes_the_file(self):
+        f = StreamFile(b'x' * 100)
+        lis = self.serve(f, 100)
+        r = send(lis.port, 'HEAD', '/file')
+        self.assertEqual((r.status, r.body, r.header('Content-Length')), (200, b'', ['100']))
+        self.assertEqual((f.asked, f.closed), ([], True))
+
+    def test_a_file_that_runs_short_ends_the_answer_with_an_error_line(self):
+        f = StreamFile(b'x' * 10)
+        lis = self.serve(f, 50)
+        s = self.connect(lis)
+        s.sendall(b'GET /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n' % lis.port)
+        answer = httpfix.read_all(s)
+        self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer[:40])
+        self.assertEqual(answer.split(b'\r\n\r\n', 1)[1], b'x' * 10)
+        self.assertTrue(f.closed)
+        self.assertEqual(len(self.errors()), 1, self.errors())
+
+    def test_a_stream_does_not_hold_the_drain_and_a_closed_door_stops_it(self):
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        size = 10 * httpd.STREAM_CHUNK
+        f = StreamFile(b'y' * size, hold)
+        lis = self.serve(f, size)
+        s = self.connect(lis)
+        s.sendall(b'GET /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n' % lis.port)
+        self.assertTrue(lis.await_streams(1, TIMEOUT))
+        self.assertTrue(f.reading.wait(TIMEOUT))
+        self.assertTrue(lis.drain(0), 'a stream being sent held the drain')
+        lis.close_door()
+        hold.set()
+        answer = httpfix.read_all(s)
+        head, _, body = answer.partition(b'\r\n\r\n')
+        self.assertIn(b'Content-Length: %d' % size, head)
+        self.assertEqual(len(body), 2 * httpd.STREAM_CHUNK)    # the read under way, then none
+        self.assertTrue(lis.join(TIMEOUT))
+        self.assertTrue(f.closed)
+        self.assertFalse(lis.await_streams(1, 0))
 
 
 # ------------------------------------------------------------------ the limits

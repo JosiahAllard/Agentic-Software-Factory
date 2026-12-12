@@ -2103,15 +2103,28 @@ class QuickWriteTest(unittest.TestCase):
               const box = $("#t-T-1");
               box.checked = true; await fire(box, "change");
               await click(button($("#todo-T-1"), "Confirm done"));
+              await fire(box, "change");                     // ticked again while the send is out: armed, its row shows
               held.shift()(refuse(status, why)); await settle();
               const now = $("#t-T-1");
-              out.push({ checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
+              const row = !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]"));
+              out.push({ row, checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
             }
             return out;
         """, snapshot(collections=LISTS), hash="#todo")
         for one, why in zip(got, ["disk full", "todos/T-1 changed"]):
-            self.assertEqual((one["checked"], one["off"], one["done"]), (False, False, False))
+            self.assertEqual((one["checked"], one["off"], one["done"], one["row"]), (False, False, False, False))
             self.assertIn("Not saved: " + why + ".", one["card"])
+
+    def test_a_tick_on_a_card_older_than_the_hubs_state_only_arms(self):
+        # Drawn open, then the hub says done (the CLI, another tab): a tick must not send a done that rewrites its note and time.
+        got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
+            await start();
+            const box = $("#t-T-1");
+            state.todos.find(x => x.id === "T-1").status = "done";
+            box.checked = true; await fire(box, "change");
+            return { sent: calls.filter(c => c.path === "/todos/T-1/done").length, row: !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]")) };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual(got, {"sent": 0, "row": True})
 
     def test_two_quick_ticks_both_go_out_before_either_answers(self):
         got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """

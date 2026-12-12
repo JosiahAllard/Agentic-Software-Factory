@@ -135,14 +135,16 @@
       // survives a redraw and the tunnel sign-in redirect, and is dropped once the hub has the done mark.
       const note = on && noteIn ? noteIn.value.trim() : "";
       paint(on); status.className = "status"; status.textContent = "";
-      writeQuick("/todos/" + seg(t.id) + "/done", note ? { done: on, note } : { done: on }, () => paint(!on), status, () => { if (note) clearDraft(t.id); });
+      writeQuick("/todos/" + seg(t.id) + "/done", note ? { done: on, note } : { done: on }, () => { paint(!on); step.reset(); }, status, () => { if (note) clearDraft(t.id); });
     };
-    // The box stays live while the write and the reload run: a second tick goes out at once (see writeQuick).
+    // The box stays live while the write and the reload run: an untick goes out at once (see writeQuick). It is the box
+    // that decides, not the status this card was drawn with: a tick only arms (so a card older than the hub's state
+    // cannot send a done that rewrites the note and the time), an untick of an armed box takes it back, any other
+    // untick reopens.
     box.addEventListener("change", () => {
-      const cur = (state.todos.find(x => x.id === t.id) || t).status;       // read now: the card may be older than the hub's state
-      if (box.checked && cur !== "done") { if (!step.isArmed()) step.press(); return; }
-      if (!box.checked && step.isArmed()) { step.reset(); return; }
-      sendDone(box.checked);
+      if (box.checked) { if (!step.isArmed()) step.press(); return; }
+      if (step.isArmed()) { step.reset(); return; }
+      sendDone(false);
     });
     const noteIn = !isDone ? el("textarea", {id: "tn-" + t.id, rows: "2","aria-label": "Note for " + t.id + " (optional)", placeholder: "Note (optional): sent with the done mark"}) : null;
     if (noteIn) {

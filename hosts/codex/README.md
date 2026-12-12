@@ -140,9 +140,21 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   header. An analyst runs its parent's sandbox and approval, whatever its role file says: the Codex
   Subagents documentation says `sandbox_mode` and `approval_policy` in an agent file "don't override
   the parent configuration" and subagents "inherit the parent turn's current sandbox and approval
-  settings". So a review verifies only under a read-only, approval-never parent. No review has yet
-  gone through an installed client and `verdict.py add`. A High-risk or strict-path branch lands
-  only on a review whose model is a strong tier's in `hosts.json` "tiers".
+  settings". So a review verifies only under a read-only, approval-never parent. Deployed run 3
+  (2026-12-12; codex-cli 0.177.3), whose thread ids and tip are in the backlog record
+  for this review proof, reviewed a docs-path tip from a vscode-source parent
+  session, read-only with approval never; how that mode was set was not recorded. The Codex cache
+  plugin.json read 0.4.0-main.8560, which the owner's refresh output matched to main. Both
+  analysts (A, which said LAND, and B, which gave a genuine SEND BACK) had no fork keys in
+  session_meta, depth 1, the registered kit-analyst role on gpt-6.2-astra, read-only, approval
+  never. `verdict.py add --risk High` under `PM_KIT_HOST=codex` printed "reviewer A said LAND" and
+  queued A's review with no NOTE, through the installed reader's checks; the branch was a docs
+  path, not a strict-path landing. B's add was REFUSED ("B said SEND BACK", exit 2) and the queue
+  stayed empty. `--reviewer-model gpt-6-luna` printed "REFUSED:
+  --reviewer-model gpt-6-luna, but the reviewer A ran on gpt-6.2-astra (its transcript)", a model
+  mismatch, not a tier refusal; refusing a matching but non-strong model (`tier_why`) was not run.
+  A High-risk or strict-path branch lands only on a review whose model is a strong tier's in
+  `hosts.json` "tiers".
 - **The supported review route: a `codex exec` parent.** Observed (2026-12-04, -08 and -09, CLI
   0.167 to 0.174, checkouts on Z:): a parent started by `codex exec`, run read-only with approval
   never, spawned fork-none kit-analyst children that ran their sandboxed commands and verified. The
@@ -153,15 +165,17 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   line: the command was `codex exec --cd <checkout> --sandbox read-only "<that prompt>"`, with
   approval never as `codex exec`'s own setting (the rollouts show approval never; no flag is
   recorded). `verdict.py add` then takes each analyst's thread id as the reviewer.
-- **Codex Desktop reviews (blocked).** No Desktop analyst has written a rollout the bridge accepts.
+- **Codex Desktop reviews (blocked).** No Desktop analyst has written a rollout the bridge accepts,
+  unless run 3's parent (see Code reviews) was the Desktop client, which was not recorded.
   Desktop has no built-in preset that is read-only with approval never (Codex Permission modes:
   Ask for approval and Approve for me both run workspace-write), and its analysts in the owner's
   proof (2026-12-11, 0.174.0-alpha.17) ran workspace-write and on-request, inherited, so
   `rollouts.py` refused them. Desktop's own read-only, approval-never threads (its auto-review
   threads) write an 18-entry permission profile (workspace roots, temp folders, `.git`), not the
   root-only profile the reader accepts; that an analyst under a read-only Desktop parent would be
-  refused for it is inferred, as no such rollout exists. On this machine every sandboxed command in
-  every Desktop thread fails at start, whatever its sandbox: `MXC launcher: ...
+  refused for it is inferred, as no such rollout is known (unless run 3's
+  parent was the Desktop client, which was not recorded). On this machine every sandboxed command in
+  every Desktop thread seen before run 3 fails at start, whatever its sandbox: `MXC launcher: ...
   CreateProcessSecurityEnvironment failed (HRESULT = 0x8007000F)` (ERROR_INVALID_DRIVE; seen
   2026-12-02 to -11, CLI 0.173 and 0.174). Codex's Windows sandbox page says Desktop prefers its
   MXC backend; `codex exec` sessions on the same Z: checkouts ran sandboxed commands without the
@@ -170,7 +184,10 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   owner's alone (agents never change Codex config): a Desktop thread on a C: checkout,
   `windows.sandbox = "elevated"`, and the Custom (config.toml) mode with
   `default_permissions = ":read-only"`. Until one succeeds, a deployed review proof runs by the
-  `codex exec` route.
+  `codex exec` route (run 3, under a vscode-source parent, did not use the `codex exec` route; see
+  Code reviews). Run 3's parent was vscode-source, set read-only with approval never; whether that
+  was the Desktop client, and how the mode was set, was not recorded, so the findings above, which
+  predate it and for which no retest is recorded, neither cover nor explain it.
 - **Models.** Each tier and the analyst run the model hosts.json names for them, and a tier also
   differs by reasoning effort (docs/ROSTER.md).
 - **The coordinator root's mark (partly observed).**
@@ -185,9 +202,10 @@ What a reading refuses that its own shell would run, and the ordinary form that 
 
 ## Known limits
 
-- **No Codex Desktop review the bridge accepts on the kit machine.** Reviews run by the `codex exec`
-  route; why Desktop fails, and the untried owner experiments, are in "Not verified", "Codex Desktop
-  reviews (blocked)".
+- **One analyst's review (run 3, analyst A in Code reviews) accepted under a vscode-source parent;
+  its cause is not established.** The `codex exec` route stays the documented
+  supported route; the outcomes are in "Code reviews", and what is known about why Desktop fails,
+  with the untried owner experiments, is in "Not verified", "Codex Desktop reviews (blocked)".
 - **No header-follow on Codex.** No `headers/` record is written for a Codex session and no header-update line is given (the adapter has no `tool_context`; docs/plugin-source.md "Layout"). Observed (2026-12-11, CLI 0.167): a stray `headers/` folder in `<CODEX_HOME>\plugins\cache\pm-kit\pm-kit\`, which holds no plugin.json, made Codex load no pm-kit plugin (no kit MCP servers, no kit skills); removing the folder restores loading.
 - **Agent spawning and messaging are refused in marked sessions.** The launcher can plan a launch,
   and managed launcher, controller and landing execution stay disabled. The rendered coordinator

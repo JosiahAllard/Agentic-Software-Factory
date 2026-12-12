@@ -47,6 +47,7 @@ ACCESS = Obj({
 MIB = 1 << 20
 MAX_FILE_MIB = 2048           # one demo artifact's payload
 MAX_TOTAL_MIB = 20480         # every demo artifact's payload together
+MAX_VERSIONS_PER_DAY = 3      # one demo project's publishes in any 24 hours
 
 ARTIFACTS = Obj({
     'dir': Field(user.AbsPath(), None, 'the demo artifact store\'s folder, outside every git '
@@ -57,12 +58,17 @@ ARTIFACTS = Obj({
     'kinds': Field(ListOf(Str(pattern=r'[a-z]{1,20}', what='a short lower-case word')), None,
                    'the artifact kinds served and published (kitlib.demosite.artifacts.KINDS); '
                    'unset: every kind; empty: none'),
-}, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds}')
+    'max_versions_per_day': Field(Int(1, 1000), MAX_VERSIONS_PER_DAY,
+                                  'the versions one project may publish in any 24 hours'),
+}, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds, max_versions_per_day}')
 
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
+    'aud': Field(Str(pattern=r'\S+', what='an audience tag without spaces'), None,
+                 'the audience tag of the demo\'s own Access application (never hub.access.aud); '
+                 'unset: the demo listener does not start'),
     'artifacts': Field(ARTIFACTS, None, 'the demo artifact store; unset: there is none'),
-}, required=('port',), what='{port, artifacts}')
+}, required=('port',), what='{port, aud, artifacts}')
 
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
@@ -121,14 +127,17 @@ class Access(collections.namedtuple('Access', 'team aud emails')):
         return bool(e) and e in self.allowed_emails
 
 
-Artifacts = collections.namedtuple('Artifacts', 'dir max_file max_total kinds')
+Artifacts = collections.namedtuple('Artifacts', 'dir max_file max_total kinds max_per_day',
+                                   defaults=(MAX_VERSIONS_PER_DAY,))
 Artifacts.__doc__ = """The demo artifact store's settings (hub.demo.artifacts): `dir`, its folder;
 `max_file` and `max_total`, bytes; `kinds`, a tuple of words, or None for every kind
-(kitlib.demosite.artifacts judges which words are kinds)."""
+(kitlib.demosite.artifacts judges which words are kinds); `max_per_day`, the versions one project
+may publish in any 24 hours."""
 
-Demo = collections.namedtuple('Demo', 'port artifacts', defaults=(None,))
-Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `artifacts`,
-an Artifacts, or None when hub.demo.artifacts is unset."""
+Demo = collections.namedtuple('Demo', 'port aud artifacts', defaults=('', None))
+Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `aud`, the
+audience tag of the demo's own Access application ('' when unset: the listener is off);
+`artifacts`, an Artifacts, or None when hub.demo.artifacts is unset."""
 
 Settings = collections.namedtuple(
     'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
@@ -139,9 +148,11 @@ when hub.demo is unset (the demo listener is off)."""
 
 
 def check(obj, where=KEY):
-    """The problems in the `hub` object `obj` (None: none): HUB's, and two ports that are equal.
-    The port is the one fact a local client cannot choose, so no two listeners share one: the
-    local, the tunnel and the demo listener's (their defaults when unset)."""
+    """The problems in the `hub` object `obj` (None: none): HUB's, two ports that are equal, and
+    a demo audience tag that is the owner's. The port is the one fact a local client cannot
+    choose, so no two listeners share one: the local, the tunnel and the demo listener's (their
+    defaults when unset). The demo's Access application is a second one: were its tag the
+    owner's, a reviewer's token would be one the tunnel listener takes."""
     errs = []
     if obj is None:
         return errs
@@ -168,6 +179,10 @@ def check(obj, where=KEY):
         for key, other in (('port', port), ('tunnel_port', tunnel_port)):
             if demo['port'] == other:
                 errs.append('%s.demo.port and %s.%s must differ' % (where, where, key))
+        access = obj.get('access') or {}
+        if demo.get('aud') and demo.get('aud') == access.get('aud'):
+            errs.append('%s.demo.aud and %s.access.aud must differ: the demo needs its own '
+                        'Access application' % (where, where))
     return errs
 
 
@@ -200,7 +215,8 @@ def settings(obj, pm_data=None, where=KEY):
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
                       tuple(access.get('emails') or ())),
-        demo=Demo(demo['port'], _artifacts(demo.get('artifacts'))) if demo is not None else None)
+        demo=Demo(demo['port'], demo.get('aud') or '', _artifacts(demo.get('artifacts')))
+        if demo is not None else None)
 
 
 def _artifacts(obj):
@@ -211,7 +227,8 @@ def _artifacts(obj):
     return Artifacts(os.path.normpath(obj['dir']),
                      obj.get('max_file_mib', MAX_FILE_MIB) * MIB,
                      obj.get('max_total_mib', MAX_TOTAL_MIB) * MIB,
-                     tuple(kinds) if kinds is not None else None)
+                     tuple(kinds) if kinds is not None else None,
+                     obj.get('max_versions_per_day', MAX_VERSIONS_PER_DAY))
 
 
 def _home(environ):

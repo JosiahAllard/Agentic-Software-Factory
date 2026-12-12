@@ -120,6 +120,25 @@ class UserConfigTest(unittest.TestCase):
                     user.user_config(self.home)
                 self.assertIn(why, str(cm.exception))
 
+    def test_guard_repo_groups_takes_groups_of_absolute_paths(self):
+        other = os.path.join(self.home, 'other')
+        groups = {'games': [self.home, other], 'solo': [], '_about': 'notes allowed'}
+        self.write({'guard_repo_groups': groups})
+        self.assertEqual(user.user_config(self.home)['guard_repo_groups'], groups)
+        self.assertIn('guard_repo_groups', user.POLICY_KEYS)
+
+    def test_guard_repo_groups_refuses_a_relative_or_home_path_or_a_group_that_is_not_a_list(self):
+        for body, why in (({'g': [self.home, 'other']}, 'must be an absolute path'),
+                          ({'g': ['~/other']}, 'must be an absolute path'),
+                          ({'g': self.home}, 'must be a list'),
+                          ({'g': [1]}, 'must be'),
+                          ([self.home], 'guard_repo_groups must be an object')):
+            with self.subTest(why, body=body):
+                self.write({'guard_repo_groups': body})
+                with self.assertRaises(config.ConfigError) as cm:
+                    user.user_config(self.home)
+                self.assertIn(why, str(cm.exception))
+
     def test_with_no_pointer_the_file_named_is_in_the_user_profile(self):
         # a scratch profile and no PM-repo pointer: NONE names the known-absent home file
         with mock.patch.dict(os.environ, {'USERPROFILE': self.home, 'HOME': self.home,

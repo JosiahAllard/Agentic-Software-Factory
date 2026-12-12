@@ -39,7 +39,10 @@ text is for the owner's console (it may name a folder):
      (gitsync.Refused: the folder is no work tree, the wrong branch, ...) does not stop the
      server: the reason goes to `Hub.notes` for the console, the server serves with sync off,
      and GET health says so in a fixed phrase (the reason itself names folders).
-  4. the Api over the store and a SiteViews (with approval_key reading the approval key from
+  4. the demo's reviewer roster (kitlib.hubsite.reviewers.Roster over reviewers.FILE_NAME in
+     the token folder), made whether the demo listener is on or not, so the owner can fill it
+     first; a file it cannot read is a line in `Hub.notes` (it starts empty). Then
+     the Api over the store and a SiteViews, the roster its `reviewers` (with approval_key reading the approval key from
      the token folder on each use, and checkout matching a repo_id to the backlog's configured
      repositories by their origin remote: _checkout, and repo_name giving that repository's
      name, the coordinator a decided approval is for: _repo_name), then the local listener on
@@ -59,14 +62,19 @@ text is for the owner's console (it may name a folder):
      of its text, and the reason is TUNNEL_FAILED. `Hub.tunnel` is then TUNNEL_OFF with the
      reason in fixed words. With a listener bound, a note says which port needs an Access
      token and `Hub.tunnel` is what "GET health and the sync's reason" gives below.
-  5b. the demo listener on settings.demo.port (kitlib.hubsite.demo.start), only when
-     settings.demo is set, with a line in `Hub.notes`. A port that cannot be bound is a line
-     in `Hub.notes` and the hub serves without it; the local listener's health says which
-     (servehealth.DEMO_*). With settings.demo.artifacts set it serves the artifact store
-     there (kitlib.demosite.artifacts.Store), opened only once the port is bound, so a demo
-     that cannot listen makes no store folder and prints no store note; a store that cannot open (a folder in a git work
-     tree, an unknown kind, an OSError) is a line in `Hub.notes` and the demo serves with no
-     store.
+  5b. the demo listener on settings.demo.port (kitlib.hubsite.demo.start) over the roster,
+     only when settings.demo is set, with a line in `Hub.notes`. Settings it cannot serve (no
+     team, no demo audience tag, the owner's tag: demo.DemoConfigError), a port that cannot be
+     bound or any other failure to make it is a line in `Hub.notes` and the hub serves without
+     it; the local listener's health says which (servehealth.DEMO_*). With
+     settings.demo.artifacts set it serves the artifact store there
+     (kitlib.demosite.artifacts.Store), opened only once the port is bound, so a demo that
+     cannot listen makes no store folder and prints no store note; a store that cannot open (a
+     folder in a git work tree, an unknown kind, an OSError) is a line in `Hub.notes` and the
+     demo serves with no store. A store that opens is also the local listener's alone to
+     publish to and list (kitlib.hubsite.demoadmin.routes: the tunnel and the demo port never
+     serve them). A demo that is on over an empty roster (read whole, or no file
+     yet) is one more line (DEMO_EMPTY_NOTE): nobody gets in until the owner adds a reviewer.
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
      Sources.push_dir are both set, with a line in `Hub.notes`. It is made here and started by
      start(); one that fails to start is an 'error' line and the hub serves without it.
@@ -111,7 +119,7 @@ the first look logs that.
 
 The clean close, in this order (Hub.close; run() ends with it, also on Ctrl+C and on the
 owner's stop route):
-  1. every listener's gate that has a stop() (the tunnel's: tunnel.Gate.stop), then every
+  1. every listener's gate that has a stop() (tunnel.Gate.stop: the tunnel's, the demo's), then every
      listener's door. The gate first: a tunnel request held on a fetch of the Access keys
      (up to access.FETCH_DEADLINE_S, longer than a step's `timeout`) is refused at once with
      the tunnel's one answer, so step 3 does not wait for it; a stop admits nobody. Then no
@@ -188,7 +196,7 @@ from . import api as _api
 from . import jobs as _jobs
 from . import push as _push
 from . import refile as _refile
-from . import auth, demo, gitsync, httpd, tunnel
+from . import auth, demo, demoadmin, gitsync, httpd, reviewers, tunnel
 from . import selfrestart, servehealth, serverepos, serveviews
 from .store import HubError, Store, StoreBusy
 
@@ -202,9 +210,15 @@ TUNNEL_FAILED_NOTE = 'it could not be made (%s)'    # the exception's class name
 TUNNEL_ON_NOTE = ('the tunnel listener is on %s: every request there needs a Cloudflare Access '
                   'token')
 DEMO_OFF_NOTE = 'the demo listener is off: %s'
-DEMO_ON_NOTE = 'the demo listener is on %s: it has no hub power and no login yet'
+DEMO_ON_NOTE = ('the demo listener is on %s: it has no hub power; every request there needs a '
+                'Cloudflare Access token of the demo\'s own application and an email on the '
+                'reviewer list')
+DEMO_FAILED_NOTE = 'it could not be made (%s)'      # the exception's class name, never its text
 DEMO_STORE_OFF_NOTE = 'the demo artifact store is off: %s'
-DEMO_STORE_ON_NOTE = 'the demo artifact store is %s: anyone who reaches the demo can download it'
+DEMO_STORE_ON_NOTE = ('the demo artifact store is %s: a reviewer sees and downloads only the '
+                      'projects on its row of the reviewer list')
+DEMO_EMPTY_NOTE = ('the demo reviewer list is empty: nobody gets in until the owner adds a '
+                   'reviewer on the hub (Demo reviewers)')
 STOP_ASKED = 'closing: the owner asked the server to stop (hub.py stop)'
 GIT_WAIT_THREAD = 'hub-close-git'       # the thread a wait for git is made on at the close
 _GIT_LIMITS = ('git may take %d s for a fetch and again for a push' % gitsync.NET_TIMEOUT)
@@ -291,25 +305,38 @@ def _make_tunnel(settings, sources, api, notes, log):
     return lis, None
 
 
-def _make_demo(settings, notes, log):
-    """(the demo listener, DEMO_ON) or (None, what health says of there being none): module
-    docstring, "Start-up", step 5b. The listener is bound and not started. Its log is the
-    tunnel's (_tunnel_line: no 'slow' line, which would time the remote network)."""
+def _make_demo(settings, sources, roster, notes, log):
+    """(the demo listener, DEMO_ON, its artifact store or None) or (None, what health says of
+    there being none, None): module docstring, "Start-up", step 5b. The listener is bound and not started. Its log is the
+    tunnel's (_tunnel_line: no 'slow' line, which would time the remote network); its key
+    source is made as the tunnel's is (Sources.access_keys, access_now), a cache of its own.
+    Settings it cannot serve (demo.DemoConfigError) are a note and DEMO_OFF with the fixed
+    phrase; whatever else demo.start raises is no reason to refuse the local listener: the note
+    names the exception's class and nothing of its text, and health carries DEMO_FAILED."""
     if settings.demo is None:
-        return None, servehealth.DEMO_OFF % servehealth.DEMO_UNSET
+        return None, servehealth.DEMO_OFF % servehealth.DEMO_UNSET, None
     try:
         # through the module, never a name bound at import: a test replaces demo.start
-        lis = demo.start(settings.demo,
-                         log=None if log is None else functools.partial(_tunnel_line, log))
+        lis = demo.start(settings, roster,
+                         log=None if log is None else functools.partial(_tunnel_line, log),
+                         keys=sources.access_keys, now=sources.access_now)
+    except demo.DemoConfigError as e:
+        notes.append(DEMO_OFF_NOTE % e)
+        return None, servehealth.DEMO_OFF % e, None
     except httpd.BindRefused as e:
         notes.append(scrub.scrub(DEMO_OFF_NOTE % e))
-        return None, servehealth.DEMO_OFF % servehealth.DEMO_BIND
+        return None, servehealth.DEMO_OFF % servehealth.DEMO_BIND, None
+    except Exception as e:          # noqa: BLE001 - the local listener serves alone
+        notes.append(DEMO_OFF_NOTE % (DEMO_FAILED_NOTE % type(e).__name__))
+        return None, servehealth.DEMO_OFF % servehealth.DEMO_FAILED, None
     # the store opens (and may make its folder) only once the port is bound
     store = _demo_store(settings.demo.artifacts, notes)
     if store is not None:
         demo.attach(lis, store)
     notes.append(DEMO_ON_NOTE % lis.url)
-    return lis, servehealth.DEMO_ON
+    if not roster.note and not roster.emails():     # an unreadable file has its own note
+        notes.append(DEMO_EMPTY_NOTE)
+    return lis, servehealth.DEMO_ON, store
 
 
 def _demo_store(settings, notes):
@@ -320,7 +347,8 @@ def _demo_store(settings, notes):
     try:
         store = artifacts.Store(settings.dir, artifacts.Limits(settings.max_file,
                                                                settings.max_total,
-                                                               settings.kinds))
+                                                               settings.kinds,
+                                                               settings.max_per_day))
     except artifacts.StoreRefused as e:
         notes.append(scrub.scrub(DEMO_STORE_OFF_NOTE % e))
         return None
@@ -469,13 +497,17 @@ def build(settings, sources, log=None):
         views = serveviews.SiteViews(store, sources, views_b, sync, sync_off, log=log)
         if views_b is not None:
             serveviews._follow_rounds(views_b, views)
+        # the demo's reviewer roster, made with the demo off too: the owner fills it first
+        roster = reviewers.Roster(os.path.join(sources.tokens, reviewers.FILE_NAME))
+        if roster.note:
+            notes.append(roster.note)
         remote_ids = serverepos._RemoteIds()
         repo_name = serverepos._repo_name(views_b, _api.launcher_keys, remote_ids)
         config = _api.ApiConfig(
             approval_key=functools.partial(auth.read_approval_key, sources.tokens),
             checkout=serverepos._checkout(views_b), repo_name=repo_name,
             kit_key=serverepos._kit_key(repo_name, remote_ids), kit_blob=serverepos._kit_blob(),
-            kit_text=serverepos._kit_text())
+            kit_text=serverepos._kit_text(), reviewers=roster)
         api = _api.Api(store, views, lock=sources.lock, config=config)
         api.file_later = functools.partial(_file_later, log)    # the answer returns at once
         api.park_later = functools.partial(_park_later, log)    # the question returns at once
@@ -509,9 +541,12 @@ def build(settings, sources, log=None):
             said = functools.partial(servehealth._tunnel_state, tunnelled, True)
             tunnelled.routes[health] = servehealth.health_route(
                 api, views, functools.partial(servehealth._tunnel_state, tunnelled), fixed=True)
-        demo_lis, demo_said = _make_demo(settings, notes, log)
+        demo_lis, demo_said, demo_store = _make_demo(settings, sources, roster, notes, log)
         if demo_lis is not None:
             listeners.append(demo_lis)    # at once: a failure below closes its door too
+        if demo_store is not None:
+            # the local listener's alone: publishing and listing versions (demoadmin)
+            local.routes.update(demoadmin.routes(demo_store))
         local.routes[health] = servehealth.health_route(api, views, said, demo=demo_said)
         pusher = None
         if sources.push is not None and sources.push_dir:

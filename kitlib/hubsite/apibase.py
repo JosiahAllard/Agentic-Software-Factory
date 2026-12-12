@@ -321,3 +321,4 @@ class ApiConfig(object):
     pm_folder: object = None
     processes: object = None
     launcher_accounts: object = None
+    reviewers: object = None

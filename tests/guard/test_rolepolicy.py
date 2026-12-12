@@ -999,7 +999,7 @@ class KitGitGrant(KitMcpWorld):
     the mode read from the roles table, then the role file, never through mode() (None for kit-git
     and with the switch off); `checkout` must be a linked worktree of the session's repository
     (mcpcheckout, jail.sibling): its own or a sibling, never the main checkout, another repository's
-    worktree or the PM data worktree."""
+    worktree or the PM data worktree (a grouped repository's worktrees: RepoGroupCheckouts)."""
 
     def test_a_no_edit_mode_is_refused_with_the_role_policy_off(self):
         self.assertFalse(rolepolicy.enabled(self.w.ctx().config(self.w.wt)))      # the switch is off
@@ -1059,10 +1059,11 @@ class KitGitGrant(KitMcpWorld):
 
 class KitCheckoutJail(KitMcpWorld):
     """kit-mcp-grant's checkout arm (kitlib.guard.mcpcheckout) on kit-records, kit-coord and kit-land's
-    default: `checkout` must be a work tree of the session's repository (jail.same_repo): its main
-    checkout, a linked worktree or its PM data worktree, never another repository's; none or a
-    relative one is refused. kit-land's gate_run takes a linked worktree only (jail.sibling), and its
-    result tools, which take no checkout, are not checked. Every write server has a row."""
+    default: `checkout` must be a work tree of the session's repository (jail.reach): its main
+    checkout, a linked worktree or its PM data worktree, never another repository's (a grouped one's:
+    RepoGroupCheckouts); none or a relative one is refused. kit-land's gate_run takes a linked
+    worktree only (jail.sibling), and its result tools, which take no checkout, are not checked.
+    Every write server has a row."""
     CALLS = (('kit-records', 'backlog_set'), ('kit-coord', 'worktree_new'), ('kit-coord', 'design_review_publish'),
              ('kit-land', 'land_submit'), ('kit-land', 'verdict_add'), ('kit-land', 'verdict_carry'))
 
@@ -1109,6 +1110,83 @@ class KitCheckoutJail(KitMcpWorld):
                     self.assertIn('acts only on a checkout of the repository this session works in', reason)
                     self.assertIn('Instead: Name %s (this session\'s checkout) or another worktree of its '
                                   'repository as `checkout`' % self.w.wt, reason)
+
+
+class RepoGroupCheckouts(KitMcpWorld):
+    """The checkout arms with the machine config's guard_repo_groups (jail.reach, jail.sibling): a
+    grouped repository's linked worktrees for every caller, its main checkout for a coordinator-marked
+    main session only; a subagent, a deep-worker session and a Codex coordinator (hookrun.UNIDENTIFIED:
+    no mark is read) never reach it, and another repository stays refused."""
+    files = dict(KitMcpWorld.files, coordinator=('controller', 'all'), **{'deep-worker': ('write', 'all')})
+    CALLS = KitCheckoutJail.CALLS
+
+    def setUp(self):
+        KitMcpWorld.setUp(self)
+        self.w.user_config({'guard_repo_groups': {'g': [self.w.main, self.w.peer]}})
+
+    def main_call(self, checkout, tool, server, cwd=None, profile=None):
+        prefix = (profile or self.w.ctx().host_profile()).mcp_prefix('pm-kit', server)
+        return Action('mcp', tool=prefix + tool, cwd=cwd or self.w.wt, params={'checkout': checkout})
+
+    def main_verdict(self, action, mark, profile=None):
+        d = decide(action, self.w.ctx(environ={context.ROLE_ENV: mark}, profile=profile))
+        return d.verdict, d.rule or None, d.reason
+
+    def refused(self, got, text):
+        verdict, rule, reason = got
+        self.assertEqual((verdict, rule), ('deny', 'kit-mcp-grant'), reason)
+        self.assertIn(text, reason)
+
+    def test_a_coordinator_names_a_grouped_main_checkout_or_worktree(self):
+        for cwd in (self.w.main, self.w.wt):
+            for target in (self.w.peer, self.w.peer_wt):
+                for server, tool in self.CALLS:
+                    with self.subTest(cwd=cwd, target=target, tool=tool):
+                        self.assertEqual(self.main_verdict(self.main_call(target, tool, server, cwd), 'coordinator')[:2],
+                                         ('allow', None))
+        self.assertEqual(self.main_verdict(self.main_call(self.w.peer_wt, 'gate_run', 'kit-land'), 'coordinator')[:2],
+                         ('allow', None))
+        self.refused(self.main_verdict(self.main_call(self.w.peer, 'gate_run', 'kit-land'), 'coordinator'),
+                     'acts only on a linked worktree')
+
+    def test_a_subagent_names_a_grouped_worktree_only(self):
+        for role in ('pm', 'worker'):
+            with self.subTest(role=role):
+                self.assertEqual(self.verdict(self.call(role, self.w.peer_wt))[:2], ('allow', None))
+                self.refused(self.verdict(self.call(role, self.w.peer)), 'acts only on a linked worktree')
+        self.assertEqual(self.verdict(self.call('pm', self.w.peer_wt, 'gate_run', server='kit-land'))[:2],
+                         ('allow', None))
+        for server, tool in self.CALLS:
+            with self.subTest(tool=tool):
+                self.assertEqual(self.verdict(self.call('pm', self.w.peer_wt, tool, server=server))[:2], ('allow', None))
+                self.refused(self.verdict(self.call('pm', self.w.peer, tool, server=server)),
+                             'acts only on a checkout of the repository this session works in')
+
+    def test_a_deep_worker_session_and_a_codex_coordinator_get_no_grouped_main_checkout(self):
+        from hosts.codex.adapter import ADAPTER as CODEX
+        from kitlib.hookrun import main as hookrun
+        for server, tool in self.CALLS:
+            with self.subTest(tool=tool):
+                self.refused(self.main_verdict(self.main_call(self.w.peer, tool, server), 'deep-worker'),
+                             'acts only on a checkout of the repository this session works in')
+                self.assertEqual(self.main_verdict(self.main_call(self.w.peer_wt, tool, server), 'deep-worker')[:2],
+                                 ('allow', None))
+                env = {context.ROLE_ENV: 'coordinator'}
+                a = hookrun.unidentified(CODEX, self.main_call(self.w.peer, tool, server, profile=CODEX.profile), env)
+                self.assertEqual(a.agent, hookrun.UNIDENTIFIED)
+                self.refused(self.main_verdict(a, 'coordinator', CODEX.profile), 'grouped with it')
+
+    def test_another_repository_and_an_ungrouped_peer_stay_refused(self):
+        for server, tool in self.CALLS:
+            with self.subTest(tool=tool):
+                self.refused(self.main_verdict(self.main_call(self.w.foreign, tool, server), 'coordinator'),
+                             'never another repository\'s')
+                self.refused(self.verdict(self.call('pm', self.w.foreign, tool, server=server)), 'never another')
+        self.refused(self.verdict(self.call('worker', self.w.foreign)), 'acts only on a linked worktree')
+        self.w.user_config({})
+        self.refused(self.main_verdict(self.main_call(self.w.peer, 'worktree_new', 'kit-coord'), 'coordinator'),
+                     'never another repository\'s')
+        self.refused(self.verdict(self.call('worker', self.w.peer_wt)), 'acts only on a linked worktree')
 
 
 class RoleFiles(Base):

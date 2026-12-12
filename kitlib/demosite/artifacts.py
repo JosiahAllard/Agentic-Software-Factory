@@ -5,10 +5,17 @@ tree, for the demo listener to list and stream and the upload route to publish
 Layout under the store's root:
 
   <project>/<version>/manifest.json   {project, version, kind, filename, size, sha256, changes,
-                                       created_at, repo, entry}
+                                       created_at, repo, entry, unpacked}
   <project>/<version>/payload         the artifact's bytes
+  <project>/<version>/site/           a site's zip unpacked (kitlib.demosite.sites); `entry`
+                                       names its entry page there, `unpacked` its bytes
   .staging/                           uploads in progress, one fresh folder each
   .lock                               the write lock (kitlib.fs.writelock)
+  .feedback/                          the reviewers' feedback (kitlib.demosite.feedback)
+
+A site's payload is a zip that kitlib.demosite.sites unpacks in staging, under the per-file
+cap: a zip it refuses, or an entry that names no file it unpacked, refuses the publish. The
+total cap counts each version's payload and its unpacked bytes (`unpacked`, None for a download).
 
 A project is its folder and its repo is in its manifests: every manifest of a project names the
 same repo (publish checks it), so a reviewer's feedback on (project, version) routes to that
@@ -19,9 +26,18 @@ Reads take no lock: a version folder is made whole in staging and appears by one
 manifest is read only when it is valid, names its own folders exactly, and its kind is enabled
 (Limits.kinds); a kind the owner switched off is hidden from projects() and open_payload(), yet
 its payloads still count toward the total cap and still bind the project's repo.
+
+The day bound. A project publishes at most Limits.max_per_day versions in any 24 hours, by their
+manifests' created_at and of every kind, a switched-off one too: a further publish is TooMany,
+with the seconds until the oldest of them leaves the window. It is checked before the upload is
+staged, so a refused one is not read to disk, and again under the write lock, so two at once
+cannot both pass. A bound by count and not a least interval: a fix can follow a broken build at
+once, and a runaway publisher still stops within the day.
 """
+import calendar
 import collections
 import errno
+import math
 import hashlib
 import json
 import os
@@ -33,28 +49,34 @@ from kitlib import ident
 from kitlib.fs import atomic, names, replace, rmtree, writelock
 from kitlib.git import repo as gitrepo
 
+from . import sites
+
 KINDS = ('download', 'site')
 CHUNK = 64 << 10              # one read of an upload's stream
 LOCK_WAIT = 10.0              # seconds a publish waits for another to finish
 MANIFEST = 'manifest.json'
 PAYLOAD = 'payload'
 STAGING = '.staging'
+SITE = 'site'
 LOCK = '.lock'
 
 PROJECT = re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
 VERSION = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,63}')
 FILENAME = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}')
-SEGMENT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}')
 # kitlib.ownerfiles.approvals.repo_id's shape: a host with a dot, an optional port, a path
 REPO = re.compile(r'[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+')
 MAX_REPO = 200
-MAX_ENTRY = 512
 MAX_CHANGES = 100
 MAX_CHANGE = 500
 CONTROL = re.compile(r'[\x00-\x08\x0a-\x1f\x7f]')
+STAMP = '%Y-%m-%dT%H:%M:%SZ'  # a manifest's created_at, UTC
+DAY_S = 24 * 3600             # the day bound's rolling window
+MAX_PER_DAY = 3
 
-# max_file and max_total in bytes; kinds a tuple of KINDS words, or None for every kind
-Limits = collections.namedtuple('Limits', 'max_file max_total kinds')
+# max_file and max_total in bytes; kinds a tuple of KINDS words, or None for every kind;
+# max_per_day the versions one project may publish in any 24 hours ("The day bound")
+Limits = collections.namedtuple('Limits', 'max_file max_total kinds max_per_day',
+                                defaults=(MAX_PER_DAY,))
 
 
 class StoreRefused(Exception):
@@ -77,6 +99,51 @@ class VersionExists(PublishRefused):
         PublishRefused.__init__(self, 'version', '%s %s is published already' % (project, version))
 
 
+class TooMany(PublishRefused):
+    """The project published its max_per_day versions in the last 24 hours; `retry_after` is
+    the whole seconds until the next may publish."""
+
+    def __init__(self, project, limit, retry_after):
+        PublishRefused.__init__(self, 'version', '%s published %d versions in the last 24 hours, '
+                                'its bound: the next may publish in %d seconds'
+                                % (project, limit, retry_after))
+        self.retry_after = retry_after
+
+
+def stamp(text):
+    """The seconds since the epoch of a STAMP text (a manifest's created_at, a feedback entry's
+    at), or None when it is not one."""
+    try:
+        return calendar.timegm(time.strptime(text, STAMP))
+    except (TypeError, ValueError):
+        return None
+
+
+def retry_after(stamps, limit, now):
+    """The whole seconds (at least 1) until the next may go when `limit` of `stamps` (STAMP
+    texts) fall in the DAY_S seconds before `now`, else None. One that is unreadable counts
+    as `now`; one in the future counts at its own time, so it stays in the window."""
+    times = []
+    for text in stamps:
+        t = stamp(text)
+        t = now if t is None else t
+        if t > now - DAY_S:
+            times.append(t)
+    if len(times) < limit:
+        return None
+    times.sort()
+    leaves = times[len(times) - limit] + DAY_S      # then one fewer than the bound is left
+    return max(1, int(math.ceil(leaves - now)))
+
+
+def list_names(path):
+    """The sorted names in the folder `path`; [] when it cannot be listed (gone, not a folder)."""
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return []
+
+
 def _plain(pattern, value):
     """True when `value` is a str matching `pattern` whole and is no Windows device name."""
     return (type(value) is str and pattern.fullmatch(value) is not None
@@ -96,9 +163,7 @@ def _filename_ok(value):
 
 
 def _entry_ok(value):
-    if type(value) is not str or not value or len(value) > MAX_ENTRY:
-        return False
-    return all(_plain(SEGMENT, part) and not part.endswith('.') for part in value.split('/'))
+    return names.plain_path(value)
 
 
 def _changes_ok(value):
@@ -146,12 +211,20 @@ def _why(project, version, kind, filename, size, sha256, changes, repo, entry):
     return None
 
 
+def _held(m):
+    """The bytes a version holds in the store: its payload and what it unpacked."""
+    return m['size'] + (m['unpacked'] or 0)
+
+
 def _valid_manifest(m, project, version):
     """True when `m` is a well-formed manifest of exactly (project, version)."""
     if type(m) is not dict or set(m) != {'project', 'version', 'kind', 'filename', 'size',
-                                         'sha256', 'changes', 'created_at', 'repo', 'entry'}:
+                                         'sha256', 'changes', 'created_at', 'repo', 'entry',
+                                         'unpacked'}:
         return False
     if m['project'] != project or m['version'] != version or type(m['created_at']) is not str:
+        return False
+    if not (_size_ok(m['unpacked']) if m['kind'] == 'site' else m['unpacked'] is None):
         return False
     return _why(m['project'], m['version'], m['kind'], m['filename'], m['size'], m['sha256'],
                 m['changes'], m['repo'], m['entry']) is None
@@ -168,7 +241,10 @@ class Store(object):
         if unknown:
             raise StoreRefused('unknown artifact kind(s) %s; the kinds are %s'
                                % (', '.join(map(str, unknown)), ', '.join(KINDS)))
-        self.limits = Limits(limits.max_file, limits.max_total, kinds)
+        per_day = limits.max_per_day
+        if type(per_day) is not int or per_day < 1:
+            raise StoreRefused('max_per_day must be a whole number of at least 1: %r' % (per_day,))
+        self.limits = Limits(limits.max_file, limits.max_total, kinds, per_day)
         try:
             self.root = gitrepo.real(root)
             place = gitrepo.classify(self.root)
@@ -196,19 +272,12 @@ class Store(object):
     def _all(self):
         """{project: [manifest, ...]} of every valid manifest, whatever its kind."""
         out = {}
-        for project in self._list(self.root):
-            for version in self._list(os.path.join(self.root, project)):
+        for project in list_names(self.root):
+            for version in list_names(os.path.join(self.root, project)):
                 m = self._manifest(project, version)
                 if m is not None:
                     out.setdefault(project, []).append(m)
         return out
-
-    @staticmethod
-    def _list(path):
-        try:
-            return sorted(os.listdir(path))
-        except OSError:
-            return []
 
     def projects(self):
         """[(project, repo, [manifest, ...])]: projects by name, each version newest first
@@ -245,7 +314,8 @@ class Store(object):
     def publish(self, project, version, kind, filename, stream, size, sha256, changes, repo,
                 entry=None, now=None):
         """Publish one version from `stream` (any object with read(n)) of `size` bytes whose
-        SHA-256 is `sha256`; the manifest. PublishRefused (VersionExists for a published name)."""
+        SHA-256 is `sha256`; the manifest. PublishRefused (VersionExists for a published name,
+        TooMany past the day bound); what `stream` raises passes through, its staging removed."""
         why = _why(project, version, kind, filename, size, sha256, changes, repo, entry)
         if why is not None:
             raise PublishRefused(*why)
@@ -253,16 +323,17 @@ class Store(object):
             raise PublishRefused('kind', 'the kind %s is switched off here' % kind)
         if size > self.limits.max_file:
             raise PublishRefused('size', '%d bytes is over the cap of %d' % (size, self.limits.max_file))
+        now = time.time() if now is None else now
+        self._day_bound(project, now, self._all())     # unlocked: a refused upload is never read
         manifest = {'project': project, 'version': version, 'kind': kind, 'filename': filename,
                     'size': size, 'sha256': sha256, 'changes': list(changes),
-                    'created_at': time.strftime('%Y-%m-%dT%H:%M:%SZ',
-                                                time.gmtime(time.time() if now is None else now)),
-                    'repo': repo, 'entry': entry}
+                    'created_at': time.strftime(STAMP, time.gmtime(now)),
+                    'repo': repo, 'entry': entry, 'unpacked': None}
         staging = self._stage(stream, size, sha256, manifest)
         try:
             try:
                 with writelock.locked(os.path.join(self.root, LOCK), LOCK_WAIT, what='demo publish'):
-                    self._place(staging, manifest)
+                    self._place(staging, manifest, now)
             except writelock.WriteLockError as e:
                 raise PublishRefused('store', 'the store is busy or its lock cannot be taken: %s' % e)
         finally:
@@ -296,6 +367,8 @@ class Store(object):
                                      % ('longer than' if got > size else 'short of', size))
             if digest.hexdigest() != sha256:
                 raise PublishRefused('sha256', 'the upload\'s SHA-256 is %s' % digest.hexdigest())
+            if manifest['kind'] == 'site':
+                manifest['unpacked'] = self._unpack(staging, manifest['entry'])
             atomic.write_text(os.path.join(staging, MANIFEST),
                               json.dumps(manifest, indent=1, sort_keys=True) + '\n', fsync=True)
             staged = True
@@ -306,14 +379,42 @@ class Store(object):
                 rmtree.rmtree_force(staging, ignore_errors=True)
         return staging
 
-    def _place(self, staging, manifest):
-        """Under the write lock: the version, total and repo checks, then the rename."""
+    def _day_bound(self, project, now, every):
+        """TooMany when `project` has max_per_day versions in the 24 hours before `now`, of
+        every kind; one whose created_at is in the future, or unreadable, counts as in them."""
+        limit = self.limits.max_per_day
+        wait = retry_after([m['created_at'] for m in every.get(project, ())], limit, now)
+        if wait is not None:
+            raise TooMany(project, limit, wait)
+
+    def _unpack(self, staging, entry):
+        """Unpack the staged payload, a site's zip, into <staging>/site; its bytes. Refused when
+        sites refuses the zip or the entry page is not a file it unpacked (spelled exactly)."""
+        site = os.path.join(staging, SITE)
+        try:
+            unpacked = sites.unpack(os.path.join(staging, PAYLOAD), site, self.limits.max_file)
+        except sites.SiteRefused as e:
+            raise PublishRefused('payload', 'the site\'s zip is refused: %s' % e)
+        folder = site
+        for part in entry.split('/'):
+            if part not in os.listdir(folder):
+                folder = None
+                break
+            folder = os.path.join(folder, part)
+        if folder is None or not os.path.isfile(folder):
+            raise PublishRefused('entry', 'the site\'s zip has no file %s' % entry)
+        return unpacked
+
+    def _place(self, staging, manifest, now):
+        """Under the write lock: the version, day bound, total and repo checks, then the
+        rename."""
         project, version = manifest['project'], manifest['version']
         folded = version.lower()
-        if any(name.lower() == folded for name in self._list(os.path.join(self.root, project))):
+        if any(name.lower() == folded for name in list_names(os.path.join(self.root, project))):
             raise VersionExists(project, version)
         every = self._all()
-        total = sum(m['size'] for ms in every.values() for m in ms) + manifest['size']
+        self._day_bound(project, now, every)
+        total = sum(_held(m) for ms in every.values() for m in ms) + _held(manifest)
         if total > self.limits.max_total:
             raise PublishRefused('size', 'the store would hold %d bytes, over its cap of %d'
                                  % (total, self.limits.max_total))

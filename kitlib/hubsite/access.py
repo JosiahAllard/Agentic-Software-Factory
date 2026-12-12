@@ -28,7 +28,10 @@ whose `reason` is one of REASONS. Checks, in this order; the first that fails is
                         ISSUER % the team in lower case); wrong-audience (`aud` is neither the
                         tag nor a list holding it); no-email (absent, not text or blank: a
                         service token has none); email-not-allowed (not in `emails`; both sides
-                        stripped and their A-Z lower-cased, nothing else: see _address)
+                        stripped and their A-Z lower-cased, nothing else: see address())
+
+address(text) is that comparison's form of an email, public so the demo's reviewer roster
+(kitlib.hubsite.reviewers) compares emails the same way.
 
 The team is one DNS label in either case and is lower-cased once on entry by verify, certs_url
 and KeyCache: the host name and the `iss` claim carry it in lower case.
@@ -195,7 +198,7 @@ def _team(team):
     return team.lower()
 
 
-def _address(text):
+def address(text):
     """An email address as the allow-list compares it: surrounding white space off, A-Z in
     lower case, every other character as written. Neither lower() nor casefold(): both put
     letters from outside ASCII onto ASCII ones (the Kelvin sign U+212A onto `k`; casefold also
@@ -207,7 +210,7 @@ def _address(text):
 
 
 def _allowed(emails):
-    """The allow-list as a set of addresses, each as _address gives it; AccessError when it is
+    """The allow-list as a set of addresses, each as address gives it; AccessError when it is
     not a list of text or holds no address."""
     if emails is None:
         raise AccessError('no-allowed-emails')
@@ -219,7 +222,7 @@ def _allowed(emails):
         raise AccessError('bad-allow-list', 'not a list') from None
     if not all(isinstance(e, str) for e in entries):
         raise AccessError('bad-allow-list', 'an entry that is not text')
-    allowed = {_address(e) for e in entries} - {''}
+    allowed = {address(e) for e in entries} - {''}
     if not allowed:
         raise AccessError('no-allowed-emails')
     return allowed
@@ -329,7 +332,7 @@ def verify(token, keys, team, aud, emails, now):
     email = claims.get('email')
     if not isinstance(email, str) or not email.strip():
         raise AccessError('no-email')
-    if _address(email) not in allowed:
+    if address(email) not in allowed:
         raise AccessError('email-not-allowed')
     return claims
 

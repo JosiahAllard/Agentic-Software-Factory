@@ -14,6 +14,10 @@
       .await_idle(n, timeout)      ... until n connections are open with no request read yet
       .await_reads(n, timeout)     ... until n writes are having their body read
   Request   .method .target .path .query .headers .client .port, then .role .strong .via .body
+            .reviewer .stream (a RawRoute's upload)
+  REVIEWER                         the demo listener's one role (step 1)
+  RawRoute(handler, content_type, max_body)    a routes value: a POST whose body is streamed
+  StreamClosed                     a RawRoute's body cut short by close_door() ("Uploads")
   Response(status, body=b'', content_type=JSON, headers=(), stream=None)
   json_response(status, obj, headers=())    refusal(status, code, message, field='', headers=())
   stream_response(file, size, content_type, headers=())   a file's bytes, streamed ("Streams")
@@ -44,8 +48,10 @@ One request, in this order, for every method and every path:
      local_gate for the cookie of a strong session alone (auth, "Strong sessions"), which only
      a code from strong_pair_route pairs: the owner token, a browser paired from it and an
      agent are never strong. A listener made with no Api (api None: the demo listener,
-     kitlib.hubsite.demo) has no hub power: whatever its gate answers, the request has no role
-     and is never strong.
+     kitlib.hubsite.demo) has no hub power: no auth role, never strong. Its one role is
+     REVIEWER, given when the gate answers exactly that string (anything else, None included,
+     is no role); a listener with an Api never gives it. request.reviewer, which the demo gate
+     sets, is cleared unless the role is REVIEWER.
   2. host_rule(the Host header or None, the port), when the listener has one: False is a 403.
      local_hosts allows 127.0.0.1:<port> and localhost:<port>, which is what stops a page on
      another origin from reaching this server under a name it controls (DNS rebinding).
@@ -56,13 +62,15 @@ One request, in this order, for every method and every path:
      when the two hosts differ, origin_refused(origin host, Host) is called first, if the
      listener was given one: the tunnel listener logs it, kitlib.hubsite.tunnel.host_note),
      a Content-Length (411) of at most max_body bytes (413, the body is not read) and a body
-     that is JSON or empty (400). Once the door is closed (close_door) a write that arrives on
-     an open connection, or whose body is still arriving, is a 503 `store`; the rest of its
-     body is not waited for. So after close_door() and then a drain() that answered True, no
-     write is in flight and none can begin.
-  5. Routing: `routes` ({(method, path): fn(request) -> Response}), then every path under /api/
-     through Api.call with the request's role, body, query and via (a listener with no Api:
-     a 404, never a call), then for GET and HEAD a file of static_dir ("/" is INDEX), else 404.
+     that is JSON or empty (400); a RawRoute's POST has its own type and cap ("Uploads"). Once
+     the door is closed (close_door) a write that arrives on an open connection, or whose body
+     is still arriving, is a 503 `store`; the rest of its body is not waited for. So after
+     close_door() and then a drain() that answered True, no write is in flight and none can
+     begin.
+  5. Routing: `routes` ({(method, path): fn(request) -> Response, or a RawRoute}), then every
+     path under /api/ through Api.call with the request's role, body, query and via (a
+     listener with no Api: a 404, never a call), then for GET and HEAD a file of static_dir
+     ("/" is INDEX), else 404.
 A request line or a header block http.server cannot read, and a request line with no HTTP
 version (it carries no headers), is refused before step 1 with http.server's own status (400,
 414, 431, 505), a fixed body and no routing. A request answered before all it sent was read (a
@@ -96,7 +104,8 @@ client is slow to take (SOCKET_TIMEOUT_S a send) and the reading away after an e
 
 Streams. A stream_response sends `size` bytes of an open binary file in STREAM_CHUNK reads, with
 that Content-Length and never gzipped; HEAD sends the headers alone. The file is closed whatever
-happens. A file that runs short ends the answer early with an 'error' line (the client sees a
+happens, and before the answer's last byte goes: a client that has its whole answer finds it
+closed, so the folder holding it can go at once (on Windows an open file pins it). A file that runs short ends the answer early with an 'error' line (the client sees a
 body shorter than its Content-Length). While its bytes are being sent a stream is counted apart,
 like a wait: drain() does not wait for it, and close_door() stops it at its next chunk, so a
 restart cuts a download in progress rather than waiting for a slow client to take gigabytes.
@@ -112,6 +121,21 @@ status, the code and the field unchanged. That is the tunnel listener, whose ans
 machine; the local listener is made without it and tells the owner the error's own text. Every
 response closes its connection and carries SECURITY_HEADERS; none names the software.
 
+Uploads. A `routes` value RawRoute(handler, content_type, max_body) keyed on a POST takes a
+body that is not JSON and may be far over MAX_BODY: step 4 checks its headers as for any write,
+with the route's own content_type (415 for any other, JSON too) and max_body (413), then calls
+handler(request) with nothing read and request.stream, a reader of exactly Content-Length
+bytes: read(n), readline(limit), discard() (read the rest away) and .left (bytes not yet read).
+A read that meets the end of the input early, or waits SOCKET_TIMEOUT_S for bytes, answers b''
+from then on and sets .short; once the door is closed it raises StreamClosed instead (not an
+OSError, so no store reads it as a disk error), and the listener answers 503 `store` with
+CLOSING, as for any write. While the handler runs the request is counted in `reads`
+(await_reads). What the handler leaves unread is read away after the answer like any early
+answer's, for at most LINGER_S and LINGER_BYTES: a handler that refuses after taking the
+request's role reads it away itself (discard) so a large upload gets its answer, not a reset.
+An upload is no 'slow' line: its time is the client's sending. A RawRoute keyed on another
+method is called as a plain route.
+
 Compression. A JSON answer of at least GZIP_MIN bytes is sent gzipped (Content-Encoding: gzip)
 when the request's one Accept-Encoding header takes gzip (a q of 0 refuses it), and says Vary:
 Accept-Encoding either way; GET snapshot is several megabytes and compresses to about a quarter.
@@ -119,20 +143,22 @@ A static file, a stream and a smaller answer go as they are.
 
 log(level, text). level is 'access' (one line a request: client address, method, path, status,
 role), 'error', or 'slow': one line for a request that took SLOW_S seconds or longer from its
-read to its answer's send, a counted wait excepted, as `slow <method> <path> <seconds>s`
-(kitlib.hubsite.serve keeps it for the local listener only and adds the backlog timer's
-state). The path is logged without its query, and no header is ever
+read to its answer's send, a counted wait and an upload excepted, as `slow <method> <path>
+<seconds>s` (kitlib.hubsite.serve keeps it for the local listener only and adds the backlog
+timer's state). The path is logged without its query, and no header is ever
 logged, so a line holds no token, no cookie and no pairing code. With no `log` nothing is
 written anywhere (kitlib.hubsite.hublog files the 'error', 'note' and 'slow' lines).
 
-Static files. Only a regular file below static_dir whose every path segment is plain (letters,
-digits, `_`, `-`, `.`, not starting with a dot) and whose extension is in CONTENT_TYPES. The
-path is never percent-decoded, so an encoded dot or separator names nothing; `..`, a backslash,
-a drive letter, an alternate stream, a device name and a link that leaves the folder name
-nothing either. A missing INDEX is a plain 404.
+Static files. Only a regular file below static_dir whose path is a kitlib.fs.names plain path
+(each segment letters, digits, `_`, `.`, `+`, `-`, not starting with a dot, at most 128
+characters; the path at most 512) and whose extension is in CONTENT_TYPES; kitlib.fs.below
+finds it. The path is never percent-decoded, so an encoded dot or separator names nothing;
+`..`, a backslash, a drive letter, an alternate stream, a device name and a link that leaves
+the folder name nothing either. A missing INDEX is a plain 404.
 
 Nothing here reads a setting, opens the store, prints or exits; kitlib.hubsite.serve wires it.
 """
+import collections
 import gzip
 import http.server
 import io
@@ -147,7 +173,7 @@ import traceback
 import urllib.parse
 
 from kitlib import platform
-from kitlib.fs import names
+from kitlib.fs import below
 from kitlib.hubclient.localask import JSON, LOOPBACK, VIA_HEADER
 
 from . import api as _api
@@ -170,6 +196,9 @@ STREAM_CHUNK = 64 << 10         # one read of a streamed file
 SLOW_S = 2.0                    # a request that took this long or longer is a 'slow' line
 _clock = time.monotonic         # what a request's time is read from (a test's seam)
 INDEX = 'index.html'
+# the demo listener's one role (kitlib.hubsite.demo): never an auth role, never given on a
+# listener with an Api
+REVIEWER = 'reviewer'
 TUNNEL_VIA = 'tunnel'               # the tunnel listener's own source: no VIA_HEADER may claim it
 PAIR_ROUTE = _api.BASE + '/pair'    # POST, the owner's token: a one-time link for the browser
 PAIR_PATH = '/pair'                 # GET ?code=...: redeems it and sets the session cookie
@@ -203,13 +232,20 @@ CONTENT_TYPES = {
     '.webmanifest': 'application/manifest+json',
 }
 
-_SEGMENT = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]*\Z')
 _VIA = re.compile(r'[a-z0-9][a-z0-9:._-]{0,39}\Z')
 _DIGITS = re.compile(r'[0-9]{1,12}\Z')
 
 
 class BindRefused(Exception):
     """The listener's address is not LOOPBACK, or its port could not be bound."""
+
+
+class StreamClosed(Exception):
+    """A RawRoute's body ended short because the listener's door closed ("Uploads")."""
+
+
+# a `routes` value for a POST whose body is streamed to handler(request) ("Uploads")
+RawRoute = collections.namedtuple('RawRoute', 'handler content_type max_body')
 
 
 class Request(object):
@@ -221,10 +257,12 @@ class Request(object):
     whatever answer the request gets, refusals too; they go before the answer's own headers, so
     a header the answer sets as well (a route's Set-Cookie) comes last and wins. `strong` starts
     False; only a gate sets it (module docstring, step 1). `waited` is True once the request
-    took a wait slot (a GET wait: it is slow by design, so it is no 'slow' line)."""
+    took a wait slot (a GET wait: it is slow by design, so it is no 'slow' line). `reviewer`
+    is the demo gate's reviewers.Reviewer for a request whose role is REVIEWER, else None.
+    `stream` is the body's reader for a RawRoute's POST, else None ("Uploads")."""
 
     __slots__ = ('method', 'target', 'path', 'query_text', 'query', 'headers', 'client', 'port',
-                 'role', 'via', 'body', 'reply_headers', 'strong', 'waited')
+                 'role', 'via', 'body', 'reply_headers', 'strong', 'waited', 'reviewer', 'stream')
 
     def __init__(self, method, target, headers, client='', port=None):
         self.method = method
@@ -240,6 +278,8 @@ class Request(object):
         self.reply_headers = ()
         self.strong = False
         self.waited = False
+        self.reviewer = None
+        self.stream = None
 
     def header(self, name):
         """The header's value when it was sent exactly once, else None."""
@@ -265,6 +305,23 @@ class Response(object):
 def stream_response(file, size, content_type, headers=()):
     """A 200 that sends `size` bytes of the open binary `file`, which the listener closes."""
     return Response(200, b'', content_type, headers, stream=(file, size))
+
+
+class _Closer(object):
+    """Closes a streamed file once, on the first call; an OSError on close is no matter."""
+    __slots__ = ('file', 'done')
+
+    def __init__(self, file):
+        self.file, self.done = file, False
+
+    def __call__(self):
+        if self.done:
+            return
+        self.done = True
+        try:
+            self.file.close()
+        except OSError:
+            pass
 
 
 def json_response(status, obj, headers=()):
@@ -438,23 +495,12 @@ def static_file(static_dir, path):
     content type), or None (module docstring, "Static files")."""
     if not static_dir or not isinstance(path, str) or not path.startswith('/'):
         return None
-    parts = (path[1:] or INDEX).split('/')
-    for part in parts:
-        if not _SEGMENT.match(part) or '..' in part or part.endswith('.') \
-                or names.device_name(part):
-            return None
-    ctype = CONTENT_TYPES.get(os.path.splitext(parts[-1])[1].lower())
+    rel = path[1:] or INDEX
+    ctype = CONTENT_TYPES.get(os.path.splitext(rel.rsplit('/', 1)[-1])[1].lower())
     if ctype is None:
         return None
-    try:
-        root = os.path.realpath(static_dir)
-        full = os.path.realpath(os.path.join(root, *parts))
-        inside = os.path.normcase(os.path.commonpath([root, full])) == os.path.normcase(root)
-    except (OSError, ValueError):
-        return None
-    if not inside or os.path.normcase(full) == os.path.normcase(root) or not os.path.isfile(full):
-        return None
-    return full, ctype
+    full = below.file_below(static_dir, rel)
+    return None if full is None else (full, ctype)
 
 
 def _query(text):
@@ -552,6 +598,55 @@ class _Input(io.RawIOBase):
                 return self._sock.recv_into(into)
             if closing:
                 return 0
+
+
+class _Body(object):
+    """A RawRoute's body: exactly `size` bytes of `rfile` (module docstring, "Uploads")."""
+
+    def __init__(self, rfile, size, listener):
+        self._rfile = rfile
+        self._listener = listener
+        self._ended = False         # the input ended before Content-Length
+        self.left = size
+        self.short = False          # ... and the door was open: the client sent too little
+
+    def _end(self):
+        self._ended = True
+        if self._listener.closing:
+            raise StreamClosed(CLOSING)
+        self.short = True
+        return b''
+
+    def _take(self, read, n, whole):
+        if self.left <= 0:
+            return b''
+        if self._ended:
+            return self._end()
+        n = self.left if n is None or n < 0 else min(n, self.left)
+        if n == 0:
+            return b''
+        try:
+            got = read(n)
+        except OSError:             # no bytes within SOCKET_TIMEOUT_S, or the client went away
+            got = b''
+        if not got:
+            return self._end()
+        self.left -= len(got)
+        if whole and len(got) < n:  # a buffered read comes back short only at the end
+            self._ended = True
+            self.short = not self._listener.closing
+        return got
+
+    def read(self, n=-1):
+        return self._take(self._rfile.read, n, True)
+
+    def readline(self, limit=-1):
+        return self._take(self._rfile.readline, limit, False)
+
+    def discard(self):
+        """Read the rest away; nothing is kept."""
+        while self._take(self._rfile.read, STREAM_CHUNK, True):
+            pass
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -681,9 +776,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_stream(self, response, request):
         """Send a stream_response: its headers, then for all but HEAD its file's bytes in
-        STREAM_CHUNK reads, counted as a stream; the file is closed whatever happens."""
+        STREAM_CHUNK reads, counted as a stream; the file is closed whatever happens. A client
+        that has its whole answer finds the file closed: a HEAD closes it before the headers go,
+        a GET once its last bytes are read and before they are sent."""
         listener = self.server.listener
         file, size = response.stream
+        done = _Closer(file)
         try:
             self.send_response_only(response.status)
             self.send_header('Content-Type', response.content_type)
@@ -692,23 +790,23 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             for name, value in SECURITY_HEADERS + tuple(extra) + response.headers:
                 self.send_header(name, value)
             self.send_header('Connection', 'close')
-            self.end_headers()
-            if getattr(self, 'command', None) != 'HEAD':
+            head = getattr(self, 'command', None) == 'HEAD'
+            if head or size <= 0:
+                done()              # nothing of it is sent
+            self.end_headers()      # the headers go here: send_header only buffers them
+            if not head:
                 listener._stream_enter()
                 try:
-                    self._copy(listener, file, size, request)
+                    self._copy(listener, file, size, request, done)
                 finally:
                     listener._stream_leave()
             self.wfile.flush()
         except OSError:
             pass                    # the client went away: nothing to tell it
         finally:
-            try:
-                file.close()
-            except OSError:
-                pass
+            done()
 
-    def _copy(self, listener, file, size, request):
+    def _copy(self, listener, file, size, request, done):
         left = size
         while left > 0:
             if listener.closing:
@@ -720,8 +818,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     _shown(request.path) if request is not None else '-', left, size))
                 return
             chunk = chunk[:left]
-            self.wfile.write(chunk)
             left -= len(chunk)
+            if left <= 0:
+                done()              # every byte read: closed before the last of them is sent
+            self.wfile.write(chunk)
 
     def _answer(self, listener, request):
         # 1. the gate, before anything is read from the method, the path or the body
@@ -731,8 +831,14 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         answer = gate(request)
         if isinstance(answer, Response):
             return answer
-        # a listener with no Api has no hub power: no gate's answer gives a role there
-        request.role = answer if answer in auth.ROLES and listener.api is not None else None
+        # a listener with no Api has no hub power: no gate's answer gives a hub role there, and
+        # the one role it can have is REVIEWER, answered as exactly that string
+        if listener.api is not None:
+            request.role = answer if answer in auth.ROLES else None
+        else:
+            request.role = REVIEWER if type(answer) is str and answer == REVIEWER else None
+        if request.role != REVIEWER:
+            request.reviewer = None
         # a gate's strong mark holds for the owner alone, and only as True itself
         request.strong = request.strong is True and request.role == auth.OWNER
         # 2. the name the client reached this server under
@@ -751,19 +857,21 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except ValueError:
             return refusal(400, 'invalid', 'the query has too many fields', 'query')
         request.via = self._via(listener)
+        route = listener.routes.get((request.method, request.path))
         # 4. a write's own rules
         if request.method == 'POST':
             # read after _enter() counted this request: a write that passes here is one drain()
             # waits for, and one that arrives later is refused (Listener.closing)
             if listener.closing:
                 return refusal(503, 'store', CLOSING, 'store')
+            if isinstance(route, RawRoute):
+                return self._raw(listener, request, host, route)
             refused = self._read_body(listener, request, host)
             if refused is not None:
                 return refused
         # 5. routing
-        route = listener.routes.get((request.method, request.path))
         if route is not None:
-            return route(request)
+            return route.handler(request) if isinstance(route, RawRoute) else route(request)
         if request.path.startswith('/api/'):
             if listener.api is None:
                 return refusal(404, 'not_found', 'there is nothing at this path', 'path')
@@ -790,38 +898,28 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return said[0].strip()
         return listener.via
 
+    def _raw(self, listener, request, host, route):
+        """A RawRoute's POST: its headers checked, then its handler with request.stream."""
+        refused, size = self._write_headers(listener, request, host, route.content_type,
+                                            route.max_body)
+        if refused is not None:
+            return refused
+        body = request.stream = _Body(self.rfile, size, listener)
+        listener._mark('reads', 1)
+        try:
+            return route.handler(request)
+        except StreamClosed:
+            return refusal(503, 'store', CLOSING, 'store')
+        finally:
+            listener._mark('reads', -1)
+            self._unread = body.left > 0
+
     def _read_body(self, listener, request, host):
         """Check a write's headers and read its body into request.body; a Response when the
         write is refused, else None."""
-        ctype = request.header('Content-Type')
-        if ctype is None or ctype.split(';')[0].strip().lower() != JSON:
-            return refusal(415, 'invalid', 'a write must be sent as Content-Type: %s' % JSON,
-                           'content-type')
-        origin = request.header('Origin')
-        try:
-            parts = urllib.parse.urlsplit(origin) if origin else None
-        except ValueError:
-            parts = None
-        if parts is None or not host or parts.scheme != listener.origin_scheme \
-                or parts.netloc.lower() != host.lower():
-            if parts is not None and host and parts.netloc.lower() != host.lower():
-                listener._origin_refused(parts.netloc, host)
-            return refusal(403, 'forbidden', 'a write must carry an Origin header that names '
-                           'this server, the host of its Host header', 'origin')
-        if self.headers.get_all('Transfer-Encoding'):
-            return refusal(411, 'invalid', 'a write must be sent with a Content-Length',
-                           'content-length')
-        length = request.header('Content-Length')
-        if length is None:
-            return refusal(411, 'invalid', 'a write must be sent with a Content-Length',
-                           'content-length')
-        if not _DIGITS.match(length.strip()):
-            return refusal(400, 'invalid', 'Content-Length must be a whole number',
-                           'content-length')
-        size = int(length)
-        if size > listener.max_body:
-            return refusal(413, 'invalid', 'the body is over the %d bytes one write may carry'
-                           % listener.max_body, 'body')
+        refused, size = self._write_headers(listener, request, host, JSON, listener.max_body)
+        if refused is not None:
+            return refused
         listener._mark('reads', 1)
         try:
             raw = self.rfile.read(size) if size else b''
@@ -846,6 +944,40 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return refusal(400, 'invalid', 'the body must be JSON in UTF-8', 'body')
         return None
+
+    def _write_headers(self, listener, request, host, content_type, max_body):
+        """A write's header rules (module docstring, step 4) for a body of `content_type` and at
+        most `max_body` bytes: (refusal, None), or (None, its Content-Length)."""
+        ctype = request.header('Content-Type')
+        if ctype is None or ctype.split(';')[0].strip().lower() != content_type:
+            return refusal(415, 'invalid', 'a write must be sent as Content-Type: %s'
+                           % content_type, 'content-type'), None
+        origin = request.header('Origin')
+        try:
+            parts = urllib.parse.urlsplit(origin) if origin else None
+        except ValueError:
+            parts = None
+        if parts is None or not host or parts.scheme != listener.origin_scheme \
+                or parts.netloc.lower() != host.lower():
+            if parts is not None and host and parts.netloc.lower() != host.lower():
+                listener._origin_refused(parts.netloc, host)
+            return refusal(403, 'forbidden', 'a write must carry an Origin header that names '
+                           'this server, the host of its Host header', 'origin'), None
+        if self.headers.get_all('Transfer-Encoding'):
+            return refusal(411, 'invalid', 'a write must be sent with a Content-Length',
+                           'content-length'), None
+        length = request.header('Content-Length')
+        if length is None:
+            return refusal(411, 'invalid', 'a write must be sent with a Content-Length',
+                           'content-length'), None
+        if not _DIGITS.match(length.strip()):
+            return refusal(400, 'invalid', 'Content-Length must be a whole number',
+                           'content-length'), None
+        size = int(length)
+        if size > max_body:
+            return refusal(413, 'invalid', 'the body is over the %d bytes one write may carry'
+                           % max_body, 'body'), None
+        return None, size
 
     def _api(self, listener, request):
         api = listener.api
@@ -1024,10 +1156,10 @@ class Listener(object):
 
     def _slow(self, request, took):
         """The 'slow' line of a request that took SLOW_S seconds or longer, counted from its
-        read to its answer's send; a counted wait is slow by design and is no such line. It
-        names the method, the path without its query and the seconds (kitlib.hubsite.serve
-        adds the backlog timer's state for the local listener)."""
-        if took < SLOW_S or request.waited:
+        read to its answer's send; a counted wait and an upload are slow by design and are no
+        such line. It names the method, the path without its query and the seconds
+        (kitlib.hubsite.serve adds the backlog timer's state for the local listener)."""
+        if took < SLOW_S or request.waited or request.stream is not None:
             return
         self._say('slow', 'slow %s %s %.2fs' % (
             _shown(request.method, 20), _shown(request.path), took))

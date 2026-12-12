@@ -51,7 +51,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `landed` | Has a commit landed: one read-only look. | `records` | records |
 | `hubvalidate` | The Action Hub's data shapes: field tables, constants, the page check, to-do steps. Pure. | - | hub |
 | `hubclient` | Talking to the hub server on this machine: settings, token, client, errors, push result words, the stale-code notice. | `hubvalidate` | hub |
-| `demosite` | The demo portal's data: the versioned artifact store (projects, versions, manifests, payloads, caps). No HTTP; the hub's listeners read it. | - | hub |
+| `demosite` | The demo portal's data: the versioned artifact store (projects, versions, manifests, payloads, caps) and the reviewers' feedback. No HTTP; the hub's listeners read it. | - | hub |
 | `ownerfiles` | Owner-only paths: which commits and merges touch them, the approval record and how long it holds, asking for and verifying an approval. | `hubvalidate`, `hubclient`, `modulemap` | owner-files |
 | `ledger` | The rulings ledger and the rulebooks (the standing rules). | - | ledger |
 | `docs` | Doc index, doc budget, code map. | - | checks |
@@ -155,7 +155,9 @@ One package writes each kind of data; others read it through that package.
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |
 | The rulings ledger, rulebooks | `ledger` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
+| The demo's reviewer roster (each reviewer's email, pseudonym and projects) | `hubsite` | the hub token folder: machine-local, never synced |
 | Demo artifacts (versions, manifests, payloads) | `demosite` | `hub.demo.artifacts.dir`, outside every git work tree |
+| The reviewers' demo feedback (each entry's text, pseudonym, version and time) | `demosite` | `hub.demo.artifacts.dir/.feedback` |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
 | The kit export and its marker | `pluginsource` | the live root |
@@ -201,7 +203,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ## Action Hub
 
-A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. Its hub power (any role, any `/api/` route) is reachable remotely only through the tunnel listener's access check. A third listener, the demo portal for the owner's reviewers (`hub.demo`, off unless set), is another door with no hub power: it is never given the hub's Api, no request on it has a hub role, and its admin is the hub's. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked (an approval's or a story's: its repository's coordinator) through the host's push delivery; an item whose asker is not running is told once to its `by` coordinator, else its repository's live coordinator, which takes it up (docs/hub-push.md "Push notifications"); an item with no asker stays on the owner's hub. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
+A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. Its hub power (any role, any `/api/` route) is reachable remotely only through the tunnel listener's access check. A third listener, the demo portal for the owner's reviewers (`hub.demo`, off unless set), is another door with no hub power: it is never given the hub's Api, no request on it has a hub role (it lets in only a reviewer: a login of the demo's own Access application whose email is on the hub's reviewer roster), and its admin is the hub's. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked (an approval's or a story's: its repository's coordinator) through the host's push delivery; an item whose asker is not running is told once to its `by` coordinator, else its repository's live coordinator, which takes it up (docs/hub-push.md "Push notifications"); an item with no asker stays on the owner's hub. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
 
 ## Security
 

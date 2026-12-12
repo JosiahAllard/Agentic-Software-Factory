@@ -11,6 +11,7 @@
   apifindings the api's finding routes: the maintenance lint's findings and the owner's marks
   apisettings the api's settings routes: the owner's crossover mode and coordinator switches
   apicoords the api's coordinator routes: which run, and the owner's start of one on an account
+  apidemo  the api's demo reviewer routes: the owner's list, add, projects and removal of a reviewer
   apiskills the api's skill-edit routes: the owner's edits of a kit skill, draft to committed
   apirecord the checks a bound ask shares: the record it is bound to, an agent's claim
   apitodos the api's to-do routes: add, steps, done, edit and withdraw
@@ -29,7 +30,9 @@
   gitsync  the store's commits, and its pull and push against the PM data remote
   httpd    one loopback HTTP listener in front of the api: the gate, the write rules, the waits
   tunnel   the listener a tunnel program points at: its Cloudflare Access gate, its write source
-  demo     the reviewers' demo listener: no Api, no hub role, a health route and a placeholder page
+  demo     the reviewers' demo listener: no Api, no hub role; it lets in only a reviewer on the roster
+  reviewers the demo's reviewer roster: each reviewer's email, pseudonym and projects, in the token folder
+  demoadmin the local listener's demo version routes: publish, versions, feedback
   push     the push notifications: an answer or a done to-do told to its session
   jobs     the timed jobs' runner (the jobs: hubjobs): thread, cadence, failures in health
   plugin_job the timed job that refreshes the pm-kit plugin export when kit main moves

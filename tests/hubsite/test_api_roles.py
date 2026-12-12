@@ -2,6 +2,7 @@
 role the route names gets its answer, the other one gets `forbidden` and changes nothing. A route
 added to ROUTES with no row here, or with no role, fails."""
 import datetime
+import os
 import shutil
 import tempfile
 import unittest
@@ -9,12 +10,13 @@ from unittest import mock
 
 from kitlib.hubsite import api
 from kitlib.ownerfiles import approvals as ap
-from kitlib.hubsite import skilledits
+from kitlib.hubsite import reviewers, skilledits
 from kitlib.hubsite.api import AGENT, ANY, APPROVER, BASE, LOCK_WRITE, OWNER
 from kitlib.hubsite.store import Store
 from tests.gitfixture import TempRepo
 from tests.home import temp_home
 from tests.hubsite.httpfix import FINDING
+from tests.hubsite.test_reviewers import write_roster
 
 CLOCK = lambda: '2026-01-02T03:04:05+00:00'      # noqa: E731
 OPTIONS = [{'label': 'a', 'description': 'b'}]
@@ -238,6 +240,17 @@ START_BODY = {'repo': 'r', 'account': '1'}
 ACCOUNTS = [{'n': '1', 'signed_in': True}]
 
 
+# the one reviewer on a test's demo roster (roster()), under a fixed pseudonym
+REVIEWER_NAME = 'reviewer-aaaaaa'
+
+
+def roster(folder):
+    """A demo reviewer roster in `folder` holding REVIEWER_NAME, for an Api's `reviewers`."""
+    path = os.path.join(folder, reviewers.FILE_NAME)
+    write_roster(path, [(REVIEWER_NAME, 'listed.reviewer@example.invalid', ['alpha'])])
+    return reviewers.Roster(path)
+
+
 def queued(key, account):
     """Api.coord_start as serve.build sets it from the restart job: queued, nothing run."""
 
@@ -301,6 +314,12 @@ ROWS = {
     ('POST', '/settings'): (None, SETTINGS_BODY, None),
     ('GET', '/coordinators'): (None, None, None),
     ('POST', '/coordinators/start'): (None, START_BODY, None),
+    ('GET', '/demo/reviewers'): (None, None, None),
+    ('POST', '/demo/reviewers'): (None, {'email': 'new.reviewer@example.invalid',
+                                         'projects': ['alpha']}, None),
+    ('POST', '/demo/reviewers/{id}/projects'): (lambda s: REVIEWER_NAME, {'projects': ['beta']},
+                                                None),
+    ('POST', '/demo/reviewers/{id}/delete'): (lambda s: REVIEWER_NAME, {}, None),
     ('GET', '/findings'): (None, None, None),
     ('GET', '/finding_marks'): (None, None, None),
     ('POST', '/finding_marks'): (None, MARK_BODY, None),
@@ -414,7 +433,8 @@ class RolesCase(unittest.TestCase):
                     processes=list, launcher_accounts=lambda: list(ACCOUNTS),
                     tick_seen=lambda: None, tick_state=lambda: {},
                     kit_blob=lambda branch, skill: (skilledits.source_path(skill), skilledits.git_blob(
-                        SKILL_EDIT.encode('utf-8'))))
+                        SKILL_EDIT.encode('utf-8'))),
+                    reviewers=roster(tempfile.mkdtemp(dir=root)))
         a.coord_start = queued
         return store, a, doc_id
 
@@ -470,6 +490,10 @@ class RolesCase(unittest.TestCase):
                 ('GET', '/settings'): ANY, ('POST', '/settings'): OWNER,
                 # who runs; the owner starts one, here or through the tunnel
                 ('GET', '/coordinators'): ANY, ('POST', '/coordinators/start'): OWNER,
+                # a demo reviewer's email is the owner's to see: the list too is no ANY read
+                ('GET', '/demo/reviewers'): OWNER, ('POST', '/demo/reviewers'): OWNER,
+                ('POST', '/demo/reviewers/{id}/projects'): OWNER,
+                ('POST', '/demo/reviewers/{id}/delete'): OWNER,
                 ('POST', '/records/{repo}'): OWNER, ('POST', '/records/{repo}/{id}/edit'): OWNER,
                 ('POST', '/records/{repo}/{id}/delete'): OWNER,
                 ('POST', '/records/{repo}/{id}/unblock'): OWNER,

@@ -5,7 +5,9 @@ import http.client
 import io
 import json
 import os
+import select
 import socket
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -569,7 +571,8 @@ class ApiCase(httpfix.ListenerCase):
                     processes=list, launcher_accounts=lambda: list(roles.ACCOUNTS),
                     # the branch a skill edit's done names holds its text
                     kit_blob=lambda branch, skill: (roles.skilledits.source_path(skill), roles.skilledits.git_blob(
-                        roles.SKILL_EDIT.encode('utf-8'))))
+                        roles.SKILL_EDIT.encode('utf-8'))),
+                    reviewers=roles.roster(tempfile.mkdtemp(dir=self.root)))
         a.coord_start = roles.queued     # serve.build sets it from the restart job
         lis = self.listener(a)
         for route in api.ROUTES:
@@ -780,14 +783,17 @@ class CloseCase(httpfix.ListenerCase):
 # ------------------------------------------------------------------ streams
 class StreamFile(object):
     """A file a stream_response sends: records each read's size and whether it was closed. With
-    `hold`, every read after the first waits for it, and `reading` is set at that wait."""
+    `hold`, every read after the first waits for it, and `reading` is set at that wait.
+    `on_close` is called as it closes, and `shut` is set after."""
 
-    def __init__(self, data, hold=None):
+    def __init__(self, data, hold=None, on_close=None):
         self.data = io.BytesIO(data)
         self.asked = []
         self.closed = False
         self.hold = hold
         self.reading = threading.Event()
+        self.on_close = on_close
+        self.shut = threading.Event()
 
     def read(self, n=-1):
         self.asked.append(n)
@@ -797,7 +803,17 @@ class StreamFile(object):
         return self.data.read(n)
 
     def close(self):
+        if self.on_close is not None:
+            self.on_close()
         self.closed = True
+        self.shut.set()
+
+
+def waiting(sock):
+    """How many bytes wait unread on `sock` now, read without taking them and without waiting."""
+    if not select.select([sock], [], [], 0)[0]:
+        return 0
+    return len(sock.recv(1 << 16, socket.MSG_PEEK))
 
 
 class StreamCase(httpfix.ListenerCase):
@@ -828,6 +844,24 @@ class StreamCase(httpfix.ListenerCase):
         r = send(lis.port, 'HEAD', '/file')
         self.assertEqual((r.status, r.body, r.header('Content-Length')), (200, b'', ['100']))
         self.assertEqual((f.asked, f.closed), ([], True))
+
+    def test_the_file_is_closed_before_the_client_can_have_its_whole_answer(self):
+        # the client reads nothing until the file is closed; what waits for it then is all the
+        # listener had sent by that time, and it must fall short of the whole answer
+        for method in ('HEAD', 'GET'):
+            with self.subTest(method=method):
+                client, sent = [], []
+                f = StreamFile(b'z' * 100, on_close=lambda: sent.append(waiting(client[0])))
+                lis = self.serve(f, 100)
+                client.append(self.connect(lis))
+                client[0].sendall(b'%s /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n'
+                                  % (method.encode('ascii'), lis.port))
+                self.assertTrue(f.shut.wait(TIMEOUT))
+                answer = httpfix.read_all(client[0])
+                self.assertEqual(len(answer.partition(b'\r\n\r\n')[2]),
+                                 0 if method == 'HEAD' else 100)
+                self.assertEqual(len(sent), 1)
+                self.assertLess(sent[0], len(answer), 'the whole answer went before the close')
 
     def test_a_file_that_runs_short_ends_the_answer_with_an_error_line(self):
         f = StreamFile(b'x' * 10)
@@ -1392,16 +1426,19 @@ class StaticCase(httpfix.ListenerCase):
             with self.subTest(folder=folder):
                 self.assertIsNone(httpd.static_file(folder, '/app.js'))
 
-    def test_a_link_that_leaves_the_folder_names_nothing(self):
+    def test_a_name_with_a_plus_is_served_and_one_past_128_characters_is_not(self):
+        # the one plain-name rule (kitlib.fs.names) the demo artifact store holds too
+        self.put('c++.js', 'plus')
+        self.assertEqual(httpd.static_file(self.static, '/c++.js'),
+                         (os.path.realpath(os.path.join(self.static, 'c++.js')),
+                          'text/javascript; charset=utf-8'))
+        self.put('a' * 125 + '.js', 'long')                             # 128 characters
+        self.assertIsNotNone(httpd.static_file(self.static, '/' + 'a' * 125 + '.js'))
         try:
-            import _winapi
-            _winapi.CreateJunction(os.path.dirname(self.static), os.path.join(self.static, 'out'))
-        except (ImportError, AttributeError, OSError) as e:
-            self.skipTest('no junction could be made here: %s' % type(e).__name__)
-        self.assertTrue(os.path.isfile(os.path.join(self.static, 'out', 'outside.js')))
-        self.assertIsNone(httpd.static_file(self.static, '/out/outside.js'))
-        self.assertIsNotNone(httpd.static_file(self.static, '/out/web/app.js'),
-                             'a link that comes back inside the folder is the folder')
+            self.put('a' * 126 + '.js', 'longer')                       # 129 characters
+        except OSError as e:
+            self.skipTest('no 129-character name could be made here: %s' % type(e).__name__)
+        self.assertIsNone(httpd.static_file(self.static, '/' + 'a' * 126 + '.js'))
 
     def test_the_page_is_served_without_a_credential_and_the_rest_is_not(self):
         lis = self.listener(static_dir=self.static)
@@ -1577,6 +1614,49 @@ class NoApiCase(httpfix.ListenerCase):
         self.assertEqual([t for level, t in self.lines if level == 'access'],
                          ['127.0.0.1 GET /x 200 -'] * 2)
 
+    def test_exactly_the_reviewer_answer_gives_the_reviewer_role_and_never_strong(self):
+        seen = []
+        marker = object()
+
+        def route(request):
+            seen.append((request.role, request.strong, request.reviewer))
+            return httpd.json_response(200, {'ok': True})
+
+        class Str(str):
+            pass
+
+        def gate_of(answer):
+            def gate(request):
+                request.strong = True
+                request.reviewer = marker
+                return answer
+            return gate
+        cases = ((httpd.REVIEWER, (httpd.REVIEWER, False, marker)),
+                 (None, (None, False, None)), ('', (None, False, None)),
+                 ('Reviewer', (None, False, None)), (Str(httpd.REVIEWER), (None, False, None)),
+                 ([httpd.REVIEWER], (None, False, None)), (OWNER, (None, False, None)))
+        for answer, want in cases:
+            with self.subTest(answer=repr(answer)):
+                del seen[:]
+                lis = self.no_api(gate_of(answer), {('GET', '/x'): route})
+                self.assertEqual(get(lis.port, '/x').status, 200)
+                lis.close_door()
+                self.assertEqual(seen, [want])
+        self.assertEqual(httpd.REVIEWER, 'reviewer')
+        self.assertNotIn(httpd.REVIEWER, auth.ROLES)
+
+    def test_the_reviewer_answer_is_no_role_on_a_listener_with_an_api(self):
+        rec = Recorder()
+
+        def gate(request):
+            request.reviewer = object()
+            return httpd.REVIEWER
+        lis = httpd.Listener((httpd.LOOPBACK, 0), rec, gate, log=self.log)
+        self.addCleanup(self.close, lis)
+        self.assertTrue(lis.start())
+        send(lis.port, 'GET', HEALTH)
+        self.assertEqual([c['role'] for c in rec.calls], [None])
+
     def test_the_owners_own_routes_refuse_there_even_when_wired(self):
         creds = auth.Credentials(self.tokens, port=0)
         routes = dict(httpd.pair_routes(creds))
@@ -1672,6 +1752,167 @@ class StrongPairCase(httpfix.ListenerCase):
         path = post(self.tunnel_like(local).port, httpd.STRONG_PAIR_ROUTE).json()['path']
         os.remove(os.path.join(self.tokens, auth.APPROVAL_FILE))
         self.assertEqual(get(local.port, path).status, 403)
+
+
+# ------------------------------------------------------------------ uploads (RawRoute)
+UPLOAD = BASE + '/upload-test'
+OCTETS = 'application/octet-stream'
+
+
+class UploadCase(httpfix.ListenerCase):
+    """A RawRoute: its POST's headers are checked with the route's own type and cap, then the
+    handler reads the body itself through request.stream."""
+
+    def raw_listener(self, handler=None, max_body=1 << 16, **kw):
+        self.seen = []                  # (role, bytes read, .left, .short, reads counted)
+
+        def read_all(request):
+            lis = self.lis
+            data = request.stream.read()
+            self.seen.append((request.role, data, request.stream.left, request.stream.short,
+                              lis.await_reads(1, 0), request.body))
+            return httpd.json_response(200, {'ok': True, 'n': len(data)})
+        self.lis = self.listener(routes={('POST', UPLOAD): httpd.RawRoute(
+            handler or read_all, OCTETS, max_body)}, **kw)
+        return self.lis
+
+    def upload(self, lis, body, ctype=OCTETS, token=None, extra=()):
+        head = [('Content-Type', ctype), ('Origin', 'http://127.0.0.1:%d' % lis.port)]
+        if token is not False:
+            head.append(httpfix.bearer(token or self.agent))
+        return send(lis.port, 'POST', UPLOAD, head + list(extra), body)
+
+    def test_the_handler_reads_exactly_the_body_and_it_is_counted_as_a_read(self):
+        lis = self.raw_listener()
+        body = bytes(range(256)) * 40
+        r = self.upload(lis, body)
+        self.assertEqual((r.status, r.json()['n']), (200, len(body)), r.body)
+        self.assertEqual(self.seen, [(AGENT, body, 0, False, True, None)])
+        self.assertFalse(lis.await_reads(1, 0))
+        self.assertEqual(self.upload(lis, b'').json()['n'], 0)
+
+    def test_the_route_has_its_own_content_type_and_json_is_refused_there(self):
+        lis = self.raw_listener()
+        for ctype in ('application/json', 'text/plain', 'application/octet-streamx', ''):
+            with self.subTest(ctype=ctype):
+                r = self.upload(lis, b'{}', ctype)
+                self.assertEqual((r.status, r.json()['error']['field']), (415, 'content-type'))
+        self.assertEqual(self.upload(lis, b'x', 'Application/Octet-Stream; q=1').status, 200)
+        # and every other write still takes JSON alone
+        r = send(lis.port, 'POST', TODOS, [httpfix.bearer(self.owner), ('Content-Type', OCTETS),
+                                           ('Origin', 'http://127.0.0.1:%d' % lis.port)], b'{}')
+        self.assertEqual(r.status, 415)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_the_route_has_its_own_cap_above_or_below_the_listeners(self):
+        lis = self.raw_listener(max_body=100)
+        self.assertEqual(self.upload(lis, b'x' * 100).status, 200)
+        r = self.upload(lis, b'x' * 101)
+        self.assertEqual((r.status, r.json()['error']['field']), (413, 'body'))
+        big = self.raw_listener(max_body=1 << 16)
+        big.max_body = 64               # the listener's own cap is for JSON writes only
+        self.assertEqual(self.upload(big, b'x' * 1000).status, 200)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_the_other_write_rules_hold_before_the_handler(self):
+        lis = self.raw_listener()
+        r = send(lis.port, 'POST', UPLOAD, [('Content-Type', OCTETS), httpfix.bearer(self.agent),
+                                            ('Origin', 'http://evil.example')], b'x')
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'origin'))
+        r = self.upload(lis, b'x', extra=[('Transfer-Encoding', 'chunked')])
+        self.assertEqual(r.status, 411)
+        r = self.upload(lis, b'x', extra=[('Content-Length', 'x1')])
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.seen, [])
+
+    def test_a_body_shorter_than_its_length_reads_short(self):
+        lis = self.raw_listener()
+        head = ('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\n'
+                'Content-Type: %s\r\nOrigin: http://127.0.0.1:%d\r\nContent-Length: 40\r\n'
+                '\r\n' % (UPLOAD, lis.port, self.agent, OCTETS, lis.port))
+        answer = httpfix.raw(lis.port, head.encode('ascii') + b'0123456789')
+        self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer[:40])
+        self.assertEqual(self.seen, [(AGENT, b'0123456789', 30, True, True, None)])
+
+    def test_readline_and_discard(self):
+        got = []
+
+        def handler(request):
+            s = request.stream
+            got.append((s.readline(8), s.readline(100), s.left))
+            s.discard()
+            got.append((s.left, s.read(10)))
+            return httpd.json_response(200, {'ok': True})
+        lis = self.raw_listener(handler, 1 << 20)
+        body = b'{"a":1}\n' + b'p' * 300000
+        self.assertEqual(self.upload(lis, body).status, 200)
+        self.assertEqual(got, [(b'{"a":1}\n', b'p' * 100, 300000 - 100), (0, b'')])
+
+    def test_a_handler_that_reads_nothing_is_still_answered(self):
+        lis = self.raw_listener(lambda request: httpd.refusal(403, 'forbidden', 'no', 'role'),
+                                1 << 20)
+        for _ in range(3):
+            r = self.upload(lis, b'x' * 200000, token=False)
+            self.assertEqual((r.status, r.json()['error']['field']), (403, 'role'))
+        self.assertEqual(self.errors(), [])
+
+    def test_an_upload_cut_by_the_closing_door_is_503_store(self):
+        cut = []
+
+        def handler(request):
+            try:
+                while request.stream.read(1024):
+                    pass
+            except httpd.StreamClosed:
+                cut.append(True)
+                raise
+            return httpd.json_response(200, {'ok': True})
+        lis = self.raw_listener(handler)
+        s = self.connect(lis)
+        s.sendall(('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\n'
+                   'Content-Type: %s\r\nOrigin: http://127.0.0.1:%d\r\nContent-Length: 4000\r\n'
+                   '\r\n' % (UPLOAD, lis.port, self.agent, OCTETS, lis.port)).encode('ascii')
+                  + b'x' * 100)
+        self.assertTrue(lis.await_reads(1, TIMEOUT))
+        self.assertFalse(lis.drain(0))
+        lis.close_door()
+        self.assertTrue(lis.drain(TIMEOUT), 'an upload that never came kept the drain waiting')
+        answer = httpfix.read_all(s)
+        self.assertTrue(answer.startswith(b'HTTP/1.1 503 '), answer[:40])
+        self.assertIn(httpd.CLOSING.encode('ascii'), answer)
+        self.assertIn(b'"code":"store"', answer)
+        self.assertEqual(cut, [True])
+        self.assertTrue(issubclass(httpd.StreamClosed, Exception))
+        self.assertFalse(issubclass(httpd.StreamClosed, OSError))
+        self.assertEqual(self.errors(), [])
+
+    def test_a_closed_door_refuses_an_upload_before_its_handler(self):
+        lis = self.raw_listener()
+        s = self.connect(lis)
+        lis.close_door()
+        try:
+            s.sendall(('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 1\r\n\r\nx'
+                       % (UPLOAD, lis.port)).encode('ascii'))
+            answer = httpfix.read_all(s)
+        except OSError:                 # no longer accepted: the connection was reset
+            answer = b''
+        self.assertTrue(answer.startswith(b'HTTP/1.1 503 ') or answer == b'', answer[:40])
+        self.assertEqual(self.seen, [])
+
+    def test_an_upload_is_no_slow_line(self):
+        with mock.patch.object(httpd, '_clock', StepClock(httpd.SLOW_S + 1)):
+            lis = self.raw_listener()
+            self.upload(lis, b'x' * 10)
+            get(lis.port, HEALTH, self.agent)
+            lis.stop(TIMEOUT)
+        self.assertEqual([t for level, t in self.lines if level == 'slow'],
+                         ['slow GET %s %.2fs' % (HEALTH, httpd.SLOW_S + 1)])
+
+    def test_a_raw_route_under_another_method_is_a_plain_route(self):
+        lis = self.listener(routes={('GET', UPLOAD): httpd.RawRoute(
+            lambda request: httpd.json_response(200, {'stream': request.stream is None}),
+            OCTETS, 10)})
+        self.assertEqual(get(lis.port, UPLOAD, self.agent).json(), {'stream': True})
 
 
 if __name__ == '__main__':

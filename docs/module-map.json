@@ -2093,6 +2093,12 @@
   },
   {
    "from": "hubmcp",
+   "to": "guard",
+   "kind": "build",
+   "why": "apps uses guard"
+  },
+  {
+   "from": "hubmcp",
    "to": "hubclient",
    "kind": "build",
    "why": "apps uses services"

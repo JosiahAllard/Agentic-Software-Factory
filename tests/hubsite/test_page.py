@@ -112,12 +112,12 @@ class ServedTest(httpfix.ListenerCase):
         self.assertEqual(self.errors(), [])
 
     def test_the_page_loads_its_scripts_in_order_and_the_server_gives_each(self):
-        """index.html's script tags are the twelve hub-*.js files, plain classic tags in the order they depend on each
+        """index.html's script tags are the thirteen hub-*.js files, plain classic tags in the order they depend on each
         other; each is served as JavaScript with the file's bytes."""
         with open(PAGE, encoding="utf-8") as f:
             index = f.read()
         tags = re.findall(r"<script[^>]*>", index)
-        names = ["core", "info", "pure", "work", "record", "list", "findings", "home", "schedule", "cards", "docs", "main"]
+        names = ["core", "info", "pure", "work", "record", "list", "findings", "home", "schedule", "cards", "docs", "demo", "main"]
         self.assertEqual(tags, ['<script src="hub-%s.js">' % n for n in names])
         self.assertEqual(index.count("</script>"), len(names))
         lis = self.listener(static_dir=servesources.STATIC_DIR)
@@ -1344,7 +1344,7 @@ class DomTest(unittest.TestCase):
             return out;
         """, snapshot(views=views))
         # The sidebar's order is its groups'.
-        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "info", "agents", "skills", "settings", "findings", "autotasks"])
+        self.assertEqual(got["sections"], ["home", "questions", "todo", "approvals", "backlog", "schedule", "docs", "landings", "info", "agents", "skills", "settings", "reviewers", "findings", "autotasks"])
         self.assertEqual(got["first"], {"say": "3 parked", "off": False, "hot": True})       # seen from any section
         self.assertEqual(got["badge"], "sec-backlog")
         self.assertEqual(got["tab"], {"chosen": "true", "n": "3", "section": "true", "row": False})
@@ -2018,6 +2018,7 @@ class QuickWriteTest(unittest.TestCase):
             const before = reads();
             let box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             const card = $("#todo-T-1");
             const painted = { checked: box.checked, done: card.classList.contains("done"), off: box.disabled,
                               sent: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body), pending: held.length, reads: reads() - before };
@@ -2027,6 +2028,27 @@ class QuickWriteTest(unittest.TestCase):
         self.assertEqual(got["painted"], {"checked": True, "done": True, "off": False, "sent": [{"done": True}], "pending": 1, "reads": 0})
         self.assertEqual(got["after"], 1)               # the lists are read again once the POST has answered
         self.assertFalse(got["off"])
+
+    def test_one_tick_sends_nothing_until_done_is_confirmed_and_an_untick_takes_it_back(self):
+        got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
+            await start();
+            const before = reads();
+            const sent =() => calls.filter(c => c.path === "/todos/T-1/done").length;
+            const row = () => !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]"));
+            const box = $("#t-T-1");
+            box.checked = true; await fire(box, "change");          // the box, its title label and Space all fire change
+            const armed = { sent: sent(), reads: reads() - before, row: row(), card: text($("#todo-T-1")) };
+            box.checked = false; await fire(box, "change");
+            const undone = { sent: sent(), reads: reads() - before, row: row(), done: $("#todo-T-1").classList.contains("done") };
+            box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
+            const confirmed = { sent: sent(), body: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body), row: row() };
+            return { armed, undone, confirmed };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual((got["armed"]["sent"], got["armed"]["reads"], got["armed"]["row"]), (0, 0, True))
+        self.assertIn("Not marked done yet.", got["armed"]["card"])
+        self.assertEqual(got["undone"], {"sent": 0, "reads": 0, "row": False, "done": False})
+        self.assertEqual(got["confirmed"], {"sent": 1, "body": [{"done": True}], "row": False})
 
     def test_a_typed_note_goes_with_the_tick_and_its_draft_survives_a_reload_until_sent(self):
         got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
@@ -2039,6 +2061,7 @@ class QuickWriteTest(unittest.TestCase):
             const again = $("#tn-T-1").value;
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             const sent = calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body);
             const during = localStorage.getItem("oq.draft.T-1");
             held[0](ok()); await settle();
@@ -2079,21 +2102,36 @@ class QuickWriteTest(unittest.TestCase):
             for (const [status, why] of [[500, "disk full"], [409, "todos/T-1 changed"]]) {
               const box = $("#t-T-1");
               box.checked = true; await fire(box, "change");
+              await click(button($("#todo-T-1"), "Confirm done"));
+              await fire(box, "change");                     // ticked again while the send is out: armed, its row shows
               held.shift()(refuse(status, why)); await settle();
               const now = $("#t-T-1");
-              out.push({ checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
+              const row = !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]"));
+              out.push({ row, checked: now.checked, off: now.disabled, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) });
             }
             return out;
         """, snapshot(collections=LISTS), hash="#todo")
         for one, why in zip(got, ["disk full", "todos/T-1 changed"]):
-            self.assertEqual((one["checked"], one["off"], one["done"]), (False, False, False))
+            self.assertEqual((one["checked"], one["off"], one["done"], one["row"]), (False, False, False, False))
             self.assertIn("Not saved: " + why + ".", one["card"])
+
+    def test_a_tick_on_a_card_older_than_the_hubs_state_only_arms(self):
+        # Drawn open, then the hub says done (the CLI, another tab): a tick must not send a done that rewrites its note and time.
+        got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
+            await start();
+            const box = $("#t-T-1");
+            state.todos.find(x => x.id === "T-1").status = "done";
+            box.checked = true; await fire(box, "change");
+            return { sent: calls.filter(c => c.path === "/todos/T-1/done").length, row: !!$$("#todo-T-1 button").find(b => text(b) === "Confirm done" && !b.closest("[hidden]")) };
+        """, snapshot(collections=LISTS), hash="#todo")
+        self.assertEqual(got, {"sent": 0, "row": True})
 
     def test_two_quick_ticks_both_go_out_before_either_answers(self):
         got = dom(HOLD % r"/\/todos\/T-1\/done$/" + """
             await start();
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             box.checked = false; await fire(box, "change");
             return { sent: calls.filter(c => c.path === "/todos/T-1/done").map(c => c.body.done), pending: held.length, off: box.disabled };
         """, snapshot(collections=LISTS), hash="#todo")
@@ -2104,6 +2142,7 @@ class QuickWriteTest(unittest.TestCase):
             await start();
             const box = $("#t-T-1");
             box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-1"), "Confirm done"));
             box.checked = false; await fire(box, "change");
             held[0](ok()); held[1](refuse(500, "no space")); await settle();
             return { checked: $("#t-T-1").checked, done: $("#todo-T-1").classList.contains("done"), card: text($("#todo-T-1")) };
@@ -2755,6 +2794,7 @@ class ShellTest(unittest.TestCase):
                  "#agents": ("agents", None, None, None, "#agents"),
                  "#skills": ("skills", None, None, None, "#skills"),
                  "#settings": ("settings", None, None, None, "#settings"),
+                 "#reviewers": ("reviewers", None, None, None, "#reviewers"),
                  "#landings": ("landings", None, None, None, "#landings"),
                  "#nowhere": ("questions", "questions", None, None, "#questions")}
         for hash_, (sec, qt, sf, nf, shown) in cases.items():
@@ -2814,7 +2854,7 @@ class ShellTest(unittest.TestCase):
             return { first, rows, after: now(), tabs: $$("#tabbar .tb").map(b => b.id) };
         """, snapshot(collections=LISTS), hash="#more")
         self.assertEqual((got["first"]["sec"], got["first"]["tb"], got["first"]["hash"], got["first"]["len"]), ([], ["more"], "#more", 1))
-        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-info", "more-agents", "more-skills", "more-settings", "more-findings", "more-autotasks"])
+        self.assertEqual([r[0] for r in got["rows"]], ["more-todo", "more-backlog", "more-docs", "more-landings", "more-info", "more-agents", "more-skills", "more-settings", "more-reviewers", "more-findings", "more-autotasks"])
         self.assertEqual([r[1] for r in got["rows"]][:2], ["To-dos2", "Backlog0"])
         self.assertEqual((got["after"]["sec"], got["after"]["tb"], got["after"]["hash"]), (["backlog"], ["more"], "#backlog"))
         self.assertEqual(got["tabs"], ["tb-home", "tb-questions", "tb-approvals", "tb-schedule", "tb-more"])
@@ -3886,6 +3926,7 @@ class TriageListTest(unittest.TestCase):
             await click($("#sections [data-s=todo]"));
             await click($("#row-T-2"));
             const box = $("#t-T-2"); box.checked = true; await fire(box, "change");
+            await click(button($("#todo-T-2"), "Confirm done"));
             await click($("#sections [data-s=approvals]"));
             await click($("#row-A-1"));
             await click(button($("#approval-A-1"), "Approve"));
@@ -4058,6 +4099,92 @@ def coordinators_answer():
             "accounts": [{"n": "1", "signed_in": True}, {"n": "2", "signed_in": False}],
             "running": [{"repo": "Kit", "key": "kit", "session": "kit-a2", "account": "2", "since": 1800000000, "by": None}],
             "queued": [], "last_start": {}}
+
+
+def reviewers_answer():
+    """What GET /demo/reviewers answers (apidemo.demo_reviewers_list), one email a mark."""
+    return {"ok": True, "reviewers": [
+        {"name": "reviewer-aaaaaa", "email": "first@example.invalid", "projects": ["alpha", "beta"]},
+        {"name": "reviewer-bbbbbb", "email": mark("email"), "projects": []}]}
+
+
+@unittest.skipUnless(NODE, "node is needed to run the page's logic")
+class ReviewersTest(unittest.TestCase):
+    """The Demo reviewers section: GET /demo/reviewers each time it is shown, and the owner's add, projects and
+    remove, each a POST whose refusal is said under its control in the server's words."""
+
+    def run_page(self, body, listed=None, post=None):
+        src = """
+            const listed = LISTED, POST = ANSWER;
+            server.route = c => c.path === "/demo/reviewers" && c.method === "GET" ? listed
+              : c.path.startsWith("/demo/reviewers") ? POST : undefined;
+        """.replace("LISTED", json.dumps(listed or {"status": 200, "body": reviewers_answer()})).replace(
+            "ANSWER", json.dumps(post or {"status": 200, "body": {"ok": True, "name": "reviewer-cccccc"}})) + body
+        return dom(src, snapshot(), hash="#reviewers")
+
+    def test_the_list_shows_each_reviewer_and_never_runs_a_value_as_markup(self):
+        got = self.run_page("""
+            await start();
+            return { rows: $$("#list .setrow").map(r => r.id), first: text($("#rev-reviewer-aaaaaa")),
+                     box: $("#rev-reviewer-aaaaaa-projects").value, empty: $("#rev-reviewer-bbbbbb-projects").value,
+                     made: created.filter(n => n.tagName === "IMG" || n.tagName === "SCRIPT").length,
+                     gets: calls.filter(c => c.path === "/demo/reviewers").length };
+        """)
+        self.assertEqual(got["rows"], ["rev-reviewer-aaaaaa", "rev-reviewer-bbbbbb"])
+        self.assertIn("first@example.invalid", got["first"])
+        self.assertEqual((got["box"], got["empty"]), ("alpha, beta", ""))
+        self.assertEqual(got["made"], 0)
+        self.assertEqual(got["gets"], 1)
+
+    def test_an_add_posts_the_email_and_projects_and_reads_the_list_again(self):
+        got = self.run_page("""
+            await start();
+            const e = $("#rev-add-email"), p = $("#rev-add-projects");
+            e.value = " new@example.invalid "; p.value = "alpha, beta  gamma,";
+            await click($("#rev-add-go"));
+            return { posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]), said: text($("#rev-add-status")),
+                     gets: calls.filter(c => c.path === "/demo/reviewers" && c.method === "GET").length };
+        """)
+        self.assertEqual(got["posts"], [["/demo/reviewers", {"email": "new@example.invalid", "projects": ["alpha", "beta", "gamma"]}]])
+        self.assertTrue(got["said"].startswith("Added"), got["said"])
+        self.assertEqual(got["gets"], 2)
+
+    def test_projects_and_remove_post_to_the_reviewers_name(self):
+        got = self.run_page("""
+            await start();
+            $("#rev-reviewer-aaaaaa-projects").value = "gamma";
+            await click($("#rev-reviewer-aaaaaa-save"));
+            await click($("#rev-reviewer-bbbbbb-delete"));
+            return { posts: calls.filter(c => c.method === "POST").map(c => [c.path, c.body]),
+                     saved: text($("#rev-reviewer-aaaaaa-status")), removed: text($("#rev-reviewer-bbbbbb-status")) };
+        """)
+        self.assertEqual(got["posts"], [["/demo/reviewers/reviewer-aaaaaa/projects", {"projects": ["gamma"]}],
+                                        ["/demo/reviewers/reviewer-bbbbbb/delete", {}]])
+        self.assertEqual(got["saved"], "Saved.")
+        self.assertTrue(got["removed"].startswith("Removed"), got["removed"])
+
+    def test_a_refusal_is_said_in_the_servers_words_under_its_control(self):
+        got = self.run_page("""
+            await start();
+            $("#rev-add-email").value = "first@example.invalid"; $("#rev-add-projects").value = "alpha";
+            await click($("#rev-add-go"));
+            return text($("#rev-add-status"));
+        """, post={"status": 409, "body": {"ok": False, "error": {"code": "conflict", "field": "email",
+                                                                    "message": "that email is on the reviewer list already"}}})
+        self.assertEqual(got, "Not done: that email is on the reviewer list already")
+
+    def test_a_list_it_cannot_read_and_an_empty_one_say_so(self):
+        gone = self.run_page("""
+            await start();
+            return text($("#rev-error"));
+        """, listed={"status": 503, "body": {"ok": False, "error": {"code": "unavailable", "field": "",
+                                                                     "message": "the reviewer list is not loaded"}}})
+        self.assertEqual(gone, "The reviewer list could not be read: the reviewer list is not loaded")
+        empty = self.run_page("""
+            await start();
+            return text($("#rev-none"));
+        """, listed={"status": 200, "body": {"ok": True, "reviewers": []}})
+        self.assertIn("lets nobody in", empty)
 
 
 @unittest.skipUnless(NODE, "node is needed to run the page's logic")
@@ -5199,10 +5326,15 @@ class PageTextTest(unittest.TestCase):
         self.assertNotIn("style:", self.script)
 
     def test_only_the_decided_routes(self):
-        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/coordinators", "/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
+        self.assertEqual(sorted(re.findall(r'call\("GET", "(/[a-z_]+)', self.script)), ["/coordinators", "/demo", "/finding_marks", "/findings", "/findings", "/lock", "/lock", "/pages", "/records", "/records", "/records", "/schedules", "/settings", "/skill_edits", "/skills", "/skills", "/snapshot", "/snapshot", "/wait"])
         roots = set(re.findall(r'(?:write|writeQuick|hub\.post|delButton)\("(/[a-z_]+)', self.script))
         self.assertEqual(roots, {"/questions", "/todos", "/stories", "/records", "/inbox", "/approvals", "/pages", "/schedules",
                                  "/finding_marks", "/skill_edits", "/settings", "/coordinators"})
+        # The demo reviewers: read, added, their projects set and removed, all the owner's routes.
+        self.assertEqual(sorted(re.findall(r'"(/demo/[a-z/]*)"', self.script)),
+                         ["/demo/reviewers", "/demo/reviewers", "/demo/reviewers/", "/demo/reviewers/"])
+        self.assertEqual(sorted(re.findall(r'"/demo/reviewers/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script)),
+                         ["/delete", "/projects"])
         # A skill edit is written and withdrawn by the owner; done and fail are the committing agent's, never the page's.
         self.assertEqual(sorted(re.findall(r'"/skill_edits/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script)), ["/edit", "/withdraw"])
         self.assertEqual(re.findall(r'"/approvals/" \+ seg\([^)]*\) \+ "(/[a-z]+)"', self.script), ["/decide"])
@@ -5248,7 +5380,7 @@ class TriageShellTest(unittest.TestCase):
         order = re.findall(r'class="(sechead|sec)"[^>]*?(?:id="([\w-]+)")', side)
         self.assertEqual([i for _, i in order], ["sec-home", "sh-work", "sec-questions", "sec-todo", "sec-approvals", "sh-projects",
                                                  "sec-backlog", "sec-schedule", "sec-docs", "sec-landings", "sh-more", "sec-info", "sec-agents", "sec-skills", "sec-settings",
-                                                 "sh-upkeep", "sec-findings", "sec-autotasks"])
+                                                 "sec-reviewers", "sh-upkeep", "sec-findings", "sec-autotasks"])
         self.assertNotIn("data-nf=\"agents\"", self.markup)      # Agents is its own entry under More, not a Usage tab
         heads = re.findall(r'<div class="sechead" id="[\w-]+">([^<]+)</div>', side)
         self.assertEqual(heads, ["Your work", "Projects", "More", "Upkeep"])

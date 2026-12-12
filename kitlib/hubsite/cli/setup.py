@@ -13,7 +13,10 @@
       machine is ready for the `hub` key and the tunnel. One line for hub.access: `access: not
       set (hub.access)`, `access: set`, or `access: cannot serve: ` and the fixed phrase of
       kitlib.hubsite.tunnel.check. With settings that can serve, one fetch of the team's Access
-      keys (kitlib.hubsite.access.probe, its `access keys: ` line). Then one line for each kit
+      keys (kitlib.hubsite.access.probe, its `access keys: ` line). One line for hub.demo
+      (kitlib.hubsite.demo.check, no key fetch): `demo: not set (hub.demo)`, `demo: set`, or
+      `demo: cannot serve: ` and its fixed phrase; the last is NOT READY. It checks the copy that
+      runs it only. Then one line for each kit
       copy on this machine (kitlib.config.copies: the plugin export folders, the pins and each
       account folder's install, kitlib.pluginsource.state.installs): `knows every key`, `would refuse `
       and the keys, or `cannot tell: ` and why (an install whose folder is gone names the
@@ -43,7 +46,7 @@ from kitlib.hubsite.cli import common, task
 
 def check(out):
     """setup --check: reads only. 0 when ready, 1 when not."""
-    from kitlib.hubsite import access, tunnel               # here: the server's code, not the client's
+    from kitlib.hubsite import access, demo, tunnel         # here: the server's code, not the client's
     from kitlib.pluginsource import layout as plugin_layout, state as plugin_state
     s = settings.load()
     why = []
@@ -61,6 +64,16 @@ def check(out):
         out.line(line)
         if not ok:
             why.append('the Access keys were not fetched')
+    if s.demo is None:
+        out.line('demo: not set (hub.demo): the demo listener stays off')
+    else:
+        try:
+            demo.check(s)
+        except demo.DemoConfigError as e:
+            out.line('demo: cannot serve: %s' % e)
+            why.append('the demo settings cannot serve')
+        else:
+            out.line('demo: set')
     keys = copies.config_keys(user.readable_file(), (settings.KEY,))
     try:
         root = plugin_layout.load().export_dir

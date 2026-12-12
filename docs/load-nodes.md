@@ -35,12 +35,13 @@ repo ignores it. Machine setup's `.pm-kit/.gitignore` names it (`kitlib.machines
 
 ## Setting up a node
 
-On an Ubuntu 24.04 box, once, by its owner: `sudo sh setup-node.sh <main-ip> '<main public key
-line>'` from `optional/loadnode/`, run from an admin account other than `pmnode`: the script refuses
+On an Ubuntu box, 24.04 or later, once, by its owner: `sudo sh setup-node.sh <main-ip> '<main
+public key line>'` from `optional/loadnode/`, run from an admin account other than `pmnode`: the script refuses
 to run from `pmnode`, since it takes an existing `pmnode`'s password and sudo away. It makes the
 `pmnode` account (or takes an existing one over) and its forced-command key
 line, locks sshd and the firewall (ufw) to main's address, installs Python 3.14 (from the
-deadsnakes PPA, beside the system Python) and the kit at `/opt/pm-kit`, and adds a `user@.service`
+Ubuntu archive where the release ships it, as 26.04 does; otherwise from the deadsnakes PPA,
+beside the system Python) and the kit at `/opt/pm-kit`, and adds a `user@.service`
 drop-in that delegates the cpu, cpuset, io and memory cgroup controllers to users, so the node's
 jobs can be contained and pinned, and turns linger on for `pmnode` (`loginctl enable-linger`), so
 its systemd manager, and the jobs in it, keep running after main's ssh session ends. A changed
@@ -50,6 +51,17 @@ account that keeps ssh login (the account running sudo must be one, or give up s
 `--no-sudo-user-ssh`), `--admin-src` for another address that may reach port 22, and `--dry-run`.
 A re-run with the same arguments changes nothing. Toolchains a job needs (compilers, SDKs) are
 the owner's to install.
+
+The release check refuses earlier Ubuntu and other distros. It also passes the interim releases
+(24.10, 25.04), but no proof covers the interim ones. The script was written and unit-tested for
+24.04 (no live run on 24.04 is recorded) and checked against the 26.04 release notes; the live
+proof on 26.04 is still pending. It is to check what
+differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`
+and `/etc/sudoers.d`, and sudo-rs may read `/etc/sudoers-rs`), the `sshd -T` output on OpenSSH
+10.2, the `ufw` rule listing, the `user@.service` drop-in under systemd 259, user linger, and where
+apt finds `python3.14`. A dry run names the Python source from the apt cache as it stands, so on a
+box whose apt lists are empty it may say deadsnakes where the real run (after the update) takes
+the archive.
 
 ## node.py list and status
 

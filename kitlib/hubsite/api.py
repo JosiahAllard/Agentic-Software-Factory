@@ -33,7 +33,7 @@ well when the call came over the tunnel ("Machine lock" in kitlib.hubsite.apiloc
 
 Moved to the module that holds each route group: Approvals (apiapprovals), Pages (apipages),
 Schedules (apisched), Settings (apisettings), Findings (apifindings), Landings and Hand-offs (apilog), Skill edits
-(apiskills), Machine lock (apilock), Fields and Creators (apibase).
+(apiskills), Machine lock (apilock), Demo reviewers (apidemo), Fields and Creators (apibase).
 
 Results. status is 200 with the route's object, or the status of STATUS[code] with
 {"ok": false, "error": {"code", "message", "field"}}; both carry `revision`. The codes are the
@@ -230,6 +230,8 @@ from .apiread import (  # noqa: F401 - re-exported: callers and tests read these
     backlog, completed, _segment, skill_get, skill_source_get, record, record_new, _strings,
     record_add, record_edit, record_delete, record_unblock, _listing, pending, _filed,
     wait, _wait_for, SNAPSHOT_SKIP, _snapshot_colls, snapshot, health)
+from .apidemo import (  # noqa: F401 - re-exported: callers and tests read these off api
+    demo_reviewers_add, demo_reviewers_delete, demo_reviewers_list, demo_reviewers_projects)
 from .apiask import (  # noqa: F401 - re-exported: callers and tests read these off api
     questions_list, _class, questions_add, _pulled_refs, questions_edit, questions_delete)
 from .apilock import (  # noqa: F401 - re-exported: callers and tests read these off api
@@ -377,9 +379,12 @@ class Api(object):
     `processes()` gives this machine's process rows and `launcher_accounts()` [{n, signed_in}] of
     launcher.accounts, each read on each GET coordinators (defaults: machine_processes,
     machine_accounts; "Coordinators" in apicoords).
+    `reviewers` is the demo reviewer roster (a kitlib.hubsite.reviewers.Roster, not a function)
+    or None (default), which makes every demo reviewer route `unavailable` ("Demo reviewers" in
+    apidemo).
     The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
     tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder,
-    processes, launcher_accounts) are the fields of
+    processes, launcher_accounts, reviewers) are the fields of
     an ApiConfig, given
     as `config` or as keywords; a keyword overrides the config's field."""
 
@@ -393,6 +398,7 @@ class Api(object):
         self.coordinator_entries = config.coordinator_entries or launcher_agents
         self.processes = config.processes or machine_processes
         self.launcher_accounts = config.launcher_accounts or machine_accounts
+        self.reviewers = config.reviewers
         self.kit_text = config.kit_text or (lambda blob: None)
         self.kit_key = config.kit_key or (lambda: '')
         self.kit_blob = config.kit_blob or (lambda rev, skill: None)
@@ -1320,6 +1326,10 @@ ROUTES = (
     _r('POST', '/settings', OWNER, settings_set),
     _r('GET', '/coordinators', ANY, coordinators_list),
     _r('POST', '/coordinators/start', OWNER, coordinators_start),
+    _r('GET', '/demo/reviewers', OWNER, demo_reviewers_list),
+    _r('POST', '/demo/reviewers', OWNER, demo_reviewers_add),
+    _r('POST', '/demo/reviewers/{id}/projects', OWNER, demo_reviewers_projects),
+    _r('POST', '/demo/reviewers/{id}/delete', OWNER, demo_reviewers_delete),
     _r('POST', '/approvals', AGENT, approvals_add),
     _r('POST', '/approvals/{id}/decide', APPROVER, approvals_decide),
     _r('POST', '/approvals/{id}/apply', OWNER, approvals_apply),

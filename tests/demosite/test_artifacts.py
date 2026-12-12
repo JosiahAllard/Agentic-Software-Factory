@@ -5,7 +5,9 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
+import zipfile
 from unittest import mock
 
 from kitlib.demosite import artifacts
@@ -31,6 +33,19 @@ class Reader(object):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def site_zip(members=(('web/', b''), ('web/index.html', b'<p>play</p>'), ('web/app.js', b'js'))):
+    """The bytes of a site's zip of `members`, [(name, bytes)], deflated."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for name, data in members:
+            zf.writestr(name, data)
+    return out.getvalue()
+
+
+SITE = site_zip()
+SITE_BYTES = len(b'<p>play</p>') + len(b'js')
 
 
 class StoreCase(unittest.TestCase):
@@ -63,7 +78,7 @@ class PublishTest(StoreCase):
             'project': 'puzzlebox', 'version': '1.0', 'kind': 'download',
             'filename': 'puzzlebox-setup.exe', 'size': 10, 'sha256': sha(b'game bytes'),
             'changes': ['First playable', 'Sound\tfixed'], 'created_at': '2025-12-10T20:53:20Z',
-            'repo': REPO, 'entry': None})
+            'repo': REPO, 'entry': None, 'unpacked': None})
         f, size, got = self.store.open_payload('puzzlebox', '1.0')
         with f:
             self.assertEqual((f.read(), size, got), (b'game bytes', 10, m))
@@ -151,13 +166,14 @@ class PublishTest(StoreCase):
         self.publish(version='3', data=b'x' * 5, store=store)
 
     def test_a_switched_off_kind_is_hidden_yet_still_counts_and_binds_the_repo(self):
-        self.publish(version='site-1', kind='site', entry='index.html', filename='site.zip',
-                     data=b's' * 20)
-        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 25, ('download',)))
+        self.publish(version='site-1', kind='site', entry='web/index.html', filename='site.zip',
+                     data=SITE)
+        held = len(SITE) + SITE_BYTES
+        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, held + 5, ('download',)))
         self.assertEqual(off.projects(), [])
         self.assertIsNone(off.open_payload('puzzlebox', 'site-1'))
         with self.assertRaises(artifacts.PublishRefused) as cm:
-            self.publish(version='2', data=b'x' * 10, store=off)       # 20 hidden + 10 > 25
+            self.publish(version='2', data=b'x' * 10, store=off)       # held hidden + 10 > held + 5
         self.assertEqual(cm.exception.field, 'size')
         with self.assertRaises(artifacts.PublishRefused) as cm:
             self.publish(version='2', data=b'x', repo=OTHER_REPO, store=off)
@@ -174,7 +190,7 @@ class PublishTest(StoreCase):
         self.publish(project='other-game', repo=OTHER_REPO)
 
     def test_a_site_needs_an_entry_and_a_download_takes_none(self):
-        m = self.publish(kind='site', entry='web/index.html', filename='site.zip')
+        m = self.publish(kind='site', entry='web/index.html', filename='site.zip', data=SITE)
         self.assertEqual((m['kind'], m['entry']), ('site', 'web/index.html'))
         for kw in (dict(version='2', kind='site'), dict(version='2', kind='site', entry='../x'),
                    dict(version='2', kind='site', entry='/abs.html'),
@@ -185,6 +201,48 @@ class PublishTest(StoreCase):
                 with self.assertRaises(artifacts.PublishRefused) as cm:
                     self.publish(**kw)
                 self.assertEqual(cm.exception.field, 'entry')
+
+    def test_a_site_is_unpacked_beside_its_payload_and_counts_its_bytes(self):
+        m = self.publish(kind='site', entry='web/index.html', filename='site.zip', data=SITE)
+        version = os.path.join(self.store.root, 'puzzlebox', '1.0')
+        self.assertEqual(sorted(os.listdir(version)), ['manifest.json', 'payload', 'site'])
+        self.assertEqual((m['size'], m.get('unpacked')), (len(SITE), SITE_BYTES))
+        with open(os.path.join(version, 'site', 'web', 'index.html'), 'rb') as f:
+            self.assertEqual(f.read(), b'<p>play</p>')
+        f, size, got = self.store.open_payload('puzzlebox', '1.0')
+        with f:
+            self.assertEqual((f.read(), size, got), (SITE, len(SITE), m))
+        self.assertEqual(self.store.projects(), [('puzzlebox', REPO, [m])])
+        self.assertEqual(os.listdir(os.path.join(self.store.root, '.staging')), [])
+
+    def test_a_refused_zip_or_an_entry_it_lacks_refuses_the_publish_and_leaves_nothing(self):
+        cases = ((site_zip((('../escape.html', b'x'), ('index.html', b'x'))), 'index.html',
+                  'payload'),
+                 (b'not a zip', 'index.html', 'payload'),
+                 (site_zip((('big.html', b'\0' * ((1 << 20) + 1)),)), 'big.html', 'payload'),
+                 (SITE, 'index.html', 'entry'),
+                 (SITE, 'WEB/index.html', 'entry'),                     # spelled exactly
+                 (SITE, 'web', 'entry'))                                # a folder, not a file
+        for data, entry, field in cases:
+            with self.subTest(entry=entry, field=field):
+                with self.assertRaises(artifacts.PublishRefused) as cm:
+                    self.publish(kind='site', entry=entry, filename='site.zip', data=data)
+                self.assertEqual(cm.exception.field, field)
+                self.assertEqual(self.folders(), ['.staging'])
+                self.assertEqual(os.listdir(os.path.join(self.store.root, '.staging')), [])
+        self.assertFalse(os.path.exists(os.path.join(self.base, 'escape.html')))
+
+    def test_the_total_cap_counts_a_sites_unpacked_bytes(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, len(SITE) + SITE_BYTES - 1,
+                                                            None))
+        with self.assertRaises(artifacts.PublishRefused) as cm:
+            self.publish(kind='site', entry='web/index.html', filename='site.zip', data=SITE,
+                         store=store)
+        self.assertEqual(cm.exception.field, 'size')
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, len(SITE) + SITE_BYTES,
+                                                            None))
+        self.publish(kind='site', entry='web/index.html', filename='site.zip', data=SITE,
+                     store=store)
 
     def test_bad_names_and_fields_are_refused(self):
         bad = (('project', 'Puzzlebox'), ('project', '-x'), ('project', 'a' * 65),
@@ -284,6 +342,85 @@ class RootTest(unittest.TestCase):
         store = artifacts.Store(root, LIMITS)
         self.assertTrue(os.path.isdir(root))
         self.assertEqual(store.limits.kinds, artifacts.KINDS)
+
+
+class DayBoundTest(StoreCase):
+    NOW = 1765400000.0
+
+    def test_the_bound_counts_a_rolling_day_and_says_when_the_next_may_go(self):
+        for i in range(3):
+            self.publish(version='1.%d' % i, now=self.NOW + i * 3600)
+        with self.assertRaises(artifacts.TooMany) as cm:
+            self.publish(version='1.3', now=self.NOW + 5 * 3600)
+        self.assertEqual(cm.exception.field, 'version')
+        self.assertIsInstance(cm.exception, artifacts.PublishRefused)
+        self.assertEqual(cm.exception.retry_after, artifacts.DAY_S - 5 * 3600)
+        self.assertIsNone(self.store.open_payload('puzzlebox', '1.3'))
+        # another project has its own bound
+        self.publish(project='other', version='1.0', now=self.NOW + 5 * 3600)
+        # the oldest leaves the window a day after it was made: one more may go then
+        self.publish(version='1.3', now=self.NOW + artifacts.DAY_S + 1)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.4', now=self.NOW + artifacts.DAY_S + 2)
+        self.assertEqual(artifacts.Limits(1, 1, None).max_per_day, 3)
+
+    def test_a_refused_upload_is_not_read(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, None, 1))
+        self.publish(store=store, now=self.NOW)
+        reader = Reader(b'game bytes')
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='2.0', store=store, stream=reader, now=self.NOW + 60)
+        self.assertEqual(reader.asked, [])
+        self.assertEqual(self.folders(), ['.staging', 'puzzlebox',
+                                          os.path.join('puzzlebox', '1.0')])
+
+    def test_the_bound_is_checked_again_under_the_lock(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, None, 1))
+        data = b'game bytes'
+
+        class Racing(object):
+            """A stream that lets another publish land while it is being staged."""
+            def __init__(inner):
+                inner.buf = io.BytesIO(data)
+                inner.raced = False
+
+            def read(inner, n=-1):
+                if not inner.raced:
+                    inner.raced = True
+                    self.publish(version='0.9', store=store, now=self.NOW)
+                return inner.buf.read(n)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.0', store=store, stream=Racing(), now=self.NOW + 1)
+        self.assertEqual([m['version'] for _, _, ms in store.projects() for m in ms], ['0.9'])
+        self.assertNotIn(os.path.join('puzzlebox', '1.0'), self.folders())
+
+    def test_every_kind_counts_a_switched_off_one_too(self):
+        self.publish(version='1.0', now=self.NOW)
+        self.publish(version='1.1', now=self.NOW)
+        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, ('site',)))
+        self.publish(version='1.2', store=off, kind='site', entry='web/index.html', data=SITE,
+                     filename='site.zip', now=self.NOW)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.3', store=off, kind='site', entry='web/index.html',
+                         data=SITE, filename='site.zip', now=self.NOW)
+
+    def test_retry_after_counts_a_future_stamp_at_its_own_time_and_a_bad_one_as_now(self):
+        at = lambda t: time.strftime(artifacts.STAMP, time.gmtime(t))     # noqa: E731
+        now = self.NOW
+        self.assertIsNone(artifacts.retry_after([at(now - 60)], 2, now))
+        self.assertEqual(artifacts.retry_after([at(now - 60), 'junk'], 2, now),
+                         artifacts.DAY_S - 60)
+        # a future stamp stays in the window until a day after its own time, not after now
+        self.assertEqual(artifacts.retry_after([at(now + 3600)], 1, now), artifacts.DAY_S + 3600)
+        self.assertIsNone(artifacts.retry_after([at(now - artifacts.DAY_S)], 1, now))
+        self.assertEqual(artifacts.stamp(at(now)), int(now))
+        self.assertIsNone(artifacts.stamp(None))
+
+    def test_a_bound_under_one_is_no_store(self):
+        for bad in (0, -1, 1.5, True, None, '3'):
+            with self.subTest(max_per_day=bad):
+                with self.assertRaises(artifacts.StoreRefused):
+                    artifacts.Store(self.root, artifacts.Limits(1, 1, None, bad))
 
 
 if __name__ == '__main__':

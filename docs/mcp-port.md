@@ -207,13 +207,15 @@ was not observed on a host is marked INFERRED and listed under "Not verified".
   | land_result, gate_result | none: `run_id` only, which the shared function checks (`result.RUN_ID`; a malformed, unknown or pruned id is its USAGE result) |
 
   The guard's `kit-mcp-grant` holds a write server's `checkout` to the session's own repository, by
-  its common git dir (`kitlib/guard/mcpcheckout.py`, `refusal`; docs/guard-rules.md): `kit-records`
-  and `kit-coord` take its main checkout, a linked worktree or its PM data worktree
-  (`jail.same_repo`), `kit-git` a linked worktree only (`jail.sibling`); another repository's
-  checkout, a relative one and none are refused. `kit-land` is held by its row: land_submit,
-  verdict_add and verdict_carry as `kit-records` (`jail.same_repo`), gate_run a linked worktree
-  (`jail.sibling`), land_result and gate_result not checked (they take no checkout). The read
-  tools are not checked there; each server's own checks above still hold.
+  its common git dir, and the repositories the machine config's `guard_repo_groups` groups with it
+  (`kitlib/guard/mcpcheckout.py`, `refusal`; docs/guard-rules.md; docs/guard-jail-roles.md "Write
+  jail", repo groups): `kit-records` and `kit-coord` take its main checkout, a linked worktree or its
+  PM data worktree, and a grouped repository's linked worktree, or its main checkout for a session
+  marked `coordinator` (`jail.reach`); `kit-git` a linked worktree only, of either (`jail.sibling`);
+  another repository's checkout, a relative one and none are refused. `kit-land` is held by its row:
+  land_submit, verdict_add and verdict_carry as `kit-records` (`jail.reach`), gate_run a linked
+  worktree (`jail.sibling`), land_result and gate_result not checked (they take no checkout). The
+  read tools are not checked there; each server's own checks above still hold.
 
 ## Each CLI tool
 

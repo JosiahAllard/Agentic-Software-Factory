@@ -40,8 +40,8 @@ CEILINGS = {
     'fallback.py': 526,
     'gaterole.py': 89,
     'hub.py': 407,
-    'jail.py': 325,
-    'mcpcheckout.py': 50,     # kit-mcp-grant's checkout arm: a write server's `checkout` held to the session's repo
+    'jail.py': 415,           # repo groups (guard_repo_groups): group_tops, member, group_repo, reach, PEER roots
+    'mcpcheckout.py': 56,     # kit-mcp-grant's checkout arm: a write server's `checkout` held to the session's repo or group
     'modes.py': 87,
     'paths.py': 154,
     'place.py': 360,

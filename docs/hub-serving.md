@@ -163,13 +163,16 @@
   past `--timeout` (default 300 s, approximate: one request in flight may run past it) they print `TIMED
   OUT: ...` and exit 4.
 - `python tools/hub.py setup --check` writes nothing: it says whether `hub.access` is unset, set or
-  cannot serve, fetches the Access keys once when it can serve (`access keys: ...`), and lists each kit
+  cannot serve, fetches the Access keys once when it can serve (`access keys: ...`), says on one `demo:`
+  line whether `hub.demo` is unset, set or cannot serve (`kitlib.hubsite.demo.check`, no key fetch; a
+  demo that cannot serve is `NOT READY`; the setup guide is docs/demo-remote-access.md), and lists each kit
   copy on the machine that would refuse the `hub` key (`kitlib.config.copies`). It ends `READY: ...`
   (exit 0) or `NOT READY: ...` (exit 1). Run it before writing the `hub` key (docs/hub-remote-access.md
   "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
   refuses `hub.demo`, `hub.demo.aud` or `hub.demo.artifacts`: before setting any of them, check that
   each kit copy's `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` and `artifacts` in
-  `DEMO`), or that its `kit.json` version is at or past the one each came in.
+  `DEMO`), or that its `kit.json` version is at or past the one each came in. The `demo:` line judges the
+  settings only as the copy that runs the check reads them.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 

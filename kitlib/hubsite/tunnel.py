@@ -150,15 +150,16 @@ class _Lines(object):
     """The gate's log lines: one a reason every SAY_EVERY_S on `clock`, with the count of the
     refusals in between. say() and once() never raise."""
 
-    def __init__(self, log, clock):
+    def __init__(self, log, clock, line=REFUSAL_LINE):
         self._log = log
         self._clock = clock
+        self._line = line
         self._lock = threading.Lock()
         self._said = {}                 # key -> [clock time of its last line, refusals since]
 
     def say(self, reason, detail):
         try:
-            text = REFUSAL_LINE % reason
+            text = self._line % reason
             if detail:
                 text += ' (%s)' % detail
             ours = reason in _OURS or reason.startswith(_OURS_PREFIX)
@@ -213,15 +214,34 @@ class Gate(object):
     """The tunnel listener's gate (the module docstring), as gate() makes it. Called with a
     request it answers auth.OWNER, and marks the request strong, when HEADER holds a valid Access
     token, else the one refusal.
-    Whatever goes wrong in a call is the refusal, never a pass and never an exception."""
+    Whatever goes wrong in a call is the refusal, never a pass and never an exception.
+
+    The seams kitlib.hubsite.demo's gate overrides, and nothing else: LINE, the refusal's log
+    line; _allowed_emails(), the allow-list a token's email is checked against (here the
+    settings' hub.access.emails); _admit(request, claims), what a valid token's caller is
+    (here the strong owner). _admit runs only after verify passed and the gate was not stopped;
+    whatever it raises is the refusal (an AccessError with its own reason, anything else
+    GATE_ERROR), and so is any answer that is not a non-empty string."""
+
+    LINE = REFUSAL_LINE
 
     def __init__(self, access_settings, keys, now=None, log=None, clock=None):
         self._team, self._aud = access_settings.team, access_settings.aud
         self._emails = access_settings.emails
         self._keys = keys
         self._now = now or time.time
-        self._lines = _Lines(log, clock or time.monotonic)
+        self._lines = _Lines(log, clock or time.monotonic, self.LINE)
         self._stopped = threading.Event()
+
+    def _allowed_emails(self):
+        """The emails a valid token may carry: hub.access.emails."""
+        return self._emails
+
+    def _admit(self, request, claims):
+        """The role of a caller whose token passed: the Access login makes the strong owner. A
+        request that cannot carry the mark raises here, and is refused."""
+        request.strong = True
+        return auth.OWNER
 
     def __call__(self, request):
         reason, detail = NO_TOKEN, ''
@@ -229,14 +249,14 @@ class Gate(object):
             if not self._stopped.is_set():
                 token = request.header(HEADER)      # absent, empty or sent twice: no token
                 if token:
-                    access.verify(token, self._keys, self._team, self._aud, self._emails,
-                                  self._now())
+                    claims = access.verify(token, self._keys, self._team, self._aud,
+                                           self._allowed_emails(), self._now())
                     # a stop() that came while the token was being checked refuses it too
                     if not self._stopped.is_set():
-                        # the Access login makes the strong owner; a request that cannot carry
-                        # the mark raises here and is refused
-                        request.strong = True
-                        return auth.OWNER
+                        answer = self._admit(request, claims)
+                        if not (isinstance(answer, str) and answer):
+                            raise TypeError('the gate gave no role')
+                        return answer
         except access.AccessError as e:
             reason, detail = e.reason, e.detail
         except Exception as e:

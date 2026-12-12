@@ -81,7 +81,7 @@ class DemoCase(httpfix.ListenerCase):
 
     def mcp(self, artifacts_set=True, lis=None):
         lis = lis or self.lis
-        demo = hubsettings.Demo(lis.port + 1, hubsettings.Artifacts(
+        demo = hubsettings.Demo(lis.port + 1, artifacts=hubsettings.Artifacts(
             self.art_dir, MAX_FILE, 8 << 20, self.kinds) if artifacts_set else None)
         store = os.path.join(self.root, "store")
         return srv.Server(port=lis.port, tokens=self.tokens, ask=self.ask,

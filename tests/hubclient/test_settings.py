@@ -95,12 +95,12 @@ class ValuesTest(HomeCase):
                             'push': False, 'backlog_refresh_s': 600,
                             'access': {'team': 'example-team', 'aud': 'abc123',
                                        'emails': ['a@example.invalid']},
-                            'demo': {'port': 9003}}})
+                            'demo': {'port': 9003, 'aud': 'def456'}}})
         s = settings.load(home=self.home)
         self.assertEqual(s, settings.Settings(
             9001, 9002, store, 5, False, 600,
             settings.Access('example-team', 'abc123', ('a@example.invalid',)),
-            settings.Demo(9003)))
+            settings.Demo(9003, 'def456')))
 
     def test_a_leftover_relay_key_of_the_retired_setting_is_ignored(self):
         for relay in ({'source': 'https://example.invalid/a'}, {'source': None}, None, True):
@@ -209,13 +209,31 @@ class RefusalTest(HomeCase):
         self.assertEqual(settings.settings({'port': 9000, 'demo': {'port': 8790}}).demo,
                          settings.Demo(8790))
 
+    def test_the_demo_audience_tag_is_optional_and_never_the_owners(self):
+        same = {'access': {'team': 't', 'aud': 'abc123', 'emails': ['a@example.invalid']},
+                'demo': {'port': 9003, 'aud': 'abc123'}}
+        self.assertEqual(settings.check(same), [
+            'hub.demo.aud and hub.access.aud must differ: the demo needs its own Access '
+            'application'])
+        self.refused(same, 'must differ')
+        self.assertEqual(settings.settings({'demo': {'port': 9003}}).demo,
+                         settings.Demo(9003, ''))
+        self.assertEqual(settings.Demo(9003).aud, '')
+        self.assertEqual(settings.settings({'demo': {'port': 9003, 'aud': None}}).demo.aud, '')
+        for bad in ('', 'two words', 7):
+            self.refused({'demo': {'port': 9003, 'aud': bad}}, 'demo.aud')
+        # a demo with no owner's application at all is its own
+        self.assertEqual(settings.settings({'access': {'team': 't'},
+                                            'demo': {'port': 9003, 'aud': 'abc123'}}).demo,
+                         settings.Demo(9003, 'abc123'))
+
     def test_the_demo_artifact_store_is_carried_in_bytes_with_its_defaults(self):
         folder = os.path.join(self.home, 'artifacts')
         self.assertIsNone(settings.settings({'demo': {'port': 9003}}).demo.artifacts)
         self.assertIsNone(settings.settings({'demo': {'port': 9003, 'artifacts': None}})
                           .demo.artifacts)
         got = settings.settings({'demo': {'port': 9003, 'artifacts': {'dir': folder}}})
-        self.assertEqual(got.demo, settings.Demo(9003, settings.Artifacts(
+        self.assertEqual(got.demo, settings.Demo(9003, artifacts=settings.Artifacts(
             folder, 2048 << 20, 20480 << 20, None)))
         got = settings.settings({'demo': {'port': 9003, 'artifacts': {
             'dir': folder, 'max_file_mib': 5, 'max_total_mib': 7, 'kinds': []}}})

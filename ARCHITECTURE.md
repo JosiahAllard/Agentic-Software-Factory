@@ -155,6 +155,7 @@ One package writes each kind of data; others read it through that package.
 | Backlog records, the audit log | `backlog` | the configured store: a ref, a branch, or the PM-data worktree |
 | The rulings ledger, rulebooks | `ledger` | where the machine config says, or a repo's own `rulings/` when present, written on a worktree branch; never `.kit.json`, never env |
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
+| The demo's reviewer roster (each reviewer's email, pseudonym and projects) | `hubsite` | the hub token folder: machine-local, never synced |
 | Demo artifacts (versions, manifests, payloads) | `demosite` | `hub.demo.artifacts.dir`, outside every git work tree |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
@@ -201,7 +202,7 @@ The kit holds no machine paths: every machine fact comes from the machine config
 
 ## Action Hub
 
-A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. Its hub power (any role, any `/api/` route) is reachable remotely only through the tunnel listener's access check. A third listener, the demo portal for the owner's reviewers (`hub.demo`, off unless set), is another door with no hub power: it is never given the hub's Api, no request on it has a hub role, and its admin is the hub's. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked (an approval's or a story's: its repository's coordinator) through the host's push delivery; an item whose asker is not running is told once to its `by` coordinator, else its repository's live coordinator, which takes it up (docs/hub-push.md "Push notifications"); an item with no asker stays on the owner's hub. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
+A local website (`tools/hub.py serve`) holds the owner's questions, to-dos, approvals, pages and story intake, and the lock section. Its hub power (any role, any `/api/` route) is reachable remotely only through the tunnel listener's access check. A third listener, the demo portal for the owner's reviewers (`hub.demo`, off unless set), is another door with no hub power: it is never given the hub's Api, no request on it has a hub role (it lets in only a reviewer: a login of the demo's own Access application whose email is on the hub's reviewer roster), and its admin is the hub's. Agents reach it through `hubclient` (the CLI and the hub MCP server); nothing below the apps layer imports the server. When the owner acts, the server tells the session that asked (an approval's or a story's: its repository's coordinator) through the host's push delivery; an item whose asker is not running is told once to its `by` coordinator, else its repository's live coordinator, which takes it up (docs/hub-push.md "Push notifications"); an item with no asker stays on the owner's hub. Its timed jobs (`hubjobs`) are passed in at start (docs/action-hub.md).
 
 ## Security
 

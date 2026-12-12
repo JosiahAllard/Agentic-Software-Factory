@@ -5,7 +5,9 @@ import http.client
 import io
 import json
 import os
+import select
 import socket
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -569,7 +571,8 @@ class ApiCase(httpfix.ListenerCase):
                     processes=list, launcher_accounts=lambda: list(roles.ACCOUNTS),
                     # the branch a skill edit's done names holds its text
                     kit_blob=lambda branch, skill: (roles.skilledits.source_path(skill), roles.skilledits.git_blob(
-                        roles.SKILL_EDIT.encode('utf-8'))))
+                        roles.SKILL_EDIT.encode('utf-8'))),
+                    reviewers=roles.roster(tempfile.mkdtemp(dir=self.root)))
         a.coord_start = roles.queued     # serve.build sets it from the restart job
         lis = self.listener(a)
         for route in api.ROUTES:
@@ -780,14 +783,17 @@ class CloseCase(httpfix.ListenerCase):
 # ------------------------------------------------------------------ streams
 class StreamFile(object):
     """A file a stream_response sends: records each read's size and whether it was closed. With
-    `hold`, every read after the first waits for it, and `reading` is set at that wait."""
+    `hold`, every read after the first waits for it, and `reading` is set at that wait.
+    `on_close` is called as it closes, and `shut` is set after."""
 
-    def __init__(self, data, hold=None):
+    def __init__(self, data, hold=None, on_close=None):
         self.data = io.BytesIO(data)
         self.asked = []
         self.closed = False
         self.hold = hold
         self.reading = threading.Event()
+        self.on_close = on_close
+        self.shut = threading.Event()
 
     def read(self, n=-1):
         self.asked.append(n)
@@ -797,7 +803,17 @@ class StreamFile(object):
         return self.data.read(n)
 
     def close(self):
+        if self.on_close is not None:
+            self.on_close()
         self.closed = True
+        self.shut.set()
+
+
+def waiting(sock):
+    """How many bytes wait unread on `sock` now, read without taking them and without waiting."""
+    if not select.select([sock], [], [], 0)[0]:
+        return 0
+    return len(sock.recv(1 << 16, socket.MSG_PEEK))
 
 
 class StreamCase(httpfix.ListenerCase):
@@ -828,6 +844,24 @@ class StreamCase(httpfix.ListenerCase):
         r = send(lis.port, 'HEAD', '/file')
         self.assertEqual((r.status, r.body, r.header('Content-Length')), (200, b'', ['100']))
         self.assertEqual((f.asked, f.closed), ([], True))
+
+    def test_the_file_is_closed_before_the_client_can_have_its_whole_answer(self):
+        # the client reads nothing until the file is closed; what waits for it then is all the
+        # listener had sent by that time, and it must fall short of the whole answer
+        for method in ('HEAD', 'GET'):
+            with self.subTest(method=method):
+                client, sent = [], []
+                f = StreamFile(b'z' * 100, on_close=lambda: sent.append(waiting(client[0])))
+                lis = self.serve(f, 100)
+                client.append(self.connect(lis))
+                client[0].sendall(b'%s /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n'
+                                  % (method.encode('ascii'), lis.port))
+                self.assertTrue(f.shut.wait(TIMEOUT))
+                answer = httpfix.read_all(client[0])
+                self.assertEqual(len(answer.partition(b'\r\n\r\n')[2]),
+                                 0 if method == 'HEAD' else 100)
+                self.assertEqual(len(sent), 1)
+                self.assertLess(sent[0], len(answer), 'the whole answer went before the close')
 
     def test_a_file_that_runs_short_ends_the_answer_with_an_error_line(self):
         f = StreamFile(b'x' * 10)
@@ -1576,6 +1610,49 @@ class NoApiCase(httpfix.ListenerCase):
         self.assertEqual(seen, [(None, False), (None, False)])
         self.assertEqual([t for level, t in self.lines if level == 'access'],
                          ['127.0.0.1 GET /x 200 -'] * 2)
+
+    def test_exactly_the_reviewer_answer_gives_the_reviewer_role_and_never_strong(self):
+        seen = []
+        marker = object()
+
+        def route(request):
+            seen.append((request.role, request.strong, request.reviewer))
+            return httpd.json_response(200, {'ok': True})
+
+        class Str(str):
+            pass
+
+        def gate_of(answer):
+            def gate(request):
+                request.strong = True
+                request.reviewer = marker
+                return answer
+            return gate
+        cases = ((httpd.REVIEWER, (httpd.REVIEWER, False, marker)),
+                 (None, (None, False, None)), ('', (None, False, None)),
+                 ('Reviewer', (None, False, None)), (Str(httpd.REVIEWER), (None, False, None)),
+                 ([httpd.REVIEWER], (None, False, None)), (OWNER, (None, False, None)))
+        for answer, want in cases:
+            with self.subTest(answer=repr(answer)):
+                del seen[:]
+                lis = self.no_api(gate_of(answer), {('GET', '/x'): route})
+                self.assertEqual(get(lis.port, '/x').status, 200)
+                lis.close_door()
+                self.assertEqual(seen, [want])
+        self.assertEqual(httpd.REVIEWER, 'reviewer')
+        self.assertNotIn(httpd.REVIEWER, auth.ROLES)
+
+    def test_the_reviewer_answer_is_no_role_on_a_listener_with_an_api(self):
+        rec = Recorder()
+
+        def gate(request):
+            request.reviewer = object()
+            return httpd.REVIEWER
+        lis = httpd.Listener((httpd.LOOPBACK, 0), rec, gate, log=self.log)
+        self.addCleanup(self.close, lis)
+        self.assertTrue(lis.start())
+        send(lis.port, 'GET', HEALTH)
+        self.assertEqual([c['role'] for c in rec.calls], [None])
 
     def test_the_owners_own_routes_refuse_there_even_when_wired(self):
         creds = auth.Credentials(self.tokens, port=0)

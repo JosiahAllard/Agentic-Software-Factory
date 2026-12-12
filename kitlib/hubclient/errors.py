@@ -3,6 +3,8 @@
   ServeError    the server cannot start, or a local request to it failed
   NotRunning    nothing listens on the port (a ServeError)
   NoAnswer      the request was sent and no answer came in the call's time (a ServeError)
+  UploadCut     the server closed the connection while an upload was sent, and no answer
+                could be read (a ServeError)
   Refused       the hub answered with an error status (a ServeError)
   NoHubToken    neither token file (agent or owner) is there to read (client.hub_client)
   NoHubPointer  no PM-repo pointer is set, so there is no token folder (client.hub_client)
@@ -25,6 +27,12 @@ class NotRunning(ServeError):
     def __init__(self, port):
         ServeError.__init__(self, 'no hub server is listening on port %d' % port)
         self.port = port
+
+
+class UploadCut(ServeError):
+    """An upload (localask.ask's `upload`) whose connection the server closed while its body
+    was sent, with no answer left to read: a server that refused it before reading the body
+    (its 413) and stopped reading, or one that went away."""
 
 
 class NoAnswer(ServeError):

@@ -130,10 +130,12 @@ file's base name is its `filename`; `repo` is the checkout's origin
 is off (the hub answers `GET /demo/versions` not_found: no setting is copied here), and, when
 the machine's hub settings name the store, a file over its `max_file` (field `size`) or a kind
 it has switched off (field `kind`). The file is hashed here and sent as one JSON line (at most
-`server.META_MAX`, the route's `demoadmin.META_MAX`) then its bytes, as
+`localask.META_MAX`, which the route reads too) then its bytes, as
 `application/octet-stream` (`Client.upload`); the store hashes what arrives and refuses a
 mismatch, and the manifest it answers must carry this digest and size, or the tool answers
-`client`. A 413 means the running hub's cap is smaller than the settings say: restart it.
+`client`. A 413, or an upload the hub cuts before it ends (`errors.UploadCut`: the 413 comes
+before the body, and a large rest is never read), is `invalid`, field `size`: the running
+hub's cap is smaller than the settings say, so restart it.
 
 The `from` of `hub_ask` is the session the answer goes back to: a launcher session key, required.
 The hub refuses any other value, a blank or a free-text name

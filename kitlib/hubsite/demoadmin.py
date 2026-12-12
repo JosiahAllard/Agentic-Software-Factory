@@ -6,8 +6,8 @@
         listener alone, and only when the demo listener serves a store: the tunnel and demo
         listeners never have them, so there they are the 404 of any unknown path.
   VERSIONS_PATH                 /api/v1/demo/versions
-  UPLOAD_TYPE                   application/octet-stream
-  META_MAX                      bytes of the upload's first line
+  UPLOAD_TYPE                   application/octet-stream (kitlib.hubclient.localask's)
+  META_MAX                      bytes of the upload's first line (localask's)
 
 GET (or HEAD) VERSIONS_PATH, the owner or an agent: 200 {ok, projects: [{project, repo,
 versions: [manifest, ...]}]}, the store's enabled versions newest first (Store.projects). No role
@@ -40,14 +40,13 @@ most its LINGER_S and LINGER_BYTES. Every refusal after that reads the whole bod
 import json
 
 from kitlib.demosite import artifacts
+from kitlib.hubclient.localask import META_MAX, UPLOAD_TYPE
 from kitlib.hubclient.token import AGENT, OWNER
 from kitlib.hubvalidate import BASE
 
 from . import httpd
 
 VERSIONS_PATH = BASE + '/demo/versions'
-UPLOAD_TYPE = 'application/octet-stream'
-META_MAX = 256 << 10
 META_KEYS = ('project', 'version', 'kind', 'filename', 'sha256', 'changes', 'repo')
 STORE_SAYS = 'the demo artifact store cannot take this upload now: its lock is held or its disk ' \
              'refused; ask again in a moment'

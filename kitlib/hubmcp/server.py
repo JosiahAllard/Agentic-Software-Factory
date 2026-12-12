@@ -53,11 +53,9 @@ VIEWS = ("notices", "repos", "usage", "agents")
 ANY, AGENT = hubclient.ANY, hubclient.AGENT
 PAGE_SUFFIXES = (".html", ".htm")                           # the files hub_page_publish reads
 DEMO_PATH = "/demo/versions"            # kitlib.hubsite.demoadmin.VERSIONS_PATH, below BASE
-UPLOAD_TYPE = "application/octet-stream"
-# the upload's first line, at most kitlib.hubsite.demoadmin.META_MAX bytes: hubmcp does not import
-# the hub server, so tests/hubmcp/test_demo.py holds the two equal
-META_MAX = 256 << 10
 CHUNK = 1 << 20                         # bytes read from the file at a time
+TOO_LARGE = ("its settings may be newer than the running server's: restart it, tools/hub.py "
+             "restart")
 STORE_OFF = "the demo artifact store is off (hub.demo.artifacts, docs/hub-serving.md)"
 GUARD_WAIT = ("the guard already denies them to agents by name, but the tools themselves are not "
               "shipped yet")
@@ -682,17 +680,21 @@ class Server:
         if "entry" in a:
             meta["entry"] = a["entry"]
         line = (json.dumps(meta) + "\n").encode("utf-8")
-        if len(line) > META_MAX:
+        if len(line) > localask.META_MAX:
             raise ToolError("invalid", "the version's details (changes above all) come to %d "
-                            "bytes; at most %d" % (len(line), META_MAX), "changes")
+                            "bytes; at most %d" % (len(line), localask.META_MAX), "changes")
         try:
-            got = c.upload(DEMO_PATH, AGENT, UPLOAD_TYPE, _upload_chunks(line, path, size),
+            got = c.upload(DEMO_PATH, AGENT, localask.UPLOAD_TYPE, _upload_chunks(line, path, size),
                            len(line) + size)
+        except huberrors.UploadCut as e:
+            # its 413 comes before the body is read, and past httpd's LINGER_BYTES the rest
+            # is never read: the connection is cut and the answer lost
+            raise ToolError("invalid", "%s: most likely the running hub's cap is smaller than "
+                            "its settings say (%s)" % (e, TOO_LARGE), "size")
         except huberrors.Refused as e:
             if e.status == 413:
-                raise ToolError("invalid", "the hub refused the upload as too large: its "
-                                "settings may be newer than the running server's (restart it: "
-                                "tools/hub.py restart)", "size")
+                raise ToolError("invalid", "the hub refused the upload as too large (%s)"
+                                % TOO_LARGE, "size")
             raise
         manifest = got.get("manifest") if isinstance(got, dict) else None
         if (not isinstance(manifest, dict) or manifest.get("sha256") != sha256

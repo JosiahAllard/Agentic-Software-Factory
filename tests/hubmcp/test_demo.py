@@ -12,10 +12,11 @@ import unittest
 import zipfile
 
 from kitlib.demosite import artifacts
-from kitlib.hubclient import localask
+from kitlib.hubclient import client, localask
+from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import settings as hubsettings
 from kitlib.hubmcp import server as srv
-from kitlib.hubsite import demoadmin
+from kitlib.hubsite import demoadmin, httpd
 from kitlib.hubvalidate import BASE
 from kitlib.ownerfiles import approvals
 from tests.gitfixture import TempRepo
@@ -155,6 +156,44 @@ class PublishTest(DemoCase):
         self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
                          ("client", "sha256"))
 
+    def test_a_cap_smaller_than_the_settings_cuts_the_upload_and_says_restart(self):
+        # a running hub whose store takes far less than the settings say: its 413 comes before
+        # the body, it reads at most httpd.LINGER_BYTES of the rest, then the connection is cut
+        small = artifacts.Store(os.path.join(self.root, "small"),
+                                artifacts.Limits(64 << 10, 8 << 20, None, 3))
+        lis = self.listener()
+        lis.routes.update(demoadmin.routes(small))
+        big = MAX_FILE * 16
+        self.assertGreater(big, 2 * httpd.LINGER_BYTES)
+        server = self.mcp(lis=lis)
+        art = server.load_settings().demo.artifacts
+        server.load_settings = lambda: Settings(lis.port, store=os.path.join(self.root, "store"),
+                                                demo=hubsettings.Demo(0, artifacts=art._replace(
+                                                    max_file=big)))
+        path = self.build(os.urandom(big), name="big.zip")
+        payload, is_error = server.call("demo_publish", self.args(path=path))
+        self.assertTrue(is_error, payload)
+        self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
+                         ("invalid", "size"), payload)
+        self.assertIn("restart", payload["error"]["message"])
+        self.assertEqual(small.projects(), [])
+
+    def test_the_client_says_413_or_upload_cut_for_an_upload_past_the_cap(self):
+        lis = self.listener()
+        lis.routes.update(demoadmin.routes(artifacts.Store(
+            os.path.join(self.root, "small"), artifacts.Limits(64 << 10, 8 << 20, None, 3))))
+        c = client.Client(lis.port, tokens=self.tokens)
+        size = 3 * httpd.LINGER_BYTES
+        chunks = (b"\0" * (1 << 20) for _ in range(size >> 20))
+        try:
+            c.upload("/demo/versions", client.AGENT, localask.UPLOAD_TYPE, chunks, size)
+        except huberrors.Refused as e:          # the 413 was still read: the same hint
+            self.assertEqual(e.status, 413)
+        except huberrors.UploadCut:
+            pass
+        else:
+            self.fail("an upload past the cap was taken")
+
     def test_a_413_says_the_hubs_settings_may_be_newer(self):
         self.ask = Counting([(200, {"ok": True, "projects": []}),
                              (413, {"ok": False, "error": {"code": "too_large", "message": "x",
@@ -164,10 +203,7 @@ class PublishTest(DemoCase):
         self.assertEqual(payload["error"]["field"], "size")
         self.assertIn("restart", payload["error"]["message"])
 
-    def test_the_first_line_fits_the_routes_cap(self):
-        self.assertEqual(srv.META_MAX, demoadmin.META_MAX)
-        self.assertEqual(BASE + srv.DEMO_PATH, demoadmin.VERSIONS_PATH)
-        self.assertEqual(srv.UPLOAD_TYPE, demoadmin.UPLOAD_TYPE)
+    def test_details_over_the_first_lines_cap_are_refused_before_the_upload(self):
         many = ["x" * 200] * 2000
         self.refused("changes", self.args(changes=many),
                      calls=[("GET", BASE + srv.DEMO_PATH)])

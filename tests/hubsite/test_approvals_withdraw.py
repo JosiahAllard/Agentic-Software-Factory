@@ -1,6 +1,7 @@
 """POST /approvals/{id}/delete and `hub.py approvals withdraw`: the requester takes back a pending
 approval request (docs/hub-approvals.md "approvals/A-NNN"). Beside tests/ownerfiles/test_approvals_op.py."""
 import datetime
+from unittest import mock
 
 from kitlib.ownerfiles import approvals
 from kitlib.hubsite import api
@@ -96,6 +97,40 @@ class WithdrawRouteTest(test_api.ApiCase):
     def test_the_owner_has_no_route_of_its_own(self):
         path, _role, body = self.delete(self.seed())
         self.refused('forbidden', 'role', 'POST', path, OWNER, body)
+
+
+class ExtraSessionTest(test_api.ApiCase):
+    """An extra session of the repository (`by` its coordinator) is none of its coordinator
+    sessions: its `from` is refused for withdraw and supersede; the main coordinator's passes
+    (docs/hub-approvals.md "approvals/A-NNN")."""
+    NOW = WithdrawRouteTest.NOW
+    seed, delete = WithdrawRouteTest.seed, WithdrawRouteTest.delete
+
+    def setUp(self):
+        super().setUp()
+        self.names = {REPO: 'alpha'}
+        sessions = mock.patch.object(api, '_launcher_entries', lambda: [
+            ('alpha-coord', {'agent': True, 'repo': 'alpha'}),
+            ('alpha-extra', {'agent': True, 'repo': 'alpha', 'by': 'alpha-coord'})])
+        sessions.start()
+        self.addCleanup(sessions.stop)
+        self.api = api.Api(self.store, clock=test_api.CLOCK,
+                           session_keys=lambda: {'alpha-coord', 'alpha-extra'},
+                           repo_name=self.names.get)
+
+    def supersede(self, doc_id, who):
+        return ('/approvals/%s/supersede' % doc_id, AGENT,
+                {'from': who, 'by': self.seed(), 'if_version': 1})
+
+    def test_an_extra_is_refused_and_the_main_coordinator_passes(self):
+        pending, decided = self.seed(), self.seed(status='approved')
+        for verb, args in (('withdraw', lambda who: self.delete(pending, **{'from': who})),
+                           ('supersede', lambda who: self.supersede(decided, who))):
+            with self.subTest(verb=verb):
+                path, role, body = args('alpha-extra')
+                self.refused('forbidden', 'from', 'POST', path, role, body)
+                path, role, body = args('alpha-coord')
+                self.ok('POST', path, role, body)
 
 
 class WithdrawVerbTest(test_hub_cli.VerbCase):

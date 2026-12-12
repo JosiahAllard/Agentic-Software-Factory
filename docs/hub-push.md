@@ -205,6 +205,21 @@ store's git push (the `push` setting).
   with session liveness as `backlog.py next` does (`coord_restart.session_liveness`, from the run's own
   sessions.json and process listing), so another session's record whose session is not running holds
   back nothing it offers.
+  `demo-feedback` (`kitlib/hubjobs/demo_feedback.py`, every 300 s; made only when the hub serves a
+  demo artifact store) reads each project of the store and its feedback with each entry's triage
+  mark (docs/hub-mcp.md "Demo versions"). A project with an entry not yet marked raises one word
+  `demo-feedback`, detail `<repo>:<project>:<entry count>`, `repo` the configured name of the
+  repository whose origin is the project's manifest repo (the Api's own repo_name): in `JOB_EACH`,
+  so it goes to that repository's coordinator, and its text gives the triage steps (a bug fixed
+  without asking, a feature or gameplay change asked of the owner with no record until the
+  answer, one page per version quoting each entry only by its `html`, one inbox post naming the
+  page, every entry marked). A detail is raised once per job object, kept in memory only: a
+  restart raises each still-untriaged project once more, and a new entry (a new count) raises
+  again; a push not delivered by `push.GIVE_UP_S` is dropped and logged like any job push, and
+  comes back only with a new entry or a restart. A project whose repository no configured name
+  has is a note, never raised; a project whose versions' kinds are all switched off drops out of
+  `Store.projects()`, so it is never pushed; a feedback file it cannot read is a failure when
+  nothing was raised.
   `fill-watch` (`kitlib/hubjobs/fill_watch.py`, every 300 s, docs/hub-fill.md) sends a live coordinator
   with a free slot and startable work one `[hub push] fill: N free, M startable: <ids>` message, once per change,
   that says to pull and dispatch unless a fill hold stops new work or it is checkpointing or standing down,

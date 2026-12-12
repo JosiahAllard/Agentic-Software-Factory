@@ -557,6 +557,8 @@ def build(settings, sources, log=None):
         sources.pending = api.pending
         sources.handoffs = lambda: _api.newest_handoffs(store.docs('handoffs'))
         sources.settings = lambda: store.docs('settings')
+        sources.repo_name = repo_name
+        sources.demo_store = demo_store
         own = []
         if views_b is not None:
             # files answers and parks records that a failure, a busy store or a stop left

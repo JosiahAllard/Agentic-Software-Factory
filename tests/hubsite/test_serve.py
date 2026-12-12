@@ -2891,6 +2891,14 @@ DEMO_ONLY = hub_settings.Access(ak.TEAM, '', ())
 TUNNEL_NO_AUD = 'the tunnel listener is off: ' + tunnel.NO_AUD
 
 
+
+def _seeing(look):
+    """A job maker that makes no job and hands `look` the Sources it is given."""
+    def maker(sources):
+        look(sources)
+    maker.folder = os.path.dirname(serve.__file__)
+    return maker
+
 class DemoCase(ServeCase):
     """The demo listener in the server's life: built after the others, started and closed with
     them, never given the Api, and its roster the Api's. What it answers is
@@ -3069,7 +3077,12 @@ class DemoCase(ServeCase):
 
     def test_an_artifact_store_is_served_by_the_demo_with_a_note(self):
         folder = os.path.join(self.root, 'artifacts')
-        hub = self.build(self.stored(folder))
+        seen = []
+        # the jobs are made once build() has handed the store and the Api's repo_name over
+        hub = self.build(self.stored(folder), jobs=[
+            _seeing(lambda sources: seen.append((sources.demo_store, sources.repo_name)))])
+        self.assertEqual(seen[0][0].root, gitrepo.real(folder))
+        self.assertIs(seen[0][1], hub.api.repo_name)
         self.assertEqual(len(hub.listeners), 2)
         self.assertEqual(len(hub.notes), 3, hub.notes)
         self.assertEqual(hub.notes[0], TUNNEL_NO_AUD)
@@ -3091,7 +3104,10 @@ class DemoCase(ServeCase):
                  ('an unknown kind', self.stored(os.path.join(self.root, 'ok'), ('zip',))))
         for what, settings in cases:
             with self.subTest(what=what):
-                hub = self.build(settings)
+                seen = []
+                hub = self.build(settings, jobs=[
+                    _seeing(lambda sources: seen.append(sources.demo_store))])
+                self.assertEqual(seen, [None])
                 self.assertEqual(len(hub.listeners), 2)
                 self.assertTrue(hub.notes[1].startswith(serve.DEMO_STORE_OFF_NOTE % ''),
                                 hub.notes)

@@ -12,7 +12,7 @@ class TriageCase(FeedbackCase):
         self.post('The jump is too floaty')
         self.post('Add a level editor')
 
-    def mark(self, ns, outcome='fix', ref='GAME-1', page='demo-puzzlebox-1.0', note='',
+    def mark(self, ns, outcome='fix', ref='EX-GAME-1', page='demo-puzzlebox-1.0', note='',
              by='game', version='1.0'):
         return triage.mark(self.store, 'puzzlebox', version, ns, outcome, ref, page, note, by,
                            now=NOW)
@@ -22,7 +22,7 @@ class MarkTest(TriageCase):
     def test_a_mark_is_kept_beside_its_entry_and_read_back(self):
         made = self.mark([1])
         self.assertEqual(made, [{'n': 1, 'at': '2025-12-10T20:53:20Z', 'by': 'game',
-                                 'outcome': 'fix', 'ref': 'GAME-1',
+                                 'outcome': 'fix', 'ref': 'EX-GAME-1',
                                  'page': 'demo-puzzlebox-1.0', 'note': ''}])
         got = triage.annotated(self.store.root, 'puzzlebox')
         self.assertEqual([e['triage'] for e in got], [made[0], None])
@@ -38,7 +38,7 @@ class MarkTest(TriageCase):
         self.assertEqual(triage.untriaged(self.store.root, 'puzzlebox'), [])
 
     def test_an_entry_is_marked_once(self):
-        self.mark([2], outcome='ask', ref='Q-9')
+        self.mark([2], outcome='ask', ref='EX-Q-9')
         with self.assertRaises(feedback.Refused) as cm:
             self.mark([1, 2])
         self.assertEqual(cm.exception.field, 'n')

@@ -16,7 +16,10 @@ Every check runs before anything is written, in this order:
 - At most MAX_FILES members.
 - Each member's name (one trailing `/` dropped for a folder entry) is a kitlib.fs.names plain
   path, exactly as written in the zip (so no `..`, absolute path, drive, backslash, NUL, device
-  name, or case-blind Windows alias). An encrypted member (flag bit 0) is refused. The unix mode
+  name, or case-blind Windows alias). A member stored or deflated (METHODS) is the only kind
+  taken: zipfile decompresses bzip2, LZMA and zstd with no output bound and cuts to the
+  declared size only afterwards, so one small read of such a member could fill memory before
+  any byte is counted. An encrypted member (flag bit 0) is refused. The unix mode
   bits are read only from a member made on unix (create_system 3): a link, or any type but a
   regular file or folder, is refused.
 - The members' declared sizes sum to at most `max_bytes`.
@@ -30,9 +33,8 @@ with its real bytes counted against `max_bytes` (a header that lies about its si
 grow past it; zipfile also stops at the declared size and fails the CRC), and synced to disk.
 
 Errors reading the zip (BadZipFile, a bad CRC among them; ValueError, a bad UTF-8 name among
-them; zlib.error, EOFError, NotImplementedError for an unknown compression or version,
-RuntimeError when the lzma module is missing, lzma.LZMAError, struct.error, and an OSError while
-reading a member) are SiteRefused. An OSError writing `dest` stays an OSError: the store's
+them; zlib.error, EOFError, NotImplementedError for a zip version or flag zipfile cannot read,
+struct.error, and an OSError while reading a member) are SiteRefused. An OSError writing `dest` stays an OSError: the store's
 fault, not the zip's. On any failure `dest` is removed. Nothing here prints or exits.
 """
 import os
@@ -43,17 +45,12 @@ import zlib
 
 from kitlib.fs import names, rmtree
 
-try:
-    import lzma
-    _LZMA_ERRORS = (lzma.LZMAError,)
-except ImportError:                     # a Python built without lzma: zipfile says RuntimeError
-    _LZMA_ERRORS = ()
-
 MAX_FILES = 10000
 MAX_CD_BYTES = MAX_FILES * 1024
 CHUNK = 64 << 10
+METHODS = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)     # the compressions read with a bound
 READ_ERRORS = (zipfile.BadZipFile, ValueError, zlib.error, EOFError, NotImplementedError,
-               RuntimeError, struct.error, OSError) + _LZMA_ERRORS
+               struct.error, OSError)
 _ENCRYPTED = 0x1
 _UNIX = 3
 
@@ -77,6 +74,9 @@ def _member(info):
     path = name[:-1] if folder else name
     if name != info.filename or not names.plain_path(path):
         raise SiteRefused('the member %r is not a relative /-path of plain names' % name)
+    if info.compress_type not in METHODS:
+        raise SiteRefused('the member %s is compressed with method %d; only stored (0) and '
+                          'deflated (8) are taken' % (path, info.compress_type))
     if info.flag_bits & _ENCRYPTED:
         raise SiteRefused('the member %s is encrypted' % path)
     if info.create_system == _UNIX:

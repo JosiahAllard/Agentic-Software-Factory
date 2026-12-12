@@ -27,7 +27,7 @@ class FileBelowTest(unittest.TestCase):
         self.assertEqual(below.file_below(self.static, 'sub/x.css'),
                          os.path.realpath(os.path.join(self.static, 'sub', 'x.css')))
 
-    def test_the_folder_itself_a_subfolder_and_a_missing_file_name_nothing(self):
+    def test_a_subfolder_and_a_missing_file_name_nothing(self):
         for path in ('sub', 'missing.js', 'sub/missing.css'):
             with self.subTest(path=path):
                 self.assertIsNone(below.file_below(self.static, path))

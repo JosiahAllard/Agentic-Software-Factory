@@ -213,11 +213,25 @@ class Members(SiteCase):
         patch_bytes(self.zip, b'hello world', b'hellO world', count=1)
         self.refused()
 
-    def test_an_unknown_compression_is_refused(self):
-        self.make([('a.txt', b'hello world')])
-        patch_field(self.zip, LOCAL, 8, '<H', 99)
-        patch_field(self.zip, CENTRAL, 10, '<H', 99)
-        self.refused()
+    def test_a_method_other_than_stored_or_deflated_is_refused_by_its_method(self):
+        # 93 is zstd, whose bad data raises an error zipfile does not wrap; 99 is unknown
+        for method in (93, 99):
+            with self.subTest(method=method):
+                self.make([('a.txt', b'hello world')])
+                patch_field(self.zip, LOCAL, 8, '<H', method)
+                patch_field(self.zip, CENTRAL, 10, '<H', method)
+                self.assertIn('method %d' % method, self.refused())
+
+    def test_a_bzip2_or_lzma_member_is_refused_before_it_is_read(self):
+        # zipfile inflates these with no output bound and cuts to the declared size after, so
+        # a member that declares 1 byte could fill memory before the byte count sees anything
+        for method in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            with self.subTest(method=method):
+                self.make([('bomb.txt', b'\0' * (2 << 20))], method)
+                patch_field(self.zip, LOCAL, 22, '<L', 1)
+                patch_field(self.zip, CENTRAL, 24, '<L', 1)
+                with mock.patch.object(sites, '_copy', side_effect=AssertionError('read')):
+                    self.assertIn('method %d' % method, self.refused(max_bytes=1000))
 
     def test_a_name_flagged_utf8_that_is_not_is_refused(self):
         self.make([('\u00e9b.txt', b'x')])

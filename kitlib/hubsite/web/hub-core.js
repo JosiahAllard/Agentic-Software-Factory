@@ -9,7 +9,7 @@
   // know leaves the page where it is.
   const ROUTES = { "#home": {section:"home"}, "#questions": {section:"questions"}, "#inbox": {section:"inbox"}, "#todo": {section:"todo"}, "#approvals": {section:"approvals"}, "#more": {section:"more"}, "#schedule": {section:"schedule"},
     "#backlog": {section:"backlog"}, "#stories": {section:"backlog"}, "#parked": {section:"backlog", sfilter:"parked"},
-    "#docs": {section:"docs"}, "#autotasks": {section:"autotasks"}, "#findings": {section:"findings"}, "#info": {section:"info"}, "#usage": {section:"info", infotab:"usage"}, "#agents": {section:"agents"}, "#skills": {section:"skills"}, "#settings": {section:"settings"}, "#landings": {section:"landings"}, "#notices": {section:"info", infotab:"notices"} };
+    "#docs": {section:"docs"}, "#autotasks": {section:"autotasks"}, "#findings": {section:"findings"}, "#info": {section:"info"}, "#usage": {section:"info", infotab:"usage"}, "#agents": {section:"agents"}, "#skills": {section:"skills"}, "#settings": {section:"settings"}, "#reviewers": {section:"reviewers"}, "#landings": {section:"landings"}, "#notices": {section:"info", infotab:"notices"} };
   const route = h => Object.prototype.hasOwnProperty.call(ROUTES, h) ? ROUTES[h] : null;
   try { const it = localStorage.getItem("oq.infotab"); if (it === "usage" || it === "notices") state.infotab = it; } catch(e){}
   Object.assign(state, route(location.hash));
@@ -93,7 +93,7 @@
   const why = e => (e && e.message) || "the hub server refused the write";
   const NOT_READY = "Waiting for the hub server", NOT_READY_WHY = "Nothing has been read from the hub server yet. The line at the top says why when it cannot be reached.";
 
-  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule", "#settings"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs", topm: "home"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
+  try { const f = localStorage.getItem("oq.filter"); if (f) state.filter = f; const sct = localStorage.getItem("oq.section"); if (sct && !["#home", "#inbox", "#todo", "#questions", "#backlog", "#stories", "#usage", "#info", "#agents", "#skills", "#parked", "#docs", "#autotasks", "#findings", "#approvals", "#more", "#schedule", "#settings", "#reviewers"].includes(location.hash)) { state.section = {stories: "backlog", parked: "backlog", usage: "info", pages: "docs", topm: "home"}[sct] || sct; if (sct === "parked") state.sfilter = "parked"; } const sf = localStorage.getItem("oq.sfilter"); if (["current", "parked", "done"].includes(sf) && location.hash !== "#parked") state.sfilter = sf; state.brepo = localStorage.getItem("oq.brepo") || ""; const pd = +localStorage.getItem("oq.period"); if ([1, 7, 30, 90].includes(pd)) state.period = pd; for (const [k, v] of [["bprio", "oq.bprio"], ["bstat", "oq.bstat"]]) { const x = JSON.parse(localStorage.getItem(v) || "null"); if (Array.isArray(x)) state[k] = new Set(x.map(String)); } } catch(e){}
   // An answer's draft is kept in the browser's storage and in the page itself, so it survives a redraw
   // where the browser gives the page no storage.
   const draftKey = id => "oq.draft." + id, drafts = new Map();
@@ -202,6 +202,7 @@
     if (sc === "autotasks" && drewSection !== "autotasks") sched.read = false;     // the schedules are read again each time the section is shown
     if (sc === "findings" && drewSection !== "findings") lint.read = false;        // and so are the findings
     if (sc === "settings" && drewSection !== "settings") sets.read = false;        // and the settings
+    if (sc === "reviewers" && drewSection !== "reviewers") revs.read = false;      // and the demo reviewers
     if (sc === "landings" && drewSection !== "landings") state.lf = lfNew();     // the Landings filters start fresh each visit
     drewSection = sc;
     const inb = q || sc === "inbox";
@@ -231,7 +232,7 @@
     // Parked lives under Backlog: its count is on its tab, and on the Backlog section itself while something is parked.
     $("#n-p").textContent = state.parked.length; $("#n-p").classList.toggle("hot", state.parked.length > 0);
     $("#n-sp").textContent = state.parked.length + " parked"; $("#n-sp").hidden = !state.parked.length;
-    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule" || sc === "settings";
+    $("#repo").hidden = sc === "home" || sc === "landings" || sc === "info" || sc === "agents" || sc === "skills" || sc === "backlog" || sc === "autotasks" || sc === "findings" || sc === "approvals" || sc === "more" || sc === "schedule" || sc === "settings" || sc === "reviewers";
     $("#n-d").textContent = state.pages.length;
     $("#n-l").textContent = state.landings.length;
     schCounts();
@@ -241,7 +242,7 @@
     $("#tabs").hidden = !q; $("#itabs").hidden = sc !== "inbox"; $("#atabs").hidden = sc !== "approvals"; $("#ttabs").hidden = sc !== "todo"; $("#stabs").hidden = $("#brepo").hidden = sc !== "backlog"; $("#ftabs").hidden = sc !== "info"; $("#sctabs").hidden = sc !== "schedule";
     $("#addform").hidden = sc !== "todo" || !ready;
     $("#rec-new").hidden = sc !== "backlog" || !ready;
-    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "settings" ? renderSettings() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
+    sc === "home" ? renderHome() : q ? renderQuestions() : sc === "inbox" ? renderInbox() : sc === "todo" ? renderTodos() : sc === "approvals" ? renderApprovals() : sc === "more" ? renderMore() : sc === "schedule" ? renderSchedule() : sc === "info" ? renderInfo() : sc === "agents" ? renderAgents() : sc === "skills" ? renderSkills() : sc === "settings" ? renderSettings() : sc === "reviewers" ? renderReviewers() : sc === "docs" ? renderDocs() : sc === "landings" ? renderLandings() : sc === "autotasks" ? renderAutotasks() : sc === "findings" ? renderFindings() : renderBacklog();
     // A section with a detail pane keeps its frame when nothing is open (an emptied list too), so the layout never jumps.
     // A phone shows the pane in the list's place, so there it stays hidden until a row opens.
     if (!detailKids.length && hasDetail(sc) && !phone()) detailKids = [dempty];

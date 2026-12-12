@@ -24,7 +24,7 @@ from kitlib.git import cmd as gitcmd
 from kitlib.git import repo as gitrepo
 from kitlib.hubsite import access, auth, backlog, demo, gitsync, httpd, selfrestart, serve
 from kitlib.hubsite import servehealth, servesources, serveviews
-from kitlib.hubsite import tunnel
+from kitlib.hubsite import reviewers, tunnel
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubclient import errors as huberrors
@@ -38,6 +38,8 @@ from tests.hubsite import access_keys as ak
 from tests.hubsite import httpfix
 from tests.hubsite import test_gitsync as gitcase       # its Case: a data work tree on the fake git
 from tests.hubsite.test_store import question
+from tests.hubsite.test_demo import DEMO_AUD, REVIEWER_EMAIL, REVIEWER_NAME
+from tests.hubsite.test_reviewers import write_roster
 from tests.hubsite.httpfix import TIMEOUT, bearer, get, post, send
 
 HEALTH = BASE + '/health'
@@ -2736,7 +2738,11 @@ class TunnelCase(ServeCase):
         self.assertEqual(hub.tunnel, 'off: ' + servehealth.TUNNEL_BIND)
 
     def test_a_third_listener_with_no_api_serves_and_closes_with_the_hub(self):
-        hub = self.build(self.tunnelled._replace(demo=hub_settings.Demo(0)))
+        os.makedirs(self.tokens)
+        write_roster(os.path.join(self.tokens, reviewers.FILE_NAME),
+                     [(REVIEWER_NAME, REVIEWER_EMAIL, [])])
+        hub = self.build(self.tunnelled._replace(demo=hub_settings.Demo(0, DEMO_AUD)))
+        self.assertEqual(self.keyed, [ak.TEAM, ak.TEAM])    # a key source of its own each
         self.assertEqual(len(hub.listeners), 3)
         local, tunnelled, door = hub.listeners
         self.assertIs(tunnelled.api, hub.api)
@@ -2746,9 +2752,19 @@ class TunnelCase(ServeCase):
         hub.start()
         self.assertEqual(httpfix.http_threads(),
                          sorted('hub-http-%d' % lis.port for lis in hub.listeners))
-        r = get(door.port, '/health')
+        self.assertEqual(get(door.port, '/health').status, 403)
+        reviewer = [(tunnel.HEADER, ak.token(ak.KEY_A, ak.claims(aud=[DEMO_AUD],
+                                                                 email=REVIEWER_EMAIL)))]
+        r = send(door.port, 'GET', '/health', reviewer)
         self.assertEqual((r.status, r.json()), (200, {'ok': True}))
-        self.assertEqual(get(door.port, HEALTH, self.owner).status, 404)
+        self.assertEqual(send(door.port, 'GET', HEALTH, reviewer + [bearer(self.owner)]).status,
+                         404)
+        # the owner's Access login opens the tunnel, never the demo
+        self.assertEqual(send(door.port, 'GET', '/health',
+                              [(tunnel.HEADER, ak.token(ak.KEY_A))]).status, 403)
+        # and a reviewer's token never opens the tunnel
+        self.assertEqual(send(tunnelled.port, 'GET', HEALTH, reviewer,
+                              host='hub.example.invalid').status, 403)
         self.assertEqual(get(hub.port, HEALTH, self.owner).json()['demo'],
                          servehealth.DEMO_ON)
         # the tunnel's fixed answer never says it
@@ -2825,12 +2841,28 @@ class TunnelCase(ServeCase):
         self.assertEqual(len(servehealth.status_lines(health, NOW)), 5)
 
 
+# a demo with no owner's Access application: the team alone, so the tunnel stays off
+DEMO_ONLY = hub_settings.Access(ak.TEAM, '', ())
+TUNNEL_NO_AUD = 'the tunnel listener is off: ' + tunnel.NO_AUD
+
+
 class DemoCase(ServeCase):
     """The demo listener in the server's life: built after the others, started and closed with
-    them, never given the Api. What it answers is tests.hubsite.test_demo's."""
+    them, never given the Api, and its roster the Api's. What it answers is
+    tests.hubsite.test_demo's."""
 
-    def demoed(self, settings=None, port=0):
-        return (settings or self.settings)._replace(demo=hub_settings.Demo(port))
+    def demoed(self, settings=None, port=0, aud=DEMO_AUD, access=DEMO_ONLY):
+        return (settings or self.settings)._replace(demo=hub_settings.Demo(port, aud),
+                                                    access=access)
+
+    def build(self, settings=None, **src):
+        src.setdefault('access_keys', lambda team: _Keys())
+        src.setdefault('access_now', lambda: ak.NOW)
+        return ServeCase.build(self, settings, **src)
+
+    def reviewer(self, door, path='/health'):
+        token = ak.token(ak.KEY_A, ak.claims(aud=[DEMO_AUD], email=REVIEWER_EMAIL))
+        return send(door.port, 'GET', path, [(tunnel.HEADER, token)])
 
     def health(self, hub):
         r = get(hub.port, HEALTH, self.owner)
@@ -2840,6 +2872,10 @@ class DemoCase(ServeCase):
     def test_unset_there_is_no_demo_listener_and_health_says_so(self):
         hub = self.build(self.settings)
         self.assertEqual((len(hub.listeners), hub.notes), (1, []))
+        # the roster is made all the same, empty with no note: the owner fills it first
+        self.assertIsInstance(hub.api.reviewers, reviewers.Roster)
+        self.assertEqual(hub.api.reviewers.path, os.path.join(self.tokens, reviewers.FILE_NAME))
+        self.assertEqual(hub.api.reviewers.listing(), [])
         hub.start()
         self.assertEqual(self.health(hub)['demo'],
                          servehealth.DEMO_OFF % servehealth.DEMO_UNSET)
@@ -2849,9 +2885,10 @@ class DemoCase(ServeCase):
         port = self.taken_port()
         hub = self.build(self.demoed(port=port))
         self.assertEqual(len(hub.listeners), 1)
-        self.assertEqual(len(hub.notes), 1, hub.notes)
-        self.assertTrue(hub.notes[0].startswith(
-            'the demo listener is off: cannot listen on 127.0.0.1:%d: ' % port), hub.notes[0])
+        self.assertEqual(len(hub.notes), 2, hub.notes)
+        self.assertEqual(hub.notes[0], TUNNEL_NO_AUD)
+        self.assertTrue(hub.notes[1].startswith(
+            'the demo listener is off: cannot listen on 127.0.0.1:%d: ' % port), hub.notes[1])
         hub.start()
         for token in (self.owner, self.agent):
             r = get(hub.port, HEALTH, token)
@@ -2863,34 +2900,111 @@ class DemoCase(ServeCase):
 
     def test_status_lines_print_the_demo_line_after_the_tunnel(self):
         taken = self.taken_port()
-        for settings, line in ((self.demoed(), 'demo: on'),
-                               (self.settings, 'demo: off: hub.demo is not set'),
-                               (self.demoed(port=taken), 'demo: off: ' + servehealth.DEMO_BIND)):
+        unset, no_aud = 'tunnel: off: ' + tunnel.UNSET, 'tunnel: off: ' + tunnel.NO_AUD
+        for settings, tunnel_line, line in (
+                (self.demoed(), no_aud, 'demo: on'),
+                (self.settings, unset, 'demo: off: hub.demo is not set'),
+                (self.demoed(port=taken), no_aud, 'demo: off: ' + servehealth.DEMO_BIND),
+                (self.demoed(aud=''), no_aud, 'demo: off: ' + demo.NO_AUD)):
             with self.subTest(line=line):
                 hub = self.build(settings)
                 hub.start()
                 said = servehealth.status_lines(self.health(hub), NOW)
                 self.assertIs(hub.close(), True)
-                self.assertEqual(said[-2:], ['tunnel: off: ' + tunnel.UNSET, line], said)
+                self.assertEqual(said[-2:], [tunnel_line, line], said)
         # an older server's answer, without the field: no line
         self.assertEqual(servehealth.status_lines({'revision': 1, 'git': None, 'backlog': None,
                                                    'tunnel': 'on'}, NOW)[-1], 'tunnel: on')
 
+    def test_settings_the_demo_cannot_serve_are_a_note_and_a_fixed_reason(self):
+        for settings, phrase in (
+                (self.demoed(aud=''), demo.NO_AUD),
+                (self.demoed(access=hub_settings.Access()), demo.NO_TEAM),
+                (self.demoed(access=hub_settings.Access(ak.TEAM, DEMO_AUD, ())), demo.SAME_AUD)):
+            with self.subTest(phrase=phrase):
+                hub = self.build(settings)
+                self.assertEqual(len(hub.listeners), 1)
+                self.assertIn('the demo listener is off: ' + phrase, hub.notes)
+                hub.start()
+                self.assertEqual(self.health(hub)['demo'], servehealth.DEMO_OFF % phrase)
+                self.assertIs(hub.close(), True)
+
+    def test_a_demo_that_cannot_be_made_names_the_class_and_the_hub_serves(self):
+        def keys(team):
+            raise RuntimeError('a key maker failed in %s' % SECRET)
+        hub = self.build(self.demoed(), access_keys=keys)
+        self.assertEqual(len(hub.listeners), 1)
+        self.assertIn('the demo listener is off: it could not be made (RuntimeError)', hub.notes)
+        for note in hub.notes:
+            self.assertNotIn(SECRET, note)
+        hub.start()
+        self.assertEqual(self.health(hub)['demo'], servehealth.DEMO_OFF % servehealth.DEMO_FAILED)
+        self.assertIs(hub.close(), True)
+
+    def test_the_owner_adds_and_removes_a_reviewer_on_the_hub_and_the_door_follows(self):
+        hub = self.build(self.demoed())
+        door = hub.listeners[-1]
+        self.assertIn(serve.DEMO_ON_NOTE % door.url, hub.notes)
+        hub.start()
+        self.assertEqual(self.reviewer(door).status, 403)       # an empty roster: nobody
+        r = post(hub.port, BASE + '/demo/reviewers',
+                 {'email': REVIEWER_EMAIL, 'projects': ['alpha']}, self.owner)
+        self.assertEqual(r.status, 200, r.body)
+        name = r.json()['name']
+        self.assertEqual(self.reviewer(door).status, 200)
+        # an agent sees no reviewer and changes none
+        r = get(hub.port, BASE + '/demo/reviewers', self.agent)
+        self.assertEqual((r.status, r.code()), (403, 'forbidden'))
+        self.assertNotIn(REVIEWER_EMAIL.encode('ascii'), r.body)
+        r = post(hub.port, BASE + '/demo/reviewers/%s/delete' % name, {}, self.owner)
+        self.assertEqual(r.status, 200, r.body)
+        self.assertEqual(self.reviewer(door).status, 403)
+        self.assertIs(hub.close(), True)
+        for _, text in self.lines:
+            self.assertNotIn(REVIEWER_EMAIL, text)
+
+    def test_a_roster_file_it_cannot_read_is_a_note_and_an_empty_roster(self):
+        os.makedirs(self.tokens)
+        with open(os.path.join(self.tokens, reviewers.FILE_NAME), 'w') as f:
+            f.write('not a roster')
+        hub = self.build(self.demoed())
+        self.assertIn(reviewers.UNREADABLE_NOTE % 'not a reviewer list', hub.notes)
+        self.assertEqual(hub.api.reviewers.emails(), ())
+        hub.start()
+        self.assertEqual(self.reviewer(hub.listeners[-1]).status, 403)
+        self.assertNotIn(serve.DEMO_EMPTY_NOTE, hub.notes)      # the file's own note says it
+
+    def test_a_demo_on_over_an_empty_roster_says_nobody_gets_in(self):
+        hub = self.build(self.demoed())
+        self.assertEqual(hub.notes[-2:], [serve.DEMO_ON_NOTE % hub.listeners[-1].url,
+                                          serve.DEMO_EMPTY_NOTE])
+        self.assertIs(hub.close(), True)
+        # a listed reviewer, or no demo at all: no such note
+        for settings in (self.stored(os.path.join(self.root, 'artifacts')), self.settings):
+            with self.subTest(demo=settings.demo is not None):
+                hub = self.build(settings)
+                self.assertNotIn(serve.DEMO_EMPTY_NOTE, hub.notes)
+                self.assertIs(hub.close(), True)
+
     def stored(self, folder, kinds=None, port=0):
-        """Demo settings whose artifact store is at `folder`."""
-        return self.settings._replace(demo=hub_settings.Demo(port, hub_settings.Artifacts(
+        """Demo settings whose artifact store is at `folder`, and a reviewer on the roster."""
+        os.makedirs(self.tokens, exist_ok=True)
+        write_roster(os.path.join(self.tokens, reviewers.FILE_NAME),
+                     [(REVIEWER_NAME, REVIEWER_EMAIL, ['alpha'])])
+        settings = self.demoed(port=port)
+        return settings._replace(demo=settings.demo._replace(artifacts=hub_settings.Artifacts(
             folder, 1 << 20, 4 << 20, kinds)))
 
     def demo_page(self, hub):
-        door = hub.listeners[-1]
-        return get(door.port, '/', None)
+        return self.reviewer(hub.listeners[-1], demo.PAGE_PATH)
 
     def test_an_artifact_store_is_served_by_the_demo_with_a_note(self):
         folder = os.path.join(self.root, 'artifacts')
         hub = self.build(self.stored(folder))
         self.assertEqual(len(hub.listeners), 2)
-        self.assertEqual(len(hub.notes), 2, hub.notes)
-        self.assertEqual(hub.notes[0], serve.DEMO_STORE_ON_NOTE % gitrepo.real(folder))
+        self.assertEqual(len(hub.notes), 3, hub.notes)
+        self.assertEqual(hub.notes[0], TUNNEL_NO_AUD)
+        self.assertEqual(hub.notes[1], serve.DEMO_STORE_ON_NOTE % gitrepo.real(folder))
         self.assertTrue(os.path.isdir(folder))
         hub.start()
         self.assertEqual(self.demo_page(hub).status, 200)
@@ -2910,7 +3024,7 @@ class DemoCase(ServeCase):
             with self.subTest(what=what):
                 hub = self.build(settings)
                 self.assertEqual(len(hub.listeners), 2)
-                self.assertTrue(hub.notes[0].startswith(serve.DEMO_STORE_OFF_NOTE % ''),
+                self.assertTrue(hub.notes[1].startswith(serve.DEMO_STORE_OFF_NOTE % ''),
                                 hub.notes)
                 hub.start()
                 r = self.demo_page(hub)
@@ -2925,8 +3039,9 @@ class DemoCase(ServeCase):
         folder = os.path.join(self.root, 'artifacts')
         hub = self.build(self.stored(folder, port=port))
         self.assertEqual(len(hub.listeners), 1)
-        self.assertEqual(len(hub.notes), 1, hub.notes)
-        self.assertTrue(hub.notes[0].startswith(serve.DEMO_OFF_NOTE % ''), hub.notes)
+        self.assertEqual(len(hub.notes), 2, hub.notes)
+        self.assertEqual(hub.notes[0], TUNNEL_NO_AUD)
+        self.assertTrue(hub.notes[1].startswith(serve.DEMO_OFF_NOTE % ''), hub.notes)
         self.assertFalse(os.path.exists(folder))
         self.assertIs(hub.close(), True)
 

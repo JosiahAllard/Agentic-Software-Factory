@@ -15,17 +15,25 @@ them (`not_available`; `forbidden` in a session the launcher marked), never read
 token. The guard already denies them to agents by name (its hub-mcp rule, kitlib/guard/hub.py
 OWNER_MCP_TOOLS); shipping the tools themselves is still to come (GUARD_WAIT says so).
 
+The demo tools (demo_versions, demo_publish) call the loopback listener's own demo admin routes
+(kitlib.hubsite.demoadmin, never served on the tunnel), not the api's; demo_publish streams a
+build's file to the demo artifact store.
+
 A refusal, a hub that is not running, or anything else that goes wrong comes back as a tool result
 with isError true and {ok: false, error: {code, message, field}}, never as a crashed server.
 
 Server(port, tokens, ask, marked, load_settings).handle(message) -> the response (or None for a
 notification); serve(server, rfile, wfile) runs it over two binary streams until rfile ends.
 """
+import hashlib
+import json
 import os
 import traceback
 
 from kitlib import hubvalidate, mcpwire
 from kitlib.mcpwire import ToolError
+from kitlib.guard import prepush
+from kitlib.ownerfiles import approvals as ownerapprovals
 from kitlib.ownerfiles import request as ownerrequest
 from kitlib.config.types import ConfigError
 from kitlib.hubmcp import OWNER_ONLY, SERVER_NAME
@@ -44,6 +52,11 @@ LISTS = ("questions", "todos", "stories", "pages")
 VIEWS = ("notices", "repos", "usage", "agents")
 ANY, AGENT = hubclient.ANY, hubclient.AGENT
 PAGE_SUFFIXES = (".html", ".htm")                           # the files hub_page_publish reads
+DEMO_PATH = "/demo/versions"            # kitlib.hubsite.demoadmin.VERSIONS_PATH, below BASE
+CHUNK = 1 << 20                         # bytes read from the file at a time
+TOO_LARGE = ("its settings may be newer than the running server's: restart it, tools/hub.py "
+             "restart")
+STORE_OFF = "the demo artifact store is off (hub.demo.artifacts, docs/hub-serving.md)"
 GUARD_WAIT = ("the guard already denies them to agents by name, but the tools themselves are not "
               "shipped yet")
 INSTRUCTIONS = ("The Action Hub on this machine (docs/hub-mcp.md): read tools for its questions, "
@@ -330,6 +343,32 @@ TOOLS = {
               "from": {"type": "string", "description": "Your launcher session key. The hub "
                                                         "refuses any other value (invalid)."}},
              ["kind", "state_path", "from"]), "POST", "/handoffs", AGENT),
+    "demo_versions": (
+        "The demo artifact store's versions (GET /demo/versions, the local listener only), as "
+        "{ok, projects: [{project, repo, versions: [manifest]}]}, newest first; not_found when "
+        "the store is off. Read it before demo_publish.",
+        _obj({}), "GET", DEMO_PATH, ANY),
+    "demo_publish": (
+        "Publishes one build of a project to the demo artifact store (POST /demo/versions, the "
+        "local listener only), read from the file at path: publish at a milestone or when the "
+        "owner says to, never per commit, and read demo_versions first. A version is never "
+        "replaced (conflict), and the store takes at most a few versions of one project a day "
+        "(busy, with when the next may go). The file is hashed here and its sha256 checked at "
+        "both ends; repo is the checkout's origin. The answer is the stored manifest.",
+        _obj({"project": {"type": "string", "description": "The project's name in the store."},
+              "version": {"type": "string", "description": "The new version's name."},
+              "kind": {"type": "string", "description": "What the file is: one of the store's "
+                                                        "kinds (download, site)."},
+              "path": {"type": "string", "description": "The absolute path of the build's file, "
+                                                        "where the build wrote it."},
+              "changes": {"type": "array", "items": {"type": "string"},
+                          "description": "What changed since the last version, one line each."},
+              "checkout": {"type": "string", "description": "The absolute path of the git "
+                                                            "checkout the build came from: its "
+                                                            "origin names the repo."},
+              "entry": {"type": "string", "description": "A site's start page inside it."}},
+             ["project", "version", "kind", "path", "changes", "checkout"]),
+        "POST", DEMO_PATH, AGENT),
 }
 assert not set(TOOLS) & set(OWNER_ONLY)
 # a POST below no {id} that can still replace a document: publishing over a page
@@ -365,6 +404,38 @@ def _inside(path, folder):
         return os.path.commonpath([p, f]) == f
     except ValueError:                          # two drives: never inside
         return False
+
+
+def _secret_tail(real):
+    """True when a tail of the path `real` (its last part, its last two, ...) is one
+    kitlib.guard.prepush.is_secret_path calls secret, as if a checkout's top were above it."""
+    parts = [p for p in real.replace("\\", "/").split("/") if p]
+    return any(prepush.is_secret_path("/".join(parts[i:])) for i in range(len(parts)))
+
+
+def _sha256_size(path):
+    """(hex sha256, size) of the file `path`, read in CHUNK pieces."""
+    digest, size = hashlib.sha256(), 0
+    with open(path, "rb") as f:
+        for piece in iter(lambda: f.read(CHUNK), b""):
+            digest.update(piece)
+            size += len(piece)
+    return digest.hexdigest(), size
+
+
+def _upload_chunks(line, path, size):
+    """The upload's body: `line`, then at most `size` bytes of the file `path` (a file that grew
+    since it was hashed sends its hashed length; one that shrank sends less, and the hub refuses
+    the short body)."""
+    yield line
+    with open(path, "rb") as f:
+        left = size
+        while left > 0:
+            piece = f.read(min(CHUNK, left))
+            if not piece:
+                return
+            left -= len(piece)
+            yield piece
 
 
 def _error(code, message, field=None, **more):
@@ -490,8 +561,13 @@ class Server:
     def _readable(self, path, field, what, first=None):
         """The real path of the file `path` (argument `field`) this process may read for `what`,
         or ToolError (invalid, field): absolute, `first(real)` (a why or None) passed, and never
-        inside the hub's token folder or its store, judged by its real path (links and
-        junctions followed)."""
+        inside the hub's token folder, its store or the demo artifact store, judged by its real
+        path (links and junctions followed). The artifact store is closed because a version is
+        published from the build that made it: a payload copied out of the store would republish
+        one project's file under another repo, and the folder holds other uploads' staging. Nor
+        is it a file the push guard calls secret (kitlib.guard.prepush.is_secret_path: a machine
+        settings local.json, or a hub token folder beside it), asked of each tail of the real
+        path, since demo_publish sends the file off this process."""
         def refuse(why):
             raise ToolError("invalid", "%s %s: %s" % (field, path, why), field)
         if not isinstance(path, str) or not os.path.isabs(path):
@@ -501,14 +577,19 @@ class Server:
         if why:
             refuse(why)
         try:
+            settings = self.load_settings()
+            artifacts = getattr(getattr(settings, "demo", None), "artifacts", None)
             closed = [("the hub's token folder", self.tokens or hubtoken.folder()),
-                      ("the hub store", getattr(self.load_settings(), "store", None))]
+                      ("the hub store", getattr(settings, "store", None)),
+                      ("the demo artifact store", getattr(artifacts, "dir", None))]
         except (ConfigError, OSError, ValueError) as e:
-            refuse("cannot tell where the hub keeps its tokens and store (%s), so it is not read"
+            refuse("cannot tell where the hub keeps its tokens and stores (%s), so it is not read"
                    % type(e).__name__)
         for name, folder in closed:
             if folder and _inside(real, os.path.realpath(folder)):
                 refuse("is inside %s, which %s is never read from" % (name, what))
+        if _secret_tail(real):
+            refuse("is a machine settings or hub token file, which %s is never read from" % what)
         return real
 
     def _t_hub_page_publish(self, a):
@@ -553,6 +634,74 @@ class Server:
         except ownerrequest.RequestError as e:
             raise ToolError("invalid", e.message, e.field)
         return ownerrequest.request(self.client(), body)
+
+    def _t_demo_publish(self, a):
+        """One version to the demo artifact store, through the local listener's raw upload route
+        (kitlib.hubsite.demoadmin): one JSON line, then the file's bytes. The file and the
+        checkout are judged as html_file is (_readable). What the store would refuse at once is
+        refused here before the upload: a store that is off (the hub's own answer: GET
+        /demo/versions is not_found, so no setting is copied here), and, from the machine's hub
+        settings when they name the store, a file over its max_file or a kind it has switched
+        off. The file is hashed here, the store hashes what arrives and refuses a mismatch, and
+        the manifest it answers must carry this digest and size."""
+        def suffix(real):
+            return None if os.path.isfile(real) else "must be a file (its real path is %s)" % real
+        path = self._readable(a["path"], "path", "a demo version", suffix)
+        checkout = self._readable(a["checkout"], "checkout", "a demo version")
+        settings = self.load_settings()
+        limits = getattr(getattr(settings, "demo", None), "artifacts", None)
+        if limits is not None:
+            size = os.path.getsize(path)
+            if size > limits.max_file:
+                raise ToolError("invalid", "%s is %d bytes; the demo artifact store takes at most "
+                                "%d" % (path, size, limits.max_file), "size")
+            if limits.kinds is not None and a["kind"] not in limits.kinds:
+                raise ToolError("invalid", "kind %s is switched off in the demo artifact store "
+                                "(it takes %s)" % (a["kind"], ", ".join(limits.kinds)), "kind")
+        repo, why = ownerapprovals.remote_id(checkout)
+        if repo is None:
+            raise ToolError("invalid", "checkout %s: its origin names no repo: %s"
+                            % (checkout, why), "checkout")
+        c = self.client()
+        try:
+            c.get(DEMO_PATH, ANY)
+        except huberrors.Refused as e:
+            if e.status == 404:
+                raise ToolError("invalid", STORE_OFF)
+            raise
+        try:
+            sha256, size = _sha256_size(path)
+        except OSError as e:
+            raise ToolError("invalid", "cannot read path %s: %s" % (path, type(e).__name__),
+                            "path")
+        meta = {"project": a["project"], "version": a["version"], "kind": a["kind"],
+                "filename": os.path.basename(path), "sha256": sha256, "changes": a["changes"],
+                "repo": repo}
+        if "entry" in a:
+            meta["entry"] = a["entry"]
+        line = (json.dumps(meta) + "\n").encode("utf-8")
+        if len(line) > localask.META_MAX:
+            raise ToolError("invalid", "the version's details (changes above all) come to %d "
+                            "bytes; at most %d" % (len(line), localask.META_MAX), "changes")
+        try:
+            got = c.upload(DEMO_PATH, AGENT, localask.UPLOAD_TYPE, _upload_chunks(line, path, size),
+                           len(line) + size)
+        except huberrors.UploadCut as e:
+            # its 413 comes before the body is read, and past httpd's LINGER_BYTES the rest
+            # is never read: the connection is cut and the answer lost
+            raise ToolError("invalid", "%s: most likely the running hub's cap is smaller than "
+                            "its settings say (%s)" % (e, TOO_LARGE), "size")
+        except huberrors.Refused as e:
+            if e.status == 413:
+                raise ToolError("invalid", "the hub refused the upload as too large (%s)"
+                                % TOO_LARGE, "size")
+            raise
+        manifest = got.get("manifest") if isinstance(got, dict) else None
+        if (not isinstance(manifest, dict) or manifest.get("sha256") != sha256
+                or manifest.get("size") != size):
+            raise ToolError("client", "the hub's answer does not name the file sent (sha256 %s, "
+                            "%d bytes): %s" % (sha256, size, json.dumps(manifest)[:300]), "sha256")
+        return got
 
     # ---------------------------------------------------------------- JSON-RPC
     def known(self, name):

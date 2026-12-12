@@ -343,5 +343,72 @@ class RootTest(unittest.TestCase):
         self.assertEqual(store.limits.kinds, artifacts.KINDS)
 
 
+class DayBoundTest(StoreCase):
+    NOW = 1765400000.0
+
+    def test_the_bound_counts_a_rolling_day_and_says_when_the_next_may_go(self):
+        for i in range(3):
+            self.publish(version='1.%d' % i, now=self.NOW + i * 3600)
+        with self.assertRaises(artifacts.TooMany) as cm:
+            self.publish(version='1.3', now=self.NOW + 5 * 3600)
+        self.assertEqual(cm.exception.field, 'version')
+        self.assertIsInstance(cm.exception, artifacts.PublishRefused)
+        self.assertEqual(cm.exception.retry_after, artifacts.DAY_S - 5 * 3600)
+        self.assertIsNone(self.store.open_payload('puzzlebox', '1.3'))
+        # another project has its own bound
+        self.publish(project='other', version='1.0', now=self.NOW + 5 * 3600)
+        # the oldest leaves the window a day after it was made: one more may go then
+        self.publish(version='1.3', now=self.NOW + artifacts.DAY_S + 1)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.4', now=self.NOW + artifacts.DAY_S + 2)
+        self.assertEqual(artifacts.Limits(1, 1, None).max_per_day, 3)
+
+    def test_a_refused_upload_is_not_read(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, None, 1))
+        self.publish(store=store, now=self.NOW)
+        reader = Reader(b'game bytes')
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='2.0', store=store, stream=reader, now=self.NOW + 60)
+        self.assertEqual(reader.asked, [])
+        self.assertEqual(self.folders(), ['.staging', 'puzzlebox',
+                                          os.path.join('puzzlebox', '1.0')])
+
+    def test_the_bound_is_checked_again_under_the_lock(self):
+        store = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, None, 1))
+        data = b'game bytes'
+
+        class Racing(object):
+            """A stream that lets another publish land while it is being staged."""
+            def __init__(inner):
+                inner.buf = io.BytesIO(data)
+                inner.raced = False
+
+            def read(inner, n=-1):
+                if not inner.raced:
+                    inner.raced = True
+                    self.publish(version='0.9', store=store, now=self.NOW)
+                return inner.buf.read(n)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.0', store=store, stream=Racing(), now=self.NOW + 1)
+        self.assertEqual([m['version'] for _, _, ms in store.projects() for m in ms], ['0.9'])
+        self.assertNotIn(os.path.join('puzzlebox', '1.0'), self.folders())
+
+    def test_every_kind_counts_a_switched_off_one_too(self):
+        self.publish(version='1.0', now=self.NOW)
+        self.publish(version='1.1', now=self.NOW)
+        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, ('site',)))
+        self.publish(version='1.2', store=off, kind='site', entry='web/index.html', data=SITE,
+                     filename='site.zip', now=self.NOW)
+        with self.assertRaises(artifacts.TooMany):
+            self.publish(version='1.3', store=off, kind='site', entry='web/index.html',
+                         data=SITE, filename='site.zip', now=self.NOW)
+
+    def test_a_bound_under_one_is_no_store(self):
+        for bad in (0, -1, 1.5, True, None, '3'):
+            with self.subTest(max_per_day=bad):
+                with self.assertRaises(artifacts.StoreRefused):
+                    artifacts.Store(self.root, artifacts.Limits(1, 1, None, bad))
+
+
 if __name__ == '__main__':
     unittest.main()

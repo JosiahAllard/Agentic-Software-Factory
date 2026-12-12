@@ -182,8 +182,10 @@ listener stays off) and different from `access.aud`; absent or null, there is no
 `artifacts` (optional) is the demo artifact store (`kitlib.demosite.artifacts`): `dir` (required,
 absolute, outside every git work tree; a folder in one, or one that cannot be made, is a start-up
 note and the demo serves with no store), `max_file_mib` (default 2048), `max_total_mib` (default
-20480) and `kinds` (the kinds served and published, `download` and `site`; unset: both; an unknown
-word is a start-up note). Set each only once every kit copy on the machine knows it: an older copy
+20480), `kinds` (the kinds served and published, `download` and `site`; unset: both; an unknown
+word is a start-up note) and `max_versions_per_day` (1-1000, default 3: the versions one project
+may publish in any 24 hours, every kind counted; past it a publish is refused with a
+Retry-After). Set each only once every kit copy on the machine knows it: an older copy
 refuses the whole `hub` key, so every one of its hub-settings readers fails (the
 backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 

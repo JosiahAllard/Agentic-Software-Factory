@@ -1754,5 +1754,166 @@ class StrongPairCase(httpfix.ListenerCase):
         self.assertEqual(get(local.port, path).status, 403)
 
 
+# ------------------------------------------------------------------ uploads (RawRoute)
+UPLOAD = BASE + '/upload-test'
+OCTETS = 'application/octet-stream'
+
+
+class UploadCase(httpfix.ListenerCase):
+    """A RawRoute: its POST's headers are checked with the route's own type and cap, then the
+    handler reads the body itself through request.stream."""
+
+    def raw_listener(self, handler=None, max_body=1 << 16, **kw):
+        self.seen = []                  # (role, bytes read, .left, .short, reads counted)
+
+        def read_all(request):
+            lis = self.lis
+            data = request.stream.read()
+            self.seen.append((request.role, data, request.stream.left, request.stream.short,
+                              lis.await_reads(1, 0), request.body))
+            return httpd.json_response(200, {'ok': True, 'n': len(data)})
+        self.lis = self.listener(routes={('POST', UPLOAD): httpd.RawRoute(
+            handler or read_all, OCTETS, max_body)}, **kw)
+        return self.lis
+
+    def upload(self, lis, body, ctype=OCTETS, token=None, extra=()):
+        head = [('Content-Type', ctype), ('Origin', 'http://127.0.0.1:%d' % lis.port)]
+        if token is not False:
+            head.append(httpfix.bearer(token or self.agent))
+        return send(lis.port, 'POST', UPLOAD, head + list(extra), body)
+
+    def test_the_handler_reads_exactly_the_body_and_it_is_counted_as_a_read(self):
+        lis = self.raw_listener()
+        body = bytes(range(256)) * 40
+        r = self.upload(lis, body)
+        self.assertEqual((r.status, r.json()['n']), (200, len(body)), r.body)
+        self.assertEqual(self.seen, [(AGENT, body, 0, False, True, None)])
+        self.assertFalse(lis.await_reads(1, 0))
+        self.assertEqual(self.upload(lis, b'').json()['n'], 0)
+
+    def test_the_route_has_its_own_content_type_and_json_is_refused_there(self):
+        lis = self.raw_listener()
+        for ctype in ('application/json', 'text/plain', 'application/octet-streamx', ''):
+            with self.subTest(ctype=ctype):
+                r = self.upload(lis, b'{}', ctype)
+                self.assertEqual((r.status, r.json()['error']['field']), (415, 'content-type'))
+        self.assertEqual(self.upload(lis, b'x', 'Application/Octet-Stream; q=1').status, 200)
+        # and every other write still takes JSON alone
+        r = send(lis.port, 'POST', TODOS, [httpfix.bearer(self.owner), ('Content-Type', OCTETS),
+                                           ('Origin', 'http://127.0.0.1:%d' % lis.port)], b'{}')
+        self.assertEqual(r.status, 415)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_the_route_has_its_own_cap_above_or_below_the_listeners(self):
+        lis = self.raw_listener(max_body=100)
+        self.assertEqual(self.upload(lis, b'x' * 100).status, 200)
+        r = self.upload(lis, b'x' * 101)
+        self.assertEqual((r.status, r.json()['error']['field']), (413, 'body'))
+        big = self.raw_listener(max_body=1 << 16)
+        big.max_body = 64               # the listener's own cap is for JSON writes only
+        self.assertEqual(self.upload(big, b'x' * 1000).status, 200)
+        self.assertEqual(len(self.seen), 1)
+
+    def test_the_other_write_rules_hold_before_the_handler(self):
+        lis = self.raw_listener()
+        r = send(lis.port, 'POST', UPLOAD, [('Content-Type', OCTETS), httpfix.bearer(self.agent),
+                                            ('Origin', 'http://evil.example')], b'x')
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'origin'))
+        r = self.upload(lis, b'x', extra=[('Transfer-Encoding', 'chunked')])
+        self.assertEqual(r.status, 411)
+        r = self.upload(lis, b'x', extra=[('Content-Length', 'x1')])
+        self.assertEqual(r.status, 400)
+        self.assertEqual(self.seen, [])
+
+    def test_a_body_shorter_than_its_length_reads_short(self):
+        lis = self.raw_listener()
+        head = ('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\n'
+                'Content-Type: %s\r\nOrigin: http://127.0.0.1:%d\r\nContent-Length: 40\r\n'
+                '\r\n' % (UPLOAD, lis.port, self.agent, OCTETS, lis.port))
+        answer = httpfix.raw(lis.port, head.encode('ascii') + b'0123456789')
+        self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer[:40])
+        self.assertEqual(self.seen, [(AGENT, b'0123456789', 30, True, True, None)])
+
+    def test_readline_and_discard(self):
+        got = []
+
+        def handler(request):
+            s = request.stream
+            got.append((s.readline(8), s.readline(100), s.left))
+            s.discard()
+            got.append((s.left, s.read(10)))
+            return httpd.json_response(200, {'ok': True})
+        lis = self.raw_listener(handler, 1 << 20)
+        body = b'{"a":1}\n' + b'p' * 300000
+        self.assertEqual(self.upload(lis, body).status, 200)
+        self.assertEqual(got, [(b'{"a":1}\n', b'p' * 100, 300000 - 100), (0, b'')])
+
+    def test_a_handler_that_reads_nothing_is_still_answered(self):
+        lis = self.raw_listener(lambda request: httpd.refusal(403, 'forbidden', 'no', 'role'),
+                                1 << 20)
+        for _ in range(3):
+            r = self.upload(lis, b'x' * 200000, token=False)
+            self.assertEqual((r.status, r.json()['error']['field']), (403, 'role'))
+        self.assertEqual(self.errors(), [])
+
+    def test_an_upload_cut_by_the_closing_door_is_503_store(self):
+        cut = []
+
+        def handler(request):
+            try:
+                while request.stream.read(1024):
+                    pass
+            except httpd.StreamClosed:
+                cut.append(True)
+                raise
+            return httpd.json_response(200, {'ok': True})
+        lis = self.raw_listener(handler)
+        s = self.connect(lis)
+        s.sendall(('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nAuthorization: Bearer %s\r\n'
+                   'Content-Type: %s\r\nOrigin: http://127.0.0.1:%d\r\nContent-Length: 4000\r\n'
+                   '\r\n' % (UPLOAD, lis.port, self.agent, OCTETS, lis.port)).encode('ascii')
+                  + b'x' * 100)
+        self.assertTrue(lis.await_reads(1, TIMEOUT))
+        self.assertFalse(lis.drain(0))
+        lis.close_door()
+        self.assertTrue(lis.drain(TIMEOUT), 'an upload that never came kept the drain waiting')
+        answer = httpfix.read_all(s)
+        self.assertTrue(answer.startswith(b'HTTP/1.1 503 '), answer[:40])
+        self.assertIn(httpd.CLOSING.encode('ascii'), answer)
+        self.assertIn(b'"code":"store"', answer)
+        self.assertEqual(cut, [True])
+        self.assertTrue(issubclass(httpd.StreamClosed, Exception))
+        self.assertFalse(issubclass(httpd.StreamClosed, OSError))
+        self.assertEqual(self.errors(), [])
+
+    def test_a_closed_door_refuses_an_upload_before_its_handler(self):
+        lis = self.raw_listener()
+        s = self.connect(lis)
+        lis.close_door()
+        try:
+            s.sendall(('POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: 1\r\n\r\nx'
+                       % (UPLOAD, lis.port)).encode('ascii'))
+            answer = httpfix.read_all(s)
+        except OSError:                 # no longer accepted: the connection was reset
+            answer = b''
+        self.assertTrue(answer.startswith(b'HTTP/1.1 503 ') or answer == b'', answer[:40])
+        self.assertEqual(self.seen, [])
+
+    def test_an_upload_is_no_slow_line(self):
+        with mock.patch.object(httpd, '_clock', StepClock(httpd.SLOW_S + 1)):
+            lis = self.raw_listener()
+            self.upload(lis, b'x' * 10)
+            get(lis.port, HEALTH, self.agent)
+            lis.stop(TIMEOUT)
+        self.assertEqual([t for level, t in self.lines if level == 'slow'],
+                         ['slow GET %s %.2fs' % (HEALTH, httpd.SLOW_S + 1)])
+
+    def test_a_raw_route_under_another_method_is_a_plain_route(self):
+        lis = self.listener(routes={('GET', UPLOAD): httpd.RawRoute(
+            lambda request: httpd.json_response(200, {'stream': request.stream is None}),
+            OCTETS, 10)})
+        self.assertEqual(get(lis.port, UPLOAD, self.agent).json(), {'stream': True})
+
+
 if __name__ == '__main__':
     unittest.main()

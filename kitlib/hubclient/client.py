@@ -22,6 +22,9 @@ hub_client(port)  a Client of the token folder, with HUB_SITE_TIMEOUT_S per call
 
 Client(port, tokens, via=localask.VIA_CLI)
   get(path, role, query), post(path, role, body)   one call; `path` is below hubvalidate.BASE
+  upload(path, role, content_type, chunks, length, timeout)   one POST of raw bytes
+                                        (localask.ask's `upload`), each socket step waiting up
+                                        to `timeout` (localask.UPLOAD_TIMEOUT_S)
   listing(collection, status, repo)     the items of GET /<collection>
   pending(for_key)                      the items of GET /pending (for_key: only that session
                                         key's)
@@ -121,6 +124,17 @@ class Client(object):
 
     def post(self, path, role, body=None):
         return self.call('POST', path, role, {} if body is None else body)
+
+    def upload(self, path, role, content_type, chunks, length,
+               timeout=localask.UPLOAD_TIMEOUT_S):
+        """POST `length` bytes from the iterable `chunks` as `content_type`; the answer as call
+        gives it."""
+        extra = {} if self.via == localask.VIA_CLI else {'via': self.via}
+        status, obj = self._ask(self.port, 'POST', _path(path), self.token(role), None, timeout,
+                                upload=(content_type, chunks, length), **extra)
+        if status != 200 or obj.get('ok') is False:
+            raise Refused(status, obj)
+        return obj
 
     def listing(self, collection, status=None, repo=None, role=ANY):
         got = self.get('/' + collection, role, {'status': status, 'repo': repo})

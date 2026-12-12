@@ -32,6 +32,7 @@
   tunnel   the listener a tunnel program points at: its Cloudflare Access gate, its write source
   demo     the reviewers' demo listener: no Api, no hub role; it lets in only a reviewer on the roster
   reviewers the demo's reviewer roster: each reviewer's email, pseudonym and projects, in the token folder
+  demoadmin the local listener's demo version routes: an agent's streamed publish and the version list
   push     the push notifications: an answer or a done to-do told to its session
   jobs     the timed jobs' runner (the jobs: hubjobs): thread, cadence, failures in health
   plugin_job the timed job that refreshes the pm-kit plugin export when kit main moves

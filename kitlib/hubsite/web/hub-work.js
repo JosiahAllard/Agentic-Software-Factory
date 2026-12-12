@@ -42,14 +42,23 @@
   // It is pinned to the version the card shows (`v`), so an item changed since it was drawn is refused, not removed unseen.
   function delButton(path, st, v, label = "Delete", done = "deleted"){
     const del = el("button", {class:"link danger", type:"button", text: label});
-    let armed = false;
-    del.addEventListener("click", async () => {
-      if (!armed) { armed = true; del.textContent = "Confirm " + label.toLowerCase(); return; }
+    const step = twoStep(() => { del.textContent = "Confirm " + label.toLowerCase(); }, () => { del.textContent = label; }, async () => {
       del.disabled = true;
       try { await write(path, pinAt(v)); }
-      catch (err) { del.disabled = false; armed = false; del.textContent = label; st.className = "status err"; st.textContent = "Not " + done + ": " + why(err) + "."; }
+      catch (err) { del.disabled = false; step.reset(); st.className = "status err"; st.textContent = "Not " + done + ": " + why(err) + "."; }
     });
+    del.addEventListener("click", step.press);
     return del;
+  }
+  // Two presses for an action that cannot be taken back (a delete, a to-do's done): the first calls `arm`, the second
+  // `send`; `reset` calls `disarm` and puts it back to the first.
+  function twoStep(arm, disarm, send){
+    let armed = false;
+    return {
+      press(){ if (!armed) { armed = true; arm(); return; } send(); },
+      reset(){ if (armed) { armed = false; disarm(); } },
+      isArmed: () => armed
+    };
   }
   function renderTodos(){
     fillRepos(state.todos);
@@ -113,15 +122,27 @@
     if (ed && !ed.gone) return ed.node || (ed.node = todoEditCard(t, ed));
     const box = el("input", {type:"checkbox", class:"chk", id:"t-" + t.id, checked: isDone, "aria-label": isDone ? "Mark not done" : "Mark done"});
     const status = el("span", {class:"status", role:"status"});
-    // The box stays live while the write and the reload run: a second tick goes out at once (see writeQuick).
-    box.addEventListener("change", () => {
-      const on = box.checked, card = box.parentNode;
+    // Ticking an open to-do only arms it (a done ends the record's hold and tells the asker, so one stray click must
+    // change nothing); "Confirm done" sends. The box, its label and Space all fire change, so every route arms.
+    const confirmRow = el("div", {class:"act", hidden: true}, el("button", {class:"link danger", type:"button", text:"Confirm done", onclick: () => step.press()}));
+    const step = twoStep(() => { confirmRow.hidden = false; status.className = "status"; status.textContent = "Not marked done yet."; },
+                         () => { confirmRow.hidden = true; status.textContent = ""; },
+                         () => { step.reset(); sendDone(true); });
+    const sendDone = on => {
+      const card = box.parentNode;
       const paint = v => { box.checked = v; if (card) card.classList.toggle("done", v); };
       // The optional note typed before the tick goes with it; its draft is kept like an answer's (readDraft), so it
       // survives a redraw and the tunnel sign-in redirect, and is dropped once the hub has the done mark.
       const note = on && noteIn ? noteIn.value.trim() : "";
       paint(on); status.className = "status"; status.textContent = "";
       writeQuick("/todos/" + seg(t.id) + "/done", note ? { done: on, note } : { done: on }, () => paint(!on), status, () => { if (note) clearDraft(t.id); });
+    };
+    // The box stays live while the write and the reload run: a second tick goes out at once (see writeQuick).
+    box.addEventListener("change", () => {
+      const cur = (state.todos.find(x => x.id === t.id) || t).status;       // read now: the card may be older than the hub's state
+      if (box.checked && cur !== "done") { if (!step.isArmed()) step.press(); return; }
+      if (!box.checked && step.isArmed()) { step.reset(); return; }
+      sendDone(box.checked);
     });
     const noteIn = !isDone ? el("textarea", {id: "tn-" + t.id, rows: "2","aria-label": "Note for " + t.id + " (optional)", placeholder: "Note (optional): sent with the done mark"}) : null;
     if (noteIn) {
@@ -133,7 +154,7 @@
       el("div", {class:"meta"}, t.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"id", text: t.id}), t.repo ? el("span", {class:"chip", text: t.repo}) : null, t.from ? el("span", {text: "from " + t.from}) : null, t.added_at ? el("span", {text: "added " + when(t.added_at)}) : null, isDone && t.done_at ? el("span", {class:"chip ok st-done", text: "done " + when(t.done_at)}) : null));
     body.append(el("h2", {}, el("label", {for: "t-" + t.id, text: t.title || "(untitled)"})));
     { const d = detailParts(t.detail); if (d.length) body.append(el("div", {class:"detail"}, ...d)); }
-    if (noteIn) body.append(el("div", {class:"note"}, noteIn));
+    if (noteIn) body.append(el("div", {class:"note"}, noteIn), confirmRow);
     else if (typeof t.done_note === "string" && t.done_note) body.append(el("div", {class:"detail"}, el("strong", {text:"Your note: "}), el("span", {text: t.done_note})));
     const cmds = pmCommands(t);
     if (cmds.length) {

@@ -11,6 +11,7 @@ Layout under the store's root:
                                        names its entry page there, `unpacked` its bytes
   .staging/                           uploads in progress, one fresh folder each
   .lock                               the write lock (kitlib.fs.writelock)
+  .feedback/                          the reviewers' feedback (kitlib.demosite.feedback)
 
 A site's payload is a zip that kitlib.demosite.sites unpacks in staging, under the per-file
 cap: a zip it refuses, or an entry that names no file it unpacked, refuses the publish. The
@@ -109,12 +110,38 @@ class TooMany(PublishRefused):
         self.retry_after = retry_after
 
 
-def _stamp(created_at):
-    """The seconds since the epoch of a created_at, or None when it is not one."""
+def stamp(text):
+    """The seconds since the epoch of a STAMP text (a manifest's created_at, a feedback entry's
+    at), or None when it is not one."""
     try:
-        return calendar.timegm(time.strptime(created_at, STAMP))
+        return calendar.timegm(time.strptime(text, STAMP))
     except (TypeError, ValueError):
         return None
+
+
+def retry_after(stamps, limit, now):
+    """The whole seconds (at least 1) until the next may go when `limit` of `stamps` (STAMP
+    texts) fall in the DAY_S seconds before `now`, else None. One that is unreadable counts
+    as `now`; one in the future counts at its own time, so it stays in the window."""
+    times = []
+    for text in stamps:
+        t = stamp(text)
+        t = now if t is None else t
+        if t > now - DAY_S:
+            times.append(t)
+    if len(times) < limit:
+        return None
+    times.sort()
+    leaves = times[len(times) - limit] + DAY_S      # then one fewer than the bound is left
+    return max(1, int(math.ceil(leaves - now)))
+
+
+def list_names(path):
+    """The sorted names in the folder `path`; [] when it cannot be listed (gone, not a folder)."""
+    try:
+        return sorted(os.listdir(path))
+    except OSError:
+        return []
 
 
 def _plain(pattern, value):
@@ -245,19 +272,12 @@ class Store(object):
     def _all(self):
         """{project: [manifest, ...]} of every valid manifest, whatever its kind."""
         out = {}
-        for project in self._list(self.root):
-            for version in self._list(os.path.join(self.root, project)):
+        for project in list_names(self.root):
+            for version in list_names(os.path.join(self.root, project)):
                 m = self._manifest(project, version)
                 if m is not None:
                     out.setdefault(project, []).append(m)
         return out
-
-    @staticmethod
-    def _list(path):
-        try:
-            return sorted(os.listdir(path))
-        except OSError:
-            return []
 
     def projects(self):
         """[(project, repo, [manifest, ...])]: projects by name, each version newest first
@@ -363,17 +383,9 @@ class Store(object):
         """TooMany when `project` has max_per_day versions in the 24 hours before `now`, of
         every kind; one whose created_at is in the future, or unreadable, counts as in them."""
         limit = self.limits.max_per_day
-        stamps = []
-        for m in every.get(project, ()):
-            t = _stamp(m['created_at'])
-            t = now if t is None else t
-            if t > now - DAY_S:
-                stamps.append(t)
-        if len(stamps) < limit:
-            return
-        stamps.sort()
-        leaves = stamps[len(stamps) - limit] + DAY_S      # then one fewer than the bound is left
-        raise TooMany(project, limit, max(1, int(math.ceil(leaves - now))))
+        wait = retry_after([m['created_at'] for m in every.get(project, ())], limit, now)
+        if wait is not None:
+            raise TooMany(project, limit, wait)
 
     def _unpack(self, staging, entry):
         """Unpack the staged payload, a site's zip, into <staging>/site; its bytes. Refused when
@@ -398,7 +410,7 @@ class Store(object):
         rename."""
         project, version = manifest['project'], manifest['version']
         folded = version.lower()
-        if any(name.lower() == folded for name in self._list(os.path.join(self.root, project))):
+        if any(name.lower() == folded for name in list_names(os.path.join(self.root, project))):
             raise VersionExists(project, version)
         every = self._all()
         self._day_bound(project, now, every)

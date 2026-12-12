@@ -125,7 +125,8 @@
   the hub serving, and `status` says `demo: off: ...` with the reason. A demo that is on over an
   empty roster says so at start: nobody gets in until the owner adds a reviewer. With `hub.demo.artifacts` set,
   that port lists and serves the owner's published downloads, executables included, to a reviewer
-  who passes, and only the projects on that reviewer's roster row; without it, it is a placeholder
+  who passes, and only the projects on that reviewer's roster row, and takes that reviewer's
+  feedback on a version (`POST /feedback`, text only, capped and bounded per day); without it, it is a placeholder
   (`/health` and a "not open yet" page). If
   `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
   why. The owner's guide to reach the hub from a phone:

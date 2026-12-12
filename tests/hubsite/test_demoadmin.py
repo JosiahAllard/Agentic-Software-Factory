@@ -7,7 +7,7 @@ import socket
 import unittest
 from unittest import mock
 
-from kitlib.demosite import artifacts
+from kitlib.demosite import artifacts, feedback
 from kitlib.fs import writelock
 from kitlib.hubclient import client, errors, localask
 from kitlib.hubsite import demoadmin, httpd
@@ -308,9 +308,54 @@ class PublishTest(AdminCase):
         self.assertIsInstance(route, httpd.RawRoute)
         self.assertEqual((route.content_type, route.max_body),
                          (OCTETS, (8 << 20) + demoadmin.META_MAX))
+        feed = demoadmin.FEEDBACK_PATH
         self.assertEqual(sorted(demoadmin.routes(self.art)),
-                         [('GET', PATH), ('HEAD', PATH), ('POST', PATH)])
+                         [('GET', feed), ('GET', PATH), ('HEAD', feed), ('HEAD', PATH),
+                          ('POST', PATH)])
         self.assertEqual(demoadmin.CALLERS, (OWNER, AGENT))
+
+
+class FeedbackTest(AdminCase):
+    FEED = demoadmin.FEEDBACK_PATH
+
+    def setUp(self):
+        AdminCase.setUp(self)
+        with mock.patch('time.time', return_value=NOW):
+            self.assertEqual(self.upload(body_of(b'game')).status, 200)
+            self.assertEqual(self.upload(body_of(b'game2', version='1.1')).status, 200)
+        notes = feedback.Feedback(self.art, now=lambda: NOW)
+        self.one = notes.post('puzzlebox', '1.0', 'reviewer-aaaaaa', '<b>floaty</b> jump')
+        self.two = notes.post('puzzlebox', '1.1', 'reviewer-aaaaaa', 'better')
+
+    def get(self, query, token=None):
+        return send(self.lis.port, 'GET', self.FEED + query,
+                    [httpfix.bearer(token or self.agent)] if token is not False else [])
+
+    def test_the_entries_by_project_and_version_with_the_untrusted_note(self):
+        for token in (self.agent, self.owner):
+            r = self.get('?project=puzzlebox', token)
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.json(), {'ok': True, 'untrusted': demoadmin.UNTRUSTED,
+                                        'entries': [self.one, self.two]})
+        self.assertEqual(self.get('?project=puzzlebox&version=1.1').json()['entries'],
+                         [self.two])
+        self.assertEqual(self.get('?project=nobox').json()['entries'], [])
+        r = send(self.lis.port, 'HEAD', self.FEED + '?project=puzzlebox',
+                 [httpfix.bearer(self.agent)])
+        self.assertEqual((r.status, r.body), (200, b''))
+
+    def test_no_role_no_project_and_an_unreadable_file_are_refused(self):
+        r = self.get('?project=puzzlebox', token=False)
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'role'))
+        r = self.get('')
+        self.assertEqual((r.status, r.code(), r.json()['error']['field']),
+                         (400, 'invalid', 'project'))
+        path = os.path.join(self.art.root, feedback.FOLDER, 'puzzlebox', '1.0' + feedback.SUFFIX)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{torn')
+        r = self.get('?project=puzzlebox')
+        self.assertEqual((r.status, r.code()), (503, 'store'))
+        self.assertEqual(r.json()['error']['message'], demoadmin.FEEDBACK_SAYS)
 
 
 class ClientUploadTest(AdminCase):

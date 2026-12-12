@@ -12,7 +12,7 @@ import unittest
 import zipfile
 from unittest import mock
 
-from kitlib.demosite import artifacts
+from kitlib.demosite import artifacts, feedback
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubsite import api, auth, demo, httpd, reviewers, tunnel
 from tests.hubsite import access_keys as ak
@@ -241,10 +241,10 @@ class DemoCase(RosterMixin, unittest.TestCase):
         self.lis.close_door()
         self.assertTrue(self.lis.join(TIMEOUT), 'a handler thread outlived its listener')
 
-    def ask(self, method, path, headers=(), token=True):
+    def ask(self, method, path, headers=(), token=True, body=b'{}'):
         """`method` `path` as a browser on the demo's public name would send it, with the
-        reviewer's token unless token=False: a POST carries a JSON body and an https Origin that
-        names its Host, so only the gate or routing can refuse it."""
+        reviewer's token unless token=False: a POST carries the JSON `body` and an https Origin
+        that names its Host, so only the gate or routing can refuse it."""
         headers = list(headers)
         if token:
             headers.append((tunnel.HEADER, self.token))
@@ -252,7 +252,7 @@ class DemoCase(RosterMixin, unittest.TestCase):
             return send(self.port, method, path, headers)
         host = '%s:%d' % (httpd.LOOPBACK, self.port)
         return send(self.port, 'POST', path, [('Content-Type', 'application/json'),
-                                              ('Origin', 'https://' + host)] + headers, b'{}')
+                                              ('Origin', 'https://' + host)] + headers, body)
 
     def access(self):
         return [t for level, t in self.lines if level == 'access']
@@ -418,6 +418,99 @@ class ArtifactsTest(DemoCase):
         self.assertEqual(self.ask('GET', demo.PAGE_PATH).body, demo.PAGE)
         r = self.ask('GET', demo.DOWNLOAD_PATH + '?project=puzzlebox&version=site-1')
         self.assertEqual(r.status, 404)
+
+
+class FeedbackTest(DemoCase):
+    REPO = ArtifactsTest.REPO
+    PROJECTS = ['puzzlebox']
+    store = ArtifactsTest.store
+    publish = ArtifactsTest.publish
+
+    def setUp(self):
+        DemoCase.setUp(self)
+        self.publish('1.0', b'one', 1765400000.0)
+
+    def send(self, text='The jump is floaty', **kw):
+        body = dict(project='puzzlebox', version='1.0', text=text)
+        body.update(kw)
+        return self.ask('POST', demo.FEEDBACK_PATH,
+                        body=json.dumps(body).encode('utf-8'))
+
+    def test_a_reviewer_sends_feedback_and_sees_it_escaped_never_as_markup(self):
+        r = self.send('<script>alert(1)</script> & <b>bold</b>')
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.json()['entry']['n'], 1)
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;', page)
+        self.assertNotIn('<script>alert', page)
+        self.assertNotIn('<b>', page)
+        self.assertIn('data-project="puzzlebox" data-version="1.0"', page)
+        self.assertIn('<script src="%s" defer></script>' % demo.SCRIPT_PATH, page)
+        [kept] = feedback.entries(self.artifacts.root, 'puzzlebox')
+        self.assertEqual((kept['reviewer'], kept['text']),
+                         (REVIEWER_NAME, '<script>alert(1)</script> & <b>bold</b>'))
+        r = self.ask('GET', demo.SCRIPT_PATH)
+        self.assertEqual((r.status, r.body), (200, demo.SCRIPT))
+        self.assertEqual(r.header('Content-Type'), [httpd.CONTENT_TYPES['.js']])
+
+    def test_another_reviewers_feedback_is_not_shown(self):
+        feedback.Feedback(self.artifacts).post('puzzlebox', '1.0', 'reviewer-zzzzzz', 'theirs')
+        self.assertEqual(self.send('mine').status, 200)
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertIn('mine', page)
+        self.assertNotIn('theirs', page)
+
+    def test_an_extra_key_a_file_among_them_or_a_bad_text_is_400(self):
+        for body, field in ((dict(file='aGk='), 'body'), (dict(text=''), 'text'),
+                            (dict(text='a‮b'), 'text'), (dict(text=['x']), 'text')):
+            with self.subTest(body=body):
+                r = self.send(**body)
+                self.assertEqual((r.status, r.code(), r.json()['error']['field']),
+                                 (400, 'invalid', field))
+        r = self.ask('POST', demo.FEEDBACK_PATH, body=b'["x"]')
+        self.assertEqual((r.status, r.json()['error']['field']), (400, 'body'))
+        self.assertEqual(feedback.entries(self.artifacts.root, 'puzzlebox'), [])
+
+    def test_another_project_or_an_unknown_version_is_the_downloads_404(self):
+        self.publish('2.0', b'two', 1765400000.0, project='hiddenbox',
+                     filename='hiddenbox-2.0.exe')
+        for kw in (dict(project='hiddenbox', version='2.0'), dict(version='9.9'),
+                   dict(project='nobox')):
+            with self.subTest(**kw):
+                r = self.send(**kw)
+                self.assertEqual((r.status, r.code()), (404, 'not_found'))
+        self.assertFalse(os.path.exists(os.path.join(self.artifacts.root, feedback.FOLDER)))
+
+    def test_the_day_bound_is_429_and_a_full_version_409(self):
+        with mock.patch.object(feedback, 'MAX_PER_DAY', 1):
+            self.assertEqual(self.send().status, 200)
+            r = self.send()
+            self.assertEqual((r.status, r.code()), (429, httpd.BUSY))
+            self.assertTrue(int(r.header('Retry-After')[0]) > 0)
+        with mock.patch.object(feedback, 'MAX_ENTRIES', 1):
+            r = self.send()
+            self.assertEqual((r.status, r.code(), r.json()['error']['field']),
+                             (409, 'conflict', 'version'))
+
+    def test_a_store_fault_is_503_with_the_fixed_words_and_the_page_still_serves(self):
+        self.assertEqual(self.send().status, 200)
+        path = os.path.join(self.artifacts.root, feedback.FOLDER, 'puzzlebox',
+                            '1.0' + feedback.SUFFIX)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{torn')
+        r = self.send('again')
+        self.assertEqual((r.status, r.code()), (503, 'store'))
+        self.assertEqual(r.json()['error']['message'], demo.FEEDBACK_SAYS)
+        r = self.ask('GET', demo.PAGE_PATH)
+        self.assertEqual(r.status, 200)
+        self.assertIn('<h2>puzzlebox</h2>', r.body.decode('utf-8'))
+
+    def test_the_admin_feedback_route_is_never_here_and_no_store_has_no_feedback_route(self):
+        r = self.ask('GET', api.BASE + '/demo/feedback?project=puzzlebox')
+        self.assertEqual((r.status, r.code()), (404, 'not_found'))
+        self.assertEqual(sorted(demo._routes(None)),
+                         sorted([('GET', demo.HEALTH_PATH), ('GET', demo.PAGE_PATH),
+                                 ('GET', demo.DOWNLOAD_PATH), ('HEAD', demo.DOWNLOAD_PATH)]))
 
 
 class CredentialsTest(DemoCase):

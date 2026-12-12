@@ -5,6 +5,7 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -402,6 +403,18 @@ class DayBoundTest(StoreCase):
         with self.assertRaises(artifacts.TooMany):
             self.publish(version='1.3', store=off, kind='site', entry='web/index.html',
                          data=SITE, filename='site.zip', now=self.NOW)
+
+    def test_retry_after_counts_a_future_stamp_at_its_own_time_and_a_bad_one_as_now(self):
+        at = lambda t: time.strftime(artifacts.STAMP, time.gmtime(t))     # noqa: E731
+        now = self.NOW
+        self.assertIsNone(artifacts.retry_after([at(now - 60)], 2, now))
+        self.assertEqual(artifacts.retry_after([at(now - 60), 'junk'], 2, now),
+                         artifacts.DAY_S - 60)
+        # a future stamp stays in the window until a day after its own time, not after now
+        self.assertEqual(artifacts.retry_after([at(now + 3600)], 1, now), artifacts.DAY_S + 3600)
+        self.assertIsNone(artifacts.retry_after([at(now - artifacts.DAY_S)], 1, now))
+        self.assertEqual(artifacts.stamp(at(now)), int(now))
+        self.assertIsNone(artifacts.stamp(None))
 
     def test_a_bound_under_one_is_no_store(self):
         for bad in (0, -1, 1.5, True, None, '3'):

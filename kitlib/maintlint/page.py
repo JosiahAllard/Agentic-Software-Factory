@@ -3,14 +3,11 @@ passes (docs/maint-lint.md "Output"): no script, no link, no url(); every value 
 
   render(result)   the whole document, as a string
 
-Record text is the repository's, not the kit's, so beyond html.escape the two words pagecheck
-refuses anywhere in the text (`javascript:` and `http-equiv`) are written with a character
-reference, which a reader sees unchanged. A page that would pass pagecheck's size cap shows the
+Record text is the repository's, not the kit's, so every value goes through pagecheck.esc:
+html.escape, and the two words pagecheck refuses anywhere in the text (`javascript:` and
+`http-equiv`) written with a character reference, which a reader sees unchanged. A page that would pass pagecheck's size cap shows the
 first findings of each check, and the first notes, and says how many it left out.
 """
-import html
-import re
-
 from kitlib.hubvalidate import pagecheck
 
 STYLE = ('body{font:14px/1.45 system-ui,sans-serif;margin:16px;max-width:1100px;color:#1d1d1f;'
@@ -20,21 +17,10 @@ STYLE = ('body{font:14px/1.45 system-ui,sans-serif;margin:16px;max-width:1100px;
          'white-space:pre-wrap;word-break:break-all}.new{font-weight:bold;color:#a40}'
          '@media (prefers-color-scheme:dark){body{color:#e8e8e8;background:#1b1b1d}'
          'td,th{border-color:#555}.new{color:#f96}}')
-_DEFANG = [(re.compile('javascript:', re.I), lambda m: m.group(0)[:-1] + '&#58;'),
-           (re.compile('http-equiv', re.I), lambda m: m.group(0)[:4] + '&#45;' + m.group(0)[5:])]
 ROW_STEPS = (None, 200, 50, 10)
 
 
-_SURROGATE = re.compile('[\ud800-\udfff]')
-
-
-def esc(value):
-    """The value escaped for the page. A lone surrogate (a path read with errors='surrogateescape',
-    say) is dropped: it cannot be written as UTF-8."""
-    out = html.escape(_SURROGATE.sub('', '' if value is None else str(value)), quote=True)
-    for rx, sub in _DEFANG:
-        out = rx.sub(sub, out)
-    return out
+esc = pagecheck.esc       # the one copy (kitlib.hubvalidate.pagecheck)
 
 
 def _section(check, rows, limit):

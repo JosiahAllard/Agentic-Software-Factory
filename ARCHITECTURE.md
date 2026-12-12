@@ -157,7 +157,7 @@ One package writes each kind of data; others read it through that package.
 | The hub store (questions, to-dos, approvals, pages, landings) | `hubsite` | the PM-data worktree |
 | The demo's reviewer roster (each reviewer's email, pseudonym and projects) | `hubsite` | the hub token folder: machine-local, never synced |
 | Demo artifacts (versions, manifests, payloads) | `demosite` | `hub.demo.artifacts.dir`, outside every git work tree |
-| The reviewers' demo feedback (each entry's text, pseudonym, version and time) | `demosite` | `hub.demo.artifacts.dir/.feedback` |
+| The reviewers' demo feedback (each entry's text, pseudonym, version and time) and its triage marks | `demosite` | `hub.demo.artifacts.dir/.feedback` |
 | Approval rules (what an approval covers, when it is spent) | `ownerfiles` | read from the hub store through `hubclient` |
 | Sessions and launcher state | `launcher` | the launcher's state folder |
 | The kit export and its marker | `pluginsource` | the live root |

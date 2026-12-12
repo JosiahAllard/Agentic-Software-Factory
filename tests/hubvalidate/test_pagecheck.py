@@ -288,5 +288,16 @@ class MediaWarningTest(unittest.TestCase):
             pagecheck.MEDIA_SRC_ALLOWED = old
 
 
+class EscTest(unittest.TestCase):
+    def test_any_text_escaped_passes_the_check_and_reads_the_same(self):
+        import html
+        text = ('<script>x</script> <a href="javascript:go()">JavaScript: http-equiv '
+                'HTTP-EQUIV</a> <!--> --!> \ud800 & "q"')
+        out = pagecheck.esc(text)
+        self.assertIsNone(pagecheck.check('<p>%s</p>' % out))
+        self.assertEqual(html.unescape(out), text.replace('\ud800', ''))
+        self.assertEqual(pagecheck.esc(None), '')
+
+
 if __name__ == '__main__':
     unittest.main()

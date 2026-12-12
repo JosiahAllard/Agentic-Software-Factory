@@ -53,8 +53,9 @@ A re-run with the same arguments changes nothing. Toolchains a job needs (compil
 the owner's to install.
 
 The release check refuses earlier Ubuntu and other distros. It also passes the interim releases
-(24.10, 25.04), but no proof covers the interim ones. The script is proved on 24.04 and checked
-against the 26.04 release notes; the live proof on 26.04 is still pending. It is to check what
+(24.10, 25.04), but no proof covers the interim ones. The script was written and unit-tested for
+24.04 (no live run on 24.04 is recorded) and checked against the 26.04 release notes; the live
+proof on 26.04 is still pending. It is to check what
 differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`
 and `/etc/sudoers.d`, and sudo-rs may read `/etc/sudoers-rs`), the `sshd -T` output on OpenSSH
 10.2, the `ufw` rule listing, the `user@.service` drop-in under systemd 259, user linger, and where

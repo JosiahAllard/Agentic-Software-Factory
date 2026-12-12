@@ -325,6 +325,7 @@ None: no module is open to every other.
 | hubjobs | staging | build | apps uses work |
 | hubjobs | worktree | build | apps uses work |
 | hubmcp | config | build | apps uses facts |
+| hubmcp | guard | build | apps uses guard |
 | hubmcp | hubclient | build | apps uses services |
 | hubmcp | hubvalidate | build | apps uses services |
 | hubmcp | mcpwire | build | apps uses base |

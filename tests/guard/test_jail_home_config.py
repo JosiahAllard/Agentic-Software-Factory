@@ -44,6 +44,26 @@ class MarkRootsHomeFolder(Base):
         self.jailed(self.write(os.path.join(notes, 'x.md'), env=COORDINATOR, sub=False))
 
 
+class GroupMemberHoldingTheConfigFolder(Base):
+    """A guard_repo_groups path that is a main checkout holding the home config folder counts for
+    nothing (jail.member, touches_config): no session reaches it, so none writes the machine config."""
+
+    def test_a_listed_checkout_over_the_config_folder_opens_nothing(self):
+        from kitlib.git import repo
+        from kitlib.guard import jail
+        new_dir = os.path.join(self.w.home, user.DIR_NAME)
+        os.makedirs(new_dir)
+        world = self.w.classify
+        git = os.path.join(self.w.home, '.git')
+        home = os.path.normcase(self.w.home)
+        self.w.classify = lambda p: (repo.Place(repo.MAIN, self.w.home, '', git, git)
+                                     if os.path.normcase(os.path.abspath(p)).startswith(home) else world(p))
+        self.w.user_config({'guard_repo_groups': {'g': [self.w.main, self.w.home]}})
+        self.assertEqual(jail.group_tops(self.w.ctx(environ={}), self.w.wt), [])
+        self.jailed(self.write(os.path.join(new_dir, user.FILE_NAME), env=COORDINATOR, sub=False), 'machine-config')
+        self.jailed(self.write(os.path.join(self.w.home, 'notes.txt'), env=COORDINATOR, sub=False))
+
+
 class OwnRootNotAConfigFolder(Base):
     """A session run outside git in the home config folder (or in one inside or over it) has
     no own root there: it cannot write config.json there, the move's source, while the machine

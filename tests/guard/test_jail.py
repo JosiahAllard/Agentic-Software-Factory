@@ -13,7 +13,7 @@ from kitlib import config as kconfig
 from kitlib import guard
 from kitlib.git import repo
 from kitlib.guard import commands_nested as cn
-from kitlib.guard import context, modes, rules
+from kitlib.guard import context, jail, modes, rules
 from kitlib.guard import shell as sh
 from kitlib.host.registry import PLUGIN_NAME
 
@@ -48,12 +48,41 @@ class JailWorld(W.World):
             {'path': self.ro, 'mode': 'read-only'},
             {'path': self.open, 'mode': 'open'}]
         self.kit({'repo': {'name': 'demo', 'push_block': True}, 'guard': {'data_roots': roots}})
+        # peer: another repository's main checkout (base/peer), a linked worktree under it (pw), one of
+        # its linked worktrees outside it (base/peerout) and data roots of its own .kit.json; third: a
+        # third repository's main checkout. Neither is reached until guard_repo_groups groups it.
+        self.peer, self.third = os.path.join(self.base, 'peer'), os.path.join(self.base, 'third')
+        self.peer_wt = os.path.join(self.peer, '.claude', 'worktrees', 'pw')
+        self.peer_out = os.path.join(self.base, 'peerout')
+        self.peer_ro = os.path.join(self.peer_wt, 'ro')
+        self.peer_add = os.path.join(self.base, 'data', 'peeradd')
+        self.peer_open = os.path.join(self.base, 'data', 'peeropen')
+        for d in (self.peer_ro, self.peer_out, self.peer_add, self.peer_open, self.third):
+            os.makedirs(d)
+        self.approve(os.path.join(self.peer, '.git', 'worktrees', 'pw'), 'main')
+        self.peer_kit({'repo': {'name': 'peer'}, 'guard': {'data_roots': [
+            {'path': self.peer_ro, 'mode': 'read-only'}, {'path': self.peer_add, 'mode': 'add-only'},
+            {'path': self.peer_open, 'mode': 'open'}]}})
 
     def kit(self, data):
         with open(os.path.join(self.main, '.kit.json'), 'w', encoding='utf-8') as f:
             json.dump(data, f)
 
+    def peer_kit(self, data, text=None):
+        with open(os.path.join(self.peer, '.kit.json'), 'w', encoding='utf-8') as f:
+            f.write(json.dumps(data) if text is None else text)
+
     def classify(self, path):
+        # the peer and third trees by the path as written (a link inside one is not followed: the
+        # guard must hold it itself), else resolved (a listed path that is a junction to one)
+        for p in (os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))):
+            for top, git in ((self.peer_wt, os.path.join(self.peer, '.git', 'worktrees', 'pw')),
+                             (self.peer_out, os.path.join(self.peer, '.git', 'worktrees', 'peerout'))):
+                if under(p, top):
+                    return repo.Place(repo.LINKED, top, '', git, os.path.join(self.peer, '.git'))
+            for top in (self.peer, self.third):
+                if under(p, top):
+                    return repo.Place(repo.MAIN, top, '', os.path.join(top, '.git'), os.path.join(top, '.git'))
         p = os.path.normcase(os.path.abspath(path))
         if p.startswith(os.path.normcase(self.sib)):
             return repo.Place(repo.LINKED, self.sib, '', os.path.join(self.main, '.git', 'worktrees', 'sib'),
@@ -62,6 +91,13 @@ class JailWorld(W.World):
             other = os.path.join(self.base, 'other', '.git')
             return repo.Place(repo.LINKED, self.foreign, '', os.path.join(other, 'worktrees', 'foreign'), other)
         return W.World.classify(self, path)
+
+
+def under(path, top):
+    """True when the case-folded `path` is the folder `top` (as written or resolved) or below it."""
+    nc = os.path.normcase
+    return any(path == t or path.startswith(t.rstrip(os.sep) + os.sep)
+               for t in (nc(os.path.abspath(top)), nc(os.path.realpath(top))))
 
 
 def touch(path, text='x'):
@@ -418,6 +454,171 @@ class MarkRoots(Base):
         self.jailed(self.write(os.path.join(self.w.main, '.kit.json'), env=COORDINATOR, sub=False), 'kit-json')
         self.jailed(self.write(os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json'), env=COORDINATOR, sub=False),
                     'lock-state')
+
+
+def junction(target, link, case):
+    try:
+        import _winapi
+        _winapi.CreateJunction(target, link)
+    except (ImportError, AttributeError, OSError) as e:
+        case.skipTest('no junction: %s' % e)
+
+
+class RepoGroups(Base):
+    """The machine config's guard_repo_groups (docs/guard-jail-roles.md "Write jail", repo groups): every
+    session reaches a grouped repository's linked worktrees under its main checkout, a coordinator-marked
+    main session its main checkout too; a member's read-only and add-only data roots only deny."""
+
+    def group(self, *tops, **more):
+        self.w.user_config(dict({'guard_repo_groups': {'g': list(tops)}}, **more))
+
+    def tops(self, cwd=None):
+        return [jail.real(p) for p in jail.group_tops(self.w.ctx(environ={}), cwd or self.w.wt)]
+
+    def denied(self, d):
+        self.assertIsNotNone(d, 'allowed')
+        self.assertEqual(d.verdict, 'deny', d.reason)
+        return d
+
+    def test_a_subagent_writes_and_runs_git_in_a_grouped_worktree(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        self.jailed(self.write(target))
+        self.group(self.w.main, self.w.peer)
+        self.allowed(self.write(target))
+        self.allowed(self.run_bash('echo x > "%s"' % W.fwd(target)))
+        self.allowed(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer_wt)))
+        self.jailed(self.run_bash('git -C "%s" commit -m x' % W.fwd(self.w.peer_wt)), 'git-plain-commit')
+        self.allowed(self.write(os.path.join(self.w.wt, 'a.py'), cwd=self.w.peer_wt))     # and the way back
+
+    def test_a_subagent_never_reaches_a_grouped_main_checkout(self):
+        self.group(self.w.main, self.w.peer)
+        for env in ({}, COORDINATOR):           # a subagent of the coordinator's session too
+            with self.subTest(env):
+                self.denied(self.write(os.path.join(self.w.peer, 'README.md'), env=env))
+                self.denied(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer), env=env))
+
+    def test_a_coordinator_writes_a_grouped_main_checkout_and_adds_a_worktree_there(self):
+        new = os.path.join(self.w.peer, '.claude', 'worktrees', 'x')
+        add = 'git -C "%s" worktree add "%s" -b kit/x' % (W.fwd(self.w.peer), W.fwd(new))
+        self.jailed(self.run_bash(add, cwd=self.w.main, env=COORDINATOR, sub=False))
+        self.group(self.w.main, self.w.peer)
+        for cwd in (self.w.main, self.w.wt):
+            with self.subTest(cwd):
+                self.allowed(self.write(os.path.join(self.w.peer, 'README.md'), cwd=cwd, env=COORDINATOR, sub=False))
+                self.allowed(self.run_bash(add, cwd=cwd, env=COORDINATOR, sub=False))
+        self.allowed(self.write(os.path.join(self.w.peer, 'README.md'), env={context.ROLE_ENV: P + 'COORDINATOR'},
+                                sub=False))
+
+    def test_a_deep_worker_reaches_the_worktrees_only(self):
+        self.group(self.w.main, self.w.peer)
+        for env in (DEEP, CONSULTANT):
+            with self.subTest(env):
+                self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py'), env=env, sub=False))
+                self.jailed(self.write(os.path.join(self.w.peer, 'README.md'), env=env, sub=False))
+
+    def test_a_group_must_list_both_and_reach_does_not_pass_through(self):
+        self.w.user_config({'guard_repo_groups': {'bc': [self.w.peer, self.w.third]}})
+        self.assertEqual(self.tops(), [])
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+        self.w.user_config({'guard_repo_groups': {'ab': [self.w.main, self.w.peer], 'bc': [self.w.peer, self.w.third],
+                                                  '_about': [self.w.main, self.w.third]}})    # a note, no group
+        self.assertEqual(self.tops(), [jail.real(self.w.peer)])
+        self.assertEqual(sorted(self.tops(self.w.peer_wt)), sorted(jail.real(p) for p in (self.w.main, self.w.third)))
+        self.jailed(self.write(os.path.join(self.w.third, 'a.py'), env=COORDINATOR, sub=False))
+        self.allowed(self.write(os.path.join(self.w.peer, 'a.py'), env=COORDINATOR, sub=False))
+
+    def test_a_junction_or_a_case_variant_names_the_checkout(self):
+        link = os.path.join(self.w.base, 'peerlink')
+        junction(self.w.peer, link, self)
+        self.group(self.w.main, link)
+        self.assertEqual(self.tops(), [jail.real(self.w.peer)])
+        self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+        if os.name == 'nt':
+            self.group(self.w.main.upper(), self.w.peer.upper())
+            self.assertEqual(self.tops(), [jail.real(self.w.peer)])
+            self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+
+    def test_a_link_out_of_a_grouped_worktree_stays_outside(self):
+        self.group(self.w.main, self.w.peer)
+        junction(self.w.peer, os.path.join(self.w.peer_wt, 'to-main'), self)
+        junction(self.w.plain, os.path.join(self.w.peer_wt, 'to-plain'), self)
+        self.denied(self.write(os.path.join(self.w.peer_wt, 'to-main', 'README.md')))
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'to-main', 'README.md'), env=DEEP, sub=False))
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'to-plain', 'x.txt')))
+
+    def test_a_grouped_worktree_outside_its_main_checkout_stays_outside(self):
+        self.group(self.w.main, self.w.peer)
+        self.jailed(self.write(os.path.join(self.w.peer_out, 'a.py')))
+        self.jailed(self.write(os.path.join(self.w.peer_out, 'a.py'), env=COORDINATOR, sub=False))
+
+    def test_a_listed_path_that_is_no_main_checkouts_top_counts_for_nothing(self):
+        for listed in (os.path.join(self.w.peer, 'sub'), self.w.peer_wt, os.path.join(self.w.base, 'gone'),
+                       self.w.plain):
+            with self.subTest(listed):
+                self.group(self.w.main, listed)
+                self.assertEqual(self.tops(), [])
+        self.group(self.w.wt, self.w.peer)          # the session's own repository named by a worktree
+        self.assertEqual(self.tops(), [])
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+
+    def test_the_pm_data_worktree_is_never_a_member(self):
+        self.group(self.w.main, self.w.data, pm_data={'path': self.w.data})
+        self.assertTrue(self.w.ctx().is_pm_data(self.w.data))
+        self.assertEqual(self.tops(), [])
+        self.group(self.w.main, self.w.peer, pm_data={'path': 'relative/pmdata'})   # cannot be told: no group
+        self.assertEqual(self.tops(), [])
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'a.py'), env=COORDINATOR, sub=False))
+
+    def test_a_member_whose_kit_json_does_not_load_gives_no_reach(self):
+        self.group(self.w.main, self.w.peer)
+        self.w.peer_kit(None, text='{')
+        self.assertEqual(self.tops(), [])
+        self.jailed(self.write(os.path.join(self.w.peer_wt, 'a.py')))
+        self.jailed(self.write(os.path.join(self.w.peer, 'README.md'), env=COORDINATOR, sub=False))
+
+    def test_a_members_read_only_root_holds(self):
+        self.group(self.w.main, self.w.peer)
+        for kw in (dict(), dict(env=COORDINATOR, sub=False)):
+            with self.subTest(kw):
+                d = self.jailed(self.write(os.path.join(self.w.peer_ro, 'x.md'), **kw))
+                self.assertIn('read-only', d.reason)
+                self.allowed(self.write(os.path.join(self.w.peer_wt, 'a.py'), **kw))
+
+    def test_a_members_add_only_root_never_allows(self):
+        new, old = os.path.join(self.w.peer_add, 'new.bin'), os.path.join(self.w.peer_add, 'old.bin')
+        touch(old)
+        self.group(self.w.main, self.w.peer)
+        self.jailed(self.write(new))
+        d = self.jailed(self.write(new, env=COORDINATOR, sub=False))
+        self.assertIn('"%s" (group data, add-only, from "%s/.kit.json")' % (W.fwd(self.w.peer_add), W.fwd(self.w.peer)),
+                      d.reason)
+        self.jailed(self.write(old, env=COORDINATOR, sub=False))
+
+    def test_a_members_add_only_root_in_its_main_checkout_keeps_its_files_from_the_coordinator(self):
+        models = os.path.join(self.w.peer, 'models')
+        touch(os.path.join(models, 'old.bin'))
+        self.w.peer_kit({'repo': {'name': 'peer'}, 'guard': {'data_roots': [{'path': models, 'mode': 'add-only'}]}})
+        self.group(self.w.main, self.w.peer)
+        self.allowed(self.write(os.path.join(models, 'new.bin'), env=COORDINATOR, sub=False))
+        self.jailed(self.write(os.path.join(models, 'old.bin'), env=COORDINATOR, sub=False))
+
+    def test_a_members_open_root_is_not_given(self):
+        self.group(self.w.main, self.w.peer)
+        for kw in (dict(), dict(env=COORDINATOR, sub=False)):
+            with self.subTest(kw):
+                self.jailed(self.write(os.path.join(self.w.peer_open, 'x.md'), **kw))
+
+    def test_another_repository_no_key_or_a_refused_config_reaches_nothing(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        self.jailed(self.write(target))
+        self.group(self.w.main, self.w.peer)
+        self.jailed(self.write(os.path.join(self.w.foreign, 'a.py')))
+        self.jailed(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.foreign)))
+        for table in ({'g': [self.w.main, self.w.peer, 'relative']}, {'g': self.w.main}, [self.w.main, self.w.peer]):
+            with self.subTest(table):
+                self.w.user_config({'guard_repo_groups': table})
+                self.jailed(self.write(target))
+                self.jailed(self.write(os.path.join(self.w.peer, 'README.md'), env=COORDINATOR, sub=False))
 
 
 class DataRoots(Base):

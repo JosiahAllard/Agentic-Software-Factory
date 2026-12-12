@@ -1,6 +1,6 @@
 #!/bin/sh
-# setup-node.sh - the one-time setup of a PM kit load node: a compute-only Ubuntu 24.04 box that
-# the main machine reaches over SSH, as the user pmnode, with one key that can run only
+# setup-node.sh - the one-time setup of a PM kit load node: a compute-only Ubuntu box (24.04 or
+# later) that the main machine reaches over SSH, as the user pmnode, with one key that can run only
 # loadnode.py serve. Run it once on the box, by its owner, with sudo:
 #
 #   sudo sh setup-node.sh [options] <main-ip> '<main public key line>'
@@ -23,9 +23,10 @@
 #
 # A re-run with the same arguments changes nothing and says "unchanged"; a new key, address or
 # user list replaces the old one. The box never gets GitHub access: the kit arrives only through
-# --kit-src. Python 3.14 comes from the deadsnakes PPA, beside the system Python 3.12. A
-# user@.service drop-in delegates the cpu, cpuset, io and memory cgroup controllers to users.
-# Linger keeps pmnode's systemd manager, and the jobs in it, running after main's ssh ends.
+# --kit-src. Python 3.14 comes from the Ubuntu archive where the release ships it (26.04), else
+# from the deadsnakes PPA beside the system Python. A user@.service drop-in delegates the cpu,
+# cpuset, io and memory cgroup controllers to users. Linger keeps pmnode's systemd manager, and
+# the jobs in it, running after main's ssh ends.
 
 set -u
 umask 022
@@ -139,11 +140,16 @@ valid_user() {
     [ ${#1} -le 32 ]
 }
 
-# Does os-release file $1 name Ubuntu 24.04?
+# Does os-release file $1 name Ubuntu 24.04 or later? VERSION_ID must be exactly YY.MM (two
+# digits, a dot, two digits); the parts are compared as decimal numbers, like valid_ipv4 does.
 os_release_ok() (
     id=$(sed -n 's/^ID=//p' "$1" | tr -d "\"'")
     ver=$(sed -n 's/^VERSION_ID=//p' "$1" | tr -d "\"'")
-    [ "$id" = ubuntu ] && [ "$ver" = 24.04 ]
+    [ "$id" = ubuntu ] || return 1
+    case $ver in [0-9][0-9].[0-9][0-9]) ;; *) return 1 ;; esac
+    yy=${ver%.*}; mm=${ver#*.}
+    yy=${yy#0}; mm=${mm#0}
+    [ "$yy" -gt 24 ] || { [ "$yy" -eq 24 ] && [ "$mm" -ge 4 ]; }
 )
 
 os_release_text() {
@@ -244,8 +250,8 @@ preflight() {
     # setup would take away the password and sudo of the account the owner administers the box by.
     [ "${SUDO_USER:-}" != "$NODE_USER" ] \
         || refuse "you ran sudo as $NODE_USER, the node's own account: this setup takes its password and sudo away. Make an admin account first (sudo adduser NAME; sudo usermod -aG sudo NAME) and run this from it"
-    [ -r /etc/os-release ] || refuse "no /etc/os-release: this is not Ubuntu 24.04"
-    os_release_ok /etc/os-release || refuse "this is $(os_release_text /etc/os-release), not Ubuntu 24.04 LTS"
+    [ -r /etc/os-release ] || refuse "no /etc/os-release: this is not Ubuntu 24.04 or later"
+    os_release_ok /etc/os-release || refuse "this is $(os_release_text /etc/os-release), not Ubuntu 24.04 or later"
     [ -d /run/systemd/system ] && [ "$(cat /proc/1/comm 2>/dev/null)" = systemd ] \
         || refuse "systemd is not PID 1 here (PID 1 is $(cat /proc/1/comm 2>/dev/null || echo unknown))"
     [ "$(id -u)" -eq 0 ] || refuse "run it as root with sudo: sudo sh $0 ..."
@@ -339,6 +345,13 @@ put_file() {
 
 pkg_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 
+# The version apt would install for python3.14 (empty when no source offers one).
+py_candidate() {
+    cand=$(apt-cache policy python3.14 2>/dev/null | sed -n 's/^ *Candidate: //p')
+    case $cand in '(none)') cand= ;; esac
+    printf '%s' "$cand"
+}
+
 step_packages() {
     need=
     pkg_installed git || need="$need git"
@@ -350,23 +363,27 @@ step_packages() {
         same b "python3.14 ($($PY -c 'import sys; print(sys.version.split()[0])' 2>/dev/null)), git, openssh-server, ufw present"
         return
     fi
-    mark b "install${need}$( [ "$want_py" -eq 1 ] && printf ' python3.14 (deadsnakes PPA)')"
-    if [ "$want_py" -eq 1 ]; then
-        if ! ls /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.list >/dev/null 2>&1; then
-            command -v add-apt-repository >/dev/null 2>&1 || {
-                run apt-get update || fail "apt-get update failed"
-                run env DEBIAN_FRONTEND=noninteractive apt-get install -y software-properties-common \
-                    || fail "could not install software-properties-common"
-            }
-            run add-apt-repository -y ppa:deadsnakes/ppa || fail "could not add the deadsnakes PPA"
-        fi
-    fi
+    mark b "install${need}$( [ "$want_py" -eq 1 ] && printf ' python3.14')"
     run apt-get update || fail "apt-get update failed"
-    if [ "$want_py" -eq 1 ] && [ "$DRY" -eq 0 ]; then
-        cand=$(apt-cache policy python3.14 | sed -n 's/^ *Candidate: //p')
-        case $cand in ''|'(none)') fail "apt offers no python3.14 (deadsnakes for noble): $(apt-cache policy python3.14 | tr '\n' ' ')" ;; esac
-        need="$need python3.14"
-    elif [ "$want_py" -eq 1 ]; then
+    if [ "$want_py" -eq 1 ]; then
+        # 26.04 ships python3.14 itself; the deadsnakes PPA is only for a release that does not.
+        # A dry run reads the apt cache as it stands (apt-get update above is only printed).
+        if [ -n "$(py_candidate)" ]; then
+            say "      python3.14 source: the configured apt sources"
+        else
+            say "      python3.14 source: the deadsnakes PPA (the configured apt sources offer none)"
+            if ! ls /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.list >/dev/null 2>&1; then
+                command -v add-apt-repository >/dev/null 2>&1 || {
+                    run env DEBIAN_FRONTEND=noninteractive apt-get install -y software-properties-common \
+                        || fail "could not install software-properties-common"
+                }
+                run add-apt-repository -y ppa:deadsnakes/ppa || fail "could not add the deadsnakes PPA"
+            fi
+            run apt-get update || fail "apt-get update failed"
+            if [ "$DRY" -eq 0 ] && [ -z "$(py_candidate)" ]; then
+                fail "apt offers no python3.14, from its sources or the deadsnakes PPA: $(apt-cache policy python3.14 | tr '\n' ' ')"
+            fi
+        fi
         need="$need python3.14"
     fi
     # shellcheck disable=SC2086

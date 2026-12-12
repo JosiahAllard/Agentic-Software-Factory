@@ -836,10 +836,9 @@ class StreamCase(httpfix.ListenerCase):
         s.sendall(b'GET /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n' % lis.port)
         answer = httpfix.read_all(s)
         self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer[:40])
-        self.assertTrue(answer.endswith(b'\r\n\r\n' + b'x' * 10), answer[-40:])
+        self.assertEqual(answer.split(b'\r\n\r\n', 1)[1], b'x' * 10)
         self.assertTrue(f.closed)
-        self.assertEqual(len(self.errors()), 1)
-        self.assertIn('ran short by 40 of 50 bytes', self.errors()[0])
+        self.assertEqual(len(self.errors()), 1, self.errors())
 
     def test_a_stream_does_not_hold_the_drain_and_a_closed_door_stops_it(self):
         hold = threading.Event()

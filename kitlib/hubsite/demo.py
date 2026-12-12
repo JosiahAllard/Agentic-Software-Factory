@@ -4,6 +4,9 @@
         the demo listener on 127.0.0.1:demo.port (demo: kitlib.hubclient.settings.Demo), bound
         and not started, over the artifact store `store` (a kitlib.demosite.artifacts.Store, or
         None for none). httpd.BindRefused when the port cannot be bound.
+  attach(lis, store)
+        serve the store `store` on `lis`, bound by start and not yet started (serve opens the
+        store only after the bind).
   HEALTH_PATH, PAGE_PATH        GET
   DOWNLOAD_PATH                 GET and HEAD, ?project=<name>&version=<name>
   VIA                           the source it records (it records nothing yet)
@@ -118,3 +121,10 @@ def start(demo, store=None, log=None):
     return httpd.Listener((httpd.LOOPBACK, demo.port), None, _no_login, host_rule=None,
                           routes=_routes(store), via=VIA, via_header=False,
                           origin_scheme=ORIGIN_SCHEME, log=log)
+
+
+def attach(lis, store):
+    """Serve the artifact store `store` on `lis`, a demo listener from start that is bound and
+    not yet started: serve opens the store only once the port is bound, so a demo that cannot
+    listen never makes the store's folder."""
+    lis.routes.update(_routes(store))

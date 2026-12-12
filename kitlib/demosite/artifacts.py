@@ -270,9 +270,12 @@ class Store(object):
         return manifest
 
     def _stage(self, stream, size, sha256, manifest):
-        """A fresh staging folder holding the payload and manifest; refused and removed when
-        the stream is short, long or another digest."""
+        """A fresh staging folder holding the payload and manifest, both on disk (fsync) before
+        any rename: a version is never republished, so a torn one would stay. Refused when the
+        stream is short, long or another digest; the folder is removed on any failure, an
+        exception from `stream` among them."""
         staging = os.path.join(self.root, STAGING, uuid.uuid4().hex)
+        staged = False
         try:
             os.makedirs(staging)
             digest = hashlib.sha256()
@@ -285,19 +288,22 @@ class Store(object):
                     got += len(chunk)
                     digest.update(chunk)
                     out.write(chunk)
+                if got == size:
+                    out.flush()
+                    os.fsync(out.fileno())
             if got != size:
                 raise PublishRefused('size', 'the upload is %s %d bytes'
                                      % ('longer than' if got > size else 'short of', size))
             if digest.hexdigest() != sha256:
                 raise PublishRefused('sha256', 'the upload\'s SHA-256 is %s' % digest.hexdigest())
             atomic.write_text(os.path.join(staging, MANIFEST),
-                              json.dumps(manifest, indent=1, sort_keys=True) + '\n')
-        except PublishRefused:
-            rmtree.rmtree_force(staging, ignore_errors=True)
-            raise
+                              json.dumps(manifest, indent=1, sort_keys=True) + '\n', fsync=True)
+            staged = True
         except OSError as e:
-            rmtree.rmtree_force(staging, ignore_errors=True)
             raise PublishRefused('store', 'the upload cannot be staged: %s' % e)
+        finally:
+            if not staged:
+                rmtree.rmtree_force(staging, ignore_errors=True)
         return staging
 
     def _place(self, staging, manifest):

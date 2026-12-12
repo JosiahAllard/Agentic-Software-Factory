@@ -63,7 +63,8 @@ text is for the owner's console (it may name a folder):
      settings.demo is set, with a line in `Hub.notes`. A port that cannot be bound is a line
      in `Hub.notes` and the hub serves without it; the local listener's health says which
      (servehealth.DEMO_*). With settings.demo.artifacts set it serves the artifact store
-     there (kitlib.demosite.artifacts.Store); a store that cannot open (a folder in a git work
+     there (kitlib.demosite.artifacts.Store), opened only once the port is bound, so a demo
+     that cannot listen makes no store folder and prints no store note; a store that cannot open (a folder in a git work
      tree, an unknown kind, an OSError) is a line in `Hub.notes` and the demo serves with no
      store.
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
@@ -296,14 +297,17 @@ def _make_demo(settings, notes, log):
     tunnel's (_tunnel_line: no 'slow' line, which would time the remote network)."""
     if settings.demo is None:
         return None, servehealth.DEMO_OFF % servehealth.DEMO_UNSET
-    store = _demo_store(settings.demo.artifacts, notes)
     try:
         # through the module, never a name bound at import: a test replaces demo.start
-        lis = demo.start(settings.demo, store=store,
+        lis = demo.start(settings.demo,
                          log=None if log is None else functools.partial(_tunnel_line, log))
     except httpd.BindRefused as e:
         notes.append(scrub.scrub(DEMO_OFF_NOTE % e))
         return None, servehealth.DEMO_OFF % servehealth.DEMO_BIND
+    # the store opens (and may make its folder) only once the port is bound
+    store = _demo_store(settings.demo.artifacts, notes)
+    if store is not None:
+        demo.attach(lis, store)
     notes.append(DEMO_ON_NOTE % lis.url)
     return lis, servehealth.DEMO_ON
 

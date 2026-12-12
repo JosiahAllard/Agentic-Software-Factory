@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from kitlib.demosite import artifacts
 from kitlib.fs.rmtree import rmtree_force
@@ -94,6 +95,38 @@ class PublishTest(StoreCase):
                 self.assertNotIsInstance(cm.exception, artifacts.VersionExists)
         self.assertEqual(self.folders(), ['.staging'])
         self.assertEqual(os.listdir(os.path.join(self.store.root, '.staging')), [])
+
+    def test_a_stream_that_raises_leaves_no_staging_folder(self):
+        class Broken(object):
+            def read(self, n=-1):
+                raise ValueError('the upload broke')
+
+        with self.assertRaises(ValueError):
+            self.publish(stream=Broken())
+        self.assertEqual(os.listdir(os.path.join(self.store.root, '.staging')), [])
+
+    def test_the_payload_and_the_manifest_reach_the_disk_before_the_rename(self):
+        synced = []
+        real_fsync, real_replace = os.fsync, artifacts.replace.replace
+
+        def fsync(fd):
+            st = os.fstat(fd)
+            synced.append((st.st_dev, st.st_ino))
+            return real_fsync(fd)
+
+        at_rename = []
+
+        def replace(src, dst, **kw):
+            if os.path.isdir(src):          # the staging folder's rename into the version
+                for name in (artifacts.PAYLOAD, artifacts.MANIFEST):
+                    st = os.stat(os.path.join(src, name))
+                    at_rename.append((name, (st.st_dev, st.st_ino) in synced))
+            return real_replace(src, dst, **kw)
+
+        with mock.patch.object(os, 'fsync', fsync), \
+                mock.patch.object(artifacts.replace, 'replace', replace):
+            self.publish()
+        self.assertEqual(at_rename, [(artifacts.PAYLOAD, True), (artifacts.MANIFEST, True)])
 
     def test_a_long_stream_is_never_read_past_one_byte_beyond_its_size(self):
         reader = Reader(b'x' * (300 << 10))
@@ -223,10 +256,15 @@ class RootTest(unittest.TestCase):
         os.makedirs(os.path.join(checkout, 'inside'))
         self.assertIsNotNone(cmd.run_text(['init', '-q'], checkout)[0])
         link = os.path.join(self.base, 'link')
-        try:
-            os.symlink(os.path.join(checkout, 'inside'), link, target_is_directory=True)
-        except (OSError, NotImplementedError):
-            self.skipTest('this machine cannot make a folder link')
+        target = os.path.join(checkout, 'inside')
+        if os.name == 'nt':
+            # a junction needs no symlink privilege, so this case runs on every Windows machine;
+            # os.rmdir removes the link and never what it points at
+            import _winapi
+            _winapi.CreateJunction(target, link)
+            self.addCleanup(os.rmdir, link)
+        else:
+            os.symlink(target, link, target_is_directory=True)
         with self.assertRaises(artifacts.StoreRefused):
             artifacts.Store(link, LIMITS)
 

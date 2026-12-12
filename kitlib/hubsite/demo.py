@@ -21,13 +21,19 @@ A door with no hub power (docs/modules/hub-design.md "Contract", "Three listener
 given the hub's Api: httpd gives a listener with no Api no hub role, whatever its gate answers,
 and answers every /api/ path that is not one of its own routes with a 404, so no hub route, the
 pairing and stop routes among them, is reachable here. GET HEALTH_PATH answers {"ok": true} and
-nothing more (it may leave the machine). GET PAGE_PATH lists the store's projects, each version
-newest first with its kind, size, date, changes and a download link, every value HTML-escaped;
-with no store, or nothing published, it is the fixed PAGE. GET or HEAD DOWNLOAD_PATH streams one
-version's payload as an attachment named by its manifest (httpd "Streams"); a missing or unknown
-name, or a kind switched off, is a 404. Every other path is a 404. It has no admin route: the
+nothing more (it may leave the machine). GET PAGE_PATH lists the store's projects the reviewer
+may see, each version newest first with its kind, size, date, changes and a download link, every
+value HTML-escaped; with no store, or nothing published that the reviewer may see, it is the
+fixed PAGE. GET or HEAD DOWNLOAD_PATH streams one version's payload as an attachment named by
+its manifest (httpd "Streams"); a missing or unknown name, a kind switched off, or a project the
+reviewer may not see, is the same 404. Every other path is a 404. It has no admin route: the
 reviewer roster is changed through the hub's own routes on the owner's listeners
 (kitlib.hubsite.apidemo); publishing is not a route here.
+
+What a reviewer sees: only the projects on its own roster row (request.reviewer.projects), as
+_visible() judges for each request. A project not on that row is left off the page, and its
+download is refused before the store names any file of it, with the 404 an unknown name gets,
+so a reviewer cannot tell another's project from none.
 
 Who may pass: a reviewer, behind two locks. The demo has its own Cloudflare Access application,
 a second one beside the owner's: same team (hub.access.team), its own audience tag
@@ -173,17 +179,28 @@ def _listing(projects):
     return ''.join(out).encode('utf-8')
 
 
+def _visible(request, project):
+    """True when `request` is a reviewer's (role httpd.REVIEWER, request.reviewer set by
+    DemoGate) whose projects hold the name `project`; False for anything else (module
+    docstring, "What a reviewer sees")."""
+    reviewer = request.reviewer
+    return (request.role == httpd.REVIEWER and reviewer is not None
+            and isinstance(project, str) and project in reviewer.projects)
+
+
 def _routes(store):
     def page(request):
         projects = store.projects() if store is not None else []
+        projects = [p for p in projects if _visible(request, p[0])]
         body = _listing(projects) if projects else PAGE
         return httpd.Response(200, body, httpd.CONTENT_TYPES['.html'])
 
     def download(request):
         query = request.query or {}
-        found = None
-        if store is not None:
-            found = store.open_payload(query.get('project'), query.get('version'))
+        project, found = query.get('project'), None
+        # who may see the project first: no file of another's project is ever opened
+        if store is not None and _visible(request, project):
+            found = store.open_payload(project, query.get('version'))
         if found is None:
             return httpd.refusal(404, 'not_found', 'there is no such download')
         file, size, manifest = found

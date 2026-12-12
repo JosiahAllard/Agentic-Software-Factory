@@ -74,11 +74,13 @@ class _Request(object):
 
 
 class RosterMixin(object):
+    PROJECTS = ['alpha', 'beta']        # the listed reviewer's projects
+
     def make_roster(self):
         folder = tempfile.mkdtemp(prefix='kit-hubdemo-roster-')
         self.addCleanup(shutil.rmtree, folder, True)
         path = os.path.join(folder, reviewers.FILE_NAME)
-        write_roster(path, [(REVIEWER_NAME, REVIEWER_EMAIL, ['alpha', 'beta'])])
+        write_roster(path, [(REVIEWER_NAME, REVIEWER_EMAIL, self.PROJECTS)])
         return reviewers.Roster(path)
 
 
@@ -163,6 +165,30 @@ class GateTest(RosterMixin, unittest.TestCase):
         request = _Request(reviewer_token())
         self.refused(gate(request))
         self.assertIsNone(request.reviewer)
+
+
+class VisibleTest(unittest.TestCase):
+    """demo._visible: the one judge of which project a request may see."""
+
+    def test_only_a_reviewer_sees_and_only_its_own_projects(self):
+        mine = reviewers.Reviewer(REVIEWER_NAME, frozenset(['alpha', 'beta']))
+        none = reviewers.Reviewer(REVIEWER_NAME, frozenset())
+        for role, reviewer, project, seen in (
+                (httpd.REVIEWER, mine, 'alpha', True),
+                (httpd.REVIEWER, mine, 'beta', True),
+                (httpd.REVIEWER, mine, 'gamma', False),          # another's project
+                (httpd.REVIEWER, mine, 'Alpha', False),          # names compare exactly
+                (httpd.REVIEWER, mine, None, False),             # no project asked
+                (httpd.REVIEWER, mine, '', False),
+                (httpd.REVIEWER, none, 'alpha', False),          # a reviewer with none
+                (httpd.REVIEWER, None, 'alpha', False),          # no reviewer set
+                (None, mine, 'alpha', False),                    # no role
+                (auth.OWNER, mine, 'alpha', False),              # never a hub role
+                (auth.AGENT, mine, 'alpha', False),
+                ('Reviewer', mine, 'alpha', False)):
+            with self.subTest(role=role, project=project, reviewer=reviewer is not None):
+                request = mock.Mock(spec=['role', 'reviewer'], role=role, reviewer=reviewer)
+                self.assertIs(demo._visible(request, project), seen)
 
 
 class CheckTest(unittest.TestCase):
@@ -286,6 +312,7 @@ class RoutesTest(DemoCase):
 
 class ArtifactsTest(DemoCase):
     REPO = 'example.invalid/owner/game'
+    PROJECTS = ['puzzlebox']
 
     def store(self):
         root = tempfile.mkdtemp(prefix='kit-hubdemo-art-')
@@ -340,6 +367,39 @@ class ArtifactsTest(DemoCase):
             with self.subTest(query=query):
                 r = self.ask('GET', demo.DOWNLOAD_PATH + query)
                 self.assertEqual((r.status, r.code()), (404, 'not_found'))
+
+    def test_the_page_lists_only_the_reviewers_own_projects(self):
+        self.publish('1.0', b'one', 1765400000.0)
+        self.publish('2.0', b'two', 1765400000.0, project='hiddenbox',
+                     filename='hiddenbox-2.0.exe', repo=self.REPO + '-two')
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertIn('<h2>puzzlebox</h2>', page)
+        self.assertNotIn('hiddenbox', page)
+        # the owner takes the project away: the next page has nothing for this reviewer
+        self.roster.set_projects(REVIEWER_NAME, ['hiddenbox'])
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertIn('<h2>hiddenbox</h2>', page)
+        self.assertNotIn('puzzlebox', page)
+        self.roster.set_projects(REVIEWER_NAME, [])
+        self.assertEqual(self.ask('GET', demo.PAGE_PATH).body, demo.PAGE)
+
+    def test_another_projects_download_is_the_unknown_names_404_and_opens_no_file(self):
+        self.publish('2.0', b'two', 1765400000.0, project='hiddenbox',
+                     filename='hiddenbox-2.0.exe')
+        unknown = self.ask('GET', demo.DOWNLOAD_PATH + '?project=nobox&version=2.0')
+        opened = []
+        real = self.artifacts.open_payload
+        with mock.patch.object(self.artifacts, 'open_payload',
+                               side_effect=lambda *a: opened.append(a) or real(*a)):
+            for method in ('GET', 'HEAD'):
+                with self.subTest(method=method):
+                    r = self.ask(method, demo.DOWNLOAD_PATH + '?project=hiddenbox&version=2.0')
+                    self.assertEqual(r.status, 404)
+                    if method == 'GET':
+                        self.assertEqual((r.code(), r.body), (unknown.code(), unknown.body))
+                    else:
+                        self.assertEqual(r.body, b'')
+        self.assertEqual(opened, [], 'a file of a project the reviewer may not see was opened')
 
     def test_a_switched_off_kind_is_neither_listed_nor_served(self):
         self.publish('site-1', b'site', 1765400000.0, kind='site', entry='index.html',

@@ -11,7 +11,7 @@ a reviewers.Roster that kitlib.hubsite.serve makes); with none, every route is `
                                        is on the roster already or it is full
   POST demo/reviewers/{id}/projects    {projects}: that reviewer's projects, in place of theirs
   POST demo/reviewers/{id}/delete      {}: that reviewer is removed and refused from then on
-`projects` is a list of project names (reviewers.PROJECT_NAME). A pseudonym that is on no row
+`projects` is a list of project names (kitlib.demosite.artifacts.PROJECT). A pseudonym that is on no row
 is `not_found`. A roster file that cannot be written is `store`, and nothing changed, except for
 a delete: the reviewer is out at once and stays out until the hub restarts (the message says
 so). The Access application's own email list is changed in Cloudflare, never here.

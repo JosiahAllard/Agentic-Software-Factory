@@ -71,7 +71,8 @@ text is for the owner's console (it may name a folder):
      (kitlib.demosite.artifacts.Store), opened only once the port is bound, so a demo that
      cannot listen makes no store folder and prints no store note; a store that cannot open (a
      folder in a git work tree, an unknown kind, an OSError) is a line in `Hub.notes` and the
-     demo serves with no store.
+     demo serves with no store. A demo that is on over an empty roster (read whole, or no file
+     yet) is one more line (DEMO_EMPTY_NOTE): nobody gets in until the owner adds a reviewer.
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
      Sources.push_dir are both set, with a line in `Hub.notes`. It is made here and started by
      start(); one that fails to start is an 'error' line and the hub serves without it.
@@ -212,7 +213,10 @@ DEMO_ON_NOTE = ('the demo listener is on %s: it has no hub power; every request 
                 'reviewer list')
 DEMO_FAILED_NOTE = 'it could not be made (%s)'      # the exception's class name, never its text
 DEMO_STORE_OFF_NOTE = 'the demo artifact store is off: %s'
-DEMO_STORE_ON_NOTE = 'the demo artifact store is %s: anyone who reaches the demo can download it'
+DEMO_STORE_ON_NOTE = ('the demo artifact store is %s: a reviewer sees and downloads only the '
+                      'projects on its row of the reviewer list')
+DEMO_EMPTY_NOTE = ('the demo reviewer list is empty: nobody gets in until the owner adds a '
+                   'reviewer on the hub (Demo reviewers)')
 STOP_ASKED = 'closing: the owner asked the server to stop (hub.py stop)'
 GIT_WAIT_THREAD = 'hub-close-git'       # the thread a wait for git is made on at the close
 _GIT_LIMITS = ('git may take %d s for a fetch and again for a push' % gitsync.NET_TIMEOUT)
@@ -328,6 +332,8 @@ def _make_demo(settings, sources, roster, notes, log):
     if store is not None:
         demo.attach(lis, store)
     notes.append(DEMO_ON_NOTE % lis.url)
+    if not roster.note and not roster.emails():     # an unreadable file has its own note
+        notes.append(DEMO_EMPTY_NOTE)
     return lis, servehealth.DEMO_ON
 
 

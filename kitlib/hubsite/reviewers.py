@@ -6,7 +6,10 @@
                         remove(name), set_projects(name, projects).
   Reviewer(name, projects)  who a reviewer is to everything but the owner: a pseudonym and the
                         projects that reviewer may see (a frozenset). It holds no email.
-  FILE_NAME, NAME, PROJECT_NAME, MAX_REVIEWERS, MAX_PROJECTS, MAX_BYTES
+  FILE_NAME, NAME, MAX_REVIEWERS, MAX_PROJECTS, MAX_BYTES
+
+A project name is the artifact store's (kitlib.demosite.artifacts.PROJECT), so a roster names a
+project the way the store files it.
 
 A reviewer reaches the demo listener only through two locks: the demo's own Cloudflare Access
 application (its email list, which the owner edits in Cloudflare) and this roster (which the
@@ -34,6 +37,7 @@ import re
 import secrets
 import threading
 
+from kitlib.demosite.artifacts import PROJECT
 from kitlib.fs import atomic
 
 from .access import address
@@ -45,8 +49,6 @@ MAX_PROJECTS = 50                       # a reviewer's projects
 MAX_BYTES = 1024 * 1024                 # a roster file larger than this is not read
 NAME_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567'
 NAME = re.compile(r'reviewer-[a-z2-7]{6}\Z')
-# a demo project's name, the shape KIT-DEMO-ARTIFACTS' project ids share
-PROJECT_NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,63}\Z')
 _EMAIL = re.compile(r'[^@\s]+@[^@\s]+\Z')
 DRAWS = 100                             # pseudonyms drawn before add() gives up
 EMAIL_MAX = 320
@@ -76,7 +78,7 @@ def _email(value):
 
 def _projects(value):
     """`value` (a list of project names) as a frozenset; HubError invalid otherwise."""
-    if not isinstance(value, list) or not all(isinstance(p, str) and PROJECT_NAME.match(p)
+    if not isinstance(value, list) or not all(isinstance(p, str) and PROJECT.fullmatch(p)
                                               for p in value):
         raise HubError('invalid', 'projects is a list of project names (lower-case letters, '
                        'digits and -, at most 64)', 'projects')
@@ -131,7 +133,7 @@ class Roster(object):
             if len(text) > MAX_BYTES:
                 raise ValueError('too large')
             self._rows = _parse(text)
-        except ValueError:
+        except (ValueError, RecursionError):        # json nested too deep is no roster either
             self.note = UNREADABLE_NOTE % 'not a reviewer list'
 
     def find(self, email):

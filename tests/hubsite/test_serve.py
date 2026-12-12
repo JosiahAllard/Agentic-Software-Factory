@@ -24,7 +24,7 @@ from kitlib.git import cmd as gitcmd
 from kitlib.git import repo as gitrepo
 from kitlib.hubsite import access, auth, backlog, demo, gitsync, httpd, selfrestart, serve
 from kitlib.hubsite import servehealth, servesources, serveviews
-from kitlib.hubsite import demo, reviewers, tunnel
+from kitlib.hubsite import reviewers, tunnel
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubclient import errors as huberrors
@@ -38,6 +38,7 @@ from tests.hubsite import access_keys as ak
 from tests.hubsite import httpfix
 from tests.hubsite import test_gitsync as gitcase       # its Case: a data work tree on the fake git
 from tests.hubsite.test_store import question
+from tests.hubsite.test_demo import DEMO_AUD, REVIEWER_EMAIL, REVIEWER_NAME
 from tests.hubsite.test_reviewers import write_roster
 from tests.hubsite.httpfix import TIMEOUT, bearer, get, post, send
 
@@ -2840,9 +2841,6 @@ class TunnelCase(ServeCase):
         self.assertEqual(len(servehealth.status_lines(health, NOW)), 5)
 
 
-DEMO_AUD = 'kit-test-demo-audience-tag'     # the demo's own Access application (invented)
-REVIEWER_NAME = 'reviewer-qqqqqq'
-REVIEWER_EMAIL = 'listed.reviewer@example.invalid'
 # a demo with no owner's Access application: the team alone, so the tunnel stays off
 DEMO_ONLY = hub_settings.Access(ak.TEAM, '', ())
 TUNNEL_NO_AUD = 'the tunnel listener is off: ' + tunnel.NO_AUD
@@ -2974,6 +2972,19 @@ class DemoCase(ServeCase):
         self.assertEqual(hub.api.reviewers.emails(), ())
         hub.start()
         self.assertEqual(self.reviewer(hub.listeners[-1]).status, 403)
+        self.assertNotIn(serve.DEMO_EMPTY_NOTE, hub.notes)      # the file's own note says it
+
+    def test_a_demo_on_over_an_empty_roster_says_nobody_gets_in(self):
+        hub = self.build(self.demoed())
+        self.assertEqual(hub.notes[-2:], [serve.DEMO_ON_NOTE % hub.listeners[-1].url,
+                                          serve.DEMO_EMPTY_NOTE])
+        self.assertIs(hub.close(), True)
+        # a listed reviewer, or no demo at all: no such note
+        for settings in (self.stored(os.path.join(self.root, 'artifacts')), self.settings):
+            with self.subTest(demo=settings.demo is not None):
+                hub = self.build(settings)
+                self.assertNotIn(serve.DEMO_EMPTY_NOTE, hub.notes)
+                self.assertIs(hub.close(), True)
 
     def stored(self, folder, kinds=None, port=0):
         """Demo settings whose artifact store is at `folder`, and a reviewer on the roster."""

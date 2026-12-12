@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib.demosite import artifacts
 from kitlib.hubsite import reviewers
 from kitlib.hubsite.store import HubError
 
@@ -69,6 +70,14 @@ class LoadTest(RosterCase):
         self.assertEqual(r.emails(), ())
         self.assertIn('started empty', r.note)
         self.assertNotIn(self.dir, r.note)
+
+    def test_json_nested_too_deep_is_no_roster_and_raises_nothing(self):
+        # json.loads gives up on such nesting with RecursionError, not ValueError
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write('[' * 200000)
+        r = self.roster()
+        self.assertEqual((r.emails(), r.note),
+                         ((), reviewers.UNREADABLE_NOTE % 'not a reviewer list'))
 
     def test_a_file_over_the_cap_is_not_read(self):
         with open(self.path, 'w', encoding='utf-8') as f:
@@ -137,6 +146,15 @@ class ChangeTest(RosterCase):
         self.raises('invalid', r.add, 'a@b.c', too_many)
         self.assertEqual(r.listing(), [])
         self.assertFalse(os.path.exists(self.path))
+
+    def test_a_project_name_is_one_the_artifact_store_files(self):
+        r = self.roster()
+        for i, good in enumerate((['a'], ['x' * 64], ['puzzle-box-2'])):
+            self.assertTrue(artifacts.PROJECT.fullmatch(good[0]))
+            self.assertRegex(r.add('r%d@b.c' % i, good), reviewers.NAME)
+        for bad in (['-a'], ['a_b'], ['a.b'], ['x' * 65]):
+            self.assertIsNone(artifacts.PROJECT.fullmatch(bad[0]))
+            self.assertEqual(self.raises('invalid', r.add, 'z@b.c', bad).field, 'projects')
 
     def test_a_full_roster_refuses_another(self):
         r = self.roster()

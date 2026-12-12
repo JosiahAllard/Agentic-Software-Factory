@@ -244,7 +244,10 @@ not in the store: the roster is `demo-reviewers.json` in the hub token folder, m
 synced, read once at start and written whole on each change. Each row is {name, email, projects}:
 `name` the pseudonym the hub drew (`reviewer-` and six random base32 letters, chosen by nobody), which
 is all an agent, a log or the demo ever shows; `email` compared as the Access gate compares it;
-`projects` the project names that reviewer may see. At most 200 reviewers and 50 projects each.
+`projects` the project names that reviewer may see, named as the demo artifact store names a project
+(lower-case letters, digits and `-`). At most 200 reviewers and 50 projects each. The demo's page
+lists only those projects, and a download of any other is the same 404 as a name that does not
+exist; a projects change holds from the reviewer's next request.
 
 Every route is the owner's alone (on this machine or through the tunnel); an agent is `forbidden` and
 learns nothing of the roster, and no MCP tool or hub.py verb reaches it. A hub started with no roster

@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 from kitlib.demosite import artifacts
@@ -31,6 +32,14 @@ class Reader(object):
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def site_zip():
+    """A one-page site's zip, as a site payload is."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr('index.html', '<p>hi</p>')
+    return buf.getvalue()
 
 
 class StoreCase(unittest.TestCase):
@@ -340,10 +349,11 @@ class DayBoundTest(StoreCase):
         self.publish(version='1.0', now=self.NOW)
         self.publish(version='1.1', now=self.NOW)
         off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, ('site',)))
-        self.publish(version='1.2', store=off, kind='site', entry='index.html', now=self.NOW)
+        self.publish(version='1.2', store=off, kind='site', entry='index.html', data=site_zip(),
+                     filename='site.zip', now=self.NOW)
         with self.assertRaises(artifacts.TooMany):
             self.publish(version='1.3', store=off, kind='site', entry='index.html',
-                         now=self.NOW)
+                         data=site_zip(), filename='site.zip', now=self.NOW)
 
     def test_a_bound_under_one_is_no_store(self):
         for bad in (0, -1, 1.5, True, None, '3'):

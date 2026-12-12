@@ -6,8 +6,10 @@ import hashlib
 import json
 import os
 import shutil
+import io
 import tempfile
 import unittest
+import zipfile
 
 from kitlib.demosite import artifacts
 from kitlib.hubclient import localask
@@ -30,6 +32,14 @@ def setUpModule():
 
 def tearDownModule():
     CHURN.check()
+
+
+def site_zip():
+    """A one-page site's zip, as a site payload is."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr("index.html", "<p>hi</p>")
+    return buf.getvalue()
 
 
 class Settings(object):
@@ -124,7 +134,7 @@ class PublishTest(DemoCase):
 
     def test_a_site_carries_its_entry(self):
         payload, is_error = self.mcp().call("demo_publish", self.args(
-            kind="site", entry="index.html", path=self.build(name="site.zip")))
+            kind="site", entry="index.html", path=self.build(site_zip(), name="site.zip")))
         self.assertFalse(is_error, payload)
         self.assertEqual(payload["manifest"]["entry"], "index.html")
         payload, is_error = self.mcp().call("demo_publish", self.args(version="1.1"))

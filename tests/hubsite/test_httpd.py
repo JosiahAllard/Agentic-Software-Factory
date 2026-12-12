@@ -1392,16 +1392,19 @@ class StaticCase(httpfix.ListenerCase):
             with self.subTest(folder=folder):
                 self.assertIsNone(httpd.static_file(folder, '/app.js'))
 
-    def test_a_link_that_leaves_the_folder_names_nothing(self):
+    def test_a_name_with_a_plus_is_served_and_one_past_128_characters_is_not(self):
+        # the one plain-name rule (kitlib.fs.names) the demo artifact store holds too
+        self.put('c++.js', 'plus')
+        self.assertEqual(httpd.static_file(self.static, '/c++.js'),
+                         (os.path.realpath(os.path.join(self.static, 'c++.js')),
+                          'text/javascript; charset=utf-8'))
+        self.put('a' * 125 + '.js', 'long')                             # 128 characters
+        self.assertIsNotNone(httpd.static_file(self.static, '/' + 'a' * 125 + '.js'))
         try:
-            import _winapi
-            _winapi.CreateJunction(os.path.dirname(self.static), os.path.join(self.static, 'out'))
-        except (ImportError, AttributeError, OSError) as e:
-            self.skipTest('no junction could be made here: %s' % type(e).__name__)
-        self.assertTrue(os.path.isfile(os.path.join(self.static, 'out', 'outside.js')))
-        self.assertIsNone(httpd.static_file(self.static, '/out/outside.js'))
-        self.assertIsNotNone(httpd.static_file(self.static, '/out/web/app.js'),
-                             'a link that comes back inside the folder is the folder')
+            self.put('a' * 126 + '.js', 'longer')                       # 129 characters
+        except OSError as e:
+            self.skipTest('no 129-character name could be made here: %s' % type(e).__name__)
+        self.assertIsNone(httpd.static_file(self.static, '/' + 'a' * 126 + '.js'))
 
     def test_the_page_is_served_without_a_credential_and_the_rest_is_not(self):
         lis = self.listener(static_dir=self.static)

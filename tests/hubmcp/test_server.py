@@ -34,7 +34,8 @@ READS = {"hub_pending", "hub_wait", "hub_list", "hub_inbox", "hub_backlog", "hub
 CREATOR = {"hub_question_edit", "hub_question_withdraw", "hub_todo_edit", "hub_todo_withdraw"}
 WRITES = {"hub_ask", "hub_question_log", "hub_question_done", "hub_todo_add", "hub_todo_ack", "hub_story_set",
           "hub_inbox_post", "hub_page_publish", "hub_page_place",
-          "hub_approval_request", "hub_handoff_ready", "demo_publish"} | CREATOR
+          "hub_approval_request", "hub_handoff_ready", "demo_publish",
+          "demo_feedback_triage"} | CREATOR
 
 
 class Settings(object):
@@ -104,7 +105,7 @@ class Pinned(Case):
 
     def test_destructive_hint_is_only_on_tools_that_change_an_existing_document(self):
         additive = {"hub_ask", "hub_todo_add", "hub_inbox_post", "hub_approval_request",
-                    "hub_handoff_ready", "demo_publish"}
+                    "hub_handoff_ready", "demo_publish", "demo_feedback_triage"}
         changes = {"hub_question_log", "hub_question_done", "hub_todo_ack", "hub_story_set",
                    "hub_page_publish", "hub_page_place"} | CREATOR
         # publish replaces a page; place changes a card
@@ -165,7 +166,7 @@ class Routes(Case):
                     values = [path.replace("{%s}" % key, c) for c in choices]
             for p in values:
                 with self.subTest(name=name, path=p):
-                    if p in (srv.DEMO_PATH, srv.FEEDBACK_PATH):
+                    if p in (srv.DEMO_PATH, srv.FEEDBACK_PATH, srv.TRIAGE_PATH):
                         # the demo tools call the local listener's own routes (kitlib.hubsite.
                         # demoadmin), open to an agent: tests/hubmcp/test_demo.py calls them
                         store = mock.Mock(limits=mock.Mock(max_file=1))

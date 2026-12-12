@@ -53,11 +53,14 @@ A re-run with the same arguments changes nothing. Toolchains a job needs (compil
 the owner's to install.
 
 The release check refuses earlier Ubuntu and other distros. It also passes the interim releases
-(24.10, 25.04), but the script was written for 24.04 LTS and 26.04 LTS, and no proof covers the
-interim ones. The first live run on 26.04 is still to come; it is to check what differs there: sudo
-changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers` and `/etc/sudoers.d`,
-and sudo-rs may read `/etc/sudoers-rs`), the `sshd -T` output on OpenSSH 10.2, the `ufw` rule
-listing, and where apt finds `python3.14`.
+(24.10, 25.04), but no proof covers the interim ones. The script is proved on 24.04 and checked
+against the 26.04 release notes; the live proof on 26.04 is still pending. It is to check what
+differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`
+and `/etc/sudoers.d`, and sudo-rs may read `/etc/sudoers-rs`), the `sshd -T` output on OpenSSH
+10.2, the `ufw` rule listing, the `user@.service` drop-in under systemd 259, user linger, and where
+apt finds `python3.14`. A dry run names the Python source from the apt cache as it stands, so on a
+box whose apt lists are empty it may say deadsnakes where the real run (after the update) takes
+the archive.
 
 ## node.py list and status
 

@@ -173,7 +173,8 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   `rollouts.py` refused them. Desktop's own read-only, approval-never threads (its auto-review
   threads) write an 18-entry permission profile (workspace roots, temp folders, `.git`), not the
   root-only profile the reader accepts; that an analyst under a read-only Desktop parent would be
-  refused for it is inferred, as no such rollout exists. On this machine every sandboxed command in
+  refused for it is inferred, as no such rollout is known (unless run 3's
+  parent was the Desktop client, which was not recorded). On this machine every sandboxed command in
   every Desktop thread seen before run 3 fails at start, whatever its sandbox: `MXC launcher: ...
   CreateProcessSecurityEnvironment failed (HRESULT = 0x8007000F)` (ERROR_INVALID_DRIVE; seen
   2026-12-02 to -11, CLI 0.173 and 0.174). Codex's Windows sandbox page says Desktop prefers its

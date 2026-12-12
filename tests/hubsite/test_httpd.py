@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import select
 import socket
 import tempfile
 import threading
@@ -782,14 +783,17 @@ class CloseCase(httpfix.ListenerCase):
 # ------------------------------------------------------------------ streams
 class StreamFile(object):
     """A file a stream_response sends: records each read's size and whether it was closed. With
-    `hold`, every read after the first waits for it, and `reading` is set at that wait."""
+    `hold`, every read after the first waits for it, and `reading` is set at that wait.
+    `on_close` is called as it closes, and `shut` is set after."""
 
-    def __init__(self, data, hold=None):
+    def __init__(self, data, hold=None, on_close=None):
         self.data = io.BytesIO(data)
         self.asked = []
         self.closed = False
         self.hold = hold
         self.reading = threading.Event()
+        self.on_close = on_close
+        self.shut = threading.Event()
 
     def read(self, n=-1):
         self.asked.append(n)
@@ -799,7 +803,17 @@ class StreamFile(object):
         return self.data.read(n)
 
     def close(self):
+        if self.on_close is not None:
+            self.on_close()
         self.closed = True
+        self.shut.set()
+
+
+def waiting(sock):
+    """How many bytes wait unread on `sock` now, read without taking them and without waiting."""
+    if not select.select([sock], [], [], 0)[0]:
+        return 0
+    return len(sock.recv(1 << 16, socket.MSG_PEEK))
 
 
 class StreamCase(httpfix.ListenerCase):
@@ -830,6 +844,24 @@ class StreamCase(httpfix.ListenerCase):
         r = send(lis.port, 'HEAD', '/file')
         self.assertEqual((r.status, r.body, r.header('Content-Length')), (200, b'', ['100']))
         self.assertEqual((f.asked, f.closed), ([], True))
+
+    def test_the_file_is_closed_before_the_client_can_have_its_whole_answer(self):
+        # the client reads nothing until the file is closed; what waits for it then is all the
+        # listener had sent by that time, and it must fall short of the whole answer
+        for method in ('HEAD', 'GET'):
+            with self.subTest(method=method):
+                client, sent = [], []
+                f = StreamFile(b'z' * 100, on_close=lambda: sent.append(waiting(client[0])))
+                lis = self.serve(f, 100)
+                client.append(self.connect(lis))
+                client[0].sendall(b'%s /file HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n'
+                                  % (method.encode('ascii'), lis.port))
+                self.assertTrue(f.shut.wait(TIMEOUT))
+                answer = httpfix.read_all(client[0])
+                self.assertEqual(len(answer.partition(b'\r\n\r\n')[2]),
+                                 0 if method == 'HEAD' else 100)
+                self.assertEqual(len(sent), 1)
+                self.assertLess(sent[0], len(answer), 'the whole answer went before the close')
 
     def test_a_file_that_runs_short_ends_the_answer_with_an_error_line(self):
         f = StreamFile(b'x' * 10)

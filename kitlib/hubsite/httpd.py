@@ -100,7 +100,8 @@ client is slow to take (SOCKET_TIMEOUT_S a send) and the reading away after an e
 
 Streams. A stream_response sends `size` bytes of an open binary file in STREAM_CHUNK reads, with
 that Content-Length and never gzipped; HEAD sends the headers alone. The file is closed whatever
-happens. A file that runs short ends the answer early with an 'error' line (the client sees a
+happens, and before the answer's last byte goes: a client that has its whole answer finds it
+closed, so the folder holding it can go at once (on Windows an open file pins it). A file that runs short ends the answer early with an 'error' line (the client sees a
 body shorter than its Content-Length). While its bytes are being sent a stream is counted apart,
 like a wait: drain() does not wait for it, and close_door() stops it at its next chunk, so a
 restart cuts a download in progress rather than waiting for a slow client to take gigabytes.
@@ -274,6 +275,23 @@ class Response(object):
 def stream_response(file, size, content_type, headers=()):
     """A 200 that sends `size` bytes of the open binary `file`, which the listener closes."""
     return Response(200, b'', content_type, headers, stream=(file, size))
+
+
+class _Closer(object):
+    """Closes a streamed file once, on the first call; an OSError on close is no matter."""
+    __slots__ = ('file', 'done')
+
+    def __init__(self, file):
+        self.file, self.done = file, False
+
+    def __call__(self):
+        if self.done:
+            return
+        self.done = True
+        try:
+            self.file.close()
+        except OSError:
+            pass
 
 
 def json_response(status, obj, headers=()):
@@ -690,9 +708,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def _send_stream(self, response, request):
         """Send a stream_response: its headers, then for all but HEAD its file's bytes in
-        STREAM_CHUNK reads, counted as a stream; the file is closed whatever happens."""
+        STREAM_CHUNK reads, counted as a stream; the file is closed whatever happens. A client
+        that has its whole answer finds the file closed: a HEAD closes it before the headers go,
+        a GET once its last bytes are read and before they are sent."""
         listener = self.server.listener
         file, size = response.stream
+        done = _Closer(file)
         try:
             self.send_response_only(response.status)
             self.send_header('Content-Type', response.content_type)
@@ -701,23 +722,23 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             for name, value in SECURITY_HEADERS + tuple(extra) + response.headers:
                 self.send_header(name, value)
             self.send_header('Connection', 'close')
-            self.end_headers()
-            if getattr(self, 'command', None) != 'HEAD':
+            head = getattr(self, 'command', None) == 'HEAD'
+            if head or size <= 0:
+                done()              # nothing of it is sent
+            self.end_headers()      # the headers go here: send_header only buffers them
+            if not head:
                 listener._stream_enter()
                 try:
-                    self._copy(listener, file, size, request)
+                    self._copy(listener, file, size, request, done)
                 finally:
                     listener._stream_leave()
             self.wfile.flush()
         except OSError:
             pass                    # the client went away: nothing to tell it
         finally:
-            try:
-                file.close()
-            except OSError:
-                pass
+            done()
 
-    def _copy(self, listener, file, size, request):
+    def _copy(self, listener, file, size, request, done):
         left = size
         while left > 0:
             if listener.closing:
@@ -729,8 +750,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     _shown(request.path) if request is not None else '-', left, size))
                 return
             chunk = chunk[:left]
-            self.wfile.write(chunk)
             left -= len(chunk)
+            if left <= 0:
+                done()              # every byte read: closed before the last of them is sent
+            self.wfile.write(chunk)
 
     def _answer(self, listener, request):
         # 1. the gate, before anything is read from the method, the path or the body

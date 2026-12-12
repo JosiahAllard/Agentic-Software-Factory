@@ -119,8 +119,8 @@ class ArtifactsTest(DemoCase):
         return self.artifacts
 
     def publish(self, version, data, now, **kw):
-        args = dict(project='griffball', version=version, kind='download',
-                    filename='griffball-%s.exe' % version, stream=io.BytesIO(data),
+        args = dict(project='puzzlebox', version=version, kind='download',
+                    filename='puzzlebox-%s.exe' % version, stream=io.BytesIO(data),
                     size=len(data), sha256=hashlib.sha256(data).hexdigest(),
                     changes=['Version %s' % version], repo=self.REPO, now=now)
         args.update(kw)
@@ -135,20 +135,20 @@ class ArtifactsTest(DemoCase):
         self.assertNotIn('<script>', page)
         self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt; &amp; more', page)
         self.assertLess(page.index('<h3>1.1</h3>'), page.index('<h3>1.0</h3>'))
-        self.assertIn('href="/download?project=griffball&amp;version=1.0"', page)
+        self.assertIn('href="/download?project=puzzlebox&amp;version=1.0"', page)
         self.assertIn('2025-12-10', page)
-        self.assertIn('griffball-1.1.exe', page)
+        self.assertIn('puzzlebox-1.1.exe', page)
         self.assertNotIn(self.REPO, page)
 
     def test_a_download_streams_the_payload_as_an_attachment_and_head_sends_no_body(self):
         data = os.urandom(200 << 10)
         self.publish('1.0', data, 1765400000.0)
-        path = demo.DOWNLOAD_PATH + '?project=griffball&version=1.0'
+        path = demo.DOWNLOAD_PATH + '?project=puzzlebox&version=1.0'
         r = self.ask('GET', path)
         self.assertEqual((r.status, r.body), (200, data))
         self.assertEqual(r.header('Content-Type'), [demo.DOWNLOAD_TYPE])
         self.assertEqual(r.header('Content-Disposition'),
-                         ['attachment; filename="griffball-1.0.exe"'])
+                         ['attachment; filename="puzzlebox-1.0.exe"'])
         self.assertEqual(r.header('Content-Length'), [str(len(data))])
         r = self.ask('HEAD', path)
         self.assertEqual((r.status, r.body, r.header('Content-Length')),
@@ -157,9 +157,9 @@ class ArtifactsTest(DemoCase):
 
     def test_an_unknown_bad_or_missing_name_is_a_404(self):
         self.publish('1.0', b'one', 1765400000.0)
-        for query in ('', '?project=griffball', '?project=griffball&version=9',
-                      '?project=..&version=1.0', '?project=griffball&version=..%2F..',
-                      '?project=griffball&version=con', '?project=GRIFFBALL&version=1.0'):
+        for query in ('', '?project=puzzlebox', '?project=puzzlebox&version=9',
+                      '?project=..&version=1.0', '?project=puzzlebox&version=..%2F..',
+                      '?project=puzzlebox&version=con', '?project=PUZZLEBOX&version=1.0'):
             with self.subTest(query=query):
                 r = self.ask('GET', demo.DOWNLOAD_PATH + query)
                 self.assertEqual((r.status, r.code()), (404, 'not_found'))
@@ -175,7 +175,7 @@ class ArtifactsTest(DemoCase):
         self.assertTrue(self.lis.start())
         self.port = self.lis.port
         self.assertEqual(self.ask('GET', demo.PAGE_PATH).body, demo.PAGE)
-        r = self.ask('GET', demo.DOWNLOAD_PATH + '?project=griffball&version=site-1')
+        r = self.ask('GET', demo.DOWNLOAD_PATH + '?project=puzzlebox&version=site-1')
         self.assertEqual(r.status, 404)
 
 

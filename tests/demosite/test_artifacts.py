@@ -40,8 +40,8 @@ class StoreCase(unittest.TestCase):
         self.store = artifacts.Store(self.root, LIMITS)
 
     def publish(self, version='1.0', data=b'game bytes', store=None, **kw):
-        args = dict(project='griffball', version=version, kind='download',
-                    filename='griffball-setup.exe', stream=io.BytesIO(data), size=len(data),
+        args = dict(project='puzzlebox', version=version, kind='download',
+                    filename='puzzlebox-setup.exe', stream=io.BytesIO(data), size=len(data),
                     sha256=sha(data), changes=['First playable'], repo=REPO,
                     now=kw.pop('now', 1765400000.0))
         args.update(kw)
@@ -59,17 +59,17 @@ class PublishTest(StoreCase):
     def test_a_published_version_reads_back_with_every_manifest_field(self):
         m = self.publish(changes=['First playable', 'Sound\tfixed'])
         self.assertEqual(m, {
-            'project': 'griffball', 'version': '1.0', 'kind': 'download',
-            'filename': 'griffball-setup.exe', 'size': 10, 'sha256': sha(b'game bytes'),
+            'project': 'puzzlebox', 'version': '1.0', 'kind': 'download',
+            'filename': 'puzzlebox-setup.exe', 'size': 10, 'sha256': sha(b'game bytes'),
             'changes': ['First playable', 'Sound\tfixed'], 'created_at': '2025-12-10T20:53:20Z',
             'repo': REPO, 'entry': None})
-        f, size, got = self.store.open_payload('griffball', '1.0')
+        f, size, got = self.store.open_payload('puzzlebox', '1.0')
         with f:
             self.assertEqual((f.read(), size, got), (b'game bytes', 10, m))
-        with open(os.path.join(self.store.root, 'griffball', '1.0', 'manifest.json'),
+        with open(os.path.join(self.store.root, 'puzzlebox', '1.0', 'manifest.json'),
                   encoding='utf-8') as fh:
             self.assertEqual(json.load(fh), m)
-        self.assertEqual(self.store.projects(), [('griffball', REPO, [m])])
+        self.assertEqual(self.store.projects(), [('puzzlebox', REPO, [m])])
 
     def test_republishing_a_version_is_refused_and_leaves_the_first_untouched(self):
         self.publish(data=b'first')
@@ -79,11 +79,11 @@ class PublishTest(StoreCase):
         self.publish(version='V1', data=b'v')
         with self.assertRaises(artifacts.VersionExists):
             self.publish(version='v1', data=b'v')        # case-blind duplicate
-        f, _, _ = self.store.open_payload('griffball', '1.0')
+        f, _, _ = self.store.open_payload('puzzlebox', '1.0')
         with f:
             self.assertEqual(f.read(), b'first')
-        self.assertEqual(self.folders(), ['.staging', 'griffball', os.path.join('griffball', '1.0'),
-                                          os.path.join('griffball', 'V1')])
+        self.assertEqual(self.folders(), ['.staging', 'puzzlebox', os.path.join('puzzlebox', '1.0'),
+                                          os.path.join('puzzlebox', 'V1')])
 
     def test_a_short_or_long_stream_or_another_digest_is_refused_and_leaves_nothing(self):
         cases = (dict(size=11), dict(size=9), dict(sha256=sha(b'other')))
@@ -122,7 +122,7 @@ class PublishTest(StoreCase):
                      data=b's' * 20)
         off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 25, ('download',)))
         self.assertEqual(off.projects(), [])
-        self.assertIsNone(off.open_payload('griffball', 'site-1'))
+        self.assertIsNone(off.open_payload('puzzlebox', 'site-1'))
         with self.assertRaises(artifacts.PublishRefused) as cm:
             self.publish(version='2', data=b'x' * 10, store=off)       # 20 hidden + 10 > 25
         self.assertEqual(cm.exception.field, 'size')
@@ -154,7 +154,7 @@ class PublishTest(StoreCase):
                 self.assertEqual(cm.exception.field, 'entry')
 
     def test_bad_names_and_fields_are_refused(self):
-        bad = (('project', 'Griffball'), ('project', '-x'), ('project', 'a' * 65),
+        bad = (('project', 'Puzzlebox'), ('project', '-x'), ('project', 'a' * 65),
                ('project', 'con'), ('project', '.staging'),
                ('version', '..'), ('version', 'a/b'), ('version', 'a\\b'), ('version', '1.'),
                ('version', 'con'), ('version', 'con.txt'), ('version', ''),
@@ -177,29 +177,29 @@ class ReadTest(StoreCase):
         c = self.publish(version='0.9', now=1765400100.0)      # later, whatever its name
         b = self.publish(version='1.1', now=1765400100.0)      # same time: the name breaks it
         self.publish(project='aaa', now=1765400000.0)
-        broken = os.path.join(self.store.root, 'griffball', '2.0')
+        broken = os.path.join(self.store.root, 'puzzlebox', '2.0')
         os.makedirs(broken)
         with open(os.path.join(broken, 'manifest.json'), 'w', encoding='utf-8') as f:
             f.write('{not json')
         projects = self.store.projects()
-        self.assertEqual([p[0] for p in projects], ['aaa', 'griffball'])
+        self.assertEqual([p[0] for p in projects], ['aaa', 'puzzlebox'])
         self.assertEqual(projects[1][2], [b, c, a])
-        self.assertIsNone(self.store.open_payload('griffball', '2.0'))
+        self.assertIsNone(self.store.open_payload('puzzlebox', '2.0'))
 
     def test_a_manifest_must_name_its_own_folder(self):
         m = self.publish(version='1.0')
-        moved = os.path.join(self.store.root, 'griffball', '1.1')
-        os.rename(os.path.join(self.store.root, 'griffball', '1.0'), moved)
+        moved = os.path.join(self.store.root, 'puzzlebox', '1.1')
+        os.rename(os.path.join(self.store.root, 'puzzlebox', '1.0'), moved)
         self.assertEqual(self.store.projects(), [])
-        self.assertIsNone(self.store.open_payload('griffball', '1.1'))
+        self.assertIsNone(self.store.open_payload('puzzlebox', '1.1'))
         self.assertEqual(m['version'], '1.0')
 
     def test_a_payload_of_another_size_than_its_manifest_is_not_opened(self):
         self.publish()
-        with open(os.path.join(self.store.root, 'griffball', '1.0', 'payload'), 'ab') as f:
+        with open(os.path.join(self.store.root, 'puzzlebox', '1.0', 'payload'), 'ab') as f:
             f.write(b'!')
-        self.assertIsNone(self.store.open_payload('griffball', '1.0'))
-        self.assertIsNone(self.store.open_payload('griffball', '9.9'))
+        self.assertIsNone(self.store.open_payload('puzzlebox', '1.0'))
+        self.assertIsNone(self.store.open_payload('puzzlebox', '9.9'))
         self.assertIsNone(self.store.open_payload('../x', '1.0'))
 
 

@@ -134,6 +134,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `knowledge/asset-generation/README.md` | asset generation knowledge base | generating assets | kw: asset-generation, knowledge
 - `knowledge/asset-generation/BEST_PRACTICES.md` | best practices | generating assets | kw: best-practices, assets
 - `knowledge/asset-generation/LIBRARY.md` | shared creative library: layout, entries, lessons | generating or reusing assets | kw: library, creative, lessons, assets
+- `docs/ops/assets.md` | this repo's asset lesson lines (the library fall-back while it has no data root) | after an art or asset session | kw: assets, lessons, critique, library, fall-back
 - `knowledge/asset-generation/MODELS.md` | approved models | picking a model | kw: models, assets
 
 ## Tools

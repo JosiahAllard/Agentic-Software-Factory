@@ -1,0 +1,13 @@
+{
+  "about": "art_score.py's bands: for each banded number its axis, its kind (score sets the axis's band; ceiling caps an axis scored by eye, and is banded only under its framing), which way is better, and the four edges a value must meet for 4, 3, 2 and 1 (else 0). off_palette_cutoff is the hue-chroma distance past which a pixel is off the palette: a half-shaded entry measures about 7-9, a quarter-shaded red about 19. Starting values, calibrated by the critique rounds.",
+  "off_palette_cutoff": 12,
+  "bands": {
+    "off_palette_share": {"axis": "palette", "kind": "score", "better": "lower", "edges": [0.05, 0.12, 0.25, 0.4]},
+    "value_diff": {"axis": "value", "kind": "score", "better": "lower", "edges": [0.03, 0.06, 0.1, 0.15]},
+    "silhouette_iou": {"axis": "shape", "kind": "score", "better": "higher", "edges": [0.9, 0.8, 0.65, 0.5]},
+    "edge_touch": {"axis": "shape", "kind": "ceiling", "framing": "centred", "better": "lower", "edges": [0, 0.02, 0.05, 0.1]},
+    "components": {"axis": "shape", "kind": "ceiling", "framing": "centred", "better": "lower", "edges": [1, 2, 3, 4]},
+    "fg_share": {"axis": "composition", "kind": "ceiling", "framing": "centred", "better": "within", "edges": [[0.2, 0.6], [0.12, 0.7], [0.06, 0.8], [0.02, 0.9]]},
+    "centroid_offset": {"axis": "composition", "kind": "ceiling", "framing": "centred", "better": "lower", "edges": [0.05, 0.1, 0.18, 0.25]}
+  }
+}

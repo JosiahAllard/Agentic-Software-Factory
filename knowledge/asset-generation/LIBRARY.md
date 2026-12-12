@@ -31,6 +31,8 @@ name, and add what the tool cannot know.
 - `reference_only: true` when the model is under MODELS.md "Reference-only models". The library
   never says an asset may ship: each repo's asset policy decides.
 - When known: `prompt`, `seed`, `settings`.
+- `scores` when the asset was critiqued: the `axes` block of its `art_score.py` result and the
+  critic's verdict (`PASS` or `ITERATE`).
 
 ## Search, reuse, add
 
@@ -44,6 +46,10 @@ name, and add what the tool cannot know.
 ## Lessons
 
 One file per lesson. Body: README rule 5's keyword line; promotion per README rule 5.
+
+A critique lesson (`lessons/critique/`) records, per axis, how often the critics moved the measured
+band (an axis moved often has its band in `rubric.json` mis-set), and whether each gap judged
+closed also moved its number across its target edge.
 
 Fall-back: a repo without the data root writes the same line to its `docs/ops/assets.md` and
 copies those lines across when it gets the root. Work in a folder that is not a kit repo ("Lights

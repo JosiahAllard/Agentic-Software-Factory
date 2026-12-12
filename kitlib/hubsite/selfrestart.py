@@ -20,7 +20,8 @@ What look() does, in turns, all on the caller's thread except the work marked (t
      port 0 with no tunnel, sync, push, backlog or jobs. Exit 0 within CHECK_TIMEOUT_S passes.
      A failure logs CHECK_FAILED and the stale warning shows; that stamp is never tried again.
   4. With the check passed for the stamp still on disk, and no request in flight (`quiet`: every
-     listener drained but its counted waits, no timed job running), the server logs RESTARTING
+     listener drained but its counted waits and its streams, no timed job running; a restart
+     cuts a download being streamed, httpd "Streams"), the server logs RESTARTING
      (the old and new stamps) to the hub log, writes the first line of LOG_NAME in its token
      folder (overwritten each attempt), starts the restarter detached (kitlib.lock.detach: WMI
      and the carrier, so it is in neither this process's tree nor the task's job) and logs

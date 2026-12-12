@@ -754,8 +754,12 @@ class SetupCase(CliCase):
         for _ in range(2):          # the first run makes the files, the second changes nothing
             code, out, err = self.run_cli('setup')
             self.assertEqual((code, err), (0, ''))
+            self.assertIn(ROOT, out)
+            # the checkout's own path (in the printed tools path) may hold any word: the words
+            # are looked for in the setup text only
+            text = out.replace(ROOT, '<checkout>')
             for old in ('old hub', 'Action Hub', 'artifact', 'switches'):
-                self.assertNotIn(old, out)
+                self.assertNotIn(old, text)
 
     def test_setup_names_the_configured_store(self):
         self.config({'hub': {'store': self.store_dir}})

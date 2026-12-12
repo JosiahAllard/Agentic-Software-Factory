@@ -72,7 +72,8 @@
      `tools/hub.py`'s top level, and builds, starts and asks GET health of a hub on a temp store and
      temp token folder.
   4. It waits until no request is in flight on its listeners (an answer being written is let finish;
-     a long `wait` does not hold it) and no timed job is running.
+     a long `wait` and a download being streamed do not hold it: the restart cuts a download) and no
+     timed job is running.
   5. It starts a detached restarter, which runs `hub.py restart --port <port>`: the server's clean
      close, then the task started again (the `restart` bullet below). Before it starts it, the server
      logs `restarting itself: code <old> -> <new>` (the old and new code stamps) to the hub log;
@@ -121,7 +122,9 @@
   other request is one 403. The roster is a second lock: the application's own email list is the
   first, and removing a reviewer on the hub refuses its next request even while Cloudflare still
   honours its login. A bind failure, a missing team or `aud`, or a demo that cannot be made leaves
-  the hub serving, and `status` says `demo: off: ...` with the reason. If
+  the hub serving, and `status` says `demo: off: ...` with the reason. With `hub.demo.artifacts` set,
+  that port lists and serves the owner's published downloads, executables included, to a reviewer
+  who passes; without it, it is a placeholder (`/health` and a "not open yet" page). If
   `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
   why. The owner's guide to reach the hub from a phone:
   docs/hub-remote-access.md. A valid Access token also makes the caller the strong owner, the only
@@ -162,19 +165,24 @@
   copy on the machine that would refuse the `hub` key (`kitlib.config.copies`). It ends `READY: ...`
   (exit 0) or `NOT READY: ...` (exit 1). Run it before writing the `hub` key (docs/hub-remote-access.md
   "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
-  refuses `hub.demo` or `hub.demo.aud`: before setting either, check that each kit copy's
-  `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` in `DEMO`), or that its `kit.json`
-  version is at or past the one each came in.
+  refuses `hub.demo`, `hub.demo.aud` or `hub.demo.artifacts`: before setting any of them, check that
+  each kit copy's `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` and `artifacts` in
+  `DEMO`), or that its `kit.json` version is at or past the one each came in.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 
 The machine config's `hub` key: docs/kit-json.md "Machine config keys". Its settings are `port`,
 `tunnel_port`, `store` (an absolute path), `commit_every_s`, `push`, `backlog_refresh_s`, `access` and
 `demo`; an unknown key is refused, except a leftover `relay`, which is ignored. `demo` is `{"port":
-<1-65535>, "aud": "<tag>"}`, the port required and different from `port` and `tunnel_port` (their
-defaults when unset), `aud` optional (without it, or without `access.team`, the listener stays off)
-and different from `access.aud`; absent or null, there is no demo listener. Set each only once every
-kit copy on the machine knows it: an older copy refuses the whole `hub` key, so every one of its hub-settings readers fails (the
+<1-65535>, "aud": "<tag>", "artifacts": {...}}`, the port required and different from `port` and
+`tunnel_port` (their defaults when unset), `aud` optional (without it, or without `access.team`, the
+listener stays off) and different from `access.aud`; absent or null, there is no demo listener.
+`artifacts` (optional) is the demo artifact store (`kitlib.demosite.artifacts`): `dir` (required,
+absolute, outside every git work tree; a folder in one, or one that cannot be made, is a start-up
+note and the demo serves with no store), `max_file_mib` (default 2048), `max_total_mib` (default
+20480) and `kinds` (the kinds served and published, `download` and `site`; unset: both; an unknown
+word is a start-up note). Set each only once every kit copy on the machine knows it: an older copy
+refuses the whole `hub` key, so every one of its hub-settings readers fails (the
 backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 
 Exit codes of every verb: 0 ok, 1 refused (also a Ctrl+C other than the one that closes a running

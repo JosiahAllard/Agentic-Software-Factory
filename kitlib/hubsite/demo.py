@@ -1,24 +1,33 @@
 """kitlib.hubsite.demo: the demo listener, the reviewers' door to the owner's demos.
 
-  start(settings, roster, log=None, keys=None, now=None) -> httpd.Listener
+  start(settings, roster, store=None, log=None, keys=None, now=None) -> httpd.Listener
         the demo listener on 127.0.0.1:settings.demo.port (settings: kitlib.hubclient.settings
-        Settings; roster: kitlib.hubsite.reviewers.Roster), bound and not started.
+        Settings; roster: kitlib.hubsite.reviewers.Roster), bound and not started, over the
+        artifact store `store` (a kitlib.demosite.artifacts.Store, or None for none).
         DemoConfigError when the settings cannot serve it; httpd.BindRefused when the port
         cannot be bound.
+  attach(lis, store)
+        serve the store `store` on `lis`, bound by start and not yet started (serve opens the
+        store only after the bind).
   check(settings)               None when the settings can serve it, else DemoConfigError
   DemoGate                      its gate: a tunnel.Gate for the demo's own Access application
   DemoConfigError               str() is one of the fixed phrases NO_TEAM, NO_AUD, SAME_AUD,
                                 BAD_TEAM
-  HEALTH_PATH, PAGE_PATH        its two routes, both GET
+  HEALTH_PATH, PAGE_PATH        GET
+  DOWNLOAD_PATH                 GET and HEAD, ?project=<name>&version=<name>
   VIA                           the source it records (it records nothing yet)
 
 A door with no hub power (docs/modules/hub-design.md "Contract", "Three listeners"). It is never
 given the hub's Api: httpd gives a listener with no Api no hub role, whatever its gate answers,
 and answers every /api/ path that is not one of its own routes with a 404, so no hub route, the
 pairing and stop routes among them, is reachable here. GET HEALTH_PATH answers {"ok": true} and
-nothing more; GET PAGE_PATH answers a fixed placeholder page; every other path is a 404. It has
-no admin route: the reviewer roster is changed through the hub's own routes on the owner's
-listeners (kitlib.hubsite.apidemo).
+nothing more (it may leave the machine). GET PAGE_PATH lists the store's projects, each version
+newest first with its kind, size, date, changes and a download link, every value HTML-escaped;
+with no store, or nothing published, it is the fixed PAGE. GET or HEAD DOWNLOAD_PATH streams one
+version's payload as an attachment named by its manifest (httpd "Streams"); a missing or unknown
+name, or a kind switched off, is a 404. Every other path is a 404. It has no admin route: the
+reviewer roster is changed through the hub's own routes on the owner's listeners
+(kitlib.hubsite.apidemo); publishing is not a route here.
 
 Who may pass: a reviewer, behind two locks. The demo has its own Cloudflare Access application,
 a second one beside the owner's: same team (hub.access.team), its own audience tag
@@ -43,19 +52,26 @@ loopback port, and a request may carry an Authorization header. Nothing here rea
 stores a Cookie or an Authorization header: the gate reads the one header tunnel.HEADER, the
 routes read none, and the listener is made with via_header False, so httpd reads no client
 header beyond what its own steps need (Host, Origin, Content-Type, Content-Length,
-Accept-Encoding). httpd's access line holds no header and no query, and every answer here is
-fixed bytes, so none can echo what a request sent.
+Accept-Encoding). httpd's access line holds no header and no query. The one value a request
+sends that a route reads is DOWNLOAD_PATH's query, two names checked against the store's own
+patterns before any file is named; what an answer shows comes from the store's manifests, never
+from the request, so none can echo what a request sent.
 
 Like the tunnel listener: no Host rule (the tunnel program hands on the public host name), and
 a write needs an `https` Origin that names its Host. Closing: the hub stops its gate as it stops
 the tunnel's (tunnel.Gate.stop).
 """
+import html
+import urllib.parse
+
 from . import access, httpd, tunnel
 
 VIA = 'demo'
 ORIGIN_SCHEME = 'https'         # a reviewer's browser reaches the demo's public name over https
 HEALTH_PATH = '/health'
 PAGE_PATH = '/'
+DOWNLOAD_PATH = '/download'
+DOWNLOAD_TYPE = 'application/octet-stream'
 PAGE = (b'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
         b'<meta name="viewport" content="width=device-width, initial-scale=1">'
         b'<title>Demo</title></head>\n<body><h1>Demo</h1><p>Not open yet.</p></body></html>\n')
@@ -127,21 +143,75 @@ def _health(request):
     return httpd.json_response(200, {'ok': True})
 
 
-def _page(request):
-    return httpd.Response(200, PAGE, httpd.CONTENT_TYPES['.html'])
+def _size(n):
+    for unit in ('bytes', 'KiB', 'MiB'):
+        if n < 1024 or unit == 'MiB':
+            return ('%d %s' % (n, unit)) if unit == 'bytes' else ('%.1f %s' % (n, unit))
+        n /= 1024.0
+    return ''
 
 
-def start(settings, roster, log=None, keys=None, now=None):
+def _listing(projects):
+    """The page of `projects` (Store.projects()), every value escaped."""
+    e = lambda v: html.escape(str(v), quote=True)       # noqa: E731
+    out = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+           '<meta name="viewport" content="width=device-width, initial-scale=1">'
+           '<title>Demo</title></head>\n<body><h1>Demo</h1>\n']
+    for project, _repo, versions in projects:
+        out.append('<section><h2>%s</h2>\n' % e(project))
+        for m in versions:
+            link = '%s?%s' % (DOWNLOAD_PATH, urllib.parse.urlencode(
+                (('project', m['project']), ('version', m['version']))))
+            out.append('<article><h3>%s</h3><p>%s, %s, %s</p><ul>%s</ul>'
+                       '<p><a href="%s" download>%s</a></p></article>\n' % (
+                           e(m['version']), e(m['kind']), e(_size(m['size'])),
+                           e(m['created_at'][:10]),
+                           ''.join('<li>%s</li>' % e(c) for c in m['changes']),
+                           e(link), e(m['filename'])))
+        out.append('</section>\n')
+    out.append('</body></html>\n')
+    return ''.join(out).encode('utf-8')
+
+
+def _routes(store):
+    def page(request):
+        projects = store.projects() if store is not None else []
+        body = _listing(projects) if projects else PAGE
+        return httpd.Response(200, body, httpd.CONTENT_TYPES['.html'])
+
+    def download(request):
+        query = request.query or {}
+        found = None
+        if store is not None:
+            found = store.open_payload(query.get('project'), query.get('version'))
+        if found is None:
+            return httpd.refusal(404, 'not_found', 'there is no such download')
+        file, size, manifest = found
+        return httpd.stream_response(file, size, DOWNLOAD_TYPE, (
+            ('Content-Disposition', 'attachment; filename="%s"' % manifest['filename']),))
+
+    return {('GET', HEALTH_PATH): _health, ('GET', PAGE_PATH): page,
+            ('GET', DOWNLOAD_PATH): download, ('HEAD', DOWNLOAD_PATH): download}
+
+
+def start(settings, roster, store=None, log=None, keys=None, now=None):
     """The demo listener for `settings` (a settings.Settings whose demo is set): an
     httpd.Listener on the loopback address at settings.demo.port with no Api and a DemoGate over
-    `roster`, bound and not started (module docstring). `log(level, text)` gets httpd's and the
-    gate's lines; `keys(team)` makes the gate's key source (None: access.KeyCache, which fetches
-    nothing until a token asks for a key); `now` is the gate's. DemoConfigError, before any port
-    is bound or key source made, when check() refuses; httpd.BindRefused when the port cannot be
-    bound."""
+    `roster`, bound and not started (module docstring), over the artifact store `store` or none.
+    `log(level, text)` gets httpd's and the gate's lines; `keys(team)` makes the gate's key
+    source (None: access.KeyCache, which fetches nothing until a token asks for a key); `now` is
+    the gate's. DemoConfigError, before any port is bound or key source made, when check()
+    refuses; httpd.BindRefused when the port cannot be bound."""
     check(settings)
     source = (keys or access.KeyCache)(settings.access.team)
     return httpd.Listener((httpd.LOOPBACK, settings.demo.port), None,
                           DemoGate(settings, roster, source, now=now, log=log), host_rule=None,
-                          routes={('GET', HEALTH_PATH): _health, ('GET', PAGE_PATH): _page},
-                          via=VIA, via_header=False, origin_scheme=ORIGIN_SCHEME, log=log)
+                          routes=_routes(store), via=VIA, via_header=False,
+                          origin_scheme=ORIGIN_SCHEME, log=log)
+
+
+def attach(lis, store):
+    """Serve the artifact store `store` on `lis`, a demo listener from start that is bound and
+    not yet started: serve opens the store only once the port is bound, so a demo that cannot
+    listen never makes the store's folder."""
+    lis.routes.update(_routes(store))

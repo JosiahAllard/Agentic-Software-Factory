@@ -13,6 +13,8 @@
   read_json, a JSON object file read with one that will not parse set aside and read as absent.
 - rmtree: rmtree_force, shutil.rmtree that also removes read-only files (git's objects), and
   plain_dir, whether a path is a folder itself (not a link or junction) before a sweep removes it.
+- names: DEVICES and device_name, whether one path segment is a Windows device name (`con`,
+  `con.txt`), which the hub's static files and the demo artifact store refuse.
 
 Nothing here prints or exits, and nothing here imports a feature package.
 """

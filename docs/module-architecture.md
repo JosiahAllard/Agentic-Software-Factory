@@ -25,6 +25,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | host | facts | - | `kitlib/host` | `hosts.json` read as data, the host contract and content contract types, agent names, the session mark |
 | allowrules | services | `pluginsource` | `kitlib/allowrules` | The permission rules that let an agent submit a landing unprompted |
 | ci | services | `tooldeps` | `kitlib/ci` | The test tools |
+| demosite | services | - | `kitlib/demosite` | The demo portal's data: the versioned artifact store, then reviewers' feedback |
 | docs | services | - | `kitlib/docs` | Doc index, doc budget, code map |
 | forbidden | services | - | `kitlib/forbidden` | The repo checks, one each |
 | githooks | services | `ledger` | `kitlib/githooks` | The pre-commit dispatch |
@@ -209,6 +210,9 @@ None: no module is open to every other.
 | delegations | ownerfiles | build | work uses services |
 | delegations | pluginsource | build | work uses services |
 | delegations | proc | build | work uses base |
+| demosite | fs | build | services uses base |
+| demosite | git | build | services uses facts |
+| demosite | kitlib-root | build | services uses base |
 | docs | config | build | services uses facts |
 | docs | git | build | services uses facts |
 | docs | host | build | services uses facts |
@@ -329,6 +333,7 @@ None: no module is open to every other.
 | hubsite | backlog | build | apps uses work |
 | hubsite | config | build | apps uses facts |
 | hubsite | content | build | apps uses facts |
+| hubsite | demosite | build | apps uses services |
 | hubsite | fs | build | apps uses base |
 | hubsite | git | build | apps uses facts |
 | hubsite | host | build | apps uses facts |

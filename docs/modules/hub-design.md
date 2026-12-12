@@ -21,7 +21,7 @@ Low-level design of `kitlib/hubvalidate`, `kitlib/hubclient`, `kitlib/hubsite`, 
 |---|---|
 | `hubvalidate/` | Field tables and checks, `pagecheck`, `todosteps`, the API's constants |
 | `hubclient/` | `settings`, `token`, `client`, `localask`, `errors`, `scrub` (a URL's user and password taken out of a text), `push` (result words), `codestale`, `ownersettings` (the owner's settings docs: ids, the one parser, applying the switches) |
-| `demosite/` | `artifacts`: the demo artifact store, one folder per project and version with its manifest and payload; publish under a write lock, reads with none |
+| `demosite/` | `artifacts`: the demo artifact store, one folder per project and version with its manifest and payload (a site's zip also unpacked, in `site/`); publish under a write lock, reads with none. `sites`: unpacking a site's zip, refusing any member that could leave its folder (the `kitlib.fs.names` plain-path rule), a link, a case-blind clash, or bytes past the cap |
 | `hubsite/store.py`, `schema.py`, `storecheck.py`, `gitsync.py` | The store and its sync |
 | `hubsite/api*.py` | The verbs as functions over the store, one file per family (ask, to-dos, approvals, pages, posts, log, lock, schedules, settings, skills, read) |
 | `hubsite/httpd.py`, `auth.py`, `access.py`, `tunnel.py`, `demo.py` | The listeners and who a request is |

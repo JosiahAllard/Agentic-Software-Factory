@@ -38,6 +38,7 @@ Endpoints are below `/api/v1` (`kitlib.hubsite.api.BASE`).
 | `hub_view` | `view` (notices, repos, usage or agents) | `GET /<view>` |
 | `hub_health` | none | `GET /health` |
 | `hub_page` | `id` | `GET /pages/<id>`: `{ok, id, html, version}` of a published page's body |
+| `demo_versions` | none | `GET /demo/versions`: `{ok, projects: [{project, repo, versions}]}` of the demo artifact store ("Demo versions") |
 
 `hub_pending` and `hub_wait` take an optional `for`, a session key, sent as the `for` query of the
 hub's api as given (blank sends none). With it they list or wait for that key's pending items only:
@@ -52,7 +53,7 @@ a pending `hub_wait` returns at once on such an item.
 
 ## Agent write tools
 
-Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role AGENT, or ANY for the routes the owner shares: `todos/{id}/edit` and both delete routes).
+Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role AGENT, or ANY for the routes the owner shares: `todos/{id}/edit` and both delete routes), or, for the demo tools, a local-listener route of `kitlib.hubsite.demoadmin`.
 
 | tool | arguments (required first) | endpoint |
 |---|---|---|
@@ -71,6 +72,7 @@ Each calls a route the agent's token may call (`kitlib.hubsite.api.ROUTES`, role
 | `hub_page_place` | `id`, `if_version`; `kind`, `folder`, `repo` (at least one) | `POST /pages/<id>/place` |
 | `hub_approval_request` | `checkout`, `title`, `files` (`[{path, content_file}]`); `repo`, `head`, `reason`, `record`, `branch` | `POST /approvals` |
 | `hub_handoff_ready` | `kind` (`handoff`, `restart`, `stop`, `checkin`), `state_path`, `from` | `POST /handoffs` |
+| `demo_publish` | `project`, `version`, `kind`, `path`, `changes`, `checkout`; `entry` | `POST /demo/versions`, a raw upload ("Demo versions") |
 
 `hub_handoff_ready` records a session's hand-off beside its ready reply (skill
 session-handoff), as `tools/hub.py handoffs add` does (docs/hub-approvals.md "handoffs/C-NNN"): `kind`
@@ -88,7 +90,7 @@ it cannot ask for a delete, and it takes no `from`, which the document has no fi
 `record`, given as is to the builder and posted, is bound as a to-do's is (below). This
 process reads each `content_file` outside the guard, so `checkout` and every `content_file` must
 be absolute and are judged by their real path as `html_file` is (`Server._readable`): never inside
-the hub's token folder or its store, or a token could be read back from the request. Those, a file
+the hub's token folder, its store or the demo artifact store, nor a file the push guard calls secret, or a token could be read back from the request. Those, a file
 entry that is not exactly `{path, content_file}`, and whatever the builder refuses are `invalid`
 before any call, in the builder's words (`Server._t_hub_approval_request`). At most `hubvalidate.MAX_FILES` (64) files, `MAX_CONTENT_BYTES` (256 KiB) each.
 
@@ -109,6 +111,29 @@ theirs; a stale pin is `conflict`), and never writes the body (`kitlib.hubsite.a
 A `hub_page_publish` over a page that gives no `kind` or `folder` keeps the card's stored one; one
 it gives replaces it (`_pages_write`).
 No tool deletes a page: that is the owner's, in the Docs tab.
+
+## Demo versions
+
+`demo_versions` and `demo_publish` call the loopback listener's demo admin routes
+(`kitlib.hubsite.demoadmin`), which the tunnel and the demo port never serve. Publish at a
+milestone or when the owner says to, never per commit, and read `demo_versions` first: a version
+is never replaced (`conflict`, 409), and the store takes at most `hub.demo.artifacts.max_versions_per_day`
+versions of one project in any 24 hours (`busy`, 429, with `Retry-After`; docs/hub-serving.md).
+
+`demo_publish` reads the build's file at `path` and judges it, and `checkout`, as `html_file` is
+(`Server._readable`): absolute, by its real path, never inside the hub's token folder, its store
+or the demo artifact store's folder (a version is published from the build that made it; a
+payload copied out of the store would republish it under another repo), and never a file
+`kitlib.guard.prepush.is_secret_path` calls secret, asked of each tail of the real path. The
+file's base name is its `filename`; `repo` is the checkout's origin
+(`kitlib.ownerfiles.approvals.remote_id`). Before the upload it refuses, `invalid`: a store that
+is off (the hub answers `GET /demo/versions` not_found: no setting is copied here), and, when
+the machine's hub settings name the store, a file over its `max_file` (field `size`) or a kind
+it has switched off (field `kind`). The file is hashed here and sent as one JSON line (at most
+`server.META_MAX`, the route's `demoadmin.META_MAX`) then its bytes, as
+`application/octet-stream` (`Client.upload`); the store hashes what arrives and refuses a
+mismatch, and the manifest it answers must carry this digest and size, or the tool answers
+`client`. A 413 means the running hub's cap is smaller than the settings say: restart it.
 
 The `from` of `hub_ask` is the session the answer goes back to: a launcher session key, required.
 The hub refuses any other value, a blank or a free-text name

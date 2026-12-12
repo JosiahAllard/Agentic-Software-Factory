@@ -17,7 +17,7 @@ from kitlib.hubmcp import server as srv
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import localask
-from kitlib.hubsite import api, auth
+from kitlib.hubsite import api, auth, demoadmin
 from kitlib.ownerfiles import approvals
 from kitlib.hubvalidate import pagecheck, todosteps
 from tests.gitfixture import TempRepo
@@ -30,11 +30,11 @@ from tests.platforms import windows_only
 ENTRY = os.path.join(REPO, "mcp", "hub_server.py")
 PINNED = ("hub_answer", "hub_todo_done", "hub_story_submit")
 READS = {"hub_pending", "hub_wait", "hub_list", "hub_inbox", "hub_backlog", "hub_completed",
-         "hub_view", "hub_health", "hub_page"}
+         "hub_view", "hub_health", "hub_page", "demo_versions"}
 CREATOR = {"hub_question_edit", "hub_question_withdraw", "hub_todo_edit", "hub_todo_withdraw"}
 WRITES = {"hub_ask", "hub_question_log", "hub_question_done", "hub_todo_add", "hub_todo_ack", "hub_story_set",
           "hub_inbox_post", "hub_page_publish", "hub_page_place",
-          "hub_approval_request", "hub_handoff_ready"} | CREATOR
+          "hub_approval_request", "hub_handoff_ready", "demo_publish"} | CREATOR
 
 
 class Settings(object):
@@ -104,7 +104,7 @@ class Pinned(Case):
 
     def test_destructive_hint_is_only_on_tools_that_change_an_existing_document(self):
         additive = {"hub_ask", "hub_todo_add", "hub_inbox_post", "hub_approval_request",
-                    "hub_handoff_ready"}
+                    "hub_handoff_ready", "demo_publish"}
         changes = {"hub_question_log", "hub_question_done", "hub_todo_ack", "hub_story_set",
                    "hub_page_publish", "hub_page_place"} | CREATOR
         # publish replaces a page; place changes a card
@@ -165,6 +165,13 @@ class Routes(Case):
                     values = [path.replace("{%s}" % key, c) for c in choices]
             for p in values:
                 with self.subTest(name=name, path=p):
+                    if p == srv.DEMO_PATH:
+                        # the demo tools call the local listener's own routes (kitlib.hubsite.
+                        # demoadmin), open to an agent: tests/hubmcp/test_demo.py calls them
+                        store = mock.Mock(limits=mock.Mock(max_file=1))
+                        self.assertIn((method, api.BASE + p), demoadmin.routes(store))
+                        self.assertIn(api.AGENT, demoadmin.CALLERS)
+                        continue
                     got = api.match(method, api.BASE + p.replace("{id}", "X-1"))
                     self.assertIsNotNone(got)
                     self.assertNotEqual(got[0].role, api.OWNER)

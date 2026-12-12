@@ -1,0 +1,220 @@
+"""The hub MCP server's demo tools (kitlib.hubmcp.server demo_versions and demo_publish,
+docs/hub-mcp.md): against a real loopback listener with the demo admin routes
+(kitlib.hubsite.demoadmin) over a real artifact store, and a stand-in ask for the answers a
+working hub never gives. What the tool refuses itself never reaches the hub."""
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from kitlib.demosite import artifacts
+from kitlib.hubclient import localask
+from kitlib.hubclient import settings as hubsettings
+from kitlib.hubmcp import server as srv
+from kitlib.hubsite import demoadmin
+from kitlib.hubvalidate import BASE
+from kitlib.ownerfiles import approvals
+from tests.gitfixture import TempRepo
+from tests.hubsite import httpfix
+
+URL = "https://git.example.invalid/owner/game.git"
+MAX_FILE = 1 << 20
+CHURN = httpfix.ChurnGuard(__name__, 64)
+
+
+def setUpModule():
+    CHURN.start()
+
+
+def tearDownModule():
+    CHURN.check()
+
+
+class Settings(object):
+    def __init__(self, port, store=None, demo=None):
+        self.port = port
+        self.store = store
+        self.demo = demo
+
+
+class Counting(object):
+    """localask.ask that records each call's method and path, then makes it (or answers
+    `answers`, one per call, when given)."""
+
+    def __init__(self, answers=None):
+        self.calls = []
+        self.answers = answers
+
+    def __call__(self, port, method, path, *args, **kw):
+        self.calls.append((method, path))
+        if self.answers is not None:
+            return self.answers.pop(0)
+        return localask.ask(port, method, path, *args, **kw)
+
+
+class DemoCase(httpfix.ListenerCase):
+    def setUp(self):
+        httpfix.ListenerCase.setUp(self)
+        self.art_dir = os.path.join(self.root, "artifacts")
+        self.art = artifacts.Store(self.art_dir, artifacts.Limits(MAX_FILE, 8 << 20, None, 3))
+        self.lis = self.listener()
+        self.lis.routes.update(demoadmin.routes(self.art))
+        self.repo = TempRepo()
+        self.addCleanup(self.repo.cleanup)
+        self.repo.git("remote", "add", "origin", URL)
+        self.dir = tempfile.mkdtemp(prefix="kit-hubmcp-demo-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.ask = Counting()
+        self.kinds = None
+
+    def mcp(self, artifacts_set=True, lis=None):
+        lis = lis or self.lis
+        demo = hubsettings.Demo(lis.port + 1, hubsettings.Artifacts(
+            self.art_dir, MAX_FILE, 8 << 20, self.kinds) if artifacts_set else None)
+        store = os.path.join(self.root, "store")
+        return srv.Server(port=lis.port, tokens=self.tokens, ask=self.ask,
+                          load_settings=lambda: Settings(lis.port, store=store, demo=demo))
+
+    def build(self, data=b"game build\n", name="game-1.0.zip", folder=None):
+        folder = folder or self.dir
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def args(self, **kw):
+        a = {"project": "game", "version": "1.0", "kind": "download",
+             "changes": ["first playable"], "checkout": self.repo.root}
+        a.update(kw)
+        if "path" not in a:
+            a["path"] = self.build()
+        return a
+
+    def refused(self, field, args, server=None, calls=()):
+        payload, is_error = (server or self.mcp()).call("demo_publish", args)
+        self.assertTrue(is_error, payload)
+        self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
+                         ("invalid", field), payload)
+        self.assertEqual(self.ask.calls, list(calls))
+        self.assertEqual(self.art.projects(), [])
+        return payload["error"]["message"]
+
+
+class PublishTest(DemoCase):
+    def test_a_build_is_published_with_its_digest_name_and_repo(self):
+        data = os.urandom(300000)
+        path = self.build(data, name="game-1.0.zip")
+        payload, is_error = self.mcp().call("demo_publish", self.args(path=path))
+        self.assertFalse(is_error, payload)
+        m = payload["manifest"]
+        self.assertEqual((m["sha256"], m["size"], m["filename"], m["repo"], m["kind"]),
+                         (hashlib.sha256(data).hexdigest(), len(data), "game-1.0.zip",
+                          approvals.repo_id(URL), "download"))
+        self.assertEqual(self.ask.calls, [("GET", BASE + srv.DEMO_PATH),
+                                          ("POST", BASE + srv.DEMO_PATH)])
+        stored = self.art.projects()[0][2][0]
+        self.assertEqual(stored, m)
+        payload, is_error = self.mcp().call("demo_versions", {})
+        self.assertFalse(is_error, payload)
+        self.assertEqual(payload["projects"], [{"project": "game", "repo": approvals.repo_id(URL),
+                                                "versions": [m]}])
+
+    def test_a_site_carries_its_entry(self):
+        payload, is_error = self.mcp().call("demo_publish", self.args(
+            kind="site", entry="index.html", path=self.build(name="site.zip")))
+        self.assertFalse(is_error, payload)
+        self.assertEqual(payload["manifest"]["entry"], "index.html")
+        payload, is_error = self.mcp().call("demo_publish", self.args(version="1.1"))
+        self.assertFalse(is_error, payload)
+        self.assertIsNone(payload["manifest"]["entry"])     # no entry key sent for a download
+
+    def test_a_version_the_hub_refuses_keeps_the_hubs_answer(self):
+        self.assertFalse(self.mcp().call("demo_publish", self.args())[1])
+        payload, is_error = self.mcp().call("demo_publish", self.args())
+        self.assertTrue(is_error)
+        self.assertEqual((payload["status"], payload["error"]["code"]), (409, "conflict"))
+
+    def test_the_answered_manifest_must_name_the_file_sent(self):
+        self.ask = Counting([(200, {"ok": True, "projects": []}),
+                             (200, {"ok": True, "manifest": {"sha256": "0" * 64, "size": 11}})])
+        payload, is_error = self.mcp().call("demo_publish", self.args())
+        self.assertTrue(is_error)
+        self.assertEqual((payload["error"]["code"], payload["error"]["field"]),
+                         ("client", "sha256"))
+
+    def test_a_413_says_the_hubs_settings_may_be_newer(self):
+        self.ask = Counting([(200, {"ok": True, "projects": []}),
+                             (413, {"ok": False, "error": {"code": "too_large", "message": "x",
+                                                           "field": None}})])
+        payload, is_error = self.mcp().call("demo_publish", self.args())
+        self.assertTrue(is_error)
+        self.assertEqual(payload["error"]["field"], "size")
+        self.assertIn("restart", payload["error"]["message"])
+
+    def test_the_first_line_fits_the_routes_cap(self):
+        self.assertEqual(srv.META_MAX, demoadmin.META_MAX)
+        self.assertEqual(BASE + srv.DEMO_PATH, demoadmin.VERSIONS_PATH)
+        self.assertEqual(srv.UPLOAD_TYPE, demoadmin.UPLOAD_TYPE)
+        many = ["x" * 200] * 2000
+        self.refused("changes", self.args(changes=many),
+                     calls=[("GET", BASE + srv.DEMO_PATH)])
+
+
+class BeforeSendingTest(DemoCase):
+    def test_a_store_that_is_off_is_refused_after_one_read(self):
+        bare = self.listener()          # no demo admin routes: GET /demo/versions is not_found
+        msg = self.refused(None, self.args(), server=self.mcp(artifacts_set=False, lis=bare),
+                           calls=[("GET", BASE + srv.DEMO_PATH)])
+        self.assertEqual(msg, srv.STORE_OFF)
+
+    def test_over_max_file_and_a_switched_off_kind_never_ask(self):
+        self.refused("size", self.args(path=self.build(b"x" * (MAX_FILE + 1))))
+        self.kinds = ("site",)
+        self.refused("kind", self.args())
+
+    def test_a_checkout_with_no_origin_never_asks(self):
+        bare = TempRepo()
+        self.addCleanup(bare.cleanup)
+        self.refused("checkout", self.args(checkout=bare.root))
+
+    def test_closed_paths_are_never_read(self):
+        secret_hub = os.path.join(self.root, "co", ".pm-kit", "hub")
+        cases = {
+            "relative": "game.zip",
+            "the token folder": self.build(folder=self.tokens),
+            "the hub store": self.build(folder=os.path.join(self.root, "store")),
+            "the artifact store": self.build(folder=os.path.join(self.art_dir, "game")),
+            "a machine settings file": self.build(b"{}", name="local.json",
+                                                  folder=os.path.join(self.root, "co", ".pm-kit")),
+            "a hub token folder": self.build(folder=secret_hub),
+            "a folder": self.dir,
+        }
+        for what, path in cases.items():
+            with self.subTest(what=what):
+                self.ask.calls = []
+                self.refused("path", self.args(path=path))
+        self.refused("checkout", self.args(checkout="relative/checkout"))
+
+    def test_the_secret_tail_matches_any_depth_and_case(self):
+        self.assertTrue(srv._secret_tail(os.path.join("C:\\", "a", ".PM-Kit", "Local.json")))
+        self.assertTrue(srv._secret_tail("/x/y/.pm-kit/" + "hub/agent"))
+        self.assertFalse(srv._secret_tail("/x/.pm-kit/other.json"))
+        self.assertFalse(srv._secret_tail("/x/local.json"))
+
+
+class ToolSetTest(unittest.TestCase):
+    def test_the_tools_are_listed_read_and_additive(self):
+        tools = {t["name"]: t for t in srv.Server(port=1).tool_list()}
+        self.assertEqual(tools["demo_versions"]["annotations"],
+                         {"readOnlyHint": True, "destructiveHint": False})
+        self.assertEqual(tools["demo_publish"]["annotations"],
+                         {"readOnlyHint": False, "destructiveHint": False})
+        self.assertIn("milestone", tools["demo_publish"]["description"])
+        self.assertIn("demo_versions", tools["demo_publish"]["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()

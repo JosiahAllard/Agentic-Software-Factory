@@ -95,6 +95,16 @@ class Png(unittest.TestCase):
         grey = A.decode_png(png(4, 1, [bytes((0b00011011,))], depth=2, ctype=0))
         self.assertEqual([grey[2][i] for i in range(0, 16, 4)], [0, 85, 170, 255])
 
+    def test_eight_bit_grey_and_rgb_colour_key_is_transparent(self):
+        # tRNS on grey and RGB is one 16-bit sample per channel: pixels equal to it get alpha 0
+        key = chunk(b'tRNS', bytes((0, 10, 0, 20, 0, 30)))
+        w, h, rgba, alpha = A.decode_png(png(2, 1, [bytes((10, 20, 30, 10, 20, 31))], extra=key))
+        self.assertEqual(bytes(rgba), bytes((10, 20, 30, 0, 10, 20, 31, 255)))
+        self.assertTrue(alpha)
+        key = chunk(b'tRNS', bytes((0, 7)))
+        rgba = A.decode_png(png(2, 1, [bytes((7, 8))], ctype=0, extra=key))[2]
+        self.assertEqual(bytes(rgba), bytes((7, 7, 7, 0, 8, 8, 8, 255)))
+
     def test_what_it_cannot_read_refuses(self):
         for data in (b'GIF89a....', png(1, 1, [b'\x00\x00\x00'])[:-30]):
             with self.assertRaises(A.ScoreError):
@@ -248,7 +258,7 @@ class Numbers(unittest.TestCase):
         # 5.17 by hue and chroma, the test off_palette_share uses: on the palette.
         im = self.img(64, 64, lambda x, y: ((2, 1, 1) if x < 32 else (255, 160, 0))
                       if 16 <= y < 48 and 8 <= x < 56 else GREY)
-        got = A.score_alone(im, [(0x2b, 0x2b, 0x33), (200, 30, 30)])
+        got = A.score(None, im, [(0x2b, 0x2b, 0x33), (200, 30, 30)])
         rows = {d['colour']: d for d in got['dominant']}
         ink, orange = rows['#020101'], rows['#ffa000']
         self.assertGreater(ink['de'], 12)

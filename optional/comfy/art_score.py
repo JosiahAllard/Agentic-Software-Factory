@@ -613,11 +613,6 @@ def _named(key, path, out):
     return {key: name.replace(os.sep, "/"), key + "_sha256": digest}
 
 
-def score_alone(img, palette, threshold=THRESHOLD, rubric=None, framing=None):
-    """One image's numbers, their axes and detail, as a dict (the --sheet form)."""
-    return score(None, img, palette, threshold, rubric, framing)
-
-
 def score(concept, render, palette, threshold=THRESHOLD, rubric=None, framing=None):
     """The render's numbers, axes and detail as a dict; with a concept, the pair's numbers too."""
     rubric = rubric or load_rubric()
@@ -723,7 +718,7 @@ def _sheet(args, out):
     palette, rubric = _checked(args, out, args.name, html_path, items)
     results = []
     for label, path in items:
-        r = score_alone(read_image(path), palette, args.threshold, rubric, args.framing)
+        r = score(None, read_image(path), palette, args.threshold, rubric, args.framing)
         r.update(_named("image", path, out), label=label)
         results.append((r, path))
     os.makedirs(out, exist_ok=True)

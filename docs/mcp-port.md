@@ -288,9 +288,10 @@ each port, the skills name the tool first. One row per tools/*.py:
 
 ## Observed by the Codex canary
 
-The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`), run once on 2026-12-08 against
+The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`) first ran on 2026-12-08 against
 codex-cli 0.167.0-alpha.4.1 on Windows (`windows.sandbox=unelevated`), with a private provider, a
-throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
+throwaway `CODEX_HOME` and no inference. The live re-runs (T-725 on 2026-12-11, T-746, T-749 on
+2026-12-12) follow the first run's list below. Codex on Linux is not observed.
 
 - **Sandbox.** A Codex MCP server runs outside the session's sandbox: a shell write outside the
   writable roots was denied (that control ran in an app-server thread only), while the server's

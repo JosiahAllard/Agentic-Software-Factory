@@ -138,7 +138,7 @@ class PluginJob(object):
         try:
             src = plugin_export.tracked_sources(plugin_layout.source_kit(kit), s)
         except plugin_export.PackMissing as e:
-            self._behind(ctx, e.sha, e.sha[:12], 'pack')
+            self._behind(ctx, e.folder, e.sha[:12], 'pack')
             return jobs.Skip(str(e))
         if src is None:
             return jobs.Skip('no %s/%s tracking ref: nothing to check' % (s.remote, plugin_layout.MAIN))

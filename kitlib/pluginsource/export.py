@@ -81,11 +81,12 @@ def remote_main(kit, remote, what='kit'):
 
 class PackMissing(plugin_layout.RefreshError):
     """tracked_sources: a pack checkout with no tracking ref of its remote's main, or one that names
-    no commit there (not fetched). `sha` is the kit's main, read before it."""
+    no commit there (not fetched). `sha` is the kit's main, read before it; `folder` the
+    layout.folder_name of the shas read, '' for the pack's."""
 
-    def __init__(self, why, sha):
+    def __init__(self, why, sha, folder):
         super().__init__(why)
-        self.sha = sha
+        self.sha, self.folder = sha, folder
 
 
 def _pack_checkouts(kit, sha, s):
@@ -155,7 +156,8 @@ def tracked_sources(kit, s):
         if not got:
             raise PackMissing('%s.%s: %s has no %s/%s commit%s: fetch the pack (git -C "%s" fetch %s)'
                               % (plugin_layout.PACKS_KEY, name, path, s.remote, plugin_layout.MAIN,
-                                 ' (%s)' % why if why else '', path, s.remote), sha)
+                                 ' (%s)' % why if why else '', path, s.remote),
+                              sha, plugin_layout.folder_name(sha, dict(shas, **{name: ''})))
         shas[name], checkouts[name] = got, path
     return _source(sha, shas, checkouts)
 
@@ -334,12 +336,12 @@ def pack_paths(pack, oids, data):
     return tuple(paths) + (kcontent.PACK_SKILLS_REL % pack + '/',)
 
 
-def _overlay(entries, data, oids, packs):
+def _overlay(entries, skipped, data, oids, packs):
     """Lay each pack of `packs` ({pack: (checkout, sha)}) over the kit's `entries` (its ls-tree,
-    LEFT_OUT gone) on its pack_paths: [entries] composed, `data` given the pack blobs, and the pack
-    entries that are no blob, named `<pack>:<path>`. A pack entry passes the kit's filters (LEFT_OUT,
-    _safe_rel; a symlink or submodule is skipped); one under a pack plugin root refuses."""
-    skipped = []
+    LEFT_OUT gone) on its pack_paths: ([entries] composed, [skipped]: the kit's `skipped` paths off
+    every pack's paths, and the pack entries that are no blob, named `<pack>:<path>`); `data` is
+    given the pack blobs. A pack entry passes the kit's filters (LEFT_OUT, _safe_rel; a symlink or
+    submodule is skipped); one under a pack plugin root refuses."""
     for name in sorted(packs):
         checkout, sha = packs[name]
         on = pack_paths(name, oids, data)
@@ -358,7 +360,8 @@ def _overlay(entries, data, oids, packs):
         if got is None:
             raise plugin_layout.RefreshError('cannot read the files of pack %s at %s: %s' % (name, sha[:12], why))
         data.update(got)
-        skipped += ['%s:%s' % (name, e[3]) for e in mine if e not in blobs]
+        skipped = ([p for p in skipped if not _on(p, on)]
+                   + ['%s:%s' % (name, e[3]) for e in mine if e not in blobs])
         entries = [e for e in entries if not _on(e[3], on)] + blobs
     return entries, skipped
 
@@ -424,8 +427,7 @@ def export(kit, sha, root, now=None, made_by='tools/plugin_refresh.py', platform
         raise plugin_layout.RefreshError('%s has no %s' % (sha[:12], plugin_layout.MANIFEST))
     skipped = [e[3] for e in entries if e not in blobs]
     if shas:
-        blobs, more = _overlay(blobs, data, {e[3]: e[2] for e in blobs}, packs)
-        skipped += more
+        blobs, skipped = _overlay(blobs, skipped, data, {e[3]: e[2] for e in blobs}, packs)
     version = stamped_version(kit_version(manifest[1]), _count(kit, sha),
                               [_count(packs[p][0], shas[p]) for p in sorted(shas)])
     oids = {e[3]: e[2] for e in blobs}

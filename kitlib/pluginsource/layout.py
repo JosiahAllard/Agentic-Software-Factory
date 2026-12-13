@@ -5,7 +5,8 @@ the marketplace file's path, and the kit checkout a printed command names.
   default_export_dir()             the export root with no plugin.export_dir: %LOCALAPPDATA%\\pm-kit\\
                                    plugin, on Linux <profile>/.local/share/pm-kit/plugin
   settings(obj) / load()           the checked Settings of the machine config's `plugin` object,
-                                   with its `plugin_packs` (pack_errors checks their shape)
+                                   with its `plugin_packs` raw (an object: its shape is
+                                   pack_errors, checked at the refresh, export._pack_checkouts)
   Source / folder_name / matches   what an export is made from (kit sha, pack shas) and its folder
   live_pointer_path() / read_live_pointer(path)
                                    plugin-live.json beside the default export root: the live folder

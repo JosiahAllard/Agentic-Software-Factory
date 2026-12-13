@@ -207,14 +207,25 @@ class PackJobTest(JobCase):
         self.assertEqual(self.child.calls, [])
 
     def test_a_pack_not_fetched_is_a_skip_with_behind_pack_never_a_failure(self):
+        """No tracking ref, or one naming a commit the checkout does not have."""
         self.at_main()
-        self.pack.repo.git('update-ref', '-d', 'refs/remotes/origin/main')
-        events = []
-        got = self.job()(ctx(events=events))
-        self.assertIsInstance(got, jobs.Skip)
-        self.assertIn('fetch the pack', got.note)
-        self.assertEqual(events, [self.told('pack')])
-        self.assertEqual(self.child.calls, [])
+        ref = os.path.join(self.pack.root, '.git', 'refs', 'remotes', 'origin', 'main')
+
+        def missing_commit():
+            self.pack.repo.git('update-ref', '-d', 'refs/remotes/origin/main')
+            os.makedirs(os.path.dirname(ref), exist_ok=True)
+            with open(ref, 'w', encoding='ascii', newline='\n') as fh:
+                fh.write('f' * 40 + '\n')
+        for label, make in (('no ref', lambda: self.pack.repo.git('update-ref', '-d', 'refs/remotes/origin/main')),
+                            ('a missing commit', missing_commit)):
+            with self.subTest(label):
+                make()
+                events = []
+                got = self.job()(ctx(events=events))
+                self.assertIsInstance(got, jobs.Skip)
+                self.assertIn('fetch the pack', got.note)
+                self.assertEqual(events, [self.told('pack')])
+                self.assertEqual(self.child.calls, [])
 
 
 class PluginJobTest(JobCase):

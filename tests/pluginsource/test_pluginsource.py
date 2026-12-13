@@ -388,7 +388,8 @@ class PackRefreshTest(PackBase):
 # A pack in its own repository (docs/plugin-source.md "Packs from their own repository"): the kit
 # keeps packs.json, the interface and the rendered pack root; the pack repo holds the files the
 # interface names at the kit's own paths.
-FACE = {'files': ['mcp/blender_server.py', 'knowledge/art/', 'hosts/{host}/shell/mcp/blender_server.py'],
+FACE = {'files': ['mcp/blender_server.py', 'knowledge/art/', 'hosts/{host}/shell/mcp/blender_server.py',
+                  'tests/blendermcp/'],
         'names': [], 'uses': {}, 'used_by': []}
 CODEX_MANIFEST = '{\n  "name": "pm-kit",\n  "version": "0.1.0"\n}\n'
 SERVER = '../../../../../mcp/blender_server.py'
@@ -537,7 +538,8 @@ class PackOverlayTest(Base):
         for rel in ('knowledge/art/notes.md', 'hosts/codex/shell/mcp/blender_server.py', 'tools/x.py'):
             self.assertIn(rel, files)
         for rel in (ART + '/refs/loop.md', PACK_ROOT + '/skills/art/refs/loop.md',   # the kit's copy is gone
-                    'AGENTS.md', 'tests/blendermcp/test_x.py'):                          # off the pack's paths
+                    'AGENTS.md',                                                         # off the pack's paths
+                    'tests/blendermcp/test_x.py'):                       # on them, but tests/ is left out
             self.assertNotIn(rel, files)
 
     def test_the_folder_marker_and_one_version_name_every_sha(self):
@@ -568,23 +570,36 @@ class PackOverlayTest(Base):
             self.export()
         self.assertIn('is not an export of', str(cm.exception))
 
+    def with_tree(self, kit=(), pack=()):
+        """_tree, its ls-tree entries with `kit` added to the kit's and `pack` to the pack's: as git
+        gives a symlink, a submodule or a name Windows cannot write, which the test git makes none of."""
+        tree = plugin_export._tree
+
+        def more(checkout, sha):
+            return tree(checkout, sha) + list(pack if checkout == self.pack.root else kit)
+        return mock.patch.object(plugin_export, '_tree', more)
+
     def test_a_pack_link_or_submodule_is_skipped_and_named_with_its_pack(self):
         """The pack tree passes the kit's filters: a symlink or a submodule entry on a pack path is
-        listed in the marker's skipped as <pack>:<path>, never written (ls-tree's entries, as git
-        gives them for each, added to the pack's: the test git makes neither)."""
-        tree = plugin_export._tree
+        listed in the marker's skipped as <pack>:<path>, never written. The kit's own on a pack
+        path is gone from the list, the pack's tree having replaced it; one off them stays."""
         oid = self.pack.repo.git('rev-parse', '%s:AGENTS.md' % self.pack_sha)
-
-        def with_links(checkout, sha):
-            got = tree(checkout, sha)
-            if checkout == self.pack.root:
-                got += [('120000', 'blob', oid, ART + '/link'), ('160000', 'commit', sha, 'knowledge/art/sub')]
-            return got
-        with mock.patch.object(plugin_export, '_tree', with_links):
+        kit_oid = self.k.repo.git('rev-parse', '%s:mcp/blender_server.py' % self.kit_sha)
+        with self.with_tree(kit=[('120000', 'blob', kit_oid, ART + '/kit-link'),
+                                 ('120000', 'blob', kit_oid, 'tools/kit-link')],
+                            pack=[('120000', 'blob', oid, ART + '/link'),
+                                  ('160000', 'commit', self.pack_sha, 'knowledge/art/sub')]):
             folder, _v = self.export()
         skipped = plugin_layout.read_marker(folder)['skipped']
-        self.assertEqual(sorted(skipped), ['creative:%s/link' % ART, 'creative:knowledge/art/sub'])
+        self.assertEqual(sorted(skipped), ['creative:%s/link' % ART, 'creative:knowledge/art/sub', 'tools/kit-link'])
         self.assertNotIn(ART + '/link', self.files(folder))
+
+    def test_a_pack_path_that_cannot_be_written_safely_is_refused(self):
+        oid = self.pack.repo.git('rev-parse', '%s:AGENTS.md' % self.pack_sha)
+        with self.with_tree(pack=[('100644', 'blob', oid, 'knowledge/art/a:b.md')]):
+            with self.assertRaises(plugin_layout.RefreshError) as cm:
+                self.export()
+        self.assertIn("holds a path that cannot be written safely: 'knowledge/art/a:b.md'", str(cm.exception))
 
     def test_a_pack_file_under_a_pack_plugin_root_is_refused(self):
         self.pack_sha = self.pack.push({PACK_ROOT + '/extra.md': 'mine\n'})

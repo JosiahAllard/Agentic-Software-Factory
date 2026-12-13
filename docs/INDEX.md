@@ -97,7 +97,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `docs/machine-setup.md` | machine setup | a new machine | kw: machine-setup, setup, leftover links, kit.cmd
 - `docs/maint-lint.md` | maintenance lint: read-only upkeep findings (holds, dead pulls and blockers, duplicates, paths gone, worktrees, landed pulls and closes of unlanded work, ledger counts, the gates' module scope sum), each with its fix; its weekly schedule and lock slot; its page published on the hub as `maint-lint-<repo>` | linting a repository's upkeep | kw: maint-lint, maint_lint, maintenance, upkeep, schedule
 - `docs/module-architecture.md` | the generated module page: each module's layer and same-layer names, and the allowed edges | reading the module structure | kw: module-architecture, modules, layers, generated
-- `docs/module-map.md` | module boundary check: the map file, kinds, ratchets and ceilings, detectors, the architecture page, the scope report and its records summed weekly, isolation runs | changing what a module may depend on, or reading a change's scope | kw: module-map, module_map, modules, boundary, scope
+- `docs/module-map.md` | module boundary check: the map file, kinds, ratchets and ceilings, detectors, the architecture page, the scope report and its records summed weekly, isolation runs, the module deps check | changing what a module may depend on, or reading a change's scope | kw: module-map, module_map, modules, boundary, scope
 - `docs/model-ab.md` | model A/B results | choosing a model | kw: model, ab
 - `docs/agent-review.md` | agent review: usage, refusals, definition findings (undecided) | choosing a model, editing agent definitions | kw: agent-review, agents, model
 - `optional/bridge/README.md` | the agent bridge (optional install): layout, the host port, contracts, configuration, status per host and direction, install | changing or installing the bridge, adding a host's bridge half | kw: bridge, optional, port, mcp, messaging, install, status, capability, matrix
@@ -151,6 +151,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `tools/backlog_audit.py` | backlog audit check (`docs/backlog.md` "Audit log") | kw: backlog_audit
 - `tools/coord_state.py` | a coordinator's event log and rendered state note (`docs/coord-state.md`) | kw: coord_state
 - `tools/maint_lint.py` | maintenance lint, read-only (`docs/maint-lint.md`) | kw: maint_lint
+- `tools/module_deps.py` | module deps check: Gradle and csproj edges against the deps lists (`docs/module-map.md` "Module deps") | kw: module_deps, deps, layering
 - `tools/module_map.py` | module boundary check, scope report and records (`docs/module-map.md`) | kw: module_map
 - `tools/review_pack.py` | review pack (`docs/review-pack.md`) | kw: review_pack
 - `tools/land.py` | land a reviewed branch (`docs/shipping.md`) | kw: land

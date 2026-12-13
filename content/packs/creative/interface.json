@@ -1,14 +1,14 @@
 {
-  "about": "The creative pack's one interface with the kit core (docs/content.md \"The pack's interface\"). tests/content/test_packs.py fails on a link not named here and on an entry nothing uses.",
+  "about": "The creative pack's one interface with the kit core (docs/content.md \"The pack's interface\"). tests/content/test_packs.py fails on a link not named here and on an entry nothing uses. {host} stands for each host hosts.json names.",
   "files": [
     "optional/comfy/",
     "kitlib/blendermcp/",
     "kitlib/comfymcp/",
     "mcp/blender_server.py",
     "mcp/comfy_server.py",
-    "hosts/codex/shell/mcp/blender_server.py",
-    "hosts/codex/shell/mcp/comfy_server.py",
-    "hosts/claude/shell/packs/creative/",
+    "hosts/{host}/shell/mcp/blender_server.py",
+    "hosts/{host}/shell/mcp/comfy_server.py",
+    "hosts/{host}/shell/packs/creative/",
     "knowledge/asset-generation/",
     "docs/blender-mcp.md",
     "docs/comfy-mcp.md",
@@ -27,8 +27,7 @@
     "skills": ["builder", "machine-lock-run"]
   },
   "used_by": [
-    {"path": "hosts/claude/adapter/content.py", "why": "renders the pack plugin's manifest, its servers and the session settings that cut them"},
-    {"path": "hosts/codex/adapter/content.py", "why": "renders mcp.json's blender and comfy entries"},
+    {"path": "hosts/{host}/adapter/content.py", "why": "each host's renderer: the pack's servers in the host's MCP config or pack plugin manifest, and the session settings that turn the pack off"},
     {"path": "kitlib/host/registry.py", "why": "PACK_PLUGINS: the pack plugin's id"},
     {"path": "kitlib/config/schema.py", "why": ".kit.json packs.creative: the pack's on/off switch"},
     {"path": "kitlib/guard/rolepolicy.py", "why": "rule role-blender: the write tools by their literal names",

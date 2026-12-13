@@ -25,6 +25,8 @@ PY = ('.py', '.pyw')
 # the interface's names and pack skill folder cites only.
 CODE = PY + ('.ps1', '.sh', '.cmd', '.js')
 HOOKS = 'githooks/'                                 # its extensionless files are shell scripts: code too
+HOSTS_REL = 'hosts.json'
+HOST = '{host}'                                     # in an interface path: each host hosts.json names
 SCRIPT_TOPS = ('boot/', 'tools/', 'mcp/', 'githooks/', 'optional/')     # where core scripts live
 NOT_SCANNED = ('docs/', 'tests/')
 SKILL_CITE = re.compile(r'\bskill `?([a-z0-9][a-z0-9-]*)`?')
@@ -96,19 +98,28 @@ def links(root, paths):
     layout = [p for p in paths if p.startswith((content.SKILLS_REL + '/', content.PACKS_DIR_REL + '/'))]
     data = _text(root, content.PACKS_REL) if content.PACKS_REL in have else None
     core_skills, packs = content.skill_layout(layout, data.encode('utf-8') if data is not None else None)
+    # The host names, for an entry's {host}: hosts.json's keys (no host name is written under content/).
+    hosts = sorted(json.loads(_text(root, HOSTS_REL))) if HOSTS_REL in have else []
     out = []
     for pack in packs:
         rel = '%s/%s/%s' % (content.PACKS_DIR_REL, pack.name, INTERFACE)
         if rel in have:
-            out += _pack_links(root, paths, have, pack, json.loads(_text(root, rel)), core_skills)
+            out += _pack_links(root, paths, have, pack, json.loads(_text(root, rel)), core_skills, hosts)
     return out
 
 
-def _pack_links(root, paths, have, pack, face, core_skills):
+def _pack_links(root, paths, have, pack, face, core_skills, hosts):
     home = '%s/%s/' % (content.PACKS_DIR_REL, pack.name)
-    files, names = face['files'], face['names']
-    uses = face['uses']
-    used_by = {u['path']: u.get('holds') for u in face['used_by']}
+    names, uses = face['names'], face['uses']
+
+    def expand(entry):      # an entry with {host} is one path per host
+        return [entry.replace(HOST, h) for h in hosts] if HOST in entry else [entry]
+
+    files = [f for e in face['files'] for f in expand(e)]
+    # used_by: each path (a {host} entry: each host's path in the checkout) and its holds
+    groups = [(u['path'], [p for p in expand(u['path']) if HOST not in u['path'] or p in have], u.get('holds'))
+              for u in face['used_by']]
+    used_by = {p: holds for _, group, holds in groups for p in group}
 
     def in_pack(rel):
         return rel.startswith(home) or any(rel == f or (f.endswith('/') and rel.startswith(f)) for f in files)
@@ -145,7 +156,7 @@ def _pack_links(root, paths, have, pack, face, core_skills):
     # Core to pack, text: only the used_by files.
     alt = '|'.join(re.escape(s) for s in pack.skills) or r'(?!)'
     cite, named = re.compile(r'(?<![\w-])(%s)/' % alt), re.compile(r'(?<![\w-])(%s)(?![\w-])' % alt)
-    texts = {}
+    texts, named_by = {}, set()
     for p in core_paths:
         if p.startswith(NOT_SCANNED) or ('/' not in p and p.endswith('.md')) or generated.source(root, p):
             continue
@@ -158,8 +169,8 @@ def _pack_links(root, paths, have, pack, face, core_skills):
             hits += [m.group(0) for m in named.finditer(text)]
         if hits and p not in used_by:
             out.append('core-text: %s: %s' % (p, ', '.join(sorted(set(hits)))))
-        if hits and p in used_by and used_by[p] is None:
-            used_by[p] = ()             # used: no holds, and it holds the pack's names
+        if hits:
+            named_by.add(p)
     # Pack to core: imports, scripts by name, core skills cited.
     seen = {'imports': set(), 'scripts': set(), 'skills': set()}
     script_name = re.compile(r'(?<![\w.-])(%s)(?!\w)' % '|'.join(re.escape(s) for s in sorted(core_scripts))
@@ -188,15 +199,23 @@ def _pack_links(root, paths, have, pack, face, core_skills):
                     if m.group(1) not in uses['skills']:
                         out.append('pack-skill: %s: %s' % (p, m.group(1)))
     # Stale: the interface only shrinks by hand, never rots.
-    for p, holds in sorted(used_by.items()):
-        if holds is None:
-            out.append('stale: used_by %s holds none of the pack names' % p)
-        elif holds and not all(h in texts.get(p, '') for h in holds):
-            out.append('stale: used_by %s lacks %s' % (p, ', '.join(h for h in holds if h not in texts.get(p, ''))))
+    # A {host} entry: each host's path in the checkout is judged, and one with none is stale.
+    for entry, group, holds in groups:
+        if not group:
+            out.append('stale: used_by %s matches no host\'s file' % entry)
+        for p in group:
+            lack = [h for h in holds or () if h not in texts.get(p, '')]
+            if lack:
+                out.append('stale: used_by %s lacks %s' % (p, ', '.join(lack)))
+            elif holds is None and p not in named_by:
+                out.append('stale: used_by %s holds none of the pack names' % p)
     for kind in ('imports', 'scripts', 'skills'):
         out += ['stale: uses.%s %s is used by no pack file' % (kind, e) for e in uses[kind] if e not in seen[kind]]
-    out += ['stale: files %s is not in the checkout' % f for f in files
-            if f not in have and not (f.endswith('/') and any(p.startswith(f) for p in paths))]
+    def present(f):
+        return f in have or (f.endswith('/') and any(p.startswith(f) for p in paths))
+
+    # A {host} entry is the pack's on the hosts that have it: stale only when no host has it.
+    out += ['stale: files %s is not in the checkout' % e for e in face['files'] if not any(map(present, expand(e)))]
     plugin = registry.PACK_PLUGINS.get(pack.name)
     out += ['stale: names %s is in no pack path' % t for t in names
             if t != plugin and t not in home and not any(t in f for f in files)]
@@ -306,12 +325,13 @@ class RealTree(unittest.TestCase):
 class Interface(Tree):
     """links() over a planted tree: a pack `creative` whose interface names one core use of each
     kind, and the one core file that names it. Only the paths add() lists are scanned."""
-    FACE = {'files': ['kitlib/artmcp/', 'optional/art/'],
+    FACE = {'files': ['kitlib/artmcp/', 'optional/art/', 'hosts/{host}/shell/art_server.py'],
             'names': ['artmcp', 'optional/art', 'pm-kit-creative'],
             'uses': {'imports': ['kitlib', 'kitlib.proc'], 'scripts': ['machine_lock.py'], 'skills': ['core-a']},
             'used_by': [{'path': 'kitlib/host/registry.py', 'why': 'the plugin id'},
                         {'path': 'kitlib/guard/policy.py', 'why': 'the write tools',
-                         'holds': ["'art_exec'", "'art_draw'"]}]}
+                         'holds': ["'art_exec'", "'art_draw'"]},
+                        {'path': 'hosts/{host}/adapter.py', 'why': 'renders the servers'}]}
 
     def setUp(self):
         super().setUp()
@@ -326,6 +346,11 @@ class Interface(Tree):
         self.add('kitlib/host/__init__.py', '')
         self.add('kitlib/host/registry.py', "PLUGINS = {'creative': 'pm-kit-creative'}\n")
         self.add('kitlib/guard/policy.py', "WRITES = ('art_exec', 'art_draw')\n")
+        # Two hosts: each adapter names the pack; only alpha ships the art server.
+        self.add('hosts.json', {'alpha': {}, 'beta': {}})
+        self.add('hosts/alpha/adapter.py', "SERVER = 'artmcp'\n")
+        self.add('hosts/beta/adapter.py', "SERVER = 'artmcp'\n")
+        self.add('hosts/alpha/shell/art_server.py', '')
         self.add('kitlib/artmcp/__init__.py', 'import kitlib.proc.tcp\nfrom kitlib.proc import spawn\n')
         self.add('optional/art/art_gen.py', 'import kitlib\n# books tools/machine_lock.py; writes mcp/__init__.py\n')
         self.add('tools/machine_lock.py', '')
@@ -421,6 +446,36 @@ class Interface(Tree):
             with self.subTest(label):
                 self.face(**change)
                 self.one('stale', what)
+
+    def test_a_host_entry_stands_for_each_hosts_path(self):
+        # A third host's adapter that names the pack is covered by the one {host} entry.
+        self.add('hosts.json', {'alpha': {}, 'beta': {}, 'gamma': {}})
+        self.add('hosts/gamma/adapter.py', "SERVER = 'artmcp'\n")
+        self.assertEqual(self.found(), [])
+        # Without the entry, each host's adapter is a core-text link of its own.
+        self.face(used_by=self.FACE['used_by'][:2])
+        self.assertEqual(sorted(g.split(': ')[1] for g in self.found()),
+                         ['hosts/alpha/adapter.py', 'hosts/beta/adapter.py', 'hosts/gamma/adapter.py'])
+
+    def test_a_host_entry_goes_stale_per_host(self):
+        self.write('hosts/beta/adapter.py', 'SERVER = None\n')
+        self.one('stale', 'used_by hosts/beta/adapter.py holds none')
+        self.write('hosts/beta/adapter.py', "SERVER = 'artmcp'\n")
+        for label, change, what in (
+                ('a used_by entry no host has', {'used_by': self.FACE['used_by'] + [
+                    {'path': 'hosts/{host}/gone.py', 'why': 'x'}]}, "used_by hosts/{host}/gone.py matches no host"),
+                ('a files entry no host has', {'files': self.FACE['files'] + ['hosts/{host}/gone/']},
+                 'files hosts/{host}/gone/')):
+            with self.subTest(label):
+                self.face(**change)
+                self.one('stale', what)
+
+    def test_a_host_entry_is_a_pack_file_on_each_host_that_has_it(self):
+        self.write('hosts/alpha/shell/art_server.py', 'import kitlib.foo\n')
+        self.one('pack-import', 'hosts/alpha/shell/art_server.py: kitlib.foo')
+        self.write('hosts/alpha/shell/art_server.py', '')
+        self.add('tools/use_art.py', 'import art_server\n')
+        self.one('core-import', 'art_server')
 
     def test_a_holds_entry_is_stale_when_any_one_string_is_missing(self):
         self.write('kitlib/guard/policy.py', "WRITES = ('art_exec',)\n")

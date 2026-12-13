@@ -110,11 +110,15 @@
   application's audience tag `aud` and the allowed `emails`; all three), the server also listens on
   `hub.tunnel_port` (default 8791, loopback too) for a Cloudflare tunnel, and every request there needs a
   Cloudflare Access token in the header `Cf-Access-Jwt-Assertion` (`kitlib.hubsite.tunnel`). The tool
-  never runs the tunnel program. Every listener (local, tunnel and, with `hub.demo` set, demo) binds
-  the loopback address only, and `hub.port`, `hub.tunnel_port` and `hub.demo.port` must all differ.
+  never runs the tunnel program. Every listener (local, tunnel and, with `hub.demo` set, demo and
+  view) binds the loopback address only, and `hub.port`, `hub.tunnel_port`, `hub.demo.port` and
+  `hub.demo.view.port` must all differ. A GET or HEAD under `/api/` on any listener is refused (403)
+  when it sends a `Sec-Fetch-Site` other than `same-origin` or `none`, or an Origin that does not
+  name its Host, so a page on another host of the same site cannot read the hub's routes with the
+  owner's cookies.
   With `hub.demo` set, the server also listens on `hub.demo.port` for the reviewers' demo portal: a
   door with no hub power (no Api, no hub role, no strong mark, no hub credential read;
-  docs/modules/hub-design.md "Three listeners"). It needs `hub.access.team` and `hub.demo.aud`, the
+  docs/modules/hub-design.md "Four listeners"). It needs `hub.access.team` and `hub.demo.aud`, the
   audience tag of the demo's own Cloudflare Access application (a second application, never the
   hub's: `aud` equal to `hub.access.aud` is refused). Every request there, `/health` included, needs
   that application's token in `Cf-Access-Jwt-Assertion` with an email on the reviewer roster, which
@@ -127,7 +131,21 @@
   that port lists and serves the owner's published downloads, executables included, to a reviewer
   who passes, and only the projects on that reviewer's roster row, and takes that reviewer's
   feedback on a version (`POST /feedback`, text only, capped and bounded per day); without it, it is a placeholder
-  (`/health` and a "not open yet" page). If
+  (`/health` and a "not open yet" page). With `hub.demo.view` set too (and the demo and its
+  store up), the server also listens on `hub.demo.view.port` for the view host
+  (`kitlib.hubsite.view`): it serves a site version's files at
+  `https://<hub.demo.view.host>/s/<project>/<version>/<path>` to a reviewer who passes the demo's
+  own gate (the same object, so the same token, roster and refusal line) and may see that
+  project, and the demo page gets an Open link (a new tab) to each site version. Any other Host
+  is a 403. Every answer there sends a fixed CSP whose fetch sources are that version's own path,
+  COOP `same-origin`, and COEP `require-corp` only for a version marked `isolated`; Cache-Control
+  stays `no-store`, so a site's files (a .wasm too) download again on every load. A request with
+  a `Service-Worker` header is a 404, so a site cannot register a service worker of its own.
+  Known limit, accepted: direct reads are closed, but a site's script can open a same-origin page
+  in a popup and read it, which at worst reaches the other projects the reviewer may see and the
+  reviewer's email from Cloudflare Access's identity page; upload only sites you trust
+  (docs/demo-remote-access.md "Hosted sites"). The view's state is start-up notes only, never
+  `status` or health. If
   `hub.access` is incomplete the tunnel stays off and the local listener keeps serving; `status` says
   why. The owner's guide to reach the hub from a phone:
   docs/hub-remote-access.md. A valid Access token also makes the caller the strong owner, the only
@@ -170,9 +188,10 @@
   copy on the machine that would refuse the `hub` key (`kitlib.config.copies`). It ends `READY: ...`
   (exit 0) or `NOT READY: ...` (exit 1). Run it before writing the `hub` key (docs/hub-remote-access.md
   "Before you start"). It checks top-level keys only, so it says `READY` while an older copy still
-  refuses `hub.demo`, `hub.demo.aud` or `hub.demo.artifacts`: before setting any of them, check that
-  each kit copy's `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud` and `artifacts` in
-  `DEMO`), or that its `kit.json` version is at or past the one each came in.
+  refuses `hub.demo`, `hub.demo.aud`, `hub.demo.artifacts` or `hub.demo.view`: before setting any of
+  them, check that each kit copy's `kitlib/hubclient/settings.py` names `demo` in `HUB` (and `aud`,
+  `artifacts` and `view` in `DEMO`), or that its `kit.json` version is at or past the one each came
+  in.
 - `hub.py validate [--store PATH]` checks the store folder against the field tables in the other hub topic docs (docs/action-hub.md lists them), with no
   server, and prints `VALIDATE <LEVEL> <document> <field>: <message> [<code>]`.
 
@@ -188,7 +207,15 @@ note and the demo serves with no store), `max_file_mib` (default 2048), `max_tot
 20480), `kinds` (the kinds served and published, `download` and `site`; unset: both; an unknown
 word is a start-up note) and `max_versions_per_day` (1-1000, default 3: the versions one project
 may publish in any 24 hours, every kind counted; past it a publish is refused with a
-Retry-After). Set each only once every kit copy on the machine knows it: an older copy
+Retry-After). `view` (optional) is `{"port": <1-65535>, "host": "<name>", "sites": [...]}`: the
+port required and different from `port`, `tunnel_port` and `demo.port`; `host` required, the view
+host's public name, lower-case, two labels or more, no port or path; `sites` optional, one entry
+per site version that needs more than the defaults, `{"project", "version", "isolated", "connect"}`,
+a (project, version) pair at most once: `isolated` (default false) adds COEP to the COOP every answer
+sends, so a threaded build gets cross-origin isolation, and `connect` (default none) lists the
+`https://<host>[:port]` origins the version's pages may fetch from, which go into its CSP's
+`connect-src` only. Absent or null, there is no view listener and no Open link. Each change to
+`view` takes effect at the next start (`hub.py restart`). Set each only once every kit copy on the machine knows it: an older copy
 refuses the whole `hub` key, so every one of its hub-settings readers fails (the
 backlog offer, launches, the landing feed and the coordinator start among them), not just its hub.
 

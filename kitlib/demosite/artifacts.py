@@ -24,8 +24,10 @@ case-blind, is refused.
 
 Reads take no lock: a version folder is made whole in staging and appears by one rename. A
 manifest is read only when it is valid, names its own folders exactly, and its kind is enabled
-(Limits.kinds); a kind the owner switched off is hidden from projects() and open_payload(), yet
-its payloads still count toward the total cap and still bind the project's repo.
+(Limits.kinds); a kind the owner switched off is hidden from projects(), open_payload() and
+open_site_file(), yet its payloads still count toward the total cap and still bind the project's
+repo. open_site_file() opens one file of a site version's `site/` folder for the view listener
+(kitlib.hubsite.view), by a kitlib.fs.names plain path that kitlib.fs.below finds inside it.
 
 The day bound. A project publishes at most Limits.max_per_day versions in any 24 hours, by their
 manifests' created_at and of every kind, a switched-off one too: a further publish is TooMany,
@@ -46,7 +48,7 @@ import time
 import uuid
 
 from kitlib import ident
-from kitlib.fs import atomic, names, replace, rmtree, writelock
+from kitlib.fs import atomic, below, names, replace, rmtree, writelock
 from kitlib.git import repo as gitrepo
 
 from . import sites
@@ -305,6 +307,27 @@ class Store(object):
         except OSError:
             size = None
         if size != m['size']:
+            f.close()
+            return None
+        return f, size, m
+
+    def open_site_file(self, project, version, path):
+        """(file, size, manifest) of the file that the plain path `path` names under an enabled
+        site version's `site/` folder (below.file_below: links seen through, never outside it),
+        the file opened binary for the caller to close; None for anything else."""
+        m = self._manifest(project, version)
+        if m is None or m['kind'] != 'site' or m['kind'] not in self.limits.kinds:
+            return None
+        full = below.file_below(os.path.join(self.root, project, version, SITE), path)
+        if full is None:
+            return None
+        try:
+            f = open(full, 'rb')
+        except OSError:
+            return None
+        try:
+            size = os.fstat(f.fileno()).st_size
+        except OSError:
             f.close()
             return None
         return f, size, m

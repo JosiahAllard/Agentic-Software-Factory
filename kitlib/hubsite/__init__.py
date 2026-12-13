@@ -31,6 +31,7 @@
   httpd    one loopback HTTP listener in front of the api: the gate, the write rules, the waits
   tunnel   the listener a tunnel program points at: its Cloudflare Access gate, its write source
   demo     the reviewers' demo listener: no Api, no hub role; it lets in only a reviewer on the roster
+  view     the demo's view listener: a reviewer's site versions on their own host, fixed CSP
   reviewers the demo's reviewer roster: each reviewer's email, pseudonym and projects, in the token folder
   demoadmin the local listener's demo version routes: publish, versions, feedback
   push     the push notifications: an answer or a done to-do told to its session

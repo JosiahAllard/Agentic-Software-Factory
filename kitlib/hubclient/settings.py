@@ -10,7 +10,13 @@ refused, so nothing here can name an address to bind: every listener is loopback
 `bind`, `public_url` and `owner_logins` are not keys. `demo` turns on the reviewers' demo
 listener (kitlib.hubsite.demo), a door with no hub power; absent or null, it is off. Its
 `artifacts` names the demo artifact store (kitlib.demosite.artifacts) and its caps; which words
-of `kinds` are kinds is the store's check, not this module's (hubclient does not import demosite). The server
+of `kinds` are kinds is the store's check, not this module's (hubclient does not import demosite).
+Its `view` turns on the view listener (kitlib.hubsite.view), which serves site versions on the
+host `host`; each entry of `sites` switches one (project, version) to isolation or names the
+https origins its pages may fetch from. That host and those origins go into the view's CSP, so
+each is one whole-string pattern (HOST_PATTERN, CONNECT_PATTERN) that holds no `;`, quote,
+space or path; a project or version is only compared, so it is any name without spaces. The
+view's port differs from the other three. The server
 runs without the key: load() then returns the defaults, with `store` None on a machine that has
 no `pm_data` either.
 
@@ -62,13 +68,41 @@ ARTIFACTS = Obj({
                                   'the versions one project may publish in any 24 hours'),
 }, required=('dir',), what='{dir, max_file_mib, max_total_mib, kinds, max_versions_per_day}')
 
+# A lower-case DNS name of two labels or more: no port, path, wildcard, quote, `;` or space, so
+# the view host and an allowed origin go into the view's CSP and no setting adds a directive.
+HOST_PATTERN = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+'
+CONNECT_PATTERN = r'https://' + HOST_PATTERN + r'(?::[0-9]{1,5})?'
+
+SITE = Obj({
+    'project': Field(Str(pattern=r'\S+', what='a project name without spaces'), None,
+                     'the project of the version'),
+    'version': Field(Str(pattern=r'\S+', what='a version name without spaces'), None,
+                     'the version'),
+    'isolated': Field(Bool(), False, 'add COEP to the COOP every answer sends, so the page is '
+                                     'cross-origin isolated (threaded builds); unset: off'),
+    'connect': Field(ListOf(Str(pattern=CONNECT_PATTERN,
+                                what='an https origin: https://<lower-case host>[:port]')), None,
+                     'the outside origins the version\'s pages may fetch from (CSP connect-src '
+                     'only); unset: none'),
+}, required=('project', 'version'), what='{project, version, isolated, connect}')
+
+VIEW = Obj({
+    'port': Field(Int(1, 65535), None, 'the view listener, loopback only'),
+    'host': Field(Str(pattern=HOST_PATTERN, what='a lower-case DNS name of two labels or more'),
+                  None, 'the view host\'s public name, the one Host the view listener answers'),
+    'sites': Field(ListOf(SITE), None, 'what each site version may do; a version not listed '
+                                       'is served with the defaults'),
+}, required=('port', 'host'), what='{port, host, sites}')
+
 DEMO = Obj({
     'port': Field(Int(1, 65535), None, 'the demo listener, loopback only'),
     'aud': Field(Str(pattern=r'\S+', what='an audience tag without spaces'), None,
                  'the audience tag of the demo\'s own Access application (never hub.access.aud); '
                  'unset: the demo listener does not start'),
     'artifacts': Field(ARTIFACTS, None, 'the demo artifact store; unset: there is none'),
-}, required=('port',), what='{port, aud, artifacts}')
+    'view': Field(VIEW, None, 'the view listener, which serves site versions on their own host; '
+                              'unset: it does not start'),
+}, required=('port',), what='{port, aud, artifacts, view}')
 
 HUB = Obj({
     'port': Field(Int(1, 65535), PORT, 'the local listener, loopback only'),
@@ -134,10 +168,19 @@ Artifacts.__doc__ = """The demo artifact store's settings (hub.demo.artifacts): 
 (kitlib.demosite.artifacts judges which words are kinds); `max_per_day`, the versions one project
 may publish in any 24 hours."""
 
-Demo = collections.namedtuple('Demo', 'port aud artifacts', defaults=('', None))
+Site = collections.namedtuple('Site', 'project version isolated connect')
+Site.__doc__ = """One site version's settings (an entry of hub.demo.view.sites): `project` and
+`version`, the names it applies to; `isolated`, a bool; `connect`, a tuple of https origins."""
+
+View = collections.namedtuple('View', 'port host sites')
+View.__doc__ = """The view listener's settings (hub.demo.view): `port`, its loopback port; `host`,
+the view host's public name; `sites`, a tuple of Site, one per (project, version) at most."""
+
+Demo = collections.namedtuple('Demo', 'port aud artifacts view', defaults=('', None, None))
 Demo.__doc__ = """The demo listener's settings (hub.demo): `port`, its loopback port; `aud`, the
 audience tag of the demo's own Access application ('' when unset: the listener is off);
-`artifacts`, an Artifacts, or None when hub.demo.artifacts is unset."""
+`artifacts`, an Artifacts, or None when hub.demo.artifacts is unset; `view`, a View, or None
+when hub.demo.view is unset (no view listener)."""
 
 Settings = collections.namedtuple(
     'Settings', 'port tunnel_port store commit_every_s push backlog_refresh_s access demo',
@@ -148,11 +191,12 @@ when hub.demo is unset (the demo listener is off)."""
 
 
 def check(obj, where=KEY):
-    """The problems in the `hub` object `obj` (None: none): HUB's, two ports that are equal, and
-    a demo audience tag that is the owner's. The port is the one fact a local client cannot
-    choose, so no two listeners share one: the local, the tunnel and the demo listener's (their
-    defaults when unset). The demo's Access application is a second one: were its tag the
-    owner's, a reviewer's token would be one the tunnel listener takes."""
+    """The problems in the `hub` object `obj` (None: none): HUB's, two ports that are equal, a
+    site version named twice in hub.demo.view.sites, and a demo audience tag that is the
+    owner's. The port is the one fact a local client cannot choose, so no two listeners share
+    one: the local, the tunnel, the demo and the view listener's (their defaults when unset).
+    The demo's Access application is a second one: were its tag the owner's, a reviewer's
+    token would be one the tunnel listener takes."""
     errs = []
     if obj is None:
         return errs
@@ -170,6 +214,8 @@ def check(obj, where=KEY):
     if isinstance(kinds, list):
         for kind in sorted({k for k in kinds if isinstance(k, str) and kinds.count(k) > 1}):
             errs.append('%s.demo.artifacts.kinds names %s more than once' % (where, kind))
+    view = demo.get('view') if isinstance(demo, dict) else None
+    _check_view(view, '%s.demo.view' % where, errs)
     if errs:
         return errs
     port, tunnel_port = obj.get('port', PORT), obj.get('tunnel_port', TUNNEL_PORT)
@@ -183,7 +229,37 @@ def check(obj, where=KEY):
         if demo.get('aud') and demo.get('aud') == access.get('aud'):
             errs.append('%s.demo.aud and %s.access.aud must differ: the demo needs its own '
                         'Access application' % (where, where))
+        if view is not None:
+            for key, other in (('port', port), ('tunnel_port', tunnel_port),
+                               ('demo.port', demo['port'])):
+                if view['port'] == other:
+                    errs.append('%s.demo.view.port and %s.%s must differ' % (where, where, key))
     return errs
+
+
+def _check_view(view, where, errs):
+    """The problems Obj lets through in a hub.demo.view object: a null where null has no unset
+    meaning, and a (project, version) pair named twice."""
+    if not isinstance(view, dict):
+        return
+    for key in ('port', 'host'):
+        if key in view and view[key] is None:
+            VIEW.fields[key].type.check(None, '%s.%s' % (where, key), errs)
+    sites = view.get('sites')
+    if not isinstance(sites, list):
+        return
+    seen = []
+    for i, site in enumerate(sites):
+        if not isinstance(site, dict):
+            continue
+        for key in ('project', 'version'):
+            if key in site and site[key] is None:
+                SITE.fields[key].type.check(None, '%s.sites[%d].%s' % (where, i, key), errs)
+        pair = (site.get('project'), site.get('version'))
+        if all(isinstance(p, str) for p in pair):
+            if seen.count(pair) == 1:
+                errs.append('%s.sites names %s %s more than once' % (where, pair[0], pair[1]))
+            seen.append(pair)
 
 
 def _value(obj, key, default):
@@ -215,8 +291,18 @@ def settings(obj, pm_data=None, where=KEY):
         backlog_refresh_s=_value(obj, 'backlog_refresh_s', BACKLOG_REFRESH_S),
         access=Access(access.get('team') or '', access.get('aud') or '',
                       tuple(access.get('emails') or ())),
-        demo=Demo(demo['port'], demo.get('aud') or '', _artifacts(demo.get('artifacts')))
+        demo=Demo(demo['port'], demo.get('aud') or '', _artifacts(demo.get('artifacts')),
+                  _view(demo.get('view')))
         if demo is not None else None)
+
+
+def _view(obj):
+    """The View of a checked hub.demo.view object, or None for none."""
+    if obj is None:
+        return None
+    return View(obj['port'], obj['host'], tuple(
+        Site(s['project'], s['version'], s.get('isolated', False), tuple(s.get('connect') or ()))
+        for s in obj.get('sites') or ()))
 
 
 def _artifacts(obj):

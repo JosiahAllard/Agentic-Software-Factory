@@ -169,7 +169,7 @@ class GateTest(RosterMixin, unittest.TestCase):
 
 
 class VisibleTest(unittest.TestCase):
-    """demo._visible: the one judge of which project a request may see."""
+    """demo.visible: the one judge of which project a request may see."""
 
     def test_only_a_reviewer_sees_and_only_its_own_projects(self):
         mine = reviewers.Reviewer(REVIEWER_NAME, frozenset(['alpha', 'beta']))
@@ -189,7 +189,7 @@ class VisibleTest(unittest.TestCase):
                 ('Reviewer', mine, 'alpha', False)):
             with self.subTest(role=role, project=project, reviewer=reviewer is not None):
                 request = mock.Mock(spec=['role', 'reviewer'], role=role, reviewer=reviewer)
-                self.assertIs(demo._visible(request, project), seen)
+                self.assertIs(demo.visible(request, project), seen)
 
 
 class CheckTest(unittest.TestCase):
@@ -418,6 +418,46 @@ class ArtifactsTest(DemoCase):
         self.assertEqual(self.ask('GET', demo.PAGE_PATH).body, demo.PAGE)
         r = self.ask('GET', demo.DOWNLOAD_PATH + '?project=puzzlebox&version=site-1')
         self.assertEqual(r.status, 404)
+
+    def publish_site(self, version='site-1', entry='web/index.html'):
+        site = io.BytesIO()
+        with zipfile.ZipFile(site, 'w') as zf:
+            zf.writestr(entry, b'<p>site</p>')
+        self.publish(version, site.getvalue(), 1765400000.0, kind='site', entry=entry,
+                     filename='site.zip')
+
+    def reattach(self, view_host):
+        """A fresh demo listener with the store attached as serve attaches it."""
+        self.lis.close_door()
+        self.lis.join(TIMEOUT)
+        self.lis = self.listen(None)
+        demo.attach(self.lis, self.artifacts, view_host)
+        self.assertTrue(self.lis.start())
+        self.port = self.lis.port
+
+    def test_a_site_version_has_an_open_link_only_with_a_view_host(self):
+        self.publish_site()
+        self.publish('1.0', b'one', 1765400000.0)
+        open_link = ('<a href="https://view.example.com/s/puzzlebox/site-1/web/index.html" '
+                     'target="_blank" rel="noopener noreferrer">Open</a>')
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertNotIn('>Open</a>', page)
+        self.reattach('view.example.com')
+        page = self.ask('GET', demo.PAGE_PATH).body.decode('utf-8')
+        self.assertEqual(page.count('>Open</a>'), 1)        # the download version has none
+        self.assertIn(open_link, page)
+        self.assertIn('href="/download?project=puzzlebox&amp;version=site-1"', page)
+        self.reattach(None)
+        self.assertNotIn('>Open</a>', self.ask('GET', demo.PAGE_PATH).body.decode('utf-8'))
+
+    def test_the_open_link_is_escaped(self):
+        m = dict(project='a&b', version='1"x', kind='site', entry="<i>'.html", size=1,
+                 created_at='2025-12-10T00:00:00Z', changes=[], filename='s.zip')
+        page = demo._listing([('a&b', None, [m])], {}, 'view.example.com').decode('utf-8')
+        self.assertIn('href="https://view.example.com/s/a&amp;b/1&quot;x/&lt;i&gt;&#x27;.html"',
+                      page)
+        self.assertNotIn('<i>', page)
+        self.assertEqual(demo.site_url('v.example', 'p', '1'), 'https://v.example/s/p/1/')
 
 
 class FeedbackTest(DemoCase):

@@ -271,6 +271,81 @@ class RefusalTest(HomeCase):
                          ([folder], 'artifacts must be an object')):
             self.refused({'demo': {'port': 9003, 'artifacts': bad}}, why)
 
+    def view(self, **kw):
+        """A demo object with a view block of `kw` over a good one."""
+        view = dict({'port': 9004, 'host': 'view.example.com',
+                     'sites': [{'project': 'puzzlebox', 'version': '1.0'}]}, **kw)
+        return {'demo': {'port': 9003, 'view': view}}
+
+    def test_the_demo_view_is_carried_with_its_sites(self):
+        self.assertIsNone(settings.settings({'demo': {'port': 9003}}).demo.view)
+        self.assertIsNone(settings.settings({'demo': {'port': 9003, 'view': None}}).demo.view)
+        got = settings.settings(self.view(sites=[
+            {'project': 'puzzlebox', 'version': '1.0'},
+            {'project': 'puzzlebox', 'version': '1.1', 'isolated': True,
+             'connect': ['https://api.example.com', 'https://x-1.example.org:8443']}]))
+        self.assertEqual(got.demo.view, settings.View(9004, 'view.example.com', (
+            settings.Site('puzzlebox', '1.0', False, ()),
+            settings.Site('puzzlebox', '1.1', True,
+                          ('https://api.example.com', 'https://x-1.example.org:8443')))))
+        self.assertEqual(settings.settings(self.view(sites=[])).demo.view.sites, ())
+        self.assertEqual(settings.settings(self.view(sites=None)).demo.view.sites, ())
+
+    def test_a_view_port_of_another_listener_is_refused(self):
+        for port, key in ((9003, 'demo.port'), (8790, 'port'), (8791, 'tunnel_port')):
+            with self.subTest(port=port):
+                self.assertEqual(settings.check(self.view(port=port)),
+                                 ['hub.demo.view.port and hub.%s must differ' % key])
+        self.refused(dict(self.view(port=9000), port=9000), 'must differ')
+
+    def test_a_view_host_is_one_lower_case_dns_name_of_two_labels_or_more(self):
+        for good in ('view.example.com', 'a.b', 'x-1.example.org'):
+            with self.subTest(host=good):
+                self.assertEqual(settings.check(self.view(host=good)), [])
+        for bad in ('View.example.com', 'view', 'view.example.com.', '.example.com',
+                    '-a.example.com', 'a-.example.com', 'view.example.com:443',
+                    'https://view.example.com', 'view.example.com/x', '*.example.com',
+                    'view example.com', 'view.example.com\r\nX: y', "view.example.com'",
+                    'view.example.com;', '', None, 7, 'a' * 64 + '.example.com'):
+            with self.subTest(host=bad):
+                self.refused(self.view(host=bad), 'demo.view.host must be')
+
+    def test_a_connect_origin_is_https_a_host_and_an_optional_port_and_nothing_else(self):
+        site = {'project': 'puzzlebox', 'version': '1.0'}
+        for bad in ('http://api.example.com', 'https://api.example.com/', 'https://api.example.com/x',
+                    'https://*.example.com', 'https://api.example.com;', "https://api.example.com'",
+                    'https://api.example.com https://evil.example', 'https://api.example.com\n',
+                    'https://API.example.com', 'https://api.example.com:', 'https://api.example.com:123456',
+                    'wss://api.example.com', 'api.example.com', '*', "'self'", '', 7):
+            with self.subTest(connect=bad):
+                self.refused(self.view(sites=[dict(site, connect=[bad])]),
+                             'demo.view.sites[0].connect[0] must be')
+        self.refused(self.view(sites=[dict(site, connect='https://api.example.com')]),
+                     'connect must be a list')
+
+    def test_a_site_entry_names_a_project_and_a_version_once(self):
+        site = {'project': 'puzzlebox', 'version': '1.0'}
+        for bad, why in (({'project': 'puzzlebox'}, 'needs "version"'),
+                         ({'version': '1.0'}, 'needs "project"'),
+                         (dict(site, project=None), 'sites[0].project must be'),
+                         (dict(site, version=None), 'sites[0].version must be'),
+                         (dict(site, project='two words'), 'sites[0].project must be'),
+                         (dict(site, version=''), 'sites[0].version must be'),
+                         (dict(site, isolated='yes'), 'isolated must be true or false'),
+                         (dict(site, isolated=None), 'isolated must be true or false'),
+                         (dict(site, sandbox=True), 'unknown key(s) sandbox'),
+                         ('puzzlebox', 'sites[0] must be an object')):
+            with self.subTest(site=bad):
+                self.refused(self.view(sites=[bad]), why)
+        self.refused(self.view(sites=[site, dict(site, isolated=True)]),
+                     'demo.view.sites names puzzlebox 1.0 more than once')
+        for bad, why in (({'port': None}, 'view.port must be a whole number'),
+                         ({'host': None}, 'view.host must be'),
+                         ({'extra': 1}, 'unknown key(s) extra')):
+            with self.subTest(view=bad):
+                self.refused(self.view(**bad), why)
+        self.refused({'demo': {'port': 9003, 'view': {'port': 9004}}}, 'view needs "host"')
+
     def test_a_relative_or_empty_store_is_refused(self):
         self.refused({'store': 'hub'}, 'store must be an absolute path')
         self.refused({'store': ''}, 'store must be')

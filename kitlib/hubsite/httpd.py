@@ -4,6 +4,7 @@
            max_waits=MAX_WAITS, max_body=MAX_BODY, max_connections=MAX_CONNECTIONS,
            origin_scheme='http', via_header=True, agent_words=False, origin_refused=None)
       .port .url .waiting          the bound port (addr may name port 0), its URL, waits blocked now
+      .fallback                    fn(request) for an unrouted GET or HEAD ("fallback")
       .closing                     close_door() was called
       .start()                     serve on a thread; .stop(timeout) = close_door() then join()
       .close_door()                stop accepting; requests being answered go on ("Closing")
@@ -66,11 +67,16 @@ One request, in this order, for every method and every path:
      the door is closed (close_door) a write that arrives on an open connection, or whose body
      is still arriving, is a 503 `store`; the rest of its body is not waited for. So after
      close_door() and then a drain() that answered True, no write is in flight and none can
-     begin.
+     begin. A GET or HEAD under /api/ is a read, on every listener: it is refused (403, field
+     `origin`) when it sends a Sec-Fetch-Site other than FETCH_SITES, or any Origin but exactly
+     one that the write rule takes. A read that sends neither passes (a local client, an
+     older browser); its refusal calls no origin_refused. So a page on a sibling host (the
+     view host, kitlib.hubsite.view) cannot read the hub's routes with the owner's cookies,
+     by fetch or by navigation.
   5. Routing: `routes` ({(method, path): fn(request) -> Response, or a RawRoute}), then every
      path under /api/ through Api.call with the request's role, body, query and via (a
-     listener with no Api: a 404, never a call), then for GET and HEAD a file of static_dir
-     ("/" is INDEX), else 404.
+     listener with no Api: a 404, never a call), then for GET and HEAD the listener's
+     `fallback`, else 404.
 A request line or a header block http.server cannot read, and a request line with no HTTP
 version (it carries no headers), is refused before step 1 with http.server's own status (400,
 414, 431, 505), a fixed body and no routing. A request answered before all it sent was read (a
@@ -156,9 +162,15 @@ finds it. The path is never percent-decoded, so an encoded dot or separator name
 `..`, a backslash, a drive letter, an alternate stream, a device name and a link that leaves
 the folder name nothing either. A missing INDEX is a plain 404.
 
+fallback. `listener.fallback(request) -> Response` answers step 5's GET or HEAD that no route
+names and that is not under /api/. Its default is the static-file answer above ("/" is INDEX,
+else 404). The view listener (kitlib.hubsite.view) sets its own, a site's files, before
+start(), as `gate` may be set; nothing else changes it.
+
 Nothing here reads a setting, opens the store, prints or exits; kitlib.hubsite.serve wires it.
 """
 import collections
+import functools
 import gzip
 import http.server
 import io
@@ -212,6 +224,11 @@ RETRY_AFTER_S = 1
 INTERNAL = 'the server could not answer this request'
 UNREADABLE = 'the request could not be read'
 CLOSING = 'the server is closing: nothing more is written'
+WRITE_ORIGIN = ('a write must carry an Origin header that names this server, the host of its '
+                'Host header')
+READ_ORIGIN = 'a read under /api/ must come from this server\'s own pages'
+# the Sec-Fetch-Site words a read under /api/ may send: its own page, or the user's own act
+FETCH_SITES = ('same-origin', 'none')
 SECURITY_HEADERS = (
     ('X-Content-Type-Options', 'nosniff'),
     ('Cache-Control', 'no-store'),
@@ -501,6 +518,49 @@ def static_file(static_dir, path):
         return None
     full = below.file_below(static_dir, rel)
     return None if full is None else (full, ctype)
+
+
+def _static_answer(static_dir, request):
+    """A Listener's default fallback: the file of static_dir that a GET or HEAD names, at most
+    MAX_STATIC bytes, else the 404 ("Static files")."""
+    found = static_file(static_dir, request.path)
+    if found is not None:
+        try:
+            with open(found[0], 'rb') as f:
+                body = f.read(MAX_STATIC + 1)
+        except OSError:
+            body = None
+        if body is not None and len(body) <= MAX_STATIC:
+            return Response(200, body, found[1])
+    return refusal(404, 'not_found', 'there is nothing at this path', 'path')
+
+
+def _origin_refusal(listener, request, host, write):
+    """Step 4's Origin rule: the 403 (field `origin`) for a request it refuses, else None. A
+    write must carry exactly one Origin of the listener's origin_scheme whose host is `host`, the
+    Host header's; when the two hosts differ, origin_refused is called first. A read (write
+    False: a GET or HEAD under /api/) is refused when a Sec-Fetch-Site it sends is not
+    FETCH_SITES, or when it sends any Origin but one that names `host` that way; a read that
+    sends neither passes, and its refusal calls no origin_refused."""
+    said = WRITE_ORIGIN if write else READ_ORIGIN
+    headers = request.headers
+    origins = (headers.get_all('Origin') if headers is not None else None) or ()
+    if not write:
+        sites = (headers.get_all('Sec-Fetch-Site') if headers is not None else None) or ()
+        if any(s.strip().lower() not in FETCH_SITES for s in sites):
+            return refusal(403, 'forbidden', said, 'origin')
+        if not origins:
+            return None
+    try:
+        parts = urllib.parse.urlsplit(origins[0]) if len(origins) == 1 and origins[0] else None
+    except ValueError:
+        parts = None
+    if parts is None or not host or parts.scheme != listener.origin_scheme \
+            or parts.netloc.lower() != host.lower():
+        if write and parts is not None and host and parts.netloc.lower() != host.lower():
+            listener._origin_refused(parts.netloc, host)
+        return refusal(403, 'forbidden', said, 'origin')
+    return None
 
 
 def _query(text):
@@ -869,6 +929,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             refused = self._read_body(listener, request, host)
             if refused is not None:
                 return refused
+        elif request.path.startswith('/api/'):
+            # a read under /api/ from another site, or naming another origin, is refused here
+            refused = _origin_refusal(listener, request, host, False)
+            if refused is not None:
+                return refused
         # 5. routing
         if route is not None:
             return route.handler(request) if isinstance(route, RawRoute) else route(request)
@@ -877,15 +942,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 return refusal(404, 'not_found', 'there is nothing at this path', 'path')
             return self._api(listener, request)
         if request.method in ('GET', 'HEAD'):
-            found = static_file(listener.static_dir, request.path)
-            if found is not None:
-                try:
-                    with open(found[0], 'rb') as f:
-                        body = f.read(MAX_STATIC + 1)
-                except OSError:
-                    body = None
-                if body is not None and len(body) <= MAX_STATIC:
-                    return Response(200, body, found[1])
+            return listener.fallback(request)
         return refusal(404, 'not_found', 'there is nothing at this path', 'path')
 
     def _via(self, listener):
@@ -952,17 +1009,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if ctype is None or ctype.split(';')[0].strip().lower() != content_type:
             return refusal(415, 'invalid', 'a write must be sent as Content-Type: %s'
                            % content_type, 'content-type'), None
-        origin = request.header('Origin')
-        try:
-            parts = urllib.parse.urlsplit(origin) if origin else None
-        except ValueError:
-            parts = None
-        if parts is None or not host or parts.scheme != listener.origin_scheme \
-                or parts.netloc.lower() != host.lower():
-            if parts is not None and host and parts.netloc.lower() != host.lower():
-                listener._origin_refused(parts.netloc, host)
-            return refusal(403, 'forbidden', 'a write must carry an Origin header that names '
-                           'this server, the host of its Host header', 'origin'), None
+        refused = _origin_refusal(listener, request, host, True)
+        if refused is not None:
+            return refused, None
         if self.headers.get_all('Transfer-Encoding'):
             return refusal(411, 'invalid', 'a write must be sent with a Content-Length',
                            'content-length'), None
@@ -1029,6 +1078,8 @@ class Listener(object):
         self.api = api
         self.gate = gate
         self.static_dir = static_dir
+        # step 5's answer to an unrouted GET or HEAD outside /api/ ("fallback"); set before start()
+        self.fallback = functools.partial(_static_answer, static_dir)
         self.host_rule = host_rule
         self.routes = dict(routes or {})
         self.via = via if isinstance(via, str) else ''

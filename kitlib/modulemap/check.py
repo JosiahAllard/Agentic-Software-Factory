@@ -34,10 +34,11 @@ Outcome = collections.namedtuple('Outcome', 'code lines')
 Sorted = collections.namedtuple('Sorted', 'messaging allowed ratcheted refused')
 
 
-def tree_files(root):
-    """The repo-relative files git lists in `root` (tracked, and untracked but not ignored).
-    MapError when git cannot list them: an empty list would read as a clean tree."""
-    r = gitcmd.call(['ls-files', '-co', '--exclude-standard', '-z'], root, timeout=LIST_TIMEOUT)
+def tree_files(root, untracked=True):
+    """The repo-relative files git lists in `root` (tracked, and with `untracked` untracked but
+    not ignored). MapError when git cannot list them: an empty list would read as a clean tree."""
+    argv = ['ls-files', '-co', '--exclude-standard', '-z'] if untracked else ['ls-files', '-z']
+    r = gitcmd.call(argv, root, timeout=LIST_TIMEOUT)
     if r.rc != 0:
         raise MapError('git ls-files failed in %s: %s' % (root, r.err or 'exit %s' % r.rc))
     return sorted(set(n for n in gitcmd.text(r.out).split('\0') if n))

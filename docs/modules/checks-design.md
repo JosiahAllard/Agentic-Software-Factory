@@ -19,7 +19,7 @@ Low-level design of the doc tools (`kitlib/docs`), the repo checks (`forbidden`,
 | `kitlib/docs/` (`index.py`, `budget.py`, `codemap.py`, `callers.py`) | The doc tools |
 | `forbidden/`, `scrub/`, `machinepaths/`, `pieces/` | One check each |
 | `trailerscheck/` | The trailers rule and the gate step that warns |
-| `modulemap/load.py`, `check.py`, `detectors/`, `isolate.py`, `page.py`, `scope.py`, `scopelog.py` | The map, the edge check, the crossing detectors per language, isolation runs, the page, the scope report |
+| `modulemap/load.py`, `check.py`, `detectors/`, `isolate.py`, `page.py`, `scope.py`, `scopelog.py`, `deps.py` | The map, the edge check, the crossing detectors per language, isolation runs, the page, the scope report, the module deps check (build edges against a repository's deps lists) |
 | `maintlint/` | The run, one file per family of findings, the page, the publish, the lock slot |
 
 ## State

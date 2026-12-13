@@ -423,6 +423,72 @@ ordinary files.
   change; it would otherwise miss a new import into a package the changed file's tests do not
   reach.
 
+## Module deps
+
+`tools/module_deps.py` (logic in `kitlib/modulemap/deps.py`) checks a repository's declared
+piece dependencies against its build files: every Gradle module's and C# project's edge must be on
+a `deps` line of the repository's lists file. It needs the pieces table (`.kit.json` "pieces",
+docs/repo-checks.md); its pieces of kind `gradle` and `dotnet` are the ones checked. It does not
+need a module map.
+
+```json
+"modules": {"deps": {"lists": {"piece": "test-support", "path": "layering/lists.txt"},
+                     "probe": {"script": "buildSrc/src/main/kotlin/x.probe.gradle.kts",
+                               "plugins": ["x.java-conventions", "x.probe"]},
+                     "test_configs": ["classInitProbe"]}}
+```
+
+- `lists`: the lists file, a repo path or `{piece, path}` through the pieces table.
+- `probe` (optional): a convention plugin applied by id. A module applying one of `plugins` gets
+  each project edge of `script` as a `probe` edge. Unset: no probe edges.
+- `test_configs` (default `[]`): Gradle configurations besides `test*` that a `test-only` note
+  allows.
+
+The lists file's lines (fields split on `|`; every other line, a comment or another reader's
+keyword, is ignored, since the file may be shared):
+
+```
+piece <id>                       every gradle and dotnet piece has one
+deps <piece> | <dep> | <note>    an allowed edge; the note is optional, needed for a probe or link edge
+deps-stage warn|refuse           an edge no deps line lists: warn prints it, refuse fails
+```
+
+Edges read: `project(":x")`, `project(path = ":x")` (with `configuration = ...` or not) and
+`projects.x` in a module's `build.gradle.kts`, in the scripts it applies (`apply(from = ...)`,
+`apply { from(...) }`, by `rootDir.resolve`, `file` or `layout.projectDirectory.file`), and in
+the root `build.gradle.kts`'s `subprojects { }` and `allprojects { }` blocks; comments and
+strings are no code. A csproj's ProjectReference and Compile Includes, single- or double-quoted,
+with each Directory.Build.props on its search (a `link` edge: a Compile item in another C#
+project's folder). Any other `project(...)` or apply form is NOT CHECKED, so a new form is read,
+not skipped.
+
+Findings, each an error unless it says otherwise: a malformed piece, deps or deps-stage line
+(with its line number); no deps-stage line; a code piece with no piece line; a piece or deps line
+for no code piece; an unlisted edge (a warning at `deps-stage warn`); a listed dep the build no
+longer has; a probe or link edge listed with no note; a note opening `compileOnly` or `test-only`
+that the edge's Gradle configurations contradict; a tracked csproj that is no dotnet piece's
+`<dir>/<id>.csproj`, or a dotnet piece with none. Only tracked files count.
+
+Not checked: that every Gradle module in the settings script is in the pieces table (the csproj
+side is checked). A repository keeps its own check for that, and its own rule on who may grow the
+lists (retribution: its layering growth test).
+
+A `gate.steps` entry, and the gate-wide `warn_lines` that makes `deps-stage warn` a WARN:
+
+```json
+{"name": "module-deps", "always": true,
+ "cmd": ["{python}", "{here}/module_deps.py", "-C", "{root}"]}
+"gate": {"warn_lines": ["^module_deps: WARN "]}
+```
+
+Output: one `module_deps: ERROR  <finding>` or `module_deps: WARN  <finding>` line each, then
+`module_deps: OK (N pieces, W warnings)` or `module_deps: FAIL (E errors, W warnings)`. Exit
+codes: 0 OK (warnings alone included), 1 an error, 2 usage, refused config or
+`module_deps: NOT CHECKED: ...`: no `modules.deps`, no pieces table, a lists `{piece, path}`
+naming no piece, a required file (the lists, a build file, a csproj, the probe script, an applied
+script) or a listed optional one (the root build file, a Directory.Build.props) that cannot be
+read, an unreadable form, or git could not list the tree.
+
 ## Running
 
 ```

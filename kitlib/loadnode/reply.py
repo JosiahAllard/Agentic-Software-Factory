@@ -3,7 +3,7 @@
 The node prints one JSON line:
 
     {"protocol": 1, "ok": true, "kit_version": "0.4.0",
-     "lock": {"cpu_slots": 4, "cpu_free": 3, "gpu_slots": 0, "gpu_free": 0,
+     "lock": {"cpu_slots": 4, "cpu_free": 3, "gpu_slots": 1, "gpu_free": 1, "gpus": 0,
               "running": 1, "waiting": 0, "holds": 0, "pending": false, "unreadable": []},
      "hardware": {"threads": 8, "cores": 4, "memory_mb": {"total": 15900, "free": 9100},
                   "gpus": [{"name": "...", "vram_mb": 8192}], "problems": 0},
@@ -15,6 +15,12 @@ path, repository, slug or run note leaves the node. `verbs` (what the node serve
 `node.py run` jobs live on it) came with the run verbs: a node whose reply has no `verbs` serves
 `status` only, so main can tell a node kit too old to take a run. Both are optional; the
 protocol stays 1.
+
+`lock.gpus` is the number of gpu cards the node's lock shares out (the layout's `gpus`), 0 when its
+only gpu slot is the placeholder a machine with no shared card keeps so gpu kinds still queue
+(kitlib.lock.layout.derive): `gpu_slots` counts that slot, and `hardware.gpus` lists every card,
+an integrated one too, so neither says whether the node has a gpu to lend. It is optional as well:
+a reply without it, from an older node, reads as 0.
 
 On the main machine the reply is untrusted (the node could be anyone's): parse() keeps only the
 keys it knows, checks every type and range, and strips control and format characters from every
@@ -81,6 +87,7 @@ def build(snapshot, kit_version, verbs=None, jobs=None):
         'protocol': PROTOCOL, 'ok': True, 'kit_version': str(kit_version),
         'lock': {'cpu_slots': len(cpu), 'cpu_free': _free(cpu),
                  'gpu_slots': len(gpu), 'gpu_free': _free(gpu),
+                 'gpus': _num(layout.get('gpus')) or 0,
                  'running': sum(1 for r in runs if r.get('state') != 'waiting'),
                  'waiting': sum(1 for r in runs if r.get('state') == 'waiting'),
                  'holds': len(snapshot.get('holds') or []),
@@ -165,6 +172,9 @@ def parse(text):
     for pool in ('cpu', 'gpu'):
         if out_lock[pool + '_free'] > out_lock[pool + '_slots']:
             raise ReplyError('lock.%s_free is more than lock.%s_slots' % (pool, pool))
+    out_lock['gpus'] = _int(lock.get('gpus', 0), 'lock.gpus')
+    if out_lock['gpus'] > out_lock['gpu_slots']:
+        raise ReplyError('lock.gpus is more than lock.gpu_slots')
     out_lock.update(pending=_bool(lock.get('pending'), 'lock.pending'),
                     unreadable=sorted(set(unreadable)))
     verbs = data.get('verbs', [])
@@ -193,6 +203,12 @@ def _gb(mb):
     return '?' if mb is None else '%.1f' % (mb / 1024.0)
 
 
+def gpu_free(lock):
+    """A parsed reply lock's gpu slots as `F/S`, or `none` when it shares no gpu card (lock.gpus
+    0: its one gpu slot is the placeholder)."""
+    return '%d/%d' % (lock['gpu_free'], lock['gpu_slots']) if lock['gpus'] else 'none'
+
+
 def status_lines(results, nodes, kit_version=None):
     """The status table: one line per node, in registry order. `results` are
     kitlib.loadnode.remote.Result, `nodes` the registry's Node list, `kit_version` this
@@ -213,7 +229,7 @@ def status_lines(results, nodes, kit_version=None):
         if kit_version and kit != kit_version:
             kit += ' (here %s)' % kit_version
         rows.append((r.name, r.state, '%d/%d' % (lk['cpu_free'], lk['cpu_slots']),
-                     '%d/%d' % (lk['gpu_free'], lk['gpu_slots']),
+                     gpu_free(lk),
                      '%s/%s GB' % (_gb(mem['free']), _gb(mem['total'])),
                      '%d+%d' % (lk['running'], lk['waiting']), cap, kit))
         if lk['pending']:

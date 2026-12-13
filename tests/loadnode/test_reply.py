@@ -40,6 +40,13 @@ class Build(unittest.TestCase):
         lock = reply.build(snap, '1')['lock']
         self.assertEqual((lock['unreadable'], lock['pending']), (['queue', 'holds', 'kinds'], True))
 
+    def test_gpus_counts_the_shared_cards_not_the_placeholder_slot_or_an_unshared_card(self):
+        snap = snapshot()           # an integrated card listed, its one gpu slot the placeholder
+        snap['layout']['gpus'] = 0
+        self.assertEqual(reply.build(snap, '1')['lock']['gpus'], 0)
+        snap['layout']['gpus'] = 1
+        self.assertEqual(reply.build(snap, '1')['lock']['gpus'], 1)
+
     def test_an_empty_snapshot_still_builds(self):
         got = reply.build({}, '1')
         self.assertEqual(reply.parse(reply.dumps(got))['lock']['cpu_slots'], 0)
@@ -92,6 +99,13 @@ class Parse(unittest.TestCase):
         built = reply.build(snapshot(), '1', verbs=('status', 'start'), jobs=0)
         self.assertEqual(reply.parse(reply.dumps(built))['verbs'], ['start', 'status'])
 
+    def test_gpus_reads_an_old_node_without_it_as_none_and_never_past_the_gpu_slots(self):
+        self.assertEqual(reply.parse(good())['lock']['gpus'], 0)
+        self.assertEqual(reply.parse(good(lock__gpu_slots=2, lock__gpus=1))['lock']['gpus'], 1)
+        for over in ({'lock__gpus': 1}, {'lock__gpus': 'SECRET'}, {'lock__gpus': True}):
+            with self.subTest(over=over):
+                self.assertNotIn('SECRET', self.bad(good(**over)))
+
     def test_bad_verbs_and_jobs_are_refused_without_quoting_the_reply(self):
         for over in ({'verbs': 'SECRET'}, {'verbs': ['SECRET']}, {'verbs': ['a\x1b']},
                      {'verbs': [7]}, {'verbs': ['stat'] * 17}, {'jobs': -1}, {'jobs': 'SECRET'},
@@ -123,6 +137,15 @@ class StatusLines(unittest.TestCase):
         self.assertIn('2 slots, 4.0 GB', lines[2])
         self.assertIn('box2: unreachable: Connection refused', lines)
         self.assertIn('box1: its machine lock has a hardware change waiting to be adopted', lines)
+
+    def test_the_gpu_column_says_none_without_a_shared_card(self):
+        nodes = [registry.Node('box1', '10.0.0.1', 'pm', KEY, 1, 12288, 22, None)]
+        for over, want in (({'lock__gpu_slots': 1, 'lock__gpu_free': 1}, ' none '),
+                           ({'lock__gpu_slots': 2, 'lock__gpu_free': 1, 'lock__gpus': 1}, ' 1/2 ')):
+            with self.subTest(want=want):
+                ok = reply.parse(good(**over))
+                lines = reply.status_lines([remote.Result('box1', remote.OK, ok, '')], nodes)
+                self.assertIn(want, lines[1])
 
 
 class KitVersion(unittest.TestCase):

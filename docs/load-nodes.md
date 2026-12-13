@@ -56,12 +56,26 @@ The release check refuses earlier Ubuntu and other distros. It also passes the i
 (24.10, 25.04), but no proof covers the interim ones. The script was written and unit-tested for
 24.04 (no live run on 24.04 is recorded) and checked against the 26.04 release notes; the live
 proof on 26.04 is still pending. It is to check what
-differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`
-and `/etc/sudoers.d`, and sudo-rs may read `/etc/sudoers-rs`), the `sshd -T` output on OpenSSH
+differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`,
+`/etc/sudoers.d` and, since sudo-rs reads it when it exists, `/etc/sudoers-rs`, each path that
+exists on its own, so a missing one never hides a match in another; unit-tested only), the
+`sshd -T` output on OpenSSH
 10.2, the `ufw` rule listing, the `user@.service` drop-in under systemd 259, user linger, and where
 apt finds `python3.14`. A dry run names the Python source from the apt cache as it stands, so on a
 box whose apt lists are empty it may say deadsnakes where the real run (after the update) takes
 the archive.
+
+The node's kit must be main's: a landing's merged gate runs on a node only when the node's kit
+files hash as main's do (A landing's merged gate on a node). After every kit landing that changes
+`kitlib/` or `tools/`, the owner re-runs the script with the same arguments and `--kit-src` of a
+tar of main's commit.
+
+A node that is a Hyper-V VM on the Default Switch: the switch can take another subnet when the
+host restarts, and the VM another address when it boots. A registry `address` of the VM's
+`<hostname>.mshome.net` name (Windows resolves it from the switch's `hosts.ics`) follows the VM.
+Main's own address on the switch changes too, and then the key line's `from=` and the ufw rule
+shut main out, the admin account's ssh as well unless an `--admin-src` network covers the new
+subnet. The owner re-runs the script from the VM's console with the new main address.
 
 ## node.py list and status
 
@@ -70,10 +84,15 @@ the archive.
 - `node.py status [NAME ...] [--json] [--timeout S]`: asks each node for its machine lock,
   hardware, the verbs it serves and its live jobs. Exit 0 when every node answered, 1 when one did
   not (every node is still listed). A node reads its own free memory through the platform
-  (`kitlib.platform.memory_mb`: `/proc/meminfo` and the cgroup's limit on Linux).
+  (`kitlib.platform.memory_mb`: `/proc/meminfo` and the cgroup's limit on Linux). Its GPU FREE
+  is `none` when its lock shares no gpu card (the reply's `lock.gpus` 0, `kitlib.loadnode.reply`):
+  its one gpu slot is then the placeholder a machine with no shared card keeps, and an integrated
+  card or one with too little memory of its own is listed in its hardware but not shared. A reply
+  from an older node kit has no `lock.gpus` and reads as `none`.
 - `machine_lock.py status` (text) ends with one `node:` line per node in the registry, asked the
   same way with a 10 second limit (`kitlib.loadnode.dispatch.status_lines`):
-  `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`, with
+  `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`
+  (`gpu none` for a node that shares no gpu card), with
   `kit V (here W)` added when the node's kit differs, or `node: NAME  STATE: detail` for a node
   that cannot be used (unreachable, host key mismatch, no reply and the like). No registry is no
   line; a registry that cannot be used is one line saying why. `status --json` is unchanged.
@@ -128,7 +147,9 @@ when its machine lock has the slots free and nobody waits there. A node also qua
 - it runs fewer jobs than `slots`;
 - it has `memory_mb / slots` free.
 
-A node's need is the kind's size on main capped at the node's slots. The machine with the most
+A node's need is the kind's size on main capped at the node's slots. A kind that needs a gpu
+qualifies only a node whose lock shares a gpu card (`lock.gpus` above 0), never one whose gpu slot
+is the placeholder, and never a node whose older kit does not say. The machine with the most
 free cpu slots wins; a tie goes to main. When none qualifies, the job runs on main, whose lock
 queues it.
 

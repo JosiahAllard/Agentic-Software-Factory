@@ -5,7 +5,8 @@ A machine qualifies when its machine lock has the job's slots free now and nobod
 cpu_free and gpu_free at least the kind's need, waiting 0. On the main machine the need is the
 kind's size in main's layout (kitlib.lock.layout.need_for). A node's lock has its own slots, so a
 node's need is the same size capped at its slots (a heavy kind takes the node's whole cpu pool),
-and a kind that needs a gpu needs one there. A node also qualifies only when it answered OK,
+and a kind that needs a gpu needs a shared gpu card there (its reply's lock.gpus, never the
+placeholder gpu slot a machine with none keeps). A node also qualifies only when it answered OK,
 serves the run verbs, lists the repository in its registry entry's `repos` (the owner's opt-in),
 runs fewer jobs than its registry `slots`, its lock is fully readable with no layout change
 pending, and, when it says, its free memory is at least its registry memory_mb shared out over its
@@ -52,9 +53,10 @@ def fits(lock, need):
 
 
 def node_need(need, lock):
-    """The main machine's `need` on a node whose lock is `lock`: capped at its slots. None when
-    the kind needs a gpu and the node has none."""
-    if need['gpu'] and not lock.get('gpu_slots'):
+    """The main machine's `need` on a node whose lock is `lock` (a parsed reply's): capped at its
+    slots. None when the kind needs a gpu and the node shares no gpu card (lock.gpus 0: its one
+    gpu slot is the placeholder; kitlib.loadnode.reply)."""
+    if need['gpu'] and not lock.get('gpus', 0):
         return None
     return {'cpu': min(need['cpu'], lock.get('cpu_slots', 0)),
             'gpu': min(need['gpu'], lock.get('gpu_slots', 0))}

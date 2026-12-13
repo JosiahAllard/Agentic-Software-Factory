@@ -118,8 +118,9 @@ class ServeAnswers(unittest.TestCase):
         self.assertEqual(code, 0)
         text = out.getvalue()
         got = json.loads(text)
+        # the integrated card is listed, but the layout shares no card: gpus 0
         self.assertEqual(got['lock'], {'cpu_slots': 3, 'cpu_free': 1, 'gpu_slots': 1, 'gpu_free': 1,
-                                       'running': 1, 'waiting': 1, 'holds': 1, 'pending': False,
+                                       'gpus': 0, 'running': 1, 'waiting': 1, 'holds': 1, 'pending': False,
                                        'unreadable': []})
         self.assertEqual(got['hardware'], {'threads': 8, 'cores': 4,
                                            'memory_mb': {'total': 15900, 'free': 9100},

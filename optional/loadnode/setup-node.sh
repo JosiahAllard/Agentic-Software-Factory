@@ -56,6 +56,9 @@ DELEGATE_CONF=$DELEGATE_DIR/pmkit-delegate.conf
 # systemd-logind's linger folder: a file named for a user keeps that user's manager running
 # without a session (and starts it at boot).
 LINGER_DIR=/var/lib/systemd/linger
+# Where sudo finds who may use it: sudo's own files, and sudo-rs's (Ubuntu 26.04's sudo), which
+# reads /etc/sudoers-rs instead of /etc/sudoers when it exists.
+SUDOERS='/etc/sudoers /etc/sudoers.d /etc/sudoers-rs'
 ED25519_PREFIX=AAAAC3NzaC1lZDI1NTE5AAAAI
 
 say() { printf '%s\n' "$*"; }
@@ -245,6 +248,16 @@ parse_args() {
 
 SUDO_ACCOUNT=
 
+# The files of $SUDOERS that name $NODE_USER, one per line. Each path that exists is read on its
+# own: grep exits 2 when any path it is given is missing, even when another one matched.
+sudoers_naming() {
+    for p in $SUDOERS; do
+        [ -e "$p" ] || continue
+        grep -rlw -- "$NODE_USER" "$p" 2>/dev/null
+    done
+    :
+}
+
 preflight() {
     # First, before any box check: run from pmnode (an installer's admin account named so), the
     # setup would take away the password and sudo of the account the owner administers the box by.
@@ -300,8 +313,9 @@ preflight() {
         ports=$(/usr/sbin/sshd -T 2>/dev/null | sed -n 's/^port //p' | tr '\n' ' ')
         case $ports in ''|'22 ') ;; *) refuse "sshd listens on port(s) $ports, not only 22: this script opens only 22 in the firewall" ;; esac
     fi
-    if grep -rlsw "$NODE_USER" /etc/sudoers /etc/sudoers.d >/dev/null 2>&1; then
-        refuse "sudoers names $NODE_USER ($(grep -rlsw "$NODE_USER" /etc/sudoers /etc/sudoers.d | tr '\n' ' ')): it must have no sudo"
+    named=$(sudoers_naming)
+    if [ -n "$named" ]; then
+        refuse "sudoers names $NODE_USER ($(printf '%s\n' "$named" | tr '\n' ' ')): it must have no sudo"
     fi
     if [ -n "$KIT_SRC" ] && [ ! -e "$KIT_SRC" ]; then
         refuse "--kit-src $KIT_SRC does not exist"

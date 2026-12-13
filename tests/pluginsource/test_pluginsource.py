@@ -447,7 +447,7 @@ class PackSourceTest(Base):
         self.pack = PackRepo(self)
 
     def with_packs(self, packs):
-        return self.s._replace(packs=packs)
+        return plugin_layout.Settings(self.k.root, False, 'origin', packs=packs)
 
     def test_the_shape_is_checked_and_nothing_on_disk_is_read(self):
         mine = os.path.join(os.path.abspath(os.sep), 'nowhere', 'pack')
@@ -495,15 +495,15 @@ class PackSourceTest(Base):
                        '--allow-empty', '-m', 'elsewhere', cwd=clone)
         other.repo.git('push', '-q', 'origin', 'main', cwd=clone)       # other's checkout has not fetched it
         for label, packs, want in (
-                ('shape', {'creative': 'rel'}, 'plugin_packs.creative must be an absolute path'),
-                ('no checkout', {'creative': plain}, 'plugin_packs.creative: %s is not a git checkout' % plain),
-                ('a pack packs.json does not name', {'other': self.pack.root}, 'names no pack other'),
-                ('not fetched', {'creative': other.root}, 'plugin_packs.creative: ')):
+                ('shape', {'creative': 'rel'}, ('plugin_packs.creative must be an absolute path',)),
+                ('no checkout', {'creative': plain}, ('plugin_packs.creative: %s is not a git checkout' % plain,)),
+                ('a pack packs.json does not name', {'other': self.pack.root}, ('names no pack other',)),
+                ('not fetched', {'creative': other.root}, ('plugin_packs.creative: ', 'fetch the pack'))):
             with self.subTest(label):
                 with self.assertRaises(plugin_layout.RefreshError) as cm:
                     plugin_export.sources(self.k.kit, self.with_packs(packs))
-                self.assertIn(want, str(cm.exception))
-        self.assertIn('fetch the pack', str(cm.exception))
+                for w in want:
+                    self.assertIn(w, str(cm.exception))
 
 
 class PackOverlayTest(Base):
@@ -621,7 +621,7 @@ class PackRefreshStateTest(Base):
         super().setUp()
         push_kit_side(self.k.repo)
         self.pack = PackRepo(self)
-        self.s = self.s._replace(packs={'creative': self.pack.root})
+        self.s = plugin_layout.Settings(self.k.root, False, 'origin', packs={'creative': self.pack.root})
 
     def test_the_state_names_the_packs_and_a_pack_push_alone_refreshes(self):
         (f,) = self.k.folders('.claude')

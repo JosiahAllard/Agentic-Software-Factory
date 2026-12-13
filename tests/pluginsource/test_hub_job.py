@@ -185,7 +185,7 @@ class PackJobTest(JobCase):
         self.packs = {'creative': self.pack.root}
 
     def settings(self, kit):
-        return plugin_layout.Settings(self.k.root, self.auto, 'origin', None, self.packs)
+        return plugin_layout.Settings(self.k.root, self.auto, 'origin', packs=self.packs)
 
     def at_main(self):
         """A state.json of an export at the kit's and the pack's mains, every folder refreshed."""

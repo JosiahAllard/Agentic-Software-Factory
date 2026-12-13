@@ -24,6 +24,7 @@ PY = ('.py', '.pyw')
 # Code, for the skill-name rule; every other text file (.md, .json, .toml, .yml, ...) is scanned for
 # the interface's names and pack skill folder cites only.
 CODE = PY + ('.ps1', '.sh', '.cmd', '.js')
+HOOKS = 'githooks/'                                 # its extensionless files are shell scripts: code too
 SCRIPT_TOPS = ('boot/', 'tools/', 'mcp/', 'githooks/', 'optional/')     # where core scripts live
 NOT_SCANNED = ('docs/', 'tests/')
 SKILL_CITE = re.compile(r'\bskill `?([a-z0-9][a-z0-9-]*)`?')
@@ -44,6 +45,11 @@ def _folder(rel):
 
 def _base(rel):
     return rel.rsplit('/', 1)[-1]
+
+
+def is_code(rel):
+    """`rel` is code for the skill-name rule: a CODE extension, or an extensionless githooks script."""
+    return rel.endswith(CODE) or (rel.startswith(HOOKS) and '.' not in _base(rel))
 
 
 def imports(rel, text):
@@ -148,7 +154,7 @@ def _pack_links(root, paths, have, pack, face, core_skills):
             continue
         texts[p] = text
         hits = [t for t in names if t in text] + [m.group(0) for m in cite.finditer(text)]
-        if p.endswith(CODE):
+        if is_code(p):
             hits += [m.group(0) for m in named.finditer(text)]
         if hits and p not in used_by:
             out.append('core-text: %s: %s' % (p, ', '.join(sorted(set(hits)))))
@@ -170,7 +176,7 @@ def _pack_links(root, paths, have, pack, face, core_skills):
                 seen['imports'].update(hit)
                 if not hit:
                     out.append('pack-import: %s: %s' % (p, n))
-        if p.endswith(CODE) or p.startswith(home):
+        if is_code(p) or p.startswith(home):
             for m in script_name.finditer(text):
                 seen['scripts'].add(m.group(1))
                 if m.group(1) not in uses['scripts']:
@@ -370,10 +376,12 @@ class Interface(Tree):
         for rel, text in (('reserve_ui.pyw', "PACK = 'artmcp'\n"),
                           ('templates/ci.yml', 'run: python optional/art/art_gen.py\n'),
                           ('content/skills/core-a/more.md', 'Read art/notes.md for the loop.\n'),
-                          ('kitlib/tool.py', "SKILL = 'art'\n")):
+                          ('kitlib/tool.py', "SKILL = 'art'\n"),
+                          ('githooks/pre-push', '#!/bin/sh\nskip="art"\n')):
             with self.subTest(rel=rel):
                 self.paths = [p for p in self.paths if p not in ('reserve_ui.pyw', 'templates/ci.yml',
-                                                                 'content/skills/core-a/more.md', 'kitlib/tool.py')]
+                                                                 'content/skills/core-a/more.md', 'kitlib/tool.py',
+                                                                 'githooks/pre-push')]
                 self.add(rel, text)
                 self.one('core-text', rel)
 

@@ -58,8 +58,6 @@ from kitlib.host import agentname
 from kitlib.hookrun import main as hookrun
 from kitlib.host import registry
 from kitlib.host import sessionmark
-from kitlib.blendermcp import SERVER_NAME as BLENDER_NAME
-from kitlib.comfymcp import SERVER_NAME as COMFY_NAME
 from kitlib.hubmcp import SERVER_NAME as HUB_NAME
 from kitlib.lockmcp import SERVER_NAME
 from kitlib.host.content import ContentError, banner, capped, role_source, substitute
@@ -120,14 +118,15 @@ MCP_SERVERS = {SERVER_NAME: {'type': 'stdio', 'command': 'python',
                HUB_NAME: {'type': 'stdio', 'command': 'python',
                           'args': [SHELL_REL + '/mcp/hub_server.py'], 'cwd': '.',
                           'env_vars': ['PM_KIT_ROOT']},
-               BLENDER_NAME: {'type': 'stdio', 'command': 'python',
-                              'args': [SHELL_REL + '/mcp/blender_server.py'], 'cwd': '.',
-                              'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']},
+               # The creative pack's servers, by the names its packages serve (the pack's tests pin them)
+               'blender': {'type': 'stdio', 'command': 'python',
+                           'args': [SHELL_REL + '/mcp/blender_server.py'], 'cwd': '.',
+                           'env_vars': ['PM_KIT_ROOT', 'PM_KIT_BLENDER']},
                # comfy_gen reads these (comfy_api COMFY_URL; AGENT_TEMP, KIT_MACHINE_LOCK, MACHINE_LOCK_RUN)
-               COMFY_NAME: {'type': 'stdio', 'command': 'python',
-                            'args': [SHELL_REL + '/mcp/comfy_server.py'], 'cwd': '.',
-                            'env_vars': ['PM_KIT_ROOT', 'COMFY_URL', 'AGENT_TEMP', 'KIT_MACHINE_LOCK',
-                                         'MACHINE_LOCK_RUN']},
+               'comfy': {'type': 'stdio', 'command': 'python',
+                         'args': [SHELL_REL + '/mcp/comfy_server.py'], 'cwd': '.',
+                         'env_vars': ['PM_KIT_ROOT', 'COMFY_URL', 'AGENT_TEMP', 'KIT_MACHINE_LOCK',
+                                      'MACHINE_LOCK_RUN']},
                **{name: kit_server(name) for name in KIT_SERVED}}
 # Served on Windows only: the canary (docs/mcp-port.md F0) has seen a Codex MCP server run outside the
 # sandbox, with the env its env_vars forwards, on Windows alone; Linux waits on its own run (Q1, F7).
@@ -179,7 +178,7 @@ TOOLS = {
     'skill': 'the skill', 'ask-owner': 'request_user_input',
     'cron-create': 'a schedule%s' % NOT_AVAILABLE, 'cron-list': 'the schedules%s' % NOT_AVAILABLE,
     'cron-delete': 'a schedule%s' % NOT_AVAILABLE, 'web-search': 'WebSearch', 'web-fetch': 'WebFetch',
-    'mcp-blender': 'the %s MCP server tools' % BLENDER_NAME, 'mcp-comfy': 'the %s MCP server tools' % COMFY_NAME,
+    'mcp-blender': 'the blender MCP server tools', 'mcp-comfy': 'the comfy MCP server tools',
     'mcp-suno': 'no Codex Suno tool',
     'mcp-kit': 'the %s MCP server tools' % KIT_NAME,
     'mcp-kit-records': 'the kit-records MCP server tools (Windows only; elsewhere backlog.py)',

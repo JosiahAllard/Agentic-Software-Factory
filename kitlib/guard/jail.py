@@ -220,7 +220,7 @@ def touches_config(ctx, path):
     return d is not None and inside(p, real(d))
 
 
-AGENT_TEMP = 'AGENT_TEMP'     # the agents' temp folder (optional/comfy and the temp sweep use it too)
+AGENT_TEMP = 'AGENT_TEMP'     # the agents' temp folder (pack tools and the temp sweep use it too)
 
 
 def temp_roots(ctx):

@@ -12,8 +12,9 @@ import threading
 import time
 import unittest
 
-from kitlib.comfymcp import SERVER_NAME, TOOL_NAMES, server
+from kitlib.comfymcp import SERVER_NAME, TOOL_NAMES, WRITE_TOOLS, server
 from kitlib.config.user import FENCE_ENV
+from kitlib.guard import rolepolicy
 from kitlib.proc import process
 from tests.comfymcp.fakecomfy import IMAGE, FakeComfy
 from tests.lock.helpers import REPO, clean_env
@@ -66,6 +67,16 @@ class Shape(unittest.TestCase):
                                            {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
                 self.assertEqual(init['result']['serverInfo']['name'], SERVER_NAME)
                 self.assertEqual(tuple(t['name'] for t in listed['result']['tools']), TOOL_NAMES)
+
+    def test_the_codex_mcp_json_serves_this_server_by_its_name(self):
+        """The Codex adapter writes the name as a literal; the rendered mcp.json must match it."""
+        with open(os.path.join(REPO, 'hosts', 'codex', 'shell', 'mcp.json'), encoding='utf-8') as f:
+            s = json.load(f)['mcpServers'][SERVER_NAME]
+        self.assertEqual(s['args'], [ENTRIES[1]])
+
+    def test_the_guard_names_the_generating_tools(self):
+        """rolepolicy names the tools that write files without importing this package."""
+        self.assertEqual(rolepolicy.COMFY_WRITES, WRITE_TOOLS)
 
     def test_a_relative_path_is_refused_before_any_run(self):
         for args, field in (({'image': 'in.png', 'out': self.out, 'name': 'x'}, 'image'),

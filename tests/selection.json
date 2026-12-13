@@ -64,7 +64,7 @@
     ["content/packs/*/skills/*/SKILL.md", ["docs"]]
   ],
   "prose": ["docs/**", "*.md", ".gitignore", ".claude/**"],
-  "always": ["scrub", "platform", "ci", "tests.proc.test_spawn_sites", "tests.bridge.test_port", "tests.modulemap.test_kit_map"],
+  "always": ["scrub", "platform", "ci", "tests.proc.test_spawn_sites", "tests.bridge.test_port", "tests.modulemap.test_kit_map", "tests.content.test_packs"],
   "serial": [],
   "smoke": [
     "tests.guard.test_rules",

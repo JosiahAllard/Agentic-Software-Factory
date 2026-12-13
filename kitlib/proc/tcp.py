@@ -1,7 +1,7 @@
 """The machine's established TCP connections, each with the pid that owns it: which local process
 is at the other end of a connection on this machine (kitlib.proc.daemons asks it of a build
 daemon). And its listening sockets, each with its owner: which processes listen on a port
-(kitlib.blendermcp asks it of its Blender's port). On Linux the listeners come from /proc/net/tcp
+(a pack's MCP server asks it of the app it drives). On Linux the listeners come from /proc/net/tcp
 and tcp6, which name no owner (kitlib.platform.linux.tcp); the connections take their owners from
 the socket inodes in /proc/<pid>/fd.
 

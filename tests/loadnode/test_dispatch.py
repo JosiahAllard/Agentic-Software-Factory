@@ -388,15 +388,19 @@ class StatusLines(unittest.TestCase):
     def test_a_line_per_node_with_its_room_or_its_state(self):
         self.write(node(), node(name='b2'))
 
-        def runner(argv, timeout_s):
-            if 'HostKeyAlias=pmkit-node-b2' in argv:
-                return 255, b'', b'Host key verification failed.\n'
-            return 0, ok_reply(), b''
-        lines = dispatch.status_lines(self.file, runner=runner)
-        self.assertEqual(len(lines), 2, lines)
-        self.assertTrue(lines[0].startswith('node: box1  ok  cpu 3/4 free  gpu 0/0 free  memory '
-                                            '8.9/15.5 GB free  1 running, 0 waiting'), lines[0])
-        self.assertTrue(lines[1].startswith('node: b2  host key mismatch'), lines[1])
+        for lock, gpu in (({'gpu_slots': 1, 'gpu_free': 1}, 'gpu none'),    # the placeholder slot
+                          ({'gpu_slots': 2, 'gpu_free': 1, 'gpus': 1}, 'gpu 1/2 free')):
+            def runner(argv, timeout_s):
+                if 'HostKeyAlias=pmkit-node-b2' in argv:
+                    return 255, b'', b'Host key verification failed.\n'
+                return 0, ok_reply(**lock), b''
+            with self.subTest(gpu=gpu):
+                lines = dispatch.status_lines(self.file, runner=runner)
+                self.assertEqual(len(lines), 2, lines)
+                self.assertTrue(lines[0].startswith('node: box1  ok  cpu 3/4 free  %s  memory '
+                                                    '8.9/15.5 GB free  1 running, 0 waiting' % gpu),
+                                lines[0])
+                self.assertTrue(lines[1].startswith('node: b2  host key mismatch'), lines[1])
 
     def test_a_registry_that_cannot_be_used_is_one_line(self):
         self.write(node(address='-oProxyCommand=x'))

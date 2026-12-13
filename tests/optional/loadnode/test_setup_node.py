@@ -204,6 +204,34 @@ class SetupNodeSh(unittest.TestCase):
         self.assertNotIn('folder', out)
         self.assertIn('would run: systemctl daemon-reload', out)
 
+    def sudoers(self, files):
+        """sudoers_naming against sudoers, sudoers.d and sudoers-rs in a temp dir, holding
+        `files` ({path relative to the dir: text}): the names it prints, relative to the dir."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        os.mkdir(os.path.join(d, 'sudoers.d'))
+        for rel, text in files.items():
+            with open(os.path.join(d, rel), 'w', newline='\n') as f:
+                f.write(text)
+        top = d.replace('\\', '/')
+        code, out = self.lib('SUDOERS="$1/sudoers $1/sudoers.d $1/sudoers-rs"; sudoers_naming', top)
+        self.assertEqual(code, 0, out)
+        return sorted(l[len(top) + 1:] for l in out.splitlines())
+
+    def test_sudoers_naming_reads_each_file_there_is_and_sudo_rs_s_own(self):
+        root_only = 'root ALL=(ALL) ALL\n'
+        cases = (
+            # sudoers-rs missing: grep given every path at once exits 2 and the match was lost
+            ({'sudoers': root_only, 'sudoers.d/x': 'pmnode ALL=(ALL) NOPASSWD:ALL\n'},
+             ['sudoers.d/x']),
+            ({'sudoers': root_only, 'sudoers-rs': 'pmnode ALL=(ALL) ALL\n'}, ['sudoers-rs']),
+            ({'sudoers': root_only, 'sudoers.d/kitvm': 'kitvm ALL=(ALL) NOPASSWD:ALL\n',
+              'sudoers-rs': '# pmnode2 is another account\n'}, []),
+        )
+        for files, want in cases:
+            with self.subTest(files=sorted(files)):
+                self.assertEqual(self.sudoers(files), want)
+
     def linger_step(self, have=False, dry=True, stub=''):
         """Run step_linger against a linger folder in a temp dir (holding pmnode's file when
         `have`), `stub` defining loginctl first: (exit code, stdout and stderr, files after)."""

@@ -41,8 +41,13 @@ class Fits(unittest.TestCase):
         self.assertEqual(route.node_need({'cpu': 12, 'gpu': 0}, lock(cpu_slots=4)),
                          {'cpu': 4, 'gpu': 0})
         self.assertIsNone(route.node_need({'cpu': 1, 'gpu': 1}, lock()))
-        self.assertEqual(route.node_need({'cpu': 1, 'gpu': 2}, lock(gpu_slots=1)),
+        self.assertEqual(route.node_need({'cpu': 1, 'gpu': 2}, lock(gpu_slots=1, gpus=1)),
                          {'cpu': 1, 'gpu': 1})
+
+    def test_the_placeholder_gpu_slot_of_a_node_with_no_shared_card_is_no_gpu(self):
+        placeholder = lock(gpu_slots=1, gpu_free=1, gpus=0)
+        self.assertIsNone(route.node_need({'cpu': 1, 'gpu': 1}, placeholder))
+        self.assertEqual(route.node_need(NEED, placeholder), {'cpu': 2, 'gpu': 0})
 
 
 class NodeFits(unittest.TestCase):
@@ -65,7 +70,8 @@ class NodeFits(unittest.TestCase):
                 self.assertIn(why, route.node_fits(nd, res, 'my-repo', NEED))
         self.assertEqual(route.node_fits(n, ok('n1'), 'my-repo', NEED), '')
         self.assertEqual(route.node_fits(n, ok('n1', mem_free=None), 'my-repo', NEED), '')
-        self.assertIn('no gpu', route.node_fits(n, ok('n1'), 'my-repo', {'cpu': 1, 'gpu': 1}))
+        self.assertIn('no gpu', route.node_fits(n, ok('n1', gpu_slots=1, gpu_free=1), 'my-repo',
+                                                {'cpu': 1, 'gpu': 1}))
 
     def test_verbs_names_the_ones_the_job_needs_and_none_keeps_the_run_verbs(self):
         n, land = node('n1'), (box.LAND_VERB,)

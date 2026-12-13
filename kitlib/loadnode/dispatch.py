@@ -300,10 +300,11 @@ def status_lines(registry_file=None, testing=False, runner=None, timeout_s=STATU
             continue
         lk, mem = r.reply['lock'], r.reply['hardware']['memory_mb']
         kit = r.reply['kit_version']
-        lines.append('node: %s  %s  cpu %d/%d free  gpu %d/%d free  memory %s/%s GB free  '
+        gpu = reply.gpu_label(lk)
+        lines.append('node: %s  %s  cpu %d/%d free  gpu %s  memory %s/%s GB free  '
                      '%d running, %d waiting%s'
-                     % (r.name, r.state, lk['cpu_free'], lk['cpu_slots'], lk['gpu_free'],
-                        lk['gpu_slots'], _gb(mem['free']), _gb(mem['total']),
+                     % (r.name, r.state, lk['cpu_free'], lk['cpu_slots'],
+                        gpu if gpu == 'none' else gpu + ' free', _gb(mem['free']), _gb(mem['total']),
                         lk['running'], lk['waiting'],
                         '  kit %s (here %s)' % (kit, here) if here and kit != here else ''))
     return lines

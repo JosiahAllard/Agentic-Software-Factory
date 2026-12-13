@@ -10,55 +10,49 @@ The first form scores a render against its concept; --sheet scores each image al
 sheet, or a concept with no render yet).
 
 Numbers of one image (both forms; in the first, of the render):
-- palette_de: the mean CIEDE2000 colour difference between the dominant colours (the foreground,
-  quantised to 16 levels per channel, the biggest bins, as many as the palette has entries) and
-  the nearest palette entry, weighted by how much of the foreground each covers. 0 is a perfect
-  match; about 2 is just noticeable, above 10 a clearly different colour.
-- off_palette_share: the share of foreground pixels (a sample of at most 16384) farther than the
-  rubric's off_palette_cutoff from every palette entry, by hue and chroma only: CIEDE2000 with
-  both colours' L* set to their mean, so a shaded or lit tone of an entry is on the palette.
-- fg_bg_dl: the L* gap between the mean of the foreground cells and of the background cells.
+- palette_de: the share-weighted mean CIEDE2000 from the dominant colours (foreground bins of 16
+  levels per channel, as many as the palette has entries) to their nearest entries; 0 a perfect
+  match, about 2 just noticeable, above 10 a clearly different colour.
+- off_palette_share: the foreground share (a sample of at most 16384 pixels) farther than the
+  rubric's off_palette_cutoff from every entry by hue and chroma (CIEDE2000 with both L* set to
+  their mean), so a shaded or lit tone of an entry is on the palette.
+- fg_bg_dl: the L* gap between the means of the foreground and of the background cells.
 - value_range: foreground L*, 95th less 5th percentile.
 - edge_touch: the share of the grid's border cells in the foreground (a cut-off subject).
 - components: foreground blobs (4-connected cells) of 1% of the frame or more.
 - fg_share: the foreground's share of the frame.
 - centroid_offset: the foreground centroid's distance from the frame centre, in frame widths and
   heights (0 centred; 0.71 when there is no foreground).
-Numbers of a pair (first form only):
-- value_diff: the mean absolute difference of relative luminance (0 black to 1 white, from
-  linear sRGB) between the two images, each averaged onto the grid. 0 is identical.
-- silhouette_iou: the intersection over union of the two foreground masks on the grid, 0 to 1.
+Numbers of a pair (first form only): value_diff, the mean absolute difference of relative
+luminance (0 black to 1 white, from linear sRGB) on the grid, 0 identical; silhouette_iou, the
+intersection over union of the two foreground masks on the grid, 0 to 1.
 
-The grid is 64x64; L* and the masks are taken per cell. A pixel is foreground when its alpha is
-under 128 nowhere in the image and it differs from the image's background (the per-channel
-median of its border pixels) by more than --threshold (default 32 of 255) in some channel; in an
-image with transparency, when its alpha is 128 or more. A cell is foreground when half its
-pixels are. Both images of a pair are stretched onto the grid, so render from the concept's
-camera at its aspect ratio. --palette is a file (every #RRGGBB in it is an entry: the style
-sheet) or a comma-separated list.
+The grid is 64x64; L* and the masks are per cell, and a cell is foreground when half its pixels
+are. In an image with transparency a pixel is foreground when its alpha is 128 or more; else when
+some channel differs from the background (the per-channel median of the border pixels) by more
+than --threshold (default 32 of 255). A pair is stretched onto the grid, so render from the
+concept's camera at its aspect ratio. --palette is a file (every #RRGGBB in it: the style sheet)
+or a comma-separated list.
 
-Bands: rubric.json, beside this file (it travels with it), maps each banded number to 0-4 for its
-axis (palette; value; shape; materials; composition). A score number sets its axis's band, the
-lowest of them; a ceiling number checks framing only, is banded only under the --framing it
-names, and caps the axis instead. An axis with no score number is "looked". Each banded number
-has a `where`, a place in the frame's 3x3 regions (top-left ... bottom-right): off_palette_share,
-the region with the most off-palette pixels, and of those the biggest group sharing one nearest
-entry, its mean colour and that entry; value_diff,
-the region of the largest luminance difference; silhouette_iou, the region where the masks
-disagree most; edge_touch, the sides touched; components, the regions of the blobs beyond the
-largest; centroid_offset, its direction from the frame centre (top ... top-left, or `centre`
-within one grid cell); fg_share, `foreground`. A missing or bad
-rubric.json is refused.
+Bands: rubric.json, beside this file (it travels with it; missing or bad, it is refused), maps
+each banded number to 0-4 for its axis (palette; value; shape; materials; composition). A score
+number sets its axis's band, the lowest of them; a ceiling number checks framing only, is banded
+only under the --framing it names, and caps the axis instead. An axis with no score number is
+"looked". Each banded number has a `where` in the frame's 3x3 regions (top-left ... bottom-right):
+off_palette_share, the region with the most off-palette pixels, with the mean colour and entry of
+its biggest group sharing one nearest entry; value_diff, the region of the largest luminance
+difference; silhouette_iou, the region where the masks disagree most; edge_touch, the sides
+touched; components, the regions of the blobs beyond the largest; centroid_offset, its direction
+from the frame centre (top ... top-left, or `centre` within one cell); fg_share, `foreground`.
 
 DIR must be inside a git checkout (blender_run.py's --out rule). The first form writes
 <STEM>_diff.png (the luminance difference, doubled, at the render's size up to 512 px),
-<STEM>_score.json and <STEM>_compare.html: concept, render and difference side by side, built by
-compare_sheet.py; STEM defaults to the render's file name. --sheet writes <STEM>_score.json
-(one result per image) and <STEM>_sheet.html, each tile labelled with its bands. A score file
-names each image relative to DIR, with its sha256, so the names hold when DIR is copied whole;
-each of its dominant colours carries `de` (palette_de's full ΔE) and the verdict of
-off_palette_share's hue-chroma test, `in` or `off`, with that test written out. Reads 8- and
-16-bit PNG of any colour type, not interlaced.
+<STEM>_score.json and <STEM>_compare.html (concept, render and difference, by compare_sheet.py);
+STEM defaults to the render's name. --sheet writes <STEM>_score.json (one result per image) and
+<STEM>_sheet.html, each tile labelled with its bands. A score file names each image relative to
+DIR, with its sha256, so the names hold when DIR is copied whole; each dominant colour carries
+`de` (palette_de's full ΔE) and the `verdict`, in or off, of off_palette_share's hue-chroma
+`test`, written out. Reads 8- and 16-bit PNG of any colour type, not interlaced.
 
 Exit codes: 0 written, 2 refused.
 """
@@ -103,44 +97,32 @@ class ScoreError(Exception):
     """Why the inputs cannot be scored."""
 
 
-# --- PNG --------------------------------------------------------------------------------------
-
 def _paeth(a, b, c):
     p = a + b - c
     pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-    if pa <= pb and pa <= pc:
-        return a
-    return b if pb <= pc else c
+    return a if pa <= pb and pa <= pc else (b if pb <= pc else c)
 
 
 def _unfilter(raw, height, stride, bpp):
     """The image bytes from zlib-inflated scanlines, each led by its filter type byte."""
-    out = bytearray(height * stride)
-    prev = bytearray(stride)
-    pos = 0
+    out, prev = bytearray(height * stride), bytearray(stride)
     for y in range(height):
-        ftype = raw[pos]
-        line = bytearray(raw[pos + 1:pos + 1 + stride])
-        pos += 1 + stride
+        pos = y * (stride + 1)
+        ftype, line = raw[pos], bytearray(raw[pos + 1:pos + 1 + stride])
         if len(line) != stride:
             raise ScoreError("PNG data ends early")
-        if ftype == 1:
-            for i in range(bpp, stride):
-                line[i] = (line[i] + line[i - bpp]) & 255
-        elif ftype == 2:
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 255
-        elif ftype == 3:
-            for i in range(stride):
-                left = line[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 255
-        elif ftype == 4:
-            for i in range(stride):
-                left = line[i - bpp] if i >= bpp else 0
-                up_left = prev[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + _paeth(left, prev[i], up_left)) & 255
-        elif ftype != 0:
+        if ftype > 4:
             raise ScoreError(f"unknown PNG filter {ftype}")
+        for i in range(stride if ftype else 0):
+            left = line[i - bpp] if i >= bpp else 0
+            if ftype == 1:
+                line[i] = (line[i] + left) & 255
+            elif ftype == 2:
+                line[i] = (line[i] + prev[i]) & 255
+            elif ftype == 3:
+                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 255
+            else:
+                line[i] = (line[i] + _paeth(left, prev[i], prev[i - bpp] if i >= bpp else 0)) & 255
         out[y * stride:(y + 1) * stride] = line
         prev = line
     return out
@@ -159,12 +141,9 @@ def decode_png(data):
         length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
         body = data[pos + 8:pos + 8 + length]
         pos += 12 + length
-        if ctype == b"IDAT":
-            idat.append(body)
-        elif ctype == b"IEND":
+        if ctype == b"IEND":
             break
-        else:
-            chunks.setdefault(ctype, body)
+        idat.append(body) if ctype == b"IDAT" else chunks.setdefault(ctype, body)
     if b"IHDR" not in chunks:
         raise ScoreError("PNG has no IHDR")
     w, h, depth, ctype, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
@@ -172,8 +151,7 @@ def decode_png(data):
         raise ScoreError("interlaced PNG" if interlace else f"PNG colour type {ctype}")
     if depth not in (1, 2, 4, 8, 16) or (depth < 8 and ctype not in (0, 3)) or (depth == 16 and ctype == 3):
         raise ScoreError(f"PNG bit depth {depth} with colour type {ctype}")
-    n = CHANNELS[ctype]
-    bits = n * depth
+    n, bits = CHANNELS[ctype], CHANNELS[ctype] * depth
     stride = (w * bits + 7) // 8
     try:
         raw = zlib.decompress(b"".join(idat))
@@ -181,37 +159,22 @@ def decode_png(data):
         raise ScoreError(f"PNG data does not inflate: {e}")
     img = _unfilter(raw, h, stride, max(1, bits // 8))
     if depth == 16:
-        img = img[0::2]                     # the high byte of each sample
-        stride = w * n
+        img, stride = img[0::2], w * n      # the high byte of each sample
     elif depth < 8:
         img, stride = _unpack(img, h, w, stride, depth, ctype == 0), w
-    trns = chunks.get(b"tRNS")
-    rgba = bytearray(w * h * 4)
+    trns, plte, rgba = chunks.get(b"tRNS"), chunks.get(b"PLTE") or b"", bytearray(w * h * 4)
     alpha = ctype in (4, 6) or trns is not None
-    if ctype == 3:
-        plte = chunks.get(b"PLTE") or b""
-        table = [tuple(plte[i:i + 3]) + (trns[i // 3] if trns and i // 3 < len(trns) else 255,)
-                 for i in range(0, len(plte) - 2, 3)]
-        for y in range(h):
-            row = img[y * stride:y * stride + w]
-            for x, k in enumerate(row):
-                rgba[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes(table[k] if k < len(table) else (0, 0, 0, 255))
-        return w, h, rgba, alpha
-    key = None
-    if trns is not None and depth == 8:
-        key = tuple(trns[1::2]) if ctype in (0, 2) else None
+    table = [tuple(plte[i:i + 3]) + (trns[i // 3] if trns and i // 3 < len(trns) else 255,)
+             for i in range(0, len(plte) - 2, 3)] if ctype == 3 else None
+    key = tuple(trns[1::2]) if trns is not None and depth == 8 and ctype in (0, 2) else None
     for y in range(h):
         row = img[y * stride:y * stride + w * n]
         for x in range(w):
             s = row[x * n:x * n + n]
-            if n == 1:
-                px = (s[0], s[0], s[0], 255)
-            elif n == 2:
-                px = (s[0], s[0], s[0], s[1])
-            elif n == 3:
-                px = (s[0], s[1], s[2], 255)
+            if table is not None:
+                px = table[s[0]] if s[0] < len(table) else (0, 0, 0, 255)
             else:
-                px = tuple(s)
+                px = (tuple(s[:3]) if n >= 3 else (s[0],) * 3) + ((s[n - 1],) if n in (2, 4) else (255,))
             if key is not None and tuple(s[:n]) == key[:n]:
                 px = px[:3] + (0,)
             rgba[(y * w + x) * 4:(y * w + x) * 4 + 4] = bytes(px)
@@ -220,15 +183,10 @@ def decode_png(data):
 
 def _unpack(img, h, w, stride, depth, grey):
     """Sub-byte samples spread to one byte each; grey ones scaled to 0-255."""
-    out = bytearray(w * h)
     per, mask = 8 // depth, (1 << depth) - 1
     scale = 255 // mask if grey else 1
-    for y in range(h):
-        for x in range(w):
-            byte = img[y * stride + x // per]
-            shift = 8 - depth * (x % per + 1)
-            out[y * w + x] = ((byte >> shift) & mask) * scale
-    return out
+    return bytearray(((img[y * stride + x // per] >> (8 - depth * (x % per + 1))) & mask) * scale
+                     for y in range(h) for x in range(w))
 
 
 def encode_png(w, h, rgb):
@@ -253,16 +211,12 @@ class Image:
 def read_image(path):
     try:
         with open(path, "rb") as f:
-            data = f.read()
+            return Image(*decode_png(f.read()))
     except OSError as e:
         raise ScoreError(f"cannot read {path}: {e.strerror or e}")
-    try:
-        return Image(*decode_png(data))
     except ScoreError as e:
         raise ScoreError(f"{path}: {e}")
 
-
-# --- colour -----------------------------------------------------------------------------------
 
 def _lin(c):
     c /= 255.0
@@ -308,31 +262,19 @@ def delta_e(lab1, lab2):
     h1p = math.degrees(math.atan2(b1, a1p)) % 360 if c1p else 0.0
     h2p = math.degrees(math.atan2(b2, a2p)) % 360 if c2p else 0.0
     dl, dc = L2 - L1, c2p - c1p
-    if c1p * c2p == 0:
-        dh = 0.0
-    else:
-        dh = h2p - h1p
-        if dh > 180:
-            dh -= 360
-        elif dh < -180:
-            dh += 360
+    dh = 0.0 if c1p * c2p == 0 else h2p - h1p
+    dh += -360 if dh > 180 else (360 if dh < -180 else 0)
     dH = 2 * math.sqrt(c1p * c2p) * math.sin(math.radians(dh) / 2)
     lm, cmp_ = (L1 + L2) / 2, (c1p + c2p) / 2
-    if c1p * c2p == 0:
-        hm = h1p + h2p
-    elif abs(h1p - h2p) <= 180:
-        hm = (h1p + h2p) / 2
-    elif h1p + h2p < 360:
-        hm = (h1p + h2p + 360) / 2
-    else:
-        hm = (h1p + h2p - 360) / 2
+    hm = h1p + h2p
+    if c1p * c2p:
+        hm = (hm + (0 if abs(h1p - h2p) <= 180 else (360 if hm < 360 else -360))) / 2
     t = (1 - 0.17 * math.cos(math.radians(hm - 30)) + 0.24 * math.cos(math.radians(2 * hm))
          + 0.32 * math.cos(math.radians(3 * hm + 6)) - 0.20 * math.cos(math.radians(4 * hm - 63)))
     d_theta = 30 * math.exp(-(((hm - 275) / 25) ** 2))
     rc = 2 * math.sqrt(cmp_ ** 7 / (cmp_ ** 7 + 25 ** 7))
     sl = 1 + 0.015 * (lm - 50) ** 2 / math.sqrt(20 + (lm - 50) ** 2)
-    sc = 1 + 0.045 * cmp_
-    sh = 1 + 0.015 * cmp_ * t
+    sc, sh = 1 + 0.045 * cmp_, 1 + 0.015 * cmp_ * t
     rt = -math.sin(math.radians(2 * d_theta)) * rc
     return math.sqrt((dl / sl) ** 2 + (dc / sc) ** 2 + (dH / sh) ** 2 + rt * (dc / sc) * (dH / sh))
 
@@ -344,8 +286,7 @@ def parse_palette(text):
     """[(r, g, b)] of every #RRGGBB in `text`, first appearance order, repeats left out."""
     out = []
     for m in HEX.finditer(text):
-        h = m.group(1)
-        rgb = (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+        rgb = tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))
         if rgb not in out:
             out.append(rgb)
     return out
@@ -368,29 +309,21 @@ def dominant_colours(pixels, k):
     [(mean colour, share of pixels)], biggest first."""
     bins = {}
     for r, g, b in pixels:
-        key = (r >> 4, g >> 4, b >> 4)
-        s = bins.get(key)
-        if s is None:
-            bins[key] = [r, g, b, 1]
-        else:
-            s[0] += r
-            s[1] += g
-            s[2] += b
-            s[3] += 1
-    total = len(pixels)
+        s = bins.setdefault((r >> 4, g >> 4, b >> 4), [0, 0, 0, 0])
+        s[:] = s[0] + r, s[1] + g, s[2] + b, s[3] + 1
     top = sorted(bins.values(), key=lambda s: -s[3])[:k]
-    return [((s[0] / s[3], s[1] / s[3], s[2] / s[3]), s[3] / total) for s in top]
+    return [((s[0] / s[3], s[1] / s[3], s[2] / s[3]), s[3] / len(pixels)) for s in top]
 
 
 def palette_distance(dominant, palette):
-    """(weighted mean ΔE, [(colour, share, ΔE to the nearest entry, that entry)]) of the dominant
-    colours against the palette; the weights are the shares, renormalised over those given."""
+    """(share-weighted mean ΔE, [(colour, share, ΔE to the nearest entry, that entry) +
+    nearest_hue_chroma]) of the dominant colours against the palette."""
     labs = [(p, lab(p)) for p in palette]
     rows, total, weight = [], 0.0, 0.0
     for colour, share in dominant:
         lc = lab(colour)
         de, entry = min((delta_e(lc, lp), p) for p, lp in labs)
-        rows.append((colour, share, de, entry))
+        rows.append((colour, share, de, entry) + nearest_hue_chroma(lc, labs))
         total += de * share
         weight += share
     return (total / weight if weight else 0.0), rows
@@ -402,10 +335,9 @@ def hue_chroma_distance(lab1, lab2):
     return delta_e((mid, lab1[1], lab1[2]), (mid, lab2[1], lab2[2]))
 
 
-def nearest_hue_chroma(colour, labs):
-    """(hue-chroma distance, entry) of the entry in `labs` [(entry, its L*a*b*)] nearest `colour`
-    by hue and chroma: the test off_palette_share applies to each pixel."""
-    lc = lab(colour)
+def nearest_hue_chroma(lc, labs):
+    """(hue-chroma distance, entry) of the entry in `labs` [(entry, its L*a*b*)] nearest the L*a*b*
+    colour `lc` by hue and chroma: the test off_palette_share applies to each pixel."""
     return min((hue_chroma_distance(lc, lp), p) for p, lp in labs)
 
 
@@ -415,54 +347,35 @@ def region(fx, fy):
 
 
 def off_palette(sample, xy, palette, cutoff):
-    """(share of `sample` [(r, g, b)] farther than `cutoff` from every palette entry by hue and
-    chroma, where): `xy` holds each pixel's place as frame fractions; `where` names the region
-    holding the most off-palette pixels, then of those the biggest group sharing one nearest
-    entry: its mean colour and that entry (a mean over all of them can be a colour on none and
-    name the wrong entry); 'none' when every pixel is on the palette."""
+    """(off_palette_share, its where; the module docstring defines both) of `sample` [(r, g, b)],
+    `xy` each pixel's place as frame fractions. The where's colour is of one nearest-entry group:
+    a mean over all of them can be a colour on none and name the wrong entry."""
     if not sample:
         return 0.0, "none"
     stride = -(-len(sample) // OFF_SAMPLE)
     labs = [(p, lab(p)) for p in palette]
-    near, per, off, seen = {}, {}, 0, 0
-    for i in range(0, len(sample), stride):
+    near, per, seen = {}, {}, range(0, len(sample), stride)
+    for i in seen:
         px = sample[i]
-        seen += 1
-        d, entry = near.get(px) or near.setdefault(px, nearest_hue_chroma(px, labs))
-        if d > cutoff:
-            off += 1
-            groups = per.setdefault(region(*xy[i]), {})
-            s = groups.setdefault(entry, [0, 0, 0, 0])
-            s[0] += 1
-            s[1] += px[0]
-            s[2] += px[1]
-            s[3] += px[2]
-    if not off:
+        d, entry = near.get(px) or near.setdefault(px, nearest_hue_chroma(lab(px), labs))
+        if d > cutoff:     # [r, g, b, count] sums per region, then per nearest entry
+            s = per.setdefault(region(*xy[i]), {}).setdefault(entry, [0, 0, 0, 0])
+            s[:] = s[0] + px[0], s[1] + px[1], s[2] + px[2], s[3] + 1
+    if not per:
         return 0.0, "none"
-    name, groups = max(per.items(), key=lambda kv: sum(s[0] for s in kv[1].values()))
-    entry, s = max(groups.items(), key=lambda kv: kv[1][0])
-    mean = tuple(int(round(c / s[0])) for c in s[1:])
-    return off / seen, "%s (mean #%02x%02x%02x, nearest #%02x%02x%02x)" % ((name,) + mean + entry)
-
-
-# --- masks and maps ---------------------------------------------------------------------------
-
-def _median(values):
-    s = sorted(values)
-    return s[len(s) // 2]
+    counts = {name: sum(s[3] for s in groups.values()) for name, groups in per.items()}
+    name = max(counts, key=counts.get)
+    entry, s = max(per[name].items(), key=lambda kv: kv[1][3])
+    mean = tuple(int(round(c / s[3])) for c in s[:3])
+    return (sum(counts.values()) / len(seen),
+            "%s (mean #%02x%02x%02x, nearest #%02x%02x%02x)" % ((name,) + mean + entry))
 
 
 def background(img):
     """The per-channel median of the border pixels."""
     border = [img.px(x, 0) for x in range(img.w)] + [img.px(x, img.h - 1) for x in range(img.w)]
     border += [img.px(0, y) for y in range(img.h)] + [img.px(img.w - 1, y) for y in range(img.h)]
-    return tuple(_median([p[c] for p in border]) for c in range(3))
-
-
-def is_foreground(px, bg, threshold, use_alpha):
-    if use_alpha:
-        return px[3] >= 128
-    return max(abs(px[0] - bg[0]), abs(px[1] - bg[1]), abs(px[2] - bg[2])) > threshold
+    return tuple(sorted(p[c] for p in border)[len(border) // 2] for c in range(3))
 
 
 def grid_maps(img, n=GRID, threshold=THRESHOLD):
@@ -471,18 +384,15 @@ def grid_maps(img, n=GRID, threshold=THRESHOLD):
     row-major from the top. A transparent pixel counts as mid-grey for luminance."""
     use_alpha = img.alpha and any(img.rgba[i] < 128 for i in range(3, len(img.rgba), 4))
     bg = background(img)
-    lum = [0.0] * (n * n)
-    fg = [0] * (n * n)
-    count = [0] * (n * n)
+    lum, fg, count = [0.0] * (n * n), [0] * (n * n), [0] * (n * n)
     step = max(1, int(math.sqrt(img.w * img.h / 65536)))
-    sample, xy = [], []
-    grey = luminance(128, 128, 128)
+    sample, xy, grey = [], [], luminance(128, 128, 128)
     for y in range(img.h):
         cy = y * n // img.h
         for x in range(img.w):
             i = cy * n + x * n // img.w
             px = img.px(x, y)
-            fore = is_foreground(px, bg, threshold, use_alpha)
+            fore = px[3] >= 128 if use_alpha else max(abs(px[c] - bg[c]) for c in range(3)) > threshold
             a = px[3] / 255.0
             lum[i] += luminance(px[0], px[1], px[2]) * a + grey * (1 - a)
             count[i] += 1
@@ -507,21 +417,15 @@ def iou(mask_a, mask_b):
     return inter / union if union else 1.0
 
 
-def cell_region(i, n):
-    return region((i % n + 0.5) / n, (i // n + 0.5) / n)
-
-
 def worst_region(values, n, mean=True):
-    """The 3x3 region whose cells' `values` (n*n, row-major) have the highest mean (or sum), or
-    'none' when every value is 0."""
-    sums, counts = {}, {}
+    """The 3x3 region whose cells' `values` (n*n, row-major) have the highest mean (or sum)."""
+    acc = {}
     for i, v in enumerate(values):
-        name = cell_region(i, n)
-        sums[name] = sums.get(name, 0) + v
-        counts[name] = counts.get(name, 0) + 1
-    if not any(sums.values()):
+        s = acc.setdefault(region((i % n + 0.5) / n, (i // n + 0.5) / n), [0, 0])
+        s[:] = s[0] + v, s[1] + 1
+    if not any(s[0] for s in acc.values()):
         return "none"
-    return max(sums, key=lambda k: sums[k] / counts[k] if mean else sums[k])
+    return max(acc, key=lambda k: acc[k][0] / acc[k][1] if mean else acc[k][0])
 
 
 def blobs(mask, n):
@@ -545,8 +449,7 @@ def blobs(mask, n):
 
 
 def direction(dx, dy, still):
-    """The compass name (top, top-right ... top-left; y grows down) of the offset (dx, dy), or
-    'centre' when it is shorter than `still`."""
+    """The compass name of the offset (dx, dy; y grows down), or 'centre' if shorter than `still`."""
     if math.hypot(dx, dy) < still:
         return "centre"
     names = ("right", "bottom-right", "bottom", "bottom-left", "left", "top-left", "top", "top-right")
@@ -559,14 +462,13 @@ def _centroid(cells, n):
 
 
 def frame_numbers(lum, mask, n=GRID):
-    """({name: number}, {name: where}) of one image's grid: fg_bg_dl, value_range, edge_touch,
-    components, fg_share and centroid_offset (the module docstring defines each)."""
+    """({name: number}, {name: where}) of one image's grid (the module docstring's grid numbers)."""
     cells = n * n
     fg = [i for i in range(cells) if mask[i]]
     ls = [lstar(v) for v in lum]
     fg_l = sorted(ls[i] for i in fg)
     bg_l = [ls[i] for i in range(cells) if not mask[i]]
-    nums, where = {}, {}
+    nums, where = {}, {"fg_share": "foreground"}
     nums["fg_bg_dl"] = abs(sum(fg_l) / len(fg_l) - sum(bg_l) / len(bg_l)) if fg_l and bg_l else 0.0
     nums["value_range"] = (fg_l[int(0.95 * (len(fg_l) - 1))] - fg_l[int(0.05 * (len(fg_l) - 1))]
                            if fg_l else 0.0)
@@ -579,18 +481,11 @@ def frame_numbers(lum, mask, n=GRID):
     nums["components"] = len(big)
     where["components"] = ", ".join(region(*_centroid(b, n)) for b in big[1:]) or "none"
     nums["fg_share"] = len(fg) / cells
-    where["fg_share"] = "foreground"
-    if fg:
-        cx, cy = _centroid(fg, n)
-        nums["centroid_offset"] = math.hypot(cx - 0.5, cy - 0.5)
-        where["centroid_offset"] = direction(cx - 0.5, cy - 0.5, 1 / n)
-    else:
-        nums["centroid_offset"] = math.hypot(0.5, 0.5)
-        where["centroid_offset"] = "no foreground"
+    cx, cy = _centroid(fg, n) if fg else (1.0, 1.0)     # none: the frame's corner
+    nums["centroid_offset"] = math.hypot(cx - 0.5, cy - 0.5)
+    where["centroid_offset"] = direction(cx - 0.5, cy - 0.5, 1 / n) if fg else "no foreground"
     return nums, where
 
-
-# --- the rubric -------------------------------------------------------------------------------
 
 def load_rubric(path=None):
     """The rubric (rubric.json beside this file unless `path`), checked; ScoreError when it is
@@ -622,13 +517,11 @@ def _num(v):
 def _good_spec(spec):
     """True when `spec` names an axis, a kind (a ceiling with its framing), which way is better,
     and four edges, each 4-to-1 edge no stricter than the one before."""
-    if not isinstance(spec, dict) or spec.get("axis") not in AXES:
+    if not isinstance(spec, dict):
         return False
-    if spec.get("kind") not in ("score", "ceiling") or (
-            spec["kind"] == "ceiling" and not isinstance(spec.get("framing"), str)):
-        return False
-    edges, better = spec.get("edges"), spec.get("better")
-    if not isinstance(edges, list) or len(edges) != 4:
+    edges, better, kind = spec.get("edges"), spec.get("better"), spec.get("kind")
+    if spec.get("axis") not in AXES or not isinstance(edges, list) or len(edges) != 4 or not (
+            kind == "score" or kind == "ceiling" and isinstance(spec.get("framing"), str)):
         return False
     pairs = list(zip(edges, edges[1:]))
     if better == "within":
@@ -642,14 +535,10 @@ def _good_spec(spec):
 
 def band(value, spec):
     """0-4: the first of the spec's four edges (for 4, 3, 2, 1) that `value` meets."""
+    better = spec["better"]
     for score_, edge in zip((4, 3, 2, 1), spec["edges"]):
-        if spec["better"] == "lower":
-            ok = value <= edge
-        elif spec["better"] == "higher":
-            ok = value >= edge
-        else:
-            ok = edge[0] <= value <= edge[1]
-        if ok:
+        if (value <= edge if better == "lower" else
+                value >= edge if better == "higher" else edge[0] <= value <= edge[1]):
             return score_
     return 0
 
@@ -659,9 +548,8 @@ def framings(rubric):
 
 
 def axes(nums, where, rubric, framing=None):
-    """{axis: {band, ceiling, numbers, where}}: band is the lowest band of the axis's score
-    numbers, else 'looked'; ceiling the lowest band of its ceiling numbers banded under `framing`,
-    else None."""
+    """{axis: {band, ceiling, numbers, where}}: band, the lowest of its score numbers' bands, else
+    'looked'; ceiling, the lowest of its ceiling numbers' bands under `framing`, else None."""
     out = {a: {"band": "looked", "ceiling": None, "numbers": {}, "where": {}} for a in AXES}
     for name, axis in PRINTED.items():
         if name in nums:
@@ -671,14 +559,11 @@ def axes(nums, where, rubric, framing=None):
             continue
         a = out[spec["axis"]]
         a["numbers"][name] = nums[name]
-        if spec["kind"] == "score":
-            b = band(nums[name], spec)
-            a["band"] = b if a["band"] == "looked" else min(a["band"], b)
-        elif framing is not None and spec.get("framing") == framing:
-            b = band(nums[name], spec)
-            a["ceiling"] = b if a["ceiling"] is None else min(a["ceiling"], b)
-        else:
+        key = "band" if spec["kind"] == "score" else "ceiling"
+        if key == "ceiling" and (framing is None or spec.get("framing") != framing):
             continue
+        b = band(nums[name], spec)
+        a[key] = b if a[key] in ("looked", None) else min(a[key], b)
         if name in where:
             a["where"][name] = where[name]
     return out
@@ -691,8 +576,7 @@ def axes_text(ax):
 
 
 def difference_image(concept, render, limit=512):
-    """(w, h, RGB bytes): |luminance difference| x2 as grey, at the render's size scaled to fit
-    `limit`, each image sampled by nearest pixel."""
+    """(w, h, RGB bytes): |luminance difference| x2 as grey, nearest-pixel, the render's size."""
     scale = min(1.0, limit / max(render.w, render.h))
     w, h = max(1, int(render.w * scale)), max(1, int(render.h * scale))
     out = bytearray(w * h * 3)
@@ -700,34 +584,14 @@ def difference_image(concept, render, limit=512):
         for x in range(w):
             a = concept.px(x * concept.w // w, y * concept.h // h)
             b = render.px(x * render.w // w, y * render.h // h)
-            d = abs(luminance(*a[:3]) - luminance(*b[:3]))
-            v = min(255, int(d * 2 * 255 + 0.5))
+            v = min(255, int(abs(luminance(*a[:3]) - luminance(*b[:3])) * 2 * 255 + 0.5))
             out[(y * w + x) * 3:(y * w + x) * 3 + 3] = bytes((v, v, v))
     return w, h, out
 
 
-def _measure(img, palette, threshold, rubric):
-    """(numbers, where, luminance grid, mask, dominant rows) of one image."""
-    lum, mask, sample, xy = grid_maps(img, GRID, threshold)
-    if not sample:      # no foreground found: score the whole image's colours
-        step = max(1, int(math.sqrt(img.w * img.h / 65536)))
-        pts = [(x, y) for y in range(0, img.h, step) for x in range(0, img.w, step)]
-        sample = [img.px(x, y)[:3] for x, y in pts]
-        xy = [((x + 0.5) / img.w, (y + 0.5) / img.h) for x, y in pts]
-    de, rows = palette_distance(dominant_colours(sample, len(palette)), palette)
-    labs = [(p, lab(p)) for p in palette]
-    rows = [row + nearest_hue_chroma(row[0], labs) for row in rows]
-    nums, where = frame_numbers(lum, mask)
-    nums["palette_de"] = de
-    nums["off_palette_share"], where["off_palette_share"] = off_palette(
-        sample, xy, palette, rubric["off_palette_cutoff"])
-    return nums, where, lum, mask, rows
-
-
 def _dominant(row, cutoff):
-    """One dominant colour as written: palette_de's full ΔE to its nearest entry, and the verdict
-    of off_palette_share's own test (hue-chroma to the nearest entry by it, against the cut-off),
-    so a near-black whose full ΔE passes the cut-off still reads as on the palette."""
+    """One dominant colour as written: palette_de's full ΔE, and the verdict of off_palette_share's
+    own test, so a near-black whose full ΔE passes the cut-off still reads as on the palette."""
     colour, share, d, entry, hc, hc_entry = row
     off = hc > cutoff
     return {"colour": "#%02x%02x%02x" % tuple(int(round(c)) for c in colour),
@@ -737,20 +601,9 @@ def _dominant(row, cutoff):
                 (hc,) + hc_entry + (">" if off else "<=", cutoff))}
 
 
-def _result(nums, where, rubric, framing, threshold, rows):
-    out = {k: round(v, 4) if isinstance(v, float) else v for k, v in nums.items()}
-    out["palette_de"] = round(nums["palette_de"], 2)
-    out.update(
-        axes=axes(out, where, rubric, framing), framing=framing,
-        off_palette_cutoff=rubric["off_palette_cutoff"], grid=GRID, threshold=threshold,
-        dominant=[_dominant(row, rubric["off_palette_cutoff"]) for row in rows])
-    return out
-
-
 def _named(key, path, out):
-    """{key: `path` relative to `out`, the score file's folder, with / separators, key_sha256:
-    the file's hash}: the name stays good when the run folder is copied whole and deleted, and
-    the hash proves which image it was."""
+    """{key: `path` relative to `out` (the score file's folder) with / separators, key_sha256:
+    the file's hash, which proves which image it was}."""
     try:
         name = os.path.relpath(os.path.abspath(path), out)
     except ValueError:      # another drive on Windows: no relative name
@@ -762,22 +615,35 @@ def _named(key, path, out):
 
 def score_alone(img, palette, threshold=THRESHOLD, rubric=None, framing=None):
     """One image's numbers, their axes and detail, as a dict (the --sheet form)."""
-    rubric = rubric or load_rubric()
-    nums, where, _, _, rows = _measure(img, palette, threshold, rubric)
-    return _result(nums, where, rubric, framing, threshold, rows)
+    return score(None, img, palette, threshold, rubric, framing)
 
 
 def score(concept, render, palette, threshold=THRESHOLD, rubric=None, framing=None):
-    """The render's numbers, the pair's value_diff and silhouette_iou, their axes and detail."""
+    """The render's numbers, axes and detail as a dict; with a concept, the pair's numbers too."""
     rubric = rubric or load_rubric()
-    lum_c, mask_c, _, _ = grid_maps(concept, GRID, threshold)
-    nums, where, lum_r, mask_r, rows = _measure(render, palette, threshold, rubric)
-    nums["value_diff"] = value_difference(lum_c, lum_r)
-    where["value_diff"] = worst_region([abs(a - b) for a, b in zip(lum_c, lum_r)], GRID)
-    nums["silhouette_iou"] = iou(mask_c, mask_r)
-    where["silhouette_iou"] = worst_region([1 if a != b else 0 for a, b in zip(mask_c, mask_r)],
-                                           GRID, mean=False)
-    return _result(nums, where, rubric, framing, threshold, rows)
+    cutoff = rubric["off_palette_cutoff"]
+    lum, mask, sample, xy = grid_maps(render, GRID, threshold)
+    if not sample:      # no foreground found: score the whole image's colours
+        step = max(1, int(math.sqrt(render.w * render.h / 65536)))
+        pts = [(x, y) for y in range(0, render.h, step) for x in range(0, render.w, step)]
+        sample = [render.px(x, y)[:3] for x, y in pts]
+        xy = [((x + 0.5) / render.w, (y + 0.5) / render.h) for x, y in pts]
+    de, rows = palette_distance(dominant_colours(sample, len(palette)), palette)
+    nums, where = frame_numbers(lum, mask)
+    nums["palette_de"] = de
+    nums["off_palette_share"], where["off_palette_share"] = off_palette(sample, xy, palette, cutoff)
+    if concept is not None:
+        lum_c, mask_c, _, _ = grid_maps(concept, GRID, threshold)
+        nums["value_diff"] = value_difference(lum_c, lum)
+        where["value_diff"] = worst_region([abs(a - b) for a, b in zip(lum_c, lum)], GRID)
+        nums["silhouette_iou"] = iou(mask_c, mask)
+        where["silhouette_iou"] = worst_region([1 if a != b else 0 for a, b in zip(mask_c, mask)],
+                                               GRID, mean=False)
+    out = {k: round(v, 4) if isinstance(v, float) else v for k, v in nums.items()}
+    out["palette_de"] = round(de, 2)
+    out.update(axes=axes(out, where, rubric, framing), framing=framing, off_palette_cutoff=cutoff,
+               grid=GRID, threshold=threshold, dominant=[_dominant(row, cutoff) for row in rows])
+    return out
 
 
 def main(argv=None):
@@ -796,85 +662,70 @@ def main(argv=None):
         args = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
-    if args.sheet:
-        return _sheet(args)
-    out = os.path.abspath(args.out)
-    try:
-        if len(args.images) != 2:
-            raise ScoreError("give CONCEPT and RENDER, or --sheet with the images to score alone")
-        args.concept, args.render = args.images
-        stem = args.name or os.path.splitext(os.path.basename(args.render))[0]
-        diff_path = os.path.join(out, stem + "_diff.png")
-        html_path = os.path.join(out, stem + "_compare.html")
-        _check_stem(stem)
-        why = blender_run.out_refusal(out) or compare_sheet.out_refusal(
-            html_path, [("concept", args.concept), ("render", args.render)])
-        if why:
-            raise ScoreError(why)
-        palette = load_palette(args.palette)
-        rubric = _rubric_for(args.framing)
-        concept, render = read_image(args.concept), read_image(args.render)
-        result = score(concept, render, palette, args.threshold, rubric, args.framing)
+    try:     # each form raises ScoreError only before it writes anything
+        return (_sheet if args.sheet else _pair)(args, os.path.abspath(args.out))
     except ScoreError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2
+
+
+def _checked(args, out, stem, html_path, items):
+    """(palette, rubric) once the stem, --out, the page's images and --framing pass."""
+    if not stem or ".." in stem or any(c in stem for c in "/\\:"):
+        raise ScoreError(f"--name {stem!r} must be a plain file stem: no folder separator, "
+                         "drive colon or '..', so every file stays in --out")
+    why = blender_run.out_refusal(out) or compare_sheet.out_refusal(html_path, items)
+    if why:
+        raise ScoreError(why)
+    palette, rubric = load_palette(args.palette), load_rubric()
+    if args.framing is not None and args.framing not in framings(rubric):
+        raise ScoreError(f"--framing {args.framing!r}: the rubric has bands for "
+                         f"{', '.join(framings(rubric)) or 'no framing'} only")
+    return palette, rubric
+
+
+def _pair(args, out):
+    """The first form: the render scored against its concept, their difference and one page."""
+    if len(args.images) != 2:
+        raise ScoreError("give CONCEPT and RENDER, or --sheet with the images to score alone")
+    args.concept, args.render = args.images
+    stem = args.name or os.path.splitext(os.path.basename(args.render))[0]
+    diff_path, html_path = (os.path.join(out, stem + s) for s in ("_diff.png", "_compare.html"))
+    palette, rubric = _checked(args, out, stem, html_path,
+                               [("concept", args.concept), ("render", args.render)])
+    concept, render = read_image(args.concept), read_image(args.render)
+    result = score(concept, render, palette, args.threshold, rubric, args.framing)
     os.makedirs(out, exist_ok=True)
-    w, h, rgb = difference_image(concept, render)
     with open(diff_path, "wb") as f:
-        f.write(encode_png(w, h, rgb))
+        f.write(encode_png(*difference_image(concept, render)))
     result.update(_named("concept", args.concept, out), **_named("render", args.render, out))
     result["palette"] = ["#%02x%02x%02x" % p for p in palette]
     with open(os.path.join(out, stem + "_score.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
-    title = "%s: palette dE %.2f, value diff %.3f, silhouette IoU %.3f" % (
-        stem, result["palette_de"], result["value_diff"], result["silhouette_iou"])
+    trio = (result["palette_de"], result["value_diff"], result["silhouette_iou"])
+    title = "%s: palette dE %.2f, value diff %.3f, silhouette IoU %.3f" % ((stem,) + trio)
     tiles = compare_sheet.load([("concept", args.concept), ("render", args.render),
                                 ("difference", diff_path)])
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(compare_sheet.render(tiles, 3, title))
-    print("SCORE palette_de=%.2f value_diff=%.4f silhouette_iou=%.4f" % (
-        result["palette_de"], result["value_diff"], result["silhouette_iou"]))
+    print("SCORE palette_de=%.2f value_diff=%.4f silhouette_iou=%.4f" % trio)
     print("AXES", axes_text(result["axes"]))
     print("SHEET", html_path)
     return 0
 
 
-def _check_stem(stem):
-    if not stem or ".." in stem or any(c in stem for c in "/\\:"):
-        raise ScoreError(f"--name {stem!r} must be a plain file stem: no folder separator, "
-                         "drive colon or '..', so every file stays in --out")
-
-
-def _rubric_for(framing):
-    rubric = load_rubric()
-    if framing is not None and framing not in framings(rubric):
-        raise ScoreError(f"--framing {framing!r}: the rubric has bands for "
-                         f"{', '.join(framings(rubric)) or 'no framing'} only")
-    return rubric
-
-
-def _sheet(args):
+def _sheet(args, out):
     """The --sheet form: each image scored alone, one score file and one labelled sheet."""
-    out = os.path.abspath(args.out)
-    try:
-        if not args.name:
-            raise ScoreError("--sheet needs --name STEM: the stem of the score file and the sheet")
-        _check_stem(args.name)
-        html_path = os.path.join(out, args.name + "_sheet.html")
-        items = [(os.path.splitext(os.path.basename(p))[0], p) for p in args.images]
-        why = blender_run.out_refusal(out) or compare_sheet.out_refusal(html_path, items)
-        if why:
-            raise ScoreError(why)
-        palette = load_palette(args.palette)
-        rubric = _rubric_for(args.framing)
-        results = []
-        for label, path in items:
-            r = score_alone(read_image(path), palette, args.threshold, rubric, args.framing)
-            r.update(_named("image", path, out), label=label)
-            results.append((r, path))
-    except ScoreError as e:
-        print(f"REFUSED: {e}", file=sys.stderr)
-        return 2
+    if not args.name:
+        raise ScoreError("--sheet needs --name STEM: the stem of the score file and the sheet")
+    html_path = os.path.join(out, args.name + "_sheet.html")
+    items = [(os.path.splitext(os.path.basename(p))[0], p) for p in args.images]
+    palette, rubric = _checked(args, out, args.name, html_path, items)
+    results = []
+    for label, path in items:
+        r = score_alone(read_image(path), palette, args.threshold, rubric, args.framing)
+        r.update(_named("image", path, out), label=label)
+        results.append((r, path))
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, args.name + "_score.json"), "w", encoding="utf-8") as f:
         json.dump({"palette": ["#%02x%02x%02x" % p for p in palette], "framing": args.framing,

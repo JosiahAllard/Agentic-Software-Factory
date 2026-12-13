@@ -207,15 +207,15 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
     root = s.export_dir
     in_use = plugin_prune.with_hosts(in_use, copies)
     try:
-        sha = plugin_export.remote_main(kit, s.remote)
+        src = plugin_export.sources(kit, s)
         state = plugin_state.read_state(root)
     except (plugin_layout.RefreshError, plugin_layout.StateError) as e:
         out('REFUSED: %s' % e)
         return 1
-    name = plugin_layout.folder_name(sha)
+    sha, name = src.sha, src.folder
     exported = plugin_layout.read_marker(os.path.join(root, name))
-    fresh = bool(exported and exported.get('sha') == sha and plugin_layout.current_folder(root) == name
-                 and state and state.get('sha') == sha)
+    fresh = (plugin_layout.matches(exported, src) and plugin_layout.current_folder(root) == name
+             and plugin_layout.matches(state, src))
     refused = [] if migrate else [f for f in folders if not plugin_state.migrated(state, f)]
     # a fresh export's marketplace is the one the folders run against; a new export lists the packs
     # of the kit that writes it
@@ -228,6 +228,8 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
                          and not any(st[1] == 'install' for st in pack_steps(f, ids)))]
     steps = migrate_steps(root) if migrate else UPDATE_STEPS
     out('kit %s/%s: %s' % (s.remote, plugin_layout.MAIN, sha[:12]))
+    for p in sorted(src.packs):
+        out('pack %s %s/%s: %s' % (p, s.remote, plugin_layout.MAIN, src.packs[p][:12]))
     for f in refused:
         out('REFUSED %s: not migrated to the export yet: %s' % (f, migrate_cmd(f)))
     if fresh and apply and not todo:
@@ -269,7 +271,7 @@ def refresh(kit, s, folders, out, apply=False, migrate=False, runner=None, now=N
         out('REFUSED: %s' % e)
         return 1
     try:
-        code = _apply(kit, s, sha, state, fresh, todo, steps, migrate, folders, runner, out, now,
+        code = _apply(kit, s, src, state, fresh, todo, steps, migrate, folders, runner, out, now,
                       in_use)
         if copies:
             _copies(s, name, sha, copies, out, True)
@@ -335,12 +337,26 @@ def _copies_locked(s, name, sha, copies, out, apply, own, alive):
         lock.release()
 
 
-def _apply(kit, s, sha, state, fresh, todo, steps, migrate, folders, runner, out, now, in_use=None):
+def _new_state(src, version, now, state):
+    """state.json for a new export of Source `src`: `packs` only when a pack is laid over."""
+    new = {'sha': src.sha, 'version': version, 'folder': src.folder, 'exported_at': plugin_layout._stamp(now),
+           'folders': plugin_state._carry(state)}
+    if src.packs:
+        new['packs'] = dict(src.packs)
+    return new
+
+
+def _laid(src):
+    """export()'s `packs` for Source `src`: {pack: (checkout, sha)}, None with none."""
+    return {p: (src.checkouts[p], src.packs[p]) for p in src.packs} or None
+
+
+def _apply(kit, s, src, state, fresh, todo, steps, migrate, folders, runner, out, now, in_use=None):
     root = s.export_dir
-    name = plugin_layout.folder_name(sha)
+    sha, name = src.sha, src.folder
     step = 'export'
     try:
-        folder, version = plugin_export.export(kit, sha, root, now)
+        folder, version = plugin_export.export(kit, sha, root, now, packs=_laid(src))
         out('exported %s: %s (version %s)' % (sha[:12], folder, version))
         step = 'marketplace write'
         plugin_export.write_marketplace(root, name)
@@ -348,8 +364,7 @@ def _apply(kit, s, sha, state, fresh, todo, steps, migrate, folders, runner, out
         plugin_export.sync_live_pointer(s, name, out)
         if not fresh:
             step = 'state write'
-            state = {'sha': sha, 'version': version, 'folder': name, 'exported_at': plugin_layout._stamp(now),
-                     'folders': plugin_state._carry(state)}
+            state = _new_state(src, version, now, state)
             plugin_state.write_state(root, state)
         step = 'prune'
         removed, failed = plugin_prune.prune(root, now=now, in_use=in_use, out=out, pointer=s.live_pointer)
@@ -427,11 +442,10 @@ def ensure_export(kit, s, now=None, own=None, alive=None, in_use=None):
     migrated flag. A state.json that cannot be read raises StateError before anything is
     written, so its migrated flags are never overwritten. `in_use`: as for prune. Returns (root, sha); RefreshError,
     StateError, Busy or OSError."""
-    sha = plugin_export.remote_main(kit, s.remote)
-    root = s.export_dir
-    name = plugin_layout.folder_name(sha)
+    src = plugin_export.sources(kit, s)
+    sha, name, root = src.sha, src.folder, s.export_dir
     have = plugin_layout.read_marker(os.path.join(root, name))
-    if have and have.get('sha') == sha and plugin_layout.current_folder(root) == name:
+    if plugin_layout.matches(have, src) and plugin_layout.current_folder(root) == name:
         _sync_locked(s, name, None, own, alive)
         return root, sha
     os.makedirs(root, exist_ok=True)
@@ -439,12 +453,11 @@ def ensure_export(kit, s, now=None, own=None, alive=None, in_use=None):
     lock.acquire()
     try:
         state = plugin_state.read_state(root)        # StateError: refuse rather than drop the flags
-        _folder, version = plugin_export.export(kit, sha, root, now)
+        _folder, version = plugin_export.export(kit, sha, root, now, packs=_laid(src))
         plugin_export.write_marketplace(root, name)
         plugin_export.sync_live_pointer(s, name)
-        if not state or state.get('sha') != sha:
-            plugin_state.write_state(root, {'sha': sha, 'version': version, 'folder': name,
-                               'exported_at': plugin_layout._stamp(now), 'folders': plugin_state._carry(state)})
+        if not plugin_layout.matches(state, src):
+            plugin_state.write_state(root, _new_state(src, version, now, state))
         plugin_prune.prune(root, now=now, in_use=in_use, pointer=s.live_pointer)
     finally:
         lock.release()

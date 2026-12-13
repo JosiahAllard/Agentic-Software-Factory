@@ -235,14 +235,16 @@ class Tokens(unittest.TestCase):
 
 
 class Manifests(unittest.TestCase):
-    def test_the_skills_list_names_each_pack_folder_that_holds_a_skill(self):
-        """content/skills/, then each pack's content/packs/<pack>/skills/ by name; a pack with no
-        skill (an mcp-only pack) has no folder to name."""
+    def test_the_skills_list_names_each_pack_folder(self):
+        """content/skills/, then each packs.json pack's content/packs/<pack>/skills/ by name, one
+        the kit holds no skill of too: a pack laid over in the export (docs/plugin-source.md
+        "Packs from their own repository") brings its skills there."""
         c = kcontent.load(ROOT)
         packs = (hc.Pack('zeta', ('z-skill',), ()), hc.Pack('alpha', ('a-skill',), ('blender',)),
                  hc.Pack('empty', (), ('suno',)))
         got = cc.plugin_skills(dataclasses.replace(c, packs=tuple(sorted(packs, key=lambda p: p.name))))
-        self.assertEqual(got, ['./content/skills/', './content/packs/alpha/skills/', './content/packs/zeta/skills/'])
+        self.assertEqual(got, ['./content/skills/', './content/packs/alpha/skills/',
+                               './content/packs/empty/skills/', './content/packs/zeta/skills/'])
 
     def test_the_plugin_files(self):
         kit = kcontent.load_kit(ROOT)

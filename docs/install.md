@@ -377,3 +377,54 @@ typed go; an agent never changes a setting or a secret. In order:
 
 The repo name keys (the checkout folder names the machine config and ledger use) do not change
 with the owner, so no config edit is needed.
+
+## Moving the creative pack to its own repository
+
+The creative pack (docs/content.md "Packs") moves to a repository of its own in the org, at the
+kit's paths, and the machine's creative library to a Git LFS asset repository. The kit keeps
+`content/packs.json`, the pack's `interface.json` and the rendered pack plugin; the plugin export
+lays the pack's pushed main over pushed kit main (docs/plugin-source.md "Packs from their own
+repository"). Every owner step waits for the owner's typed go; no agent creates a repository or
+changes an account, org or machine setting. The coordinator holds the pack's paths in the kit from
+step 3 until the kit stops carrying the pack's files. In order, after the kit release that knows
+`plugin_packs` lands:
+
+1. **The owner creates the empty pack repository and the empty asset repository** in the org (no
+   README or licence), and checks the org's LFS storage and bandwidth allowance.
+2. **The owner runs `git lfs install`** on each machine that will hold assets.
+3. **The owner names the durable path of the pack's main checkout**, beside the other repository
+   checkouts and never in a temp folder, and runs the export script into it, or tells an agent to:
+   creating that clone is the owner's step. The script records the kit commit of the pack's tip
+   in its `Kit-commit` trailer.
+4. **In the pack clone the owner runs `git remote add origin <url>`, then `git push -u origin
+   main`.** An agent then checks `git ls-remote origin` (read only).
+5. **The kit is installed in the pack repository** ("Steps") and its `.kit.json` committed with
+   the gate step; an agent's first pack branch adds the test runner and profile, and its gate
+   passes.
+6. **The owner answers who reviews pack landings.** With the key set, the pack's pushed main runs
+   in every session on the machine (its MCP servers, scripts and skills) from the next refresh,
+   as kit main does. Recommended: the kit coordinator coordinates the pack repository too, with
+   the kit's review rules on every pack landing.
+7. **The owner sets the key.** First, checks:
+   - `git diff <Kit-commit>..origin/main -- <pack paths>` in the kit is empty;
+   - no copy in use predates the key: `python <kit>/tools/hub.py setup --check` finds every copy
+     ready for `plugin_packs`, the Codex cache version (`<CODEX_HOME>/plugins/cache/pm-kit/pm-kit/<version>`)
+     is at or past the release that knows it, and a day has passed since the first refresh to that
+     release (prune keeps the replaced exports that long);
+   - the hub is restarted onto an export that knows it.
+
+   Then set `plugin_packs.creative` in the PM repository's `.pm-kit/local.json` to step 3's path,
+   and run `python <kit>/tools/plugin_refresh.py --apply`. Check: the export's marker names
+   `packs.creative`, a new session lists the pm-kit-creative skills, the blender and comfy servers
+   connect, and Codex lists the skills. The way back: remove `plugin_packs` from `local.json` and
+   refresh; that also lets a copy that predates the key read the config again. Try it once now:
+   the version drops from `main.<n>.<m>` to `main.<n>` once (a host may keep the pack's copy
+   until the next kit landing), then set the key again.
+8. **The asset repository.** The owner clones it at the library's path (or moves the library into
+   a clone), commits its `.gitattributes` before the first `git add` of any asset, then commits
+   and pushes the library. A moved path changes each repository's `.kit.json` `guard.data_roots`
+   entry. Agents still only add files; the owner commits and pushes. This step does not wait on
+   the others.
+9. **After the kit stops carrying the pack's files**, sessions on an old plugin copy are restarted,
+   keeping their key. Each other machine clones the pack and sets its own `plugin_packs`, or
+   stays without the pack.

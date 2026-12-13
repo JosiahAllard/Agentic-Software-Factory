@@ -1,7 +1,8 @@
 """Each account folder's state against the export (docs/plugin-source.md): state.json, the host
 copy steps' pending flags and the account folders.
 
-  read_state / write_state         <root>/state.json: {sha, version, folder, exported_at, folders}
+  read_state / write_state         <root>/state.json: {sha, version, folder, exported_at, folders},
+                                   and `packs` {pack: sha} when packs are laid over (layout.matches)
   set_pending / clear_pending / pending
                                    <root>/<label>.pending: a host copy step's deferred install
   pick_folders(folders, wanted)    the account folders --folder names, and the names that are not one
@@ -30,7 +31,8 @@ def read_state(root):
         return None
     except (OSError, ValueError) as e:
         raise plugin_layout.StateError('cannot read %s: %s' % (path, e))
-    if not isinstance(data, dict) or not isinstance(data.get('folders', {}), dict):
+    if (not isinstance(data, dict) or not isinstance(data.get('folders', {}), dict)
+            or not isinstance(data.get('packs', {}), dict)):
         raise plugin_layout.StateError('%s is not a state object' % path)
     data.setdefault('folders', {})
     return data

@@ -92,7 +92,10 @@ python <kit>/optional/comfy/motion_check.py MODEL.glb|MODEL.blend --out DIR [--c
   beside it, bands them 0-4 per art-critique axis into an `axes` block, each banded number with
   a `where` (a 3x3 region of the frame, the sides touched or a direction); the framing numbers are banded only under `--framing`.
   `--sheet` scores each image alone (a Step 0 sheet, or a concept with no render yet) into
-  `<stem>_score.json` and `<stem>_sheet.html`, its tiles labelled with the bands. Its docstring
+  `<stem>_score.json` and `<stem>_sheet.html`, its tiles labelled with the bands. A score file
+  names each image relative to `--out`, with its sha256, so copy the run folder whole before
+  deleting it; each dominant colour carries its full ΔE (`de`, for `palette_de`) and its
+  `verdict` (`in` or `off`) from the hue-chroma `test` that `off_palette_share` uses. Its docstring
   defines each number; the critic's rules for the bands are skill specialty-art-critique.
 - `motion_check.py` writes `<model>_motion.json`: per clip, foot slide per contact in cm, jerk
   spikes, the share of linear keys and the worst skin gap per LOD in cm; per LOD, the triangles.

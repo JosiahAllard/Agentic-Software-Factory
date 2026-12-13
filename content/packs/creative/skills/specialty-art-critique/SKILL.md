@@ -10,8 +10,9 @@ Dispatch: analyst at the strong tier, high effort, never a worker type and never
 Score only what the inputs show.
 
 1. Inputs: style sheet, concept; builder's side-by-side (concept, render, difference); `art_score.py` numbers (its `_score.json`, an `axes` block per image); round, last gaps. Character: turnaround, filmstrips, `motion_check.py` numbers. Concept stage (no render yet): the concept is each piece itself, scored alone, at Step 0 and the picked Step 0 piece after it; the side-by-side is the `art_score.py --sheet` page; Step 0 is round 0, with no last gaps. Missing: name it, score what you can.
-2. Still axes 0-4 (0 absent/wrong, 1 weak, 2 partial, 3 good, 4 matches concept): palette; lighting, value; shape, silhouette; materials; composition, read. The `axes` block names each axis's band, from `optional/comfy/rubric.json`:
+2. Still axes 0-4 (0 absent/wrong, 1 weak, 2 partial, 3 good, 4 matches concept; at Step 0, where each piece is its own concept, 4 matches the style sheet and brief): palette; lighting, value; shape, silhouette; materials; composition, read. The `axes` block names each axis's band, from `<kit>/optional/comfy/rubric.json`:
    - A number band: the score is that band. Move it one band only by citing a visible fact and where.
+   - Palette: a `dominant` colour is on or off the palette by its `verdict` and `test` (hue and chroma, as off_palette_share), never by its `de`, which is full ΔE for palette_de.
    - `looked` on an axis rubric.json bands (palette, value, shape, composition): score by eye, at most 3, and at most its `ceiling` when it has one (a ceiling checks framing only and never sets a score).
    - Materials, which rubric.json never bands: score by eye, not capped.
    - A light direction visibly wrong, cited with where: at most 2, whatever value_diff measures; this wins over the one-band limit.

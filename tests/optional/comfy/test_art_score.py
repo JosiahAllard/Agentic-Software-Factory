@@ -3,6 +3,7 @@ from rubric.json, and the pages of both forms.
 
 usage: python -m unittest tests.optional.comfy.test_art_score -v
 """
+import hashlib
 import io
 import json
 import os
@@ -232,6 +233,30 @@ class Numbers(unittest.TestCase):
         self.assertAlmostEqual(share, 0.5, delta=0.02)
         self.assertTrue(where.startswith('top-left'), where)
 
+    def test_off_palette_where_names_the_biggest_colour_not_a_blend_of_all(self):
+        # Top-left: orange (nearest red) three times as much as cyan (nearest green); the blend of
+        # the two, #bfaf37, is a colour on neither and its nearest entry is green.
+        pal = [(200, 30, 30), (30, 30, 200), (30, 160, 30)]
+        im = self.img(60, 60, lambda x, y: ((255, 160, 0) if x < 15 else (0, 220, 220))
+                      if x < 20 and y < 20 else
+                      ((200, 30, 30) if 20 <= x < 40 and 20 <= y < 40 else GREY))
+        share, where = A.off_palette(*A.grid_maps(im)[2:], pal, 12)
+        self.assertEqual(where, 'top-left (mean #ffa000, nearest #c81e1e)')
+
+    def test_each_dominant_colour_carries_its_palette_verdict_and_test(self):
+        # Near-black ink is 12.04 from the iron entry by full CIEDE2000 (palette_de's `de`) but
+        # 5.17 by hue and chroma, the test off_palette_share uses: on the palette.
+        im = self.img(64, 64, lambda x, y: ((2, 1, 1) if x < 32 else (255, 160, 0))
+                      if 16 <= y < 48 and 8 <= x < 56 else GREY)
+        got = A.score_alone(im, [(0x2b, 0x2b, 0x33), (200, 30, 30)])
+        rows = {d['colour']: d for d in got['dominant']}
+        ink, orange = rows['#020101'], rows['#ffa000']
+        self.assertGreater(ink['de'], 12)
+        self.assertEqual((ink['verdict'], ink['hue_chroma']), ('in', 5.17))
+        self.assertEqual(ink['test'], 'hue-chroma 5.17 to #2b2b33 <= cutoff 12')
+        self.assertEqual(orange['verdict'], 'off')
+        self.assertEqual(orange['test'], 'hue-chroma 27.74 to #c81e1e > cutoff 12')
+
     def test_a_centred_disc_frames_cleanly(self):
         im = self.img(64, 64, disc(32, 32, 16, (240, 240, 240), GREY))
         nums, where = A.frame_numbers(*A.grid_maps(im)[:2])
@@ -416,6 +441,28 @@ class Cli(unittest.TestCase):
             page = f.read()
         self.assertEqual(page.count('<figure>'), 2)
         self.assertIn('composition looked (ceiling', page)
+
+    def test_the_score_file_names_each_image_from_its_own_folder_with_its_hash(self):
+        # The run folder is copied whole and then deleted: a name relative to the score file
+        # stays good in the copy, and the hash proves which image it was.
+        out = os.path.join(self.repo, 'art-run')
+        os.makedirs(out)
+        inside = os.path.join(out, 'piece.png')
+        shutil.copy(self.concept, inside)
+        code, _, _ = self.run_main('--sheet', inside, self.render, '--palette', '#c82828',
+                                   '--out', out, '--name', 'step0')
+        self.assertEqual(code, 0)
+        with open(os.path.join(out, 'step0_score.json'), encoding='utf-8') as f:
+            got = json.load(f)['images']
+        self.assertEqual([r['image'] for r in got], ['piece.png', '../render.png'])
+        with open(self.render, 'rb') as f:
+            self.assertEqual(got[1]['image_sha256'], hashlib.sha256(f.read()).hexdigest())
+        code, _, _ = self.run_main(inside, self.render, '--palette', '#c82828', '--out', out)
+        self.assertEqual(code, 0)
+        with open(os.path.join(out, 'render_score.json'), encoding='utf-8') as f:
+            got = json.load(f)
+        self.assertEqual((got['concept'], got['render']), ('piece.png', '../render.png'))
+        self.assertEqual(len(got['concept_sha256']), 64)
 
     def test_what_the_new_forms_refuse(self):
         out = os.path.join(self.repo, 'o')

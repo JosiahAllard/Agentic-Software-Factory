@@ -42,7 +42,8 @@ axis (palette; value; shape; materials; composition). A score number sets its ax
 lowest of them; a ceiling number checks framing only, is banded only under the --framing it
 names, and caps the axis instead. An axis with no score number is "looked". Each banded number
 has a `where`, a place in the frame's 3x3 regions (top-left ... bottom-right): off_palette_share,
-the region with the most off-palette pixels, their mean colour and its nearest entry; value_diff,
+the region with the most off-palette pixels, and of those the biggest group sharing one nearest
+entry, its mean colour and that entry; value_diff,
 the region of the largest luminance difference; silhouette_iou, the region where the masks
 disagree most; edge_touch, the sides touched; components, the regions of the blobs beyond the
 largest; centroid_offset, its direction from the frame centre (top ... top-left, or `centre`
@@ -53,12 +54,16 @@ DIR must be inside a git checkout (blender_run.py's --out rule). The first form 
 <STEM>_diff.png (the luminance difference, doubled, at the render's size up to 512 px),
 <STEM>_score.json and <STEM>_compare.html: concept, render and difference side by side, built by
 compare_sheet.py; STEM defaults to the render's file name. --sheet writes <STEM>_score.json
-(one result per image) and <STEM>_sheet.html, each tile labelled with its bands. Reads 8- and
+(one result per image) and <STEM>_sheet.html, each tile labelled with its bands. A score file
+names each image relative to DIR, with its sha256, so the names hold when DIR is copied whole;
+each of its dominant colours carries `de` (palette_de's full ΔE) and the verdict of
+off_palette_share's hue-chroma test, `in` or `off`, with that test written out. Reads 8- and
 16-bit PNG of any colour type, not interlaced.
 
 Exit codes: 0 written, 2 refused.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -397,6 +402,13 @@ def hue_chroma_distance(lab1, lab2):
     return delta_e((mid, lab1[1], lab1[2]), (mid, lab2[1], lab2[2]))
 
 
+def nearest_hue_chroma(colour, labs):
+    """(hue-chroma distance, entry) of the entry in `labs` [(entry, its L*a*b*)] nearest `colour`
+    by hue and chroma: the test off_palette_share applies to each pixel."""
+    lc = lab(colour)
+    return min((hue_chroma_distance(lc, lp), p) for p, lp in labs)
+
+
 def region(fx, fy):
     """The 3x3 region name of a point given as fractions (0-1) of the frame's width and height."""
     return REGIONS[min(2, int(fy * 3))][min(2, int(fx * 3))]
@@ -405,7 +417,9 @@ def region(fx, fy):
 def off_palette(sample, xy, palette, cutoff):
     """(share of `sample` [(r, g, b)] farther than `cutoff` from every palette entry by hue and
     chroma, where): `xy` holds each pixel's place as frame fractions; `where` names the region
-    holding the most off-palette pixels, their mean colour and its nearest entry, or 'none'."""
+    holding the most off-palette pixels, then of those the biggest group sharing one nearest
+    entry: its mean colour and that entry (a mean over all of them can be a colour on none and
+    name the wrong entry); 'none' when every pixel is on the palette."""
     if not sample:
         return 0.0, "none"
     stride = -(-len(sample) // OFF_SAMPLE)
@@ -414,23 +428,20 @@ def off_palette(sample, xy, palette, cutoff):
     for i in range(0, len(sample), stride):
         px = sample[i]
         seen += 1
-        d = near.get(px)
-        if d is None:
-            lc = lab(px)
-            d = near[px] = min(hue_chroma_distance(lc, lp) for _, lp in labs)
+        d, entry = near.get(px) or near.setdefault(px, nearest_hue_chroma(px, labs))
         if d > cutoff:
             off += 1
-            s = per.setdefault(region(*xy[i]), [0, 0, 0, 0])
+            groups = per.setdefault(region(*xy[i]), {})
+            s = groups.setdefault(entry, [0, 0, 0, 0])
             s[0] += 1
             s[1] += px[0]
             s[2] += px[1]
             s[3] += px[2]
     if not off:
         return 0.0, "none"
-    name, s = max(per.items(), key=lambda kv: kv[1][0])
+    name, groups = max(per.items(), key=lambda kv: sum(s[0] for s in kv[1].values()))
+    entry, s = max(groups.items(), key=lambda kv: kv[1][0])
     mean = tuple(int(round(c / s[0])) for c in s[1:])
-    lm = lab(mean)
-    entry = min(labs, key=lambda e: hue_chroma_distance(lm, e[1]))[0]
     return off / seen, "%s (mean #%02x%02x%02x, nearest #%02x%02x%02x)" % ((name,) + mean + entry)
 
 
@@ -704,11 +715,26 @@ def _measure(img, palette, threshold, rubric):
         sample = [img.px(x, y)[:3] for x, y in pts]
         xy = [((x + 0.5) / img.w, (y + 0.5) / img.h) for x, y in pts]
     de, rows = palette_distance(dominant_colours(sample, len(palette)), palette)
+    labs = [(p, lab(p)) for p in palette]
+    rows = [row + nearest_hue_chroma(row[0], labs) for row in rows]
     nums, where = frame_numbers(lum, mask)
     nums["palette_de"] = de
     nums["off_palette_share"], where["off_palette_share"] = off_palette(
         sample, xy, palette, rubric["off_palette_cutoff"])
     return nums, where, lum, mask, rows
+
+
+def _dominant(row, cutoff):
+    """One dominant colour as written: palette_de's full ΔE to its nearest entry, and the verdict
+    of off_palette_share's own test (hue-chroma to the nearest entry by it, against the cut-off),
+    so a near-black whose full ΔE passes the cut-off still reads as on the palette."""
+    colour, share, d, entry, hc, hc_entry = row
+    off = hc > cutoff
+    return {"colour": "#%02x%02x%02x" % tuple(int(round(c)) for c in colour),
+            "share": round(share, 4), "de": round(d, 2), "nearest": "#%02x%02x%02x" % entry,
+            "hue_chroma": round(hc, 2), "verdict": "off" if off else "in",
+            "test": "hue-chroma %.2f to #%02x%02x%02x %s cutoff %g" % (
+                (hc,) + hc_entry + (">" if off else "<=", cutoff))}
 
 
 def _result(nums, where, rubric, framing, threshold, rows):
@@ -717,10 +743,21 @@ def _result(nums, where, rubric, framing, threshold, rows):
     out.update(
         axes=axes(out, where, rubric, framing), framing=framing,
         off_palette_cutoff=rubric["off_palette_cutoff"], grid=GRID, threshold=threshold,
-        dominant=[{"colour": "#%02x%02x%02x" % tuple(int(round(c)) for c in colour),
-                   "share": round(share, 4), "de": round(d, 2),
-                   "nearest": "#%02x%02x%02x" % entry} for colour, share, d, entry in rows])
+        dominant=[_dominant(row, rubric["off_palette_cutoff"]) for row in rows])
     return out
+
+
+def _named(key, path, out):
+    """{key: `path` relative to `out`, the score file's folder, with / separators, key_sha256:
+    the file's hash}: the name stays good when the run folder is copied whole and deleted, and
+    the hash proves which image it was."""
+    try:
+        name = os.path.relpath(os.path.abspath(path), out)
+    except ValueError:      # another drive on Windows: no relative name
+        name = os.path.abspath(path)
+    with open(path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    return {key: name.replace(os.sep, "/"), key + "_sha256": digest}
 
 
 def score_alone(img, palette, threshold=THRESHOLD, rubric=None, framing=None):
@@ -785,7 +822,8 @@ def main(argv=None):
     w, h, rgb = difference_image(concept, render)
     with open(diff_path, "wb") as f:
         f.write(encode_png(w, h, rgb))
-    result.update(concept=args.concept, render=args.render, palette=["#%02x%02x%02x" % p for p in palette])
+    result.update(_named("concept", args.concept, out), **_named("render", args.render, out))
+    result["palette"] = ["#%02x%02x%02x" % p for p in palette]
     with open(os.path.join(out, stem + "_score.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     title = "%s: palette dE %.2f, value diff %.3f, silhouette IoU %.3f" % (
@@ -832,21 +870,21 @@ def _sheet(args):
         results = []
         for label, path in items:
             r = score_alone(read_image(path), palette, args.threshold, rubric, args.framing)
-            r.update(image=path, label=label)
-            results.append(r)
+            r.update(_named("image", path, out), label=label)
+            results.append((r, path))
     except ScoreError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, args.name + "_score.json"), "w", encoding="utf-8") as f:
         json.dump({"palette": ["#%02x%02x%02x" % p for p in palette], "framing": args.framing,
-                   "images": results}, f, indent=2)
-    tiles = compare_sheet.load([("%s: %s" % (r["label"], axes_text(r["axes"])), r["image"])
-                                for r in results])
+                   "images": [r for r, _ in results]}, f, indent=2)
+    tiles = compare_sheet.load([("%s: %s" % (r["label"], axes_text(r["axes"])), path)
+                                for r, path in results])
     with open(html_path, "w", encoding="utf-8") as f:
         f.write(compare_sheet.render(tiles, compare_sheet.default_cols(len(tiles)),
                                      "%s: each image scored alone" % args.name))
-    for r in results:
+    for r, _ in results:
         print("SCORE %s off_palette_share=%.4f | %s" % (r["label"], r["off_palette_share"],
                                                        axes_text(r["axes"])))
     print("SHEET", html_path)

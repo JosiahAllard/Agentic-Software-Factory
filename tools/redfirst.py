@@ -3,6 +3,7 @@ they go red there - red-first evidence with no in-place mutant (docs/redfirst.md
 
   redfirst.py [-C WORKTREE] --tests FILE[::FILTER] ... [--also FILE ...] [--base REV] [--head REV]
               [--log-dir DIR]
+  redfirst.py [-C CHECKOUT] --check-runners
 
   --tests   a committed test file of --head, repo-relative, optionally ::<filter>; the runner that
             takes it is the first `.kit.json` "redfirst".runners entry whose glob matches (none
@@ -13,6 +14,11 @@ they go red there - red-first evidence with no in-place mutant (docs/redfirst.md
   --base    the pre-change commit; default the merge-base of --head with <remote>/<main branch>
   --head    where the test files come from; default HEAD
   --log-dir where the logs go; default `<gate log dir>/redfirst/<stamp>-<pid>`
+  --check-runners  instead of a run: check the runners of the tree at -C (any checkout, a main
+            one included) against its tracked .NET test files, nothing run (kitlib.redfirst.coverage,
+            docs/redfirst.md "Checking runners"); takes none of --also --base --head --log-dir.
+            One line per finding (NO RUNNER, WRONG RUNNER, REFUSED, NO PROJECT), then RUNNERS OK or
+            RUNNERS BAD. Exit: 0 clean, 1 findings (not GREEN), 2 usage.
 
 -C names the task worktree (default: here); a main checkout is refused. A thin entry point: it
 parses, calls kitlib.redfirst, prints and exits. One line per selector: RED, GREEN, NONE (no test
@@ -32,6 +38,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from kitlib.redfirst import coverage as C                           # noqa: E402
 from kitlib.redfirst import run as R                                # noqa: E402
 from kitlib.redfirst import verdict as V                            # noqa: E402
 
@@ -64,12 +71,35 @@ def parse_args(argv):
     # documents -C for --help only: split_root takes it out of argv before argparse runs
     ap.add_argument('-C', dest='root', metavar='WORKTREE', default=None,
                     help='the task worktree (default: the current directory; a main checkout is refused)')
-    ap.add_argument('--tests', nargs='+', action='extend', required=True, metavar='FILE[::FILTER]')
-    ap.add_argument('--also', nargs='+', action='extend', default=[], metavar='FILE')
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--tests', nargs='+', action='extend', metavar='FILE[::FILTER]')
+    mode.add_argument('--check-runners', action='store_true',
+                      help='check "redfirst".runners against the tree at -C; nothing is run')
+    # None when not given, so --check-runners can refuse them (--tests reads their defaults)
+    ap.add_argument('--also', nargs='+', action='extend', default=None, metavar='FILE')
     ap.add_argument('--base')
-    ap.add_argument('--head', default='HEAD')
+    ap.add_argument('--head', default=None, help='default HEAD')
     ap.add_argument('--log-dir')
     return ap.parse_args(argv)
+
+
+RUN_ONLY = (('also', '--also'), ('base', '--base'), ('head', '--head'), ('log_dir', '--log-dir'))
+
+
+def check_runners(root, a):
+    """--check-runners: the exit code (kitlib.redfirst.coverage)."""
+    given = [flag for attr, flag in RUN_ONLY if getattr(a, attr) is not None]
+    if given:
+        say('usage: --check-runners takes no %s' % ', '.join(given))
+        return V.EXIT_USAGE
+    try:
+        lines, rc = C.check(os.path.abspath(root or os.getcwd()))
+    except V.Usage as e:
+        say(str(e))
+        return V.EXIT_USAGE
+    for line in lines:
+        say(line)
+    return rc
 
 
 def main(argv=None, run=None, cleanup=None, book_kw=None):
@@ -83,9 +113,11 @@ def main(argv=None, run=None, cleanup=None, book_kw=None):
         a = parse_args(rest)
     except SystemExit:                       # argparse's usage error, or --help: 0 would mean RED
         return V.EXIT_USAGE
+    if a.check_runners:
+        return check_runners(root, a)
     try:
-        plan = R.prepare(os.path.abspath(root or os.getcwd()), a.tests, a.also, a.base, a.head,
-                         a.log_dir)
+        plan = R.prepare(os.path.abspath(root or os.getcwd()), a.tests, a.also or [], a.base,
+                         a.head or 'HEAD', a.log_dir)
     except V.Usage as e:
         say(str(e))
         return V.EXIT_USAGE

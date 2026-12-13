@@ -1,6 +1,6 @@
 # redfirst
 
-`tools/redfirst.py [-C WORKTREE] --tests FILE[::FILTER] ... [--also FILE ...] [--base REV] [--head REV] [--log-dir DIR]` runs new tests against the pre-change commit and confirms they fail there: red-first evidence with no in-place mutant. `-C` defaults to the current directory; a main checkout is refused. Logic: `kitlib/redfirst` (`verdict.py` pure, `run.py` git and cleanup); the module docstrings hold the full rules. `--tests` and `--also` each take several values and may also be repeated (`--tests A --tests B` is `--tests A B`).
+`tools/redfirst.py [-C WORKTREE] --tests FILE[::FILTER] ... [--also FILE ...] [--base REV] [--head REV] [--log-dir DIR]` runs new tests against the pre-change commit and confirms they fail there: red-first evidence with no in-place mutant. `-C` defaults to the current directory; a main checkout is refused. Logic: `kitlib/redfirst` (`verdict.py` pure, `run.py` git and cleanup); the module docstrings hold the full rules. `--tests` and `--also` each take several values and may also be repeated (`--tests A --tests B` is `--tests A B`). `--check-runners`, in place of `--tests`, checks the runners and runs nothing ("Checking runners" below).
 
 - The test files must be committed at `--head` (default HEAD). They are checked out into a throwaway detached worktree at `--base`, `<main checkout>/<worktrees_dir>/redfirst-<base10>-<pid>`. The default base is the merge-base with `<remote>/<main branch>`. The caller's worktree is only read. A main checkout is refused. It reads no landing lock and does no fetch, and the branch under test need not be pushed (`tests/redfirst/test_run.py`, `Runs.test_red_with_the_landing_lock_held_and_the_head_unpushed`); `new_worktree.py` points here when it refuses a `--base` with no pushed branch.
 - `.kit.json` "redfirst".runners picks the runner. The first entry whose `glob` matches the path (case-blind) wins. Kinds:
@@ -21,7 +21,7 @@
 
   The run is at the base, so the runner script must be there, or be named with `--also`. Prefer `result`: Godot that cannot load the script or the project writes no file, which is ERROR. In exit-code mode (no `result`), exit 1 is RED only when a log line matches the runner's `assertion` regex, and INCONCLUSIVE otherwise, so a setup failure that exits 1 is never RED as long as the pattern matches only the line the script prints for a failed assertion, never its crash or setup lines ("What counts as red" below).
 - Runners not written (`kitlib/redfirst/run.py`, `runners_for`): the schema default `tests/*test_*.py`, then a python runner `<tools_dir>/*test_*.py` whose `pythonpath` is the tools folder (`"repo".tools_dir`), so a repo that keeps its tests in its tools folder needs no key. That runner imports those tests as top-level modules of the tools folder, so a test that does not import that way reports RED with the ImportError in its reason line. No glob is added when `tools_dir` is `.` or the glob equals one already listed. Written runners are used as they are; no glob is added.
-- A `--tests` path no runner takes is refused, exit 2, nothing made (`run.py`, `select` and `no_runner_text`): the refusal lists each glob tried with how many files committed at `--head` it matches, says whether the globs are the written ones or the defaults, and names `"redfirst".runners` as the key to set (`tests/redfirst/test_run.py`, `UnwrittenRunners`).
+- A `--tests` path no runner takes is refused, exit 2, nothing made (`run.py`, `select`, which finds the first runner that takes a path with `taken`, and `no_runner_text`): the refusal lists each glob tried with how many files committed at `--head` it matches, says whether the globs are the written ones or the defaults, and names `"redfirst".runners` as the key to set (`tests/redfirst/test_run.py`, `UnwrittenRunners`).
 - One line per selector: RED, GREEN, NONE (no test matched), ERROR, TIMEOUT or INCONCLUSIVE (failed, but not on an assertion: "What counts as red" below). A run that books no machine lock is killed with its whole process tree (its kill-on-close job) once it has run its limit, said on the `timeout` line: in the kit `RUN_TIMEOUT`, kit_tests' per-unit limit (300, `kitlib.tooldeps.selfrun.UNIT_TIMEOUT`); in another repo pytests' own, its `.kit.json` "tool_tests".unit_timeout as committed at the base, else that key's schema default (3600, `kitlib/config/schema.py`) (`run.py`, `run_timeout`; a value the schema refuses is exit 2). That selector is TIMEOUT, never RED or GREEN, the run ends `REDFIRST TIMEOUT - ...` with exit 3, and both lines are in `summary.txt` (`run.py`, `default_run`; `tests/redfirst/test_timeout.py`). A python test that does not import against the base is RED, with the final ImportError or ModuleNotFoundError line as its reason. A gradle or dotnet compile error is RED only when it names a copied test file; otherwise it is ERROR.
 - Every line a run prints once its log folder exists is also written to `<log folder>/summary.txt`, and the last line, `summary   <that path>`, names it: read that file, not a redirect another run may share (`run.py`, `write_summary`; `tests/redfirst/test_run.py`, `SummaryFile`). A refusal before the log folder is made writes none.
 - Cleanup runs on every exit the process controls, Ctrl-C included:
@@ -29,6 +29,26 @@
   - It puts back the base's copy of each `--also` file, then removes the tree with `kitlib.worktree.remove` (the checks and `git_remove` that `worktree_remove.py` uses), never forced.
   - A tree still held after `"redfirst".hold_wait` seconds is left in place, with the `worktree_remove.py` command that removes it.
 - Exit codes: 0 every selector RED, 1 any GREEN, 2 usage or refusal (`--help` too), 3 undecided, 4 throwaway left; 6, 8, 10, 11 or 12 when the machine lock refused the run ("The machine lock" below).
+
+## Checking runners
+
+`tools/redfirst.py [-C CHECKOUT] --check-runners` checks `"redfirst".runners` against the tree's .NET test files, statically: nothing is made or run (`kitlib/redfirst/coverage.py`; `tests/redfirst/test_coverage.py`). It takes none of `--also`, `--base`, `--head` or `--log-dir` (exit 2 when one is given).
+
+- It reads the `-C` tree's own working `.kit.json` (unlike `--tests`, which reads the main checkout's), so a branch that changes its runners is checked against them, and the runners are what `runners_for` gives (written, or the defaults). The files are the tree's `git ls-files`. Any checkout is accepted, a main checkout included: it only reads.
+- A test project is a tracked file ending `.Tests.csproj`; its test files are the tracked files ending `Tests.cs` under its folder at any depth, each in the deepest project folder that holds it. A project at the repository root holds every such file outside a deeper project.
+- For each test file, the first runner that takes it (`run.py`, `taken`, the match `--tests` uses) must be a `dotnet` runner whose `csproj` is its project. csproj paths compare case-blind, `\` read as `/` (`coverage.py`, `same_path`). One line per finding:
+  - `NO RUNNER     <file>  (project <csproj>)`: no runner takes it, so `--tests` refuses it;
+  - `WRONG RUNNER  <file>  first match <glob> (<kind>) runs <csproj or kind>, not <its csproj>`;
+  - `REFUSED       <file>  <reason>`: the first match is a runner `--tests` refuses for that file (a dotnet runner with no `csproj`, say);
+  - `NO PROJECT    runner <glob>: csproj <csproj> is no tracked file`, for every `dotnet` runner.
+- The last line is `RUNNERS OK - <n> test file(s) in <m> test project(s), <k> runner(s)` (a tree with no test project is OK) or `RUNNERS BAD - <n> finding(s); ...`. Exit: 0 clean, 1 findings (here 1 is not GREEN: `coverage.py`, `EXIT_FINDINGS`), 2 usage or a refusal (no git checkout, a `.kit.json` the schema refuses).
+
+A repository's gate runs it as a step (docs/gate-run.md "Steps"; `{here}` is the kit's tools folder):
+
+```json
+{"name": "redfirst-runners", "cmd": ["{python}", "{here}/redfirst.py", "-C", "{root}", "--check-runners"],
+ "globs": [".kit.json", "*.csproj", "*Tests.cs"], "pass": ["^RUNNERS OK - "]}
+```
 
 ## What counts as red
 

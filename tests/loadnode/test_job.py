@@ -860,8 +860,9 @@ class LandJob(Base):
 
 
 class ImportGateRecord(unittest.TestCase):
-    """gaterecord.import_gate_record around gate_ok.import_record: main's gate config at the
-    commit, the record-folder fallback, the kit-version warning and a refusal as job.RecordRefused."""
+    """gaterecord.import_gate_record around gate_ok.import_checked (main's gate config at the
+    commit and the record-folder fallback are its own: tests/records/test_gate_ok.py): the
+    default --full mode, the kit-version warning and a refusal as job.RecordRefused."""
 
     def setUp(self):
         from kitlib.gate import runner
@@ -869,11 +870,11 @@ class ImportGateRecord(unittest.TestCase):
         self.runner, self.gate_ok = runner, gate_ok
         self.seen = {}
 
-        def fake_import(root, rec, commit, ran_on, config_at, repo_name):
-            self.seen.update(root=root, commit=commit, ran_on=ran_on, config_at=config_at,
-                             repo=repo_name)
-            return 'P', dict(rec)
-        self.patch(gate_ok, 'import_record', fake_import)
+        def fake_import(root, rec, commit, ran_on, repo_name, **kw):
+            self.seen.update(root=root, commit=commit, ran_on=ran_on, repo=repo_name, kw=kw)
+            return 'P', list(self.warned)
+        self.warned = []
+        self.patch(gate_ok, 'import_checked', fake_import)
         self.patch(runner, 'kit_identity', lambda: {'commit': 'e' * 40})
 
     def patch(self, obj, name, value):
@@ -881,22 +882,20 @@ class ImportGateRecord(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_it_checks_against_main_gate_config_at_the_commit(self):
-        self.patch(self.gate_ok, 'gate_config_at', lambda top, rev: {'top': top, 'rev': rev})
+    def test_it_imports_with_the_default_full_mode(self):
         got = gaterecord.import_gate_record('T', REC, SHA, {'node': 'n'}, 'my-repo')
         self.assertEqual(got, ('P', []))
-        self.assertEqual((self.seen['root'], self.seen['commit'], self.seen['repo']),
-                         ('T', SHA, 'my-repo'))
-        self.assertEqual(self.seen['config_at'](SHA), {'top': 'T', 'rev': SHA})
+        self.assertEqual((self.seen['root'], self.seen['commit'], self.seen['ran_on'],
+                          self.seen['repo'], self.seen['kw']),
+                         ('T', SHA, {'node': 'n'}, 'my-repo', {}))
 
-    def test_a_config_that_cannot_be_read_at_the_commit_is_a_record_error(self):
-        def bad(top, rev):
-            raise self.runner.ConfigError('no .kit.json')
-        self.patch(self.gate_ok, 'gate_config_at', bad)
-        gaterecord.import_gate_record('T', REC, SHA, {}, 'my-repo')
-        with self.assertRaises(self.gate_ok.RecordError) as cm:
-            self.seen['config_at'](SHA)
-        self.assertIn('no .kit.json', str(cm.exception))
+    def test_its_warnings_come_first(self):
+        self.warned = ['the record could not go to the record folder (x); .git copy only']
+        rec = dict(REC, kit={'commit': 'f' * 40})
+        path, warnings = gaterecord.import_gate_record('T', rec, SHA, {}, 'my-repo')
+        self.assertEqual(path, 'P')
+        self.assertEqual(len(warnings), 2)
+        self.assertIn('.git copy only', warnings[0])
 
     def test_another_kit_version_is_a_warning_only(self):
         rec = dict(REC, kit={'commit': 'f' * 40})
@@ -906,19 +905,10 @@ class ImportGateRecord(unittest.TestCase):
         self.assertIn("the node's kit is at ffffffffffff and this machine's at eeeeeeeeeeee",
                       warnings[0])
 
-    def test_no_record_folder_is_the_git_copy_with_a_warning(self):
-        def no_folder(*a):
-            raise self.gate_ok.NoRecordFolder('the machine config sets no dev_drive')
-        self.patch(self.gate_ok, 'import_record', no_folder)
-        self.patch(self.gate_ok, 'legacy_path', lambda root, commit: (root, commit, 'legacy'))
-        path, warnings = gaterecord.import_gate_record('T', REC, SHA, {}, 'my-repo')
-        self.assertEqual(path, ('T', SHA, 'legacy'))
-        self.assertIn('no dev_drive', warnings[0])
-
     def test_a_refusal_is_raised_as_record_refused(self):
-        def refuse(*a):
+        def refuse(*a, **kw):
             raise self.gate_ok.RecordError('the record is not from a --full gate')
-        self.patch(self.gate_ok, 'import_record', refuse)
+        self.patch(self.gate_ok, 'import_checked', refuse)
         with self.assertRaises(job.RecordRefused) as cm:
             gaterecord.import_gate_record('T', REC, SHA, {}, 'my-repo')
         self.assertIn('not from a --full gate', str(cm.exception))

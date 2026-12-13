@@ -564,6 +564,100 @@ class ImportTest(GateOkCase):
         self.refused('names config_rev %s, not the commit itself' % first,
                      rec=self.node_record(config_rev=first))
 
+    def test_modes_widen_what_is_taken_and_full_still_needs_full(self):
+        ok = ('full', 'select', 'docs')
+        for mode in ('select', 'docs'):
+            with self.subTest(mode=mode):
+                rec = self.node_record(full=False, mode=mode, input_keys=None)
+                _path, out = gate_ok.import_record(self.repo.root, rec, self.head, RAN_ON,
+                                                   lambda rev: GATE, 'kit-test', modes=ok)
+                self.assertEqual(out['mode'], mode)
+        with self.assertRaises(gate_ok.RecordError) as cm:
+            gate_ok.import_record(self.repo.root, dict(self.node_record(), full=False), self.head,
+                                  RAN_ON, lambda rev: GATE, 'kit-test', modes=ok)
+        self.assertIn('not from a gate of mode full, select or docs', str(cm.exception))
+        with self.assertRaises(gate_ok.RecordError) as cm:
+            gate_ok.import_record(self.repo.root, self.node_record(full=False), self.head, RAN_ON,
+                                  lambda rev: GATE, 'kit-test', modes=('docs',))
+        self.assertIn('not from a gate of mode docs', str(cm.exception))
+
+    def test_the_default_modes_still_take_a_full_record_with_a_skip_step(self):
+        # the node path: only kitlib.gate.external refuses a step not run on the other machine
+        steps = list(STEPS) + [{'name': 'gpu', 'result': 'skip', 'seconds': 0.0}]
+        rec = gate_ok.build(self.repo.root, self.head, GATE, KIT, 'kit-test',
+                            '2026-10-06T10:00:00Z', steps, config_rev=self.head, full=True,
+                            input_keys=KEYS_SET)
+        _path, out = self.take(rec)
+        self.assertEqual([s['result'] for s in out['steps']][-1], 'skip')
+        with self.assertRaises(gate_ok.RecordError) as cm:
+            self.take(self.node_record(full=False, mode='select', input_keys=None))
+        self.assertIn('not from a --full gate', str(cm.exception))
+
+
+class ImportCheckedTest(GateOkCase):
+    """import_checked: import_record with the gate config read at the record's config_rev
+    (config_reader), and the .git copy with a warning when there is no record folder."""
+
+    node_record = ImportTest.node_record
+
+    def test_it_reads_the_gate_config_at_the_commit(self):
+        seen = []
+        with mock.patch.object(gate_ok, 'gate_config_at',
+                               lambda root, rev: seen.append((root, rev)) or GATE):
+            path, warnings = gate_ok.import_checked(self.repo.root, self.node_record(),
+                                                    self.head, RAN_ON, 'kit-test')
+        self.assertEqual(seen, [(self.repo.root, self.head)])
+        self.assertEqual(warnings, [])
+        self.assertEqual(gate_ok.verify(self.repo.root, self.head)[0]['ran_on'], RAN_ON)
+        self.assertEqual(path, gate_ok.record_path(self.repo.root, self.head))
+
+    def test_modes_pass_through(self):
+        rec = self.node_record(full=False, mode='docs')
+        with mock.patch.object(gate_ok, 'gate_config_at', lambda root, rev: GATE):
+            with self.assertRaises(gate_ok.RecordError):
+                gate_ok.import_checked(self.repo.root, rec, self.head, RAN_ON, 'kit-test')
+            _path, warnings = gate_ok.import_checked(self.repo.root, rec, self.head, RAN_ON,
+                                                     'kit-test', modes=('select', 'docs'))
+        self.assertEqual(warnings, [])
+        self.assertEqual(gate_ok.verify(self.repo.root, self.head)[0]['mode'], 'docs')
+
+    def test_a_config_that_cannot_be_read_at_the_commit_is_a_record_error(self):
+        from kitlib.config.types import ConfigError
+
+        def bad(root, rev):
+            raise ConfigError('no .kit.json')
+        with mock.patch.object(gate_ok, 'gate_config_at', bad):
+            read = gate_ok.config_reader(self.repo.root)
+            with self.assertRaises(gate_ok.RecordError) as cm:
+                read(self.head)
+            self.assertEqual(str(cm.exception), 'the gate config at %s: no .kit.json'
+                             % self.head[:10])
+            with self.assertRaises(gate_ok.RecordError) as cm:
+                gate_ok.import_checked(self.repo.root, self.node_record(), self.head, RAN_ON,
+                                       'kit-test')
+            self.assertIn('no .kit.json', str(cm.exception))
+
+    def test_no_record_folder_is_the_git_copy_with_a_warning(self):
+        def no_folder(kind=None):
+            raise gate_ok.NoRecordFolder('the machine config sets no dev_drive')
+        rec = self.node_record()
+        with mock.patch.object(gate_ok, 'gate_config_at', lambda root, rev: GATE), \
+                mock.patch.object(gate_ok, 'machine_dir', no_folder):
+            path, warnings = gate_ok.import_checked(self.repo.root, rec, self.head, RAN_ON,
+                                                    'kit-test')
+        self.assertEqual(path, gate_ok.legacy_path(self.repo.root, self.head))
+        self.assertTrue(os.path.isfile(path))
+        self.assertEqual(warnings, ['the record could not go to the record folder (the machine '
+                                    'config sets no dev_drive); .git copy only'])
+
+    def test_a_refusal_is_a_record_error(self):
+        with mock.patch.object(gate_ok, 'gate_config_at', lambda root, rev: GATE):
+            with self.assertRaises(gate_ok.RecordError) as cm:
+                gate_ok.import_checked(self.repo.root, self.node_record(full=False), self.head,
+                                       RAN_ON, 'kit-test')
+        self.assertIn('not from a --full gate', str(cm.exception))
+        self.assertNotIsInstance(cm.exception, gate_ok.NoRecordFolder)
+
 
 class RanOnTest(GateOkCase):
     """build/record_pass `ran_on`: a landing's merged gate checked on a load node is recorded on

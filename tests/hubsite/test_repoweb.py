@@ -32,6 +32,16 @@ class WebUrlTests(unittest.TestCase):
             with self.subTest(remote=remote):
                 self.assertIsNone(repoweb.web_url(remote))
 
+    def test_the_parse_is_kitlib_git_defaults_web_repo(self):
+        from kitlib.git import defaults
+        seen = []
+        with mock.patch.object(defaults, 'web_repo',
+                               lambda remote: seen.append(remote) or ('h.example', ['a', 'b', 'c'])):
+            self.assertEqual(repoweb.web_url('x'), 'https://h.example/a/b/c')
+        with mock.patch.object(defaults, 'web_repo', lambda remote: None):
+            self.assertIsNone(repoweb.web_url('https://github.com/o/r'))
+        self.assertEqual(seen, ['x'])
+
 
 def git(root, *args):
     out, why = cmd.run(list(args), root)

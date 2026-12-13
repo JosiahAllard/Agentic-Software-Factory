@@ -48,6 +48,9 @@ ALLOWED = {
     'kitlib/dailyfull/promote.py:main_of':
         (1, 'the branch a promotion moves and the one the staging setting is read from: main '
             'itself, never the work base'),
+    'kitlib/gate/external.py:_take':
+        (1, "the pipeline workflow is the owner's file as it is on main now, staging or not "
+            '(docs/gate-run.md "An external run")'),
     'kitlib/gate/runner.py:merged_tip':
         (1, 'neither the main branch nor the work base is gated as a branch'),
     'kitlib/guard/backlogrole.py:_landed':

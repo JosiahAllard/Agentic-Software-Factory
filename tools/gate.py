@@ -45,6 +45,12 @@
       wait for BRANCH's result record at SHA, print it; 0 pass, 1 any other verdict, 7 no record
       at that tip within S seconds. Its one write: a running record at SHA whose process died is
       finished `error` (kitlib.gate.result.finish_dead)
+  gate.py external [-C DIR] [--wait S]
+      take the gate-OK record the pipeline's run of the checkout's HEAD wrote, after the
+      coordinator pushed that reviewed tip (kitlib.gate.external, kitlib.gate.ghactions;
+      docs/gate-run.md "An external run"): 0 imported, 1 the run's latest attempt failed, 4
+      refused (nothing imported), 7 no finished run within S seconds (default 3600). It books
+      nothing on this machine and takes no run id, URL or file
   gate.py allow BRANCH --runs N --why TEXT [-C DIR]
       allow BRANCH N gate runs in all, past the branch gate budget (kitlib.gate.budget; a branch
       gate is refused (4) before booking one more): the coordinator's call, never the builder's
@@ -59,7 +65,8 @@ A `.kit.json` that still writes a retired key gets one WARNING line on stderr pe
 landing run (kitlib.config.retired_text), never in the detached --submitted landing.
 
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.gate, prints and exits.
-Exit codes (kitlib.gate): 0 OK, 1 FAILED, 2 USAGE, 3 STUCK, 4 REFUSED, 5 BUSY, 16 STOPPED; 9
+Exit codes (kitlib.gate): 0 OK, 1 FAILED, 2 USAGE, 3 STUCK, 4 REFUSED, 5 BUSY, 16 STOPPED (7:
+wait-result and external, nothing final in time); 9
 LANDED_UNGATED is retired (no landing gives it); a machine lock refusal passes its own code
 through (6, 8, 10, 11, 12); 130 Ctrl+C.
 """
@@ -99,6 +106,9 @@ from kitlib.pluginsource import layout as plugin_layout
 from kitlib.coordstate import log as coordlog                       # noqa: E402
 from kitlib.landing import lander as landmod                       # noqa: E402
 from kitlib.gate import budget, caller, detached, measure, outfile, rerun, runner  # noqa: E402
+from kitlib.gate import external as externalmod                  # noqa: E402
+from kitlib.gate import ghactions                                 # noqa: E402
+from kitlib.git import refs                                       # noqa: E402
 from kitlib.gate import result as resultmod                       # noqa: E402
 from kitlib.gate import stop as stopmod                            # noqa: E402
 from kitlib.landing import submit as submitmod                     # noqa: E402
@@ -255,6 +265,34 @@ def do_wait(argv):
     return G.OK if rec.get('verdict') == 'pass' else G.FAILED
 
 
+EXTERNAL_WAIT_S = 3600
+
+
+def external_parser():
+    p = Parser(prog='gate.py external',
+               description='Take the gate-OK record the pipeline run of this checkout\'s HEAD '
+                           'wrote (docs/gate-run.md "An external run").')
+    p.add_argument('-C', dest='root', default='.', help='the checkout whose HEAD is the tip')
+    p.add_argument('--wait', type=float, default=EXTERNAL_WAIT_S, metavar='S',
+                   help='wait up to S seconds for a finished run, then exit 7 (default %d)'
+                        % EXTERNAL_WAIT_S)
+    return p
+
+
+def do_external(argv):
+    a = external_parser().parse_args(argv)
+    if not resultmod.valid_timeout(a.wait) or a.wait is None:
+        print('USAGE: --wait is a finite number of seconds, 0 or more, not %s' % a.wait,
+              file=sys.stderr)
+        return G.USAGE
+    root = os.path.abspath(a.root)
+    tip, why = refs.head(root)
+    if not tip:
+        print('REFUSED: external gate: cannot read HEAD of %s: %s' % (root, why), file=sys.stderr)
+        return G.REFUSED
+    return emit(externalmod.take(root, tip, a.wait, ghactions.Actions(), say=say))
+
+
 def allow_parser():
     p = Parser(prog='gate.py allow',
                description='Allow BRANCH more gate runs than the branch gate budget gives '
@@ -338,6 +376,8 @@ def main(argv):
             return do_land(argv[1:])
         if argv[:1] == ['allow']:
             return do_allow(argv[1:])
+        if argv[:1] == ['external']:
+            return do_external(argv[1:])
         if argv[:1] == ['stop']:
             return do_stop(argv[1:])
         a = gate_parser().parse_args(argv)

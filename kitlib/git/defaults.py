@@ -21,6 +21,9 @@ tree's own `config.worktree` from the git dir (repo_name below).
                              common `.git`), else `root`'s own.
   git_dir(root), git_dirs(root)  the git dir, and `(gitdir, common)`, read from those files
                              (each pointer read up to 4096 bytes), or None.
+  web_repo(remote)           `(host, [owner, repo])` of a GitHub or GitLab remote URL (GitLab's
+                             groups may nest), or None: the one parse kitlib.hubsite.repoweb's
+                             web addresses and kitlib.gate.ghactions's repository both use.
 
 Anything that cannot be read is "not there": the answer falls to the next rule, never an error.
 So is a `<remote>/HEAD` naming a branch that starts with `-` or `/` or holds `..`.
@@ -30,6 +33,7 @@ therefore guard `main` as well while `.kit.json` names no main branch (Config.gu
 """
 import os
 import re
+from urllib.parse import urlsplit
 
 from . import cmd
 
@@ -214,6 +218,49 @@ def name_from_url(url):
         u = u[:-4].rstrip('/')
     tail = re.split(r'[/:]', u)[-1] if u else ''
     return tail.strip()
+
+
+_SCP = re.compile(r'^(?:[^@/\s]+@)?([^:/\s]+):(?!//)([^\s]+)$')
+_PART = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
+def _host_ok(host):
+    return host in ('github.com', 'gitlab.com') or host.startswith('gitlab.')
+
+
+def web_repo(remote):
+    """`(host, parts)` of the git remote URL `remote` (https, http, ssh://, git:// or scp-like
+    git@host:owner/repo), host lowercased and `.git` dropped, or None: a host other than
+    github.com, gitlab.com or gitlab.*, a local path, text that is no URL, or a path of other
+    than owner/repo parts (GitLab groups may nest; its own routes from `/-/` on are cut). The
+    parts are letters, digits, `.`, `_` and `-` only, never `.`, `..` or `-` alone."""
+    if not isinstance(remote, str):
+        return None
+    text = remote.strip()
+    if '://' in text:
+        try:
+            u = urlsplit(text)
+            host, path, scheme = (u.hostname or '').lower(), u.path, u.scheme.lower()
+        except ValueError:
+            return None
+        if scheme not in ('https', 'http', 'ssh', 'git'):
+            return None
+    else:
+        m = _SCP.match(text)
+        if not m:
+            return None
+        host, path = m.group(1).lower(), '/' + m.group(2).lstrip('/')
+    path = path.strip('/')
+    if path.endswith('.git'):
+        path = path[:-4]
+    parts = path.split('/')
+    deep = host.startswith('gitlab.') or host == 'gitlab.com'
+    if deep and '-' in parts:               # GitLab's own routes start at /-/: not the project
+        parts = parts[:parts.index('-')]
+    if (not _host_ok(host) or len(parts) < 2 or (not deep and len(parts) != 2)
+            or not all(_PART.match(p) and p not in ('.', '..', '-') for p in parts)):
+        return None
+    return host, parts
 
 
 def repo_name(root, remote='origin'):

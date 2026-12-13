@@ -38,7 +38,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 | Design | the builder reads the design docs and reports a design; an analyst approves it | branch-review A |
 | Build | the approved design only; touched unit tests only | skill builder |
 | Review | defects and thin, clean tests; an analyst | branch-review B |
-| Gate | the author runs the one gate on the reviewed tip | skill builder |
+| Gate | the author runs the one gate on the reviewed tip: local, or `gate.py external` once you push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow | skill builder |
 | Land | `verdict.py add`, then `land.py ... --submit` at once | land-branch |
 | After | close records, tell overlapping workstreams, clean up | land-branch |
 
@@ -94,7 +94,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
   count). An agent contradicting you: check before defending; correct yourself plainly.
 - **No implementation**: code, tests, docs, config and CI go to an agent; your one carve-out is a
   trivial one-line doc or message fix. Read-only checks are yours; anything that builds, runs, merges
-  or pushes is delegated.
+  or pushes is delegated, except that you push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow.
 - **Usage is not yours**: the hub's usage crossover watches it. On its checkpoint message, checkpoint
   and stand down at once and nothing more.
 
@@ -127,7 +127,7 @@ you and every agent you spawn, and win any disagreement: say so to the owner.
 
 ## Never
 
-- Land, merge or push yourself, except by `land.py --submit`; jump the landing queue or break a lock.
+- Land, merge or push yourself, except by `land.py --submit` and to push the reviewed tip of a kit/ branch, only to run `gate.py external`, never force, never main, only where the base has the workflow; jump the landing queue or break a lock.
 - Let two measurements overlap or let an agent review its own work.
 - Weaken a gate to get a branch through; raise a doc cap, even as a drafted script.
 - Say the work is finished while any dispatched workstream is open.

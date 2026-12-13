@@ -197,6 +197,7 @@ class GateCommand(TipCase):
         gate_py, _, first = self.refusal()
         self.assertTrue(same_path(gate_py, os.path.join(S.kit_live(), 'tools', 'gate.py')), gate_py)
         self.assertIn(GATE_FIRST, first)
+        self.assertNotIn(' external -C ', first)       # no pipeline workflow at the base
 
     def test_another_repository_behind_its_base_is_not_told_to_merge(self):
         # the running kit's gate.py writes `full` whatever the branch holds
@@ -229,6 +230,15 @@ class GateCommand(TipCase):
         self.assertIn(MERGE_FIRST % (self.main[:10], BRANCH), first)
         self.assertIn('then gate the merge and land that tip: python', first)
         self.assertNotIn(GATE_FIRST, first)
+
+    def test_a_base_with_the_pipeline_workflow_also_names_gate_py_external(self):
+        self.repo.write('.github/workflows/kit-gate.yml', 'on: push\n')
+        self.main = self.repo.commit('the pipeline', '.github/workflows/kit-gate.yml')
+        self.repo.git('push', '-q', 'origin', 'main')
+        gate_py, wt, first = self.refusal()
+        self.assertIn(GATE_FIRST, first)
+        self.assertIn('once the coordinator has pushed that reviewed tip', first)
+        self.assertIn('python "%s" external -C "%s"' % (gate_py, wt), first)
 
 
 class NoFullStep(TipCase):

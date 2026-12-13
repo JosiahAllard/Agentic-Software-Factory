@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -61,7 +62,7 @@ LISTED = '\n'.join([
     'deps Host | Wire',
     'deps Host.Tests | Host',
     'deps Ui.Tests | Wire',
-    'deps Ui.Tests | Host.Tests | transitional: compiles its TestSupport; SOME-RECORD',
+    'deps Ui.Tests | Host.Tests | transitional: compiles its TestSupport; EX-RECORD',
     'deps-stage refuse',
     ''])
 
@@ -162,6 +163,13 @@ class Edges(unittest.TestCase):
         self.assertEqual(errors, ["node/Stray/Stray.csproj: a csproj that is no C# piece's <dir>/<id>.csproj (add its "
                                   'piece to the pieces table (.kit.json "pieces"), and its piece and deps lines)',
                                   'Host: a C# piece with no tracked Host.csproj'])
+
+    def test_an_msbuild_property_item_or_metadata_form_in_an_include_is_not_checked(self):
+        for form in ('$(SolutionDir)src/B/B.csproj', '@(Refs)', '%(Identity).csproj', 'x/$(Configuration)/B.csproj'):
+            with self.subTest(form), self.assertRaisesRegex(D.DepsError, re.escape(form)):
+                D.csproj_edges('<ProjectReference Include="%s" />' % form, 'x/H')
+        with self.assertRaisesRegex(D.DepsError, re.escape('$(SolutionDir)')):
+            D.csproj_edges('<Compile Include="A.cs;$(SolutionDir)B.cs" />', 'x/H')
 
     def test_a_compile_item_in_its_own_folder_is_no_edge(self):
         refs, compiles = D.csproj_edges(FILES['node/Host.Tests/Host.Tests.csproj'], 'node/Host.Tests')
@@ -286,7 +294,7 @@ class Rule(unittest.TestCase):
     def test_an_unlisted_probe_or_link_edge_is_an_unlisted_edge(self):
         errors, _ = planted(LISTED.replace('deps ids | api | test-only: the class-init probe\n', '')
                             .replace('deps Ui.Tests | Host.Tests | transitional: compiles its TestSupport; '
-                                     'SOME-RECORD\n', ''))
+                                     'EX-RECORD\n', ''))
         self.assertEqual([e.split(':')[0] for e in errors], ['ids -> api', 'Ui.Tests -> Host.Tests'])
 
     def test_a_listed_dep_the_build_lost_fails_at_either_stage(self):
@@ -377,6 +385,19 @@ class OneLanguageTrees(unittest.TestCase):
         with self.assertRaisesRegex(D.DepsError, 'src/Directory.Build.props'):
             D.run(DOTNET_CONF, DOTNET_TABLE, listed, read)
 
+    def test_run_passes_the_probe_and_test_configs_on_the_mixed_tree(self):
+        # Without the probe, ids -> api is a listed edge the build lacks; without test_configs,
+        # its test-only note contradicts the classInitProbe configuration.
+        files = dict(FILES, **{'lists.txt': LISTED})
+        conf = {'lists': 'lists.txt', 'probe': PROBE, 'test_configs': ['classInitProbe']}
+        self.assertEqual(self.run_tree(TABLE, files, conf), ([], []))
+
+    def test_run_reports_a_tracked_csproj_that_is_no_piece_s(self):
+        files = dict(DOTNET_FILES, **{'src/Stray/Stray.csproj': proj()})
+        errors, _ = self.run_tree(DOTNET_TABLE, files, DOTNET_CONF)
+        self.assertEqual(errors, ["src/Stray/Stray.csproj: a csproj that is no C# piece's <dir>/<id>.csproj (add its "
+                                  'piece to the pieces table (.kit.json "pieces"), and its piece and deps lines)'])
+
     def test_a_lists_entry_naming_an_unknown_piece_is_not_checked(self):
         with self.assertRaisesRegex(D.DepsError, 'ghost'):
             self.run_tree(GRADLE_TABLE, GRADLE_FILES, {'lists': {'piece': 'ghost', 'path': 'lists.txt'}})
@@ -436,6 +457,15 @@ class Tool(unittest.TestCase):
         self.assertIn('module_deps: WARN  App -> Core: a build edge no deps line lists', out)
         self.assertIn('module_deps: ERROR  Core -> App: listed, but the build has no such edge', out)
         self.assertIn('module_deps: FAIL (1 errors, 1 warnings)', out)
+
+    def test_exit_0_when_an_unlisted_edge_only_warns(self):
+        self.repo.write('deps.txt', 'piece Core\npiece App\ndeps-stage warn\n')
+        self.config()
+        code, out = self.cli()
+        self.assertEqual(code, 0, out)
+        self.assertIn('module_deps: WARN  App -> Core: a build edge no deps line lists', out)
+        self.assertNotIn('module_deps: ERROR', out)
+        self.assertIn('module_deps: OK (2 pieces, 1 warnings)', out)
 
     def test_exit_2_when_not_checked(self):
         self.config(deps=None)

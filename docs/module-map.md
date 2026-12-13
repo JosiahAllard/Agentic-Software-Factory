@@ -459,8 +459,9 @@ Edges read: `project(":x")`, `project(path = ":x")` (with `configuration = ...` 
 the root `build.gradle.kts`'s `subprojects { }` and `allprojects { }` blocks; comments and
 strings are no code. A csproj's ProjectReference and Compile Includes, single- or double-quoted,
 with each Directory.Build.props on its search (a `link` edge: a Compile item in another C#
-project's folder). Any other `project(...)` or apply form is NOT CHECKED, so a new form is read,
-not skipped.
+project's folder). Any other `project(...)` or apply form, and an Include holding a `$(`, `@(`
+or `%(` form other than a leading `$(MSBuildThisFileDirectory)`, is NOT CHECKED, so a new form
+is read, not skipped.
 
 Findings, each an error unless it says otherwise: a malformed piece, deps or deps-stage line
 (with its line number); no deps-stage line; a code piece with no piece line; a piece or deps line

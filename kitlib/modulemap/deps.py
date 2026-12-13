@@ -21,6 +21,8 @@ gradle and dotnet. The forms read, and no others:
   `allprojects { }` blocks, and in the scripts those apply, are every module's; so are those
   blocks in a script the root applies. Its other edges are the root project's, which is no piece;
 - a csproj: ProjectReference and Compile Includes, single- or double-quoted, its XML comments out;
+  an Include holding a `$(`, `@(` or `%(` form other than a leading `$(MSBuildThisFileDirectory)`
+  raises DepsError;
 - Directory.Build.props: the same, from each one in the project's folder or above it that the
   file list has, as if in the csproj (a relative Include is the project's,
   `$(MSBuildThisFileDirectory)` the props file's). No Condition is evaluated.
@@ -241,6 +243,9 @@ def gradle_configs(build_text, own, applied_texts=(), probe=None):
 
 # ---- csproj -----------------------------------------------------------------------------------
 
+# A property, item or metadata form: read literally it names no file, so the edge would drop.
+MSBUILD_FORM = re.compile(r'[$@%]\(')
+
 def csproj_edges(text, proj_dir, file_dir=None):
     """(the repo-relative paths of its ProjectReference csprojs, of its Compile items) in a csproj
     or a props file's `text`, resolved against the project's folder `proj_dir`, and
@@ -250,9 +255,11 @@ def csproj_edges(text, proj_dir, file_dir=None):
 
     def resolve(inc):
         inc = inc.replace('\\', '/')
-        if inc.startswith(THIS_FILE_DIR):
-            return posixpath.normpath(posixpath.join(proj_dir if file_dir is None else file_dir,
-                                                     inc[len(THIS_FILE_DIR):]))
+        rest = inc[len(THIS_FILE_DIR):] if inc.startswith(THIS_FILE_DIR) else inc
+        if MSBUILD_FORM.search(rest):
+            raise DepsError('Include="%s": an MSBuild $( ), @( ) or %%( ) form module_deps cannot resolve' % inc)
+        if rest is not inc:
+            return posixpath.normpath(posixpath.join(proj_dir if file_dir is None else file_dir, rest))
         return posixpath.normpath(posixpath.join(proj_dir, inc))
 
     def includes(tag):

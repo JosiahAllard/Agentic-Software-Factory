@@ -24,6 +24,7 @@ Low-level design of `kitlib/pytests`, `kitlib/tooldeps`, `kitlib/ci` and `kitlib
 | `tooldeps/linuxvm.py` | A test run on the reference VM (`tools/linux_vm.py`): the lock booking, the VM started and stopped round it, the sync, run and collect, and the sweep (docs/linux-support-plan.md) |
 | `ci/ratchet.py` | The ratchet |
 | `redfirst/run.py`, `verdict.py` | The red-first run; its pure parts |
+| `redfirst/coverage.py` | `redfirst.py --check-runners`: the runners against a tree's .NET test files, nothing run |
 
 ## State
 

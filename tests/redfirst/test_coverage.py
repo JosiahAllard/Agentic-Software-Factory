@@ -44,8 +44,8 @@ class Findings(unittest.TestCase):
                           ['WRONG', 'RUNNER', 'b/B.Tests/Sub/ZTests.cs']])
 
     def test_first_match_of_another_kind_is_wrong(self):
-        py = {'glob': 'b/*', 'kind': 'command', 'command': ['x', '{path}']}
-        lines, _ = C.findings([A, py, B], FILES)
+        other = {'glob': 'b/*', 'kind': 'command', 'command': ['x', '{path}']}
+        lines, _ = C.findings([A, other, B], FILES)
         self.assertEqual(len(lines), 2)
         self.assertTrue(all(line.startswith('WRONG RUNNER') and 'a command runner' in line
                             for line in lines))

@@ -464,13 +464,13 @@ class PackSourceTest(Base):
     def test_the_folder_name_is_the_sha_alone_or_a_digest_of_every_sha(self):
         sha = 'a' * 40
         self.assertEqual(plugin_layout.folder_name(sha), sha[:12])
-        self.assertEqual(plugin_layout.folder_name(sha, {}), sha[:12])
-        one = plugin_layout.folder_name(sha, {'creative': 'b' * 40})
+        self.assertEqual(plugin_layout.folder_name(sha, packs={}), sha[:12])
+        one = plugin_layout.folder_name(sha, packs={'creative': 'b' * 40})
         self.assertRegex(one, r'^[0-9a-f]{12}$')
         self.assertNotEqual(one, sha[:12])
-        self.assertNotEqual(one, plugin_layout.folder_name(sha, {'creative': 'c' * 40}))
-        self.assertEqual(plugin_layout.folder_name(sha, {'a': 'b' * 40, 'z': 'c' * 40}),
-                         plugin_layout.folder_name(sha, {'z': 'c' * 40, 'a': 'b' * 40}))
+        self.assertNotEqual(one, plugin_layout.folder_name(sha, packs={'creative': 'c' * 40}))
+        self.assertEqual(plugin_layout.folder_name(sha, packs={'a': 'b' * 40, 'z': 'c' * 40}),
+                         plugin_layout.folder_name(sha, packs={'z': 'c' * 40, 'a': 'b' * 40}))
 
     def test_no_key_is_the_kit_main_alone(self):
         src = plugin_export.sources(self.k.kit, self.s)

@@ -64,6 +64,16 @@ class TwoFilesTest(_PmRepo):
         self.write(self.policy, {'owner_email': 'owner@example.invalid'})
         self.refused('%s: owner_email belongs in %s, not here' % (self.policy, self.local))
 
+    def test_the_pack_checkouts_are_this_machines_own(self):
+        """plugin_packs (docs/plugin-source.md "Packs from their own repository") names paths on
+        this machine: read from local.json, refused in the tracked config.json."""
+        packs = {'creative': os.path.join(self.pm, 'pack')}
+        self.write(self.local, {'plugin_packs': packs})
+        self.assertEqual(user.user_config(self.home)['plugin_packs'], packs)
+        os.remove(self.local)
+        self.write(self.policy, {'plugin_packs': packs})
+        self.refused('%s: plugin_packs belongs in %s, not here' % (self.policy, self.local))
+
     def test_a_policy_key_in_local_json_is_refused_naming_its_file(self):
         self.write(self.local, {'guard_mcp_prefix': 'mcp__x'})
         self.refused('%s: guard_mcp_prefix belongs in %s, not here' % (self.local, self.policy))

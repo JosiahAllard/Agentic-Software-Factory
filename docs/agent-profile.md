@@ -35,8 +35,12 @@ every landing, then submits it. Before a landing, per branch, from the main chec
 `python tools/verdict.py add -C <repo> --branch <branch> --tip <sha> --verdict LAND ...`
 (docs/gate-landing-policy.md "Strict paths"), then `python tools/land.py <branch> --expect-tip <sha> --reviewed-by <reviewer id> --submit` (the verdict's reviewer_id), then
 the `gate.py wait-result ... --kind land` command it prints, kept running in the background. A lander
-role may do the submit, wait and report for the coordinator. No agent merges or pushes, and no
-expected-main hash is given: a detached process books its turn in the machine lock (the landing
+role may do the submit, wait and report for the coordinator. No agent merges or pushes, except
+that the coordinator may push the reviewed tip of a kit/ branch, only to run `gate.py external`,
+never force, never main, only where the base has the workflow (docs/gate-run.md "An external
+run"): the guard checks pushes to main only, so this text and the owner's `.claude` allow rule
+are the whole limit. No expected-main hash is given: a detached process books its turn in the
+machine lock (the landing
 queue), so submitted landings merge in ticket order, each onto the main it finds; it gates the merge
 in its own landing tree and pushes only when green (docs/gate-landing.md "Landing"). Success: a `RESULT pass
 land` line with `LANDED `. `CONFLICT <branch> with main <sha>: the author merges main` goes back to

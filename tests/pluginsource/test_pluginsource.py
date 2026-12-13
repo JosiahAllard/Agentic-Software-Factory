@@ -903,7 +903,7 @@ class SafePathTest(unittest.TestCase):
     def test_safe_rel(self):
         for good in ('a/b.txt', 'CONFIG.md', 'console/x.py', 'a/com10.txt', 'nullable.txt'):
             self.assertTrue(plugin_export._safe_rel(good), good)
-        for bad in ('a\\b.txt', 'CON', 'con.txt', 'a/nul', 'a/Com1.json', 'LPT9.x.y', 'aux ',
+        for bad in ('a\\b.txt', 'CON', 'con.txt', 'a/nul', 'a/Com1.json', 'LPT9.x.y', 'aux ', 'a/CONIN$', 'com0.txt',
                     'a/b.', 'a/b ', '../x', 'a//b', 'c:x', '/abs'):
             self.assertFalse(plugin_export._safe_rel(bad), bad)
 

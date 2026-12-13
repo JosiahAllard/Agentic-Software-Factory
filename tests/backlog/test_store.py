@@ -1260,5 +1260,14 @@ class ReplaceRetry(unittest.TestCase):
         self.assertFalse(lock.held)
 
 
+class IdRefusalTest(unittest.TestCase):
+    def test_a_windows_device_name_is_refused_as_an_id(self):
+        snap = mock.Mock(by_id={})
+        snap.rules.id_error.return_value = None
+        for rid in ('con', 'COM1.x', 'com0'):
+            self.assertIn('Windows device name', store_read.id_refusal(snap, rid), rid)
+        self.assertIsNone(store_read.id_refusal(snap, 'console'))
+
+
 if __name__ == '__main__':
     unittest.main()

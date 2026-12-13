@@ -64,6 +64,7 @@ import tempfile
 import time
 from fnmatch import fnmatchcase
 
+from kitlib.fs import names
 from kitlib.loadnode import box, frames, registry, remote
 
 EXIT_USAGE, EXIT_BUSY, EXIT_LOST, EXIT_NODE, EXIT_ARTIFACTS, EXIT_AFTER_START = 2, 6, 9, 10, 13, 14
@@ -72,8 +73,6 @@ REATTACH_S = 120
 BACKOFF = (2, 4, 8, 16, 30)
 PUSH_TIMEOUT_S = 1800
 CALL_TIMEOUT_S = 300                     # start makes a worktree: a big repository takes a while
-WIN_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'} | {
-    '%s%d' % (p, i) for p in ('COM', 'LPT') for i in range(10)}
 
 Checkout = collections.namedtuple('Checkout', 'top sha dirty')
 
@@ -160,7 +159,7 @@ def artifact_path_ok(p):
     for part in p.split('/'):
         if not part or part in ('.', '..') or part.lower() == '.git':
             return False
-        if part[-1] in '. ' or part.split('.')[0].upper() in WIN_RESERVED:
+        if part[-1] in '. ' or names.device_name(part):
             return False
         if any(c in part for c in '<>"|?*') or re.search(r'~\d', part):
             return False

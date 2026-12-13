@@ -5,13 +5,25 @@ from kitlib.fs import names
 
 
 class DeviceNameTest(unittest.TestCase):
+    def test_the_list_is_the_merged_strictest_set(self):
+        expected = {'con', 'prn', 'aux', 'nul', 'conin$', 'conout$'}
+        for stem in ('com', 'lpt'):
+            expected |= {stem + d for d in '0123456789\u00b9\u00b2\u00b3'}
+        self.assertEqual(names.DEVICES, expected)
+
+    def test_a_stricter_name_is_a_device(self):
+        for segment in ('com0', 'LPT0.x', 'CONIN$', 'conout$.txt', 'COM\u00b9', 'lpt\u00b3.a',
+                        'con .txt'):
+            with self.subTest(segment=segment):
+                self.assertTrue(names.device_name(segment))
+
     def test_a_device_stem_is_a_device_whatever_its_case_or_extension(self):
         for segment in ('con', 'CON', 'con.txt', 'com1.tar.gz', 'Lpt9', 'nul.'):
             with self.subTest(segment=segment):
                 self.assertTrue(names.device_name(segment))
 
     def test_a_name_that_only_starts_like_one_is_not(self):
-        for segment in ('console', 'icon.png', 'com10', 'com0', 'xcon', 'aux_', 'v1.con'):
+        for segment in ('console', 'icon.png', 'com10', 'xcon', 'conin', 'com$', 'aux_', 'v1.con'):
             with self.subTest(segment=segment):
                 self.assertFalse(names.device_name(segment))
 

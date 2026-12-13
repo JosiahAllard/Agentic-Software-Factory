@@ -22,6 +22,7 @@ import re
 
 from kitlib import content as kcontent
 from kitlib import platform as kitplatform
+from kitlib.fs import names
 from kitlib.git import batch, cmd, refs, repo
 from kitlib.host import registry
 from kitlib.pluginsource import layout as plugin_layout
@@ -45,8 +46,6 @@ _PACK_MANIFEST = re.compile(r'^(hosts/[a-z][a-z0-9-]*/shell/packs/([a-z][a-z0-9-
 # ${PLUGIN_ROOT}), which the host replaces with that root, then a /.
 PLUGIN_ROOT_ARG = re.compile(r'^\$\{(?:[A-Z][A-Z0-9_]*_)?PLUGIN_ROOT\}/')
 LEFT_OUT = 'tests'                   # the top-level folder export leaves out
-_RESERVED = frozenset(['CON', 'PRN', 'AUX', 'NUL'] + ['COM%d' % i for i in range(1, 10)]
-                      + ['LPT%d' % i for i in range(1, 10)])
 _VERSION = re.compile(rb'("version"\s*:\s*")([^"\\]*)(")')
 _BOM = b'\xef\xbb\xbf'
 
@@ -130,7 +129,7 @@ def _safe_rel(path):
     for p in path.split('/'):
         if p in ('', '.', '..') or p[-1] in '. ':
             return False
-        if p.split('.')[0].rstrip(' ').upper() in _RESERVED:
+        if names.device_name(p):
             return False
     return True
 

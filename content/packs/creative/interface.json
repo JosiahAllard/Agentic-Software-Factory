@@ -1,0 +1,42 @@
+{
+  "about": "The creative pack's one interface with the kit core (docs/content.md \"The pack's interface\"). tests/content/test_packs.py fails on a link not named here and on an entry nothing uses.",
+  "files": [
+    "optional/comfy/",
+    "kitlib/blendermcp/",
+    "kitlib/comfymcp/",
+    "mcp/blender_server.py",
+    "mcp/comfy_server.py",
+    "hosts/codex/shell/mcp/blender_server.py",
+    "hosts/codex/shell/mcp/comfy_server.py",
+    "hosts/claude/shell/packs/creative/",
+    "knowledge/asset-generation/",
+    "docs/blender-mcp.md",
+    "docs/comfy-mcp.md",
+    "tests/blendermcp/",
+    "tests/comfymcp/",
+    "tests/optional/comfy/",
+    "tests/knowledge/"
+  ],
+  "names": ["blendermcp", "comfymcp", "optional/comfy", "asset-generation", "blender_server", "comfy_server",
+            "pm-kit-creative", "packs/creative"],
+  "uses": {
+    "imports": ["kitboot", "winproc", "kitlib", "kitlib.config", "kitlib.fs", "kitlib.git", "kitlib.guard",
+                "kitlib.lock", "kitlib.mcpwire", "kitlib.platform", "kitlib.proc",
+                "tests.gitfixture", "tests.home", "tests.lock", "tests.platforms", "tests.realgit", "tests.shipped"],
+    "scripts": ["kitboot.py", "machine_lock.py", "procwatch.py", "winproc.py"],
+    "skills": ["builder", "machine-lock-run"]
+  },
+  "used_by": [
+    {"path": "hosts/claude/adapter/content.py", "why": "renders the pack plugin's manifest, its servers and the session settings that cut them"},
+    {"path": "hosts/codex/adapter/content.py", "why": "renders mcp.json's blender and comfy entries"},
+    {"path": "kitlib/host/registry.py", "why": "PACK_PLUGINS: the pack plugin's id"},
+    {"path": "kitlib/config/schema.py", "why": ".kit.json packs.creative: the pack's on/off switch"},
+    {"path": "kitlib/guard/rolepolicy.py", "why": "rule role-blender: the write tools by their literal names",
+     "holds": ["'blender_exec'", "'blender_render'", "'comfy_'"]},
+    {"path": "kitlib/machinesetup/links.py", "why": "machine setup links tools/comfy and knowledge/asset-generation"},
+    {"path": "content/skills/coordinator-dispatch/SKILL.md", "why": "the dispatch skill is the core's one door to the pack"},
+    {"path": "content/skills/coordinator-dispatch/creative.md", "why": "the creative brief, read only when one is written"},
+    {"path": "content/skills/machine-lock-run/SKILL.md", "why": "lists the pack's lock wrappers"},
+    {"path": "templates/common/agent-profile.TEMPLATE.md", "why": "the repo profile's creative library path"}
+  ]
+}

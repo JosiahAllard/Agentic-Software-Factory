@@ -1,5 +1,5 @@
 """kitlib.blendermcp.server: the tools, their argument checks and results, over a stand-in bridge;
-the snippets of kitlib.blendermcp.codes compile; and mcp/blender_server.py as a process."""
+the snippets of kitlib.blendermcp.codes compile; and each host's entry as a process."""
 import io
 import json
 import os
@@ -14,9 +14,12 @@ from unittest import mock
 
 from kitlib.blendermcp import SERVER_NAME, TOOL_NAMES, codes, server
 from kitlib.blendermcp.instance import BridgeError
+from kitlib.guard import rolepolicy
 from tests.lock.helpers import REPO, clean_env
 
 ENTRY = os.path.join(REPO, 'mcp', 'blender_server.py')
+# The entry scripts the hosts' manifests start: Claude's creative pack and Codex's mcp.json.
+ENTRIES = ('mcp/blender_server.py', 'hosts/codex/shell/mcp/blender_server.py')
 
 
 class StubBridge:
@@ -143,8 +146,8 @@ class Tools(unittest.TestCase):
 
 
 class EntryPoint(unittest.TestCase):
-    """mcp/blender_server.py as a process: it boots, lists its tools and lists no Blender with no
-    Blender and no lock (both are first touched by blender_open), and exits when stdin ends."""
+    """Each host's entry (ENTRIES) as a process: it boots, lists its tools and lists no Blender with
+    no Blender and no lock (both are first touched by blender_open), and exits when stdin ends."""
 
     def test_it_lists_its_tools_and_exits_at_the_end_of_stdin_starting_no_blender(self):
         tmp = tempfile.mkdtemp()
@@ -157,20 +160,32 @@ class EntryPoint(unittest.TestCase):
                     {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
                     {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call',
                      'params': {'name': 'blender_list', 'arguments': {}}}]
-        p = subprocess.run([sys.executable, ENTRY],
-                           input=''.join(json.dumps(r) + '\n' for r in requests),
-                           capture_output=True, text=True, encoding='utf-8', cwd=tmp, timeout=60,
-                           env=clean_env(PM_KIT_BLENDER=nowhere),
-                           creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        self.assertEqual(p.returncode, 0, p.stderr)
-        replies = [json.loads(line) for line in p.stdout.splitlines()]
-        self.assertEqual([r.get('id') for r in replies], [1, 2, 3], p.stdout)
-        self.assertEqual(replies[0]['result']['serverInfo']['name'], SERVER_NAME)
-        self.assertEqual(tuple(t['name'] for t in replies[1]['result']['tools']), TOOL_NAMES)
-        listed = replies[2]['result']
-        self.assertFalse(listed['isError'], listed)
-        self.assertEqual(listed['structuredContent'], {'ok': True, 'open': [], 'ended': []})
-        self.assertFalse(os.path.exists(nowhere))
+        for rel in ENTRIES:
+            with self.subTest(rel=rel):
+                p = subprocess.run([sys.executable, os.path.join(REPO, *rel.split('/'))],
+                                   input=''.join(json.dumps(r) + '\n' for r in requests),
+                                   capture_output=True, text=True, encoding='utf-8', cwd=tmp, timeout=60,
+                                   env=clean_env(PM_KIT_BLENDER=nowhere, PM_KIT_ROOT=REPO),
+                                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                self.assertEqual(p.returncode, 0, p.stderr)
+                replies = [json.loads(line) for line in p.stdout.splitlines()]
+                self.assertEqual([r.get('id') for r in replies], [1, 2, 3], p.stdout)
+                self.assertEqual(replies[0]['result']['serverInfo']['name'], SERVER_NAME)
+                self.assertEqual(tuple(t['name'] for t in replies[1]['result']['tools']), TOOL_NAMES)
+                listed = replies[2]['result']
+                self.assertFalse(listed['isError'], listed)
+                self.assertEqual(listed['structuredContent'], {'ok': True, 'open': [], 'ended': []})
+                self.assertFalse(os.path.exists(nowhere))
+
+    def test_the_codex_mcp_json_serves_this_server_by_its_name(self):
+        """The Codex adapter writes the name as a literal; the rendered mcp.json must match it."""
+        with open(os.path.join(REPO, 'hosts', 'codex', 'shell', 'mcp.json'), encoding='utf-8') as f:
+            s = json.load(f)['mcpServers'][SERVER_NAME]
+        self.assertEqual(s['args'], [ENTRIES[1]])
+
+    def test_the_guard_names_the_write_tools(self):
+        """rolepolicy names the tools that run Python or write files without importing this package."""
+        self.assertLessEqual(set(rolepolicy.BLENDER_WRITES), set(TOOL_NAMES))
 
     def test_the_creative_pack_plugin_starts_this_server(self):
         pack = os.path.join(REPO, 'hosts', 'claude', 'shell', 'packs', 'creative')

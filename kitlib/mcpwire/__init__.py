@@ -1,5 +1,5 @@
 """The stdio JSON-RPC 2.0 wire and MCP tool shell every kit MCP server shares (kitlib.lockmcp,
-kitlib.hubmcp, kitlib.blendermcp, kitlib.comfymcp): the response shapes, the line loop, the
+kitlib.hubmcp and a pack's servers): the response shapes, the line loop, the
 argument check and the MCP methods. What each tool does is its server's own.
 
 serve(server, rfile, wfile) reads one JSON message per line from rfile (binary), passes each to

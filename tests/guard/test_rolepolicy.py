@@ -785,10 +785,6 @@ class BlenderMcp(Base):
                                     agent_role='test-runner'), self.w.ctx())
         self.assertEqual((d.verdict, d.rule), ('deny', 'role-blender'))
 
-    def test_the_names_are_the_bridges(self):
-        from kitlib import blendermcp
-        self.assertLessEqual(set(rolepolicy.BLENDER_WRITES), set(blendermcp.TOOL_NAMES))
-
     def test_comfy_generating_tools_are_refused_to_the_no_edit_roles(self):
         for role in ('reviewer', 'test-runner', 'lander'):
             with self.subTest(role=role):
@@ -799,10 +795,6 @@ class BlenderMcp(Base):
     def test_comfy_check_passes_and_a_write_role_generates(self):
         self.allowed(self.mcp('comfy_check', 'reviewer', server='comfy'))
         self.allowed(self.mcp('comfy_template', 'senior-worker', server='comfy'))
-
-    def test_the_comfy_names_are_the_servers(self):
-        from kitlib import comfymcp
-        self.assertEqual(rolepolicy.COMFY_WRITES, comfymcp.WRITE_TOOLS)
 
 
 class Switch(unittest.TestCase):

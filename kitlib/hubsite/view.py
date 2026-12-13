@@ -60,7 +60,7 @@ The known limit (accepted): a site's script can open a same-origin page in a pop
 DOM, since CSP does not govern a popup's navigation. At its worst that reads the files of the
 other projects the reviewer may see and, through Access's identity page, the reviewer's
 identity, email included. Only the owner and the agents publish sites; the owner guide
-(docs/demo-remote-access.md "Hosted sites") says to upload only sites he trusts.
+(docs/demo-remote-access.md "Hosted sites") says to upload only sites the owner trusts.
 
 Credentials: as the demo listener's (kitlib.hubsite.demo "Credentials"): via_header False, the
 gate reads only tunnel.HEADER, the handler reads only Service-Worker, and the access line holds

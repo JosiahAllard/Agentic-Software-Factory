@@ -311,6 +311,17 @@ throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
   0) and `policy.cli_role()` was None, in both scenarios. Only `codex.exe` as the server's direct
   parent was seen.
 
+Re-run on Windows with the F7 wiring (T-725, T-746, T-749):
+
+- `fwd` (T-725 command 1) showed `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` set, and the kit servers
+  ran outside the Codex sandbox. This answers Q-2581.
+- A marked Codex coordinator from `launch.py start --host codex` widened a record's scope through
+  `kit-records` `backlog_set` and got SET (T-749, 2026-12-12; data commit 7c41dc5c60, its Session
+  trailer naming the codex coordinator). The earlier refusal of an owner-only price change (T-746)
+  also showed role `coordinator`.
+- The Linux canary has not run (owner-run). `kit-records` is served on Linux only if it shows the
+  server outside the sandbox.
+
 ## Not verified
 
 - A Claude session and its subagents share each plugin server process.
@@ -459,8 +470,8 @@ only parsing and printing.
   (`kit_write_call`), and `kit-mcp-grant` and the server's ceiling judge the call after it; an
   unmarked chat keeps the read server only. The canary's forwarding server forwards the manifest's
   `kit-records` list (`mcp_canary.FWD_ENV_VARS`), so a re-run checks it (tests/codex/test_guard.py
-  `Tools`, test_content.py, test_mcp_canary.py). Not yet observed: a live Codex session's
-  `kit-records` call (the owner's canary re-run).
+  `Tools`, test_content.py, test_mcp_canary.py). Observed live on Windows ("Observed by the Codex
+  canary", re-run).
 - **F8 Builder git tools** (after F0 confirms Q1's condition and after F7, the Codex wiring): commit
   and sync_base as typed tools for Codex builders.
   Built: the `kit-git` server (kitlib/kitmcp/git.py) with `commit` and `sync_base`, each the CLI's

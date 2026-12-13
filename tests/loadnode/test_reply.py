@@ -43,9 +43,9 @@ class Build(unittest.TestCase):
     def test_gpus_counts_the_shared_cards_not_the_placeholder_slot_or_an_unshared_card(self):
         snap = snapshot()           # an integrated card listed, its one gpu slot the placeholder
         snap['layout']['gpus'] = 0
-        self.assertEqual(reply.build(snap, '1')['lock']['gpus'], 0)
+        self.assertEqual(reply.build(snap, '1')['lock'].get('gpus'), 0)
         snap['layout']['gpus'] = 1
-        self.assertEqual(reply.build(snap, '1')['lock']['gpus'], 1)
+        self.assertEqual(reply.build(snap, '1')['lock'].get('gpus'), 1)
 
     def test_an_empty_snapshot_still_builds(self):
         got = reply.build({}, '1')
@@ -99,9 +99,9 @@ class Parse(unittest.TestCase):
         built = reply.build(snapshot(), '1', verbs=('status', 'start'), jobs=0)
         self.assertEqual(reply.parse(reply.dumps(built))['verbs'], ['start', 'status'])
 
-    def test_gpus_reads_an_old_node_without_it_as_none_and_never_past_the_gpu_slots(self):
-        self.assertEqual(reply.parse(good())['lock']['gpus'], 0)
-        self.assertEqual(reply.parse(good(lock__gpu_slots=2, lock__gpus=1))['lock']['gpus'], 1)
+    def test_gpus_reads_an_old_node_without_it_as_0_and_never_past_the_gpu_slots(self):
+        self.assertEqual(reply.parse(good())['lock'].get('gpus'), 0)
+        self.assertEqual(reply.parse(good(lock__gpu_slots=2, lock__gpus=1))['lock'].get('gpus'), 1)
         for over in ({'lock__gpus': 1}, {'lock__gpus': 'SECRET'}, {'lock__gpus': True}):
             with self.subTest(over=over):
                 self.assertNotIn('SECRET', self.bad(good(**over)))

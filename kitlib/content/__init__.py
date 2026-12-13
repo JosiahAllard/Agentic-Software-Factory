@@ -6,7 +6,8 @@ skill folder (the core's `content/skills/<name>/` and each pack's
 none without the file: docs/content.md "Packs"). `skill_layout(paths, packs_data)` is the one
 check of those folders against packs.json, over kit-relative paths and the file's bytes, so the
 plugin export runs it on the exported tree too; `skill_of(rel)` names the skill folder a path is
-in. `skill_folders(root)` lists the skill folders a reader walks, `skill_folders_of(content)` those
+in. `parse_interface(data, hosts)` reads a pack's interface file (docs/content.md "The pack's
+interface"), each {host} entry expanded; the interface test and the plugin export both read it. `skill_folders(root)` lists the skill folders a reader walks, `skill_folders_of(content)` those
 of a loaded Content. `render(root, renderers)` asks each
 host's ContentRenderer for its files. `drift` compares them with the committed files: a file that
 differs, one that is missing, and one in a folder a renderer owns that it no longer writes, or in a
@@ -49,6 +50,9 @@ PACKS_REL = 'content/packs.json'
 PACKS_DIR_REL = 'content/packs'                # each pack's own folder: PACKS_DIR_REL/<pack>
 PACK_SKILLS_REL = PACKS_DIR_REL + '/%s/skills'  # a pack's skill folders (% the pack's name)
 PACK_KEYS = ('mcp',)
+INTERFACE = 'interface.json'                   # each pack's interface: PACKS_DIR_REL/<pack>/INTERFACE
+HOSTS_REL = 'hosts.json'
+HOST = '{host}'                                # in an interface path: each host hosts.json names
 KIT_REL = 'kit.json'
 ROSTER_REL = 'docs/ROSTER.md'
 SKIP_DIRS = ('__pycache__',)
@@ -63,6 +67,8 @@ _VERSION = re.compile(r'\d+\.\d+\.\d+\Z')
 # One role in the roster: its name, mode (MODES or None), tier, group (kitlib.host.content.GROUPS
 # or None: a role with no mode) and run ('session' for a launched-only role, else None).
 RosterEntry = collections.namedtuple('RosterEntry', 'name mode tier group run')
+# A pack's interface file, read by parse_interface.
+Interface = collections.namedtuple('Interface', 'files names uses used_by')
 
 
 def names_of(name):
@@ -249,6 +255,53 @@ def load_packs(root):
     """The Packs under `<root>` (skill_layout: content/packs.json and the pack folders); () when
     there is no packs.json."""
     return _layout(root)[1]
+
+
+def interface_rel(pack):
+    """The kit-relative path of pack `pack`'s interface file (docs/content.md "The pack's interface")."""
+    return '%s/%s/%s' % (PACKS_DIR_REL, pack, INTERFACE)
+
+
+def host_names(data):
+    """The host names of hosts.json's bytes `data`, sorted; [] for None. ContentError for a file
+    that is not a JSON object."""
+    if data is None:
+        return []
+    try:
+        raw = json.loads(data.decode('utf-8-sig') if isinstance(data, bytes) else data)
+    except (UnicodeDecodeError, ValueError) as e:
+        raise ContentError('%s: not JSON: %s' % (HOSTS_REL, e)) from None
+    if not isinstance(raw, dict):
+        raise ContentError('%s: not an object' % HOSTS_REL)
+    return sorted(raw)
+
+
+def parse_interface(data, hosts, where=INTERFACE):
+    """The Interface of an interface file's bytes or text `data` (`where` names it in an error),
+    each entry holding HOST expanded to one path per name of `hosts` (none: no path):
+    files [(entry, (path, ...))], names, uses {imports, scripts, skills} and used_by
+    [(entry, (path, ...), holds or None)]. ContentError for a file not of that shape. The one
+    reader: the pack's interface test and the plugin export both read the file through it."""
+    try:
+        raw = json.loads(data.decode('utf-8-sig') if isinstance(data, bytes) else data)
+        files, names, uses = raw['files'], raw['names'], raw['uses']
+        used = [(u['path'], u.get('holds')) for u in raw['used_by']]
+        if not (all(isinstance(f, str) for f in files) and isinstance(uses, dict)
+                and all(isinstance(p, str) for p, _h in used)):
+            raise TypeError('an entry is not a path')
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ContentError('%s: not an interface: %s' % (where, e)) from None
+
+    def expand(entry):
+        return tuple(entry.replace(HOST, h) for h in hosts) if HOST in entry else (entry,)
+
+    return Interface(files=[(f, expand(f)) for f in files], names=list(names), uses=uses,
+                     used_by=[(p, expand(p), holds) for p, holds in used])
+
+
+def interface_paths(face):
+    """Every path an Interface's `files` give, {host} entries expanded, in order."""
+    return tuple(p for _entry, paths in face.files for p in paths)
 
 
 def role_modes(kit):

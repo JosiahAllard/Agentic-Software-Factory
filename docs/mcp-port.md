@@ -315,9 +315,9 @@ throwaway `CODEX_HOME` and no inference. The live re-runs (T-725 on 2026-12-11, 
 Re-run on Windows with the F7 wiring (T-725, T-746, T-749):
 
 - `fwd` (T-725 command 1) showed `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` set, and the kit servers
-  ran outside the Codex sandbox. This answers Q-2581.
+  ran outside the Codex sandbox. This answers whether the server writes outside the sandbox.
 - A marked Codex coordinator from `launch.py start --host codex` widened a record's scope through
-  `kit-records` `backlog_set` and got SET (T-749, 2026-12-12; data commit 7c41dc5c60, its Session
+  `kit-records` `backlog_set` and got SET (T-749, 2026-12-12; T-749's data commit, its Session
   trailer naming the codex coordinator). The earlier refusal of an owner-only price change (T-746)
   also showed role `coordinator`.
 - The Linux canary has not run (owner-run). `kit-records` is served on Linux only if it shows the

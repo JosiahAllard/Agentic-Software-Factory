@@ -198,7 +198,7 @@ What a reading refuses that its own shell would run, and the ordinary form that 
   marked. The MCP canary on Windows (T-725, T-746, T-749; docs/mcp-port.md "Observed by the Codex
   canary") showed the kit servers see `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` and run outside the
   sandbox, and a marked Codex coordinator's `kit-records` `backlog_set` widened a record's scope
-  (data commit 7c41dc5c60, Session trailer naming the codex coordinator); an owner-only price change
+  (T-749's data commit, Session trailer naming the codex coordinator); an owner-only price change
   was refused with role `coordinator`. The Linux canary has not run (owner-run). On Windows PowerShell 5.1 the `-c` values'
   inner double quotes may reach `codex` stripped; Codex then reads the bare value as a string,
   which is the same value.

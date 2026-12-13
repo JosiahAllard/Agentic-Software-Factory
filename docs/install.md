@@ -359,3 +359,25 @@ usage or a host registry it cannot read. The command it prints names the kit's m
 when it runs from the plugin's export (`kitlib.machinesetup.outcome.kit_root`: the checkout the export's marker
 names, docs/plugin-source.md "Layout"). Logic: `kitlib/machinesetup/memory.py`; the coordinator
 start shows the same line for its own repository (`kitlib.coordinatorstart.repochecks` `memory`).
+
+## Moving the repo to another owner or org
+
+The kit repo and the PM (data) repo have moved this way. Every step that changes a GitHub
+setting or secret, or the transfer itself, waits for the owner's typed go; an agent never changes
+a setting or a secret. In order:
+
+1. **The owner transfers the repo** on GitHub.
+2. **The owner runs `git remote set-url origin <new url>`** in each checkout of the repo, the
+   kit export included (the plugin's export, docs/plugin-source.md "Layout").
+3. **The coordinator verifies each remote** with `git ls-remote origin`, which must list the
+   branches from the new location.
+4. **The owner sets the repo's secrets and CI permissions** for the new location, when the repo
+   has any.
+5. **The coordinator re-posts every open hub approval.** The hub has no repo-id aliasing, so an
+   approval posted under the old id is not found under the new one. Read pending before the
+   move to know whether any exist.
+6. **Sessions started from an old plugin copy are restarted, keeping their key.** An old copy
+   rejects a hub key field the new one sends. A restart under the same key needs no new key.
+
+The repo name keys (the checkout folder names the machine config and ledger use) do not change
+with the owner, so no config edit is needed. Tracked text names no account or org.

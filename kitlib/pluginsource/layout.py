@@ -4,7 +4,10 @@ the marketplace file's path, and the kit checkout a printed command names.
 
   default_export_dir()             the export root with no plugin.export_dir: %LOCALAPPDATA%\\pm-kit\\
                                    plugin, on Linux <profile>/.local/share/pm-kit/plugin
-  settings(obj) / load()           the checked Settings of the machine config's `plugin` object
+  settings(obj) / load()           the checked Settings of the machine config's `plugin` object,
+                                   with its `plugin_packs` raw (an object: its shape is
+                                   pack_errors, checked at the refresh, export._pack_checkouts)
+  Source / folder_name / matches   what an export is made from (kit sha, pack shas) and its folder
   live_pointer_path() / read_live_pointer(path)
                                    plugin-live.json beside the default export root: the live folder
                                    for a reader with no kitlib (docs/plugin-source.md)
@@ -38,6 +41,8 @@ LIVE_POINTER = 'plugin-live.json'    # beside the default export root: names the
 MANIFEST = '.claude-plugin/plugin.json'
 MARKETPLACE = '.claude-plugin/marketplace.json'
 CONFIG_KEY = 'plugin'
+PACKS_KEY = 'plugin_packs'           # local.json: {pack: the pack repository's main checkout}
+_PACK_NAME = re.compile(r'^[a-z][a-z0-9-]*$')
 _SHA12 = re.compile(r'^[0-9a-f]{12}$')
 
 
@@ -51,8 +56,11 @@ class StateError(Exception):
 
 # ---------------------------------------------------------------- settings
 
-Settings = collections.namedtuple('Settings', 'export_dir auto_refresh remote live_pointer',
-                                  defaults=(None,))      # live_pointer None: write no pointer
+Settings = collections.namedtuple('Settings', 'export_dir auto_refresh remote live_pointer packs',
+                                  defaults=(None, None))  # live_pointer None: write no pointer
+# What one export is made from (kitlib.pluginsource.export sources): the kit's main `sha`, {pack: sha}
+# of each pack laid over it ({}: none), {pack: its checkout} and the export's folder name.
+Source = collections.namedtuple('Source', 'sha packs checkouts folder')
 
 
 def _norm(path):
@@ -108,6 +116,26 @@ def check(obj, kit=None, sweep_dir=None):
     return errs
 
 
+def pack_errors(obj):
+    """Errors in the shape of the machine config's `plugin_packs` (None: none): an object of a pack
+    name to an absolute path. Nothing on disk is read: the refresh checks each path itself
+    (kitlib.pluginsource.export sources), so a reader of the Settings never fails on a pack."""
+    if obj is None:
+        return []
+    if not isinstance(obj, dict):
+        return ['%s must be an object' % PACKS_KEY]
+    errs = []
+    for k in sorted(obj):
+        if k.startswith('_'):
+            continue
+        v = obj[k]
+        if not _PACK_NAME.match(k):
+            errs.append('%s.%s is not a pack name (lower-case letters, digits and -)' % (PACKS_KEY, k))
+        elif not isinstance(v, str) or not v.strip() or not os.path.isabs(v):
+            errs.append('%s.%s must be an absolute path, not %r' % (PACKS_KEY, k, v))
+    return errs
+
+
 LINUX_EXPORT = ('.local', 'share', 'pm-kit', 'plugin')    # under the Linux profile folder
 
 
@@ -152,10 +180,11 @@ def live_pointer_path(environ=None):
     return os.path.normpath(os.path.join(os.path.dirname(default), LIVE_POINTER))
 
 
-def settings(obj, environ=None, kit=None, sweep_dir=None):
+def settings(obj, environ=None, kit=None, sweep_dir=None, packs=None):
     """The checked Settings of a `plugin` object (None: every default). The default export_dir is
     default_export_dir's; RefreshError when that is needed and cannot be told, and when the
-    export root is inside `kit` or `sweep_dir` (placement_errors)."""
+    export root is inside `kit` or `sweep_dir` (placement_errors). `packs`, the `plugin_packs`
+    object, is carried as it is: only the refresh checks it (pack_errors)."""
     errs = check(obj)
     if errs:
         raise RefreshError('; '.join(errs))
@@ -169,7 +198,7 @@ def settings(obj, environ=None, kit=None, sweep_dir=None):
     except RefreshError:
         pointer = None                  # the fixed place cannot be told here: no pointer
     return Settings(os.path.normpath(root), obj.get('auto_refresh') is True,
-                    obj.get('remote') or DEFAULT_REMOTE, pointer)
+                    obj.get('remote') or DEFAULT_REMOTE, pointer, packs)
 
 
 def load(home=None, environ=None, kit=None):
@@ -179,7 +208,7 @@ def load(home=None, environ=None, kit=None):
     cfg = user.user_config(home)
     sweep = cfg.get('agent_temp_sweep')
     return settings(cfg.get(CONFIG_KEY), environ, kit or kit_root(),
-                    sweep.get('dir') if isinstance(sweep, dict) else None)
+                    sweep.get('dir') if isinstance(sweep, dict) else None, cfg.get(PACKS_KEY))
 
 
 def kit_root():
@@ -264,8 +293,21 @@ def _rmtree(path):
         shutil.rmtree(path, onerror=lambda func, p, info: retry(func, p, info[1]))
 
 
-def folder_name(sha):
-    return sha[:12]
+def folder_name(sha, packs=None):
+    """An export folder's name: `sha`[:12] with no pack laid over, else the first 12 hex of the
+    sha1 over `sha` and each `<pack>=<sha>` of `packs` ({pack: sha}), so a push to a pack alone
+    names a new folder and every reader of a 12-hex folder name reads it as it is."""
+    if not packs:
+        return sha[:12]
+    import hashlib                  # here, not at the top: every guarded hook call imports this module
+    text = sha + ''.join('\n%s=%s' % (p, packs[p]) for p in sorted(packs))
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()[:12]
+
+
+def matches(record, src):
+    """True when `record` (an export's marker or state.json) is of Source `src`: the same kit sha
+    and the same pack shas (a record with no `packs` has none)."""
+    return bool(record) and record.get('sha') == src.sha and (record.get('packs') or {}) == src.packs
 
 
 def read_marker(folder):

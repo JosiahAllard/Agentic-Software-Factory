@@ -19,14 +19,13 @@ from kitlib.machinepaths import tree_files
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ART = content.PACK_SKILLS_REL % 'creative' + '/art'
-INTERFACE = 'interface.json'                        # content/packs/<pack>/interface.json
+INTERFACE = content.INTERFACE                       # content/packs/<pack>/interface.json
 PY = ('.py', '.pyw')
 # Code, for the skill-name rule; every other text file (.md, .json, .toml, .yml, ...) is scanned for
 # the interface's names and pack skill folder cites only.
 CODE = PY + ('.ps1', '.sh', '.cmd', '.js')
 HOOKS = 'githooks/'                                 # its extensionless files are shell scripts: code too
-HOSTS_REL = 'hosts.json'
-HOST = '{host}'                                     # in an interface path: each host hosts.json names
+HOST = content.HOST                                 # in an interface path: each host hosts.json names
 SCRIPT_TOPS = ('boot/', 'tools/', 'mcp/', 'githooks/', 'optional/')     # where core scripts live
 NOT_SCANNED = ('docs/', 'tests/')
 SKILL_CITE = re.compile(r'\bskill `?([a-z0-9][a-z0-9-]*)`?')
@@ -99,26 +98,23 @@ def links(root, paths):
     data = _text(root, content.PACKS_REL) if content.PACKS_REL in have else None
     core_skills, packs = content.skill_layout(layout, data.encode('utf-8') if data is not None else None)
     # The host names, for an entry's {host}: hosts.json's keys (no host name is written under content/).
-    hosts = sorted(json.loads(_text(root, HOSTS_REL))) if HOSTS_REL in have else []
+    hosts = content.host_names(_text(root, content.HOSTS_REL) if content.HOSTS_REL in have else None)
     out = []
     for pack in packs:
-        rel = '%s/%s/%s' % (content.PACKS_DIR_REL, pack.name, INTERFACE)
+        rel = content.interface_rel(pack.name)
         if rel in have:
-            out += _pack_links(root, paths, have, pack, json.loads(_text(root, rel)), core_skills, hosts)
+            out += _pack_links(root, paths, have, pack, content.parse_interface(_text(root, rel), hosts, rel),
+                               core_skills)
     return out
 
 
-def _pack_links(root, paths, have, pack, face, core_skills, hosts):
+def _pack_links(root, paths, have, pack, face, core_skills):
     home = '%s/%s/' % (content.PACKS_DIR_REL, pack.name)
-    names, uses = face['names'], face['uses']
-
-    def expand(entry):      # an entry with {host} is one path per host
-        return [entry.replace(HOST, h) for h in hosts] if HOST in entry else [entry]
-
-    files = [f for e in face['files'] for f in expand(e)]
+    names, uses = face.names, face.uses
+    files = list(content.interface_paths(face))
     # used_by: each path (a {host} entry: each host's path in the checkout) and its holds
-    groups = [(u['path'], [p for p in expand(u['path']) if HOST not in u['path'] or p in have], u.get('holds'))
-              for u in face['used_by']]
+    groups = [(entry, [p for p in group if HOST not in entry or p in have], holds)
+              for entry, group, holds in face.used_by]
     used_by = {p: holds for _, group, holds in groups for p in group}
 
     def in_pack(rel):
@@ -215,7 +211,7 @@ def _pack_links(root, paths, have, pack, face, core_skills, hosts):
         return f in have or (f.endswith('/') and any(p.startswith(f) for p in paths))
 
     # A {host} entry is the pack's on the hosts that have it: stale only when no host has it.
-    out += ['stale: files %s is not in the checkout' % e for e in face['files'] if not any(map(present, expand(e)))]
+    out += ['stale: files %s is not in the checkout' % e for e, group in face.files if not any(map(present, group))]
     plugin = registry.PACK_PLUGINS.get(pack.name)
     out += ['stale: names %s is in no pack path' % t for t in names
             if t != plugin and t not in home and not any(t in f for f in files)]
@@ -314,6 +310,30 @@ class Load(Tree):
         self.assertEqual([p.name for p in c.packs], ['creative'])
         self.assertTrue(c.packs[0].skills)
         self.assertEqual(content.skill_folders_of(c), tuple(f for f, _ in content.skill_folders(KIT_ROOT)))
+
+
+class Reader(unittest.TestCase):
+    """kitlib.content.parse_interface: the one reader of an interface file, {host} expanded."""
+
+    def test_each_host_entry_is_one_path_per_host_and_holds_are_kept(self):
+        face = content.parse_interface(json.dumps({
+            'files': ['mcp/x.py', 'hosts/{host}/shell/x.py'], 'names': ['x'], 'uses': {'imports': []},
+            'used_by': [{'path': 'hosts/{host}/a.py', 'why': 'w', 'holds': ["'x'"]}, {'path': 'b.py', 'why': 'w'}]}),
+            content.host_names(b'{"beta": {}, "alpha": {}}'))
+        self.assertEqual(face.files, [('mcp/x.py', ('mcp/x.py',)),
+                                      ('hosts/{host}/shell/x.py', ('hosts/alpha/shell/x.py', 'hosts/beta/shell/x.py'))])
+        self.assertEqual(content.interface_paths(face), ('mcp/x.py', 'hosts/alpha/shell/x.py', 'hosts/beta/shell/x.py'))
+        self.assertEqual(face.used_by, [('hosts/{host}/a.py', ('hosts/alpha/a.py', 'hosts/beta/a.py'), ["'x'"]),
+                                        ('b.py', ('b.py',), None)])
+        self.assertEqual(content.parse_interface(json.dumps({'files': ['hosts/{host}/x'], 'names': [], 'uses': {},
+                                                             'used_by': []}), []).files, [('hosts/{host}/x', ())])
+
+    def test_a_file_not_of_the_shape_refuses_naming_it(self):
+        for data in ('{', '[]', '{"files": []}', '{"files": [1], "names": [], "uses": {}, "used_by": []}'):
+            with self.subTest(data):
+                with self.assertRaises(ContentError) as cm:
+                    content.parse_interface(data, [], 'content/packs/x/interface.json')
+                self.assertIn('content/packs/x/interface.json', str(cm.exception))
 
 
 class RealTree(unittest.TestCase):

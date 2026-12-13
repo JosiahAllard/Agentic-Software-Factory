@@ -486,6 +486,12 @@ class CacheInUseTest(InstallCase):
         self.assertEqual(pi.in_use(self.home), {'c' * 12})
         self.assertEqual(codex.Step(environ={'CODEX_HOME': self.home}).in_use(), {'c' * 12})
 
+    def test_a_marker_with_packs_laid_over_names_its_folder_not_the_sha(self):
+        folder = self.cache('1.0.0-main.1.2', 'c' * 40)
+        write(os.path.join(folder, plugin_layout.MARKER),
+              json.dumps({'sha': 'c' * 40, 'packs': {'creative': 'd' * 40}, 'folder': 'e' * 12}))
+        self.assertEqual(pi.in_use(self.home), {'e' * 12})
+
     def test_no_cache_names_nothing(self):
         self.assertEqual(pi.in_use(os.path.join(self.base, 'no-home')), set())
 

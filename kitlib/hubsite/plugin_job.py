@@ -4,7 +4,8 @@ refresh").
   make(sources) -> jobs.Job      the job, found through kitlib/hubjobs/plugin_refresh.py
   PluginJob(home=None, ...)      its run(ctx): one check, and the refresh when it is due
 
-Every EVERY_S the job reads the kit's refs/remotes/<remote>/main and the export's state.json,
+Every EVERY_S the job reads the kit's refs/remotes/<remote>/main (and each plugin_packs pack
+checkout's: kitlib.pluginsource.export tracked_sources, no network) and the export's state.json,
 and runs `<kit>/tools/plugin_refresh.py --apply` as a child process, waiting for it, when the export is behind that main, a migrated
 account folder's last refresh at it did not go through, or a host copy step left its install
 pending (kitlib.pluginsource.state pending: Codex deferred while it ran). A child, not the library in this
@@ -13,7 +14,7 @@ run by the new code. The child does the whole refresh, the host copy steps inclu
 Codex copy too, except from a session PM_KIT_ROLE marks: docs/plugin-source.md "Codex").
 
 A run that does nothing returns jobs.Skip, which leaves the failure count alone: no tracking ref,
-no export yet, a folder not migrated, plugin.auto_refresh off, a live process holding refresh.pid
+a pack checkout with no tracking ref or not fetched (why pack), no export yet, a folder not migrated, plugin.auto_refresh off, a live process holding refresh.pid
 (a refresh by hand), a child that found refresh.pid taken, or a retry not due.
 A child that exits non-zero, or runs past REFRESH_TIMEOUT_S (then it is ended with every
 process it started), is a failure (jobs: its text in health, `failing` pushed at the third in a
@@ -23,7 +24,8 @@ but it too is tried again only RETRY_S later. The child's output is
 appended to <export root>/refresh.log, under a header line.
 
 The three skips the owner must act on raise the job event BEHIND (`plugin-refresh behind`, detail
-`<main sha12>:<why>`; pushed to nobody: docs/hub-push.md "Timed jobs"), once for each kit main: no export yet
+`<main sha12>:<why>`; pushed to nobody: docs/hub-push.md "Timed jobs"), once for each export
+source (the kit main and each pack's; the export folder name): a pack not fetched (why pack), no export yet
 (why no-export) and a folder not migrated (unmigrated), both fixed by `--migrate --apply`, and
 plugin.auto_refresh off while the export is behind that main (behind), fixed by `--apply`. A
 folder not refreshed or a host copy deferred at that main pushes nothing: the job's own next
@@ -36,7 +38,7 @@ import sys
 import time
 
 from kitlib.pluginsource import (
-    layout as plugin_layout, state as plugin_state, refresh as plugin_refresh)
+    export as plugin_export, layout as plugin_layout, state as plugin_state, refresh as plugin_refresh)
 from kitlib.proc import job, process     # loaded now: refresh.pid reads it mid-run; kill_tree
 from kitlib.proc import spawn
 from kitlib.hubsite import jobs
@@ -127,43 +129,47 @@ class PluginJob(object):
         self.child = child or run_child
         self.alive = alive
         self.clock = clock or time.time
-        self._failed = None             # (main, at, text) of the last refresh that failed
-        self._told = None               # the kit main BEHIND was last pushed for
+        self._failed = None             # (export folder name, at, text) of the last refresh that failed
+        self._told = None               # the export folder name BEHIND was last pushed for
 
     def __call__(self, ctx):
         kit = self.kit or _kit()
         s = self.load(kit)
-        main, why = plugin_layout.tracking_main(plugin_layout.source_kit(kit), s.remote)
-        if main is None:
-            raise plugin_layout.RefreshError('cannot read %s/%s: %s' % (s.remote, plugin_layout.MAIN, why))
-        if not main:
+        try:
+            src = plugin_export.tracked_sources(plugin_layout.source_kit(kit), s)
+        except plugin_export.PackMissing as e:
+            self._behind(ctx, e.folder, e.sha[:12], 'pack')
+            return jobs.Skip(str(e))
+        if src is None:
             return jobs.Skip('no %s/%s tracking ref: nothing to check' % (s.remote, plugin_layout.MAIN))
+        main, key = src.sha, src.folder
+        at = main[:12] + ''.join(', pack %s %s' % (p, src.packs[p][:12]) for p in sorted(src.packs))
         state = plugin_state.read_state(s.export_dir)       # StateError: a failure
         if state is None:
-            self._behind(ctx, main, 'no-export')
+            self._behind(ctx, key, main[:12], 'no-export')
             return jobs.Skip('no export yet: %s' % plugin_layout.refresh_cmd(True))
         folders = list(self.folders())
         todo = plugin_state.unmigrated(state, folders)
         if todo:
-            self._behind(ctx, main, 'unmigrated')
+            self._behind(ctx, key, main[:12], 'unmigrated')
             return jobs.Skip('not migrated in %s: %s' % (', '.join(todo), plugin_layout.refresh_cmd(True)))
-        behind = state.get('sha') != main
+        behind = not plugin_layout.matches(state, src)
         failed = [f for f in folders if _rc(state, f) != 0]
         deferred = sorted(plugin_state.pending(s.export_dir))
         if not behind and not failed and not deferred:
             self._failed = None
-            return 'current at %s' % main[:12]
-        what = ('behind kit main %s' % main[:12] if behind
+            return 'current at %s' % at
+        what = ('behind kit main %s' % at if behind
                 else 'not refreshed in %s' % ', '.join(failed) if failed
                 else 'the %s copy deferred' % ', '.join(deferred))
         if not s.auto_refresh:
             if behind:
-                self._behind(ctx, main, 'behind')
+                self._behind(ctx, key, main[:12], 'behind')
             return jobs.Skip('%s; plugin.auto_refresh is off: %s' % (what, plugin_layout.refresh_cmd()))
         if plugin_refresh.lock_live(s.export_dir, self.alive):
             return jobs.Skip('%s; %s' % (what, BUSY))
         last = self._failed
-        if last is not None and last[0] == main and self.clock() - last[1] < RETRY_S:
+        if last is not None and last[0] == key and self.clock() - last[1] < RETRY_S:
             return jobs.Skip('%s; waiting to retry (at most every %d s) after: %s'
                              % (what, RETRY_S, last[2]))
         if ctx.stop.is_set():
@@ -171,30 +177,31 @@ class PluginJob(object):
         try:
             code, lines = self._refresh(kit, s)
         except RefreshFailed as e:
-            self._failed = (main, self.clock(), str(e))
+            self._failed = (key, self.clock(), str(e))
             raise
         if code != 0 and any(BUSY in line for line in lines):
             return jobs.Skip('%s; %s' % (what, BUSY))
         if code != 0:
             said = [ln for ln in lines if ln.startswith('REFUSED') or 'FAILED' in ln or 'failed' in ln]
-            text = 'the refresh to %s exited %s: %s' % (main[:12], code,
+            text = 'the refresh to %s exited %s: %s' % (at, code,
                                                        (said or lines or ['no output'])[-1])
-            self._failed = (main, self.clock(), text)
+            self._failed = (key, self.clock(), text)
             raise RefreshFailed(text)
         left = plugin_state.pending(s.export_dir)
         if left:
             # a host copy deferred (Codex running): not a failure, but tried again RETRY_S on
             text = '; '.join(left[k] for k in sorted(left))
-            self._failed = (main, self.clock(), text)
-            return 'refreshed to %s; %s' % (main[:12], text)
+            self._failed = (key, self.clock(), text)
+            return 'refreshed to %s; %s' % (at, text)
         self._failed = None
-        return 'refreshed to %s' % main[:12]
+        return 'refreshed to %s' % at
 
-    def _behind(self, ctx, main, why):
-        """Raise BEHIND for `why` (module docstring), once for each kit main."""
-        if self._told != main:
-            self._told = main
-            ctx.event(BEHIND, '%s:%s' % (main[:12], why))
+    def _behind(self, ctx, key, main12, why):
+        """Raise BEHIND for `why` (module docstring), detail `<main12>:<why>`, once for each `key`
+        (the export folder name: the kit main, and each pack's main when packs are laid over)."""
+        if self._told != key:
+            self._told = key
+            ctx.event(BEHIND, '%s:%s' % (main12, why))
 
     def _refresh(self, kit, s):
         """(exit code, lines) of one child refresh, its output appended to <export root>/refresh.log."""

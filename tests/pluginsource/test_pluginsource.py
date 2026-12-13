@@ -16,6 +16,7 @@ from kitlib.pluginsource import (
 from kitlib import content as kcontent
 from kitlib.host import registry
 from kitlib.launcher import accounts
+from tests import gitfixture
 from tests.platforms import posix_only, windows_only
 from tests.pluginsource import FakeProc, Kit, MANIFEST, read_json
 
@@ -382,6 +383,280 @@ class PackRefreshTest(PackBase):
         self.assertEqual([c[0] for c in proc.calls if c[1] == on][-2:],
                          [['plugin', 'install', 'pm-kit@pm-kit', '-s', 'user'], ['plugin', 'install', self.PID, '-s', 'user']])
         self.assertEqual([c[0] for c in proc.calls if c[1] == off][-1], ['plugin', 'install', 'pm-kit@pm-kit', '-s', 'user'])
+
+
+# A pack in its own repository (docs/plugin-source.md "Packs from their own repository"): the kit
+# keeps packs.json, the interface and the rendered pack root; the pack repo holds the files the
+# interface names at the kit's own paths.
+FACE = {'files': ['mcp/blender_server.py', 'knowledge/art/', 'hosts/{host}/shell/mcp/blender_server.py',
+                  'tests/blendermcp/'],
+        'names': [], 'uses': {}, 'used_by': []}
+CODEX_MANIFEST = '{\n  "name": "pm-kit",\n  "version": "0.1.0"\n}\n'
+SERVER = '../../../../../mcp/blender_server.py'
+PACK_FILES = {ART + '/SKILL.md': 'art from the pack\n', 'content/packs/creative/skills/paint/SKILL.md': 'paint\n',
+              'mcp/blender_server.py': 'x = 2\n', 'knowledge/art/notes.md': 'notes\n',
+              'hosts/codex/shell/mcp/blender_server.py': 'y = 2\n', 'AGENTS.md': 'the pack repo\n',
+              'tests/blendermcp/test_x.py': 'pass\n'}
+
+
+def push_kit_side(repo):
+    """The kit's side of a pack that lives in its own repository, committed and pushed: packs.json
+    naming creative, its interface, hosts.json, the rendered pack root, Codex's manifest and the
+    kit's own copy of the pack's files. Returns the pushed sha."""
+    files = {'content/packs.json': json.dumps({'creative': {'mcp': ['blender']}}),
+             'content/packs/creative/interface.json': json.dumps(FACE), 'hosts.json': '{"codex": {}}',
+             'hosts/codex/shell/plugin.json': CODEX_MANIFEST,
+             PACK_ROOT + '/.claude-plugin/plugin.json': PACK_MANIFEST % ('python', SERVER),
+             PACK_ROOT + '/.claude-plugin/plugin.linux.json': PACK_MANIFEST % ('python3', SERVER),
+             ART + '/SKILL.md': 'art from the kit\n', ART + '/refs/loop.md': 'loop\n',
+             'mcp/blender_server.py': 'x = 1\n'}
+    for rel, text in files.items():
+        repo.write(rel, text)
+    repo.commit('kit side of the pack', *files)
+    repo.git('push', '-q', 'origin', 'main')
+    return repo.git('rev-parse', 'refs/remotes/origin/main')
+
+
+class PackRepo(object):
+    """The pack's own repository: a TempRepo with a bare remote, its main checkout `root`."""
+
+    def __init__(self, case, files=None):
+        self.repo = gitfixture.TempRepo(bare_remote=True)
+        case.addCleanup(self.repo.cleanup)
+        self.root = self.repo.root
+        self.push(files or PACK_FILES)
+
+    def main(self):
+        return self.repo.git('rev-parse', 'refs/remotes/origin/main')
+
+    def push(self, files):
+        """Commit `files` ({path: text}) and push them: the pushed sha (the tracking ref moves too)."""
+        for rel, text in files.items():
+            self.repo.write(rel, text)
+        self.repo.commit('pack', *files)
+        self.repo.git('push', '-q', 'origin', 'main')
+        return self.main()
+
+
+class PackSourceTest(Base):
+    """sources: the kit's pushed main and each plugin_packs pack's, every pack checked; the
+    folder name a digest of every sha."""
+
+    def setUp(self):
+        super().setUp()
+        self.kit_sha = push_kit_side(self.k.repo)
+        self.pack = PackRepo(self)
+
+    def with_packs(self, packs):
+        return plugin_layout.Settings(self.k.root, False, 'origin', packs=packs)
+
+    def test_the_shape_is_checked_and_nothing_on_disk_is_read(self):
+        mine = os.path.join(os.path.abspath(os.sep), 'nowhere', 'pack')
+        self.assertEqual(plugin_layout.pack_errors(None), [])
+        self.assertEqual(plugin_layout.pack_errors({'creative': mine, '_note': 'x'}), [])
+        for bad, why in (([], 'must be an object'), ({'Creative': mine}, 'not a pack name'),
+                         ({'creative': 'rel/pack'}, 'must be an absolute path'), ({'creative': 7}, 'absolute path')):
+            with self.subTest(bad):
+                self.assertIn(why, ' '.join(plugin_layout.pack_errors(bad)))
+        # carried as it is: only the refresh refuses it, so no reader of the settings fails on it
+        self.assertEqual(plugin_layout.settings({'export_dir': self.k.root}, environ={}, packs={'x': 'rel'}).packs,
+                         {'x': 'rel'})
+
+    def test_the_folder_name_is_the_sha_alone_or_a_digest_of_every_sha(self):
+        sha = 'a' * 40
+        self.assertEqual(plugin_layout.folder_name(sha), sha[:12])
+        self.assertEqual(plugin_layout.folder_name(sha, packs={}), sha[:12])
+        one = plugin_layout.folder_name(sha, packs={'creative': 'b' * 40})
+        self.assertRegex(one, r'^[0-9a-f]{12}$')
+        self.assertNotEqual(one, sha[:12])
+        self.assertNotEqual(one, plugin_layout.folder_name(sha, packs={'creative': 'c' * 40}))
+        self.assertEqual(plugin_layout.folder_name(sha, packs={'a': 'b' * 40, 'z': 'c' * 40}),
+                         plugin_layout.folder_name(sha, packs={'z': 'c' * 40, 'a': 'b' * 40}))
+
+    def test_no_key_is_the_kit_main_alone(self):
+        src = plugin_export.sources(self.k.kit, self.s)
+        self.assertEqual(src, plugin_layout.Source(self.kit_sha, {}, {}, self.kit_sha[:12]))
+
+    def test_each_pack_is_its_checkouts_pushed_main_on_the_kits_remote_name(self):
+        pushed = self.pack.main()
+        self.pack.repo.write('local.md', 'not pushed\n')
+        self.pack.repo.commit('local only', 'local.md')
+        src = plugin_export.sources(self.k.kit, self.with_packs({'creative': self.pack.root}))
+        self.assertEqual((src.sha, src.packs, src.checkouts),
+                         (self.kit_sha, {'creative': pushed}, {'creative': self.pack.root}))
+        self.assertEqual(src.folder, plugin_layout.folder_name(self.kit_sha, {'creative': pushed}))
+
+    def test_each_pack_refusal_names_the_pack_the_path_and_the_reason(self):
+        plain = os.path.join(self.k.base, 'plain')
+        os.makedirs(plain)
+        other = PackRepo(self)
+        clone = os.path.join(self.k.base, 'pack-clone')
+        other.repo.git('clone', '-q', '-b', 'main', other.repo.remote, clone, cwd=self.k.base)
+        other.repo.git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q',
+                       '--allow-empty', '-m', 'elsewhere', cwd=clone)
+        other.repo.git('push', '-q', 'origin', 'main', cwd=clone)       # other's checkout has not fetched it
+        for label, packs, want in (
+                ('shape', {'creative': 'rel'}, ('plugin_packs.creative must be an absolute path',)),
+                ('no checkout', {'creative': plain}, ('plugin_packs.creative: %s is not a git checkout' % plain,)),
+                ('a pack packs.json does not name', {'other': self.pack.root}, ('names no pack other',)),
+                ('not fetched', {'creative': other.root}, ('plugin_packs.creative: ', 'fetch the pack'))):
+            with self.subTest(label):
+                with self.assertRaises(plugin_layout.RefreshError) as cm:
+                    plugin_export.sources(self.k.kit, self.with_packs(packs))
+                for w in want:
+                    self.assertIn(w, str(cm.exception))
+
+
+class PackOverlayTest(Base):
+    """export(packs=): the pack tree laid over the kit's on the interface's paths."""
+
+    def setUp(self):
+        super().setUp()
+        self.kit_sha = push_kit_side(self.k.repo)
+        self.pack = PackRepo(self)
+        self.pack_sha = self.pack.main()
+
+    def export(self, root=None):
+        return plugin_export.export(self.k.kit, self.kit_sha, root or self.k.root, NOW,
+                                    packs={'creative': (self.pack.root, self.pack_sha)})
+
+    def files(self, folder):
+        return sorted(os.path.relpath(os.path.join(d, f), folder).replace(os.sep, '/')
+                      for d, _dirs, fs in os.walk(folder) for f in fs)
+
+    def read(self, folder, rel):
+        with open(os.path.join(folder, *rel.split('/')), encoding='utf-8-sig') as fh:
+            return fh.read()
+
+    def test_the_pack_files_replace_the_kits_on_the_pack_paths_alone(self):
+        folder, _v = self.export()
+        files = self.files(folder)
+        self.assertEqual(self.read(folder, ART + '/SKILL.md'), 'art from the pack\n')
+        self.assertEqual(self.read(folder, PACK_ROOT + '/skills/art/SKILL.md'), 'art from the pack\n')
+        self.assertEqual(self.read(folder, 'mcp/blender_server.py'), 'x = 2\n')
+        self.assertEqual(self.read(folder, PACK_ROOT + '/skills/paint/SKILL.md'), 'paint\n')
+        for rel in ('knowledge/art/notes.md', 'hosts/codex/shell/mcp/blender_server.py', 'tools/x.py'):
+            self.assertIn(rel, files)
+        for rel in (ART + '/refs/loop.md', PACK_ROOT + '/skills/art/refs/loop.md',   # the kit's copy is gone
+                    'AGENTS.md',                                                         # off the pack's paths
+                    'tests/blendermcp/test_x.py'):                       # on them, but tests/ is left out
+            self.assertNotIn(rel, files)
+
+    def test_the_folder_marker_and_one_version_name_every_sha(self):
+        folder, version = self.export()
+        name = plugin_layout.folder_name(self.kit_sha, {'creative': self.pack_sha})
+        self.assertEqual(os.path.basename(folder), name)
+        marker = plugin_layout.read_marker(folder)
+        self.assertEqual((marker['sha'], marker['packs'], marker['folder']),
+                         (self.kit_sha, {'creative': self.pack_sha}, name))
+        counts = (self.k.repo.git('rev-list', '--count', self.kit_sha),
+                  self.pack.repo.git('rev-list', '--count', self.pack_sha))
+        self.assertEqual(version, '0.1.0-main.%s.%s' % counts)
+        for rel in (plugin_layout.MANIFEST, '.codex-plugin/plugin.json', PACK_ROOT + '/' + plugin_layout.MANIFEST):
+            self.assertEqual(read_json(os.path.join(folder, *rel.split('/')))['version'], version, rel)
+
+    def test_a_pack_push_alone_is_a_new_folder_and_a_kept_folder_needs_both_shas(self):
+        old, _v = self.export()
+        self.assertEqual(self.export()[0], old)
+        self.pack_sha = self.pack.push({'knowledge/art/more.md': 'more\n'})
+        new, _v = self.export()
+        self.assertNotEqual(new, old)
+        self.assertIn('knowledge/art/more.md', self.files(new))
+        marker = plugin_layout.read_marker(new)
+        marker['packs'] = {'creative': 'f' * 40}
+        with open(os.path.join(new, plugin_layout.MARKER), 'w', encoding='utf-8') as fh:
+            json.dump(marker, fh)
+        with self.assertRaises(plugin_layout.RefreshError) as cm:
+            self.export()
+        self.assertIn('is not an export of', str(cm.exception))
+
+    def with_tree(self, kit=(), pack=()):
+        """_tree, its ls-tree entries with `kit` added to the kit's and `pack` to the pack's: as git
+        gives a symlink, a submodule or a name Windows cannot write, which the test git makes none of."""
+        tree = plugin_export._tree
+
+        def more(checkout, sha):
+            return tree(checkout, sha) + list(pack if checkout == self.pack.root else kit)
+        return mock.patch.object(plugin_export, '_tree', more)
+
+    def test_a_pack_link_or_submodule_is_skipped_and_named_with_its_pack(self):
+        """The pack tree passes the kit's filters: a symlink or a submodule entry on a pack path is
+        listed in the marker's skipped as <pack>:<path>, never written. The kit's own on a pack
+        path is gone from the list, the pack's tree having replaced it; one off them stays."""
+        oid = self.pack.repo.git('rev-parse', '%s:AGENTS.md' % self.pack_sha)
+        kit_oid = self.k.repo.git('rev-parse', '%s:mcp/blender_server.py' % self.kit_sha)
+        with self.with_tree(kit=[('120000', 'blob', kit_oid, ART + '/kit-link'),
+                                 ('120000', 'blob', kit_oid, 'tools/kit-link')],
+                            pack=[('120000', 'blob', oid, ART + '/link'),
+                                  ('160000', 'commit', self.pack_sha, 'knowledge/art/sub')]):
+            folder, _v = self.export()
+        skipped = plugin_layout.read_marker(folder)['skipped']
+        self.assertEqual(sorted(skipped), ['creative:%s/link' % ART, 'creative:knowledge/art/sub', 'tools/kit-link'])
+        self.assertNotIn(ART + '/link', self.files(folder))
+
+    def test_a_pack_path_that_cannot_be_written_safely_is_refused(self):
+        oid = self.pack.repo.git('rev-parse', '%s:AGENTS.md' % self.pack_sha)
+        with self.with_tree(pack=[('100644', 'blob', oid, 'knowledge/art/a:b.md')]):
+            with self.assertRaises(plugin_layout.RefreshError) as cm:
+                self.export()
+        self.assertIn("holds a path that cannot be written safely: 'knowledge/art/a:b.md'", str(cm.exception))
+
+    def test_a_pack_file_under_a_pack_plugin_root_is_refused(self):
+        self.pack_sha = self.pack.push({PACK_ROOT + '/extra.md': 'mine\n'})
+        with self.assertRaises(plugin_layout.RefreshError) as cm:
+            self.export()
+        self.assertIn('under a pack plugin root', str(cm.exception))
+        self.assertFalse(os.path.isdir(self.k.root) and os.listdir(self.k.root))
+
+    def test_a_pack_root_with_no_skill_in_the_tree_is_left_out(self):
+        """After the move the kit holds the pack root and no skill of it: an export with no pack
+        laid over names the core alone; one with the pack names the pack plugin again."""
+        self.k.repo.git('rm', '-q', '-r', '--', 'content/packs/creative/skills')
+        self.k.repo.git('commit', '-q', '-m', 'the pack moved')
+        self.k.repo.git('push', '-q', 'origin', 'main')
+        self.kit_sha = self.k.repo.git('rev-parse', 'refs/remotes/origin/main')
+        alone, _v = plugin_export.export(self.k.kit, self.kit_sha, os.path.join(self.k.root, 'a'), NOW)
+        self.assertFalse(os.path.exists(os.path.join(alone, *PACK_ROOT.split('/'))))
+        self.assertEqual(plugin_export.export_packs(alone), [])
+        laid, _v = self.export(os.path.join(self.k.root, 'b'))
+        self.assertEqual(plugin_export.export_packs(laid), [('pm-kit-creative', PACK_ROOT)])
+
+    def test_no_key_writes_no_pack_key_and_names_the_folder_by_the_sha(self):
+        folder, version = plugin_export.export(self.k.kit, self.kit_sha, self.k.root, NOW)
+        self.assertEqual(os.path.basename(folder), self.kit_sha[:12])
+        self.assertNotIn('packs', plugin_layout.read_marker(folder))
+        self.assertNotIn('folder', plugin_layout.read_marker(folder))
+        self.assertEqual(version, '0.1.0-main.%s' % self.k.repo.git('rev-list', '--count', self.kit_sha))
+
+
+class PackRefreshStateTest(Base):
+    """refresh with plugin_packs: state.json records the pack shas, and a pack push alone is not current."""
+
+    def setUp(self):
+        super().setUp()
+        push_kit_side(self.k.repo)
+        self.pack = PackRepo(self)
+        self.s = plugin_layout.Settings(self.k.root, False, 'origin', packs={'creative': self.pack.root})
+
+    def test_the_state_names_the_packs_and_a_pack_push_alone_refreshes(self):
+        (f,) = self.k.folders('.claude')
+        self.k.seed_migrated([f])
+        self.assertEqual(self.refresh([f]), 0, self.lines)
+        src = plugin_export.sources(self.k.kit, self.s)
+        state = plugin_state.read_state(self.k.root)
+        self.assertEqual((state['sha'], state['packs'], state['folder']), (src.sha, src.packs, src.folder))
+        self.assertIn('pack creative origin/main: %s' % src.packs['creative'][:12], self.lines)
+        self.lines[:] = []
+        self.assertEqual(self.refresh([f], apply=False), 0, self.lines)
+        self.assertFalse([ln for ln in self.lines if ln.startswith('  export ')], self.lines)
+        pushed = self.pack.push({'knowledge/art/more.md': 'more\n'})
+        self.lines[:] = []
+        self.assertEqual(self.refresh([f], apply=False), 0, self.lines)
+        self.assertTrue([ln for ln in self.lines if ln.startswith('  export ')], self.lines)
+        self.assertEqual(self.refresh([f]), 0, self.lines)
+        self.assertEqual(plugin_state.read_state(self.k.root)['packs'], {'creative': pushed})
+        self.assertEqual(plugin_layout.current_folder(self.k.root),
+                         plugin_layout.folder_name(src.sha, {'creative': pushed}))
 
 
 class MarketplaceTest(Base):

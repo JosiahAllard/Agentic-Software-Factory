@@ -159,8 +159,9 @@ def cache_versions(home, plugin=PLUGIN):
 
 
 def in_use(home):
-    """The <sha12>s the export markers of Codex's pm-kit cache versions name: the export folders
-    Codex installed from (Codex copies the marker with the rest). OSError when the cache cannot be
+    """The export folder names the export markers of Codex's pm-kit cache versions name: the export
+    folders Codex installed from (Codex copies the marker with the rest): the marker's `folder`
+    (written when packs are laid over: a digest, not the sha's), else its <sha12>. OSError when the cache cannot be
     listed or a marker that is there cannot be read; a version with no marker names nothing."""
     found = set()
     for version in cache_versions(home):
@@ -172,8 +173,11 @@ def in_use(home):
             continue
         except ValueError as e:
             raise OSError('cannot read %s: %s' % (path, e))
-        sha = data.get('sha') if isinstance(data, dict) else None
-        if isinstance(sha, str) and _SHA12.match(sha[:12]):
+        data = data if isinstance(data, dict) else {}
+        folder, sha = data.get('folder'), data.get('sha')
+        if isinstance(folder, str) and len(folder) == 12 and _SHA12.match(folder):
+            found.add(folder)
+        elif isinstance(sha, str) and _SHA12.match(sha[:12]):
             found.add(sha[:12])
     return found
 

@@ -410,9 +410,11 @@ class CodexContent:
 
 
 def plugin_skills(content):
-    """plugin.json's `skills`: each skill folder of `content` (kitlib.content.skill_folders_of: the
-    kit's own content/skills/, then each pack's that holds a skill), a path from the plugin root."""
-    return ['./%s/' % rel for rel in kcontent.skill_folders_of(content)]
+    """plugin.json's `skills`: the kit's own content/skills/, then each content/packs.json pack's
+    skill folder, whether the kit holds it or not (a pack laid over in the export brings its skills:
+    docs/plugin-source.md "Packs from their own repository"), each a path from the plugin root."""
+    return (['./%s/' % kcontent.SKILLS_REL]
+            + ['./%s/' % (kcontent.PACK_SKILLS_REL % p.name) for p in content.packs])
 
 
 def dump(data):

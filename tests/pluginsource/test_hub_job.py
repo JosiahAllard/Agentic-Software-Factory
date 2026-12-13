@@ -14,6 +14,7 @@ from kitlib.pluginsource import (
 from kitlib.launcher import accounts
 from kitlib.hubsite import jobs, plugin_job
 from tests.pluginsource import Kit
+from tests.pluginsource.test_pluginsource import PackRepo, push_kit_side
 
 WAIT_S = 10
 
@@ -171,6 +172,60 @@ class BehindPushTest(JobCase):
         with self.assertRaises(plugin_job.RefreshFailed):
             job(ctx(events=events))
         self.assertEqual(events, [], 'auto_refresh on: the job refreshes, the PM is not told')
+
+
+class PackJobTest(JobCase):
+    """With plugin_packs, each pack checkout's tracking ref is read too (tracked_sources, no
+    network): a pack push alone is behind, and a pack not fetched is a skip with BEHIND `pack`."""
+
+    def setUp(self):
+        super().setUp()
+        push_kit_side(self.k.repo)
+        self.pack = PackRepo(self)
+        self.packs = {'creative': self.pack.root}
+
+    def settings(self, kit):
+        return plugin_layout.Settings(self.k.root, self.auto, 'origin', packs=self.packs)
+
+    def at_main(self):
+        """A state.json of an export at the kit's and the pack's mains, every folder refreshed."""
+        os.makedirs(self.k.root, exist_ok=True)
+        plugin_state.write_state(self.k.root, {
+            'sha': self.main(), 'packs': {'creative': self.pack.main()},
+            'folders': {f: {'migrated': True, 'rc': 0} for f in self.folders}})
+
+    def test_a_pack_push_alone_is_behind(self):
+        self.auto = False
+        self.at_main()
+        events = []
+        self.assertIn('current at', self.note(self.job()(ctx(events=events))))
+        self.pack.push({'knowledge/art/more.md': 'more\n'})
+        got = self.job()(ctx(events=events))
+        self.assertIn('behind kit main', self.note(got))
+        self.assertIn('pack creative %s' % self.pack.main()[:12], self.note(got))
+        self.assertEqual(events, [self.told('behind')])
+        self.assertEqual(self.child.calls, [])
+
+    def test_a_pack_not_fetched_is_a_skip_with_behind_pack_never_a_failure(self):
+        """No tracking ref, or one naming a commit the checkout does not have."""
+        self.at_main()
+        ref = os.path.join(self.pack.root, '.git', 'refs', 'remotes', 'origin', 'main')
+
+        def missing_commit():
+            self.pack.repo.git('update-ref', '-d', 'refs/remotes/origin/main')
+            os.makedirs(os.path.dirname(ref), exist_ok=True)
+            with open(ref, 'w', encoding='ascii', newline='\n') as fh:
+                fh.write('f' * 40 + '\n')
+        for label, make in (('no ref', lambda: self.pack.repo.git('update-ref', '-d', 'refs/remotes/origin/main')),
+                            ('a missing commit', missing_commit)):
+            with self.subTest(label):
+                make()
+                events = []
+                got = self.job()(ctx(events=events))
+                self.assertIsInstance(got, jobs.Skip)
+                self.assertIn('fetch the pack', got.note)
+                self.assertEqual(events, [self.told('pack')])
+                self.assertEqual(self.child.calls, [])
 
 
 class PluginJobTest(JobCase):

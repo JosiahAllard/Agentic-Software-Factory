@@ -8,6 +8,8 @@ import _thread
 import copy
 import datetime
 import functools
+import hashlib
+import io
 import json
 import os
 import shutil
@@ -16,6 +18,7 @@ import socket
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest import mock
 
 from kitlib.config.types import ConfigError
@@ -3139,6 +3142,80 @@ class DemoCase(ServeCase):
         self.assertTrue(hub.notes[1].startswith(serve.DEMO_OFF_NOTE % ''), hub.notes)
         self.assertFalse(os.path.exists(folder))
         self.assertIs(hub.close(), True)
+
+    VIEW_HOST = 'view.example.com'
+
+    def viewed(self, settings, port=0):
+        """`settings` with hub.demo.view set: the view listener on `port`."""
+        return settings._replace(demo=settings.demo._replace(
+            view=hub_settings.View(port, self.VIEW_HOST, ())))
+
+    def attached(self):
+        """demo.attach, recorded: [(listener, store, view host)] of each call."""
+        calls = []
+        real = demo.attach
+
+        def record(lis, store, view_host=None):
+            calls.append((lis, store, view_host))
+            return real(lis, store, view_host)
+        patcher = mock.patch.object(demo, 'attach', record)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_the_view_shares_the_demos_gate_and_the_store_is_attached_once_with_its_host(self):
+        calls = self.attached()
+        hub = self.build(self.viewed(self.stored(os.path.join(self.root, 'artifacts'))))
+        self.assertEqual(len(hub.listeners), 3)
+        door, seen = hub.listeners[1], hub.listeners[2]
+        self.assertIs(seen.gate, door.gate)
+        self.assertIsNone(seen.api)
+        self.assertEqual([(c[0], c[2]) for c in calls], [(door, self.VIEW_HOST)])
+        self.assertIn(serve.VIEW_ON_NOTE % (seen.url, self.VIEW_HOST), hub.notes)
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, 'w') as zf:
+            zf.writestr('index.html', b'<p>alpha</p>')
+        data = data.getvalue()
+        calls[0][1].publish(project='alpha', version='1.0', kind='site', filename='s.zip',
+                            stream=io.BytesIO(data), size=len(data),
+                            sha256=hashlib.sha256(data).hexdigest(), changes=['First'],
+                            repo='example.invalid/owner/alpha', now=NOW.timestamp(),
+                            entry='index.html')
+        hub.start()
+        token = ak.token(ak.KEY_A, ak.claims(aud=[DEMO_AUD], email=REVIEWER_EMAIL))
+        r = send(seen.port, 'GET', '/s/alpha/1.0/index.html', [(tunnel.HEADER, token)],
+                 host=self.VIEW_HOST)
+        self.assertEqual((r.status, r.body), (200, b'<p>alpha</p>'))
+        r = send(seen.port, 'GET', '/s/alpha/1.0/index.html', host=self.VIEW_HOST)
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'access'))
+        page = self.reviewer(door, demo.PAGE_PATH).body.decode('utf-8')
+        self.assertIn('https://%s/s/alpha/1.0/index.html' % self.VIEW_HOST, page)
+        self.assertIs(hub.close(), True)
+        self.assertTrue(seen.join(TIMEOUT))
+
+    def test_the_view_is_off_with_no_demo_no_store_or_no_setting_and_attach_gets_no_host(self):
+        folder = os.path.join(self.root, 'artifacts')
+        taken = self.taken_port()
+        for what, settings, listeners, note, attach in (
+                ('unset', self.stored(folder), 2, None, [None]),
+                ('no store', self.viewed(self.demoed()), 2,
+                 serve.VIEW_OFF_NOTE % serve.VIEW_NO_STORE, []),
+                ('demo off', self.viewed(self.stored(folder, port=taken)), 1,
+                 serve.VIEW_OFF_NOTE % serve.VIEW_NO_DEMO, []),
+                ('view port taken', self.viewed(self.stored(folder), port=taken), 2,
+                 serve.VIEW_OFF_NOTE % 'cannot listen on 127.0.0.1:%d: ' % taken, [None])):
+            with self.subTest(what=what):
+                calls = self.attached()
+                hub = self.build(settings)
+                self.assertEqual(len(hub.listeners), listeners, hub.notes)
+                said = [n for n in hub.notes if 'view listener' in n]
+                if note is None:
+                    self.assertEqual(said, [])
+                else:
+                    self.assertEqual(len(said), 1, hub.notes)
+                    self.assertTrue(said[0].startswith(note), said)
+                self.assertEqual([c[2] for c in calls], attach)
+                self.assertIs(hub.close(), True)
 
 
 if __name__ == '__main__':

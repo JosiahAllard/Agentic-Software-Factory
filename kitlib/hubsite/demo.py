@@ -6,10 +6,14 @@
         artifact store `store` (a kitlib.demosite.artifacts.Store, or None for none).
         DemoConfigError when the settings cannot serve it; httpd.BindRefused when the port
         cannot be bound.
-  attach(lis, store)
+  attach(lis, store, view_host=None)
         serve the store `store` on `lis`, bound by start and not yet started (serve opens the
-        store only after the bind).
+        store only after the bind); `view_host`, the view listener's host, adds Open links.
   check(settings)               None when the settings can serve it, else DemoConfigError
+  visible(request, project)     True when the request's reviewer may see `project`
+  site_url(view_host, project, version, path='')
+                                https://<view_host>/s/<project>/<version>/<path>
+  SITES                         '/s/', the view host's one first segment (kitlib.hubsite.view)
   DemoGate                      its gate: a tunnel.Gate for the demo's own Access application
   DemoConfigError               str() is one of the fixed phrases NO_TEAM, NO_AUD, SAME_AUD,
                                 BAD_TEAM
@@ -19,15 +23,17 @@
   SCRIPT_PATH                   GET: SCRIPT, the page's one script, fixed bytes
   VIA                           the source it records (it records nothing yet)
 
-A door with no hub power (docs/modules/hub-design.md "Contract", "Three listeners"). It is never
+A door with no hub power (docs/modules/hub-design.md "Contract", "Four listeners"). It is never
 given the hub's Api: httpd gives a listener with no Api no hub role, whatever its gate answers,
 and answers every /api/ path that is not one of its own routes with a 404, so no hub route, the
 pairing and stop routes among them, is reachable here. GET HEALTH_PATH answers {"ok": true} and
 nothing more (it may leave the machine). GET PAGE_PATH lists the store's projects the reviewer
 may see, each version newest first with its kind, size, date, changes and a download link, every
-value HTML-escaped; with no store, or nothing published that the reviewer may see, it is the
-fixed PAGE. GET or HEAD DOWNLOAD_PATH streams one version's payload as an attachment named by
-its manifest (httpd "Streams"); a missing or unknown name, a kind switched off, or a project the
+value HTML-escaped; when the view listener is on (attach's `view_host`), a site version also
+has an Open link to its entry on the view host (site_url), a new tab with noopener and
+noreferrer (kitlib.hubsite.view); with no store, or nothing published that the reviewer may
+see, it is the fixed PAGE. GET or HEAD DOWNLOAD_PATH streams one version's payload as an
+attachment named by its manifest (httpd "Streams"); a missing or unknown name, a kind switched off, or a project the
 reviewer may not see, is the same 404. Every other path is a 404. It has no admin route: the
 reviewer roster is changed through the hub's own routes on the owner's listeners
 (kitlib.hubsite.apidemo); publishing is not a route here.
@@ -45,9 +51,9 @@ store's own words name its folder); 200 {ok, entry: {n, at}}. With no store ther
 form nor route.
 
 What a reviewer sees: only the projects on its own roster row (request.reviewer.projects), as
-_visible() judges for each request. A project not on that row is left off the page, and its
-download is refused before the store names any file of it, with the 404 an unknown name gets,
-so a reviewer cannot tell another's project from none.
+visible() judges for each request (the view listener asks it too). A project not on that row
+is left off the page, and its download is refused before the store names any file of it, with
+the 404 an unknown name gets, so a reviewer cannot tell another's project from none.
 
 Who may pass: a reviewer, behind two locks. The demo has its own Cloudflare Access application,
 a second one beside the owner's: same team (hub.access.team), its own audience tag
@@ -97,6 +103,7 @@ DOWNLOAD_PATH = '/download'
 DOWNLOAD_TYPE = 'application/octet-stream'
 FEEDBACK_PATH = '/feedback'
 SCRIPT_PATH = '/feedback.js'
+SITES = '/s/'                   # the view host's one first segment: /s/<project>/<version>/...
 FEEDBACK_KEYS = frozenset(('project', 'version', 'text'))
 FEEDBACK_SAYS = 'the feedback could not be kept just now; try again in a moment'
 SCRIPT = (b"'use strict';\n"
@@ -196,10 +203,25 @@ def _size(n):
     return ''
 
 
-def _listing(projects, mine):
+def site_url(view_host, project, version, path=''):
+    """The URL of `path` in a site version on the view host: https://<view_host>/s/<project>/
+    <version>/<path> (SITES)."""
+    return 'https://%s%s%s/%s/%s' % (view_host, SITES, project, version, path)
+
+
+def _open_link(view_host, m):
+    """The Open link of a site version on the view host, escaped; '' with no view host or for
+    any other kind."""
+    if not view_host or m['kind'] != 'site':
+        return ''
+    return ' <a href="%s" target="_blank" rel="noopener noreferrer">Open</a>' % html.escape(
+        site_url(view_host, m['project'], m['version'], m['entry']), quote=True)
+
+
+def _listing(projects, mine, view_host=None):
     """The page of `projects` (Store.projects()), with a feedback form under each version and
     `mine` ({(project, version): [entry, ...]}, the reviewer's own feedback), every value
-    escaped."""
+    escaped. With `view_host`, a site version has an Open link to it on the view host."""
     e = lambda v: html.escape(str(v), quote=True)       # noqa: E731
     out = ['<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -212,7 +234,7 @@ def _listing(projects, mine):
                 (('project', m['project']), ('version', m['version']))))
             sent = mine.get((m['project'], m['version']), ())
             out.append('<article><h3>%s</h3><p>%s, %s, %s</p><ul>%s</ul>'
-                       '<p><a href="%s" download>%s</a></p>'
+                       '<p><a href="%s" download>%s</a>%s</p>'
                        '<form class="feedback" data-project="%s" data-version="%s">'
                        '<textarea name="text" maxlength="%d" required></textarea>'
                        '<button type="submit">Send feedback</button><output></output></form>'
@@ -220,7 +242,8 @@ def _listing(projects, mine):
                            e(m['version']), e(m['kind']), e(_size(m['size'])),
                            e(m['created_at'][:10]),
                            ''.join('<li>%s</li>' % e(c) for c in m['changes']),
-                           e(link), e(m['filename']), e(m['project']), e(m['version']),
+                           e(link), e(m['filename']), _open_link(view_host, m),
+                           e(m['project']), e(m['version']),
                            feedback.MAX_TEXT,
                            ('<ul class="sent">%s</ul>' % ''.join(
                                '<li><time>%s</time> <span style="white-space: pre-wrap">%s'
@@ -231,7 +254,7 @@ def _listing(projects, mine):
     return ''.join(out).encode('utf-8')
 
 
-def _visible(request, project):
+def visible(request, project):
     """True when `request` is a reviewer's (role httpd.REVIEWER, request.reviewer set by
     DemoGate) whose projects hold the name `project`; False for anything else (module
     docstring, "What a reviewer sees")."""
@@ -259,13 +282,14 @@ def _script(request):
     return httpd.Response(200, SCRIPT, httpd.CONTENT_TYPES['.js'])
 
 
-def _routes(store):
+def _routes(store, view_host=None):
     notes = feedback.Feedback(store) if store is not None else None
 
     def page(request):
         projects = store.projects() if store is not None else []
-        projects = [p for p in projects if _visible(request, p[0])]
-        body = _listing(projects, _mine(store, request, projects)) if projects else PAGE
+        projects = [p for p in projects if visible(request, p[0])]
+        body = (_listing(projects, _mine(store, request, projects), view_host) if projects
+                else PAGE)
         return httpd.Response(200, body, httpd.CONTENT_TYPES['.html'])
 
     def post(request):
@@ -273,7 +297,7 @@ def _routes(store):
         if type(body) is not dict or set(body) != FEEDBACK_KEYS:
             return httpd.refusal(400, 'invalid', 'the body is {project, version, text} and '
                                  'nothing else', 'body')
-        if notes is None or not _visible(request, body['project']):
+        if notes is None or not visible(request, body['project']):
             return httpd.refusal(404, 'not_found', 'there is no such version')
         try:
             entry = notes.post(body['project'], body['version'], request.reviewer.name,
@@ -296,7 +320,7 @@ def _routes(store):
         query = request.query or {}
         project, found = query.get('project'), None
         # who may see the project first: no file of another's project is ever opened
-        if store is not None and _visible(request, project):
+        if store is not None and visible(request, project):
             found = store.open_payload(project, query.get('version'))
         if found is None:
             return httpd.refusal(404, 'not_found', 'there is no such download')
@@ -327,8 +351,10 @@ def start(settings, roster, store=None, log=None, keys=None, now=None):
                           origin_scheme=ORIGIN_SCHEME, log=log)
 
 
-def attach(lis, store):
+def attach(lis, store, view_host=None):
     """Serve the artifact store `store` on `lis`, a demo listener from start that is bound and
     not yet started: serve opens the store only once the port is bound, so a demo that cannot
-    listen never makes the store's folder."""
-    lis.routes.update(_routes(store))
+    listen never makes the store's folder. With `view_host` (the view listener's host, which
+    serve passes only when that listener was made) a site version on the page has an Open
+    link there; serve calls this once."""
+    lis.routes.update(_routes(store, view_host))

@@ -75,6 +75,14 @@ text is for the owner's console (it may name a folder):
      publish to and list (kitlib.hubsite.demoadmin.routes: the tunnel and the demo port never
      serve them). A demo that is on over an empty roster (read whole, or no file
      yet) is one more line (DEMO_EMPTY_NOTE): nobody gets in until the owner adds a reviewer.
+  5c. the demo's view listener on settings.demo.view.port (kitlib.hubsite.view.start), only
+     when settings.demo.view is set and the demo listener and its store are both up, behind
+     the demo listener's own gate object, with a line in `Hub.notes` (VIEW_ON_NOTE, or
+     VIEW_OFF_NOTE with the reason: the demo is off, there is no store, the bind's reason, or
+     a failure's class name); the hub serves without it. Its state is notes only, never health.
+     Then the store, when it opened, is attached to the demo listener once (demo.attach), with
+     the view's host when the view listener was made, so the page links each site version to
+     it, and None otherwise.
   6. the push-notification worker (kitlib.hubsite.push.PushWorker), only when Sources.push and
      Sources.push_dir are both set, with a line in `Hub.notes`. It is made here and started by
      start(); one that fails to start is an 'error' line and the hub serves without it.
@@ -87,9 +95,10 @@ text is for the owner's console (it may name a folder):
      failures are 'error' lines of the log, and GET health's `jobs` reads them. Started by
      start(), before the listeners.
 `Hub.listeners` is a list: the local listener first, then the tunnel's when there is one, then
-the demo listener's when there is one (it has no Api, so no hub route: kitlib.hubsite.demo).
-start() and close() carry every listener in it, and a start-up that fails after one was bound
-closes its door. Each gets a health_route of its own: the local listener's answers as it did
+the demo listener's when there is one (it has no Api, so no hub route: kitlib.hubsite.demo),
+then the view listener's when there is one (no Api either; it shares the demo's gate, which
+close() so stops twice, as Gate.stop allows). start() and close() carry every listener in it,
+and a start-up that fails after one was bound closes its door. Each gets a health_route of its own: the local listener's answers as it did
 with no tunnel, the tunnel's (fixed=True) answers fixed words only, so the tunnel's owner is
 told that a sync failed and not why. The tunnel listener has no local pairing routes, only
 httpd.strong_pair_route (an Access login asks there for a code that pairs a local browser as
@@ -196,7 +205,7 @@ from . import api as _api
 from . import jobs as _jobs
 from . import push as _push
 from . import refile as _refile
-from . import auth, demo, demoadmin, gitsync, httpd, reviewers, tunnel
+from . import auth, demo, demoadmin, gitsync, httpd, reviewers, tunnel, view
 from . import selfrestart, servehealth, serverepos, serveviews
 from .store import HubError, Store, StoreBusy
 
@@ -219,6 +228,11 @@ DEMO_STORE_ON_NOTE = ('the demo artifact store is %s: a reviewer sees and downlo
                       'projects on its row of the reviewer list')
 DEMO_EMPTY_NOTE = ('the demo reviewer list is empty: nobody gets in until the owner adds a '
                    'reviewer on the hub (Demo reviewers)')
+VIEW_OFF_NOTE = 'the demo view listener is off: %s'
+VIEW_NO_DEMO = 'the demo listener is off'
+VIEW_NO_STORE = 'the demo artifact store is off'
+VIEW_ON_NOTE = ('the demo view listener is on %s for the host %s: it has no hub power and '
+                'serves site versions behind the demo listener\'s gate')
 STOP_ASKED = 'closing: the owner asked the server to stop (hub.py stop)'
 GIT_WAIT_THREAD = 'hub-close-git'       # the thread a wait for git is made on at the close
 _GIT_LIMITS = ('git may take %d s for a fetch and again for a push' % gitsync.NET_TIMEOUT)
@@ -307,7 +321,8 @@ def _make_tunnel(settings, sources, api, notes, log):
 
 def _make_demo(settings, sources, roster, notes, log):
     """(the demo listener, DEMO_ON, its artifact store or None) or (None, what health says of
-    there being none, None): module docstring, "Start-up", step 5b. The listener is bound and not started. Its log is the
+    there being none, None): module docstring, "Start-up", step 5b. The listener is bound and
+    not started, with no store attached (build() attaches it once, step 5c). Its log is the
     tunnel's (_tunnel_line: no 'slow' line, which would time the remote network); its key
     source is made as the tunnel's is (Sources.access_keys, access_now), a cache of its own.
     Settings it cannot serve (demo.DemoConfigError) are a note and DEMO_OFF with the fixed
@@ -329,14 +344,40 @@ def _make_demo(settings, sources, roster, notes, log):
     except Exception as e:          # noqa: BLE001 - the local listener serves alone
         notes.append(DEMO_OFF_NOTE % (DEMO_FAILED_NOTE % type(e).__name__))
         return None, servehealth.DEMO_OFF % servehealth.DEMO_FAILED, None
-    # the store opens (and may make its folder) only once the port is bound
+    # the store opens (and may make its folder) only once the port is bound; build() attaches it
     store = _demo_store(settings.demo.artifacts, notes)
-    if store is not None:
-        demo.attach(lis, store)
     notes.append(DEMO_ON_NOTE % lis.url)
     if not roster.note and not roster.emails():     # an unreadable file has its own note
         notes.append(DEMO_EMPTY_NOTE)
     return lis, servehealth.DEMO_ON, store
+
+
+def _make_view(settings, demo_lis, store, notes, log):
+    """The view listener (kitlib.hubsite.view), bound and not started, or None: module
+    docstring, "Start-up", step 5c. It is made only when hub.demo.view is set and the demo
+    listener and its store are both up, behind the demo listener's own gate; else a VIEW_OFF
+    note says why. Its log is the tunnel's (_tunnel_line). A port that cannot be bound is a
+    note with the system's reason; whatever else view.start raises, a note naming its class."""
+    if settings.demo is None or settings.demo.view is None:
+        return None
+    if demo_lis is None:
+        notes.append(VIEW_OFF_NOTE % VIEW_NO_DEMO)
+        return None
+    if store is None:
+        notes.append(VIEW_OFF_NOTE % VIEW_NO_STORE)
+        return None
+    try:
+        # through the module, never a name bound at import: a test replaces view.start
+        lis = view.start(settings, demo_lis.gate, store,
+                         log=None if log is None else functools.partial(_tunnel_line, log))
+    except httpd.BindRefused as e:
+        notes.append(scrub.scrub(VIEW_OFF_NOTE % e))
+        return None
+    except Exception as e:          # noqa: BLE001 - the hub serves without it
+        notes.append(VIEW_OFF_NOTE % (DEMO_FAILED_NOTE % type(e).__name__))
+        return None
+    notes.append(VIEW_ON_NOTE % (lis.url, settings.demo.view.host))
+    return lis
 
 
 def _demo_store(settings, notes):
@@ -544,7 +585,13 @@ def build(settings, sources, log=None):
         demo_lis, demo_said, demo_store = _make_demo(settings, sources, roster, notes, log)
         if demo_lis is not None:
             listeners.append(demo_lis)    # at once: a failure below closes its door too
+        view_lis = _make_view(settings, demo_lis, demo_store, notes, log)
+        if view_lis is not None:
+            listeners.append(view_lis)    # at once, as the demo's
         if demo_store is not None:
+            # the one attach: the page's routes and their one feedback.Feedback, made once
+            demo.attach(demo_lis, demo_store,
+                        settings.demo.view.host if view_lis is not None else None)
             # the local listener's alone: publishing and listing versions (demoadmin)
             local.routes.update(demoadmin.routes(demo_store))
         local.routes[health] = servehealth.health_route(api, views, said, demo=demo_said)

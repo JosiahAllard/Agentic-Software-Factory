@@ -294,6 +294,47 @@ class ReadTest(StoreCase):
         self.assertIsNone(self.store.open_payload('../x', '1.0'))
 
 
+class SiteFileTest(StoreCase):
+    """open_site_file: one file of a site's unpacked folder, for the view listener."""
+
+    def setUp(self):
+        StoreCase.setUp(self)
+        self.publish(version='site-1', kind='site', entry='web/index.html', filename='site.zip',
+                     data=SITE)
+
+    def read(self, found):
+        f, size, m = found
+        with f:
+            return f.read(), size, m['version']
+
+    def test_a_file_under_site_is_opened_with_its_size(self):
+        self.assertEqual(self.read(self.store.open_site_file('puzzlebox', 'site-1',
+                                                             'web/index.html')),
+                         (b'<p>play</p>', len(b'<p>play</p>'), 'site-1'))
+        self.assertEqual(self.read(self.store.open_site_file('puzzlebox', 'site-1',
+                                                             'web/app.js'))[0], b'js')
+
+    def test_a_download_a_switched_off_kind_and_a_missing_version_name_no_file(self):
+        self.publish(version='1.0')
+        os.makedirs(os.path.join(self.store.root, 'puzzlebox', '1.0', 'site'))
+        with open(os.path.join(self.store.root, 'puzzlebox', '1.0', 'site', 'a.html'), 'wb') as f:
+            f.write(b'x')
+        self.assertIsNone(self.store.open_site_file('puzzlebox', '1.0', 'a.html'))
+        off = artifacts.Store(self.root, artifacts.Limits(1 << 20, 4 << 20, ('download',)))
+        self.assertIsNone(off.open_site_file('puzzlebox', 'site-1', 'web/index.html'))
+        self.assertIsNone(self.store.open_site_file('puzzlebox', 'site-9', 'web/index.html'))
+        self.assertIsNone(self.store.open_site_file('../x', 'site-1', 'web/index.html'))
+        self.assertIsNone(self.store.open_site_file('puzzlebox', '..', 'web/index.html'))
+
+    def test_a_path_that_is_not_plain_or_leaves_site_names_no_file(self):
+        for path in ('../manifest.json', '../payload', 'web/../../payload', '/web/index.html',
+                     'web\\index.html', 'web//index.html', 'web', 'web/', '', None, 7,
+                     'web/missing.html', 'web/%2e%2e/index.html', 'web/index.html::$DATA',
+                     'web/nul.html', 'web/.hidden.html', 'C:/web/index.html'):
+            with self.subTest(path=path):
+                self.assertIsNone(self.store.open_site_file('puzzlebox', 'site-1', path))
+
+
 class RootTest(unittest.TestCase):
     def setUp(self):
         self.base = tempfile.mkdtemp(prefix='kit-demoart-')

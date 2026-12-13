@@ -1482,6 +1482,101 @@ class StaticCase(httpfix.ListenerCase):
         self.assertEqual(get(lis.port, '/big.txt').status, 404)
 
 
+# ------------------------------------------------------------------ the fallback slot
+class FallbackCase(httpfix.ListenerCase):
+    """Listener.fallback answers a GET or HEAD that no route names and that is not under /api/;
+    its default is the static-file answer (StaticCase)."""
+
+    def test_a_fallback_answers_an_unrouted_get_and_head_and_nothing_else(self):
+        rec = Recorder()
+        seen = []
+
+        def fallback(request):
+            seen.append((request.method, request.path))
+            return httpd.Response(200, b'fell', 'text/plain; charset=utf-8')
+        lis = self.listener(rec, gate=lambda r: auth.OWNER, start=False,
+                            routes={('GET', '/routed'): lambda r: httpd.json_response(
+                                200, {'routed': True})})
+        lis.fallback = fallback
+        self.assertTrue(lis.start())
+        r = get(lis.port, '/s/a/b/index.html')
+        self.assertEqual((r.status, r.body), (200, b'fell'))
+        self.assertEqual(r.header('X-Content-Type-Options'), ['nosniff'])
+        self.assertEqual(send(lis.port, 'HEAD', '/x.wasm').status, 200)
+        self.assertEqual(get(lis.port, '/routed').json(), {'routed': True})
+        self.assertEqual(get(lis.port, HEALTH).status, 200)
+        self.assertEqual(len(rec.calls), 1)
+        r = send(lis.port, 'POST', '/s/a/b/index.html', httpfix.write_headers(lis.port), b'{}')
+        self.assertEqual((r.status, r.code()), (404, 'not_found'))
+        self.assertEqual(seen, [('GET', '/s/a/b/index.html'), ('HEAD', '/x.wasm')])
+
+    def test_the_default_is_the_static_answer(self):
+        lis = self.listener(start=False)
+        self.assertEqual(lis.fallback.func, httpd._static_answer)
+        self.assertEqual(lis.fallback.args, (None,))
+
+
+# ------------------------------------------------------------------ cross-origin /api/ reads
+class ApiReadOriginCase(httpfix.ListenerCase):
+    """A read under /api/ that says it came from another site, or names another origin, is
+    refused before the Api is asked (step 4): a page on a sibling host (the view host) reaches
+    the owner's tunnel host with the owner's cookies, so its navigations and fetches stop here."""
+
+    def setUp(self):
+        httpfix.ListenerCase.setUp(self)
+        self.rec = Recorder()
+        self.refused = []
+        self.lis = self.listener(self.rec, gate=lambda r: auth.OWNER, origin_scheme='https',
+                                 origin_refused=lambda o, h: self.refused.append((o, h)))
+        self.host = '127.0.0.1:%d' % self.lis.port
+
+    def read(self, headers, method='GET'):
+        return send(self.lis.port, method, HEALTH, headers)
+
+    def test_a_read_from_another_site_is_refused_and_the_api_never_asked(self):
+        for headers in ([('Origin', 'https://view.example'), ('Sec-Fetch-Site', 'same-site')],
+                        [('Sec-Fetch-Site', 'same-site')], [('Sec-Fetch-Site', 'cross-site')],
+                        [('Sec-Fetch-Site', 'same-origin'), ('Sec-Fetch-Site', 'cross-site')],
+                        [('Origin', 'https://view.example')], [('Origin', 'null')],
+                        [('Origin', 'http://' + self.host)],
+                        [('Origin', 'https://' + self.host), ('Origin', 'https://view.example')]):
+            for method in ('GET', 'HEAD'):
+                with self.subTest(headers=headers, method=method):
+                    r = self.read(headers, method)
+                    self.assertEqual(r.status, 403)
+                    if method == 'GET':
+                        self.assertEqual(r.json()['error']['field'], 'origin')
+        self.assertEqual(self.rec.calls, [])
+        self.assertEqual(self.refused, [], 'a refused read called origin_refused')
+
+    def test_a_same_origin_read_and_one_that_says_nothing_pass(self):
+        for headers in ([], [('Sec-Fetch-Site', 'same-origin')], [('Sec-Fetch-Site', 'none')],
+                        [('Sec-Fetch-Site', 'same-origin'), ('Origin', 'https://' + self.host)],
+                        [('Origin', 'https://' + self.host.upper())]):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.read(headers).status, 200)
+        self.assertEqual(len(self.rec.calls), 5)
+
+    def test_a_path_outside_api_is_not_this_rule(self):
+        r = send(self.lis.port, 'GET', '/index.html', [('Sec-Fetch-Site', 'cross-site')])
+        self.assertEqual((r.status, r.code()), (404, 'not_found'))
+
+    def test_a_refused_write_still_calls_origin_refused(self):
+        head = [('Content-Type', 'application/json'), ('Origin', 'https://view.example')]
+        r = send(self.lis.port, 'POST', TODOS, head, b'{}')
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'origin'))
+        self.assertEqual(self.refused, [('view.example', self.host)])
+        raw = self.listener(self.rec, gate=lambda r: auth.OWNER, origin_scheme='https',
+                            origin_refused=lambda o, h: self.refused.append((o, h)),
+                            routes={('POST', '/upload'): httpd.RawRoute(
+                                lambda r: httpd.json_response(200, {}), OCTETS, 100)})
+        r = send(raw.port, 'POST', '/upload', [('Content-Type', OCTETS),
+                                               ('Origin', 'https://view.example')], b'x')
+        self.assertEqual((r.status, r.json()['error']['field']), (403, 'origin'))
+        self.assertEqual(self.refused[-1], ('view.example', '127.0.0.1:%d' % raw.port))
+        self.assertEqual(self.rec.calls, [])
+
+
 # ------------------------------------------------------------------ the strong owner
 class StrongRecorder(Recorder):
     """A Recorder that also takes the keywords a strong request adds."""

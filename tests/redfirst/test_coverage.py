@@ -102,7 +102,7 @@ class Cli(unittest.TestCase):
         gone = {'glob': 'c/*Tests.cs', 'kind': 'dotnet', 'csproj': 'c/C.Tests/C.Tests.csproj'}
         self.plant([A, gone])
         rc, lines = self.run_tool('--check-runners')
-        self.assertEqual(rc, C.EXIT_FINDINGS)
+        self.assertEqual(rc, 1)
         self.assertEqual([line.split()[0] for line in lines[:-1]], ['NO', 'NO', 'NO'])
         self.assertEqual(sum(line.startswith('NO PROJECT') for line in lines), 1)
         self.assertTrue(lines[-1].startswith(C.BAD + '3 finding(s)'))
@@ -110,7 +110,7 @@ class Cli(unittest.TestCase):
     def test_clean_tree_exit_0(self):
         self.plant([A, B])
         rc, lines = self.run_tool('--check-runners')
-        self.assertEqual((rc, lines), (C.EXIT_OK, [C.OK + '3 test file(s) in 2 test project(s), 2 runner(s)']))
+        self.assertEqual((rc, lines), (0, [C.OK + '3 test file(s) in 2 test project(s), 2 runner(s)']))
 
     def test_run_only_flags_are_usage(self):
         self.plant([A, B])
@@ -118,6 +118,15 @@ class Cli(unittest.TestCase):
             rc, lines = self.run_tool('--check-runners', *extra)
             self.assertEqual(rc, 2, extra)
             self.assertIn(extra[0], lines[0])
+
+    def test_a_folder_in_no_git_checkout_is_usage(self):
+        plain = os.path.join(self.fx.base, 'plain')
+        os.makedirs(plain)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            rc = tool.main(['-C', plain, '--check-runners'])
+        self.assertEqual(rc, 2)
+        self.assertIn('no git checkout', out.getvalue())
 
     def test_neither_or_both_modes_is_usage(self):
         self.plant([A, B])

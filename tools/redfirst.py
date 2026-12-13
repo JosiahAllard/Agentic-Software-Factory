@@ -116,8 +116,9 @@ def main(argv=None, run=None, cleanup=None, book_kw=None):
     if a.check_runners:
         return check_runners(root, a)
     try:
-        plan = R.prepare(os.path.abspath(root or os.getcwd()), a.tests, a.also or [], a.base,
-                         a.head or 'HEAD', a.log_dir)
+        plan = R.prepare(os.path.abspath(root or os.getcwd()), a.tests,
+                         [] if a.also is None else a.also, a.base,
+                         'HEAD' if a.head is None else a.head, a.log_dir)
     except V.Usage as e:
         say(str(e))
         return V.EXIT_USAGE

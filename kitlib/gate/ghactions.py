@@ -2,6 +2,9 @@
 that is GitHub's lives here; kitlib.gate.external, the local side, takes an Actions as its adapter
 and knows no pipeline.
 
+  workflow_base(remote, main)
+                            `refs/remotes/<remote>/<main>`: the one ref whose WORKFLOW is trusted,
+                            by fetch and by the landing's advice alike
   has_workflow(root, rev)   whether rev's tree holds WORKFLOW
   repo_of(url)              "owner/repo" of a github.com remote URL (kitlib.git.defaults.web_repo:
                             exactly two parts), else None
@@ -71,6 +74,12 @@ class Answer(object):
 
     def __repr__(self):
         return 'Answer(%s, %r)' % (self.state, self.why)
+
+
+def workflow_base(remote, main):
+    """The ref fetch trusts the workflow of: `<remote>/<main>` as last fetched (module docstring);
+    the main branch, not the work base, since the workflow is the owner's file as main has it."""
+    return 'refs/remotes/%s/%s' % (remote, main)
 
 
 def has_workflow(root, rev):
@@ -154,7 +163,7 @@ class Actions(object):
         if repo is None:
             return Answer(REFUSED, 'the remote %s (%s) is no %s owner/repo' % (
                 remote, url or why, HOST))
-        base = 'refs/remotes/%s/%s' % (remote, main)
+        base = workflow_base(remote, main)
         if not has_workflow(root, base):
             return Answer(REFUSED, 'the base %s/%s has no %s: this repository has no external '
                           'gate' % (remote, main, WORKFLOW), local=True)

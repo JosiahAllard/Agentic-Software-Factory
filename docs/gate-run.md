@@ -112,6 +112,7 @@ The owner's, never written by an agent; the code depends on it:
 - Repository settings: Actions on; runs from forks need approval (the kit refuses them anyway).
 - Two fine-grained tokens, neither with Actions write: `gh`'s login with Actions read and contents read; git's push credential with contents write and no Actions access.
 - `.claude` allow rules: `gate.py external` for every role that may gate; a non-force push of a kit/ branch for the coordinator.
+- The flake bar and the run history rely on review of every pushed tip: a pushed kit/ tip whose `.github` differs from main's runs its own workflow, which could ask for `actions: write` and rerun or delete runs. The import itself stays safe: fetch refuses that tip.
 
 ## Auto-detected gate
 

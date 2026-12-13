@@ -75,6 +75,9 @@ ALLOWED = {
         (1, 'the main branch itself; landed_branch asks staging first'),
     'kitlib/hubsite/backlog.py:main_commit':
         (1, 'the main branch when no staging branch is set (hubbacklog.staging is asked first)'),
+    'kitlib/landing/checks.py:Checks.gate_advice':
+        (1, 'the external advice reads the ref ghactions.fetch trusts the workflow of: main, '
+            'staging or not'),
     'kitlib/landing/lander.py:Lander.checkout_branch':
         (1, "the main checkout's branch, which a landing onto a staging branch never moves"),
     'kitlib/landing/merge.py:Merge.follow':

@@ -27,10 +27,12 @@ def zip_of(files):
 
 class FakeGh(object):
     """The gh answer function: runs, each attempt's jobs, each run's artifacts and each
-    artifact's zip, as GitHub's REST API gives them; every path asked is kept in `asked`."""
+    artifact's zip, as GitHub's REST API gives them; every path asked is kept in `asked`.
+    `more_runs`: runs past this page, added to the runs list's total_count."""
 
     def __init__(self):
         self.runs, self.jobs, self.artifacts, self.zips, self.asked = [], {}, {}, {}, []
+        self.more_runs = 0
 
     def add_run(self, run_id, sha, branch=BRANCH, event='push', status='completed',
                 conclusion='success', attempt=1, repo=REPO, head_repo=None, path=gha.WORKFLOW,
@@ -50,11 +52,13 @@ class FakeGh(object):
             self.jobs[(run_id, n)] = (jobs or {}).get(n, [job(c)])
 
     def add_record(self, run_id, sha, record=None, art_id=None, expired=False, files=None,
-                   size=None):
+                   size=None, listed_under=None):
+        """Run `run_id`'s artifact holding `record`; `listed_under`: the run whose artifacts
+        endpoint lists it (its own by default), as a wrong answer would."""
         art_id = art_id or run_id * 10
         data = zip_of(files if files is not None else {
             sha + '.json': json.dumps(record if record is not None else {'commit': sha})})
-        self.artifacts.setdefault(run_id, []).append({
+        self.artifacts.setdefault(listed_under or run_id, []).append({
             'id': art_id, 'name': gha.ARTIFACT, 'expired': expired,
             'size_in_bytes': len(data) if size is None else size,
             'workflow_run': {'id': run_id}})
@@ -66,7 +70,8 @@ class FakeGh(object):
                          r'&per_page=100', path)
         if m:
             runs = [r for r in self.runs if r['head_sha'] == m.group(1)]
-            return json.dumps({'total_count': len(runs), 'workflow_runs': runs}).encode()
+            return json.dumps({'total_count': len(runs) + self.more_runs,
+                               'workflow_runs': runs}).encode()
         m = re.fullmatch(r'repos/o/r/actions/runs/(\d+)/attempts/(\d+)/jobs\?per_page=100', path)
         if m:
             return json.dumps({'jobs': self.jobs.get((int(m.group(1)), int(m.group(2))), [])}
@@ -293,9 +298,23 @@ class Fetch(unittest.TestCase):
 
     def test_another_runs_artifact_is_never_read(self):
         self.gh.add_run(7, self.r.tip)
-        self.gh.add_record(6, self.r.tip)
-        self.assertIn('no kit-gate-ok artifact', self.fetch().why)
+        self.gh.add_record(6, self.r.tip, listed_under=7)   # run 7's list names run 6's artifact
+        got = self.fetch()
+        self.assertEqual(got.state, gha.REFUSED)
+        self.assertIn('no kit-gate-ok artifact', got.why)
+        self.assertIn('repos/o/r/actions/runs/7/artifacts?name=kit-gate-ok&per_page=100',
+                      self.gh.asked)
         self.assertFalse(any('artifacts/60/zip' in p for p in self.gh.asked))
+
+    def test_runs_past_one_page_are_refused(self):
+        self.gh.add_run(7, self.r.tip)
+        self.gh.add_record(7, self.r.tip)
+        self.gh.more_runs = 1
+        got = self.fetch()
+        self.assertEqual(got.state, gha.REFUSED)
+        self.assertIn('2 runs of %s for %s: more than one page' % (gha.WORKFLOW, self.r.tip[:10]),
+                      got.why)
+        self.assertFalse(any(p.endswith('/zip') for p in self.gh.asked))
 
     def test_a_tip_whose_github_tree_differs_from_the_base_is_refused_before_asking(self):
         r = self.r.repo

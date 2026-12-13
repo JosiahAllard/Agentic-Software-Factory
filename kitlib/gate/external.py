@@ -15,8 +15,6 @@ wait_s). A pass after one failed job is OK with a `FLAKE?` line and the backlog 
 (rerun.add_command). It books nothing: no machine lock slot, gate budget or session cap. Nothing
 here prints; progress goes to `say`.
 """
-import re
-
 import kitlib.config as kconfig
 from kitlib.config.types import ConfigError
 from kitlib.gate import FAILED, OK, REFUSED, Outcome
@@ -41,8 +39,8 @@ def _refused(root, why, local=True):
 
 
 def _name(job):
-    """`job` as a record name part: letters and digits, `-` between, upper case."""
-    return re.sub(r'[^A-Za-z0-9]+', '-', str(job or 'gate')).strip('-').upper() or 'GATE'
+    """`job` as a record name part (rerun.name_part), `GATE` when none is left."""
+    return rerun.name_part(job or 'gate') or 'GATE'
 
 
 def _unrun(rec):

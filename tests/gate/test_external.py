@@ -59,6 +59,15 @@ class ExternalCase(unittest.TestCase):
         return rec
 
 
+class _Landing(checks.Checks):
+    """The fields of a Lander that Checks.tip_refusal reads: the base config, main and the
+    records it lands tips on."""
+
+    def __init__(self, root, main):
+        self.root, self.cfg, self.expect_main = root, kconfig.load(root), main
+        self.base_branch, self.tip_records = 'main', {}
+
+
 class Accept(ExternalCase):
 
     def test_a_green_run_imports_with_ran_on_and_writes_a_final_result_record(self):
@@ -77,16 +86,40 @@ class Accept(ExternalCase):
                           out.facts['record']))
         self.assertTrue(any(line.startswith('result record: ') for line in self.said))
 
-    def test_land_tip_check_takes_an_imported_select_or_full_record(self):
-        for mode, full in (('select', False), ('full', True)):
-            with self.subTest(mode=mode):
-                self.gh = FakeGh()
-                self.green(self.record(mode=mode, full=full))
-                with mock.patch.object(gate_ok, 'verify_record', return_value=(None, 'none')):
-                    self.assertEqual(self.take().code, G.OK)
+    def test_the_land_check_takes_an_imported_record_by_its_mode_and_base(self):
+        """Checks.tip_refusal (what a landing asks of a tip) on the record as imported: a full
+        record lands; a select one lands when its `base`..tip diff covers the landing diff, and
+        not when its base leaves a branch file out or it names none. Each case its own repo."""
+        cases = [
+            ('full', dict(mode='full', full=True), None),
+            ('select at main', dict(mode='select'), None),
+            ('select past a.txt', dict(mode='select', base='first'),
+             'whose diff to the tip leaves out a.txt'),
+            ('select of no base', dict(mode='select', base=None), 'the record names no base'),
+        ]
+        for name, kw, want in cases:
+            with self.subTest(case=name):
+                self.r, self.gh = ActionsRepo(self), FakeGh()
+                first = self.r.tip
+                self.r.repo.write('case.txt', name + '\n')
+                self.r.tip = self.r.repo.commit(name, 'case.txt')
+                if kw.get('base') == 'first':
+                    kw = dict(kw, base=first)
+                self.green(self.record(**kw))
+                out = self.take()
+                self.assertEqual(out.code, G.OK, out.lines)
                 rec, why = gate_ok.verify_record(self.r.root, self.r.tip)
                 self.assertIsNotNone(rec, why)
-                self.assertEqual(gate_ok.mode_of(rec), mode)
+                self.assertEqual((gate_ok.mode_of(rec), rec['base']),
+                                 (kw['mode'], kw.get('base', self.r.main)))
+                landing = _Landing(self.r.root, self.r.main)
+                got = landing.tip_refusal(self.r.tip)
+                if want is None:
+                    self.assertIsNone(got)
+                    self.assertEqual(landing.tip_records[self.r.tip], rec)
+                else:
+                    self.assertIn(want, got or '')
+                    self.assertNotIn(self.r.tip, landing.tip_records)
 
     def test_one_failed_attempt_then_a_pass_says_flake_and_the_add_line(self):
         self.green(attempt=2)
@@ -197,6 +230,26 @@ class Advice(ExternalCase):
         bare = ActionsRepo(self, workflow=False)
         self.assertEqual(checks.external_advice(bare.root, 'refs/remotes/origin/main',
                                                 'K/gate.py', 'W'), '')
+
+    def test_a_landings_advice_reads_the_ref_fetch_trusts_not_the_work_base(self):
+        """gate_advice asks ghactions.workflow_base (<remote>/<main branch>), as fetch does: a
+        work base without the workflow (staging) does not hide it, and one with it does not
+        stand in for main."""
+        landing = _Landing(self.r.root, self.r.main)
+        self.assertEqual(gha.workflow_base('origin', landing.cfg.main_branch),
+                         'refs/remotes/origin/main')
+        landing.base_branch = 'staging'
+        self.assertIn(' external -C ', landing.gate_advice(BRANCH, self.r.tip))
+        bare = ActionsRepo(self, workflow=False)
+        b = bare.repo
+        b.git('checkout', '-q', '--detach', bare.main)
+        b.write(gha.WORKFLOW, 'on: push\n')
+        b.git('update-ref', 'refs/remotes/origin/staging', b.commit('staging', gha.WORKFLOW))
+        b.git('checkout', '-q', BRANCH)
+        landing = _Landing(bare.root, bare.main)
+        landing.base_branch = 'staging'
+        self.assertTrue(gha.has_workflow(bare.root, 'refs/remotes/origin/staging'))
+        self.assertNotIn(' external -C ', landing.gate_advice(BRANCH, bare.tip))
 
 
 class Cli(ExternalCase):

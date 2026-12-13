@@ -325,7 +325,8 @@ class Checks(object):
 
     def gate_advice(self, branch, tip):
         """What gates `branch`'s tip: `gate that tip first: <gate_command>`, and, where the base
-        <remote>/<main> has the pipeline workflow, `gate.py external` too (external_advice). When
+        the ref ghactions.fetch trusts (ghactions.workflow_base: <remote>/<main branch>, not the
+        work base) has the pipeline workflow, `gate.py external` too (external_advice). When
         the kit lands itself (oncommit.is_kit) the command runs the branch's own gate.py, and one
         from before records said `full` never writes it: a tip whose record lacks the key (the
         record gate_ok.verify takes, without `full`) is told to merge <remote>/<main> in first,
@@ -341,7 +342,8 @@ class Checks(object):
                                           self.expect_main[:10], branch, command))
         gate_py, wt = self.gate_paths(branch)
         return 'gate that tip first: %s%s' % (command, external_advice(
-            self.root, 'refs/remotes/%s/%s' % (self.cfg.remote, self.base_branch), gate_py, wt))
+            self.root, ghactions.workflow_base(self.cfg.remote, self.cfg.main_branch), gate_py,
+            wt))
 
     def gate_command(self, branch):
         """The command that gates `branch`'s worktree in default mode: `python "<gate.py>" -C

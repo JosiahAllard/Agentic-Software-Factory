@@ -88,7 +88,8 @@ subnet. The owner re-runs the script from the VM's console with the new main add
   is `none` when its lock shares no gpu card (the reply's `lock.gpus` 0, `kitlib.loadnode.reply`):
   its one gpu slot is then the placeholder a machine with no shared card keeps, and an integrated
   card or one with too little memory of its own is listed in its hardware but not shared. A reply
-  from an older node kit has no `lock.gpus` and reads as `none`.
+  from an older node kit has no `lock.gpus` and reads as `none`. This is proved by unit tests
+  only, not yet on a live node.
 - `machine_lock.py status` (text) ends with one `node:` line per node in the registry, asked the
   same way with a 10 second limit (`kitlib.loadnode.dispatch.status_lines`):
   `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`
@@ -149,7 +150,8 @@ when its machine lock has the slots free and nobody waits there. A node also qua
 
 A node's need is the kind's size on main capped at the node's slots. A kind that needs a gpu
 qualifies only a node whose lock shares a gpu card (`lock.gpus` above 0), never one whose gpu slot
-is the placeholder, and never a node whose older kit does not say. The machine with the most
+is the placeholder, and never a node whose older kit does not say (proved by unit tests only, not
+yet on a live node). The machine with the most
 free cpu slots wins; a tie goes to main. When none qualifies, the job runs on main, whose lock
 queues it.
 

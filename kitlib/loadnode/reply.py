@@ -203,7 +203,7 @@ def _gb(mb):
     return '?' if mb is None else '%.1f' % (mb / 1024.0)
 
 
-def gpu_free(lock):
+def gpu_label(lock):
     """A parsed reply lock's gpu slots as `F/S`, or `none` when it shares no gpu card (lock.gpus
     0: its one gpu slot is the placeholder)."""
     return '%d/%d' % (lock['gpu_free'], lock['gpu_slots']) if lock['gpus'] else 'none'
@@ -229,7 +229,7 @@ def status_lines(results, nodes, kit_version=None):
         if kit_version and kit != kit_version:
             kit += ' (here %s)' % kit_version
         rows.append((r.name, r.state, '%d/%d' % (lk['cpu_free'], lk['cpu_slots']),
-                     gpu_free(lk),
+                     gpu_label(lk),
                      '%s/%s GB' % (_gb(mem['free']), _gb(mem['total'])),
                      '%d+%d' % (lk['running'], lk['waiting']), cap, kit))
         if lk['pending']:

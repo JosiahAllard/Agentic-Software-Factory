@@ -118,7 +118,7 @@ class ServeAnswers(unittest.TestCase):
         self.assertEqual(code, 0)
         text = out.getvalue()
         got = json.loads(text)
-        # the integrated card is listed, but the layout shares no card: gpus 0
+        # the integrated card is listed, but the snapshot's layout has no gpus key: gpus 0
         self.assertEqual(got['lock'], {'cpu_slots': 3, 'cpu_free': 1, 'gpu_slots': 1, 'gpu_free': 1,
                                        'gpus': 0, 'running': 1, 'waiting': 1, 'holds': 1, 'pending': False,
                                        'unreadable': []})

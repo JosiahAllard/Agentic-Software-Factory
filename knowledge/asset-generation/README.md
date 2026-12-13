@@ -26,7 +26,9 @@ python <kit>/optional/comfy/render_glb.py [--grid COLS | --turnaround | --filmst
 python <kit>/optional/comfy/compare_sheet.py OUT.html [LABEL=]IMAGE ... [--cols N]
 python <kit>/optional/comfy/blender_run.py SCRIPT.py --out DIR [--blender PATH] [-- SCRIPT ARGS]
 python <kit>/optional/comfy/art_score.py CONCEPT.png RENDER.png --palette STYLE.md|#hex,... --out DIR
-                                         [--name STEM] [--threshold N]
+                                         [--name STEM] [--threshold N] [--framing centred]
+python <kit>/optional/comfy/art_score.py --sheet IMAGE.png ... --palette STYLE.md|#hex,... --out DIR
+                                         --name STEM [--threshold N] [--framing centred]
 python <kit>/optional/comfy/motion_check.py MODEL.glb|MODEL.blend --out DIR [--clips A,B] [--feet BONE,...]
                                             [--step N] [--contact CM]
 ```
@@ -83,7 +85,18 @@ python <kit>/optional/comfy/motion_check.py MODEL.glb|MODEL.blend --out DIR [--c
   luminance difference (0 to 1), in which a transparent pixel counts as mid-grey (128), so score
   a render against a concept with an opaque or matching background; `silhouette_iou`, the overlap of the two foreground masks (alpha,
   else what differs from the border colour). It writes `<stem>_score.json`, `<stem>_diff.png` and
-  `<stem>_compare.html` (concept, render, difference) into `--out`.
+  `<stem>_compare.html` (concept, render, difference) into `--out`. It also measures
+  `off_palette_share` (the foreground share off every style-sheet colour by hue and chroma, so a
+  shaded tone stays on) and framing numbers (`edge_touch`, `components`, `fg_share`,
+  `centroid_offset`, and the printed `fg_bg_dl` and `value_range`). `optional/comfy/rubric.json`,
+  beside it, bands them 0-4 per art-critique axis into an `axes` block, each banded number with
+  a `where` (a 3x3 region of the frame, the sides touched or a direction); the framing numbers are banded only under `--framing`.
+  `--sheet` scores each image alone (a Step 0 sheet, or a concept with no render yet) into
+  `<stem>_score.json` and `<stem>_sheet.html`, its tiles labelled with the bands. A score file
+  names each image relative to `--out`, with its sha256, so copy the run folder whole before
+  deleting it; each dominant colour carries its full ΔE (`de`, for `palette_de`) and its
+  `verdict` (`in` or `off`) from the hue-chroma `test` that `off_palette_share` uses. Its docstring
+  defines each number; the critic's rules for the bands are skill specialty-art-critique.
 - `motion_check.py` writes `<model>_motion.json`: per clip, foot slide per contact in cm, jerk
   spikes, the share of linear keys and the worst skin gap per LOD in cm; per LOD, the triangles.
   Its docstring defines each number.

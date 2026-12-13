@@ -19,6 +19,7 @@ import unittest
 from unittest import mock
 
 from kitlib.config.types import ConfigError
+from kitlib.demosite import triage
 from kitlib.hubclient import client, scrub
 from kitlib.git import cmd as gitcmd
 from kitlib.git import repo as gitrepo
@@ -2788,6 +2789,8 @@ class TunnelCase(ServeCase):
         path, octets = demoadmin.VERSIONS_PATH, demoadmin.UPLOAD_TYPE
         body = body_of(b'game')
         feed = demoadmin.FEEDBACK_PATH + '?project=puzzlebox'
+        mark = json.dumps({'project': 'puzzlebox', 'version': '1.0', 'n': [1], 'outcome': 'none',
+                           'page': 'p', 'by': 'kit', 'note': 'x'}).encode()
         # served on the local listener: an agent lists, reads feedback and publishes there alone
         self.assertEqual(get(local.port, path, self.agent).status, 200)
         self.assertEqual(get(local.port, feed, self.agent).status, 200)
@@ -2810,13 +2813,19 @@ class TunnelCase(ServeCase):
                                                bearer(self.agent)] + origin, b'{}', 404))
             rows += (('feedback no login GET', 'GET', [bearer(self.agent)], None, 403),
                      ('feedback GET', 'GET', login + [bearer(self.agent)], None, 404),
-                     ('feedback HEAD', 'HEAD', login + [bearer(self.agent)], None, 404))
+                     ('feedback HEAD', 'HEAD', login + [bearer(self.agent)], None, 404),
+                     ('triage POST json', 'POST', login + [('Content-Type', httpd.JSON),
+                                                          bearer(self.agent)] + origin,
+                      mark, 404))
             for row, method, headers, data, status in rows:
                 with self.subTest(listener=name, row=row):
-                    r = send(lis.port, method, feed if row.startswith('feedback') else path,
-                             headers, data, host=host)
+                    to = (feed if row.startswith('feedback') else
+                          demoadmin.TRIAGE_PATH if row.startswith('triage') else path)
+                    r = send(lis.port, method, to, headers, data, host=host)
                     self.assertEqual(r.status, status, r.body)
         self.assertEqual(os.listdir(store.dir), [])     # nothing was published through them
+        self.assertEqual([f for _, _, fs in os.walk(store.dir) for f in fs
+                          if f.endswith(triage.SUFFIX)], [])     # and nothing was marked
         self.assertIs(hub.close(), True)
 
     def test_status_lines_print_what_a_running_servers_health_says_of_the_tunnel(self):
@@ -2890,6 +2899,14 @@ class TunnelCase(ServeCase):
 DEMO_ONLY = hub_settings.Access(ak.TEAM, '', ())
 TUNNEL_NO_AUD = 'the tunnel listener is off: ' + tunnel.NO_AUD
 
+
+
+def _seeing(look):
+    """A job maker that makes no job and hands `look` the Sources it is given."""
+    def maker(sources):
+        look(sources)
+    maker.folder = os.path.dirname(serve.__file__)
+    return maker
 
 class DemoCase(ServeCase):
     """The demo listener in the server's life: built after the others, started and closed with
@@ -3069,7 +3086,13 @@ class DemoCase(ServeCase):
 
     def test_an_artifact_store_is_served_by_the_demo_with_a_note(self):
         folder = os.path.join(self.root, 'artifacts')
-        hub = self.build(self.stored(folder))
+        seen = []
+        # the jobs are made once build() has handed the store and the Api's repo_name over
+        hub = self.build(self.stored(folder), jobs=[
+            _seeing(lambda sources: seen.append((sources.demo_untriaged, sources.repo_name)))])
+        self.assertEqual(seen[0][0](), [])          # the opened store's counts: no project yet
+        self.assertEqual(seen[0][0].args[0].root, gitrepo.real(folder))
+        self.assertIs(seen[0][1], hub.api.repo_name)
         self.assertEqual(len(hub.listeners), 2)
         self.assertEqual(len(hub.notes), 3, hub.notes)
         self.assertEqual(hub.notes[0], TUNNEL_NO_AUD)
@@ -3091,7 +3114,10 @@ class DemoCase(ServeCase):
                  ('an unknown kind', self.stored(os.path.join(self.root, 'ok'), ('zip',))))
         for what, settings in cases:
             with self.subTest(what=what):
-                hub = self.build(settings)
+                seen = []
+                hub = self.build(settings, jobs=[
+                    _seeing(lambda sources: seen.append(sources.demo_untriaged))])
+                self.assertEqual(seen, [None])
                 self.assertEqual(len(hub.listeners), 2)
                 self.assertTrue(hub.notes[1].startswith(serve.DEMO_STORE_OFF_NOTE % ''),
                                 hub.notes)

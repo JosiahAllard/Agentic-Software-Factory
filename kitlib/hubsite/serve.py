@@ -187,7 +187,7 @@ import threading
 import time
 
 from kitlib.config import user
-from kitlib.demosite import artifacts
+from kitlib.demosite import artifacts, triage
 from kitlib.hubclient import codestale, scrub
 from kitlib.hubclient.errors import ServeError, TokenFileError
 from kitlib.proc import process
@@ -557,6 +557,9 @@ def build(settings, sources, log=None):
         sources.pending = api.pending
         sources.handoffs = lambda: _api.newest_handoffs(store.docs('handoffs'))
         sources.settings = lambda: store.docs('settings')
+        sources.repo_name = repo_name
+        sources.demo_untriaged = (None if demo_store is None
+                                  else functools.partial(triage.counts, demo_store))
         own = []
         if views_b is not None:
             # files answers and parks records that a failure, a busy store or a stop left

@@ -105,6 +105,7 @@ import secrets
 import time
 
 from kitlib import gate as G
+from kitlib.fs import names
 from kitlib.fs import replace as fsreplace
 from kitlib.fs.treelock import TreeBusy, TreeLock, TreeLockError
 from kitlib.records import gate_ok, place
@@ -133,8 +134,6 @@ MAX_STEM = 120      # longer stems are cut and given a hash, so the file name st
 CLAIM_S = 120
 WHAT = {'land': 'landing', 'gate': 'gate'}
 SAFE = frozenset('abcdefghijklmnopqrstuvwxyz0123456789._-')
-DEVICES = frozenset(['con', 'prn', 'aux', 'nul'] + ['com%d' % i for i in range(10)]
-                    + ['lpt%d' % i for i in range(10)])
 LEDGER = 'land-ledger.jsonl'
 # A run's id (new_run_id): every record, ledger line, submission and detached gate start names its
 # run by one, and every reader that builds a file name from an id it was given checks it first.
@@ -173,7 +172,7 @@ def file_stem(branch):
     MAX_STEM is cut and ends `~` plus a hash of the branch (`~` is never left unencoded)."""
     stem = ''.join(c if c in SAFE else ''.join('%%%02X' % b for b in c.encode('utf-8'))
                    for c in branch)
-    if stem.split('.')[0] in DEVICES:
+    if names.device_name(stem):
         stem = '%%%02X' % ord(stem[0]) + stem[1:]
     if len(stem) > MAX_STEM:
         stem = '%s~%s' % (stem[:MAX_STEM - 17], hashlib.sha256(branch.encode('utf-8')).hexdigest()[:16])

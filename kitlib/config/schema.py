@@ -320,6 +320,12 @@ SECTIONS = {
         'map': Field(RelPath(), None, 'the module map file: modules, messaging, allowed edges and ratchets (docs/module-map.md); --check refuses to run unless "owner".paths locks it; unset: no module map'),
         'ceilings': Field(RelPath(), None, 'the ratchet ceilings file, {ratchet id: ceiling} (docs/module-map.md "Ratchets"); unset: every ceiling is 0'),
         'page': Field(RelPath(), None, 'the architecture page generated from the map (docs/module-map.md "The architecture page"); --page --write writes it and --check fails when it does not match the map; unset: no page'),
+        'deps': Field(Obj({
+            'lists': Field(Either(RelPath(), Obj({'piece': Field(Str(), None, 'piece id'), 'path': Field(Str(), None, 'file in the piece')}, required=('piece', 'path'), what='{piece, path}')), None, 'the lists file'),
+            'probe': Field(Obj({'script': Field(RelPath(), None, 'the plugin script'), 'plugins': Field(Strs, None, 'plugin ids')}, required=('script', 'plugins'), what='{script, plugins}'), None, 'probe edges'),
+            'test_configs': Field(Strs, [], 'test-only configurations beyond test*'),
+        }, required=('lists',), what='{lists, probe?, test_configs?}'), None,
+            'tools/module_deps.py (docs/module-map.md "Module deps"): lists the deps lists file, a repo path or {piece, path} through the pieces table; probe {script, plugins} the convention plugin whose script\'s project edges each module applying one of plugins gets as probe edges (unset: none); test_configs the Gradle configurations beyond test* a test-only note allows (default []); unset: module_deps.py is NOT CHECKED'),
     },
     'pieces': {},
     'preflight': {

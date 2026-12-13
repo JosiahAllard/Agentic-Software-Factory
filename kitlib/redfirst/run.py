@@ -32,7 +32,9 @@ is the run that destroys the entry. A hard kill of this process runs no cleanup;
 shows in `worktree_remove.py --check`.
 
 Runners: `.kit.json` "redfirst".runners as written; unwritten, the schema default plus a glob for
-the tools folder (runners_for). A path no runner takes is refused with the globs tried (select).
+the tools folder (runners_for). The first runner that takes a path: taken; a path none takes is
+refused with the globs tried (select). `--check-runners` checks every test file with taken
+(kitlib.redfirst.coverage).
 
 Output goes through `say(line)`; nothing here prints or exits. execute also writes every line it
 says to `<log folder>/summary.txt` and says a last `summary` line naming it (write_summary).
@@ -705,10 +707,17 @@ def no_runner_text(text, runners, written, head, committed):
     return '\n'.join(lines)
 
 
+def taken(text, runners):
+    """The Selector of the first runner whose glob takes `text`, None when none does; V.Usage when
+    the path or that runner is refused (kitlib.redfirst.coverage checks every test file with it)."""
+    sel = V.parse_selector(text, list(runners) + [_NOTHING_TOOK_IT])
+    return None if sel.runner is _NOTHING_TOOK_IT else sel
+
+
 def select(text, runners, written, top, head):
     """The Selector for one `--tests` text, or V.Usage; a path no runner takes gets no_runner_text."""
-    sel = V.parse_selector(text, list(runners) + [_NOTHING_TOOK_IT])
-    if sel.runner is not _NOTHING_TOOK_IT:
+    sel = taken(text, runners)
+    if sel is not None:
         return sel
     rc, out, _ = scratch.git(top, 'ls-tree', '-r', '--name-only', '-z', head)
     committed = [f for f in out.split('\0') if f] if rc == 0 else None

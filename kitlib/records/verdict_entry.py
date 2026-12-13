@@ -46,6 +46,7 @@ import os
 import re
 import urllib.parse
 
+from kitlib.fs import names
 from kitlib.git import refs
 
 DIR_NAME = 'kit-verdicts'
@@ -65,9 +66,6 @@ DIGEST_RE = re.compile(r'^[0-9a-f]{64}$')
 TEXT_KEYS = ('reviewer', 'reviewer_model', 'reviewer_id', 'author', 'session')
 UTC_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
 RANGE_TIP_RE = re.compile(r'^[0-9a-f]{7,64}$')
-# DOS device names: a file called CON.json or nul.x.json is the device, not a file.
-DEVICES = frozenset(['CON', 'PRN', 'AUX', 'NUL'] + ['COM%d' % i for i in range(1, 10)]
-                    + ['LPT%d' % i for i in range(1, 10)])
 
 
 class VerdictError(Exception):
@@ -97,7 +95,7 @@ def file_name(branch):
     if why:
         raise BadEntry(why)
     name = urllib.parse.quote(branch, safe='') + SUFFIX
-    if name.split('.')[0].upper() in DEVICES:
+    if names.device_name(name):
         raise BadEntry('the branch %s would be the file %s, a Windows device name' % (branch, name))
     return name
 

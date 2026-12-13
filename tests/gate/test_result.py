@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
-from kitlib.fs import treelock
+from kitlib.fs import names, treelock
 from kitlib.gate import result, runner, steps
 from kitlib.landing import lander as land
 from kitlib.proc import process
@@ -88,7 +88,7 @@ class Names(unittest.TestCase):
     def test_windows_device_names_are_encoded(self):
         for b in ('con', 'NUL', 'aux', 'com1', 'lpt9', 'prn', 'con.x', 'nul.gate'):
             stem = result.file_stem(b)
-            self.assertNotIn(stem.split('.')[0].lower(), result.DEVICES, (b, stem))
+            self.assertFalse(names.device_name(stem), (b, stem))
         self.assertNotEqual(result.file_stem('con').lower(), result.file_stem('%63on').lower())
 
     def test_a_long_branch_is_cut_with_a_hash(self):

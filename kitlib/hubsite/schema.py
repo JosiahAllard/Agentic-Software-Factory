@@ -22,6 +22,7 @@ Nothing here prints, parses arguments or exits.
 import re
 
 from kitlib import hubvalidate
+from kitlib.fs import names
 
 COLLECTIONS = ('questions', 'inbox', 'todos', 'stories', 'pages', 'page_html', 'repos',
                'approvals', 'schedules', 'finding_marks', 'skill_edits', 'landings', 'handoffs',
@@ -98,9 +99,6 @@ KINDS = {'handoffs': hubvalidate.HANDOFF_KINDS}
 BY_KIND = {'approvals': {None: ('head', 'files'), 'op': ('op', 'line', 'args_sha256')}}
 
 _ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]*$')
-# Windows device names: a file named so (any extension) opens the device, not a file
-_DEVICES = frozenset(['con', 'prn', 'aux', 'nul'] + ['com%d' % i for i in range(1, 10)]
-                     + ['lpt%d' % i for i in range(1, 10)])
 _WHOLE = re.compile(r'[0-9]{1,9}')  # a whole number small enough to be a position; more digits
 _DIGITS = re.compile(r'[0-9]+')     # than that are kept as text
 
@@ -152,7 +150,7 @@ def check_id(doc_id):
     if not isinstance(doc_id, str) or not _ID.match(doc_id):
         return 'a document id is letters, digits, _ . and -, starting with a letter or digit, ' \
                'not %r' % (doc_id,)
-    if doc_id.split('.')[0].lower() in _DEVICES or doc_id.endswith('.'):
+    if names.device_name(doc_id) or doc_id.endswith('.'):
         return 'a document id cannot be %r: Windows would not open it as a file' % doc_id
     return None
 

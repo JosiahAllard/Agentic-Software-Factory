@@ -6,6 +6,7 @@ shares. kitlib/backlog/store.py holds the write loop.
 import os
 import re
 
+from kitlib.fs import names
 from kitlib.git import batch, cmd
 
 from . import record as rmod
@@ -13,8 +14,6 @@ from . import removed_cache
 from .errors import Failure, Usage
 
 MAX_ID_LEN = 64
-WINDOWS_DEVICE_NAMES = frozenset(['CON', 'PRN', 'AUX', 'NUL'] + ['COM%d' % i for i in range(1, 10)]
-                                 + ['LPT%d' % i for i in range(1, 10)])
 
 
 # --- the snapshot ---------------------------------------------------------------------------------
@@ -157,7 +156,7 @@ def id_refusal(snap, rid):
         return err
     if len(rid) > MAX_ID_LEN:
         return '`%s` is longer than %d characters' % (rid, MAX_ID_LEN)
-    if rid.split('.')[0].upper() in WINDOWS_DEVICE_NAMES:
+    if names.device_name(rid):
         return '`%s` is a Windows device name and cannot be a file' % rid
     for stem in snap.by_id:
         if stem.casefold() == rid.casefold():

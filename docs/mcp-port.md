@@ -288,9 +288,10 @@ each port, the skills name the tool first. One row per tools/*.py:
 
 ## Observed by the Codex canary
 
-The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`), run once on 2026-12-08 against
+The F0 canary (`hosts/codex/shell/scripts/mcp_canary.py`) first ran on 2026-12-08 against
 codex-cli 0.167.0-alpha.4.1 on Windows (`windows.sandbox=unelevated`), with a private provider, a
-throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
+throwaway `CODEX_HOME` and no inference. The live re-runs (T-725 on 2026-12-11, T-746, T-749 on
+2026-12-12) follow the first run's list below. Codex on Linux is not observed.
 
 - **Sandbox.** A Codex MCP server runs outside the session's sandbox: a shell write outside the
   writable roots was denied (that control ran in an app-server thread only), while the server's
@@ -310,6 +311,17 @@ throwaway `CODEX_HOME` and no inference. Codex on Linux is not observed.
 - **unowned.** Inside each server, `policy.unowned()` found `codex.exe` as the direct parent (depth
   0) and `policy.cli_role()` was None, in both scenarios. Only `codex.exe` as the server's direct
   parent was seen.
+
+Re-run on Windows with the F7 wiring (T-725, T-746, T-749):
+
+- `fwd` (T-725 command 1) showed `PM_KIT_ROLE` and `PM_KIT_SESSION_NAME` set, and the kit servers
+  ran outside the Codex sandbox. This answers whether the server writes outside the sandbox.
+- A marked Codex coordinator from `launch.py start --host codex` widened a record's scope through
+  `kit-records` `backlog_set` and got SET (T-749, 2026-12-12; T-749's data commit, its Session
+  trailer naming the codex coordinator). The earlier refusal of an owner-only price change (T-746)
+  also showed role `coordinator`.
+- The Linux canary has not run (owner-run). `kit-records` is served on Linux only if it shows the
+  server outside the sandbox.
 
 ## Not verified
 
@@ -459,8 +471,8 @@ only parsing and printing.
   (`kit_write_call`), and `kit-mcp-grant` and the server's ceiling judge the call after it; an
   unmarked chat keeps the read server only. The canary's forwarding server forwards the manifest's
   `kit-records` list (`mcp_canary.FWD_ENV_VARS`), so a re-run checks it (tests/codex/test_guard.py
-  `Tools`, test_content.py, test_mcp_canary.py). Not yet observed: a live Codex session's
-  `kit-records` call (the owner's canary re-run).
+  `Tools`, test_content.py, test_mcp_canary.py). Observed live on Windows ("Observed by the Codex
+  canary", re-run).
 - **F8 Builder git tools** (after F0 confirms Q1's condition and after F7, the Codex wiring): commit
   and sync_base as typed tools for Codex builders.
   Built: the `kit-git` server (kitlib/kitmcp/git.py) with `commit` and `sync_base`, each the CLI's

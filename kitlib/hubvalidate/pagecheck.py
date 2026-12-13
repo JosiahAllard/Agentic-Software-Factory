@@ -5,6 +5,10 @@
   MERMAID_SAYS  the words every refusal of unrendered Mermaid carries
   TITLE_SAYS    the words every refusal of a title carries
   check(html)   why html cannot be published, as one sentence, or None when it can
+  esc(value)    a value as page text: html.escape, a lone surrogate dropped, and the two RAW
+                words that can sit in plain text (`javascript:`, `http-equiv`) written with a
+                character reference, which a reader sees unchanged; the one copy (kitlib.maintlint.page
+                and the demo feedback route, kitlib.hubsite.demoadmin, quote text through it)
   warnings(html)  what a publishable page would lose in the frame (a video, audio or source the
                 policy blocks; MEDIA_SRC_ALLOWED is the policy's media-src), as sentences: never a refusal
 
@@ -49,6 +53,7 @@ document (doctype, html, head, body), the metas and titles above, inline svg wit
 foreignObject, style elements and attributes, data: images. Nothing here prints, parses
 arguments or exits.
 """
+import html
 import html.parser
 import re
 
@@ -72,6 +77,8 @@ MEDIA_TAGS = ('video', 'audio', 'source')
 MEDIA_SRC_ALLOWED = ('data:',)              # url prefixes of the frame's media-src (hub-docs.js DOC_CSP)
 
 _SURROGATE = re.compile('[\ud800-\udfff]')
+_DEFANG = [(re.compile('javascript:', re.I), lambda m: m.group(0)[:-1] + '&#58;'),
+           (re.compile('http-equiv', re.I), lambda m: m.group(0)[:4] + '&#45;' + m.group(0)[5:])]
 _URL = re.compile(r'url\(\s*([\'"]?)(.*?)\1\s*\)', re.I | re.S)
 _SPACE = re.compile(r'[\x00-\x20]+')        # what a browser drops from a URL before it reads it
 _MERMAID_CLASS = ('mermaid', 'language-mermaid')
@@ -80,6 +87,15 @@ _TITLE = re.compile(r'<title>([^<]*)</title>')   # on the lowered body: the one 
 
 class Refused(Exception):
     pass
+
+
+def esc(value):
+    """`value` (None: '') as escaped page text (module docstring). A lone surrogate (a path read
+    with errors='surrogateescape', say) is dropped: it cannot be written as UTF-8."""
+    out = html.escape(_SURROGATE.sub('', '' if value is None else str(value)), quote=True)
+    for rx, sub in _DEFANG:
+        out = rx.sub(sub, out)
+    return out
 
 
 def _url(value):

@@ -51,7 +51,7 @@ SELF = 'kit'                         # this command's own tool name, never run t
 SHARED = (
     'backlog', 'checkout_guard', 'codemap', 'commit', 'coord_state', 'daily_full', 'doc_budget',
     'doc_index', 'forbidden', 'gate', 'land', 'landed', 'ledger', 'linux_vm', 'machine_paths',
-    'module_map',
+    'module_deps', 'module_map',
     'new_worktree',
     'pieces', 'preflight', 'promote', 'pytests', 'quality_scorecard', 'redfirst', 'review_pack',
     'stack_skill',

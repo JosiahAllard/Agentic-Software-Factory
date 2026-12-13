@@ -472,7 +472,7 @@ that the edge's Gradle configurations contradict; a tracked csproj that is no do
 
 Not checked: that every Gradle module in the settings script is in the pieces table (the csproj
 side is checked). A repository keeps its own check for that, and its own rule on who may grow the
-lists (retribution: its layering growth test).
+lists (a repository's own growth test).
 
 A `gate.steps` entry, and the gate-wide `warn_lines` that makes `deps-stage warn` a WARN:
 

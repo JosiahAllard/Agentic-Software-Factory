@@ -131,8 +131,8 @@ class Edges(unittest.TestCase):
                                          'project(path = ":c", configuration = "d")\n'
                                          'project(configuration = "e", path = ":f")\nproject(":g", "h")\n'),
                          ['a', 'b', 'c', 'f', 'g'])
-        self.assertEqual(D.project_names('api(projects.ids)\napi(projects.retributionApi)\nsubprojects.size\n'),
-                         ['ids', 'retribution-api'])
+        self.assertEqual(D.project_names('api(projects.ids)\napi(projects.fooBar)\nsubprojects.size\n'),
+                         ['ids', 'foo-bar'])
         for form in ('project(mapOf("path" to ":x"))', 'project(":$name")', 'project(":" + x)', 'project(":a:b")',
                      'project(name)'):
             with self.subTest(form=form), self.assertRaises(D.DepsError):

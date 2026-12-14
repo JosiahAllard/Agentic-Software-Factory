@@ -24,7 +24,8 @@ creation, so the caller's handle keeps every right: `proc.kill()`, TerminateJobO
 process cannot be ended by its pid (Task Manager and taskkill get "Access is denied"), and no
 process of this user, its own children included, can open it by pid for any access holding
 PROCESS_TERMINATE: .NET's Process.EnableRaisingEvents asks for such access (.NET 8, measured), so a
-.NET child that watches its shielded parent dies with Win32Exception 5.
+.NET child that watches its shielded parent dies with Win32Exception 5. Its limit: a caller whose
+token holds SeDebugPrivilege passes the deny entry and can still end it by its pid.
 kitlib.pytests keeps each unit shielded for life (its job ends it).
 
 Every message says "returned", never "failed": a caller that runs the child unshielded anyway

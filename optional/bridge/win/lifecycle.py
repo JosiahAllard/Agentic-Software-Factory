@@ -10,7 +10,7 @@ import uuid
 
 from optional.bridge.core.messages import DeliveryError
 from kitlib.platform.windows.pipe import (K,INVALID,SecurityAttributes,bind,close,
-    create_file,descriptor,from_sddl,local_free,process_sids,protect_file)
+    create_file,from_sddl,local_free,private_readback,process_sids,protect_file)
 from kitlib.proc.process import own_ctime
 from .controller import Controller
 from .evidence import regular,replace,stable_bytes
@@ -27,9 +27,7 @@ def _verify_root(path):
     if handle==INVALID: raise DeliveryError('private-state-root-unavailable')
     try:
         user=process_sids(os.getpid())[0]
-        owner,actual=descriptor(handle,1)
-        if owner!=user or actual.split('D:',1)[1] not in (
-                'P(A;OICI;FA;;;%s)'%user,'P(A;OICI;GA;;;%s)'%user):
+        if not private_readback(handle,1,user,('A;OICI;FA','A;OICI;GA')):
             raise DeliveryError('private-state-root-required')
     finally: close(handle)
 

@@ -9,6 +9,11 @@ from kitlib.git import repo as gitrepo
 
 from . import store as smod
 
+# The `.kit.json` sections a store's read uses (repo: remote, main_branch; backlog: the store and
+# its rules; staging: the work base), and the only ones it loads (kitlib.config.load `sections`):
+# a file another section names, conflicted by a merge, never stops a store read.
+STORE_SECTIONS = ('repo', 'backlog', 'staging')
+
 
 def pm_data_live_store(root, *, worktrees=None):
     """`(pm_root, named, None)`: the PM data worktree of `root`'s repository
@@ -26,7 +31,7 @@ def pm_data_live_store(root, *, worktrees=None):
         return None, None, None
     from kitlib.config import ConfigError, load as load_config
     try:
-        named = load_config(pm_root).written('backlog', 'store')
+        named = load_config(pm_root, sections=STORE_SECTIONS).written('backlog', 'store')
     except (ConfigError, OSError) as exc:
         return pm_root, None, str(exc) or type(exc).__name__
     return pm_root, named, None
@@ -34,13 +39,15 @@ def pm_data_live_store(root, *, worktrees=None):
 
 def live_store_root(root, cfg=None):
     """`(path, why)`: the checkout whose configured store holds `root`'s records: `root` when its
-    `.kit.json` (`cfg`, default load_config(root)) names a "backlog".store, else its PM data
+    `.kit.json` (`cfg`, default its STORE_SECTIONS) names a "backlog".store, else its PM data
     worktree when that names one (pm_data_live_store), else `root` (the implicit store). `why` is
     pm_data_live_store's, None when it found nothing wrong; `path` is then `root` only because the
     PM data worktree could not be found or read, which a caller that must not read a wrong store
     refuses on. A `.kit.json` that cannot be read raises ConfigError or OSError."""
     from kitlib.config import load as load_config
-    if (load_config(root) if cfg is None else cfg).written('backlog', 'store') is not None:
+    if cfg is None:
+        cfg = load_config(root, sections=STORE_SECTIONS)
+    if cfg.written('backlog', 'store') is not None:
         return root, None
     pm_root, named, why = pm_data_live_store(root)
     return (pm_root if pm_root and named is not None else root), why

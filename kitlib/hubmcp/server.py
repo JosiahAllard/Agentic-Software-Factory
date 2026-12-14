@@ -462,21 +462,6 @@ def _sha256_size(path):
     return digest.hexdigest(), size
 
 
-def _upload_chunks(line, path, size):
-    """The upload's body: `line`, then at most `size` bytes of the file `path` (a file that grew
-    since it was hashed sends its hashed length; one that shrank sends less, and the hub refuses
-    the short body)."""
-    yield line
-    with open(path, "rb") as f:
-        left = size
-        while left > 0:
-            piece = f.read(min(CHUNK, left))
-            if not piece:
-                return
-            left -= len(piece)
-            yield piece
-
-
 def _error(code, message, field=None, **more):
     return dict({"ok": False, "error": {"code": code, "message": message, "field": field}},
                 **more), True
@@ -723,8 +708,8 @@ class Server:
             raise ToolError("invalid", "the version's details (changes above all) come to %d "
                             "bytes; at most %d" % (len(line), localask.META_MAX), "changes")
         try:
-            got = c.upload(DEMO_PATH, AGENT, localask.UPLOAD_TYPE, _upload_chunks(line, path, size),
-                           len(line) + size)
+            got = c.upload(DEMO_PATH, AGENT, localask.UPLOAD_TYPE,
+                           hubclient.file_chunks(path, size, line), len(line) + size)
         except huberrors.UploadCut as e:
             # its 413 comes before the body is read, and past httpd's LINGER_BYTES the rest
             # is never read: the connection is cut and the answer lost

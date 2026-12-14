@@ -174,6 +174,7 @@ from kitlib.fs import quarantine
 from kitlib.git import cmd, refs, repo
 from kitlib.hubclient.scrub import scrub
 
+from . import attachments
 from . import store as _store
 
 SUBJECT = 'hub: store sync'     # the whole commit message: no body, no trailer
@@ -259,11 +260,13 @@ def skipped(path):
     """True for a store path that is never committed: the single-writer lock file, the temp
     file of a write in flight (kitlib.hubsite.store names them `.<name>.<random>.tmp`) and
     anything under `_corrupt/`, the damaged files the store set aside (the deletion of the
-    damaged document is committed; git history keeps its good copy)."""
+    damaged document is committed; git history keeps its good copy), and anything under
+    `_attachments/`, the attached files (kitlib.hubsite.attachments: items are synced, their
+    files are not)."""
     parts = path.split('/')
     name = parts[-1]
     return (name == _store.LOCK_NAME or (name.startswith('.') and name.endswith(_store.TMP_SUFFIX))
-            or quarantine.FOLDER in parts[:-1])
+            or quarantine.FOLDER in parts[:-1] or attachments.FOLDER in parts[:-1])
 
 
 def _name_ok(value):

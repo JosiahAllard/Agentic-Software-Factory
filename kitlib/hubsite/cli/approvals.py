@@ -8,7 +8,7 @@
                                                      committed on, title and reason, then
                                                      `<path> <base_blob> -> <blob>` per file
   hub.py approvals add --title T --file PATH CONTENT_FILE [--file ...] [--checkout DIR] [--repo R]
-        [--head SHA] [--reason TEXT] [--record REPO:ID]
+        [--head SHA] [--reason TEXT] [--record REPO:ID] [--attach FILE ...]
                                                      `REQUESTED A-001`: asks the owner to approve
                                                      writing each PATH (relative to the repo top)
                                                      as CONTENT_FILE's exact UTF-8 bytes; its base
@@ -17,7 +17,9 @@
                                                      file; --repo defaults to DIR's origin. It only
                                                      asks: no delete, no --from (kitlib.ownerfiles.request);
                                                      --record: the record waits on the owner until
-                                                     the request is decided (the hub parks it)
+                                                     the request is decided (the hub parks it);
+                                                     --attach: a file the card shows (as for a
+                                                     question), repeatable
   hub.py approvals apply A-1 [--if-version V]       `APPLIED A-1 <commit>`, or `UNAPPLIED A-1:
                                                      <why>` and exit 1: the owner has the hub
                                                      apply an approved change again, on the
@@ -75,7 +77,11 @@ def approvals(a, out, stop=None):
                                     record=a.record)
         except ownerrequest.RequestError as e:
             raise huberrors.ServeError(e.message)
-        got = ownerrequest.request(common.hub(a), body)
+        hub = common.hub(a)
+        attached = common.attach(hub, a.attach, client.AGENT)
+        if attached:
+            body['attachments'] = attached
+        got = ownerrequest.request(hub, body)
         return common.wrote(a, out, got, 'REQUESTED %s' % got.get('id'))
     docs = (common.hub(a).get('/snapshot', client.ANY, {'collections': 'approvals'})
             .get('collections') or {}).get('approvals') or {}

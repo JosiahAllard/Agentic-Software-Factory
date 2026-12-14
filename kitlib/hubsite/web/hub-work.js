@@ -156,6 +156,7 @@
       el("div", {class:"meta"}, t.urgent ? el("span", {class:"chip urgent st-urgent", text:"Urgent"}) : null, el("span", {class:"id", text: t.id}), t.repo ? el("span", {class:"chip", text: t.repo}) : null, t.from ? el("span", {text: "from " + t.from}) : null, t.added_at ? el("span", {text: "added " + when(t.added_at)}) : null, isDone && t.done_at ? el("span", {class:"chip ok st-done", text: "done " + when(t.done_at)}) : null));
     body.append(el("h2", {}, el("label", {for: "t-" + t.id, text: t.title || "(untitled)"})));
     { const d = detailParts(t.detail); if (d.length) body.append(el("div", {class:"detail"}, ...d)); }
+    { const atts = attachBlock(t); if (atts) body.append(atts); }
     if (noteIn) body.append(el("div", {class:"note"}, noteIn), confirmRow);
     else if (typeof t.done_note === "string" && t.done_note) body.append(el("div", {class:"detail"}, el("strong", {text:"Your note: "}), el("span", {text: t.done_note})));
     const cmds = pmCommands(t);

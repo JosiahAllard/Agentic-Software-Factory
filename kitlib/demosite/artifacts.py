@@ -40,7 +40,6 @@ import calendar
 import collections
 import errno
 import math
-import hashlib
 import json
 import os
 import re
@@ -48,13 +47,12 @@ import time
 import uuid
 
 from kitlib import ident
-from kitlib.fs import atomic, below, names, replace, rmtree, writelock
+from kitlib.fs import atomic, below, hashcopy, names, replace, rmtree, writelock
 from kitlib.git import repo as gitrepo
 
 from . import sites
 
 KINDS = ('download', 'site')
-CHUNK = 64 << 10              # one read of an upload's stream
 LOCK_WAIT = 10.0              # seconds a publish waits for another to finish
 MANIFEST = 'manifest.json'
 PAYLOAD = 'payload'
@@ -372,24 +370,12 @@ class Store(object):
         staged = False
         try:
             os.makedirs(staging)
-            digest = hashlib.sha256()
-            got = 0
-            with open(os.path.join(staging, PAYLOAD), 'wb') as out:
-                while got <= size:
-                    chunk = stream.read(min(CHUNK, size + 1 - got))
-                    if not chunk:
-                        break
-                    got += len(chunk)
-                    digest.update(chunk)
-                    out.write(chunk)
-                if got == size:
-                    out.flush()
-                    os.fsync(out.fileno())
+            got, digest = hashcopy.copy(stream, size, os.path.join(staging, PAYLOAD))
             if got != size:
                 raise PublishRefused('size', 'the upload is %s %d bytes'
                                      % ('longer than' if got > size else 'short of', size))
-            if digest.hexdigest() != sha256:
-                raise PublishRefused('sha256', 'the upload\'s SHA-256 is %s' % digest.hexdigest())
+            if digest != sha256:
+                raise PublishRefused('sha256', 'the upload\'s SHA-256 is %s' % digest)
             if manifest['kind'] == 'site':
                 manifest['unpacked'] = self._unpack(staging, manifest['entry'])
             atomic.write_text(os.path.join(staging, MANIFEST),

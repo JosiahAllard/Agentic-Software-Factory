@@ -43,7 +43,7 @@ shows Approve and Deny as usable; the decide route checks the role itself all th
 """
 import json
 
-from . import schema
+from . import attachments, schema
 from .apibase import _fields, _invalid, _pin, _q, _text, _version, _via, _when
 from .apipark import _park_now, _unpark_now
 from .apirecord import _bound, _no_record, _withdrawn
@@ -76,7 +76,9 @@ def approvals_add(api, req):
     """A new pending request. A file request must name the `branch` it is applied on (new_doc
     checks a given one, this a missing one); it may give `record` {repo, id} (_bound, checked
     last): the record waits on the owner until the approval is decided (park_item); an op
-    request takes none."""
+    request takes none. A file request's `attachments` are bound as it is written, and a local
+    file its title or reason names unattached is a warning (attachments.add); an op request
+    takes none."""
     from kitlib.ownerfiles import approvals as ap
     kind = req.body.get('kind') if isinstance(req.body, dict) else None
     if kind is not None:
@@ -87,7 +89,8 @@ def approvals_add(api, req):
         doc = _approval(ap.new_op_doc, b.get('op'), b.get('repo'), b.get('line'), b.get('title'),
                         _when(api.clock(), ''), b.get('reason'), b.get('what'))
         return api.add(ap.COLLECTION, doc, req)
-    b = _fields(req, ('repo', 'title', 'head', 'files', 'reason', 'record', 'branch'))
+    b = _fields(req, ('repo', 'title', 'head', 'files', 'reason', 'record', 'branch',
+                      'attachments'))
     doc = _approval(ap.new_doc, b.get('repo'), b.get('title'), b.get('head'), b.get('files'),
                     _when(api.clock(), ''), b.get('reason'), b.get('branch'))
     if 'branch' not in doc:
@@ -105,7 +108,10 @@ def approvals_add(api, req):
     doc['diff'] = lines
     if 'record' in b:               # checked last: the one part that reads a backlog
         doc['record'] = _bound(api, b['record'], 'approval')
-    out = api.add(ap.COLLECTION, doc, req)
+    if 'attachments' in b:
+        doc['attachments'] = b['attachments']
+    out = attachments.add(api, ap.COLLECTION, doc, req, [('title', doc.get('title')),
+                                                         ('reason', doc.get('reason'))])
     if 'record' in doc:
         return _park_now(api, out['id'], out, _via(req))
     return out

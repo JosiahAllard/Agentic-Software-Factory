@@ -16,6 +16,7 @@
   apirecord the checks a bound ask shares: the record it is bound to, an agent's claim
   apitodos the api's to-do routes: add, steps, done, edit and withdraw
   apiapprovals the api's approval routes: add, decide (and the hub's apply), apply, consume, withdraw, supersede, verify
+  attachments the files an item carries: the upload, the read, the bind on add, the release and sweep of blobs
   apipark  the api's parking of a record on a bound ask, and the sweep of lines whose ask is gone
   apipages the api's page routes: publish, place, read and delete an HTML page and its card
   apilog   the api's log routes: the inbox, the landing feed and the hand-off records

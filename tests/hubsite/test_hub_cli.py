@@ -31,10 +31,10 @@ from kitlib.hubsite.cli import server as cli_server
 from kitlib.hubsite.cli import setup as cli_setup
 from kitlib.hubsite.cli import task as cli_task
 from kitlib.hubsite.cli import usage as cli_usage
-from kitlib.hubsite import auth, httpd, schema, serve, servesources, serveviews, tunnel
+from kitlib.hubsite import attachments, auth, httpd, schema, serve, servesources, serveviews, tunnel
 from kitlib.ownerfiles import approvals
 from kitlib.proc import spawn
-from kitlib.hubvalidate import todosteps
+from kitlib.hubvalidate import attachcheck, todosteps
 from kitlib.hubsite.store import Store, StoreBusy
 from tests.home import machine_config, pm_repo
 from tests.hubsite import httpfix
@@ -1625,6 +1625,38 @@ class PendingCase(VerbCase):
 
 
 class WriteCase(VerbCase):
+    def test_attach_uploads_each_file_then_adds_the_item_naming_them(self):
+        png = b'\x89PNG\r\n\x1a\n' + b'\x00' * 300
+        shot = os.path.join(self.home, 'shot.png')
+        with open(shot, 'wb') as f:
+            f.write(png)
+        log = self.file('run.log', 'a line\n')
+        self.ok('questions', 'add', '--title', 'which way', '--class', 'go', '--from', 'kit',
+                '--option', 'left::go left', '--attach', shot, '--attach', log)
+        got = self.direct('/questions')['items'][0]['attachments']
+        self.assertEqual([(e['name'], e['type'], e['bytes']) for e in got],
+                         [('shot.png', 'image', len(png)), ('run.log', 'text', os.path.getsize(log))])
+        kept = os.path.join(self.store_dir, attachments.FOLDER)
+        for e in got:
+            self.assertTrue(os.path.isfile(os.path.join(kept, e['id'])), e)
+        self.ok('todos', 'add', '--title', 'mine', '--owner', '--attach', shot)
+        self.assertEqual([e['name'] for e in self.direct('/todos')['items'][0]['attachments']],
+                         ['shot.png'])
+
+    def test_a_file_that_cannot_be_attached_is_refused_before_any_call(self):
+        big = os.path.join(self.home, 'big.txt')
+        with open(big, 'wb') as f:
+            f.truncate(attachcheck.CAPS['text'] + 1)
+        for path, said in ((self.file('shot.svg', '<svg/>'), 'is not a type'),
+                           (big, 'at most'), (os.path.join(self.home, 'gone.png'), 'not a file')):
+            with self.subTest(path=path):
+                err = self.refused('todos', 'add', '--title', 't', '--from', 'kit',
+                                   '--command', 'dir', '--attach', path)
+                self.assertTrue(err.startswith('REFUSED: cannot attach '), err)
+                self.assertIn(said, err)
+        self.assertEqual(self.direct('/todos')['items'], [])
+        self.assertFalse(os.path.exists(os.path.join(self.store_dir, attachments.FOLDER)))
+
     def test_a_question_is_asked_answered_and_logged(self):
         context = self.file('context.md', 'the context\nof it\n')
         self.assertEqual(self.ok(

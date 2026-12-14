@@ -1,6 +1,7 @@
 """kitlib.hubsite.apirecord: the checks a bound ask shares (a to-do, a file approval, a question):
 the record it is bound to (_bound) and an agent's claim on an item it added. kitlib.hubsite.api
 re-exports every name here."""
+from . import attachments
 from .apibase import OWNER_FROM, _invalid, _reason, _version
 from .store import HubError
 
@@ -106,5 +107,8 @@ def _still_open(doc_id, d, what):
 
 
 def _withdrawn(api, coll, doc_id, d):
+    """Delete the item `d` (a question, to-do or approval) pinned to its version, then release
+    its attachments (attachments.release: a blob no other item names goes, once old enough)."""
     r = api.store.delete(coll, doc_id, if_version=_version(d))
+    attachments.release(api, d.get(attachments.FIELD))
     return {'ok': True, 'id': doc_id, 'deleted': True, 'revision': r.revision}

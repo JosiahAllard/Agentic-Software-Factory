@@ -3,6 +3,7 @@ shape, versions, the views it borrows, wait, pending, snapshot and health. Who m
 is tests/hubsite/test_api_roles.py."""
 import datetime
 import functools
+import hashlib
 import inspect
 import json
 import os
@@ -17,7 +18,7 @@ from unittest import mock
 
 from kitlib import hubvalidate
 from kitlib.backlog import store as smod
-from kitlib.hubsite import api, apipages, derived, push, recordwrite, schema, serve, serverepos, servesources, serveviews
+from kitlib.hubsite import api, apipages, attachments, derived, push, recordwrite, schema, serve, serverepos, servesources, serveviews
 from kitlib.ownerfiles import approvals
 from kitlib.hubvalidate import todosteps
 from kitlib.hubsite import backlog as hbacklog
@@ -2604,6 +2605,16 @@ class ApprovalRouteTest(ApiCase):
         self.assertIn('+hello world\n', doc['diff'])
         self.assertIn('+++ b/docs/new.md\n', doc['diff'])
 
+    def test_a_request_stores_its_attachments(self):
+        data = b'%PDF-1.4\n'
+        blob = hashlib.sha256(data).hexdigest() + '.pdf'
+        with open(os.path.join(attachments._made(self.api), blob), 'wb') as f:
+            f.write(data)
+        doc = self.store.get('approvals', self.add(attachments=[
+            {'name': 'spec.pdf', 'id': blob}])['id'])
+        self.assertEqual(doc['attachments'],
+                         [{'name': 'spec.pdf', 'id': blob, 'type': 'pdf', 'bytes': len(data)}])
+
     def test_a_base_that_is_not_the_file_at_head_is_refused(self):
         files = self.files()
         files[0]['base_blob'] = approvals.blob_id('else\n')
@@ -2776,7 +2787,8 @@ class OpApprovalRouteTest(ApiCase):
                           ({'line': ''}, 'line'), ({'line': 'a\nb'}, 'line'),
                           ({'line': 'robocopy.exe a b'}, 'line'), ({'line': 'run D-002'}, 'line'),
                           ({'head': 'a' * 40}, 'head'), ({'files': []}, 'files'),
-                          ({'args_sha256': 'a' * 64}, 'args_sha256')):
+                          ({'args_sha256': 'a' * 64}, 'args_sha256'),
+                          ({'attachments': []}, 'attachments')):
             body = {'kind': 'op', 'op': 'D-001', 'repo': 'pm', 'line': self.LINE, 'title': 't'}
             body.update(kw)
             with self.subTest(kw=kw):

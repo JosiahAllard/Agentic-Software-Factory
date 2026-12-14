@@ -247,5 +247,6 @@
     // A phone shows the pane in the list's place, so there it stays hidden until a row opens.
     if (!detailKids.length && hasDetail(sc) && !phone()) detailKids = [dempty];
     place($("#pane-detail"), detailKids); $("#pane-detail").hidden = !detailKids.length;
+    attachSweep();      // hub-cards.js: the object URL of each attachment this draw did not show is revoked
   }
 

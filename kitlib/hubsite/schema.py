@@ -39,14 +39,15 @@ FIELDS = {
         'context': _STR, 'options': _LIST, 'recommended': _INT, 'refs': _LIST, 'urgent': _BOOL,
         'answer': _DICT, 'story': _STR, 'done_why': _STR, 'done_at': _STR, 'done_by': _STR,
         'record': _DICT, 'class': _STR, 'filing': _DICT, 'filed_at': _STR,
-        'unfiled_why': _STR, 'park': _DICT}),
+        'unfiled_why': _STR, 'park': _DICT, 'attachments': _LIST}),
     'inbox': (('text',), {
         'text': _STR, 'ref': _STR, 'asked': _STR, 'title': _STR, 'repo': _STR, 'from': _STR,
         'at': _STR, 'refs': _LIST, 'read': _BOOL, 'read_at': _STR}),
     'todos': (('status', 'title'), {
         'status': _STR, 'title': _STR, 'detail': _STR, 'commands': _LIST, 'repo': _STR,
         'from': _STR, 'added_at': _STR, 'refs': _LIST, 'done_at': _STR, 'urgent': _BOOL,
-        'done_note': _STR, 'pm_ack': (bool, str), 'record': _DICT, 'park': _DICT}),
+        'done_note': _STR, 'pm_ack': (bool, str), 'record': _DICT, 'park': _DICT,
+        'attachments': _LIST}),
     'stories': (('status', 'repo', 'title', 'story'), {
         'status': _STR, 'repo': _STR, 'title': _STR, 'story': _STR, 'urgent': _BOOL,
         'from': _STR, 'submitted_at': _STR, 'reviewer': _STR, 'review_note': _STR,
@@ -61,7 +62,8 @@ FIELDS = {
         'created_at': _STR, 'reason': _STR, 'decision': _STR, 'decided_at': _STR, 'sig': _STR,
         'commit': _STR, 'consumed_at': _STR, 'diff': _LIST, 'kind': _STR, 'op': _STR,
         'line': _STR, 'args_sha256': _STR, 'what': _STR, 'record': _DICT, 'park': _DICT,
-        'spent': _STR, 'spent_at': _STR, 'branch': _STR, 'apply': _DICT, 'applied': _DICT}),
+        'spent': _STR, 'spent_at': _STR, 'branch': _STR, 'apply': _DICT, 'applied': _DICT,
+        'attachments': _LIST}),
     # kitlib.hubsite.api, "Schedules": the owner's times for the kit's automatic tasks
     'schedules': (('task', 'repo', 'cadence', 'at'), {
         'task': _STR, 'repo': _STR, 'cadence': _STR, 'days': _LIST, 'at': _STR, 'set_at': _STR}),

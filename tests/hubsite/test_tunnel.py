@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from kitlib.hubsite import access, api, auth, httpd, serve, servehealth, servesources, serveviews, tunnel
+from kitlib.hubsite import access, api, attachments, auth, httpd, serve, servehealth, servesources, serveviews, tunnel
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubsite import store as hub_store
 from tests.hubsite import access_keys as ak
@@ -684,10 +684,11 @@ class StartTest(TunnelCase):
         self.assertIs(local.host_rule, httpd.local_hosts)
         self.assertIsNone(tunnelled.host_rule)
         self.assertEqual((local.origin_scheme, tunnelled.origin_scheme), ('http', 'https'))
-        # its one route besides health hands an Access login a strong pairing code; the local
-        # listener never has that route, and the tunnel's redeems no code
+        # besides health and the attachment read, its one route hands an Access login a strong
+        # pairing code; the local listener never has that route, and the tunnel's redeems no code
         self.assertEqual(sorted(tunnelled.routes),
-                         [('GET', HEALTH), ('POST', httpd.STRONG_PAIR_ROUTE)])
+                         [('GET', attachments.PATH), ('GET', HEALTH), ('HEAD', attachments.PATH),
+                          ('POST', httpd.STRONG_PAIR_ROUTE)])
         self.assertNotIn(('POST', httpd.STRONG_PAIR_ROUTE), local.routes)
         self.assertIn(('GET', httpd.PAIR_PATH), local.routes)
         self.assertEqual(hub.notes, ['the tunnel listener is on %s: every request there needs '

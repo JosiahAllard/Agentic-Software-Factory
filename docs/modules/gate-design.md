@@ -8,7 +8,7 @@ Low-level design of `kitlib/gate`, `kitlib/loadnode` and `kitlib/dailyfull`. The
 - **A step is picked by what changed** (`globs`, `always`) and run in its selected form (`cmd`), which for the kit is the tests the change can break. Its full form (`full_cmd`) and daily form (`daily_cmd`) run only by hand, by the daily run, and at a landing that changes a gate config file.
 - **A step's verdict is read from its log** by the step's pass and fail lines, never from an exit code alone. A `warn` step reports and never fails the gate.
 - **Every run is booked.** The steps run in one machine-lock slot; a branch gets a budget of gate runs, and a session a cap on runs at once.
-- **Docs-only changes** take the docs-only route: the steps the config names for it.
+- **Docs-only changes** take the docs-only route: the steps the config names for it. A change is docs-only when every path is docs or content its `docs_only` globs name, none with a code suffix and none a gate config, reuse-never or strict path; the guard's design-first rule lets the same content through.
 - **Reuse**: a step whose input digests (argv, tools, inputs at head and base, the change, the kit, its toolchain) all match an earlier pass is reused, on a rerun and at a landing. `--fresh` reuses nothing.
 - **A red gate gets one targeted rerun** of its failing tests in a scratch tree: FLAKE lands the tip and records the flake; REAL, or a second failure of the same test, never lands.
 - **The gate-OK record** is written through `records` for exactly the commit that passed. **The result record** says `running`, then the verdict, so another session can wait on it.

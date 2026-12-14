@@ -313,6 +313,12 @@ class DocsOnly(unittest.TestCase):
         self.assertFalse(S.docs_only(g, ['docs/a.md', '.KIT.JSON']))
         self.assertFalse(S.docs_only(g, ['docs/a.md', 'tools/x.py'], barred=['tools\\x.py']))
 
+    def test_content_under_its_globs_is_docs_only_and_code_under_them_never(self):
+        g = dict(self.G, docs_only={'globs': ['video/*/*', '*.txt'], 'steps': ['scrub']})
+        self.assertTrue(S.docs_only(g, ['video/a/short.json', 'lyrics.txt']))
+        for code in ('video/a/assemble.py', 'video/a/run.cmd', 'video/a/render.lua'):
+            self.assertFalse(S.docs_only(g, ['video/a/short.json', code]), code)
+
     def test_docs_mode_runs_exactly_the_docs_steps_with_setup(self):
         names, why = pick(self.G, ['docs/a.md'], docs=True)
         self.assertEqual(names, ['scrub'])

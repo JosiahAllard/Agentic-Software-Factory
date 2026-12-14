@@ -465,5 +465,62 @@ class GateChecksTest(TreeCase):
         self.assertIs(config.gate_checks, policy.gate_checks)
 
 
+class ContentPathTest(TreeCase):
+    """content_path: what the guard's design-first rule and the gate's docs-only change call content
+    (docs/gate-run.md "Docs-only changes")."""
+    SPEC = {'globs': ['video/*/*.json', 'songs/**', '*.txt'], 'exclude': ['video/hold/*'], 'steps': ['scrub']}
+
+    def test_a_path_its_globs_match_and_no_exclude_does_is_content(self):
+        for p in ('video/a/short.json', 'VIDEO\\B\\Beats.JSON', 'songs/x/lyrics.txt', 'notes.txt'):
+            self.assertTrue(policy.content_path(p, self.SPEC), p)
+        for p in ('video/hold/short.json', 'video/short.json', 'other/a.png'):
+            self.assertFalse(policy.content_path(p, self.SPEC), p)
+        self.assertFalse(policy.content_path('notes.txt', None))
+
+    def test_code_under_a_glob_is_never_content(self):
+        for p in ('songs/x/build.py', 'songs/x/run.BAT', 'songs/a.lua', 'songs/App.csproj', 'songs/lib.so',
+                  'songs/x.ipynb', 'songs/a.vbe', 'songs/App.fsproj', 'songs/x.scr', 'songs/rules.mk', '.kit.json'):
+            self.assertFalse(policy.content_path(p, dict(self.SPEC, globs=['*'])), p)
+
+    def test_barred_paths_and_globs_are_never_content(self):
+        self.assertFalse(policy.content_path('songs/a.txt', self.SPEC, barred=['SONGS\\a.txt']))
+        self.assertFalse(policy.content_path('songs/a.txt', self.SPEC, barred_globs=['songs/*']))
+        self.assertTrue(policy.content_path('songs/a.txt', self.SPEC, barred=['songs/b.txt'],
+                                            barred_globs=['video/*']))
+
+    def test_code_suffixes_hold_every_list_of_code_the_kit_keeps(self):
+        from kitlib.docs import codemap
+        from kitlib.guard import commands
+        from kitlib.modulemap.detectors import paths
+        for name, exts in (('codemap.EXTS', codemap.EXTS), ('paths.CODE_EXT', paths.CODE_EXT),
+                           ('commands.EXE_SUFFIXES', commands.EXE_SUFFIXES)):
+            self.assertEqual(set(exts) - set(policy.CODE_SUFFIXES), set(), name)
+
+    def test_a_colon_name_is_source_though_its_stream_free_form_is_a_doc_test_or_content(self):
+        """design_exempt passes a write only when the path as named and as opened both pass: on Linux
+        `new.md:x.py` is a file of its own, which rules_edit.file_key's form alone would call `new.md`."""
+        cfg = self.load({'gate': {'steps': [{'name': 'scrub', 'always': True, 'cmd': ['x']}],
+                                  'docs_only': {'globs': ['video/*/*'], 'steps': ['scrub']}}})
+        for named, opened in (('pkg/new.md:x.py', 'pkg/new.md'), ('docs:x/evil.py', 'docs/evil.py'),
+                              ('tests:x/run.sh', 'tests/test_run.py'), ('video/a:x/a.py', 'video/a/a.json')):
+            with self.subTest(named):
+                self.assertFalse(policy.design_exempt([named, opened], lambda: cfg))
+                self.assertTrue(policy.design_exempt([opened, opened], lambda: cfg))
+
+    def test_a_form_that_opens_code_or_lies_outside_its_top_is_source(self):
+        cfg = self.load({'gate': {'steps': [{'name': 'scrub', 'always': True, 'cmd': ['x']}],
+                                  'docs_only': {'globs': ['video/*/*'], 'steps': ['scrub']}}})
+        self.assertFalse(policy.design_exempt(['video/a/run.bat.', 'video/a/run.bat'], lambda: cfg))
+        self.assertFalse(policy.design_exempt(['docs/a.txt', None]))
+        self.assertFalse(policy.design_exempt([]))
+        self.assertFalse(policy.design_exempt(['video/a/a.json'] * 2))
+        self.assertTrue(policy.design_exempt(['docs/a.txt'] * 2, lambda: self.fail('no config read for a doc')))
+
+    def test_config_files_are_the_kit_json_its_section_files_and_the_hook_module(self):
+        cfg = self.load({'gate': 'tools/gate.json', 'hook': {'module': 'repo_hook'}},
+                        {'tools/gate.json': json.dumps({'steps': []}), 'tools/repo_hook.py': ''})
+        self.assertEqual(sorted(policy.config_files(cfg)), ['.kit.json', 'tools/gate.json', 'tools/repo_hook.py'])
+
+
 if __name__ == '__main__':
     unittest.main()

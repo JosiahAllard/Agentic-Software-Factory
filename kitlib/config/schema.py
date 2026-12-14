@@ -115,7 +115,8 @@ STEP = Obj({
     'toolchain': Field(ListOf(Argv, nonempty=True), None, 'probe argvs whose output joins the reuse key, each run before and after the step (a resolved SDK version, say); {python} {root} {here} {tools} are substituted, never {base}; needs reuse and globs or content.globs'),
 }, required=('name',), what='step object')
 
-# gate.docs_only (kitlib.gate.steps.docs_only): which changes are docs, and the steps they run.
+# gate.docs_only (kitlib.gate.steps.docs_only, kitlib.config.policy.content_path): which changes are docs or
+# content, and the steps they run.
 DOCS_ONLY = Obj({
     'globs': Field(ListOf(Str(), nonempty=True), None, 'every changed path matches one of these'),
     'exclude': Field(Strs, None, 'and none matches one of these'),
@@ -269,7 +270,7 @@ SECTIONS = {
                         None, 'error-line policy'),
         'kind': Field(Str(pattern=NAME_RE, what='a kind name'), 'test', 'the kinds-table kind a gate run books (gate.py and gate.py land)'),
         'smoke_steps': Field(ListOf(Str(pattern=NAME_RE, what='a step name')), None, 'steps a default (not --full) gate runs whatever changed, a branch gate and a landing\'s merged gate alike (docs/gate-landing.md "Landing"); unset: none, only the steps the change selects'),
-        'docs_only': Field(DOCS_ONLY, None, 'a change whose every path is docs: the branch gate runs only its steps, and a landing takes that record (docs/gate-run.md "Docs-only changes"); unset: no change is docs-only'),
+        'docs_only': Field(DOCS_ONLY, None, 'a change whose every path is docs or content: the branch gate runs only its steps, and a landing takes that record; a path with a code suffix never counts, and the guard rule design-first lets a write it matches through; name content by its suffix (`video/*/*.json`), never `**` or a bare folder (docs/gate-run.md "Docs-only changes"); unset: no change is docs-only'),
     },
     'guard': {
         'data_roots': Field(ListOf(DATA_ROOT), [], 'folders besides their checkout and temp that agent sessions may write, each with its mode; read from the main checkout only (docs/guard-jail-roles.md "Write jail")'),

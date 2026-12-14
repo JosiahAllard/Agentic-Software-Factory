@@ -128,8 +128,7 @@ import stat
 import subprocess
 import sys
 
-from kitlib.config import schema
-from kitlib.config.load import CONFIG_NAME
+from kitlib.config import policy
 from kitlib.gate import gitstatus, result, runner
 from kitlib.gate import steps as S
 from kitlib.gate.strict_defaults import STRICT_DEFAULTS
@@ -209,12 +208,8 @@ def _group(spec):
 
 def config_hits(cfg, changed):
     """The paths of `changed` that are the gate's own config under `cfg`: `.kit.json`, a config
-    section file and the hook module."""
-    own = [CONFIG_NAME] + [f for f in (cfg.section_file(n) for n in schema.SECTIONS) if f]
-    hook = cfg.hook()
-    if hook:
-        own.append('%s/%s.py' % (cfg.tools_dir.replace('\\', '/').strip('/'), hook['module']))
-    own = [n.replace('\\', '/').lower() for n in own]
+    section file and the hook module (kitlib.config.policy.config_files)."""
+    own = policy.config_files(cfg)
     return [p for p in changed if p.replace('\\', '/').lower() in own]
 
 

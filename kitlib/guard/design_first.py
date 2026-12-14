@@ -25,16 +25,16 @@ def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design (docs/guard-rules.md `design-first`):
     refused for a detached HEAD, a backlog store that cannot be read (opener.branch_designs, read on every such write:
     no cache; STORE_UNREAD_INSTEAD), and a branch holding a design pull not yet claimed (DESIGN_PULL_INSTEAD).
-    Else opener.record_approval decides (no self-review). Docs and tests pass. Known limits: docs/guard-rules.md."""
+    Else opener.record_approval decides (no self-review). Docs, tests and content paths pass (policy.design_exempt,
+    on the path as named and as opened). Known limits: docs/guard-rules.md."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
         return None
-    real, top = jail.real(target), jail.real(place.top)
-    rel = fwd(real[len(top):]).strip('/').lower() if jail.inside(real, top) else None   # outside its top: source
-    if rel is not None and (rel.endswith('.md') or rel.startswith('docs/') or kconfig.policy.is_test_path(rel)):
-        return None
+    from .rules_edit import file_key
+    rels = [fwd(p[len(top):]).strip('/').lower() if jail.inside(p, top) else None   # outside its top: source
+            for p, top in ((jail.real(target), jail.real(place.top)), (file_key(target), file_key(place.top)))]
     from . import gaterole
-    if gaterole.may_allow(event, ctx):
+    if kconfig.policy.design_exempt(rels, lambda: ctx.config(target)) or gaterole.may_allow(event, ctx):
         return None
     branch, why = ctx._head_branch(target)[0], 'its HEAD is detached'
     if branch:

@@ -138,6 +138,10 @@ class DesignFirst(unittest.TestCase):
                 with self.subTest(name):
                     self.refused(self.write('video', 'a', name))
             self.refused(self.write('video', 'locked', 'short.json'))
+            # the path as named counts too: on Linux `new.md:x.py` is a file of its own, not new.md's stream
+            for parts in (('pkg', 'new.md:x.py'), ('docs:x', 'evil.py'), ('video', 'a', 'short.json:x.py')):
+                with self.subTest(parts):
+                    self.refused(self.write(*parts))
 
     def test_interpreter_code_is_not_judged_a_write_of_its_folder_but_real_writes_are(self):
         t, wt, kit = W.fwd(self.w.temp), W.fwd(self.w.wt), W.fwd(self.w.kit_dir)

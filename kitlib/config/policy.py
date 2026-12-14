@@ -1,4 +1,4 @@
-"""Kit policy read from config: heavy programs, roles, the kinds table, and the repo hook module.
+"""Kit policy read from config: heavy programs, roles, the kinds table, the repo hook module, and content paths.
 
 Heavy programs (ARCHITECTURE.md "Kinds": a program is heavy because it is on the heavy list).
   HEAVY_DEFAULTS are the kit's (on Linux LINUX_HEAVY_DEFAULTS too); `.kit.json` "heavy".programs
@@ -26,6 +26,14 @@ Repo hook module: `<root>/<tools_dir>/<module>.py`, named by `.kit.json` "hook".
   its settings in "hook".options. How a check is called and what it returns is gate.py's contract.
   It loads, and its checks run, with sys.dont_write_bytecode set (no_bytecode): no
   `__pycache__` is written into the repo's tree.
+
+Content paths (docs/gate-run.md "Docs-only changes"). content_path(path, spec) is true for a path
+  `"gate".docs_only` names that ends in no CODE_SUFFIXES member and is not `.kit.json` or a barred
+  path; config_files(cfg) are the gate's config files a docs-only change never touches. The gate's
+  docs-only change (kitlib.gate.steps.docs_only) judges each path with content_path. The design-first
+  exemption: design_exempt(rels, config) is true when every form of a written path (as named and as
+  opened) is a doc, a test (is_test_path) or content under the main checkout's config; the guard's
+  design-first rule lets that write through without a design (docs/guard-rules.md `design-first`).
 """
 import contextlib
 import copy

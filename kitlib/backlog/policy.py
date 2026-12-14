@@ -15,6 +15,9 @@ take (top_only); every other row is this check's, as the session.
                                 a write's whole refusal text (refusal's, the roles.py source, the
                                 unowned reason of an unmarked session), or None: check's and the
                                 kit-records ledger_add's
+  lead_price_form(role, verb, rid, given, rec, facts)
+                                the usage text (CLEAR_FORM, PRICE_BY_FORM) for a lead's move of
+                                the owner's price that passes once it names `priority_by`, or None
   own_pull(rec, branch)         the OWN_PULL fact: `rec` is pulled by `branch`
   cli_role(environ, tree)       the role of the session tools/backlog.py runs in
   unowned(tree)                 why an unmarked session is not the owner's, or None
@@ -85,13 +88,18 @@ def _owner_blocked(rec):
     return rec is None or 'owner' in rec.all('blocked_on')
 
 
-def _price_rows(values, rec):
+def _price_rows(values, given, rec):
     """The rows a `set` of priority to each of `values` takes on `rec` (None: not read, so the
-    strictest: set-price-owner): set-price-owner on an owner-priced record or one blocked
-    on the owner, else set-price, a price of 1 included. A retired `-1` sorts as any price, so
-    the plan's refusal (pointing at `block --on owner`) is what the caller reads."""
-    return set('set-price-owner' if _owner_priced(rec) or _owner_blocked(rec) else 'set-price'
-               for _value in values)
+    strictest: set-price-owner): on an owner-priced record, set-price-over-owner when `given`
+    names `priority_by` too and the record is not blocked on the owner (_over_owner), else
+    set-price-owner; on any other record set-price-owner when it is blocked on the owner, else
+    set-price, a price of 1 included. A retired `-1` sorts as any price, so the plan's refusal
+    (pointing at `block --on owner`) is what the caller reads."""
+    if _owner_priced(rec):
+        row = 'set-price-over-owner' if _over_owner(given, rec) else 'set-price-owner'
+    else:
+        row = 'set-price-owner' if _owner_blocked(rec) else 'set-price'
+    return set(row for _value in values)
 
 
 # The price fields beside `priority`: on an owner-priced record they are the owner's price.
@@ -102,11 +110,24 @@ PRICE_FIELDS = ('priority_by', 'priority_per')
 OWNER_CLEARS = ('resume',)
 
 
+def _over_owner(given, rec):
+    """True when a price move on the owner-priced `rec` is a lead's (set-price-over-owner): the
+    record was read and is not blocked on the owner, and the `set` names who priced it
+    (`priority_by` given or unset), so the owner's label is never left on a lead's number."""
+    return rec is not None and not _owner_blocked(rec) and \
+        'priority_by' in (given.get('fields') or ())
+
+
 def _price_field_row(key, given, rec):
-    """The row a `set` of `key` (a PRICE_FIELDS one) takes: set-price-owner when it changes an
-    owner's price (the record PRICED_BY_OWNER, or not read), else set-other: a lead
-    records an owner-given price (`priority_by: owner`) on any other record."""
-    return 'set-price-owner' if rec is None or _owner_priced(rec) else 'set-other'
+    """The row a `set` of `key` (a PRICE_FIELDS one) takes: on a record not read, set-price-owner;
+    on an owner-priced one, set-price-over-owner unless it is blocked on the owner
+    (set-price-owner); else set-other: a lead records an owner-given price (`priority_by: owner`)
+    on any other record."""
+    if rec is None:
+        return 'set-price-owner'
+    if not _owner_priced(rec):
+        return 'set-other'
+    return 'set-price-owner' if _owner_blocked(rec) else 'set-price-over-owner'
 
 
 def top_only(rows):
@@ -189,7 +210,7 @@ def sort(verb, given=None, rec=None):
         prices = list(given.get('priority') or ())
         if 'priority' in fields and not prices:
             prices = ['-']
-        rows |= _price_rows(prices, rec)
+        rows |= _price_rows(prices, given, rec)
         if not rows:
             rows.add('set-other')               # nothing to set: the tool's usage error
     elif verb == 'pull':
@@ -206,8 +227,6 @@ def sort(verb, given=None, rec=None):
     elif verb in ('close', 'retire', 'delete'):
         if rec is None or _held(rec):
             rows.add('close-held')
-        elif verb != 'close' and rec.get('priority_by') == roles.OWNER:
-            rows.add('retire-priced')           # the owner's price
         else:
             rows.add(verb)
     else:
@@ -469,6 +488,30 @@ def top_refusal(tool, params):
             % '; '.join(row_text(name) for name in top))
 
 
+CLEAR_FORM = ('`%s` is the owner\'s price, and a price cleared without `priority_by` keeps the '
+              'owner\'s label. Instead: clear a price with backlog.py --priority - --priority-by -')
+PRICE_BY_FORM = ('`%s` is the owner\'s price, and a price moved without `priority_by` keeps the '
+                 'owner\'s label. Instead: give priority_by with the new price: agent for your own '
+                 'price, owner for the owner\'s word (backlog.py --priority-by, kit-records '
+                 'priority_by)')
+
+
+def lead_price_form(role, verb, rid, given, rec, facts=()):
+    """The usage text for a `set` of `rid` `role` may not take as given but may once it names
+    `priority_by` (a lead moving the owner's price without saying who priced it), or None. It
+    names only a form that passes for this caller: a cleared priority ('-' in `given['priority']`,
+    a bare `--unset priority` or `--priority -`; `priority` and `priority_by` are required, so
+    plan_set rejects an unset of either) gets CLEAR_FORM, any other PRICE_BY_FORM. A usage error,
+    not a refusal: the caller fixes the form once (skill backlog-ops "Refusals")."""
+    if verb != 'set' or 'priority_by' in (given.get('fields') or ()):
+        return None
+    named = dict(given, fields=list(given.get('fields') or ()) + ['priority_by'])
+    if refusal(role, sort(verb, named, rec), facts) is not None:
+        return None
+    form = CLEAR_FORM if '-' in (given.get('priority') or ()) else PRICE_BY_FORM
+    return form % rid
+
+
 def check(req, ctx, snap, environ=None, tree=None):
     """The write's check before it plans (kitlib.backlog.write.run): Refusal when the session's
     role (cli_role) may not take a row the Request `req` sorts into. `snap` (None for catch-up)
@@ -479,7 +522,9 @@ def check(req, ctx, snap, environ=None, tree=None):
     rec = snap.get(rid) if snap is not None and rid else None
     # a record the store does not hold: the plan refuses it by its own words (NOT FOUND), or
     # `add` makes it, so it sorts as unheld and unpriced
-    rows = sort(req.verb, given_of(req), _Absent() if rec is None and snap is not None else rec)
+    read = _Absent() if rec is None and snap is not None else rec
+    given = given_of(req)
+    rows = sort(req.verb, given, read)
     facts = ()
     branch = None
     if rec is not None:
@@ -491,6 +536,9 @@ def check(req, ctx, snap, environ=None, tree=None):
             facts = (roles.OWN_PULL,)
     text = role_refusal(role, rows, environ, tree, facts)
     if text:
+        form = lead_price_form(role, req.verb, rid, given, read, facts)
+        if form:
+            raise Usage(form)
         raise Refusal(text)
     text = batch_refusal(role, req.verb, rid, rec, branch)
     if text:

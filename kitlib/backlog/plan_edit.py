@@ -46,9 +46,9 @@ WRITTEN_BY = {
 }
 # Keys no verb writes any more: an owner gate is a role (kitlib/backlog/roles.py), not a cited
 # id. A record that carries one keeps it until `set ID --unset K` clears it (a price move drops
-# `priority_ruling`, which named the old price; `uncite` drops `priority_ruling` and
-# `hold_ruling`; `priority_per` is kept). In WRITTEN_BY too, so the Action Hub shows them as no
-# edit's to make.
+# `priority_ruling`, which named the old price, and a cleared price drops `priority_per` too;
+# `uncite` drops `priority_ruling` and `hold_ruling` and keeps `priority_per`). In WRITTEN_BY too,
+# so the Action Hub shows them as no edit's to make.
 UNWRITTEN = ('priority_ruling', 'hold_ruling', 'resume', 'priority_per')
 WRITTEN_BY.update((k, 'no verb: an owner gate is a role now (kitlib/backlog/roles.py); '
                       '`set ID --unset %s` clears it' % k)
@@ -371,16 +371,19 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
              may_collide=False, add_scope=(), drop_scope=()):
     """Edit fields and/or the body. `changes` is `[(key, [values])]`.
 
-    - Who may move an owner's price, or clear the owner from `blocked_on`, is the
-      role check's (kitlib/backlog/roles.py: set-price-owner, unblock-owner). `role_checked`
-      says the caller ran it (opener for tools/backlog.py, the hub's owner routes); without it
-      such a write refuses (refuse_top).
+    - Who may move an owner's price or price an owner-held record (set-price-owner,
+      set-price-over-owner), and who may clear the owner from `blocked_on` (unblock-owner), is
+      the role check's (kitlib/backlog/roles.py). `role_checked` says the caller ran it (opener
+      for tools/backlog.py, the hub's owner routes); without it a write taking a row only the
+      owner may take refuses (refuse_top), and set-price-over-owner, a lead's, does not.
     - `--priority -1` is refused (record.RETIRED_PRIORITY): the owner hold is `blocked_on:
       owner`, written by `block --on owner`.
     - An owner-held record's priority changes only with `priority_by` owner (RULED_PRICE_BY).
     - `--priority-by pm` is refused: the PM role is retired; an old record's `pm` still reads.
     - A price field moved drops the record's `priority_ruling` (it named the old price); so does
       a result of `priority_by: agent`.
+    - A priority that is not a band (`--priority - --priority-by -`, a cleared price) drops
+      `priority_per`, which cites the band it removes (record._cross_field flags one left).
     - No ruling id is taken: an owner gate is a role. Past `unset` every argument is a keyword,
       so a sixth positional (the old ruling slot) is a TypeError.
     - `state: pulled` is entered only by `pull` and left only by `release`; `state: parked` only
@@ -511,11 +514,17 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
         dropped_why = ('`priority_by: agent` carries no ruling' if get('priority_by') == ['agent']
                        else 'it named the old price')
         pairs = [(k, v) for k, v in pairs if k != 'priority_ruling']
+    per = None
+    cleared = 'priority' in keys and not rmod.is_band((get('priority') or ['-'])[0])
+    if get('priority_per') and cleared:
+        per = get('priority_per')[0]
+        pairs = [(k, v) for k, v in pairs if k != 'priority_per']
 
     typed = [m for m in dict(changes).get('scope', []) if m not in rec.all('scope')]
     lines = (notes + smod.broad_scope_warning(dict(changes).get('scope', []))
              + _missing_scope_lines(ctx, typed) + ['SET %s' % rid])
-    for key in sorted(set(keys) | set(unset) | ({'priority_ruling'} if dropped else set())):
+    for key in sorted(set(keys) | set(unset) | ({'priority_ruling'} if dropped else set())
+                      | ({'priority_per'} if per else set())):
         lines.append('  %-11s %s -> %s' % (key + ':', ' / '.join(rec.all(key)) or '(absent)',
                                            ' / '.join(rmod.values(pairs, key)) or '(absent)'))
     if body is not None:
@@ -531,6 +540,8 @@ def plan_set(snap, ctx, rid, changes, unset=(), *, body=None, role_checked=False
                                                          else 'entries', ', '.join(gone)))
     if dropped is not None:
         lines.append('  priority_ruling %s dropped: %s' % (dropped, dropped_why))
+    if per is not None:
+        lines.append('  priority_per %s dropped: the price was cleared' % per)
     subject = 'backlog: set %s' % rid
     text = _text(pairs, body if body is not None else rec.body)
     if text == rec.text:

@@ -1,6 +1,6 @@
 """The owner gates kitlib/backlog/roles.py's TOP rows hold (docs/backlog.md "Owner gates"): a
-write tools/backlog.py's role check sorted into `set-price-owner`, `unblock-owner`, `close-held`
-or `retire-priced` is the owner's alone, and the role check decides it; no
+write tools/backlog.py's role check sorted into `set-price-owner`, `unblock-owner` or
+`close-held` is the owner's alone, and the role check decides it; no
 verb takes a cited id. The plan writes such a move only when its caller says the role check ran
 (`role_checked=True`: kitlib/backlog/opener.py for the CLI, kitlib/hubsite/recordwrite.py for
 the owner's routes); every other caller (a landing's close, a library caller) is refused, naming
@@ -59,7 +59,8 @@ class Close(TopCase):
 
 
 class RetireDelete(TopCase):
-    """close-held (TOP) covers a held record, retire-priced (TOP) an owner-priced one (`priority_by: owner`)."""
+    """close-held (TOP) covers a held record; an owner-priced one (`priority_by: owner`) not held
+    retires and deletes as any other, a lead's row."""
 
     def test_a_held_record_retires_and_deletes_when_the_role_check_ran(self):
         self.seed(rec('A', **OWNER_BLOCKED), rec('B', **OWNER_BLOCKED))
@@ -74,11 +75,11 @@ class RetireDelete(TopCase):
             self.checked(verb, 'FOO', WHY)
             self.assertIsNone(self.get('FOO'), verb)
 
-    def test_without_the_role_check_an_owner_priced_record_is_refused(self):
+    def test_without_the_role_check_an_owner_priced_record_retires_and_deletes(self):
         for verb in ('retire', 'delete'):
             self.seed(rec('FOO', **OWNER_PRICED))
-            self.unchecked(lambda: self.verb(verb, 'FOO', WHY), 'retire-priced')
-            self.assertIsNotNone(self.get('FOO'), verb)
+            self.verb(verb, 'FOO', WHY)
+            self.assertIsNone(self.get('FOO'), verb)
 
     def test_without_the_role_check_a_held_record_is_refused(self):
         for verb in ('retire', 'delete'):
@@ -150,14 +151,14 @@ class Price(TopCase):
         self.checked('set', 'BLK', [('priority', ['3']), ('priority_by', ['owner'])])
         self.assertEqual(self.get('BLK').get('priority'), '3')
 
-    def test_a_priority_by_change_of_an_owners_price_is_set_price_owner(self):
-        # no price move, but it changes the owner's price; `agent` carries no ruling, so an old
-        # one goes
+    def test_a_priority_by_change_of_an_owners_price_is_a_leads_and_needs_no_role_check(self):
+        # set-price-over-owner, a lead's row, is no owner gate; `agent` carries no ruling, so an
+        # old one goes. A bare reprice of the owner's price stays set-price-owner.
         self.seed(rec('FOO', **OWNER_PRICED))
-        self.unchecked(lambda: self.verb('set', 'FOO', [('priority_by', ['agent'])]),
-                       'set-price-owner')
-        self.assertEqual(self.get('FOO').get('priority_by'), 'owner')
-        change = self.checked('set', 'FOO', [('priority_by', ['agent'])])
+        self.unchecked(lambda: self.verb('set', 'FOO', [('priority', ['3'])]), 'set-price-owner')
+        self.assertEqual(self.get('FOO').get('priority'), '2')
+        change = self.verb('set', 'FOO', [('priority_by', ['agent'])])
+        self.assertEqual(self.get('FOO').get('priority_by'), 'agent')
         self.assertIsNone(self.get('FOO').get('priority_ruling'))
         self.assertIn('`priority_by: agent` carries no ruling', '\n'.join(change.lines))
 

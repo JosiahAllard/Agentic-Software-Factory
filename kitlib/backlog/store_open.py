@@ -18,13 +18,14 @@ def open_repo(root):
 
 
 def _open_repo(root):
-    """open_repo's answer and, as a fourth item, the gitrepo.Place git gave for `root`."""
+    """open_repo's answer and, as a fourth item, the gitrepo.Place git gave for `root`. The cfg
+    holds store_live.STORE_SECTIONS alone (any other section is a KeyError)."""
     from kitlib.config import ConfigError, load as load_config
     place, why = gitrepo.toplevel_place(root)
     if not place:
         raise Failure(why)
     try:
-        cfg = load_config(place.top)
+        cfg = load_config(place.top, sections=slive.STORE_SECTIONS)
     except ConfigError as exc:
         raise Failure(str(exc))
     section = cfg.section('backlog')

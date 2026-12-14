@@ -253,8 +253,8 @@ def commit_alternative(ctx, gc, where):
 #   git commit) or an environment variable (G=git python -c "...os.environ['G']...");
 # - python or node run by a launcher (uv run python -c ..., npx node -e ...): the line's program is the
 #   launcher, and its arguments are not read as code;
-# - an option that takes the next word as its value and is not named (python's --check-hash-based-pycs
-#   always, a node option outside NODE_VALUE_OPTS): its value is read as the script, so the code after it is not;
+# - an option that takes the next word as its value and is not named (a node option outside NODE_VALUE_OPTS):
+#   its value is read as the script, so the code after it is not;
 # - a python read's env= (GIT_DIR, GIT_EXTERNAL_DIFF) and cwd=.
 # It refuses honest code: a git read in node code or in a form python_git_reads does not read, and a
 # 'git ...' string in code whose launch runs another program, which is read as git.

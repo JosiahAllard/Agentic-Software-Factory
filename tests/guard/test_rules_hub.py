@@ -853,17 +853,13 @@ class OwnerVerbs(Hub):
     def test_pythons_value_options_and_flag_clusters(self):
         # --check-hash-based-pycs takes the next word, as -X and -W do also at the end of a cluster of
         # python's flags (-BX dev); -m ends a cluster of any of python's flags (-Rm, -tm)
-        for args in ('--check-hash-based-pycs default tools/hub.py answer Q-1 --choice 1',
-                     '-BX dev tools/hub.py answer Q-1 --choice 1', '-BW ignore tools/hub.py answer Q-1 --choice 1',
-                     '-Rm tools.hub answer Q-1 --choice 1', '-tm tools.hub answer Q-1 --choice 1',
-                     '-BRm tools.hub answer Q-1 --choice 1'):
+        for form in ('--check-hash-based-pycs default tools/hub.py', '-BX dev tools/hub.py', '-BW ignore tools/hub.py',
+                     '-Rm tools.hub', '-tm tools.hub', '-BRm tools.hub'):
             for shell in (bash, ps):
-                with self.subTest(args=args, shell=shell.__name__):
-                    self.denied(lambda sub, a=args, s=shell: s('python %s' % a, self.w.wt, sub), 'hub-owner-verb')
-        for args in ('--check-hash-based-pycs default tools/hub.py questions', '-BX dev tools/hub.py questions',
-                     '-Rm tools.hub questions'):
-            with self.subTest(args=args):
-                self.allowed(lambda sub, a=args: bash('python %s' % a, self.w.wt, sub))
+                with self.subTest(form=form, shell=shell.__name__):
+                    self.denied(lambda sub, f=form, s=shell: s('python %s answer Q-1 --choice 1' % f, self.w.wt, sub),
+                                'hub-owner-verb')
+                    self.allowed(lambda sub, f=form, s=shell: s('python %s questions' % f, self.w.wt, sub))
 
     def test_a_word_powershell_51_splits_at_its_dot(self):
         # 5.1 hands python `-B` and `./tools/hub.py` for `-B./tools/hub.py` (observed): the run is read
@@ -893,11 +889,16 @@ class OwnerVerbs(Hub):
                 ('python tools/h\u2018\u2019ub.py answer Q-1 --choice 1', 'unreadable-kept'),
                 ('python -m tools.h\u2018\u2019ub answer Q-1 --choice 1', 'unreadable-kept'),
                 ('kit h\u2018\u2019ub answer Q-1 --choice 1', 'unreadable-kept'),
-                ('python tools/hub.py questions add --title "Fix \u201cx\u201d"', 'unreadable-kept'))
+                ('python tools/hub.py questions add --title "Fix \u201cx\u201d"', 'unreadable-kept'),
+                # inside a string the scanner skips whole: a hashtable, ${...}
+                ('echo @{a="x\u201d}; python tools/hub.py answer Q-1 --choice 1; echo @{b=\u201c"}', 'hub-owner-verb'),
+                ("echo @{a='x\u2019}; python tools/hub.py answer Q-1 --choice 1; echo @{b=\u2018'}", 'hub-owner-verb'),
+                ('echo ${a"x\u201d}; python tools/hub.py answer Q-1 --choice 1; echo ${b\u201c"}', 'hub-owner-verb'))
         for line, rule in rows:
             with self.subTest(line=line):
                 self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), rule)
-        d = decide(ps(rows[-1][0], self.w.wt, True), self.ctx(COORDINATOR))
+        d = decide(ps('python tools/hub.py questions add --title "Fix \u201cx\u201d"', self.w.wt, True),
+                   self.ctx(COORDINATOR))
         self.assertIn('\u201c', d.reason)
         self.assertIn("'...'", d.reason)
         # an apostrophe inside double quotes is text

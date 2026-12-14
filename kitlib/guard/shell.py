@@ -644,7 +644,8 @@ class _Scan(object):
                 kinds = PS_DQ_KINDS if q == '"' else PS_SQ_KINDS
                 close = re.search('(?m)^([%s])@' % kinds, body)
                 if close:
-                    self.smart_quote(close.group(1))      # it ends the here-string there
+                    self.flag('a here-string line starting %s@, which PowerShell reads as its end: write ASCII '
+                              'quotes, or start the line with another character' % close.group(1))
                 if q == '"' and '$' in body:
                     dyn = True
                     if '$(' in body:
@@ -825,6 +826,10 @@ class _Scan(object):
                 self.smart_quote(c)
             if c in '\'"':
                 k = self.s.find(c, j + 1)
+                kinds = PS_DQ_KINDS if c == '"' else PS_SQ_KINDS
+                quote = next((q for q in self.s[j + 1:k if k >= 0 else self.n] if q in kinds), None)
+                if self.shell == PS and quote:
+                    self.smart_quote(quote)             # it ends or doubles the string there
                 j = self.n if k < 0 else k + 1
                 continue
             if c == open_:

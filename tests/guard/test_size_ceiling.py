@@ -24,7 +24,7 @@ SLACK_PERCENT = 5
 # of rules_edit.py), then lowered by 79 as it came to read the record's design approval alone: the kit-design-review
 # pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
 # (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy)
-TOTAL_CEILING = 18916
+TOTAL_CEILING = 18921
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1100,   # the own-pull and --as worktree reads went (backlog-role judges TOP rows only)
@@ -62,7 +62,7 @@ CEILINGS = {
     'rules_run.py': 799,
     'rules_tools.py': 651,
     'rules_write.py': 888,
-    'shell.py': 1306,          # ps_dot_split and the smart quote flags (PowerShell reads them as quotes)
+    'shell.py': 1311,          # ps_dot_split and the smart quote flags (PowerShell reads them as quotes)
 }
 
 

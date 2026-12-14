@@ -10,7 +10,7 @@ from unittest import mock
 
 from kitlib.guard import context
 from kitlib.backlog import opener
-from kitlib.guard.design_first import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD
+from kitlib.guard.design_first import DESIGN_FIRST_INSTEAD, DESIGN_PULL_INSTEAD, STORE_UNREAD_INSTEAD
 
 from . import world as W
 from .claudehost import decide
@@ -72,9 +72,14 @@ class DesignFirst(unittest.TestCase):
         with self.designs([('BAR', False, None, False), ('FOO', False, None, True)]):
             self.refused(self.write('pkg', 'old.py'), 'no record it holds (BAR, FOO) carries an approved design')
 
-    def test_an_unreadable_store_is_refused(self):
+    def test_an_unreadable_store_is_refused_as_what_it_is(self):
+        """Never worded as a missing approval: the guard could not read one."""
         with self.designs(None, 'no live store'):
-            self.refused(self.write('pkg', 'new.py'), 'the backlog store cannot be read (no live store)')
+            d = self.write('pkg', 'new.py')
+        self.assertEqual((d.verdict, d.rule, d.instead), ('deny', RULE, STORE_UNREAD_INSTEAD), d.reason)
+        self.assertIn('the guard cannot tell whether the branch kit/wt', d.reason)
+        self.assertIn('the backlog store cannot be read (no live store)', d.reason)
+        self.assertNotIn('has no approved design review', d.reason)
 
     def test_a_leftover_pointer_and_pass_record_pass_nothing(self):
         """The files the guard once read: nothing reads them now."""

@@ -4,6 +4,7 @@ A repository's kit configuration, read and checked whole by `kitlib.config.load`
 
 - A section is an object or, except `repo`, `owner`, `hook`, `guard` and `modules`, a string naming a repo-relative JSON file that holds it.
 - A section is read only from `.kit.json` or the file it names: no `tools/*.json` is read because it exists.
+- The backlog store's read alone loads less (`load(root, sections=...)` with `kitlib.backlog.store_live.STORE_SECTIONS`: `repo`, `backlog`, `staging`): a file another section names is not read, so a merge's conflict in `tools/tool_tests.json` stops no store read, and any section it did not read is a KeyError, never its defaults.
 - An unknown section or key refuses, and so does a key written twice in one object. One error names every problem. A key starting `_`, or `comment`, is a note, allowed in every object.
 - A key whose default is unset may be `null`. Unset means the tool that reads it decides.
 - No environment variable overrides the file or the repository root.

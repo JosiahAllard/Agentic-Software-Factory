@@ -6,7 +6,10 @@ every section is read and checked at once and every problem is named in one Conf
 nobody could read never silently becomes "no config", and a misspelt section or key never
 silently means "the default". A key written twice in one object refuses, and a section is read
 only from `.kit.json` or a file it names: no tools/*.json is read because it exists (large-tools
-audit pattern 6).
+audit pattern 6). One reader loads less: the backlog store's (`load(root, sections=...)` with
+kitlib.backlog.store_live.STORE_SECTIONS) reads and checks only the sections it uses, so a file
+another section names (a merge's conflict in tools/tool_tests.json) never stops it; a section it
+did not read is a KeyError on that Config, never its defaults.
 
 There is no environment override of the config path or the root (no env flag counts).
 
@@ -184,17 +187,27 @@ class Config(object):
         self._files = files      # name -> repo-relative file it came from, or None (inline/absent)
         self._derived = {}       # repo.main_branch, repo.name, the machine owner email, each read once
         self._held = ()          # branches guarded_mains also holds (load_at_fetched_staging)
+        self._only = None        # the sections load(sections=...) read; None: every one
+
+    def _read(self, name):
+        """KeyError when `name` is a section this Config did not read (load's `sections`)."""
+        if self._only is not None and name not in self._only:
+            raise KeyError('%s: section "%s" was not read (load read only %s)'
+                           % (self.where, name, ', '.join(sorted(self._only))))
 
     def raw(self, name):
+        self._read(name)
         return copy.deepcopy(self._raw.get(name, {}))
 
     def has(self, name):
         """True when the section was written (inline or in a file `.kit.json` names)."""
+        self._read(name)
         return name in self._files
 
     def section(self, name):
         if name not in schema.SECTIONS:
             raise KeyError('no such .kit.json section: %s' % name)
+        self._read(name)
         raw = self._raw.get(name, {})
         if name in schema.OPAQUE or name in schema.MAPS:
             return {k: copy.deepcopy(v) for k, v in raw.items() if not is_note(k)}
@@ -232,10 +245,12 @@ class Config(object):
     def written(self, section, key):
         """The value `.kit.json` writes for `section`.`key`, or None when it writes none (a
         default, fixed or read from the repository, is not written)."""
+        self._read(section)
         return copy.deepcopy(self._raw.get(section, {}).get(key))
 
     def section_file(self, name):
         """The repo-relative file a section lives in, or None when it is inline or absent."""
+        self._read(name)
         return self._files.get(name)
 
     @property
@@ -300,6 +315,7 @@ class Config(object):
     def hook(self):
         """`{'module': name, 'options': {...}}` of the repo hook module, or None when no
         module is named. Options with no module are a ConfigError (load refuses them first)."""
+        self._read('hook')
         h = self._raw.get('hook', {})
         if not h.get('module'):
             if h.get('options'):
@@ -308,7 +324,8 @@ class Config(object):
         return {'module': h['module'], 'options': copy.deepcopy(h.get('options') or {})}
 
 
-def _build(root, where, reader, home=None, machine=None):
+def _build(root, where, reader, home=None, machine=None, sections=None):
+    """The checked Config; `sections` (None: all): read only those (load)."""
     text = reader(None)
     top = {} if text is None else _parse(text, where)
     errs = []
@@ -321,6 +338,8 @@ def _build(root, where, reader, home=None, machine=None):
     retired = [k for k in schema.RETIRED_SECTIONS if k in top]
     for name in schema.SECTIONS:
         value, rel = None, None
+        if sections is not None and name not in sections:
+            continue
         if name in top:
             value = top[name]
             if isinstance(value, str) and name in schema.FILE_OK and value.strip():
@@ -372,7 +391,9 @@ def _build(root, where, reader, home=None, machine=None):
         raise ConfigError('%s: %s' % (where, '; '.join(errs)))
     cfg = Config(root, where, raw, files, found=text is not None, home=home, machine=machine,
                  retired=retired)
-    why = _staging_problem(cfg.written('staging', 'branch'), lambda: cfg.main_branch)
+    if sections is not None:
+        cfg._only = frozenset(sections)
+    why = _staging_problem((raw.get('staging') or {}).get('branch'), lambda: cfg.main_branch)
     if why:
         raise ConfigError('%s: %s' % (where, why))
     return cfg
@@ -532,13 +553,16 @@ def config_path(root):
     return os.path.join(root, CONFIG_NAME)
 
 
-def load(root, home=None, machine=None):
+def load(root, home=None, machine=None, sections=None):
     """The working tree's checked Config (a repository with no `.kit.json` is all defaults).
     `home`: the home folder whose machine config gives an unset owner email (None: the user's);
-    `machine`: that machine config already read (Config)."""
+    `machine`: that machine config already read (Config). `sections`: the backlog store's read
+    alone (kitlib.backlog.store_live.STORE_SECTIONS): only those sections, and the files they
+    name, are read and checked; `.kit.json` is still parsed whole and an unknown section still
+    refuses; any other section of the Config is a KeyError."""
     path = config_path(root)
     return _build(root, path, lambda rel: _read_file(path if rel is None else os.path.join(root, rel)),
-                  home, machine)
+                  home, machine, sections)
 
 
 def load_at(root, rev, home=None, staging_from=None):

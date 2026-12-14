@@ -9,6 +9,8 @@ claims a design pull with it, and refuses the same reviewer onto a design change
 approved (the cheap close); design_text is the form it hashes. offer.section_span, the one reading of a level-2 section's extent. End to end
 through Store.write on a no-remote ref store; the guard's read of a branch's design pulls and
 approvals (opener.branch_designs) on a real two-store layout."""
+import json
+import os
 import unittest
 from unittest import mock
 
@@ -433,6 +435,35 @@ class DesignPullsRead(unittest.TestCase):
         self.assertEqual(opener.branch_designs(self.wt, 'kit/other'), ([('OTHER', True, None, False)], None))
         self.assertEqual(opener.branch_designs(self.wt, 'kit/none'), ([], None))
         self.assertEqual(opener.branch_designs(self.repo.root, self.BRANCH), (mine, None))
+
+    def conflicted(self, kit):
+        """The worktree's own `.kit.json`, `kit` naming `"tool_tests": "tools/tool_tests.json"`, a
+        file a merge left conflict markers in (not JSON): the store's read never opens it."""
+        for rel, text in (('.kit.json', json.dumps(dict(kit, tool_tests='tools/tool_tests.json'))),
+                          ('tools/tool_tests.json', '{\n<<<<<<< HEAD\n  "untested": []\n=======\n'
+                                                    '  "untested": ["x"]\n>>>>>>> theirs\n}\n')):
+            full = os.path.join(self.wt, *rel.split('/'))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, 'w', encoding='utf-8') as f:
+                f.write(text)
+
+    def test_a_conflicted_tool_tests_file_stops_no_read_of_a_store_the_worktree_names(self):
+        """Retribution's layout: the worktree's `.kit.json` names its own store, so the read loads
+        that file twice (store_live.live_store_root, then store_open._open_repo), each with only
+        store_live.STORE_SECTIONS."""
+        self.conflicted({'backlog': {'store': 'main'}})
+        approved = priced('APP', body=body(), state='pulled', pulled_at=TODAY, pulled_by=self.BRANCH,
+                          design_by='a1', design_sha=plan_claim.design_sha(DESIGN))
+        os.makedirs(os.path.join(self.wt, 'docs', 'backlog'))
+        with open(os.path.join(self.wt, 'docs', 'backlog', 'APP.md'), 'w', encoding='utf-8') as f:
+            f.write(approved['APP'])
+        self.assertEqual(opener.branch_designs(self.wt, self.BRANCH), ([('APP', False, 'a1', True)], None))
+
+    def test_a_conflicted_tool_tests_file_stops_no_read_of_the_pm_data_store(self):
+        before = opener.branch_designs(self.wt, self.BRANCH)
+        self.conflicted({})
+        self.assertIsNone(before[1])
+        self.assertEqual(opener.branch_designs(self.wt, self.BRANCH), before)
 
     def test_a_store_that_cannot_be_read_gives_why(self):
         with mock.patch.object(pmdata, 'read', side_effect=pmdata.PmDataError('bad json')):

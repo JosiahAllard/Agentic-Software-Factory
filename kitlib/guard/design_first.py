@@ -17,12 +17,17 @@ DESIGN_FIRST_INSTEAD = ('with no record, pull one: `backlog.py pull <ID> --desig
 DESIGN_PULL_INSTEAD = ('a design pull claims no scope, so its branch writes no source yet. Once the design is approved, '
                        'claim the scope on this branch: `backlog.py pull %s` (it moves `design:` to `design_base:`; '
                        'docs/backlog.md "Design pulls"), then write again.')
+STORE_UNREAD_INSTEAD = ('no source write passes in this worktree until the backlog store reads. A merge that left '
+                        'the `.kit.json`, or the file its "backlog" section names, conflicted: `git merge --abort` '
+                        'and tell your coordinator (skill branch-sync, step 6); anything else: send your '
+                        'coordinator this message.')
 
 
 def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design (docs/guard-rules.md
     `design-first`): refused for a detached HEAD, a backlog store that cannot be read
-    (opener.branch_designs, read on every such write: no cache), and a branch holding a design pull
+    (opener.branch_designs, read on every such write: no cache; said as what it is, with
+    STORE_UNREAD_INSTEAD, never as a missing approval), and a branch holding a design pull
     not yet claimed (DESIGN_PULL_INSTEAD); else opener.record_approval decides, the writer never
     its own reviewer. Docs and tests pass. Known limits: docs/guard-rules.md."""
     place = ctx.place(target)
@@ -45,10 +50,11 @@ def design_first(event, ctx, target, role, what, code=False):
                           '(`design:`).' % (what, branch, fwd(place.top), ', '.join(held)),
                           DESIGN_PULL_INSTEAD % held[0])
         if rows is None:
-            why = 'the backlog store cannot be read (%s)' % why
-        else:
-            why = opener.record_approval(rows, getattr(event, 'agent', None))[2]
-            if why is None:
-                return None
+            return refuse('design-first', role, '%s: the guard cannot tell whether the branch %s of the worktree %s '
+                          'has an approved design review: the backlog store cannot be read (%s).'
+                          % (what, branch, fwd(place.top), why), STORE_UNREAD_INSTEAD)
+        why = opener.record_approval(rows, getattr(event, 'agent', None))[2]
+        if why is None:
+            return None
     return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design review: %s.'
                   % (what, branch or '(none)', fwd(place.top), why), DESIGN_FIRST_INSTEAD)

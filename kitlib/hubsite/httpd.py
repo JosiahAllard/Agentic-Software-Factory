@@ -746,7 +746,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass                        # http.server would write to stderr; the listener logs
 
     def send_error(self, code, message=None, explain=None):
-        """http.server's own refusals (a request line or headers it cannot read): a fixed body."""
+        """http.server's own refusals (a request line or headers it cannot read): a fixed body
+        under a status line. CPython 3.12's parse_request calls this with request_version still
+        at its 'HTTP/0.9' default (a one-word line, HTTP/9.9), where http.server writes no status
+        line and no header; a true HTTP/0.9 request never comes here (_handle)."""
+        self.request_version = ''
+        self._unreadable(code)
+
+    def _unreadable(self, code):
+        """The fixed refusal of a request that cannot be read, then the hang-up."""
         self._seen()
         self._finish(refusal(code, 'invalid', UNREADABLE, 'request'), None)
         self._hang_up(self.server.listener)
@@ -755,8 +763,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         listener = self.server.listener
         self._seen()
         if self.request_version == 'HTTP/0.9' or not hasattr(self.headers, 'get_all'):
-            # a request line with no version: it has no headers, so no gate could judge it
-            return self.send_error(400)
+            # a request line with no version: it has no headers, so no gate could judge it, and
+            # its answer is the body alone
+            return self._unreadable(400)
         request = Request(self.command or '', self.path or '', self.headers,
                           self.client_address[0] if self.client_address else '', listener.port)
         # a request that says it carries a body has unread input until _read_body took it all

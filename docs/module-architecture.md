@@ -253,6 +253,7 @@ None: no module is open to every other.
 | guard | ownerfiles | build | guard uses services |
 | guard | platform | build | guard uses base |
 | guard | pluginsource | build | guard uses services |
+| guard | proc | build | guard uses base |
 | guard | records | build | guard uses services |
 | guard | worktree | build | guard uses work |
 | hookrun | config | build | guard uses facts |

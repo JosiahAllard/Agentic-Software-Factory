@@ -1661,6 +1661,12 @@
   },
   {
    "from": "guard",
+   "to": "proc",
+   "kind": "build",
+   "why": "guard uses base"
+  },
+  {
+   "from": "guard",
    "to": "records",
    "kind": "build",
    "why": "guard uses services"

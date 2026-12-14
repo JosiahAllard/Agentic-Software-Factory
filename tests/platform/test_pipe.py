@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import uuid
 
 from kitlib.platform import ProcError
@@ -190,8 +191,24 @@ class PrivatePipes(unittest.TestCase):
                 owner, sddl = pipe.descriptor(handle, 1)
             finally:
                 pipe.close(handle)
-            self.assertEqual((owner, sddl.split('D:', 1)[1]), (user, 'P(A;;FA;;;%s)' % user))
+            self.assertEqual((owner, sddl),
+                             (user, pipe.sddl_readback('O:%sD:P(A;;FA;;;%s)' % (user, user))))
             self.assertEqual(path.read_bytes(), b'fixture')
+
+    def test_an_aliased_account_reads_back_as_its_alias(self):
+        # Windows writes some SIDs back as aliases (SYSTEM as SY, the machine's built-in
+        # Administrator as LA): text built from the SID string never matched them.
+        from kitlib.platform.windows import pipe
+        system = 'S-1-5-18'
+        cases = (('O:SYD:P(A;;FA;;;SY)', True), ('O:SYD:P(A;;FA;;;SY)(A;;FA;;;WD)', False),
+                 ('O:BAD:P(A;;FA;;;SY)', False), ('O:SYD:(A;;FA;;;SY)', False))
+        for readback, private in cases:
+            with self.subTest(readback=readback), \
+                    mock.patch.object(pipe, 'descriptor', return_value=(system, readback)):
+                self.assertIs(pipe.private_readback(None, 1, system, ('A;;FA',)), private)
+        self.assertIsNone(pipe.sddl_readback('O:not-a-sid'))
+        with mock.patch.object(pipe, 'descriptor', return_value=('x', None)):
+            self.assertFalse(pipe.private_readback(None, 1, 'not-a-sid', ('A;;FA',)))
 
     def test_a_refused_acl_set_carries_its_win32_error(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -131,6 +131,10 @@ HAZARD_EXEMPT = {
     ('kitlib/guard/rules_owner.py', '_tool_run', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/commands.py', 'run_dir', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/commands.py', 'bash_start', 'Start-Process'): (1, GUARD_READS),
+    ('tests/testutil.py', 'run_restricted', 'CreateProcessAsUserW'): (
+        3, 'it sets CREATE_NO_WINDOW itself, and a start under a restricted token goes round the '
+           'console hook by design, for the shield tests\' taskkill only (its binding, call and '
+           'error name)'),
     ('kitlib/hubvalidate/todosteps.py', '<module>', 'Start-Process'): (
         1, 'a regex naming Start-Process for the to-do step check, which reads text and starts '
            'nothing'),
@@ -236,6 +240,8 @@ HAZARD_EXEMPT = {
     ('tests/guard/test_gaterole.py', 'GateAllow.ps_spellings', 'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_launchers', 'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_review_rows_for_owner_verbs', 'Start-Process'): (1, GUARD_TEST),
+    ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_a_quoted_value_where_powershell_is_not_read_exactly',
+     'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'Start-Process'): (3, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'cmd /c start'): (2, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'start ""'): (2, GUARD_TEST),

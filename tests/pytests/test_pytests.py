@@ -30,6 +30,7 @@ from kitlib.platform.windows import win32
 from kitlib.pytests import child, runner
 from kitlib.tooldeps import deps as tool_deps
 from tests.gitfixture import TempRepo, rmtree, stale_local_main
+from tests import testutil
 from tests.testutil import SHIELDED, ancestor_reach
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -472,7 +473,6 @@ class TheShield(Fakes):
     still does (TerminateJobObject: Timeouts above; KILL_ON_JOB_CLOSE: here)."""
 
     def test_a_unit_refuses_a_kill_by_its_pid(self):
-        import ctypes
         pidfile = os.path.join(self.dir, 'unit.pid')
         release = os.path.join(self.dir, 'release')
         self.write('test_shielded', '''
@@ -494,16 +494,13 @@ class TheShield(Fakes):
         try:
             pid = int(wait_for_file(pidfile))
             # The unit waits for `release` and the runner holds its handle: the pid is the unit's.
-            k = k32()
-            h = k.OpenProcess(0x0001, False, pid)                       # PROCESS_TERMINATE
-            err = ctypes.get_last_error()
-            if h:
-                k.CloseHandle(ctypes.c_void_p(h))
-            self.assertFalse(h, 'the unit could be opened for PROCESS_TERMINATE by its pid')
-            self.assertEqual(err, 5)                                    # ERROR_ACCESS_DENIED
+            # Both are asked without privileges: a caller whose token holds SeDebugPrivilege (the
+            # hosted Windows runner's does) passes the shield's deny entry, a limit it names.
+            self.assertFalse(testutil.can_terminate(pid),
+                             'the unit could be opened for PROCESS_TERMINATE by its pid')
             # The killer itself, the way Claude Code runs it on a shell's pid.
-            tk = subprocess.run(['taskkill', '/PID', str(pid), '/T', '/F'], capture_output=True)
-            self.assertNotEqual(tk.returncode, 0, tk.stdout)
+            code = testutil.run_restricted('taskkill /PID %d /T /F' % pid, 60)
+            self.assertNotEqual(code, 0)
             self.assertTrue(alive(pid), 'taskkill ended the unit')
         finally:
             with open(release, 'w') as fh:

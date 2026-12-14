@@ -49,7 +49,7 @@ CEILINGS = {
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
     'rolepolicy.py': 660,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
     'rules.py': 735,
-    'rules_base.py': 491,
+    'rules_base.py': 511,     # ps_native_argv, ps_nest_unsure: how Windows PowerShell 5.1 hands python its words
     'rules_edit.py': 1150,    # design-first moved out to design_first.py; the design-record rule went
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
@@ -57,7 +57,7 @@ CEILINGS = {
     'rules_gitread.py': 504,
     'rules_gitref.py': 1310,
     'rules_net.py': 429,
-    'rules_owner.py': 738,
+    'rules_owner.py': 745,    # hub_run_verb reads a PowerShell python run as written and as 5.1 hands it on
     'rules_push.py': 411,
     'rules_run.py': 799,
     'rules_tools.py': 651,

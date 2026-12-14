@@ -234,7 +234,9 @@ class FakeReadsAWorktreeOfABareClone(unittest.TestCase):
                           (['status', '--porcelain=v1'], self.wt),
                           (['rev-parse', '--is-bare-repository'], self.bare),
                           (['rev-parse', '--show-toplevel'], self.bare),
-                          (['rev-parse', 'HEAD'], self.bare)):
+                          (['rev-parse', 'HEAD'], self.bare),
+                          (['worktree', 'list', '--porcelain'], self.wt),
+                          (['worktree', 'list'], self.bare)):
             with self.subTest(argv=argv, cwd=os.path.basename(cwd)):
                 real = subprocess.run(['git'] + argv, cwd=cwd, env=self.env, capture_output=True)
                 rc, out, _err = fake.run(argv, cwd, None, self.env)

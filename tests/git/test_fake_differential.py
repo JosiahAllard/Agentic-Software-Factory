@@ -249,8 +249,8 @@ WORKTREES_AND_CONFLICTS = [
 # worktree's config.worktree is a layer after the repository config and before -c.
 _LINKED_WT_CONFIG = '.git/worktrees/wt/config.worktree'
 # A repository whose config says core.bare true (a bare clone's does) with a linked worktree: git
-# treats the worktree as a work tree (is-bare false, a top level, status and commit work).
-# (`worktree list` of such a repository stays Unsupported: it lists a bare main entry.)
+# treats the worktree as a work tree (is-bare false, a top level, status and commit work) and
+# lists the main entry as bare.
 BARE_CONFIG_WORKTREE = [
     ('git', ['worktree', 'add', '-q', WT, '-b', 'kit/wt']),
     ('git', ['config', 'core.bare', 'true']),
@@ -261,6 +261,9 @@ BARE_CONFIG_WORKTREE = [
     ('git', ['add', '--', 'w.txt'], WT),
     ('git', ['commit', '-q', '-m', 'w'], WT),
     ('git', ['log', '--format=%s', '-n', '2'], WT),
+    ('git', ['worktree', 'list', '--porcelain']),
+    ('git', ['worktree', 'list', '--porcelain', '-z'], WT),
+    ('git', ['worktree', 'list'], WT),
 ]
 # A linked worktree half made or half removed by another git process, as `worktree list` meets
 # it: `worktree add` writes the admin directory's gitdir before its HEAD, and `worktree remove`

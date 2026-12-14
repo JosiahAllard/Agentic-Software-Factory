@@ -8,7 +8,7 @@ import subprocess
 import sys
 import unittest
 
-from kitlib.guard import context, rules_base
+from kitlib.guard import context, rules_base, shell
 
 from . import world as W
 from .claudehost import action, decide
@@ -850,6 +850,59 @@ class OwnerVerbs(Hub):
         self.denied(lambda sub: ps('python -X \'a"b\' tools/hub.py answer Q-1', self.w.wt, sub), 'hub-owner-verb')
         self.allowed(lambda sub: ps('python -X \'a"b\' tools/hub.py questions', self.w.wt, sub))
 
+    def test_pythons_value_options_and_flag_clusters(self):
+        # --check-hash-based-pycs takes the next word, as -X and -W do also at the end of a cluster of
+        # python's flags (-BX dev); -m ends a cluster of any of python's flags (-Rm, -tm)
+        for args in ('--check-hash-based-pycs default tools/hub.py answer Q-1 --choice 1',
+                     '-BX dev tools/hub.py answer Q-1 --choice 1', '-BW ignore tools/hub.py answer Q-1 --choice 1',
+                     '-Rm tools.hub answer Q-1 --choice 1', '-tm tools.hub answer Q-1 --choice 1',
+                     '-BRm tools.hub answer Q-1 --choice 1'):
+            for shell in (bash, ps):
+                with self.subTest(args=args, shell=shell.__name__):
+                    self.denied(lambda sub, a=args, s=shell: s('python %s' % a, self.w.wt, sub), 'hub-owner-verb')
+        for args in ('--check-hash-based-pycs default tools/hub.py questions', '-BX dev tools/hub.py questions',
+                     '-Rm tools.hub questions'):
+            with self.subTest(args=args):
+                self.allowed(lambda sub, a=args: bash('python %s' % a, self.w.wt, sub))
+
+    def test_a_word_powershell_51_splits_at_its_dot(self):
+        # 5.1 hands python `-B` and `./tools/hub.py` for `-B./tools/hub.py` (observed): the run is read
+        # split too, a variable in the part before the dot as well
+        for line in ('python -B./tools/hub.py answer Q-1 --choice 1', 'python -B.\\tools\\hub.py answer Q-1 --choice 1',
+                     'python -X$v./tools/hub.py answer Q-1 --choice 1',
+                     # as written python runs the module tools.hub; 5.1 hands on -mtools and .hub
+                     'python -mtools.hub answer Q-1 --choice 1',
+                     # a split the guard cannot read: the line is unclean
+                     'python -B."x y" tools/hub.py answer Q-1 --choice 1'):
+            with self.subTest(line=line):
+                self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), 'hub-owner-verb')
+        for line in ('python -B./tools/hub.py questions', 'python --B.x tools/hub.py questions'):
+            with self.subTest(line=line):
+                self.allowed(lambda sub, line=line: ps(line, self.w.wt, sub))
+
+    def test_smart_quotes_powershell_reads_as_quotes(self):
+        # PowerShell ends, doubles and closes a string on a smart quote of its kind; a line holding one where
+        # PowerShell reads a quote is unclean, and its owner verb is refused
+        here = '$t = @"\nx\n\u201d@; python tools/hub.py answer Q-1 --choice 1; $u = @"\ny\n"@'
+        rows = (('python tools/hub.py todos add --title \u201ca" --owner "b\u201d', 'unreadable-kept'),
+                ('python tools/hub.py ans\u2018\u2019wer Q-1 --choice 1', 'unreadable-kept'),
+                ('python tools/hub.py questions "x\u201d ; python tools/hub.py answer Q-1 --choice 1 \u201c"',
+                 'unreadable-kept'),
+                ('echo "x\u201d ; python tools/hub.py answer Q-1 --choice 1 \u201c"', 'hub-owner-verb'),
+                (here, 'hub-owner-verb'),
+                ('python tools/h\u2018\u2019ub.py answer Q-1 --choice 1', 'unreadable-kept'),
+                ('python -m tools.h\u2018\u2019ub answer Q-1 --choice 1', 'unreadable-kept'),
+                ('kit h\u2018\u2019ub answer Q-1 --choice 1', 'unreadable-kept'),
+                ('python tools/hub.py questions add --title "Fix \u201cx\u201d"', 'unreadable-kept'))
+        for line, rule in rows:
+            with self.subTest(line=line):
+                self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), rule)
+        d = decide(ps(rows[-1][0], self.w.wt, True), self.ctx(COORDINATOR))
+        self.assertIn('\u201c', d.reason)
+        self.assertIn("'...'", d.reason)
+        # an apostrophe inside double quotes is text
+        self.allowed(lambda sub: ps('python tools/hub.py todos add --title "Can\u2019t start"', self.w.wt, sub))
+
     def test_a_quoted_value_where_powershell_is_not_read_exactly(self):
         # Start-Process, a PowerShell line around the run with a quoted word, and a program that is
         # not python keep the old rule: a word holding a double quote is a value the guard cannot
@@ -1258,6 +1311,28 @@ class PsNativeArgv(unittest.TestCase):
             with self.subTest(texts):
                 self.assertIsNone(rules_base.ps_native_argv(texts))
         self.assertEqual(rules_base.ps_native_argv(['a\\', 'b']), ['a\\', 'b'])   # not wrapped: read
+
+
+class PsDotSplit(unittest.TestCase):
+    """shell.ps_dot_split against where Windows PowerShell 5.1 split a word for python (observed)."""
+
+    def test_the_observed_splits(self):
+        for raw, want in (('-B./tools/hub.py', ('-B', './tools/hub.py')), ('-a[0].b', ('-a', '[0].b')),
+                          ('-_x.y', ('-_x', '.y')), ('-X$v./x', ('-X$v', './x')),
+                          # any of PowerShell's dashes, and a letter outside ASCII
+                          ('\u2013B./x', ('\u2013B', './x')), ('-\u00e4.b', ('-\u00e4', '.b'))):
+            with self.subTest(raw):
+                self.assertEqual(shell.ps_dot_split(raw), want)
+
+    def test_words_handed_on_whole(self):
+        for raw in ('--a.b', '-1.5', '-1a.b', '-.a', '-+a.b', '-/a.b', '-a:b.c', "-a'b'.c", '-ab', 'a.b'):
+            with self.subTest(raw):
+                self.assertIsNone(shell.ps_dot_split(raw))
+
+    def test_a_split_the_guard_cannot_read(self):
+        for raw in ('-B."x y"', '-a.b$c', '-a$(x).b'):
+            with self.subTest(raw):
+                self.assertEqual(shell.ps_dot_split(raw), shell.PS_DOT_UNSURE)
 
 
 tearDownModule = W.allow_unplaced

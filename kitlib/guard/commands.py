@@ -18,7 +18,13 @@ PYTHON_RE = re.compile(r'^(python|pythonw|py)(\d+(\.\d+)*)?$')
 BASH_SHELLS = {'bash', 'sh', 'zsh', 'dash', 'ksh'}
 PS_SHELLS = {'powershell', 'pwsh'}
 EXE_SUFFIXES = ('.exe', '.cmd', '.bat', '.com')
-PY_VALUE_OPTS = {'-X', '-W'}
+# python's short options that take no value (python -h; 3.14 also takes -R and -t), its short options
+# that take one (the rest of the word, or the next word: -c CODE, -cCODE, -Ic CODE) and its long
+# option that takes one; every python argument reader skips options by these (py_value_opt)
+PY_FLAGS = 'bBdEiIOPqRsStuvx'
+PY_SHORT_VALUE = 'cmWX'
+PY_LONG_VALUE = {'--check-hash-based-pycs'}
+_PY_VALUE_OPT_RE = re.compile(r'^-[%s]*[WX]$' % PY_FLAGS)
 ASSIGN_RE = re.compile(r'^[A-Za-z_]\w*\+?=')         # FOO=x, and bash's FOO+=x
 # bash words that start a command without being its program, and words that start a construct
 # whose first command is not a program run (for f in ...; select; the closing words)
@@ -606,6 +612,12 @@ def env_nested(words, i, cmd=None):
 
 # ---------------------------------------------------------------- python and the wrappers
 
+def py_value_opt(t):
+    """True when python takes the word after the option word `t` as its value: --check-hash-based-pycs,
+    or -X or -W alone or ending a cluster of PY_FLAGS (-BX dev); -c and -m are each reader's own."""
+    return t in PY_LONG_VALUE or bool(_PY_VALUE_OPT_RE.match(t))
+
+
 def python_script(inv):
     """(script word index in inv.args, script base name) when inv runs a python script; else None."""
     if not PYTHON_RE.match(inv.name):
@@ -616,7 +628,7 @@ def python_script(inv):
         t = a[k].text
         if t in ('-c', '-m'):
             return None
-        if t in PY_VALUE_OPTS:
+        if py_value_opt(t):
             k += 2
             continue
         if t.startswith('-') and t != '-':

@@ -40,6 +40,35 @@ def ps_dashed(text):
     return '-' + text[1:] if text[:1] in PS_DASHES else text
 
 
+# PowerShell reads these smart quotes as quotes too (observed on 5.1): the double kinds as ", the single
+# kinds as ', each kind ending, doubling and closing (a here-string) as its ASCII quote does
+PS_SQ_KINDS = '‘’‚‛'
+PS_DQ_KINDS = '“”„'
+PS_SMART_QUOTES = PS_SQ_KINDS + PS_DQ_KINDS
+PS_DOT_UNSURE = 'unsure'
+_PS_DOT_STOP = ':\'"' + PS_SMART_QUOTES + PS_SPACE
+
+
+def ps_dot_split(raw):
+    """How PowerShell 5.1 hands on the bare word written `raw` (observed): None when whole; (prefix, rest)
+    when a dash (PS_DASHES) and a letter or `_` reach a `.` or `[` before any `:`, quote or blank
+    (`-B./tools/hub.py` is `-B` and `./tools/hub.py`; the prefix as written, a `$` or backtick in it not
+    read, no bracket in it), the rest holding nothing PowerShell reads (a `$`, a backtick, a quote, a `(`); else
+    PS_DOT_UNSURE (`-B."x y"` is `-B`, `.` and `x y`)."""
+    if len(raw) < 3 or raw[0] not in PS_DASHES or not (raw[1].isalpha() or raw[1] == '_'):
+        return None
+    for k in range(2, len(raw)):
+        c = raw[k]
+        if c in _PS_DOT_STOP:
+            return None
+        if c in '.[':
+            prefix, rest = raw[:k], raw[k:]
+            if any(t in prefix for t in '(){}') or any(t in rest for t in '$`(\'"' + PS_SMART_QUOTES):
+                return PS_DOT_UNSURE
+            return prefix, rest
+    return None
+
+
 # What cmd.exe reads in a batch file's arguments when it runs the line again (a .cmd or .bat run
 # through cmd /c: `python x.py %*` substitutes the caller's words as text, docs/guard-jail-roles.md "Batch
 # files and cmd.exe"): % expands (phase 1); ^ escapes and " toggles quoting, which un-hides the
@@ -268,6 +297,12 @@ class _Scan(object):
 
     def flag(self, why):
         self.parsed.flag(why)
+
+    def smart_quote(self, c):
+        """A PowerShell smart quote `c` where PowerShell reads a quote (PS_SMART_QUOTES): the scanner reads
+        ASCII quotes only, so the parse is unclean, with the fix for the agent."""
+        self.flag('a smart quote %s, which PowerShell reads as a quote: write ASCII quotes, or put text '
+                  'holding it in %s' % (c, "'...'" if c in PS_DQ_KINDS else '"..."'))
 
     def space(self, c):
         return c != '' and c in (PS_SPACE if self.shell == PS else ' \t')
@@ -606,6 +641,10 @@ class _Scan(object):
                     self.i = self.n
                     return
                 body = s[s.find('\n', self.i) + 1:j].rstrip('\r')
+                kinds = PS_DQ_KINDS if q == '"' else PS_SQ_KINDS
+                close = re.search('(?m)^([%s])@' % kinds, body)
+                if close:
+                    self.smart_quote(close.group(1))      # it ends the here-string there
                 if q == '"' and '$' in body:
                     dyn = True
                     if '$(' in body:
@@ -706,6 +745,8 @@ class _Scan(object):
                     out.append(PS_ESC.get(nx, nx))
                     self.i += 2
                     continue
+                if c in PS_SMART_QUOTES:
+                    self.smart_quote(c)                 # read on as text: the parse is unclean
                 if c == "'":
                     self.ps_sq(out)
                     continue
@@ -767,6 +808,10 @@ class _Scan(object):
                 self.toks.append(('w', Word(''.join(parts), dyn, start, self.i, synth=True), subs))
                 subs = []
             return
+        if sh == PS and ps_dot_split(s[start:self.i]) == PS_DOT_UNSURE:
+            raw = s[start:self.i]
+            self.flag('a word %s, which Windows PowerShell 5.1 splits at its dot: quote the whole word'
+                      % (raw if len(raw) <= 60 else raw[:57] + '...'))
         alt = None
         if self._kept:
             alt = ''.join(p for k, p in enumerate(out) if k not in self._kept)
@@ -776,6 +821,8 @@ class _Scan(object):
         depth = 0
         while j < self.n:
             c = self.s[j]
+            if self.shell == PS and c in PS_SMART_QUOTES:
+                self.smart_quote(c)
             if c in '\'"':
                 k = self.s.find(c, j + 1)
                 j = self.n if k < 0 else k + 1
@@ -843,6 +890,9 @@ class _Scan(object):
                 continue
             j = k + 1
             break
+        quote = next((c for c in s[self.i + 1:j] if c in PS_SQ_KINDS), None)
+        if quote:
+            self.smart_quote(quote)                     # it ends or doubles the string there
         out.append(''.join(buf))
         self.i = j
 
@@ -893,6 +943,8 @@ class _Scan(object):
                 d, sb = self.dollar(out)
                 dyn, subs = dyn or d, subs + sb
                 continue
+            if c in PS_DQ_KINDS:
+                self.smart_quote(c)                     # it ends or doubles the string there
             out.append(c)
             self.i += 1
         self.flag('an unclosed quote')

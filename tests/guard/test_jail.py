@@ -1928,10 +1928,14 @@ class UnplacedGit(MainGit):
         text = 'Set-ItemProperty -Path "Environment::$n" -Name GIT_DIR -Value x; %s' % g
         self.assertIn('not literal', self.jailed(self.git(text, 'worker', tool='PowerShell'), 'unplaced').reason)
         self.assertIn('not literal', self.jailed(self.marked(text, COORDINATOR, 'PowerShell'), 'unplaced').reason)
-        # a curly double quote may end the string where the guard reads on: the static call on a
-        # computed type it would leave is not read either
-        self.judged_as_written(['$hits += "$b :: “ x"; %s' % g, '$hits += "$b :: ” x"; %s' % g],
-                               tool='PowerShell')
+        # a smart double quote ends the string where PowerShell reads a quote: the line is unclean (the
+        # guard does not read where the string ends), so its git is not placed (unreadable for a worker;
+        # for a mark, a git the guard cannot place: unplaced)
+        for text in ('$hits += "$b :: \u201c x"; %s' % g, '$hits += "$b :: \u201d x"; %s' % g):
+            with self.subTest(text):
+                self.assertFalse(cn.read(text, sh.PS, wt).clean, text)
+                self.jailed(self.git(text, 'worker', tool='PowerShell'), 'unreadable')
+                self.jailed(self.marked(text, COORDINATOR, 'PowerShell'), 'unplaced')
 
     def test_text_piped_into_set_content_or_add_content_is_its_value(self):
         wt = W.fwd(self.w.wt)

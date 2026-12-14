@@ -17,7 +17,8 @@ from . import hub as hubg
 from . import jail
 from . import shell as sh
 from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, kit_tool, lock_tool, ps_native_argv,
-                         ps_native_unsure, ps_nest_unsure, quote, refuse, subagent, unowned_chat)
+                         ps_native_unsure, ps_nest_unsure, ps_split_words, quote, refuse, subagent,
+                         unowned_chat)
 
 # ---------------------------------------------------------------- lock MCP
 
@@ -85,7 +86,7 @@ OPENERS = ('invoke-item', 'ii', 'explorer')     # open a file through its associ
 # the interpreters the guard knows: commands.PYTHON_RE plus the pyw launcher
 PY_RUN_RE = re.compile(r'^(python|pythonw|py|pyw)(\d+(\.\d+)*)?$')
 # python's -c or -m, alone or ending a cluster of its no-value flags (-Bm), its value maybe joined
-PY_FLAG_RE = re.compile(r'^-[bBdEiIOPqsSuvx]*([cm])(.*)$')
+PY_FLAG_RE = re.compile(r'^-[%s]*([cm])(.*)$' % cm.PY_FLAGS)
 LOCK_SCRIPT = 'machine_lock.py'
 # options of either lock CLI that take a value, so their value is not read as a subcommand
 LOCK_VALUE_OPTS = {'--test-root', '--test-hardware', '--test-kinds', '--test-actor', '--kind', '--repo',
@@ -149,7 +150,7 @@ def computed_script(inv):
         t = args[k].text
         if t == '-' or PY_FLAG_RE.match(t) or not t.startswith('-'):
             return None                                 # -c, -m, stdin, or a literal script: tool_run's
-        k += 2 if t in cm.PY_VALUE_OPTS else 1
+        k += 2 if cm.py_value_opt(t) else 1
     if k >= len(args):
         return None
     m = COMPUTED_TAIL_RE.search(args[k].text)
@@ -209,7 +210,7 @@ def _tool_run(inv):
             return mod.rsplit('.', 1)[-1].lower() + '.py', args[k + 1:]
         if not t.startswith('-'):
             break
-        k += 2 if t in cm.PY_VALUE_OPTS else 1
+        k += 2 if cm.py_value_opt(t) else 1
     if k >= len(args) or args[k].dyn:
         return None
     return cm.base_name(args[k].text), args[k + 1:]
@@ -565,7 +566,7 @@ def inline_code(cmd, inv, skip_pipe=None):
     code, stdin, k = False, True, 0
     while k < len(args):
         t = args[k]
-        if (py and t in cm.PY_VALUE_OPTS) or (node and t in NODE_VALUE_OPTS):
+        if (py and cm.py_value_opt(t)) or (node and t in NODE_VALUE_OPTS):
             k += 2
             continue
         if (py and re.match(r'^-[A-Za-z]*c', t)) or (node and t.split('=', 1)[0] in NODE_EVAL):
@@ -658,21 +659,27 @@ def hub_owner_run(parsed):
 
 def hub_run_verb(cmd):
     """The owner verb a reading of `cmd` that runs the hub tool runs, '' when every reading is an agent verb's run,
-    else None. A direct PowerShell python run with literal words is read as written and as 5.1 hands them on."""
+    else None. A direct PowerShell python run is read as written, with the words 5.1 splits at a dot split
+    (ps_split_words: `-B./tools/hub.py`), and, its words literal, as 5.1 hands those on."""
     inv = cm.invocation(cmd)
     ps = cmd.shell == sh.PS and inv is not None
-    argv = ps_native_argv([w.text for w in inv.args]) if (
-        ps and inv.via is None and not inv.dyn and PY_RUN_RE.match(inv.name or '') and not any(w.dyn for w in inv.args)
+    direct = ps and inv.via is None and not inv.dyn and PY_RUN_RE.match(inv.name or '')
+    split = ps_split_words(cmd, inv.args) if direct else None
+    args = split if split is not None else inv.args if inv is not None else []
+    argv = ps_native_argv([w.text for w in args]) if (
+        direct and not any(w.dyn for w in args)
         and not (inv.word and ps_native_unsure(inv.word)) and not ps_nest_unsure(cmd)) else None
     readings = [inv]
+    if split is not None:
+        readings.append(cm.Invocation(inv.name, inv.path, split, cmd, False, inv.index, word=inv.word))
     if argv is not None:
-        span = (inv.args[0].start, inv.args[-1].end) if inv.args else (0, 0)
+        span = (args[0].start, args[-1].end) if args else (0, 0)
         readings.append(cm.Invocation(inv.name, inv.path, [sh.Word(t, False, *span, synth=True) for t in argv], cmd,
                                       False, inv.index, word=inv.word))
     runs = [hub_run_args(r) for r in readings]
-    for args in runs:
-        verb = args is not None and hubg.owner_verb(
-            [hubg.Word(w.text, w.dyn or (ps and argv is None and ps_native_unsure(w))) for w in args])
+    for words in runs:
+        verb = words is not None and hubg.owner_verb(
+            [hubg.Word(w.text, w.dyn or (ps and argv is None and ps_native_unsure(w))) for w in words])
         if verb:
             return verb
     return '' if None not in runs else None

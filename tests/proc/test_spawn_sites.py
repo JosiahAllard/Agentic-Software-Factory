@@ -236,6 +236,8 @@ HAZARD_EXEMPT = {
     ('tests/guard/test_gaterole.py', 'GateAllow.ps_spellings', 'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_launchers', 'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_review_rows_for_owner_verbs', 'Start-Process'): (1, GUARD_TEST),
+    ('tests/guard/test_rules_hub.py', 'OwnerVerbs.test_a_quoted_value_where_powershell_is_not_read_exactly',
+     'Start-Process'): (2, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'Start-Process'): (3, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'cmd /c start'): (2, GUARD_TEST),
     ('tests/guard/test_rules.py', 'OwnerLockTools', 'start ""'): (2, GUARD_TEST),

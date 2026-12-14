@@ -648,9 +648,7 @@ def hub_run_args(inv):
 
 
 def hub_owner_run(parsed):
-    """The owner verb a parsed hub tool run on the line `parsed` runs (hub_run_verb, every
-    command at any depth; kitlib.guard.hub.owner_verb), as text, or None. A word the guard cannot
-    read counts as unreadable there, and a PowerShell run is read as hub_run_readings reads it."""
+    """The owner verb a hub tool run on the line `parsed` runs (hub_run_verb, any depth), as text, or None."""
     for cmd in parsed.commands:
         verb = hub_run_verb(cmd)
         if verb:
@@ -659,58 +657,25 @@ def hub_owner_run(parsed):
 
 
 def hub_run_verb(cmd):
-    """For the command `cmd`, read in each of its readings (hub_run_readings): the owner verb a
-    reading that is a parsed hub tool run (hub_run_args) runs (kitlib.guard.hub.owner_verb), else
-    '' when every reading is a hub tool run of an agent verb, else None (no reading runs the hub
-    tool, or one does and another runs something else: hub_secret_shell then still reads its
-    text as code's input)."""
-    readings = hub_run_readings(cmd)
-    runs = 0
-    for inv, unsure in readings:
-        args = hub_run_args(inv)
-        if args is None:
-            continue
-        runs += 1
-        verb = hubg.owner_verb([hubg.Word(w.text, unsure(w)) for w in args])
+    """The owner verb a reading of `cmd` that runs the hub tool runs, '' when every reading is an agent verb's run,
+    else None. A direct PowerShell python run with literal words is read as written and as 5.1 hands them on."""
+    inv = cm.invocation(cmd)
+    ps = cmd.shell == sh.PS and inv is not None
+    argv = ps_native_argv([w.text for w in inv.args]) if (
+        ps and inv.via is None and not inv.dyn and PY_RUN_RE.match(inv.name or '') and not any(w.dyn for w in inv.args)
+        and not (inv.word and ps_native_unsure(inv.word)) and not ps_nest_unsure(cmd)) else None
+    readings = [inv]
+    if argv is not None:
+        span = (inv.args[0].start, inv.args[-1].end) if inv.args else (0, 0)
+        readings.append(cm.Invocation(inv.name, inv.path, [sh.Word(t, False, *span, synth=True) for t in argv], cmd,
+                                      False, inv.index, word=inv.word))
+    runs = [hub_run_args(r) for r in readings]
+    for args in runs:
+        verb = args is not None and hubg.owner_verb(
+            [hubg.Word(w.text, w.dyn or (ps and argv is None and ps_native_unsure(w))) for w in args])
         if verb:
             return verb
-    return '' if runs and runs == len(readings) else None
-
-
-def hub_run_readings(cmd):
-    """The readings of the command `cmd` hub_run_verb judges, each (Invocation or None, unsure):
-    `unsure(w)` is true for a Word the guard cannot read there. Bash: one reading, the words as
-    parsed, a dynamic one unsure. PowerShell, when python runs directly (not Start-Process or
-    xargs), its program and every argument literal, no PowerShell line around it holding a word
-    Windows PowerShell 5.1 may hand on as other than one argument (ps_nest_unsure), and
-    ps_native_argv reading its arguments: two readings, none unsure. The words as written
-    (PowerShell 7.3+ hands them to python intact), and the words 5.1 hands python, from the whole
-    argument list, so a split that moves the script or shows the hub tool is read (`python -X
-    'a b" tools/hub.py answer Q-1 --choice "1'` runs tools/hub.py on 5.1). Any other PowerShell
-    run: one reading, a word 5.1 may hand on as other than one argument (ps_native_unsure)
-    unsure too."""
-    inv = cm.invocation(cmd)
-    if cmd.shell != sh.PS or inv is None:
-        return [(inv, _dyn_word)]
-    argv = None
-    if (inv.via is None and not inv.dyn and PY_RUN_RE.match(inv.name or '') and
-            (inv.word is None or not ps_native_unsure(inv.word)) and
-            not any(w.dyn for w in inv.args) and not ps_nest_unsure(cmd)):
-        argv = ps_native_argv([w.text for w in inv.args])
-    if argv is None:
-        return [(inv, _ps_unsure_word)]
-    start, end = (inv.args[0].start, inv.args[-1].end) if inv.args else (0, 0)
-    words = [sh.Word(t, False, start, end, synth=True) for t in argv]
-    legacy = cm.Invocation(inv.name, inv.path, words, cmd, False, inv.index, word=inv.word)
-    return [(inv, _dyn_word), (legacy, _dyn_word)]
-
-
-def _dyn_word(w):
-    return w.dyn
-
-
-def _ps_unsure_word(w):
-    return w.dyn or ps_native_unsure(w)
+    return '' if None not in runs else None
 
 
 def hub_line(text):

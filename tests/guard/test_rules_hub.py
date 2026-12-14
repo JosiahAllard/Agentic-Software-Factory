@@ -858,7 +858,9 @@ class OwnerVerbs(Hub):
                      'Start-Process python -ArgumentList \'tools/hub.py\',\'todos\',\'add\',\'--title\',\'x"y z\'',
                      'powershell -Command "python tools/hub.py todos add --title t --command \'a ""b"" c\'"',
                      # a program that is not python (the .py file association) is not read exactly
-                     '.\\tools\\hub.py todos add --title t --command \'a" --owner "b\''):
+                     '.\\tools\\hub.py todos add --title t --command \'a" --owner "b\'',
+                     # a program word 5.1 may hand on as other than one word (a double quote in it)
+                     '& \'x"y/python\' tools/hub.py todos add --title \'a" --owner "b\''):
             with self.subTest(line):
                 self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), 'hub-owner-verb')
 

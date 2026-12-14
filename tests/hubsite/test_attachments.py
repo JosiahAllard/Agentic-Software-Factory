@@ -11,6 +11,7 @@ from unittest import mock
 
 from kitlib.hubsite import attachments
 from kitlib.hubsite.api import AGENT, OWNER
+from kitlib.hubsite.store import HubError
 from kitlib.hubvalidate import attachcheck
 from tests.hubsite import httpfix, test_api
 from tests.hubsite.httpfix import send
@@ -87,6 +88,12 @@ class UploadTest(RouteCase):
         self.assertEqual((r.status, r.json()['id']), (200, blob_id(PNG, 'png')))
         self.assertEqual(self.kept(), [blob_id(PNG, 'png')])
         self.assertLess(time.time() - os.stat(path).st_mtime, 60)
+
+    def test_a_sweep_that_cannot_read_the_store_leaves_the_upload_kept(self):
+        with mock.patch.object(attachments, '_named', side_effect=HubError('store', 'closed')):
+            r = self.upload(PNG, 'shot.png')
+        self.assertEqual((r.status, r.json()['id']), (200, blob_id(PNG, 'png')))
+        self.assertEqual(self.kept(), [blob_id(PNG, 'png')])
 
     def test_a_refused_upload_keeps_nothing(self):
         for name, data, status, field in (
@@ -241,19 +248,24 @@ class ReleaseTest(BindCase):
         self.assertTrue(os.path.exists(os.path.join(where, shared)))
         self.assertTrue(os.path.exists(os.path.join(where, young)))
 
-    def test_a_remove_that_fails_leaves_the_withdrawal_done(self):
-        shot = self.blob(PNG, 'png', old=True)
-        qid = self.question(attachments=[{'name': 'a.png', 'id': shot}])
+    def test_a_remove_or_a_store_read_that_fails_leaves_the_withdrawal_done(self):
         where, real = attachments.folder(self.api), attachments.fsreplace.remove
 
         def busy(path, *args, **kw):    # the blob's remove fails, the store's own do not
             if os.path.dirname(path) == where:
                 raise OSError('busy')
             return real(path, *args, **kw)
-        with mock.patch.object(attachments.fsreplace, 'remove', busy):
-            self.withdraw(qid)
-        self.assertIsNone(self.store.get('questions', qid))
-        self.assertTrue(os.path.exists(os.path.join(where, shot)))
+        closed = HubError('store', 'the hub store is closed')
+        for patched in (mock.patch.object(attachments.fsreplace, 'remove', busy),
+                        mock.patch.object(attachments, '_named', side_effect=closed)):
+            shot = self.blob(PNG, 'png', old=True)
+            qid = self.question(attachments=[{'name': 'a.png', 'id': shot}])
+            with self.subTest(patched=patched.attribute), patched:
+                self.withdraw(qid)
+                self.assertIsNone(self.store.get('questions', qid))
+                self.assertTrue(os.path.exists(os.path.join(where, shot)))
+                attachments.sweep(self.api)         # and the sweep neither raises nor removes
+                self.assertTrue(os.path.exists(os.path.join(where, shot)))
 
     def test_the_sweep_removes_only_old_files_no_item_names(self):
         named, loose, young = (self.blob(PNG, 'png', old=True), self.blob(PDF, 'pdf', old=True),
@@ -267,6 +279,24 @@ class ReleaseTest(BindCase):
         attachments.sweep(self.api)
         self.assertEqual(sorted(os.listdir(where)),
                          sorted([attachments.GITIGNORE, named, young, 'notes.png']))
+
+    def test_the_sweep_reads_each_age_again_under_the_lock_before_its_remove(self):
+        # an upload of the same bytes refreshes the blob's time between the two reads: kept
+        where = attachments.folder(self.api)
+        blob = os.path.join(where, self.blob(PNG, 'png', old=True))
+        reads, real = [], attachments._stale
+
+        def stale(path):
+            reads.append(attachments.ATTACH_LOCK.locked())
+            if len(reads) == 1:
+                was = real(path)
+                age(path, 0)
+                return was
+            return real(path)
+        with mock.patch.object(attachments, '_stale', stale):
+            attachments.sweep(self.api)
+        self.assertEqual(reads, [True, True])
+        self.assertTrue(os.path.exists(blob))
 
 
 if __name__ == '__main__':

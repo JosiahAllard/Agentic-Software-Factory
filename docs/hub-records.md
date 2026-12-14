@@ -313,7 +313,8 @@ The files (`kitlib.hubsite.attachments`):
 - Removal: withdrawing the item removes each blob no other item names, once it is more than 24 hours
   old. Each upload also sweeps the blobs and temp files that are more than 24 hours old and that no
   item names. A younger blob is left for a later sweep, so a blob another add is uploading is never
-  taken. An answered or done item keeps its files.
+  taken. A removal that fails, or a store it cannot read, never fails the withdrawal or the upload:
+  the file waits for the next sweep. An answered or done item keeps its files.
 
 The card (`hub-cards.js` `attachBlock`) shows an image fitted to the card (a click opens it full size),
 a text as a collapsed block fetched when opened, and a PDF as a download link. An add whose title or

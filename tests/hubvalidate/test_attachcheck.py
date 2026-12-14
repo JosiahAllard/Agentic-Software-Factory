@@ -25,6 +25,7 @@ class KindTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual((ac.kind(name), ac.blob_ext(name)), (None, None))
         self.assertIsNone(ac.BLOB_ID.match('0' * 64 + '.svg'))
+        self.assertIsNone(ac.BLOB_ID.match('0' * 64 + '.png\n'))     # a trailing newline is no id
 
 
 class NameTest(unittest.TestCase):

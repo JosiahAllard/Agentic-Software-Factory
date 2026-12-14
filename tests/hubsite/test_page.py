@@ -5341,8 +5341,8 @@ class PageTextTest(unittest.TestCase):
                          ['attachHref = id => hub.base + "/attachments?id=" + encodeURIComponent(id);'])
         self.assertEqual(re.findall(r'setAttribute\(\s*"%s"' % keys, self.script), [])
         # A property set: an attached image's object URL, and the reader frame's one body (test_the_reader_is_one_locked_frame).
-        self.assertEqual(re.findall(r"\w+\.%s\s*=[^=;]*;" % keys.replace("srcdoc|", ""), self.script),
-                         ["img.src = got.url;", "link.href = got.url;"])
+        self.assertEqual(re.findall(r"\.%s\s*=[^=]" % keys.replace("srcdoc|", ""), self.script), [".src = ", ".href = "])
+        self.assertEqual(self.script.count("img.src = got.url; link.href = got.url;"), 1)
         self.assertEqual(re.findall(r"\burl: [^}]*}", self.script), ["url: URL.createObjectURL(await r.blob())}"])
         self.assertEqual(re.findall(r"\.srcdoc\s*=[^=]", self.script), [".srcdoc = "])
         self.assertEqual(re.findall(r"<[^>]*\s%s\s*=[^>]*>" % keys, self.markup), ['<link rel="stylesheet" href="hub.css">'])

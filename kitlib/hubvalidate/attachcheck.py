@@ -38,7 +38,7 @@ MAX_NAME = 128
 SNIFF_BYTES = 16
 TYPES = {'png': 'image/png', 'jpg': 'image/jpeg', 'gif': 'image/gif', 'webp': 'image/webp',
          'pdf': 'application/pdf', 'txt': 'text/plain; charset=utf-8'}
-BLOB_ID = re.compile(r'^[0-9a-f]{64}\.(png|jpg|gif|webp|pdf|txt)$')
+BLOB_ID = re.compile(r'^[0-9a-f]{64}\.(png|jpg|gif|webp|pdf|txt)\Z')
 _SIGNATURES = {'png': (b'\x89PNG\r\n\x1a\n',), 'jpg': (b'\xff\xd8\xff',),
                'gif': (b'GIF87a', b'GIF89a'), 'pdf': (b'%PDF-',)}
 _DRIVE = re.compile(r'^[A-Za-z]:[\\/]')

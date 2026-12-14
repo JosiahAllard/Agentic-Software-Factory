@@ -25,6 +25,9 @@
                          for another item is never taken
   sweep(api)             removes each blob and temp file of FOLDER older than MAX_AGE_S that no
                          document names: an upload whose add never came, a write a crash cut
+  Both run after the work they follow has committed (the delete, the upload kept), so neither
+  raises: a store that cannot be read (HubError, a closed store) or a remove that fails leaves
+  the file to the next sweep.
 
 POST PATH?name=<file name>, the owner or an agent, Content-Type UPLOAD_TYPE (httpd's 415 for any
 other) and at most attachcheck.MAX_BYTES (httpd's 413). The role is checked before any byte of
@@ -137,7 +140,11 @@ def sweep(api):
                      if attachcheck.BLOB_ID.match(n) or n.endswith(TMP_SUFFIX)]
         except OSError:
             return
-        _drop(where, names, _named(api))
+        try:
+            named = _named(api)
+        except HubError:
+            return
+        _drop(where, names, named)
 
 
 def release(api, entries):
@@ -147,7 +154,11 @@ def release(api, entries):
     if not ids:
         return
     with ATTACH_LOCK:
-        _drop(folder(api), ids, _named(api))
+        try:
+            named = _named(api)
+        except HubError:
+            return
+        _drop(folder(api), ids, named)
 
 
 def _bad(message):

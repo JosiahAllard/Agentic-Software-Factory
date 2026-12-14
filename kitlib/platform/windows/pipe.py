@@ -11,6 +11,8 @@ kitlib.platform.ProcError with a fixed code. Windows only.
     process_sids(pid)              (user SID, owner SID) of a process
     process_image(pid)             the resolved image path of a process
     descriptor(handle)             (owner SID, SDDL) of a kernel object
+    sddl_readback(sddl)            the owner and DACL text Windows writes back for an SDDL
+    private_readback(handle, ...)  a kernel object's owner and DACL are exactly this user's one entry
     path_owner_sid(path)           the owner SID text of a file or folder
 """
 import ctypes
@@ -148,6 +150,34 @@ def descriptor(handle, kind=6):
         local_free(security)
 
 
+def sddl_readback(sddl):
+    """The owner and DACL text Windows writes back for `sddl`, None when either conversion fails.
+
+    The converter writes some SIDs as aliases, not as their S-1-... text: SYSTEM is SY and the
+    machine's built-in Administrator (RID 500) LA. Text built from a SID string never equals a
+    readback for such an account; text from here is written by the same converter."""
+    security, text = w.LPVOID(), w.LPWSTR()
+    if not from_sddl(sddl, 1, ctypes.byref(security), None):
+        return None
+    try:
+        if not to_sddl(security, 1, 5, ctypes.byref(text), None):
+            return None
+        return text.value
+    finally:
+        if text:
+            local_free(text)
+        local_free(security)
+
+
+def private_readback(handle, kind, user, aces):
+    """True when `handle`'s owner is `user` and its DACL is protected and holds exactly one entry
+    for `user`: one of `aces` (an ACE's text up to its SID, as 'A;;FA'). A failed conversion of the
+    expected text matches nothing."""
+    actual = descriptor(handle, kind)[1]
+    expected = [sddl_readback('O:%sD:P(%s;;;%s)' % (user, ace, user)) for ace in aces]
+    return actual in [text for text in expected if text is not None]
+
+
 def path_owner_sid(path):
     """The owner SID text of a file or folder; ProcError with GetNamedSecurityInfoW's return code
     when it cannot be read, 'no owner SID' when it has none."""
@@ -214,9 +244,7 @@ class PrivateListener(Pipe):
             raise ProcError('private-pipe-creation-failed')
         super().__init__(handle)
         try:
-            owner, actual = descriptor(handle)
-            dacl = actual.split('D:', 1)[1]
-            if owner != user or dacl not in ('P(A;;GA;;;%s)' % user, 'P(A;;FA;;;%s)' % user):
+            if not private_readback(handle, 6, user, ('A;;GA', 'A;;FA')):
                 raise ProcError('private-acl-readback-mismatch')
         except BaseException:
             self.close()
@@ -289,10 +317,8 @@ def protect_file(path):
     if handle == INVALID:
         raise win32_refusal('private-file-acl-readback-failed')
     try:
-        owner, actual = descriptor(handle, 1)
         # Windows maps generic file access to FILE_ALL_ACCESS in the readback.
-        if owner != user or actual.split('D:', 1)[1] not in (
-                'P(A;;FA;;;%s)' % user, 'P(A;;GA;;;%s)' % user):
+        if not private_readback(handle, 1, user, ('A;;FA', 'A;;GA')):
             raise ProcError('private-file-acl-readback-failed')
     finally:
         close(handle)

@@ -60,6 +60,8 @@
   different facts.
 - A child whose subcommand is not a known read (kitlib.git.cache.READS) forgets this process's
   kitlib.git.cache memo before it starts and again after it ends.
+- `windows_native_dirs(prefix)` is the one list of Git for Windows' native folders (ucrt64, then
+  mingw64 before 2.56), for code that looks inside a git install.
 """
 import collections
 import os
@@ -219,6 +221,15 @@ def child_env(env=None, args=()):
         out.update(READ_ENV)
     out.update(config_entries(out, AUTO_MAINTENANCE_OFF))
     return out
+
+
+WINDOWS_NATIVE = ('ucrt64', 'mingw64')   # Git for Windows' native subfolders, current layout first
+
+
+def windows_native_dirs(prefix):
+    """Git for Windows' native folders under its install `prefix`, current layout first: 2.56
+    moved its git.exe and share/ from mingw64 to ucrt64."""
+    return [os.path.join(prefix, sub) for sub in WINDOWS_NATIVE]
 
 
 def fake_active():

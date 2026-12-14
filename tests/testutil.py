@@ -1,7 +1,9 @@
 """Process helpers for kit tests that check the pid shield (kitlib.platform.windows.shield): a
-child's own probe of its shield, and how long an OUTER shield keeps a new process of this one
-shielded; and a job whose terminate leaves a process ending late (slow_to_end).
+child's own probe of its shield, made without privileges (unprivileged, can_terminate), a command
+run under a token without them (run_restricted), and how long an OUTER shield keeps a new process
+of this one shielded; and a job whose terminate leaves a process ending late (slow_to_end).
 """
+import inspect
 import os
 import subprocess
 import sys
@@ -12,36 +14,151 @@ WINDOWS = os.name == 'nt'
 # whether or not this test process has a console (kitlib.proc.console is the process-wide backstop).
 CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 
-# A process's own check, from inside: may it be opened for PROCESS_TERMINATE? Source text that a
-# test prepends to a child's `-c` code; `shielded()` is True only on ERROR_ACCESS_DENIED (5), the
-# pid shield (kitlib.platform.windows.shield) at work.
-SHIELDED = '''
-def shielded():
-    import ctypes, os
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    k.OpenProcess.restype = ctypes.c_void_p
-    h = k.OpenProcess(0x0001, False, os.getpid())
-    if h:
-        k.CloseHandle(ctypes.c_void_p(h))
-        return False
-    return ctypes.get_last_error() == 5
-'''
-
 _REACH = []         # [ancestor_reach()'s answer], once measured
 
 
+def unprivileged(call):
+    """`call()`'s result, run on a fresh thread that impersonates this process's user with every
+    privilege disabled; an exception `call` raises is raised here. OSError when the thread cannot
+    drop its privileges. Windows only.
+
+    WHY: a token that holds SeDebugPrivilege enabled (as the hosted Windows runner's processes do)
+    opens any process past its DACL, so a probe of the pid shield's deny entry made with it reads
+    every process as unshielded. Self-contained (its imports are inside): SHIELDED copies its
+    source into a child."""
+    import ctypes
+    import threading
+    from ctypes import wintypes as w
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    a = ctypes.WinDLL('advapi32', use_last_error=True)
+    k.GetCurrentThread.restype = w.HANDLE
+    k.CloseHandle.argtypes = (w.HANDLE,)
+    a.OpenThreadToken.argtypes = (w.HANDLE, w.DWORD, w.BOOL, ctypes.POINTER(w.HANDLE))
+    a.AdjustTokenPrivileges.argtypes = (w.HANDLE, w.BOOL, w.LPVOID, w.DWORD, w.LPVOID, w.LPVOID)
+    out = []
+
+    def failed(name):
+        return OSError('%s failed: error %d' % (name, ctypes.get_last_error()))
+
+    def run():
+        try:
+            if not a.ImpersonateSelf(2):                            # SecurityImpersonation
+                raise failed('ImpersonateSelf')
+            try:
+                token = w.HANDLE()
+                # TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, opened as this process, not the thread
+                if not a.OpenThreadToken(k.GetCurrentThread(), 0x28, True, ctypes.byref(token)):
+                    raise failed('OpenThreadToken')
+                try:
+                    if not a.AdjustTokenPrivileges(token, True, None, 0, None, None):
+                        raise failed('AdjustTokenPrivileges')
+                finally:
+                    k.CloseHandle(token)
+                out.append((True, call()))
+            finally:
+                a.RevertToSelf()
+        except BaseException as error:              # handed to the caller's thread below
+            out.append((False, error))
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join()
+    ok, value = out[0]
+    if not ok:
+        raise value
+    return value
+
+
 def can_terminate(pid):
-    """True if this process may open `pid` for PROCESS_TERMINATE (it only asks; it kills
-    nothing)."""
+    """True if `pid` opens for PROCESS_TERMINATE to this user with every privilege disabled
+    (unprivileged), False on ERROR_ACCESS_DENIED (5): the pid shield's deny entry
+    (kitlib.platform.windows.shield) at work. Any other failure raises OSError. It only asks; it
+    kills nothing. Windows only; self-contained, as unprivileged is."""
     import ctypes
     k = ctypes.WinDLL('kernel32', use_last_error=True)
     k.OpenProcess.restype = ctypes.c_void_p
     k.CloseHandle.argtypes = (ctypes.c_void_p,)
-    h = k.OpenProcess(0x0001, False, pid)
-    if h:
-        k.CloseHandle(h)
-        return True
-    return False
+
+    def probe():
+        h = k.OpenProcess(0x0001, False, pid)
+        if h:
+            k.CloseHandle(h)
+            return True
+        error = ctypes.get_last_error()
+        if error == 5:
+            return False
+        raise OSError('OpenProcess(%d) failed: error %d' % (pid, error))
+    return unprivileged(probe)
+
+
+# A process's own check, from inside: may it be opened for PROCESS_TERMINATE? Source text that a
+# test prepends to a child's `-c` code: unprivileged and can_terminate above, and `shielded()`,
+# True only on ERROR_ACCESS_DENIED (5), the pid shield (kitlib.platform.windows.shield) at work.
+SHIELDED = '\n%s\n\n%s\n\n%s' % (inspect.getsource(unprivileged), inspect.getsource(can_terminate), '''
+def shielded():
+    import os
+    return not can_terminate(os.getpid())
+''')
+
+
+def run_restricted(command, timeout):
+    """The exit code of `command` (a command line), started with no window under a restricted
+    copy of this process's token: every privilege but SeChangeNotify removed, so it holds no
+    SeDebugPrivilege and cannot enable it. On a timeout (seconds) the child is ended through its
+    own handle and OSError raised; any failed call raises OSError naming it. Windows only.
+
+    WHY: the shield tests' taskkill must meet the pid shield as a caller without SeDebugPrivilege
+    does; taskkill enables that privilege itself when its token holds it (the hosted Windows
+    runner's does). The start goes round kitlib.proc.console's hook by design: CREATE_NO_WINDOW is
+    set here, and the token is a restricted copy of this process's own, so it needs no
+    SeAssignPrimaryTokenPrivilege."""
+    import ctypes
+    from ctypes import wintypes as w
+    from kitlib.platform.windows import pipe, win32
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    a = ctypes.WinDLL('advapi32', use_last_error=True)
+    a.CreateRestrictedToken.argtypes = (w.HANDLE, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.LPVOID,
+                                        w.DWORD, w.LPVOID, ctypes.POINTER(w.HANDLE))
+    a.CreateProcessAsUserW.argtypes = (
+        w.HANDLE, w.LPCWSTR, w.LPWSTR, w.LPVOID, w.LPVOID, w.BOOL, w.DWORD, w.LPVOID, w.LPCWSTR,
+        ctypes.POINTER(win32.STARTUPINFOW), ctypes.POINTER(win32.PROCESS_INFORMATION))
+    k.GetExitCodeProcess.argtypes = (w.HANDLE, ctypes.POINTER(w.DWORD))
+    K = win32.K32
+
+    def failed(name):
+        return OSError('%s failed: error %d' % (name, ctypes.get_last_error()))
+    own, restricted = w.HANDLE(), w.HANDLE()
+    # TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY
+    if not pipe.open_token(K.GetCurrentProcess(), 0x1 | 0x2 | 0x8, ctypes.byref(own)):
+        raise failed('OpenProcessToken')
+    try:
+        # DISABLE_MAX_PRIVILEGE
+        if not a.CreateRestrictedToken(own, 0x1, 0, None, 0, None, 0, None,
+                                       ctypes.byref(restricted)):
+            raise failed('CreateRestrictedToken')
+        si, pi = win32.STARTUPINFOW(), win32.PROCESS_INFORMATION()
+        si.cb = ctypes.sizeof(si)
+        line = ctypes.create_unicode_buffer(command)
+        if not a.CreateProcessAsUserW(restricted, None, line, None, None, False, CREATE_NO_WINDOW,
+                                      None, None, ctypes.byref(si), ctypes.byref(pi)):
+            raise failed('CreateProcessAsUserW')
+        try:
+            waited = K.WaitForSingleObject(pi.hProcess, int(timeout * 1000))
+            if waited != 0:                                         # not WAIT_OBJECT_0
+                K.TerminateProcess(pi.hProcess, 1)
+                K.WaitForSingleObject(pi.hProcess, 30000)
+                raise OSError('%r did not end within %ss (wait returned %#x); ended by its handle'
+                              % (command, timeout, waited))
+            code = w.DWORD()
+            if not k.GetExitCodeProcess(pi.hProcess, ctypes.byref(code)):
+                raise failed('GetExitCodeProcess')
+            return code.value
+        finally:
+            K.CloseHandle(pi.hThread)
+            K.CloseHandle(pi.hProcess)
+    finally:
+        if restricted:
+            K.CloseHandle(restricted)
+        K.CloseHandle(own)
 
 
 def ancestor_reach():

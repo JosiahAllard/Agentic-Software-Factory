@@ -3,6 +3,7 @@ breaks in the refusal; each kept sample is what a real page uses."""
 import os
 import re
 import unittest
+from unittest import mock
 
 from kitlib.hubvalidate import pagecheck
 
@@ -184,6 +185,13 @@ class CheckTest(unittest.TestCase):
                 why = pagecheck.check(html)
                 self.assertIsNotNone(why)
                 self.assertIn(word.lower(), why.lower())
+
+    def test_a_style_the_parser_still_holds_at_its_close_is_checked(self):
+        # CPython 3.12's HTMLParser.close() never hands an unclosed <style>'s text to
+        # handle_data (it keeps it unread); a close that hands nothing on stands in for it here
+        with mock.patch.object(pagecheck._Parser, 'close', lambda parser: None):
+            why = pagecheck.check('<p>x</p>\n<style>a{background:url(https://x/a.png)}')
+        self.assertIn('url(', why or '')
 
     def test_markup_a_browser_reads_differently_is_refused(self):
         for html, word in DIFFERENTIAL:

@@ -26,21 +26,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # A note the shield writes is printed by a caller that runs the child unshielded anyway; it must
 # read as no failing line to a gate's fail patterns, so it never says "fail".
 NO_RED = re.compile(r'(?i)fail')
-
-
-def can_terminate(pid):
-    """True if this process may open `pid` for PROCESS_TERMINATE; False on ERROR_ACCESS_DENIED."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    k.OpenProcess.restype = ctypes.c_void_p
-    k.CloseHandle.argtypes = (ctypes.c_void_p,)
-    h = k.OpenProcess(0x0001, False, pid)
-    if h:
-        k.CloseHandle(h)
-        return True
-    err = ctypes.get_last_error()
-    if err != 5:
-        raise AssertionError('OpenProcess(%d) returned error %d, not 5' % (pid, err))
-    return False
+# Asked with every privilege disabled: a caller holding SeDebugPrivilege passes the deny entry.
+can_terminate = testutil.can_terminate
 
 
 @windows_only('the shield is Windows-only')

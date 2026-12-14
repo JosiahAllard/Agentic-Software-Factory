@@ -133,7 +133,8 @@ class DesignFirst(unittest.TestCase):
         with self.designs([]):
             self.passed(self.write('video', 'a', 'short.json'))
             self.refused(self.write('pkg', 'short.json'))
-            for name in ('assemble.py', 'run.bat.', 'run.sh::$DATA', 'App.csproj'):
+            # a trailing dot opens `run.bat` on Windows only; on Linux `run.bat.` is a name of its own
+            for name in ('assemble.py', 'run.sh::$DATA', 'App.csproj') + (('run.bat.',) if os.name == 'nt' else ()):
                 with self.subTest(name):
                     self.refused(self.write('video', 'a', name))
             self.refused(self.write('video', 'locked', 'short.json'))

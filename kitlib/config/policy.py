@@ -138,13 +138,14 @@ CODE_SUFFIXES = (
     # source
     '.py', '.pyw', '.ipynb', '.java', '.kt', '.kts', '.groovy', '.scala', '.cs', '.razor', '.js', '.mjs', '.cjs',
     '.jsx', '.ts', '.mts', '.cts', '.tsx', '.vue', '.go', '.rs', '.c', '.cc', '.cxx', '.cpp', '.h', '.hh', '.hpp',
-    '.m', '.mm', '.swift', '.dart', '.php', '.rb', '.pl', '.lua', '.gd', '.gdshader',
+    '.m', '.mm', '.swift', '.dart', '.php', '.rb', '.pl', '.lua', '.gd', '.gdshader', '.fs', '.fsx', '.vb',
     # scripts
-    '.ps1', '.psm1', '.psd1', '.sh', '.bash', '.zsh', '.fish', '.bat', '.cmd', '.vbs', '.wsf', '.hta', '.reg',
+    '.ps1', '.psm1', '.psd1', '.sh', '.bash', '.zsh', '.fish', '.bat', '.cmd', '.vbs', '.vbe', '.jse',
+    '.wsf', '.wsh', '.hta', '.reg',
     # build files
-    '.gradle', '.csproj', '.vcxproj', '.props', '.targets', '.sln', '.slnx', '.cmake',
+    '.gradle', '.csproj', '.vcxproj', '.fsproj', '.vbproj', '.props', '.targets', '.sln', '.slnx', '.cmake', '.mk',
     # binaries
-    '.exe', '.com', '.dll', '.so', '.pyd', '.jar', '.class', '.msi', '.lnk',
+    '.exe', '.com', '.scr', '.cpl', '.pif', '.dll', '.so', '.pyd', '.jar', '.class', '.msi', '.msp', '.lnk',
 )
 
 
@@ -165,6 +166,31 @@ def content_path(path, spec, barred=(), barred_globs=()):
     if low in {b.replace('\\', '/').strip('/').lower() for b in barred}:
         return False
     return hit(spec.get('globs')) and not hit(spec.get('exclude')) and not hit(barred_globs)
+
+
+def design_exempt(rels, config=lambda: None):
+    """True when the guard's design-first rule lets a write through (docs/guard-rules.md `design-first`): every
+    form of its path in `rels` (repo-relative, lower case; None: outside its worktree) is a doc (`.md`, under
+    `docs/`), a test (is_test_path) or content under `config()`, the main checkout's config, read only when a
+    form needs it (content_path; its config files and "landing".reuse_never barred as a docs-only landing bars
+    them; strict paths are not; None, or a section that does not load: no content). The guard gives two forms,
+    as jail.real names the path and as rules_edit.file_key opens it, and both must pass: file_key cuts a name
+    at its first colon on every platform, while on Linux `new.md:x.py` is a file of its own; on Windows
+    `run.bat.` opens `run.bat`, which only file_key's form shows."""
+    if not rels or None in rels:
+        return False
+    plain = [r for r in rels if not (r.endswith('.md') or r.startswith('docs/') or is_test_path(r))]
+    if not plain:
+        return True
+    cfg = config()
+    if cfg is None:
+        return False
+    try:
+        spec, barred, never = cfg.section('gate').get('docs_only'), config_files(cfg), \
+            cfg.section('landing')['reuse_never']
+    except ConfigError:
+        return False
+    return all(content_path(r, spec, barred=barred, barred_globs=never) for r in plain)
 
 
 def config_files(cfg):

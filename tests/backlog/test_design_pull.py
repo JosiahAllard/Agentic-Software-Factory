@@ -448,7 +448,7 @@ class DesignPullsRead(unittest.TestCase):
                 f.write(text)
 
     def test_a_conflicted_tool_tests_file_stops_no_read_of_a_store_the_worktree_names(self):
-        """Retribution's layout: the worktree's `.kit.json` names its own store, so the read loads
+        """A worktree whose own `.kit.json` names the store: the read loads
         that file twice (store_live.live_store_root, then store_open._open_repo), each with only
         store_live.STORE_SECTIONS."""
         self.conflicted({'backlog': {'store': 'main'}})

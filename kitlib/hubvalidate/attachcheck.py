@@ -18,7 +18,8 @@ checks them again on the upload and on the item that names it.
                      signature at its start (SNIFF_BYTES are enough), or for a text the whole
                      file, UTF-8 with no NUL
   local_paths(text)  the absolute paths in `text` that name a file of a kind taken: drive paths
-                     (X:\\ or X:/) and rooted POSIX paths; never a UNC path or one inside a URL
+                     (a drive letter, a colon, then a slash or a backslash) and rooted POSIX
+                     paths; never a UNC path or one inside a URL
 
 local_paths is a look at the text alone: it never opens or checks a path. A UNC path is left out
 because checking it would open an SMB connection, which can send the machine's credentials and
@@ -105,7 +106,8 @@ def sniff(ext, data):
 
 def local_paths(text):
     """The absolute paths in `text`, in order and once each, that name a file of a kind taken:
-    a token (split on white space) that starts with a drive (X:\\ or X:/) or with one `/`, with
+    a token (split on white space) that starts with a drive (a letter, a colon, then a slash or
+    a backslash) or with one `/`, with
     any quote or bracket around it and its closing punctuation dropped. A token that holds `://`
     (a URL) or starts with two separators (a UNC path) names none."""
     out = []

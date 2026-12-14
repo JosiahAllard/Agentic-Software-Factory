@@ -5,7 +5,7 @@ description: Use when you price a backlog record (coordinator) - the checks that
 
 # Backlog pricing
 
-`python <kit>/tools/backlog.py -C <worktree> set <ID> --priority <n> --priority-by <who>` (skill backlog-ops, step 8). Coordinator: prices 1-5 on unpriced (`--priority-by agent`, or `owner` recording an owner-given price); never over an owner or `pm` price.
+`python <kit>/tools/backlog.py -C <worktree> set <ID> --priority <n> --priority-by <who>` (skill backlog-ops, step 8). Coordinator: prices 1-5 (`--priority-by agent`, or `owner` recording an owner-given price); over an owner price, always with `--priority-by`; clears one with `--priority - --priority-by -` (never `--unset`: both are required fields). Owner-blocked: the owner's.
 
 ## A. Before pricing: close or narrow
 
@@ -31,6 +31,6 @@ Ties: focus area, then smaller. Never raise for ease.
 
 ## C. Who closes what
 
-- Coordinator retires any record failing A not owner-held or `priority_by: owner`, citing check (`retire <ID> --why "<check>"`; done: `close`, not retire).
-- Owner-priced (`priority_by: owner`) failing A: the owner's.
+- Coordinator retires any record failing A not owner-held, `priority_by: owner` included, citing check (`retire <ID> --why "<check>"`; done: `close`, not retire).
+- Owner-held failing A: the owner's.
 - Speed record closes only with before/after seconds from next daily or full run (local agent timing not enough), every named untaken lever filed as own record.

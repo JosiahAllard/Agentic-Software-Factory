@@ -269,12 +269,10 @@ class CloseRetire(VerbCase):
         self.verb('close', 'FOO', 'the work is finished', role_checked=True)
         self.assertIsNone(self.get('FOO'))
 
-    def test_retire_of_an_owner_priced_record_needs_the_role_check(self):
+    def test_retire_of_an_owner_priced_record_needs_no_role_check(self):
+        # the owner's price is no owner gate: a lead retires it (`retire`); only a hold is the owner's
         self.seed(rec('FOO', **OWNER_PRICED), rec('BAR'))
-        with self.assertRaises(Refusal) as cm:
-            self.verb('retire', 'FOO', 'no longer wanted at all')
-        self.assertIn('`retire-priced`', str(cm.exception))
-        self.verb('retire', 'FOO', 'no longer wanted at all', role_checked=True)
+        self.verb('retire', 'FOO', 'no longer wanted at all')
         self.verb('retire', 'BAR', 'no longer wanted at all')
         self.assertEqual(self.store.load().file_count, 0)
 

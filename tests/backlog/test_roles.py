@@ -9,11 +9,13 @@ from unittest import mock
 from kitlib import content
 from kitlib.backlog import policy
 from kitlib.backlog import record
+from kitlib.backlog import store as smod
+from kitlib.backlog import store_ref
 from kitlib.backlog import roles as R
 from kitlib.config import schema
 from tests import inproc
 from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - the owner's tree
-from tests.backlog.helpers import ADD_FLAGS, kit_json_ref, parse
+from tests.backlog.helpers import ADD_FLAGS, kit_json_ref, parse, priced
 from tests.gitfixture import TempRepo, fixture_env, rmtree
 
 BUILDERS = ('weak-worker', 'worker', 'senior-worker', 'opus-worker', 'strong-worker', 'helper', 'topic')
@@ -31,6 +33,7 @@ DESIGN = {
     'set-text': ('low', CPO, OWN),
     'set-price': ('low', CPO, {}),
     'set-price-owner': ('medium', TOP, {}),
+    'set-price-over-owner': ('medium', CPO, {}),    # the owner's price moved naming who priced it
     'set-other': ('medium', CPO, {}),       # the set fields no design row names
     'set-widen-collision': ('medium', CPO, {}),
     'pull': ('low', CPO + ('deep-worker',) + BUILDERS, {}),
@@ -43,7 +46,6 @@ DESIGN = {
     'set-status': ('medium', CPO, {}),
     'close': ('medium', CPO, {'lander': 'via-land'}),
     'close-held': ('high', TOP, {}),
-    'retire-priced': ('medium', TOP, {}),
     'retire': ('medium', CPO, {}),
     'delete': ('medium', CPO, {}),
     'clear-review': ('medium', CPO, {}),
@@ -222,8 +224,10 @@ OWNER_BLOCKED = dict(state='blocked', blocked_on='owner', owner_ask='which one?'
 
 class CoordinatorPrice(unittest.TestCase):
     """A coordinator prices 1-5 on an unpriced record, as an agent or recording an owner-given
-    price (`priority_by: owner`, BACKLOG-LOOSEN-GATES); a reprice of an owner's price and a price
-    on a record blocked on the owner stay the owner's. The rows are sorted as
+    price (`priority_by: owner`); it moves or clears an owner's price naming who priced it, and
+    retires or deletes an owner-priced record; a bare reprice of an owner's price (which would
+    keep the owner's label) and a price on a record blocked on the owner stay the owner's. The
+    rows are sorted as
     tools/backlog.py's check sorts them (policy.sort over the record it reads) and judged by
     roles.allows."""
 
@@ -237,16 +241,31 @@ class CoordinatorPrice(unittest.TestCase):
                 self.assertEqual(rows, ['set-price', 'set-other'])
                 self.assertIsNone(policy.refusal('coordinator', rows))
 
-    def test_a_coordinator_may_not_reprice_an_owner_price(self):
-        """`--priority N` (as an agent or bare) or a cleared price on a record the owner priced is
+    def test_a_coordinator_moves_an_owner_price_only_naming_who_priced_it(self):
+        """On a record the owner priced, `--priority N --priority-by agent` and the clear
+        `--priority - --priority-by -` are set-price-over-owner, a lead's; a bare `--priority N`
+        or `--priority -` would keep the owner's label on a lead's number, so it stays
         set-price-owner, the owner's alone (roles.TOP, PRICED_BY_OWNER)."""
         for by in TOP:
             for band in BANDS:
                 with self.subTest(by=by, band=band):
                     rec = _rec(priority='3', priority_by=by)
-                    for given in (_price(band, 'agent'), _price(band), _price('-')):
+                    for given in (_price(band, 'agent'), _price('-', '-')):
+                        self.assertEqual(policy.sort('set', given, rec), ['set-price-over-owner'])
+                        self.assertIsNone(self.refusal('coordinator', given, rec))
+                    for given in (_price(band), _price('-')):
                         text = self.refusal('coordinator', given, rec)
                         self.assertIn('`set-price-owner` (risk medium)', text)
+
+    def test_a_coordinator_retires_and_deletes_an_owner_priced_record(self):
+        rec = _rec(priority='3', priority_by='owner')
+        for verb in ('retire', 'delete'):
+            with self.subTest(verb=verb):
+                self.assertEqual(policy.sort(verb, {}, rec), [verb])
+                self.assertIsNone(policy.refusal('coordinator', policy.sort(verb, {}, rec)))
+        held = _rec(priority='3', priority_by='owner', **OWNER_BLOCKED)
+        self.assertIn('`close-held` (risk high)',
+                      policy.refusal('coordinator', policy.sort('retire', {}, held)))
 
     def test_a_coordinator_may_record_an_owner_given_price(self):
         for by in TOP:
@@ -314,7 +333,7 @@ class CoordinatorPriceCli(unittest.TestCase):
         self.ok(None, 'add', rid, '--summary', 'a thing to do', '--scope', 'tools/%s.py' % rid.lower(),
                 *ADD_FLAGS)
 
-    def test_a_coordinator_prices_an_unpriced_record_once_and_never_over_the_owner(self):
+    def test_a_coordinator_prices_an_unpriced_record_once_and_over_the_owner_naming_who(self):
         self.add('FOO')
         self.add('BAR')
         self.ok('coordinator', 'set', 'FOO', '--priority', '3', '--priority-by', 'agent')
@@ -322,12 +341,56 @@ class CoordinatorPriceCli(unittest.TestCase):
         self.assertIn('priority: 3\n', out)
         self.assertIn('priority_by: agent\n', out)
         self.ok(None, 'set', 'BAR', '--priority', '2', '--priority-by', 'owner')
-        rc, out, err = self.run_tool('coordinator', 'set', 'BAR', '--priority', '4',
-                                     '--priority-by', 'agent')
+        self.ok('coordinator', 'set', 'BAR', '--priority', '4', '--priority-by', 'agent')
+        out = self.ok(None, 'show', 'BAR')
+        self.assertIn('priority: 4\n', out)
+        self.assertIn('priority_by: agent\n', out)
+
+    def usage(self, mark, *args):
+        rc, out, err = self.run_tool(mark, *args)
         self.assertEqual(rc, 2, out + err)
-        self.assertIn('REFUSED: the backlog action `set-price-owner` (risk medium) is for owner; '
-                      "this session's role is coordinator", out + err)
+        self.assertIn('USAGE: `BAR` is the owner\'s price', out + err)
+        self.assertNotIn('REFUSED', out + err)
+        return out + err
+
+    def test_a_bare_move_of_the_owners_price_is_usage_naming_the_form_that_passes(self):
+        self.add('BAR')
+        self.ok(None, 'set', 'BAR', '--priority', '2', '--priority-by', 'owner')
+        out = self.usage('coordinator', 'set', 'BAR', '--priority', '4')
+        self.assertIn('Instead: give priority_by with the new price: agent for your own price, '
+                      "owner for the owner's word (backlog.py --priority-by, kit-records "
+                      'priority_by)', out)
+        for flags in (('--unset', 'priority'), ('--priority', '-')):
+            with self.subTest(flags=flags):
+                out = self.usage('coordinator', 'set', 'BAR', *flags)
+                self.assertIn('Instead: clear a price with backlog.py --priority - --priority-by -',
+                              out)
+                self.assertNotIn('give priority_by', out)
         self.assertIn('priority: 2\n', self.ok(None, 'show', 'BAR'))
+        # a builder is refused, not told a form it could not take either
+        rc, out, err = self.run_tool('worker', 'set', 'BAR', '--priority', '4')
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn('REFUSED: the backlog action `set-price-owner`', out + err)
+
+    def test_a_coordinator_retires_an_owner_priced_record(self):
+        self.add('BAR')
+        self.ok(None, 'set', 'BAR', '--priority', '2', '--priority-by', 'owner')
+        self.ok('coordinator', 'retire', 'BAR', '--why', 'superseded by a later record')
+        self.assertIn('ENDED: BAR is no longer in', self.ok(None, 'show', 'BAR'))
+
+    def test_a_coordinators_clear_of_an_owner_price_drops_its_priority_per(self):
+        # `priority_per` is no longer written, so the record is seeded through the library
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+            store = smod.Store(backend, record.Rules())
+            backend.publish(store.load(), priced('BAR', priority='2', priority_by='owner',
+                                                 priority_per='R-9004'), 'seed\n')
+        out = self.ok('coordinator', 'set', 'BAR', '--priority', '-', '--priority-by', '-')
+        self.assertIn('priority_per R-9004 dropped: the price was cleared', out)
+        out = self.ok(None, 'show', 'BAR')
+        self.assertIn('priority: -\n', out)
+        self.assertIn('priority_by: -\n', out)
+        self.assertNotIn('priority_per', out)
 
 
 def _backlog():

@@ -2,6 +2,7 @@
 and an injected gh answer function (FakeGh), never the network."""
 import io
 import json
+import os
 import re
 import subprocess
 import unittest
@@ -26,19 +27,21 @@ def zip_of(files):
 
 
 class FakeGh(object):
-    """The gh answer function: runs, each attempt's jobs, each run's artifacts and each
-    artifact's zip, as GitHub's REST API gives them; every path asked is kept in `asked`.
+    """The gh answer function: runs of any workflow, each attempt's jobs, each run's artifacts
+    of any name and each artifact's zip, and each workflow's own entry (`workflows`: file name ->
+    {path, state}), as GitHub's REST API gives them; every path asked is kept in `asked`.
     `more_runs`: runs past this page, added to the runs list's total_count."""
 
     def __init__(self):
         self.runs, self.jobs, self.artifacts, self.zips, self.asked = [], {}, {}, {}, []
+        self.workflows = {}
         self.more_runs = 0
 
     def add_run(self, run_id, sha, branch=BRANCH, event='push', status='completed',
                 conclusion='success', attempt=1, repo=REPO, head_repo=None, path=gha.WORKFLOW,
-                jobs=None):
-        """A run whose every attempt but the last has a failed `gate` job (unless `jobs` gives
-        {attempt: [jobs]}) and whose last attempt's jobs follow `conclusion`."""
+                jobs=None, job_name=gha.JOB, step=gha.STEP):
+        """A run whose every attempt but the last has a failed `job_name` job (unless `jobs`
+        gives {attempt: [jobs]}) and whose last attempt's jobs follow `conclusion`."""
         self.runs.append({
             'id': run_id, 'head_sha': sha, 'head_branch': branch, 'event': event,
             'status': status, 'conclusion': conclusion if status == 'completed' else None,
@@ -49,37 +52,42 @@ class FakeGh(object):
         for n in range(1, attempt + 1):
             last = n == attempt
             c = conclusion if last else 'failure'
-            self.jobs[(run_id, n)] = (jobs or {}).get(n, [job(c)])
+            self.jobs[(run_id, n)] = (jobs or {}).get(n, [job(c, name=job_name, step=step)])
 
     def add_record(self, run_id, sha, record=None, art_id=None, expired=False, files=None,
-                   size=None, listed_under=None):
+                   size=None, listed_under=None, name=gha.ARTIFACT):
         """Run `run_id`'s artifact holding `record`; `listed_under`: the run whose artifacts
         endpoint lists it (its own by default), as a wrong answer would."""
         art_id = art_id or run_id * 10
         data = zip_of(files if files is not None else {
             sha + '.json': json.dumps(record if record is not None else {'commit': sha})})
         self.artifacts.setdefault(listed_under or run_id, []).append({
-            'id': art_id, 'name': gha.ARTIFACT, 'expired': expired,
+            'id': art_id, 'name': name, 'expired': expired,
             'size_in_bytes': len(data) if size is None else size,
             'workflow_run': {'id': run_id}})
         self.zips[art_id] = data
 
     def __call__(self, path):
         self.asked.append(path)
-        m = re.fullmatch(r'repos/o/r/actions/workflows/kit-gate\.yml/runs\?head_sha=(\w+)'
+        m = re.fullmatch(r'repos/o/r/actions/workflows/([\w.-]+)/runs\?head_sha=(\w+)'
                          r'&per_page=100', path)
         if m:
-            runs = [r for r in self.runs if r['head_sha'] == m.group(1)]
+            runs = [r for r in self.runs if r['head_sha'] == m.group(2)
+                    and os.path.basename(r['path']) == m.group(1)]
             return json.dumps({'total_count': len(runs) + self.more_runs,
                                'workflow_runs': runs}).encode()
         m = re.fullmatch(r'repos/o/r/actions/runs/(\d+)/attempts/(\d+)/jobs\?per_page=100', path)
         if m:
             return json.dumps({'jobs': self.jobs.get((int(m.group(1)), int(m.group(2))), [])}
                               ).encode()
-        m = re.fullmatch(r'repos/o/r/actions/runs/(\d+)/artifacts\?name=kit-gate-ok'
+        m = re.fullmatch(r'repos/o/r/actions/runs/(\d+)/artifacts\?name=([\w.-]+)'
                          r'&per_page=100', path)
         if m:
-            return json.dumps({'artifacts': self.artifacts.get(int(m.group(1)), [])}).encode()
+            return json.dumps({'artifacts': [a for a in self.artifacts.get(int(m.group(1)), [])
+                                             if a['name'] == m.group(2)]}).encode()
+        m = re.fullmatch(r'repos/o/r/actions/workflows/([\w.-]+)', path)
+        if m and m.group(1) in self.workflows:
+            return json.dumps(self.workflows[m.group(1)]).encode()
         m = re.fullmatch(r'repos/o/r/actions/artifacts/(\d+)/zip', path)
         if m and int(m.group(1)) in self.zips:
             return self.zips[int(m.group(1))]
@@ -355,6 +363,132 @@ class Fetch(unittest.TestCase):
         got = a.fetch(self.r.root, self.r.tip, BRANCH, 'origin', 'main', 0)
         self.assertEqual(got.state, gha.REFUSED)
         self.assertIn('HTTP 401', got.why)
+
+    def test_fetchs_own_refusals_carry_no_kind(self):
+        def down(path):
+            raise gha.GhError('gh api %s exited 1: HTTP 401' % path)
+        got = gha.Actions(api=down).fetch(self.r.root, self.r.tip, BRANCH, 'origin', 'main', 0)
+        self.assertEqual((got.state, got.kind), (gha.REFUSED, None))       # a GhError
+        r = self.r.repo
+        r.write(gha.WORKFLOW, 'on: [push, pull_request]\n')
+        tip = r.commit('my own workflow', gha.WORKFLOW)
+        got = self.fetch(tip=tip)
+        self.assertEqual((got.state, got.kind), (gha.REFUSED, None))       # the .github tree
+        bare = ActionsRepo(self, workflow=False)
+        got = gha.Actions(api=self.gh).fetch(bare.root, bare.tip, BRANCH, 'origin', 'main', 0)
+        self.assertEqual((got.state, got.kind), (gha.REFUSED, None))       # no workflow
+        self.r.repo.git('remote', 'set-url', 'origin', 'https://gitlab.com/o/r.git')
+        got = self.fetch()
+        self.assertEqual((got.state, got.kind), (gha.REFUSED, None))       # the remote
+
+
+LAND = '.github/workflows/land.yml'
+
+
+class RunFacts(unittest.TestCase):
+    """run_for's Answer facts (run, status, conclusion, kind) and its workflow, step, artifact and
+    failed-job parameters, which a landing's merged gate on Actions asks with its own."""
+
+    def setUp(self):
+        self.r = ActionsRepo(self)
+        self.gh = FakeGh()
+
+    def ask(self, **kw):
+        a = gha.Actions(api=self.gh)
+        kw.setdefault('workflow', LAND)
+        kw.setdefault('step', 'land')
+        kw.setdefault('artifact', 'land-ok')
+        kw.setdefault('max_failed', 0)
+        return a.run_for(REPO, self.r.tip, ('push',), 'the-tag', 'land', 'blob1', **kw)
+
+    def add(self, run_id=7, **kw):
+        kw.setdefault('path', LAND)
+        kw.setdefault('branch', 'the-tag')
+        self.gh.add_run(run_id, self.r.tip, job_name='land', step='land', **kw)
+
+    def test_a_pass_of_another_workflow_names_it_in_ran_on(self):
+        self.add()
+        self.gh.add_record(7, self.r.tip, name='land-ok')
+        got = self.ask()
+        self.assertEqual(got.state, gha.PASS, got.why)
+        self.assertEqual((got.run, got.status, got.conclusion, got.kind),
+                         (7, 'completed', 'success', None))
+        self.assertEqual(got.ran_on['host_key'], 'o/r:%s@blob1' % LAND)
+        self.assertTrue(any('workflows/land.yml/runs' in p for p in self.gh.asked))
+        self.assertTrue(any('artifacts?name=land-ok' in p for p in self.gh.asked))
+
+    def test_the_branch_gates_workflow_and_artifact_are_not_read(self):
+        self.gh.add_run(7, self.r.tip, branch='the-tag', job_name='land', step='land')
+        self.gh.add_record(7, self.r.tip, name='land-ok')
+        self.assertEqual(self.ask().state, gha.NONE)        # a kit-gate.yml run is not land.yml's
+        self.gh = FakeGh()
+        self.add()
+        self.gh.add_record(7, self.r.tip)                   # a kit-gate-ok artifact
+        got = self.ask()
+        self.assertEqual((got.state, got.kind), (gha.REFUSED, gha.KIND_ARTIFACT))
+        self.assertIn('no land-ok artifact', got.why)
+
+    def test_states_and_facts_before_and_after_completion(self):
+        self.add(status='queued')
+        got = self.ask()
+        self.assertEqual((got.state, got.run, got.status, got.conclusion, got.kind),
+                         (gha.NONE, 7, 'queued', None, None))
+        self.gh = FakeGh()
+        self.assertEqual((self.ask().state, self.ask().run), (gha.NONE, None))
+        self.add(conclusion='startup_failure')
+        got = self.ask()
+        self.assertEqual((got.state, got.run, got.conclusion, got.kind),
+                         (gha.RED, 7, 'startup_failure', None))
+
+    def test_each_refusal_names_its_kind(self):
+        cases = [
+            (dict(head_repo='evil/r'), True, gha.KIND_REPOSITORY),
+            (dict(jobs={1: [job(name='land', step='land', step_conclusion='skipped')]}), True,
+             gha.KIND_STEP),
+            (dict(attempt=2), True, gha.KIND_FAILED),
+            ({}, False, gha.KIND_ARTIFACT),
+        ]
+        for kw, record, kind in cases:
+            with self.subTest(kind=kind):
+                self.gh = FakeGh()
+                self.add(**kw)
+                if record:
+                    self.gh.add_record(7, self.r.tip, name='land-ok')
+                got = self.ask()
+                self.assertEqual((got.state, got.kind, got.run), (gha.REFUSED, kind, 7))
+
+    def test_max_failed_is_the_callers(self):
+        self.add(attempt=2)
+        self.gh.add_record(7, self.r.tip, name='land-ok')
+        self.assertEqual(self.ask().kind, gha.KIND_FAILED)
+        self.assertIn('at most 0 before a pass', self.ask().why)
+        self.assertEqual(self.ask(max_failed=1).state, gha.PASS)
+
+    def test_workflow_state(self):
+        a = gha.Actions(api=self.gh)
+        self.gh.workflows['land.yml'] = {'path': LAND, 'state': 'disabled_manually'}
+        self.assertEqual(a.workflow_state(REPO, LAND), 'disabled_manually')
+        self.gh.workflows['land.yml'] = {'path': '.github/workflows/sub/land.yml', 'state': 'active'}
+        with self.assertRaises(gha.GhError):
+            a.workflow_state(REPO, LAND)
+        with self.assertRaises(gha.GhError):            # no such workflow: HTTP 404
+            a.workflow_state(REPO, '.github/workflows/none.yml')
+
+
+class GithubWhy(unittest.TestCase):
+
+    def test_the_same_github_tree_is_none_and_another_names_both(self):
+        r = ActionsRepo(self)
+        self.assertIsNone(gha.github_why(r.root, r.tip, r.main, 'origin/main'))
+        r.repo.write(gha.WORKFLOW, 'on: workflow_dispatch\n')
+        tip = r.repo.commit('mine', gha.WORKFLOW)
+        why = gha.github_why(r.root, tip, r.main, 'origin/main')
+        self.assertIn("is not the base origin/main's", why)
+
+    def test_no_github_tree_at_either_side_is_never_the_bases(self):
+        r = ActionsRepo(self, workflow=False)
+        why = gha.github_why(r.root, r.tip, r.main, 'b')
+        self.assertIn('(none)', why)
 
 
 if __name__ == '__main__':

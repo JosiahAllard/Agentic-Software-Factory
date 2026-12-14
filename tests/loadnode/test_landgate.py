@@ -13,7 +13,7 @@ from kitlib.gate import runner
 from kitlib.loadnode import box, landgate
 from kitlib.loadnode.job import RecordRefused
 from kitlib.records import gate_ok, place
-from tests import gitfixture
+from tests import gitfixture, inproc
 from tests.home import result_drive
 
 KITH = 'e' * 64
@@ -170,6 +170,17 @@ class CheckRecord(Repo):
         self.refused("kit files are not main's", rec=self.rec(kit={'commit': 'c' * 40}))
         self.refused("kit files are not main's", rec=self.rec(kit='c' * 40))
 
+    def test_an_actions_record_is_checked_by_its_kit_commit_and_not_its_files(self):
+        kit = {'commit': self.base, 'clean': True, 'files': 'f' * 64}
+        rec = self.rec(kit=kit)
+        self.assertIs(self.check(rec, kit_hash=None, kit_commit=self.base), rec)
+        self.refused("the record's kit is not the base", kit_hash=None, kit_commit=self.base,
+                     rec=self.rec(kit=dict(kit, commit=self.merge)))
+        self.refused("the record's kit is not the base", kit_hash=None, kit_commit=self.base,
+                     rec=self.rec(kit=dict(kit, clean=False)))
+        self.refused("the record's kit is not the base", kit_hash=None, kit_commit=self.base,
+                     rec=self.rec(kit=self.base))
+
 
 class Expect(Repo):
 
@@ -320,6 +331,112 @@ class LandGate(Repo):
         with mock.patch.object(landgate, 'land_gate', return_value=0) as lg:
             self.assertEqual(landgate.node_main(job, b.base, say=self.said.append), 0)
         self.assertEqual(lg.call_args[0][:2], (b.tree(spec), spec))
+
+
+class CiJob(Repo):
+    """`gate.py land-job`: the GitHub Actions runner's side, with a stand-in merged gate."""
+
+    def setUp(self):
+        Repo.setUp(self)
+        self.said, self.calls = [], []
+        self.kit = {'commit': self.base, 'clean': True}
+        self.outcome = G.Outcome(G.OK, ['GATE OK'], results=[
+            {'name': 'unit', 'status': 'PASS', 'seconds': 1.5}], source='gate.json', docs=False)
+
+    def merged_gate(self, root, cfg, base, **kw):
+        self.calls.append((root, base, kw))
+        return self.outcome
+
+    def job(self, tag):
+        with mock.patch.object(runner, 'kit_identity', return_value=dict(self.kit)):
+            return landgate.ci_job(self.repo.root, tag, self.said.append,
+                                   merged_gate=self.merged_gate, kit_hash=lambda: KITH)
+
+    def refused(self, tag, text):
+        self.assertEqual(self.job(tag), landgate.EXIT_REFUSED)
+        self.assertEqual(self.calls, [])
+        self.assertIn(text, ' '.join(self.said))
+
+    def test_tag_name_and_parse_tag_are_one_shape(self):
+        tag = landgate.tag_name('select', self.base, self.merge)
+        self.assertEqual(tag, 'kit-land/select/%s/%s' % (self.base, self.merge))
+        self.assertEqual(landgate.parse_tag(tag), ('select', self.base, self.merge))
+        for bad in (('docs', self.base, self.merge), ('full', self.base[:10], self.merge),
+                    ('full', self.base, 'HEAD')):
+            with self.assertRaises(ValueError):
+                landgate.tag_name(*bad)
+        for bad in (None, '', tag + '/x', 'x' + tag, tag.upper(), tag.replace('select', 'docs')):
+            self.assertIsNone(landgate.parse_tag(bad), bad)
+
+    def test_a_pass_writes_the_merges_record_under_the_base_kit(self):
+        self.assertEqual(self.job(landgate.tag_name('full', self.base, self.merge)), 0, self.said)
+        root, base, kw = self.calls[0]
+        self.assertEqual((base, kw['full'], kw['docs'], kw['staging'], kw['slug']),
+                         (self.base, True, True, False, landgate.CI_SLUG))
+        rec, why = landgate.read_record(self.repo.root, self.merge)
+        self.assertIsNone(why)
+        self.assertEqual((rec['base'], rec['config_rev'], rec['kit']['commit'],
+                          rec['kit']['clean']), (self.base, self.base, self.base, True))
+        expected = {'head': self.merge, 'steps': ['unit'], 'mode': 'full', 'full': True,
+                    'source': 'gate.json', 'gate_config': gate_ok.config_hash(self.gate_config)}
+        self.assertIs(landgate.check_record(self.repo.root, rec, self.merge, self.base, expected,
+                                            place.repo_name(self.cfg, self.repo.root), None,
+                                            self.gate_config, kit_commit=self.base), rec)
+
+    def test_a_select_tag_runs_a_select_gate(self):
+        self.assertEqual(self.job(landgate.tag_name('select', self.base, self.merge)), 0)
+        self.assertIs(self.calls[0][2]['full'], False)
+
+    def test_a_forged_tag_is_refused_and_nothing_runs(self):
+        self.refused('kit-land/full/%s/%s/extra' % (self.base, self.merge), 'is no kit landing tag')
+        self.refused('kit-land/full/HEAD/%s' % self.merge, 'is no kit landing tag')
+
+    def test_a_tag_naming_another_merge_is_refused(self):
+        self.refused(landgate.tag_name('full', self.base, self.base), 'not the merge')
+
+    def test_a_kit_that_is_not_the_base_or_not_clean_is_refused(self):
+        tag = landgate.tag_name('full', self.base, self.merge)
+        self.kit['commit'] = self.merge
+        self.refused(tag, 'not the base')
+        self.kit.update(commit=self.base, clean=False)
+        self.refused(tag, 'not the base')
+        self.kit['clean'] = None
+        self.refused(tag, 'not the base')
+
+    def test_a_failed_gate_writes_no_record(self):
+        self.outcome = G.Outcome(G.FAILED, ['GATE FAILED: unit'])
+        self.assertEqual(self.job(landgate.tag_name('full', self.base, self.merge)), G.FAILED)
+        self.assertEqual(landgate.read_record(self.repo.root, self.merge)[0], None)
+
+
+class LandJobCli(unittest.TestCase):
+    """`gate.py land-job`: its arguments and exit codes."""
+
+    def run_tool(self, *argv):
+        tool = inproc.load_tool('gate')
+        seen = {}
+
+        def fake_job(root, tag, say):
+            seen.update(root=root, tag=tag)
+            say('GATE OK')
+            return 0
+        with mock.patch.object(landgate, 'ci_job', fake_job):
+            code, out, err = inproc.run_main(tool.main, ['land-job'] + list(argv),
+                                             dict(os.environ), os.getcwd())
+        return code, out, err, seen
+
+    def test_it_runs_the_tags_job_in_c(self):
+        code, out, _err, seen = self.run_tool('-C', '.', '--tag', 'kit-land/x')
+        self.assertEqual((code, out), (0, 'GATE OK\n'))
+        self.assertEqual((seen['root'], seen['tag']), (os.path.abspath('.'), 'kit-land/x'))
+
+    def test_no_tag_or_no_checkout_is_usage(self):
+        for argv in (['-C', '.'], ['--tag', 'kit-land/x']):
+            with self.subTest(argv=argv):
+                code, _out, err, seen = self.run_tool(*argv)
+                self.assertEqual(code, G.USAGE)
+                self.assertIn('USAGE', err)
+                self.assertEqual(seen, {})
 
 
 if __name__ == '__main__':

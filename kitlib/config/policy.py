@@ -1,4 +1,4 @@
-"""Kit policy read from config: heavy programs, roles, the kinds table, and the repo hook module.
+"""Kit policy read from config: heavy programs, roles, the kinds table, the repo hook module, and content paths.
 
 Heavy programs (ARCHITECTURE.md "Kinds": a program is heavy because it is on the heavy list).
   HEAVY_DEFAULTS are the kit's (on Linux LINUX_HEAVY_DEFAULTS too); `.kit.json` "heavy".programs
@@ -26,6 +26,14 @@ Repo hook module: `<root>/<tools_dir>/<module>.py`, named by `.kit.json` "hook".
   its settings in "hook".options. How a check is called and what it returns is gate.py's contract.
   It loads, and its checks run, with sys.dont_write_bytecode set (no_bytecode): no
   `__pycache__` is written into the repo's tree.
+
+Content paths (docs/gate-run.md "Docs-only changes"). content_path(path, spec) is true for a path
+  `"gate".docs_only` names that ends in no CODE_SUFFIXES member and is not `.kit.json` or a barred
+  path; config_files(cfg) are the gate's config files a docs-only change never touches. The gate's
+  docs-only change (kitlib.gate.steps.docs_only) judges each path with content_path. The design-first
+  exemption: design_exempt(rels, config) is true when every form of a written path (as named and as
+  opened) is a doc, a test (is_test_path) or content under the main checkout's config; the guard's
+  design-first rule lets that write through without a design (docs/guard-rules.md `design-first`).
 """
 import contextlib
 import copy
@@ -40,6 +48,7 @@ import kitlib.platform
 from kitlib.content import names_of
 
 from . import schema
+from .load import CONFIG_NAME
 from .types import ConfigError, check, is_note
 
 DOTNET_BUILDS = ['build', 'test', 'publish', 'run', 'pack', 'msbuild', 'vstest']
@@ -128,6 +137,78 @@ def is_test_path(path, globs=DEFAULT_TEST_SOURCES):
     what ModuleMap.is_test_source and the guard's design-first rule call a test."""
     low = path.replace('\\', '/').strip('/').lower()
     return any(fnmatch.fnmatchcase(low, g.lower()) for g in globs)
+
+
+# What runs or builds as code: a content path never ends in one (content_path). A superset of
+# kitlib.docs.codemap.EXTS, kitlib.modulemap.detectors.paths.CODE_EXT and kitlib.guard.commands.EXE_SUFFIXES,
+# which this layer cannot import; tests/config/test_policy.py holds it to them.
+CODE_SUFFIXES = (
+    # source
+    '.py', '.pyw', '.ipynb', '.java', '.kt', '.kts', '.groovy', '.scala', '.cs', '.razor', '.js', '.mjs', '.cjs',
+    '.jsx', '.ts', '.mts', '.cts', '.tsx', '.vue', '.go', '.rs', '.c', '.cc', '.cxx', '.cpp', '.h', '.hh', '.hpp',
+    '.m', '.mm', '.swift', '.dart', '.php', '.rb', '.pl', '.lua', '.gd', '.gdshader', '.fs', '.fsx', '.vb',
+    # scripts
+    '.ps1', '.psm1', '.psd1', '.sh', '.bash', '.zsh', '.fish', '.bat', '.cmd', '.vbs', '.vbe', '.jse',
+    '.wsf', '.wsh', '.hta', '.reg',
+    # build files
+    '.gradle', '.csproj', '.vcxproj', '.fsproj', '.vbproj', '.props', '.targets', '.sln', '.slnx', '.cmake', '.mk',
+    # binaries
+    '.exe', '.com', '.scr', '.cpl', '.pif', '.dll', '.so', '.pyd', '.jar', '.class', '.msi', '.msp', '.lnk',
+)
+
+
+def content_path(path, spec, barred=(), barred_globs=()):
+    """True when the repo-relative `path` (either slash, case ignored) is content under `spec`, a
+    `"gate".docs_only` object (docs/gate-run.md "Docs-only changes"; None: nothing is): one of its globs
+    matches and none of its exclude does, it ends in no CODE_SUFFIXES member, it is not `.kit.json`,
+    not one of the paths `barred` and matches none of `barred_globs`. What the guard's design-first rule
+    exempts and kitlib.gate.steps.docs_only judges each path by."""
+    if not spec:
+        return False
+    low = path.replace('\\', '/').strip('/').lower()
+
+    def hit(globs):
+        return any(fnmatch.fnmatchcase(low, g.replace('\\', '/').lower()) for g in globs or ())
+    if low.endswith(CODE_SUFFIXES) or low == CONFIG_NAME.lower():
+        return False
+    if low in {b.replace('\\', '/').strip('/').lower() for b in barred}:
+        return False
+    return hit(spec.get('globs')) and not hit(spec.get('exclude')) and not hit(barred_globs)
+
+
+def design_exempt(rels, config=lambda: None):
+    """True when the guard's design-first rule lets a write through (docs/guard-rules.md `design-first`): every
+    form of its path in `rels` (repo-relative, lower case; None: outside its worktree) is a doc (`.md`, under
+    `docs/`), a test (is_test_path) or content under `config()`, the main checkout's config, read only when a
+    form needs it (content_path; its config files and "landing".reuse_never barred as a docs-only landing bars
+    them; strict paths are not; None, or a section that does not load: no content). The guard gives two forms,
+    as jail.real names the path and as rules_edit.file_key opens it, and both must pass: file_key cuts a name
+    at its first colon on every platform, while on Linux `new.md:x.py` is a file of its own; on Windows
+    `run.bat.` opens `run.bat`, which only file_key's form shows."""
+    if not rels or None in rels:
+        return False
+    plain = [r for r in rels if not (r.endswith('.md') or r.startswith('docs/') or is_test_path(r))]
+    if not plain:
+        return True
+    cfg = config()
+    if cfg is None:
+        return False
+    try:
+        spec, barred, never = cfg.section('gate').get('docs_only'), config_files(cfg), \
+            cfg.section('landing')['reuse_never']
+    except ConfigError:
+        return False
+    return all(content_path(r, spec, barred=barred, barred_globs=never) for r in plain)
+
+
+def config_files(cfg):
+    """The gate's own config files under `cfg`, repo-relative, lower case: `.kit.json`, each config
+    section file and the hook module (kitlib.gate.reuse.config_hits)."""
+    own = [CONFIG_NAME] + [f for f in (cfg.section_file(n) for n in schema.SECTIONS) if f]
+    hook = cfg.hook()
+    if hook:
+        own.append('%s/%s.py' % (cfg.tools_dir.replace('\\', '/').strip('/'), hook['module']))
+    return [n.replace('\\', '/').lower() for n in own]
 
 
 # ---------------------------------------------------------------- heavy programs

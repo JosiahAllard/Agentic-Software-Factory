@@ -53,7 +53,8 @@ import sys
 import warnings
 
 from kitlib import kitroot
-from kitlib.config.load import CONFIG_NAME, PLACEHOLDERS
+from kitlib.config import policy
+from kitlib.config.load import PLACEHOLDERS
 
 STAGES = ('first', 'main', 'last')
 # setup is the configured "setup" argv; gate.log is the console's; windows is the window
@@ -274,20 +275,12 @@ def unknown_names(gate):
 
 def docs_only(gate, changed, barred=()):
     """True when the change `changed` is docs-only under `gate` (its `docs_only` set): it changes
-    something, and every path matches docs_only.globs and none of its exclude, is not
-    `.kit.json`, and is not in `barred` (the caller's paths no docs-only change may touch:
+    something, and every path is content under docs_only (kitlib.config.policy.content_path: it
+    matches docs_only.globs and none of its exclude, is no code file and not `.kit.json`) and is
+    not in `barred` (the caller's paths no docs-only change may touch:
     kitlib.gate.reuse.docs_only_change bars reuse's never and strict paths)."""
     spec = gate.get('docs_only')
-    if not spec or not changed:
-        return False
-    barred = {p.replace('\\', '/').lower() for p in barred}
-    for p in changed:
-        q = p.replace('\\', '/').lower()
-        if q == CONFIG_NAME.lower() or q in barred:
-            return False
-        if not _match(p, spec.get('globs')) or _match(p, spec.get('exclude')):
-            return False
-    return True
+    return bool(spec and changed) and all(policy.content_path(p, spec, barred) for p in changed)
 
 
 def mapping(root, base, tools_dir):

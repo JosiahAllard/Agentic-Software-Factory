@@ -4,7 +4,7 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 
 ## Contract
 
-- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it. Design-first reads the records the branch holds pulled (their design approval) on every guarded source write: no cache, no transcript, no file in a git dir.
+- **Every guarded tool call of every agent passes the guard**, on every host, as one neutral `Action`. The guard reads real state and never writes it. Design-first reads the records the branch holds pulled (their design approval) on every guarded source write (a doc, a test or a content path the gate's `docs_only` names is no source): no cache, no transcript, no file in a git dir.
 - **It never answers allow.** A call is denied, asked about (deny on a host with no ask), warned about, or passed in silence. A crash, a payload it cannot read or a state it cannot place fails closed.
 - **A refusal names the command to use instead**, with kit paths filled in, and is written to the refusal log.
 - **Command lines are read as commands.** Bash, PowerShell and cmd are tokenized into what runs; the rules judge that. A line the parser cannot read goes to the fallback's patterns, and the kept rules still judge its text.
@@ -24,7 +24,7 @@ Low-level design of `kitlib/guard`, `kitlib/hookrun` and `kitlib/agentview`. The
 |---|---|
 | `guard/shell.py`, `cdtrack.py`, `cdfail.py`, `commands*.py`, `fallback.py` | Reading a command line; the folder each command runs in, and the others a cd that may fail leaves; what a parsed command runs, split by tool family; the fallback |
 | `guard/context.py`, `place.py`, `paths.py` | The real state the rules read, behind one fake-able object; where a path is, without starting git |
-| `guard/rules.py`, `rules_*.py`, `design_first.py`, `modes.py` | The rules by family (base, edit, write, run, net, tools, owner, push, and the git families); the design-first rule, which rules_edit runs; rule modes |
+| `guard/rules.py`, `rules_*.py`, `design_first.py`, `modes.py` | The rules by family (base, edit, write, run, net, tools, owner, push, and the git families); the design-first rule (docs, tests and content paths pass), which rules_edit runs; rule modes |
 | `guard/jail.py`, `rolepolicy.py`, `mcpcheckout.py`, `backlogrole.py`, `gaterole.py`, `delegfile.py`, `hub.py` | The write jail; role policy; the kit write servers' `checkout` argument held to the session's repository (kit-mcp-grant's checkout arm); the backlog roles; gate allow; the delegation list; what the hub rules know |
 | `guard/prepush.py`, `refusal_log.py` | The pre-push check; the refusal log |
 | `hookrun/main.py`, `header.py`, `headerfollow.py` | The runner and hook command lines; the kit header; the header after a plugin refresh |

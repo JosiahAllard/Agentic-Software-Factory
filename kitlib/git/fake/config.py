@@ -286,7 +286,7 @@ def _git_prefix():
         prefix = ''
         if found:
             d = os.path.dirname(os.path.abspath(found))
-            # <prefix>/cmd/git.exe, <prefix>/bin/git.exe or <prefix>/mingw64/bin/git.exe
+            # <prefix>/cmd/git.exe, <prefix>/bin/git.exe or <prefix>/<ucrt64|mingw64>/bin/git.exe
             for up in (d, os.path.dirname(d), os.path.dirname(os.path.dirname(d))):
                 if os.path.isfile(os.path.join(up, 'etc', 'gitconfig')):
                     prefix = up

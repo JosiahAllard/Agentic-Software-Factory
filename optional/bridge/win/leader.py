@@ -10,8 +10,8 @@ import os
 import re
 import threading
 
-from kitlib.platform.windows.pipe import (K,bind,close,descriptor,from_sddl,local_free,
-    process_sids,PrivateListener,SecurityAttributes)
+from kitlib.platform.windows.pipe import (K,bind,close,from_sddl,local_free,
+    private_readback,process_sids,PrivateListener,SecurityAttributes)
 
 create_mutex=bind(K,'CreateMutexExW',[w.LPVOID,w.LPCWSTR,w.DWORD,w.DWORD],w.HANDLE)
 wait=bind(K,'WaitForSingleObject',[w.HANDLE,w.DWORD],w.DWORD)
@@ -49,9 +49,7 @@ class ServiceLeader:
                 self.handle=create_mutex(ctypes.byref(attributes),self.name,0,0x00120001)
             finally: local_free(security)
             if not self.handle: raise LeaderError('service-mutex-unavailable')
-            owner,actual=descriptor(self.handle)
-            if owner!=user or actual.split('D:',1)[1] not in (
-                    'P(A;;GA;;;%s)'%user,'P(A;;0x1f0001;;;%s)'%user):
+            if not private_readback(self.handle,6,user,('A;;GA','A;;0x1f0001')):
                 raise LeaderError('service-acl-mismatch')
             outcome=wait(self.handle,0)
             if outcome not in (0,0x80): raise LeaderError('service-already-owned')

@@ -91,6 +91,19 @@ class GitDirect(unittest.TestCase):
         for env in ({'PATH': self.direct}, {'PATH': os.path.join(self.git, 'none')}, {'X': '1'}):
             self.assertEqual(selfrun.git_direct_env(env), (env, None))
 
+    def test_the_native_bin_of_any_layout_goes_first_the_current_one_first(self):
+        # Git for Windows 2.56 moved its git.exe from mingw64\bin to ucrt64\bin.
+        for natives, first in ((['ucrt64'], 'ucrt64'), (['mingw64', 'ucrt64'], 'ucrt64')):
+            with self.subTest(natives=natives):
+                git = tempfile.mkdtemp(prefix='kit-selfrun-')
+                self.addCleanup(rmtree, git)
+                write(git, dict([('cmd/git.exe', '')] +
+                                [('%s/bin/git.exe' % n, '') for n in natives]))
+                cmd, direct = os.path.join(git, 'cmd'), os.path.join(git, first, 'bin')
+                env, note = selfrun.git_direct_env({'PATH': cmd})
+                self.assertEqual(env, {'PATH': direct + os.pathsep + cmd})
+                self.assertIn(direct, note)
+
     def test_a_launcher_without_its_git_is_left_alone(self):
         os.remove(os.path.join(self.direct, 'git.exe'))
         env = {'PATH': self.cmd}

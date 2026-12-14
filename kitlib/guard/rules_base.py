@@ -10,6 +10,7 @@ from kitlib.host import agentname
 from kitlib import kitroot
 from kitlib.git import repo
 from kitlib.host import Decision
+from kitlib.proc.console import split_command_line
 
 from . import commands as cm
 from . import context
@@ -395,6 +396,50 @@ def ps_native_unsure(w):
     (dropped), or a blank in it and a backslash at its end (it takes in the words after it)."""
     t = w.text
     return '"' in t or not t or (t.endswith('\\') and any(c.isspace() for c in t))
+
+
+def ps_native_wraps(text):
+    """True when Windows PowerShell 5.1 wraps the literal argument `text` in double quotes on a
+    program's command line (observed): a blank (str.isspace) at an even count of `"` before it."""
+    quotes = 0
+    for c in text:
+        if c == '"':
+            quotes += 1
+        elif c.isspace() and not quotes % 2:
+            return True
+    return False
+
+
+def ps_native_argv(texts):
+    """The words Windows PowerShell 5.1 hands a program for the literal argument texts `texts`
+    (observed on 2,800 argument lists, no mismatch): each text wrapped in double quotes when
+    ps_native_wraps, the texts joined with one space each (an empty one adds only its space), and
+    that line split by the C runtime's rules (kitlib.proc.console.split_command_line), which part
+    words at a space or tab only. None when PowerShell 7's older quoting (7.0-7.2, and Legacy
+    mode) may hand them on otherwise (not probed): a backslash before a `"`, or a wrapped text that
+    ends in a backslash."""
+    parts = []
+    for t in texts:
+        if '\\"' in t:
+            return None
+        if ps_native_wraps(t):
+            if t.endswith('\\'):
+                return None
+            t = '"%s"' % t
+        parts.append(t)
+    return split_command_line(' '.join(parts))
+
+
+def ps_nest_unsure(cmd):
+    """True when a PowerShell line around `cmd` (cmd.nested_in, outward) holds a word Windows
+    PowerShell 5.1 may hand on as other than one argument (ps_native_unsure): the text the nested
+    shell reads may then not be the text the guard parsed."""
+    c = cmd.nested_in
+    while c is not None:
+        if c.shell == sh.PS and any(ps_native_unsure(w) for w in c.words):
+            return True
+        c = c.nested_in
+    return False
 
 
 def tail_word(w, value):

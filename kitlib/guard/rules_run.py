@@ -13,7 +13,8 @@ from . import commands as cm
 from . import paths
 from . import shell as sh
 from .rules_base import (PS_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES, WIN_OPT_RE, advice_kit, agent_session,
-                         bare, literal_word, lock_tool, ps_args, ps_native_unsure, quote, refuse, same_dir, tail_word)
+                         bare, literal_word, lock_tool, ps_args, ps_native_unsure, ps_nest_unsure, quote, refuse,
+                         same_dir, tail_word)
 
 # ---------------------------------------------------------------- wrapped gates (P16)
 
@@ -339,13 +340,8 @@ def kit_tool_dir(event, ctx, cmd, inv, cwd):
     other than one argument, and only when no such word comes before the -C value or, after it,
     may split into a word argparse reads as another -C (PS_SPLIT_C_RE); a second -C, or a --root,
     is none either."""
-    if inv is None or inv.via is not None or not cm.PYTHON_RE.match(inv.name or ''):
+    if inv is None or inv.via is not None or not cm.PYTHON_RE.match(inv.name or '') or ps_nest_unsure(cmd):
         return None
-    c = cmd.nested_in
-    while c is not None:
-        if c.shell == sh.PS and any(ps_native_unsure(w) for w in c.words):
-            return None
-        c = c.nested_in
     found = cm.python_script(inv)
     if not found or not kit_script(ctx, cmd, inv.args[found[0]], cwd, event):
         return None

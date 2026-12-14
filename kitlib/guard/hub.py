@@ -20,9 +20,10 @@ that package's __init__ imports only the standard library. Nothing here reads a 
 owner_verb judges the arguments of a parsed hub tool run (kitlib.guard.rules.hub_run_args:
 python with tools/hub.py as its script or -m tools.hub, tools/hub.py run as the program, or
 python -m runpy tools.hub, and the kit command's `kit hub`, read as tools/hub.py;
-hub-owner-verb). Other text that names
-the hub tool is not read. Known limit: a name built at run time (string concatenation, an
-encoding, a variable, a script the agent wrote) is not read. The hub rules guard against
+hub-owner-verb). A PowerShell run of python may be read twice, as written and as Windows
+PowerShell 5.1 hands it on, and either reading's owner verb counts (rules_owner.hub_run_readings).
+Other text that names the hub tool is not read. Known limit: a name built at run time (string
+concatenation, an encoding, a variable, a script the agent wrote) is not read. The hub rules guard against
 accidents and are not an adversary boundary.
 """
 import fnmatch
@@ -195,13 +196,13 @@ TODO_ADD_SINGLE = ('--title', '--detail', '--command', '--repo', '--from', '--po
 
 
 class Word(object):
-    """One argument after the script: `text`, `dyn` (the text is not what the program gets: a
-    variable, a substitution) and `safe` (dyn, but one argument whatever it holds: quoted, and
-    passed by a shell that does not split it again)."""
-    __slots__ = ('text', 'dyn', 'safe')
+    """One argument after the script: `text`, and `dyn` when the guard cannot read it (the text
+    may not be what the program gets: a variable, a substitution, or on PowerShell a word it may
+    hand on as other than one argument; kitlib.guard.rules_owner.hub_run_readings)."""
+    __slots__ = ('text', 'dyn')
 
-    def __init__(self, text, dyn=False, safe=False):
-        self.text, self.dyn, self.safe = text, dyn, safe
+    def __init__(self, text, dyn=False):
+        self.text, self.dyn = text, dyn
 
 
 def long_opt(text, names):
@@ -256,11 +257,11 @@ def owner_verb(words):
             return '%s with a sub-verb the guard cannot read (%s)' % (verb, w.text)
         if w.text.startswith('-'):
             name = long_opt(w.text, VERB_OPTS)
-            if w.dyn and not (name in VERB_VALUE_OPTS and '=' in w.text and w.safe):
+            if w.dyn:
                 return '%s with an option the guard cannot read (%s)' % (verb, w.text)
             if name in VERB_VALUE_OPTS and '=' not in w.text:
                 k += 1                          # its value
-                if k < n and words[k].dyn and not words[k].safe:
+                if k < n and words[k].dyn:
                     return '%s with a value the guard cannot read (%s)' % (verb, words[k].text)
             k += 1
             continue
@@ -286,11 +287,11 @@ def todo_add_owner(words):
         name = long_opt(w.text, TODO_ADD_OPTS)
         if name == '--owner':
             return 'todos add --owner'
-        if w.dyn and not (name in TODO_ADD_SINGLE and '=' in w.text and w.safe):
+        if w.dyn:
             return 'todos add with a word the guard cannot read (%s)' % w.text
         if name in TODO_ADD_SINGLE and '=' not in w.text:
             k += 1                              # its one value: argparse never reads it as an option
-            if k < n and words[k].dyn and not words[k].safe:
+            if k < n and words[k].dyn:
                 return 'todos add with a value the guard cannot read (%s)' % words[k].text
         k += 1
     return None

@@ -36,3 +36,10 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: kit-land-logs
+          path: D:/kit-temp/*-gate/**
+          if-no-files-found: warn
+          retention-days: 7

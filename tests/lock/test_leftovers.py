@@ -4,12 +4,14 @@ in it is moved out of it where the job can do that (a Linux job's leftovers); a 
 is said and never fails the release. Here on Windows: a job object with a leftovers stand-in
 (a Windows job object has none, and moves nothing)."""
 import importlib
+import subprocess
 import sys
 import unittest
 from unittest import mock
 
 from .helpers import StoreCase, clean_env
 
+import kitlib.platform
 from kitlib.lock import background as bg
 from kitlib.lock import jobset
 from kitlib.lock import run as rm
@@ -223,7 +225,12 @@ class Release(StoreCase):
 
     def test_a_finished_command_s_job_is_closed_with_nothing_to_move(self):
         s = self.book(one_command=True)
-        self.assertEqual(s.launcher.run(EXIT0), 0)
+        # No console of its own: from a process with no console (a pool worker on the Actions
+        # runner) a start gets CREATE_NO_WINDOW, and Windows puts the new console's conhost.exe
+        # in the job, where it outlives the command by milliseconds. Linux has no console host.
+        no_console_host = ({"creationflags": subprocess.DETACHED_PROCESS}
+                           if kitlib.platform.NAME == "windows" else {})
+        self.assertEqual(s.launcher.run(EXIT0, **no_console_host), 0)
         self.assertEqual(s.release()["how"], "done")
         self.assertEqual(self.log, [], "reaped, its job closed: nothing ran on to move or end")
 

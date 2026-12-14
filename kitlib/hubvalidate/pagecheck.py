@@ -248,6 +248,14 @@ def warnings(html):
             % (tag, ', '.join(MEDIA_SRC_ALLOWED) or 'nowhere') for tag in parser.blocked]
 
 
+def _index(text, line, offset):
+    """The index in `text` of HTMLParser.getpos()'s (line from 1, offset in it): lines end at \\n."""
+    i = 0
+    for _ in range(line - 1):
+        i = text.index('\n', i) + 1
+    return i + offset
+
+
 def check(html):
     """Why html cannot be published (module docstring), as one sentence, or None."""
     if not isinstance(html, str):
@@ -266,7 +274,11 @@ def check(html):
     try:
         parser.feed(html)
         parser.close()
-        parser.end_style()                      # a style element the body never closed
+        if parser._style is not None:           # a style element the body never closed
+            # CPython 3.12's close() keeps such a style's text unread; getpos (the public route
+            # to what the parser has not read; rawdata is undocumented) says where it starts
+            parser.handle_data(html[_index(html, *parser.getpos()):])
+        parser.end_style()
     except Refused as e:
         return str(e)
     scan = _TITLE.sub(lambda m: ' %s ' % m.group(1), low)   # a kept title's text is still scanned

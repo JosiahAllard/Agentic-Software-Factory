@@ -21,7 +21,7 @@ owner_verb judges the arguments of a parsed hub tool run (kitlib.guard.rules.hub
 python with tools/hub.py as its script or -m tools.hub, tools/hub.py run as the program, or
 python -m runpy tools.hub, and the kit command's `kit hub`, read as tools/hub.py;
 hub-owner-verb). A PowerShell run of python may be read twice, as written and as Windows
-PowerShell 5.1 hands it on, and either reading's owner verb counts (rules_owner.hub_run_readings).
+PowerShell 5.1 hands it on, and either reading's owner verb counts (rules_owner.hub_run_verb).
 Other text that names the hub tool is not read. Known limit: a name built at run time (string
 concatenation, an encoding, a variable, a script the agent wrote) is not read. The hub rules guard against
 accidents and are not an adversary boundary.
@@ -198,7 +198,7 @@ TODO_ADD_SINGLE = ('--title', '--detail', '--command', '--repo', '--from', '--po
 class Word(object):
     """One argument after the script: `text`, and `dyn` when the guard cannot read it (the text
     may not be what the program gets: a variable, a substitution, or on PowerShell a word it may
-    hand on as other than one argument; kitlib.guard.rules_owner.hub_run_readings)."""
+    hand on as other than one argument; kitlib.guard.rules_owner.hub_run_verb)."""
     __slots__ = ('text', 'dyn')
 
     def __init__(self, text, dyn=False):

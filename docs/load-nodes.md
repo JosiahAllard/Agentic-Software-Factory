@@ -62,9 +62,9 @@ exists on its own, so a missing one never hides a match in another; unit-tested 
 systemd 259, user linger, and where apt finds `python3.14`. One 26.04 box was run live: see
 "Live proof, 2026-12-14".
 
-"The same arguments" includes the key line as given. On the live box, a dry run given the `.pub`
-line with its comment said the key file would change, and one given the key type and base64
-alone said it was unchanged; that the first run was given the key with no comment is inferred.
+"The same arguments" includes the key line as given. On the live box one dry run said the key
+file would change and a later one said it was unchanged; that the difference was the form of
+main's key line given (a comment included or left out) is inferred.
 A dry run names the Python source from the apt cache as it stands, so on a box whose apt lists
 are empty it may say deadsnakes where the real run (after the update) takes the archive.
 
@@ -388,17 +388,17 @@ forced command serves the push with no job, and the mirror refuses deletes and n
 
 ## Live proof, 2026-12-14
 
-One live node: Ubuntu 26.04.1 on a Hyper-V VM on the Default Switch, 2 cpu slots, no gpu, registry
-`slots` 1, with scratch repositories on main and a pinned kit. Main was a shared machine with
-other runs holding some of its cpu slots. Every node call named the node (`--node NAME`), except
-where auto is said. The node had no readable machine config, so its lock used its defaults: no
-lock-window notice was opened, a gate-OK record there went to the `.git` copy only, and no
-session gate cap applied.
+One live node: Ubuntu 26.04.1 (set up as a Hyper-V VM on the Default Switch), 2 cpu slots, no
+gpu, registry `slots` 1, with scratch repositories on main and a pinned kit. Main was a shared
+machine with other runs holding some of its cpu slots. Every node call named the node
+(`--node NAME`), except where auto is said. The node had no readable machine config, so its lock
+used its defaults: a gate-OK record there went to the `.git` copy only, and no session gate cap
+applied. No lock-window notice was seen.
 
 Proven live:
 
-- setup-node.sh re-run to update the kit (Setting up a node): the dry run given the key line as
-  the first run had it changed only the kit, and the real run changed only the kit. Its other
+- setup-node.sh re-run to update the kit (Setting up a node): the last dry run would change only
+  the kit, and the real run changed only the kit. Its other
   steps read as unchanged on 26.04: python3.14 (3.14.4), the `pmnode` account with no password
   and no sudo, the sshd drop-in, ufw, the `user@.service` drop-in (cpu, cpuset, io, memory, pids)
   and linger. After the update the node took land jobs, which it does only with main's kit files.
@@ -410,10 +410,11 @@ Proven live:
   and the follow ended with the job's exit code, 1. Afterwards `pmnode` ran only its systemd user
   manager, `(sd-pam)` and its session bus, and status showed 0 jobs.
 - `node.py gate` (Gating a branch on a node), on a scratch repository whose gate is one step,
-  `unit`, in full mode: on a passing branch the gate exited 0 and main took the record, which
-  `gate_ok.verify_record` accepts on main, with `full` true, `ran_on` naming the node, its host key
-  fingerprint and the job, and `repo` the scratch repository's name. On a failing branch it exited
-  with the gate's exit code 1, and no record was taken.
+  `unit`, in full mode: on a passing branch the gate exited 0 and main took the record. On a
+  failing branch it exited with the gate's exit code 1, and no record was taken. A second gate of
+  the same passing commit, whose own log is not kept, left the record main holds now:
+  `gate_ok.verify_record` accepts it on main, with `full` true, `ran_on` naming the node, its host
+  key fingerprint and that gate's job, and `repo` the scratch repository's name.
 - A landing's merged gate on a node, driven by a scratch script that called `landroute.plan`,
   `run_on_node` and `mirror.refresh` as the Lander does (land.py did not run; nothing landed):
   - with the node's kit older than main's, `run_on_node` raised `Fallback` before any job started,
@@ -431,8 +432,9 @@ Unproven live:
 - The kit's own test suite on a node. The same 435 tests ended FAILED (errors=5) in all four node
   runs and OK in all three runs on main. Four errors came from `tests/loadnode/test_landgate.py`,
   where the git fake refuses the job worktree of a bare repository, and one from a registry test
-  that takes a Windows path as absolute; that these are faults of the tests and their fakes, not
-  of the node, is inferred. Median wall time: node 21.58 s (four runs, all FAILED), main 23.30 s
+  whose identity-file check raised a `RegistryError` on the node. That the registry test takes a
+  Windows path as absolute, and that these are faults of the tests and their fakes, not of the
+  node, is inferred. Median wall time: node 21.58 s (four runs, all FAILED), main 23.30 s
   (three runs, OK); not like-for-like, since the VM shares main's processors and main was under
   other load.
 - `--node auto` choosing a node, for a run, a gate or a landing's `plan`: main always had more

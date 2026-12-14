@@ -318,7 +318,6 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         self.node_route = node_route    # None: kitlib.loadnode.landroute, imported when routed
         self.route = None           # the landroute.Route plan_route chose before the booking;
                                     # None again once a fallback gates on main (rebook_here)
-        self.ci_kw = {}             # kitlib.landing.cigate.run's stand-ins (tests only)
         self.holder = None          # the landing lock file's record when another holds it
         self.yielded_to = None      # the holder yield_turn last gave the turn back to
         self.booked_kind = None     # the "gate".kind of the last booking (book_slot)

@@ -573,6 +573,27 @@ class OnActions(NodeCase):
         self.assertEqual(routes.names(), ['plan', 'same_tree', 'recheck', 'run'])
         self.assertEqual(self.ci_calls, [])
 
+    def test_a_load_node_named_as_the_actions_mark_is_a_load_node(self):
+        # The Actions route is the only one with no node: a load node of that name still has
+        # its node, so it books one slot as a node route and runs there, never on Actions.
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.plan_got = (None, None)
+        named = Node(cigate.MARK)
+        routes = Routes(where=named, pick=named)
+        self.no_main_gate()
+        lander = self.node_lander(routes, tip)
+        out = lander.run()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertFalse(lander.on_actions())
+        self.assertTrue(lander.on_node())
+        self.assertEqual(self.said[0], 'gating on load node %s: %s has 3 cpu slots free'
+                         % (cigate.MARK, cigate.MARK))
+        self.assertEqual(routes.names(), ['plan', 'same_tree', 'recheck', 'run'])
+        self.assertEqual(routes.calls[-1][1], cigate.MARK)
+        self.assertEqual(self.ci_calls, [])
+        [b] = self.landing_books()
+        self.assertEqual(b['cores'], 1)
+
 
 class GivesTheTurnBack(NodeCase):
     def test_a_landing_queued_behind_a_fallback_gives_its_turn_back(self):

@@ -60,9 +60,7 @@ class MergedGate(object):
         here, said as `gating here: the GitHub Actions plan failed: <error>`."""
         try:
             got, why = cigate.plan(self.root, self.cfg, self.expect_main,
-                                   merged_gate_fn=self.merged_gate_fn, staging=self.staging,
-                                   **{k: v for k, v in self.ci_kw.items()
-                                      if k in ('actions', 'kit')})
+                                   merged_gate_fn=self.merged_gate_fn, staging=self.staging)
         except Exception as e:      # noqa: BLE001 - nothing booked or changed yet: gate on main
             got, why = None, 'the GitHub Actions plan failed: %s' % _what(e)
         if got is None and why is None:
@@ -76,8 +74,10 @@ class MergedGate(object):
         return self.route is not None and self.route.node is not None
 
     def on_actions(self):
-        """True while the merged gate is routed to GitHub Actions."""
-        return self.route is not None and self.route.where == cigate.MARK
+        """True while the merged gate is routed to GitHub Actions: its route has no node, so a
+        load node named as the mark is never taken for it."""
+        return self.route is not None and self.route.node is None \
+            and self.route.where == cigate.MARK
 
     def remote_gate(self):
         """True while the merged gate is routed away from main (a load node or GitHub Actions):
@@ -220,7 +220,7 @@ class MergedGate(object):
         from kitlib.loadnode.landroute import Fallback
         try:
             return cigate.run(self.root, self.tree, self.cfg, self.merge, self.expect_main,
-                              self.full, self.say, git_env=self.git_env, **self.ci_kw)
+                              self.full, self.say, git_env=self.git_env)
         except Fallback as e:
             why = e.why
         return self.fall_back(why)

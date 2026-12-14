@@ -21,14 +21,17 @@ LAND_WORKFLOW; the remote is a github.com owner/repo whose LAND_WORKFLOW GitHub 
 read before the push); the running kit is a clean commit whose KIT_TREES are the base's (main's
 own selection, which the record is checked against, is then the code the run ran); and, at the
 turn, the merge's `.github` tree is the base's (ghactions.github_why: a tag push runs the
-merge's own workflow).
+merge's own workflow), and GitHub still calls LAND_WORKFLOW active, read again just before the
+push.
 
 Not started, main may gate the merge itself (Fallback): the tag push failed; no run of the tag yet,
-or one in NOT_STARTED, START_WAIT_S after the push; gh failing, or a run of another repository,
-before any run started; a run that concluded STARTUP_FAILURE. Started (a run seen in any other
-status), there is no fallback: a red run, a refused answer, a record main does not take, another
-run id than the first seen for the tag, or the ceiling (landroute.CEILING_S from the push) is
-NOT LANDED. A run still queued when main falls back may start later; it is never read or
+or only runs in NOT_STARTED, START_WAIT_S after the push; gh failing, or a run of another
+repository, before any run started; a run that concluded STARTUP_FAILURE. Before a start the
+newest run of the tag is followed, whichever it is. Started (the newest run seen in any other
+status, a completed one included, so a run cancelled while queued counts), there is no fallback:
+the started run's id is kept, and a red run, a refused answer, a record main does not take, a
+newer run id than the started run's for the tag, or the ceiling (landroute.CEILING_S from the
+push) is NOT LANDED. A run still queued when main falls back may start later; it is never read or
 cancelled, and it can change nothing but its own artifact. The tag is deleted at the end; a
 failed delete is a WARNING only. Nothing here prints: `say(text)` gets every line.
 """
@@ -100,6 +103,18 @@ def _route_why(root, cfg, base, staging, kit):
     return (None, why) if why else (repo, None)
 
 
+def _state_why(actions, repo):
+    """Why GitHub does not run LAND_WORKFLOW of `repo` now, or None when it calls it active (one
+    gh read)."""
+    try:
+        state = actions.workflow_state(repo, LAND_WORKFLOW)
+    except ghactions.GhError as e:
+        return 'GitHub gave no answer for %s: %s' % (LAND_WORKFLOW, e)
+    if state != 'active':
+        return '%s of %s is %s on GitHub, not active' % (LAND_WORKFLOW, repo, state)
+    return None
+
+
 def plan(root, cfg, base, merged_gate_fn=None, staging=False, actions=None, kit=None):
     """Step 2b (module docstring): `(Route, None)`, `(None, None)` quiet, or `(None, why)`. `base`:
     the base as known before the booking; `kit`: runner.kit_identity() (tests)."""
@@ -111,12 +126,9 @@ def plan(root, cfg, base, merged_gate_fn=None, staging=False, actions=None, kit=
     repo, why = _route_why(root, cfg, base, staging, kit or runner.kit_identity())
     if why:
         return None, why
-    try:
-        state = (actions or ghactions.Actions()).workflow_state(repo, LAND_WORKFLOW)
-    except ghactions.GhError as e:
-        return None, 'GitHub gave no answer for %s: %s' % (LAND_WORKFLOW, e)
-    if state != 'active':
-        return None, '%s of %s is %s on GitHub, not active' % (LAND_WORKFLOW, repo, state)
+    why = _state_why(actions or ghactions.Actions(), repo)
+    if why:
+        return None, why
     return landroute.Route(MARK, None, 'the base holds %s, active on %s' % (LAND_WORKFLOW, repo),
                            False, [], None), None
 
@@ -160,6 +172,9 @@ def run(root, tree, cfg, merge, base, full, say, git_env=None, actions=None, kit
                                  tree=tree, kit_commit=base)
     except RecordRefused as e:
         raise fallback(str(e))
+    why = _state_why(actions, repo)      # read again at the turn, the last thing before the push
+    if why:
+        raise fallback(why)
     tag = landgate.tag_name('full' if full else 'select', base, merge)
     blob = _subtree(root, merge, LAND_WORKFLOW)
     start = clock()
@@ -235,31 +250,36 @@ class _Wait(object):
                        err or (a.why if a is not None else 'no answer')))
             self.sleep(min(self.poll_s, left))
 
+    def start_run(self, a, say=True):
+        """The run `a` names has started: its id is the one kept from now on."""
+        self.started = True
+        self.run_id, self.url = a.run, a.url
+        if say:
+            self.say('the run %s started on %s' % (a.url, WHERE))
+
     def judge(self, a, err):
-        """One answer judged: None to ask again, `(record, Answer)`, `(None, why)`, or Fallback."""
+        """One answer judged: None to ask again, `(record, Answer)`, `(None, why)`, or Fallback.
+        Before a start the newest run is followed; once one started, only its id is."""
         from kitlib.loadnode import landroute
         if a is None:                   # gh gave no answer: ask again until the wait ends
             return None
         if a.state == ghactions.REFUSED and a.kind == ghactions.KIND_REPOSITORY \
                 and not self.started:
             return None                 # not this repository's run: ask again until the wait ends
-        if a.run is not None:
-            if self.run_id is None:
-                self.run_id, self.url = a.run, a.url
-            elif a.run != self.run_id:
-                return None, ('the newest run for the tag is %s, not %s, the run first seen; '
-                              'neither is read' % (a.url, self.url))
+        if self.started and a.run is not None and a.run != self.run_id:
+            return None, ('the newest run for the tag is %s, not %s, the run that started; '
+                          'neither is read' % (a.url, self.url))
         if a.attempt is not None:
             self.attempt = a.attempt
         if a.state == ghactions.NONE:
             if a.run is not None and a.status not in NOT_STARTED and not self.started:
-                self.started = True
-                self.say('the run %s started on %s' % (a.url, WHERE))
+                self.start_run(a)
             return None
         if a.state == ghactions.RED and a.conclusion == STARTUP_FAILURE and not self.started:
             raise landroute.Fallback('the run %s concluded %s: nothing ran' % (a.url,
                                                                                 STARTUP_FAILURE))
-        self.started = True
+        if not self.started:            # an end seen first: the run started and ended
+            self.start_run(a, say=False)
         if a.state == ghactions.PASS:
             return a.record, a
         if a.state == ghactions.RED:

@@ -56,6 +56,10 @@ class KitRepo(unittest.TestCase):
         self.root = r.root
         self.cfg = kconfig.load_at(self.root, self.base)
         self.kit = {'commit': self.base, 'clean': True}
+        self.fresh_gh()
+
+    def fresh_gh(self):
+        """A new GitHub stand-in, the landing workflow active on it."""
         self.gh = FakeGh()
         self.gh.workflows[NAME] = {'path': cigate.LAND_WORKFLOW, 'state': 'active'}
         self.actions = gha.Actions(api=self.gh)
@@ -261,8 +265,31 @@ class Run(KitRepo):
 
     def test_gh_failing_before_a_start_falls_back_at_the_start_wait(self):
         def down(path):
-            raise gha.GhError('gh api %s exited 1: HTTP 502' % path)
-        self.assertIn('HTTP 502', self.fallback(actions=gha.Actions(api=down)))
+            if '/runs?' in path:
+                raise gha.GhError('gh api %s exited 1: HTTP 502' % path)
+            return self.gh(path)
+        why = self.fallback(actions=gha.Actions(api=down))
+        self.assertIn('started within 300 s', why)
+        self.assertIn('HTTP 502', why)
+        self.assert_tag_pushed_and_deleted()
+
+    def workflow_read_only(self):
+        """Only the workflow's state was read from GitHub, and nothing was pushed."""
+        self.assertEqual(self.pushes, [])
+        self.assertTrue(self.gh.asked)
+        self.assertEqual(self.gh.asked, ['repos/o/r/actions/workflows/%s' % NAME])
+
+    def test_a_workflow_disabled_at_the_turn_falls_back_with_no_push_or_wait(self):
+        self.gh.workflows[NAME] = {'path': cigate.LAND_WORKFLOW, 'state': 'disabled_manually'}
+        self.assertIn('is disabled_manually on GitHub, not active', self.fallback())
+        self.workflow_read_only()
+        self.assertEqual(self.clock.slept, [])
+
+    def test_gh_down_at_the_turn_falls_back_with_no_push_or_wait(self):
+        del self.gh.workflows[NAME]
+        self.assertIn('GitHub gave no answer for %s' % cigate.LAND_WORKFLOW, self.fallback())
+        self.workflow_read_only()
+        self.assertEqual(self.clock.slept, [])
 
     def test_a_run_of_another_repository_before_a_start_is_never_adopted(self):
         self.add_run(run_id=5, head_repo='evil/r')
@@ -278,7 +305,7 @@ class Run(KitRepo):
         why = self.fallback()
         self.assertIn('the push of the tag %s failed: remote: denied' % self.tag, why)
         self.assert_tag_pushed_and_deleted()
-        self.assertEqual(self.gh.asked, [])
+        self.assertEqual(self.gh.asked, ['repos/o/r/actions/workflows/%s' % NAME])
 
     def test_a_changed_github_tree_falls_back_with_no_push(self):
         self.merge = self.commit(cigate.LAND_WORKFLOW, 'on: push\njobs: {}\n', 'forged')
@@ -311,8 +338,8 @@ class Run(KitRepo):
     def test_a_started_run_that_fails_or_is_cancelled_is_not_landed(self):
         for conclusion in ('failure', 'cancelled', 'timed_out'):
             with self.subTest(conclusion=conclusion):
-                self.gh, self.pushes = FakeGh(), []
-                self.actions = gha.Actions(api=self.gh)
+                self.fresh_gh()
+                self.pushes = []
                 self.add_run(status='in_progress')
                 self.clock.script = [self.set_run(conclusion=conclusion)]
                 out = self.turn()
@@ -334,8 +361,8 @@ class Run(KitRepo):
         self.add_run(jobs={1: [job(name=cigate.JOB, step=cigate.STEP,
                                    step_conclusion='skipped')]})
         self.assert_not_landed(self.turn(), 'did not conclude success (skipped)')
-        self.gh, self.pushes = FakeGh(), []
-        self.actions = gha.Actions(api=self.gh)
+        self.fresh_gh()
+        self.pushes = []
         self.add_run()
         self.assert_not_landed(self.turn(), 'no %s artifact' % cigate.ARTIFACT)
 
@@ -346,10 +373,22 @@ class Run(KitRepo):
         self.assert_not_landed(out, 'the newest run for the tag is '
                                     'https://github.com/o/r/actions/runs/8, not')
 
-    def test_a_second_run_seen_while_queued_is_not_landed_either(self):
+    def test_before_a_start_the_newest_run_is_followed_and_the_started_one_kept(self):
         self.add_run(status='queued')
-        self.clock.script = [lambda: self.add_run(run_id=8, status='queued')]
-        self.assertIn('the newest run for the tag is', self.turn().lines[0])
+        self.clock.script = [lambda: self.add_run(run_id=8, status='queued'),
+                             lambda: (self.add_record(8), self.set_run(8)())]
+        out = self.turn()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(out.facts['ran_on']['job'], '8.1')
+
+    def test_a_queued_run_then_a_newer_one_after_a_start_is_not_landed(self):
+        self.add_run(status='queued')
+        self.clock.script = [self.set_run(status='in_progress'),
+                             lambda: self.add_run(run_id=8, status='queued')]
+        self.assert_not_landed(self.turn(), 'the newest run for the tag is '
+                                            'https://github.com/o/r/actions/runs/8, not '
+                                            'https://github.com/o/r/actions/runs/7, the run '
+                                            'that started')
 
     def test_a_run_of_another_repository_after_a_start_is_not_landed(self):
         self.add_run(status='in_progress')
@@ -369,7 +408,7 @@ class Run(KitRepo):
 
         def flaky(path):
             calls.append(path)
-            if len(calls) > 1:
+            if len(calls) > 2:          # the workflow's state, then the run's first read
                 raise gha.GhError('HTTP 502')
             return self.gh(path)
         out = self.turn(actions=gha.Actions(api=flaky))

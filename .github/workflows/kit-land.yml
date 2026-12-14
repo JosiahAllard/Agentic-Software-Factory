@@ -1,0 +1,38 @@
+name: kit-land
+on:
+  push:
+    tags: ['kit-land/**']
+permissions:
+  contents: read
+jobs:
+  land:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@<full commit sha of v4>
+        with:
+          fetch-depth: 0
+      - name: land
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          IFS=/ read -r top mode base merge rest <<< "$TAG"
+          [ "$top" = kit-land ] && [ -z "$rest" ] || { echo "bad tag $TAG"; exit 4; }
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [[ "$merge" =~ ^[0-9a-f]{40}$ ]] || { echo "bad sha"; exit 4; }
+          [ "$(git rev-parse HEAD)" = "$merge" ] || { echo "HEAD is not $merge"; exit 4; }
+          git merge-base --is-ancestor "$base" origin/main || { echo "$base is not on main"; exit 4; }
+          git rev-list --first-parent HEAD > "$RUNNER_TEMP/first-parents"
+          grep -qx "$base" "$RUNNER_TEMP/first-parents" || { echo "$base is not under $merge"; exit 4; }
+          git worktree add --detach "$RUNNER_TEMP/kit" "$base"
+          KIT_PINNED="$base" python "$RUNNER_TEMP/kit/tools/gate.py" land-job -C "$GITHUB_WORKSPACE" --tag "$TAG"
+      - uses: actions/upload-artifact@<full commit sha of v4>
+        with:
+          name: kit-land-ok
+          path: .git/kit-gate-ok/${{ github.sha }}.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

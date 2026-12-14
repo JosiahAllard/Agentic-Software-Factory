@@ -112,7 +112,7 @@ Off with no file, each switched on by its key: `repo.push_block` (a push to main
 - `gate.errors` ({match, excuse, expect}): error-line policy
 - `gate.kind` (a kind name, default "test"): the kinds-table kind a gate run books (gate.py and gate.py land)
 - `gate.smoke_steps` (list of a step name): steps a default (not --full) gate runs whatever changed, a branch gate and a landing's merged gate alike (docs/gate-landing.md "Landing"); unset: none, only the steps the change selects
-- `gate.docs_only` ({globs, exclude, steps}): a change whose every path is docs: the branch gate runs only its steps, and a landing takes that record (docs/gate-run.md "Docs-only changes"); unset: no change is docs-only
+- `gate.docs_only` ({globs, exclude, steps}): a change whose every path is docs or content: the branch gate runs only its steps, and a landing takes that record; a path with a code suffix never counts, and the guard rule design-first lets a write it matches through; name content by its suffix (`video/*/*.json`), never `**` or a bare folder (docs/gate-run.md "Docs-only changes"); unset: no change is docs-only
 - `guard.data_roots` (list of {path, mode, why}, default []): folders besides their checkout and temp that agent sessions may write, each with its mode; read from the main checkout only (docs/guard-jail-roles.md "Write jail")
 - `guard.role_policy` (bool, default false): hold roles to their role policy mode (docs/guard-jail-roles.md "Role policy"); off: no role is held, whatever its mode; read from the main checkout only
 - `landing.log_dir` (repo path): where gate logs live

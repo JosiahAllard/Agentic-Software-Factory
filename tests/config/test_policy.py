@@ -465,5 +465,42 @@ class GateChecksTest(TreeCase):
         self.assertIs(config.gate_checks, policy.gate_checks)
 
 
+class ContentPathTest(TreeCase):
+    """content_path: what the guard's design-first rule and the gate's docs-only change call content
+    (docs/gate-run.md "Docs-only changes")."""
+    SPEC = {'globs': ['video/*/*.json', 'songs/**', '*.txt'], 'exclude': ['video/hold/*'], 'steps': ['scrub']}
+
+    def test_a_path_its_globs_match_and_no_exclude_does_is_content(self):
+        for p in ('video/a/short.json', 'VIDEO\\B\\Beats.JSON', 'songs/x/lyrics.txt', 'notes.txt'):
+            self.assertTrue(policy.content_path(p, self.SPEC), p)
+        for p in ('video/hold/short.json', 'video/short.json', 'other/a.png'):
+            self.assertFalse(policy.content_path(p, self.SPEC), p)
+        self.assertFalse(policy.content_path('notes.txt', None))
+
+    def test_code_under_a_glob_is_never_content(self):
+        for p in ('songs/x/build.py', 'songs/x/run.BAT', 'songs/a.lua', 'songs/App.csproj', 'songs/lib.so',
+                  'songs/x.ipynb', '.kit.json'):
+            self.assertFalse(policy.content_path(p, dict(self.SPEC, globs=['*'])), p)
+
+    def test_barred_paths_and_globs_are_never_content(self):
+        self.assertFalse(policy.content_path('songs/a.txt', self.SPEC, barred=['SONGS\\a.txt']))
+        self.assertFalse(policy.content_path('songs/a.txt', self.SPEC, barred_globs=['songs/*']))
+        self.assertTrue(policy.content_path('songs/a.txt', self.SPEC, barred=['songs/b.txt'],
+                                            barred_globs=['video/*']))
+
+    def test_code_suffixes_hold_every_list_of_code_the_kit_keeps(self):
+        from kitlib.docs import codemap
+        from kitlib.guard import commands
+        from kitlib.modulemap.detectors import paths
+        for name, exts in (('codemap.EXTS', codemap.EXTS), ('paths.CODE_EXT', paths.CODE_EXT),
+                           ('commands.EXE_SUFFIXES', commands.EXE_SUFFIXES)):
+            self.assertEqual(set(exts) - set(policy.CODE_SUFFIXES), set(), name)
+
+    def test_config_files_are_the_kit_json_its_section_files_and_the_hook_module(self):
+        cfg = self.load({'gate': 'tools/gate.json', 'hook': {'module': 'repo_hook'}},
+                        {'tools/gate.json': json.dumps({'steps': []}), 'tools/repo_hook.py': ''})
+        self.assertEqual(sorted(policy.config_files(cfg)), ['.kit.json', 'tools/gate.json', 'tools/repo_hook.py'])
+
+
 if __name__ == '__main__':
     unittest.main()

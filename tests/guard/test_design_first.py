@@ -4,6 +4,7 @@ existing one, passes only when a record the branch holds pulled carries a design
 records alone decide: the guard reads the store on every such write, with no cache, no transcript and no file in the
 git dir. A branch that holds a design pull (`design:`) is held until it claims the scope. A test or a doc write is not
 held, and neither is the coordinator's own session."""
+import json
 import os
 import unittest
 from unittest import mock
@@ -121,6 +122,21 @@ class DesignFirst(unittest.TestCase):
                           ('README.md',), ('docs', 'guide.txt')):
                 self.passed(self.write(*parts))
         self.assertEqual(self.seen, [])
+
+    def test_a_content_path_the_main_checkouts_docs_only_names_is_written_before_it(self):
+        """Its "gate".docs_only globs are the content paths; code, config and reuse_never paths under them are
+        source, judged on the path the filesystem opens (a stream suffix or a trailing dot dropped)."""
+        with open(os.path.join(self.w.main, '.kit.json'), 'w', encoding='utf-8') as f:
+            json.dump({'repo': {'name': 'demo'}, 'landing': {'reuse_never': ['video/locked/*']},
+                       'gate': {'steps': [{'name': 'scrub', 'always': True, 'cmd': ['x']}],
+                                'docs_only': {'globs': ['video/*/*'], 'steps': ['scrub']}}}, f)
+        with self.designs([]):
+            self.passed(self.write('video', 'a', 'short.json'))
+            self.refused(self.write('pkg', 'short.json'))
+            for name in ('assemble.py', 'run.bat.', 'run.sh::$DATA', 'App.csproj'):
+                with self.subTest(name):
+                    self.refused(self.write('video', 'a', name))
+            self.refused(self.write('video', 'locked', 'short.json'))
 
     def test_interpreter_code_is_not_judged_a_write_of_its_folder_but_real_writes_are(self):
         t, wt, kit = W.fwd(self.w.temp), W.fwd(self.w.wt), W.fwd(self.w.kit_dir)

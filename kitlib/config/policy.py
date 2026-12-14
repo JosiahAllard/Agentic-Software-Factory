@@ -40,6 +40,7 @@ import kitlib.platform
 from kitlib.content import names_of
 
 from . import schema
+from .load import CONFIG_NAME
 from .types import ConfigError, check, is_note
 
 DOTNET_BUILDS = ['build', 'test', 'publish', 'run', 'pack', 'msbuild', 'vstest']
@@ -128,6 +129,52 @@ def is_test_path(path, globs=DEFAULT_TEST_SOURCES):
     what ModuleMap.is_test_source and the guard's design-first rule call a test."""
     low = path.replace('\\', '/').strip('/').lower()
     return any(fnmatch.fnmatchcase(low, g.lower()) for g in globs)
+
+
+# What runs or builds as code: a content path never ends in one (content_path). A superset of
+# kitlib.docs.codemap.EXTS, kitlib.modulemap.detectors.paths.CODE_EXT and kitlib.guard.commands.EXE_SUFFIXES,
+# which this layer cannot import; tests/config/test_policy.py holds it to them.
+CODE_SUFFIXES = (
+    # source
+    '.py', '.pyw', '.ipynb', '.java', '.kt', '.kts', '.groovy', '.scala', '.cs', '.razor', '.js', '.mjs', '.cjs',
+    '.jsx', '.ts', '.mts', '.cts', '.tsx', '.vue', '.go', '.rs', '.c', '.cc', '.cxx', '.cpp', '.h', '.hh', '.hpp',
+    '.m', '.mm', '.swift', '.dart', '.php', '.rb', '.pl', '.lua', '.gd', '.gdshader',
+    # scripts
+    '.ps1', '.psm1', '.psd1', '.sh', '.bash', '.zsh', '.fish', '.bat', '.cmd', '.vbs', '.wsf', '.hta', '.reg',
+    # build files
+    '.gradle', '.csproj', '.vcxproj', '.props', '.targets', '.sln', '.slnx', '.cmake',
+    # binaries
+    '.exe', '.com', '.dll', '.so', '.pyd', '.jar', '.class', '.msi', '.lnk',
+)
+
+
+def content_path(path, spec, barred=(), barred_globs=()):
+    """True when the repo-relative `path` (either slash, case ignored) is content under `spec`, a
+    `"gate".docs_only` object (docs/gate-run.md "Docs-only changes"; None: nothing is): one of its globs
+    matches and none of its exclude does, it ends in no CODE_SUFFIXES member, it is not `.kit.json`,
+    not one of the paths `barred` and matches none of `barred_globs`. What the guard's design-first rule
+    exempts and kitlib.gate.steps.docs_only judges each path by."""
+    if not spec:
+        return False
+    low = path.replace('\\', '/').strip('/').lower()
+
+    def hit(globs):
+        return any(fnmatch.fnmatchcase(low, g.replace('\\', '/').lower()) for g in globs or ())
+    if low.endswith(CODE_SUFFIXES) or low == CONFIG_NAME.lower():
+        return False
+    if low in {b.replace('\\', '/').strip('/').lower() for b in barred}:
+        return False
+    return hit(spec.get('globs')) and not hit(spec.get('exclude')) and not hit(barred_globs)
+
+
+def config_files(cfg):
+    """The gate's own config files under `cfg`, repo-relative, lower case: `.kit.json`, each config
+    section file and the hook module (kitlib.gate.reuse.config_hits)."""
+    own = [CONFIG_NAME] + [f for f in (cfg.section_file(n) for n in schema.SECTIONS) if f]
+    hook = cfg.hook()
+    if hook:
+        own.append('%s/%s.py' % (cfg.tools_dir.replace('\\', '/').strip('/'), hook['module']))
+    return [n.replace('\\', '/').lower() for n in own]
 
 
 # ---------------------------------------------------------------- heavy programs

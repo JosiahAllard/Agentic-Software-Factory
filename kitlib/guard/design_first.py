@@ -25,13 +25,16 @@ def design_first(event, ctx, target, role, what, code=False):
     """A source write in a linked worktree whose branch has no approved design (docs/guard-rules.md `design-first`):
     refused for a detached HEAD, a backlog store that cannot be read (opener.branch_designs, read on every such write:
     no cache; STORE_UNREAD_INSTEAD), and a branch holding a design pull not yet claimed (DESIGN_PULL_INSTEAD).
-    Else opener.record_approval decides (no self-review). Docs and tests pass. Known limits: docs/guard-rules.md."""
+    Else opener.record_approval decides (no self-review). Docs, tests and content paths (_content) pass, each
+    judged on the path the filesystem opens (rules_edit.file_key). Known limits: docs/guard-rules.md."""
     place = ctx.place(target)
     if code or place.kind != repo.LINKED:
         return None
-    real, top = jail.real(target), jail.real(place.top)
+    from .rules_edit import file_key
+    real, top = file_key(target), file_key(place.top)
     rel = fwd(real[len(top):]).strip('/').lower() if jail.inside(real, top) else None   # outside its top: source
-    if rel is not None and (rel.endswith('.md') or rel.startswith('docs/') or kconfig.policy.is_test_path(rel)):
+    if rel is not None and (rel.endswith('.md') or rel.startswith('docs/') or kconfig.policy.is_test_path(rel)
+                            or _content(ctx, target, rel)):
         return None
     from . import gaterole
     if gaterole.may_allow(event, ctx):
@@ -52,3 +55,21 @@ def design_first(event, ctx, target, role, what, code=False):
             return None
     return refuse('design-first', role, '%s: the branch %s of the worktree %s has no approved design review: %s.'
                   % (what, branch or '(none)', fwd(place.top), why), DESIGN_FIRST_INSTEAD)
+
+
+def _content(ctx, target, rel):
+    """True when `rel` is a content path under the main checkout's "gate".docs_only (policy.content_path), its
+    gate config files and "landing".reuse_never paths barred as a docs-only landing bars them. A config that
+    does not load, or a section file of it that does not, names none. Strict paths are not barred: they are
+    kit paths, and a branch touching one is never docs-only at its landing all the same (docs/guard-rules.md
+    `design-first`)."""
+    cfg = ctx.config(target)
+    if cfg is None:
+        return False
+    policy = kconfig.policy
+    try:
+        spec, barred = cfg.section('gate').get('docs_only'), policy.config_files(cfg)
+        never = cfg.section('landing')['reuse_never']
+    except kconfig.ConfigError:
+        return False
+    return policy.content_path(rel, spec, barred=barred, barred_globs=never)

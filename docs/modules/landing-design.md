@@ -32,6 +32,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 | `landing/lander.py` | The landing's order of steps and its state |
 | `landing/checks.py` | Tip, verdict, record, owner-only and scope checks before the merge |
 | `landing/merge.py`, `mergedgate.py`, `push.py` | The merge and its undo; the merged-tree gate and what it runs; push and verify |
+| `landing/cigate.py` | A kit landing's merged gate on GitHub Actions: the route's plan before the booking, the tag push, the wait for its run (started or not), the record taken as a load node's, the tag's delete (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions") |
 | `landing/after.py`, `cleanup.py`, `feed.py` | Record closes and notices; branch cleanup; the hub's landing event |
 
 ## State

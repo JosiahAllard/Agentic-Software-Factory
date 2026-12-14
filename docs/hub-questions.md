@@ -11,6 +11,7 @@
 | recommended | asker | index into options, normally 0 |
 | urgent | asker | true sorts it to the top with an Urgent marker; only for items that block work or have a deadline |
 | refs, story | asker | ids it refers to; the story a follow-up question belongs to |
+| attachments | asker, hub | the files it carries, `[{name, id, type, bytes}]`: the asker gives `{name, id}`, the hub adds type and bytes (docs/hub-records.md "Attachments"); absent when there are none |
 | answer | owner | `{choice: index or "other", label, note, at, via}` |
 | done_why, done_at | asker, hub | why the answer needed no ruling, and when it was marked done (ISO time); the hub's is `filed into <repo>:<id>` |
 | done_by | hub | `hub` when the hub marked it done ("Done by the hub"), `hub-ended` when it closed it because its record ended ("A question bound to a record"), for an audit; null otherwise, and cleared by a re-answer or a promote |

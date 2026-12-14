@@ -773,6 +773,18 @@ class FakeInitCoreConfig(unittest.TestCase):
             self.assertEqual(_core_keys(self.init(True, *flags)), _core_keys(self.init(False, *flags)),
                              flags)
 
+    def test_init_copies_the_template_of_git_for_windows_2_56(self):
+        # 2.56 moved MINGW64 to UCRT64: its templates are under ucrt64, and no mingw64 is left.
+        prefix = self.new_dir()
+        hooks = os.path.join(prefix, 'ucrt64', 'share', 'git-core', 'templates', 'hooks')
+        os.makedirs(hooks)
+        with open(os.path.join(hooks, 'pre-receive.sample'), 'wb') as f:
+            f.write(b'#!/bin/sh\n')
+        with mock.patch.object(plumbing._config, '_git_prefix', return_value=prefix):
+            bare = os.path.dirname(self.init(True, '--bare'))
+        self.assertEqual(_file_bytes(os.path.join(bare, 'hooks', 'pre-receive.sample')),
+                         b'#!/bin/sh\n')
+
     def test_posix_branch_writes_filemode_true_only(self):
         with mock.patch.object(plumbing, '_is_posix', return_value=True):
             keys = _core_keys(self.init(True))

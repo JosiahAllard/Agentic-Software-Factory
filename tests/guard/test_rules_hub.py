@@ -8,7 +8,7 @@ import subprocess
 import sys
 import unittest
 
-from kitlib.guard import context
+from kitlib.guard import context, rules_base
 
 from . import world as W
 from .claudehost import action, decide
@@ -172,6 +172,10 @@ class SecretShell(Hub):
         self.allowed(lambda sub: bash(head + 'python -c "import sys; print(sys.stdin.read())"', self.w.wt, sub))
         self.allowed(lambda sub: ps(head + 'python -c "import sys; print(sys.stdin.read())"', self.w.wt, sub))
         self.denied(lambda sub: bash(head + 'python -', self.w.wt, sub), 'hub-secrets')
+        # on PowerShell both readings must be the hub tool's agent verb: here only the words Windows
+        # PowerShell 5.1 hands python are (-X, `a b`, tools/hub.py, ...), so the text is still read
+        self.denied(lambda sub: ps('python -X \'a b" tools/hub.py questions "owner.token\' | '
+                                   'python -c "import sys; print(sys.stdin.read())"', self.w.wt, sub), 'hub-secrets')
         # a program that is not the hub tool is still read as the code's input
         self.denied(lambda sub: bash('echo owner.token | python -c "import sys; print(sys.stdin.read())"',
                                      self.w.wt, sub), 'hub-secrets')
@@ -790,12 +794,75 @@ class OwnerVerbs(Hub):
 
     def test_powershell_variables_after_hub_py_are_denied(self):
         # Windows PowerShell 5.1 passes a value holding a double quote on unescaped, so even a
-        # quoted variable can split into --owner; a literal word holding one is denied too
+        # quoted variable can split into --owner; a literal one is read as 5.1 hands it on (here one
+        # argument, `a --owner b`)
         self.denied(lambda sub: ps('$t = "Ask"; python "%s" todos add --title "$t" --detail "$d"' % self.hub,
                                    self.w.wt, sub), 'hub-owner-verb')
-        self.denied(lambda sub: ps('python "%s" todos add --title \'a" --owner "b\'' % self.hub, self.w.wt, sub),
-                    'hub-owner-verb')
+        self.allowed(lambda sub: ps('python "%s" todos add --title \'a" --owner "b\'' % self.hub, self.w.wt, sub))
         self.allowed(lambda sub: ps('python "%s" todos add --title "Ask the owner"' % self.hub, self.w.wt, sub))
+
+    def test_a_command_holding_quotes_passes(self):
+        # a to-do's --command with quoted parts (skill hub-ops step 3) is one argument: bash hands it on
+        # whole, PowerShell 7.3+ as written, and Windows PowerShell 5.1 by its own quoting (observed)
+        for args in ('todos add --title t --command "git -C \\"Z:/x\\" push"',
+                     "todos add --title t --command 'git -C \"Z:/x\" push'"):
+            with self.subTest(args):
+                self.allowed(self.run_hub(args))
+        for args in ("todos add --title t --command 'git -C \"Z:/x\" push'",
+                     'todos add --title t --command "git -C `"Z:/x`" push"',
+                     'todos add --title t --command "git -C ""Z:/x"" push"',
+                     "todos add --title t --command 'python x.py --m \"a\" --n b'"):
+            with self.subTest(args):
+                self.allowed(self.run_hub(args, ps))
+
+    def test_what_powershell_51_splits_is_read(self):
+        # the words Windows PowerShell 5.1 hands python (observed), --owner among them
+        for args in ("todos add --title t --command 'a \"b --owner c\" d'",     # a b | --owner | c d
+                     "todos add --title t '\"--owner\"'",                      # --owner
+                     # a blank is any white space (a newline here): 5.1 wraps the word, while the
+                     # C runtime splits at a space or tab only; python gets `\nz | --owner | w`
+                     "todos add --title t '\n\"z --owner w'"):
+            with self.subTest(args):
+                self.denied(self.run_hub(args, ps), 'hub-owner-verb')
+        # words PowerShell 7's older quoting (7.0-7.2, Legacy mode) may hand on otherwise are not read
+        # exactly (rules_base.ps_native_argv gives None) but by the old rule, where they are unsure:
+        # a backslash before a quote, and a wrapped word ending in a backslash (5.1 hands python
+        # `a b" c | --owner | d` for the first row)
+        for args in ("todos add --title 'a b\\' 'c --owner d'",
+                     "todos add --title t --command 'a\\\" b'",
+                     # agent verbs in both readings, refused only by that old rule
+                     "todos add --from w --title 'a b\\'"):
+            with self.subTest(args):
+                self.denied(self.run_hub(args, ps), 'hub-owner-verb')
+        # both readings count: 5.1 hands on `x --owner` (one word) and an empty word not at all, while
+        # PowerShell 7.3+ hands python the words as written
+        for args in ("todos add --title 'x\"' --owner", "todos '' done T-1"):
+            with self.subTest(args):
+                self.denied(self.run_hub(args, ps), 'hub-owner-verb')
+
+    def test_a_script_powershell_51_splits_out_is_read(self):
+        # 5.1 splits the hub tool out of an option's value: python gets -X, `a b`, tools/hub.py, answer, ...
+        for line in ('python -X \'a b" tools/hub.py answer Q-1 --choice "1\'',
+                     'python -X \'a b" -m tools.hub answer Q-1 --choice "1\''):
+            with self.subTest(line):
+                self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), 'hub-owner-verb')
+        # a quoted word before the hub tool's arguments: as written it is -X's value, and the run is read
+        self.denied(lambda sub: ps('python -X \'a"b\' tools/hub.py answer Q-1', self.w.wt, sub), 'hub-owner-verb')
+        self.allowed(lambda sub: ps('python -X \'a"b\' tools/hub.py questions', self.w.wt, sub))
+
+    def test_a_quoted_value_where_powershell_is_not_read_exactly(self):
+        # Start-Process, a PowerShell line around the run with a quoted word, and a program that is
+        # not python keep the old rule: a word holding a double quote is a value the guard cannot
+        # read (over-reach: here python would get one argument)
+        for line in ('Start-Process python -ArgumentList \'tools/hub.py\',\'todos\',\'add\',\'--title\',\'a" --owner "b\'',
+                     'Start-Process python -ArgumentList \'tools/hub.py\',\'todos\',\'add\',\'--title\',\'x"y z\'',
+                     'powershell -Command "python tools/hub.py todos add --title t --command \'a ""b"" c\'"',
+                     # a program that is not python (the .py file association) is not read exactly
+                     '.\\tools\\hub.py todos add --title t --command \'a" --owner "b\'',
+                     # a program word 5.1 may hand on as other than one word (a double quote in it)
+                     '& \'x"y/python\' tools/hub.py todos add --title \'a" --owner "b\''):
+            with self.subTest(line):
+                self.denied(lambda sub, line=line: ps(line, self.w.wt, sub), 'hub-owner-verb')
 
     def test_values_the_guard_cannot_read_are_denied(self):
         # an unquoted variable may split into --owner, a sub-verb or an option
@@ -1157,6 +1224,42 @@ class Plumbing(unittest.TestCase):
 
 
 setUpModule = W.deny_softened           # unreadable held at deny: these pin the kept rules alone
+class PsNativeArgv(unittest.TestCase):
+    """rules_base.ps_native_argv against what Windows PowerShell 5.1 handed python (observed: `&
+    python argv.py --command <word>`, sys.argv[1:] printed)."""
+    OBSERVED = (
+        ('git -C "Z:/x" push', ['git -C Z:/x push']),
+        ('x --owner "y"', ['x --owner y']),
+        ('a" --owner "b', ['a --owner b']),
+        ('say "hi there" now', ['say hi', 'there now']),
+        ('"a b" c', ['a', 'b c']),
+        ('a "b c"', ['a b', 'c']),
+        ('"a b"', ['a b']),
+        ('ab"c', ['abc']),
+        ('"--owner"', ['--owner']),
+        ('', ['--owner']),                                  # `--command '' --owner`
+        ("git -C 'Z:/x' push", ["git -C 'Z:/x' push"]),
+        ('python x.py --m "a b" --n "c"', ['python x.py --m a', 'b --n c']),
+        ('\n"z --owner w', ['\nz', '--owner', 'w']),       # any white space is a blank to 5.1
+        ('x\t"y --owner z', ['x\ty', '--owner', 'z']),
+    )
+
+    def test_the_observed_words(self):
+        for text, want in self.OBSERVED:
+            texts = ['--command', text] + (['--owner'] if not text else [])
+            with self.subTest(text):
+                self.assertEqual(rules_base.ps_native_argv(texts), ['--command'] + want)
+
+    def test_forms_powershell_7_may_hand_on_otherwise_are_none(self):
+        # observed on 5.1: `\"a -c b` -> "a | -c | b, `a\" --owner \"b` -> a" | --owner | "b,
+        # `a b\` --owner -> `a b" --owner`; PowerShell 7's older quoting is not probed
+        for texts in (['--command', '\\"a -c b'], ['--command', 'a\\" --owner \\"b'],
+                      ['--command', 'a b\\', '--owner']):
+            with self.subTest(texts):
+                self.assertIsNone(rules_base.ps_native_argv(texts))
+        self.assertEqual(rules_base.ps_native_argv(['a\\', 'b']), ['a\\', 'b'])   # not wrapped: read
+
+
 tearDownModule = W.allow_unplaced
 
 

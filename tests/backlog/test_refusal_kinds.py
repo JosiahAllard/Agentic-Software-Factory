@@ -139,8 +139,8 @@ class GuardSites(unittest.TestCase):
 
     def test_the_delete_guards(self):
         fn = function(self.plan, 'plan_delete')
-        # The why's form (_claim_subject) is a usage error; an owner-held or owner-priced record
-        # without the role check (refuse_unchecked_end, refuse_top) is refused.
+        # The why's form (_claim_subject) is a usage error; an owner-held record without the role
+        # check (refuse_unchecked_end, refuse_top) is refused.
         self.assertEqual(sorted(set(raised_kinds(function(self.plan, '_claim_subject')))),
                          ['Usage'])
         self.assertEqual(raised_kinds(function(self.plan, 'refuse_top')), ['Refusal'])

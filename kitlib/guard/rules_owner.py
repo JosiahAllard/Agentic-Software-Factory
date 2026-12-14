@@ -16,8 +16,8 @@ from . import commands_nested as cn
 from . import hub as hubg
 from . import jail
 from . import shell as sh
-from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, kit_tool, lock_tool, quote, refuse,
-                         subagent, unowned_chat)
+from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, kit_tool, lock_tool, ps_native_argv,
+                         ps_native_unsure, ps_nest_unsure, quote, refuse, subagent, unowned_chat)
 
 # ---------------------------------------------------------------- lock MCP
 
@@ -648,10 +648,7 @@ def hub_run_args(inv):
 
 
 def hub_owner_run(parsed):
-    """The owner verb a parsed hub tool run on the line `parsed` runs (hub_run_args, every
-    command at any depth; kitlib.guard.hub.owner_verb), as text, or None. A word the guard cannot
-    read counts as unreadable there, and so does a PowerShell word holding a double quote, which
-    Windows PowerShell 5.1 passes on unescaped (it can split into --owner)."""
+    """The owner verb a hub tool run on the line `parsed` runs (hub_run_verb, any depth), as text, or None."""
     for cmd in parsed.commands:
         verb = hub_run_verb(cmd)
         if verb:
@@ -660,14 +657,25 @@ def hub_owner_run(parsed):
 
 
 def hub_run_verb(cmd):
-    """For the command `cmd`: None when it is not a parsed hub tool run (hub_run_args), else the
-    owner verb it runs (kitlib.guard.hub.owner_verb, read as hub_owner_run reads it), or '' for
-    an agent verb."""
-    args = hub_run_args(cm.invocation(cmd))
-    if args is None:
-        return None
-    ps = cmd.shell == sh.PS
-    return hubg.owner_verb([hubg.Word(w.text, w.dyn or (ps and '"' in w.text)) for w in args]) or ''
+    """The owner verb a reading of `cmd` that runs the hub tool runs, '' when every reading is an agent verb's run,
+    else None. A direct PowerShell python run with literal words is read as written and as 5.1 hands them on."""
+    inv = cm.invocation(cmd)
+    ps = cmd.shell == sh.PS and inv is not None
+    argv = ps_native_argv([w.text for w in inv.args]) if (
+        ps and inv.via is None and not inv.dyn and PY_RUN_RE.match(inv.name or '') and not any(w.dyn for w in inv.args)
+        and not (inv.word and ps_native_unsure(inv.word)) and not ps_nest_unsure(cmd)) else None
+    readings = [inv]
+    if argv is not None:
+        span = (inv.args[0].start, inv.args[-1].end) if inv.args else (0, 0)
+        readings.append(cm.Invocation(inv.name, inv.path, [sh.Word(t, False, *span, synth=True) for t in argv], cmd,
+                                      False, inv.index, word=inv.word))
+    runs = [hub_run_args(r) for r in readings]
+    for args in runs:
+        verb = args is not None and hubg.owner_verb(
+            [hubg.Word(w.text, w.dyn or (ps and argv is None and ps_native_unsure(w))) for w in args])
+        if verb:
+            return verb
+    return '' if None not in runs else None
 
 
 def hub_line(text):

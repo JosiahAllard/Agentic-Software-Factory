@@ -8,7 +8,7 @@ stories, inbox and hand-offs, and pending and wait.
                                                      (the recommended marked), context, answer
                                                      and note; any status
   hub.py questions add --title T [--repo R] [--context-file F] [--option "label::description"
-        ...] [--recommended N] [--refs ID ...] [--urgent] [--story S-n]
+        ...] [--recommended N] [--refs ID ...] [--urgent] [--story S-n] [--attach FILE ...]
         (--record REPO:ID | --class rule|machine|cross-repo|go) --from KEY
                                                      `ASKED Q-2`, then a line for each warning;
                                                      --from: the asker's launcher session key,
@@ -16,7 +16,9 @@ stories, inbox and hand-offs, and pending and wait.
                                                      not know it; --record: the open backlog
                                                      record it is about, refused unless the
                                                      hub reads it now in that configured repo;
-                                                     else --class: what kind of question it is
+                                                     else --class: what kind of question it is;
+                                                     --attach: a file the card shows, uploaded
+                                                     first (common.attach), repeatable
   hub.py questions log Q-1 [--unfiled WHY] --if-version V
                                                      `LOGGED Q-1`: an answered question its
                                                      asker logged in the rulebook (no id)
@@ -44,13 +46,15 @@ stories, inbox and hand-offs, and pending and wait.
                                                      `ANSWERED Q-1 <label>`
   hub.py todos [--status S] [--repo R]              `T-1 open [repo] title` for each
   hub.py todos add --title T [--detail D] [--command C ...] [--steps F] [--repo R]
-        [--refs ID ...] [--urgent] (--from NAME [--record REPO:ID] | --owner)
+        [--refs ID ...] [--urgent] [--attach FILE ...] (--from NAME [--record REPO:ID] | --owner)
                                                      `ADDED T-2`; --owner: the owner's own to-do;
                                                      --steps F: a UTF-8 JSON file holding the
                                                      list of steps the hub makes into commands
                                                      (docs/hub-mcp.md "To-do steps"); --record:
                                                      the record waits on the owner until the
-                                                     to-do is done (the hub parks it)
+                                                     to-do is done (the hub parks it); --attach
+                                                     as for a question, the owner's token's
+                                                     with --owner
   hub.py todos done T-1 [--undo] [--note N] [--if-version V]   (owner) `DONE T-1`, `REOPENED T-1`
   hub.py todos show T-1                             the to-do, its commands and the owner's note
   hub.py todos ack T-1                              `ACKED T-1`
@@ -103,10 +107,12 @@ def questions(a, out, stop=None):
     hub = common.hub(a)
     if a.sub == 'add':
         context = common.text_of(a.context_file, 'context') if a.context_file else None
+        attached = common.attach(hub, a.attach, client.AGENT)
         got = hub.post('/questions', client.AGENT, common.body(
             title=a.title, repo=getattr(a, 'repo', None), context=context, options=a.options,
             recommended=a.recommended, refs=a.refs, urgent=a.urgent, story=a.story,
-            record=a.record, **{'from': a.who, 'class': a.question_class}))
+            record=a.record, attachments=attached,
+            **{'from': a.who, 'class': a.question_class}))
         return common.wrote(a, out, got, 'ASKED %s' % got.get('id'))
     if a.sub == 'log':
         body = {'if_version': a.if_version}
@@ -213,7 +219,11 @@ def todos(a, out, stop=None):
             body['steps'] = common.json_of(a.steps_file, 'steps')
         if a.who:
             body['from'] = a.who
-        got = hub.post('/todos', client.OWNER if a.owner else client.AGENT, body)
+        role = client.OWNER if a.owner else client.AGENT
+        attached = common.attach(hub, a.attach, role)
+        if attached:
+            body['attachments'] = attached
+        got = hub.post('/todos', role, body)
         return common.wrote(a, out, got, 'ADDED %s' % got.get('id'))
     if a.sub == 'show':
         return todo(a, out)

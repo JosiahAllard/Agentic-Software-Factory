@@ -14,6 +14,7 @@ Part of docs/gate.md (the index); the sections below are moved there unchanged.
 | `gate.py land BRANCH --expect-tip SHA [--expect-main SHA] [-C DIR] [--summary T] [--fresh] [--wait S] [--log-dir D] [--keep-branch] [--reviewed-by ID --submit]` | The same landing for one branch, with `--wait` defaulting to 0, or to `"landing".wait_s` with `--submit` (see docs/gate-landing.md "Landing"). |
 | `gate.py wait-result BRANCH --tip SHA [--kind gate\|land] [--timeout S] [-C DIR]` | Reads only, except that it finishes a running record whose process died as `error`. Waits until BRANCH's final result record names a tip starting with SHA (7 to 40 hex digits), prints `RESULT ... at <tip>` (the tip cut to 10 characters) and exits 0 when its verdict is `pass`, 1 for any other verdict, 7 when no such record appears within S seconds (default: no limit). See Result record. |
 | `gate.py external [-C DIR] [--wait S]` | Takes the gate-OK record that the pipeline's run of the checkout's HEAD wrote, after the coordinator pushed that reviewed tip (`kitlib.gate.external` over `kitlib.gate.ghactions`; An external run). It books nothing on this machine, writes a result record of kind `gate` (running while it waits, final with `log` the run's URL, so `wait-result` works on it), and takes no run id, URL or file. `--wait` (default 3600) is how long it polls, every 30 s, for a finished run. Exits 0 imported, 1 the run's latest attempt failed, 4 refused (nothing imported), 7 no finished run in time. |
+| `gate.py land-job -C DIR --tag TAG` | Run only by the landing workflow on a GitHub Actions runner (The landing workflow): the merged gate of the merge TAG names, checked out at DIR, against the base it names, by this kit, which must be that base, clean; on a pass it writes the merge's gate-OK record in DIR (`kitlib.loadnode.landgate.ci_job`; docs/gate-landing.md "A kit landing's merged gate on GitHub Actions"). TAG is `kit-land/<select\|full>/<base>/<merge>`, full hashes. Exits 0 passed and recorded, the merged gate's own code when it did not pass, 1 the record could not be written or the gate left the tree changed, 2 USAGE, 4 refused (a tag of another shape, HEAD of DIR not the merge, the kit not the base or not clean). |
 | `gate.py stop RUN [-C DIR]` | Ends one gate run by its machine-lock run id (`r-...`, on the gate's held line and in `machine_lock.py status`): that run's process tree and lock only. A landing's is refused, but a load node's land gate shows as a plain gate on the node (docs/gate-rerun-checkout.md "Stopping a gate", Known limits). Exits 0 stopped or already gone, 1 it could not be ended, 2 USAGE, 4 refused (`tools/gate.py` `do_stop`, over `kitlib/gate/stop.py`; see docs/gate-rerun-checkout.md "Stopping a gate"). |
 | `gate.py --measure --out PATH [--days N]` | Writes a proposed kinds table from the lock's run history (kitlib/gate/measure.py). It never writes the live kitlib/lock/kinds.json. Every kind's cpu in the proposal is a whole number 1..the layout's agent_cap: the p90 peak busy cpu slots rounded up, or agent_cap when the runs fill what they booked (pinned runs cannot show more). The lock measures a run's job object only, so a finished run counts as a cpu sample only when its history line shows work in the job (kitlib/gate/measure.py `skip_reason`): not `partial`, held `MIN_HELD_S` (10 s) or more, with `cpu_s` and a peak above 0, and `cpu_s` at least `MIN_BUSY_THREADS` (0.1) x `held_s`. A kind with too few runs or too few cpu samples is kept whole, warn_min included, written as the size it books on this layout now. It prints one line per kind; the line counts the skipped runs by reason. Not caught: a wrapper that itself keeps a tenth of a thread busy while its work runs outside the job. Any other flag, `-C`, `--slug` and `--log-dir` included, is USAGE (2); a refusal (4) is said on stderr. |
 | `gate.py allow BRANCH --runs N --why TEXT [-C DIR]` | The coordinator's call (`tools/gate.py` `do_allow`, over `kitlib/gate/budget.py` `allow`): allows BRANCH N gate runs in all, past the branch gate budget (docs/gate-records.md "The branch gate budget"). N is a whole number above 5; `--why` is required, and an N not above 5 or an empty `--why` is `USAGE: ...` (exit 2). Prints `ALLOWED <branch>: N gate runs (<used> used); <file>`; `REFUSED: <reason>; nothing written` (exit `G.REFUSED`), on stderr, when BRANCH is not a branch of the repository or the file cannot be written. |
@@ -84,14 +85,14 @@ Retired: `"landing".shared_paths` and `"landing".gate_once` (and the `FULL NEEDE
 
 ## An external run
 
-`gate.py external -C <worktree>` (`kitlib.gate.external`, `kitlib.gate.ghactions`) takes the record the repository's GitHub Actions workflow wrote for the reviewed tip, in place of a local final gate. Only the branch gate moves: the landing's merged gate still runs here, in a machine-lock slot. `gate.py external` books nothing (no slot, gate budget or session cap); the runner's own `gate.py` books that runner's private lock.
+`gate.py external -C <worktree>` (`kitlib.gate.external`, `kitlib.gate.ghactions`) takes the record the repository's GitHub Actions workflow wrote for the reviewed tip, in place of a local final gate. Only the branch gate moves this way; a kit landing's merged gate moves by its own workflow (The landing workflow), and otherwise runs here, in a machine-lock slot. `gate.py external` books nothing (no slot, gate budget or session cap); the runner's own `gate.py` books that runner's private lock.
 
 - **The push.** Once the review approves a tip, the coordinator pushes that tip of its branch to the remote, `git -C <worktree> push <remote> <branch>`: the reviewed tip, only to run `gate.py external`, never force, never main, and only where the base has the workflow. A tip already on the remote is not pushed again. `gate.py external` pushes nothing. The guard and the pre-push hook check pushes to main only, so the written rule (docs/agent-profile.md "Landing") and the owner's `.claude` allow rule are the whole limit.
 - **The record.** The runner's `gate.py` runs live (docs/gate-landing.md "Pinned tools"), so the branch's own gate code writes the kit's gate-OK record, as a local kit branch gate does. It is imported with `ran_on` `{"node": "github-actions", "host_key": "<owner>/<repo>:<workflow path>@<workflow blob>", "job": "<run id>.<attempt>"}` and lands the tip as a local record of the same mode (`full`, `select` or `docs`) does (docs/gate-records.md "Gate-OK record").
 - **The checks.** Refused, nothing imported: a tip that is not HEAD of a clean worktree on a branch; a tip that already has a record here (kept); a remote that is not a github.com owner/repo; a base (`<remote>/<main>` as fetched) with no workflow; a tip whose `.github` tree is not the base's; a run from a fork; a latest attempt whose job `gate` step `gate` did not succeed; more than one failed job over every run and attempt of that sha, on any ref; an artifact that is not that run's one file `<tip>.json`, or is expired or over the size bound; a record git, this repository or main's kit disagree with (`gate_ok.import_checked`); a record whose base is not a commit here (fetch first); a record with a `skip` or `reused` step (the step did not run there, so the branch gates here). Only the newest run of that sha, of event `push` or `workflow_dispatch` on the branch, counts, on its latest attempt.
 - **A failed attempt.** One failed attempt before a passing one is allowed, as one targeted rerun is here: the lines add `FLAKE? ...` and the `backlog.py add` line, which the builder reports. A failed latest attempt is exit 1: its lines name the run; the ways on are the owner's rerun (the coordinator posts an owner to-do naming the run's URL; no agent's credential can rerun a run) or a local gate.
 - **The config limit.** The record's config hash is checked with main's kit. A branch that changes the gate's defaults or adds a config key gets a record main hashes differently, and is refused with "gate this tip here".
-- **Kept here.** GPU, hub, live-client, load-node and real-host steps (`skip` on the runner, so refused); a branch that changes `.github/`; the daily full run and a staging promotion; the landing's fetch, merge, merged gate, push, close and cleanup.
+- **Kept here.** GPU, hub, live-client, load-node and real-host steps (`skip` on the runner, so refused); a branch that changes `.github/`; the daily full run and a staging promotion; the landing's fetch, merge, push, close and cleanup, and its merged gate unless the landing workflow runs it (The landing workflow).
 
 The landing's no-record refusal names `gate.py external` too where the base has the workflow (`kitlib.landing.checks.external_advice`).
 
@@ -106,11 +107,70 @@ The owner's, never written by an agent; the code depends on it:
 - **The run:** a checkout with the branch's history and `origin/main` fetched (the record's `base` must be a commit known here), then `python tools/gate.py -C .` with `KIT_PINNED=live`. With no machine config `dev_drive`, the gate writes only the .git copy, `.git/kit-gate-ok/<tip>.json`; a later step uploads that one file. Unverified until the first live run: that a runner with no machine config gets as far as that write.
 - **Permissions:** `permissions: contents: read`, no secrets, every action pinned by full commit sha. **Retention:** `retention-days: 7`; past that `external` refuses and the branch gates here.
 
+### The answer's kind
+
+`ghactions.Answer.kind` names what a REFUSED answer of `run_for` refused: `repository` (a run of another repository or a fork), `step` (the job's step did not succeed), `failed_jobs` (more failed jobs than the caller allows) or `artifact` (no artifact `record` takes). Every other answer has kind None, fetch's own REFUSED answers (the remote, the workflow, the `.github` tree, a gh error) among them. A run's answers also carry its `run` id, `status` and `conclusion`; the landing's wait reads them (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions").
+
+### The landing workflow
+
+A kit landing's merged gate runs on GitHub Actions when the base holds `.github/workflows/kit-land.yml` (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions"). The owner's file, never written by an agent; the code depends on it (`kitlib.landing.cigate`):
+
+- **Trigger:** `push` of a tag `kit-land/**` only; the landing pushes `kit-land/<select|full>/<base>/<merge>` and deletes it after. Deleting a tag starts no run. No `workflow_dispatch`, no `pull_request`.
+- **Runner:** Windows only (`windows-latest`), as for `kit-gate.yml`.
+- **Names:** the job is `land` with no other `name:`, its step that runs the gate is named `land`, and the artifact is `kit-land-ok`, holding exactly `<merge>.json`.
+- **The run:** a checkout of the tag with every branch's history (`fetch-depth: 0`), so `origin/main` and the base are known; the tag's shape and its base checked (on main, and on the merge's first-parent line); the base checked out in its own worktree; that worktree's `tools/gate.py land-job` run with `KIT_PINNED` set, so the base's own code gates the merge and writes its record (`.git/kit-gate-ok/<merge>.json` with no machine config `dev_drive`); a later step uploads that one file. A hidden path needs `include-hidden-files: true`.
+- **Permissions:** `permissions: contents: read`, no secrets, every action pinned by full commit sha. **Timeout:** 240 minutes, the landing's ceiling. **Retention:** `retention-days: 7`.
+
+Its contents, with each `<full commit sha of ...>` the owner's pin of that action's release:
+
+```yaml
+name: kit-land
+on:
+  push:
+    tags: ['kit-land/**']
+permissions:
+  contents: read
+jobs:
+  land:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@<full commit sha of v4>
+        with:
+          fetch-depth: 0
+      - name: land
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          IFS=/ read -r top mode base merge rest <<< "$TAG"
+          [ "$top" = kit-land ] && [ -z "$rest" ] || { echo "bad tag $TAG"; exit 4; }
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [[ "$merge" =~ ^[0-9a-f]{40}$ ]] || { echo "bad sha"; exit 4; }
+          [ "$(git rev-parse HEAD)" = "$merge" ] || { echo "HEAD is not $merge"; exit 4; }
+          git merge-base --is-ancestor "$base" origin/main || { echo "$base is not on main"; exit 4; }
+          git rev-list --first-parent HEAD > "$RUNNER_TEMP/first-parents"
+          grep -qx "$base" "$RUNNER_TEMP/first-parents" || { echo "$base is not under $merge"; exit 4; }
+          git worktree add --detach "$RUNNER_TEMP/kit" "$base"
+          KIT_PINNED="$base" python "$RUNNER_TEMP/kit/tools/gate.py" land-job -C "$GITHUB_WORKSPACE" --tag "$TAG"
+      - uses: actions/upload-artifact@<full commit sha of v4>
+        with:
+          name: kit-land-ok
+          path: .git/kit-gate-ok/${{ github.sha }}.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+```
+
+`gate.py land-job` checks the tag, HEAD and its own kit again (Commands); the script's checks keep a tag of another shape from running any code but the base's. Unverified until the first live run: that a runner with no machine config gets as far as the record's write, as for `kit-gate.yml`.
+
 ### Owner steps
 
-- The workflow file above.
+- The workflow files above: `kit-gate.yml` (The workflow contract) and `kit-land.yml` (The landing workflow). Each is the owner's own landing; `kit-land.yml` is read from the base, so a landing gates on Actions only once it is on main.
 - Repository settings: Actions on; runs from forks need approval (the kit refuses them anyway).
-- Two fine-grained tokens, neither with Actions write: `gh`'s login with Actions read and contents read; git's push credential with contents write and no Actions access.
+- Two fine-grained tokens, neither with Actions write: `gh`'s login with Actions read and contents read (the landing reads `kit-land.yml`'s state and its runs with it); git's push credential with contents write and no Actions access (the landing pushes and deletes its `kit-land/` tag with it).
 - `.claude` allow rules: `gate.py external` for every role that may gate; a non-force push of a kit/ branch for the coordinator.
 - The flake bar and the run history rely on review of every pushed tip: a pushed kit/ tip whose `.github` differs from main's runs its own workflow, which could ask for `actions: write` and rerun or delete runs. The import itself stays safe: fetch refuses that tip.
 

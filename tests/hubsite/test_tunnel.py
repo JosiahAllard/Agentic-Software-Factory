@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from kitlib.hubsite import access, api, auth, httpd, serve, servehealth, servesources, serveviews, tunnel
+from kitlib.hubsite import access, api, attachments, auth, httpd, serve, servehealth, servesources, serveviews, tunnel
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubsite import store as hub_store
 from tests.hubsite import access_keys as ak
@@ -684,10 +684,11 @@ class StartTest(TunnelCase):
         self.assertIs(local.host_rule, httpd.local_hosts)
         self.assertIsNone(tunnelled.host_rule)
         self.assertEqual((local.origin_scheme, tunnelled.origin_scheme), ('http', 'https'))
-        # its one route besides health hands an Access login a strong pairing code; the local
-        # listener never has that route, and the tunnel's redeems no code
+        # besides health and the attachment read, its one route hands an Access login a strong
+        # pairing code; the local listener never has that route, and the tunnel's redeems no code
         self.assertEqual(sorted(tunnelled.routes),
-                         [('GET', HEALTH), ('POST', httpd.STRONG_PAIR_ROUTE)])
+                         [('GET', attachments.PATH), ('GET', HEALTH), ('HEAD', attachments.PATH),
+                          ('POST', httpd.STRONG_PAIR_ROUTE)])
         self.assertNotIn(('POST', httpd.STRONG_PAIR_ROUTE), local.routes)
         self.assertIn(('GET', httpd.PAIR_PATH), local.routes)
         self.assertEqual(hub.notes, ['the tunnel listener is on %s: every request there needs '
@@ -1326,6 +1327,20 @@ class UnreadableRequestTest(TunnelCase):
                 .encode('ascii') + extra + b'\r\n')
 
     def test_a_request_that_cannot_be_read_gets_the_fixed_body_and_reaches_nothing(self):
+        self.check_unreadable_refused()
+
+    def test_the_refusals_keep_their_status_line_when_http_server_leaves_http_0_9_set(self):
+        # CPython 3.12's parse_request calls send_error with request_version still at its
+        # 'HTTP/0.9' default (one-word lines, HTTP/9.9), where http.server writes no status line
+        send_error = httpd._Handler.send_error
+
+        def entered_as_0_9(handler, *args, **kw):
+            handler.request_version = 'HTTP/0.9'
+            return send_error(handler, *args, **kw)
+        with mock.patch.object(httpd._Handler, 'send_error', entered_as_0_9):
+            self.check_unreadable_refused()
+
+    def check_unreadable_refused(self):
         # the same requests, readable, are served: what follows is refused for its form alone
         for path, body in (('/', PAGE), ('/app.js', SCRIPT)):
             answer = httpfix.raw(self.tport, self.head(path))

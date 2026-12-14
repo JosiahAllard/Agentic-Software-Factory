@@ -2,12 +2,17 @@
 node"): the side of a land job that reads the gate and record modules, kept out of box, job and
 dispatch for the reason gaterecord is (every module the lock tool reaches is a lock path,
 kitlib.lock.release.LOCK_PATHS). Only optional/loadnode/loadnode.py (the node's `job` and
-`landgate` runs) and a landing on main import this.
+`landgate` runs), `gate.py land-job` (a kit landing's merged gate on GitHub Actions) and a landing
+on main import this.
 
   node      node_main / land_gate run runner.merged_gate on the job's tree (the merge, checked
             out on its base) exactly as main's landing would, and write the merge's gate-OK
             record there; read_record is box.run_land's verify; kit_files is the node kit's
             files hash box.land compares with the spec's
+  actions   ci_job is `gate.py land-job --tag <tag>` on a GitHub Actions runner: the tag
+            (tag_name, parse_tag) names the mode, the base and the merge, and the kit that runs
+            it must be the base itself, clean (docs/gate-landing.md "A kit landing's merged gate
+            on GitHub Actions")
   main      expect reads what main's own merged gate would select (runner.merged_steps) and
             check_record checks the node's record against it, field by field (NodeJob's checker)
 
@@ -16,13 +21,22 @@ main's git says, its gate config hash is the one main reads at the base, its bas
 are the base, its mode, source, step names and staging_skipped are what main's merged gate would
 have run (a staging landing's skipped steps compared exactly: a record without the key fails), every
 step passed or warned (a step skipped for a missing tool, or served from a gate cache, does not
-count as run), its repo is main's and its kit's files hash is main's kit's.
+count as run), its repo is main's and its kit's files hash is main's kit's. A record a GitHub
+Actions run wrote is checked the same way, except its kit: its commit must be the base and clean
+(check_record's kit_commit).
 """
+import re
+
 from kitlib.loadnode import box
 from kitlib.loadnode.job import RecordRefused
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_REFUSED = 0, 1, 2, 4
 RAN = ('pass', 'warn')      # the step results a node's record may hold
+# A kit landing's tag on GitHub Actions: kit-land/<mode>/<base>/<merge>, two full sha-1 hashes.
+TAG_PREFIX = 'kit-land'
+MODES = ('select', 'full')  # no staging mode: a staging landing never gates on Actions
+CI_SLUG = 'kit-land'
+_TAG_RE = re.compile(r'%s/(%s)/([0-9a-f]{40})/([0-9a-f]{40})' % (TAG_PREFIX, '|'.join(MODES)))
 
 
 def kit_files():
@@ -118,6 +132,54 @@ def land_gate(wt, spec, say, merged_gate=None, kit_hash=None):
     return EXIT_OK
 
 
+def tag_name(mode, base, merge):
+    """The tag a kit landing pushes for its merged gate on GitHub Actions: kit-land/<mode>/<base>/
+    <merge>. ValueError for a mode not in MODES or a base or merge that is no full sha-1 hash."""
+    tag = '%s/%s/%s/%s' % (TAG_PREFIX, mode, base, merge)
+    if not _TAG_RE.fullmatch(tag):
+        raise ValueError('no kit landing tag: %r' % tag)
+    return tag
+
+
+def parse_tag(tag):
+    """`(mode, base, merge)` of a tag tag_name made, or None for anything else."""
+    m = _TAG_RE.fullmatch(tag or '')
+    return m.groups() if m else None
+
+
+def ci_job(root, tag, say, merged_gate=None, kit_identity=None, kit_hash=None):
+    """`gate.py land-job -C <root> --tag <tag>`: on a GitHub Actions runner, the merged gate of the
+    merge the tag names, checked out at `root`, against the base it names, run by this kit, which
+    must be that base itself, clean (KIT_PINNED: the workflow runs the base's tools/gate.py from a
+    worktree of it). On a pass the merge's gate-OK record is written in `root` (land_gate), which
+    the workflow uploads. The exit code is land_gate's; 4 refused (a tag that is no kit landing
+    tag, HEAD is not the merge, the kit is not the base or not clean). merged_gate, kit_identity
+    and kit_hash: for tests."""
+    from kitlib.gate import runner
+    from kitlib.git import refs
+    got = parse_tag(tag)
+    if got is None:
+        say('REFUSED: %r is no kit landing tag (%s/<%s>/<base>/<merge>, full hashes)'
+            % (tag, TAG_PREFIX, '|'.join(MODES)))
+        return EXIT_REFUSED
+    mode, base, merge = got
+    head, why = refs.head(root)
+    if head != merge:
+        say('REFUSED: %s is at %s, not the merge %s (%s)'
+            % (root, str(head)[:12], merge[:12], why or 'another commit'))
+        return EXIT_REFUSED
+    kit = (kit_identity or runner.kit_identity)()
+    if kit.get('commit') != base or kit.get('clean') is not True:
+        say('REFUSED: this kit is %s (clean %r), not the base %s, clean: a landing\'s merged gate '
+            'runs only under the base\'s own kit' % (str(kit.get('commit'))[:12],
+                                                     kit.get('clean'), base[:12]))
+        return EXIT_REFUSED
+    mine = (kit_hash or kit_files)()
+    spec = {'sha': merge, 'base': base, 'full': mode == 'full', 'docs': True, 'staging': False,
+            'slug': CI_SLUG, 'kit_files': mine}
+    return land_gate(root, spec, say, merged_gate=merged_gate, kit_hash=lambda: mine)
+
+
 # -- main ----------------------------------------------------------------------------------------
 
 def expect(root, cfg, base, full, docs, tree=None, staging=False):
@@ -139,11 +201,14 @@ def expect(root, cfg, base, full, docs, tree=None, staging=False):
             'gate_config': gate_ok.config_hash(gate_ok.gate_config(cfg))}, None
 
 
-def check_record(root, rec, merge, base, expected, repo_name, kit_hash, gate_config):
+def check_record(root, rec, merge, base, expected, repo_name, kit_hash, gate_config,
+                 kit_commit=None):
     """`rec`, the record a land job's node wrote for the merge `merge` (a full hash), when main
     takes it: checked against main's git in `root` (commit, tree, author), the gate config main
     read at `base` (`gate_config`, gate_ok.gate_config of it), `expected` (expect()'s dict), main's
-    repository name and main's kit files hash. RecordRefused naming the first check it fails."""
+    repository name and main's kit files hash. With `kit_commit` (a GitHub Actions run's record),
+    its kit is checked by commit instead: `kit_commit`, and clean. RecordRefused naming the first
+    check it fails."""
     from kitlib.records import gate_ok
     if not isinstance(rec, dict):
         raise RecordRefused('the node sent no gate-OK record')
@@ -194,7 +259,11 @@ def check_record(root, rec, merge, base, expected, repo_name, kit_hash, gate_con
     if rec.get('repo') != repo_name:
         raise RecordRefused('the record is of repository %r, not %r' % (rec.get('repo'), repo_name))
     kit = rec.get('kit')
-    if not isinstance(kit, dict) or kit.get('files') != kit_hash:
+    if kit_commit is not None:
+        if not isinstance(kit, dict) or kit.get('commit') != kit_commit \
+                or kit.get('clean') is not True:
+            raise RecordRefused("the record's kit is not the base %s, clean" % kit_commit[:12])
+    elif not isinstance(kit, dict) or kit.get('files') != kit_hash:
         raise RecordRefused("the record's kit files are not main's kit's")
     return rec
 
@@ -209,10 +278,11 @@ def _skipped(names):
 
 
 def checker(root, merge, base, cfg, repo_name, full, docs, tree=None, kit_hash=None,
-            staging=False):
+            staging=False, kit_commit=None):
     """NodeJob's checker for a landing's land job: record -> the record, RecordRefused. What
     main's merged gate would select is read once, here (RecordRefused when main's gate would
-    refuse the merge)."""
+    refuse the merge). `kit_commit`: check_record's (a GitHub Actions run's record), and then
+    no kit files hash is read."""
     from kitlib.records import gate_ok
     expected, why = expect(root, cfg, base, full, docs, tree=tree, staging=staging)
     if expected is None:
@@ -221,9 +291,10 @@ def checker(root, merge, base, cfg, repo_name, full, docs, tree=None, kit_hash=N
         raise RecordRefused('the landing tree is at %s, not the merge %s'
                             % (str(expected['head'])[:12], merge[:12]))
     gate_config = gate_ok.gate_config(cfg)
-    mine = kit_hash if kit_hash is not None else kit_files()
+    mine = kit_hash if kit_hash is not None or kit_commit is not None else kit_files()
 
     def check(rec):
-        return check_record(tree or root, rec, merge, base, expected, repo_name, mine, gate_config)
+        return check_record(tree or root, rec, merge, base, expected, repo_name, mine, gate_config,
+                            kit_commit=kit_commit)
     return check
 

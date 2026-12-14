@@ -870,6 +870,49 @@ class DomTest(unittest.TestCase):
                 self.assertFalse(got["open"])
                 self.assertIn("my edit", got["after"])
 
+    def test_attachments_are_drawn_by_kind_and_an_image_is_fetched_once(self):
+        ids = {k: c * 64 + "." + e for k, c, e in (("img", "a", "png"), ("log", "b", "txt"), ("pdf", "c", "pdf"),
+                                                    ("gone", "d", "png"))}
+        atts = [{"name": "shot.png", "id": ids["img"], "type": "image", "bytes": 2048},
+                {"name": "run.log", "id": ids["log"], "type": "text", "bytes": 10},
+                {"name": "spec.pdf", "id": ids["pdf"], "type": "pdf", "bytes": 3 << 20},
+                {"name": "gone.png", "id": ids["gone"], "type": "image", "bytes": 5}]
+        lists = {"questions": {"Q-1": dict(LISTS["questions"]["Q-1"], attachments=atts)},
+                 "todos": {"T-1": dict(LISTS["todos"]["T-1"], attachments=atts[:1])}}
+        got = dom("""
+            const asked = [], made = [], revoked = [];
+            const served = globalThis.fetch;
+            globalThis.fetch = (url, init) => {
+              if (!url.startsWith("/api/v1/attachments?")) return served(url, init);
+              asked.push(decodeURIComponent(url.split("id=")[1]).slice(0, 1));
+              if (url.includes("id=d")) return Promise.resolve({ ok: false, status: 404 });
+              return Promise.resolve({ ok: true, status: 200, blob: async () => ({ id: url }), text: async () => "<b>the log</b>" });
+            };
+            URL.createObjectURL = b => { made.push(b.id); return "blob:" + made.length; };
+            URL.revokeObjectURL = u => { revoked.push(u); };
+            await start();
+            const card = () => $("#q-Q-1");
+            const first = { asked: [...asked], imgs: card().querySelectorAll("img").map(i => i.src),
+                            gone: card().querySelectorAll(".att.gone").map(text),
+                            pdf: card().querySelectorAll("a[download]").map(a => [a.getAttribute("href"), a.getAttribute("download")]) };
+            const det = card().querySelector("details");
+            det.open = true; await fire(det, "toggle");
+            const log = text(det.querySelector("pre"));
+            server.snap.revision++; await wake();               // a redraw fetches nothing again
+            const again = { asked: [...asked], src: card().querySelector("img").src };
+            const doc = server.snap.collections.questions["Q-1"]; delete doc.attachments; server.snap.revision++; await wake();
+            await click($("#sections [data-s=todo]"));
+            return { first, log, again, revoked, todo: $("#todo-T-1").querySelectorAll("img").length };
+        """, snapshot(collections=lists))
+        self.assertEqual(got["first"]["asked"], ["a", "d"])          # the images only: a text waits to be opened, a PDF is a link
+        self.assertEqual(got["first"]["imgs"], ["blob:1"])
+        self.assertEqual(got["first"]["gone"], ["gone.png: not on this machine"])
+        self.assertEqual(got["first"]["pdf"], [["/api/v1/attachments?id=" + ids["pdf"], "spec.pdf"]])
+        self.assertEqual(got["log"], "<b>the log</b>")                # drawn as text
+        self.assertEqual(got["again"], {"asked": ["a", "d", "b"], "src": "blob:1"})
+        self.assertEqual(got["revoked"], ["blob:1"])                  # once no card shows it
+        self.assertEqual(got["todo"], 1)
+
     def test_after_a_conflict_an_answer_takes_the_new_version(self):
         got = dom("""
             await start();
@@ -5283,16 +5326,24 @@ class PageTextTest(unittest.TestCase):
         self.assertEqual(self.p.count("<iframe"), 0)
 
     def test_no_attribute_that_loads_or_navigates_is_ever_set(self):
-        """The page builds no image or frame, and one link site, so no server value can become an address the browser
-        follows. Its markup has no link but the stylesheet; the script has one fixed href, the Home machine line's (to
-        #schedule), and linkText's one `link` helper (shorthand href, so the patterns below do not see it), which is
-        pinned here: defined once, called with only a parsed URL's href or an encoded page id."""
+        """The page builds no frame, one link site and the attachment sites, so no server value can become an address
+        the browser follows. Its markup has no link but the stylesheet; the script has one fixed href, the Home machine
+        line's (to #schedule), and linkText's one `link` helper (shorthand href, so the patterns below do not see it),
+        which is pinned here: defined once, called with only a parsed URL's href or an encoded page id. An attachment
+        sets only the hub's own read route with an encoded id (a PDF's link) or an object URL of bytes it fetched from
+        there (an image and its full-size link), pinned here too."""
         keys = r"(?:href|src|srcset|srcdoc|action|formaction|poster|background|ping|xlink:href)"
         self.assertEqual([re.sub(r"[\s{,]", "", m) for m in re.findall(r'[{,\s]"?%s"?\s*:\s*"[^"]*"' % keys, self.script)], ['href:"#schedule"'])
-        self.assertEqual(re.findall(r'[{,\s]"?%s"?\s*:\s*[^"\s]' % keys, self.script), [])    # and no other: every value is a literal
+        # and no other but the PDF's link: every other value is a literal
+        self.assertEqual(re.findall(r'[{,\s]"?%s"?\s*:\s*[^"\s]' % keys, self.script), ["{href: a"])
+        self.assertEqual(self.script.count("{href: attachHref(a.id), download: a.name, text: a.name}"), 1)
+        self.assertEqual(re.findall(r"attachHref = [^;]*;", self.script),
+                         ['attachHref = id => hub.base + "/attachments?id=" + encodeURIComponent(id);'])
         self.assertEqual(re.findall(r'setAttribute\(\s*"%s"' % keys, self.script), [])
-        # A property set: none, but the reader frame's one body (test_the_reader_is_one_locked_frame).
-        self.assertEqual(re.findall(r"\.%s\s*=[^=]" % keys.replace("srcdoc|", ""), self.script), [])
+        # A property set: an attached image's object URL, and the reader frame's one body (test_the_reader_is_one_locked_frame).
+        self.assertEqual(re.findall(r"\.%s\s*=[^=]" % keys.replace("srcdoc|", ""), self.script), [".src = ", ".href = "])
+        self.assertEqual(self.script.count("img.src = got.url; link.href = got.url;"), 1)
+        self.assertEqual(re.findall(r"\burl: [^}]*}", self.script), ["url: URL.createObjectURL(await r.blob())}"])
         self.assertEqual(re.findall(r"\.srcdoc\s*=[^=]", self.script), [".srcdoc = "])
         self.assertEqual(re.findall(r"<[^>]*\s%s\s*=[^>]*>" % keys, self.markup), ['<link rel="stylesheet" href="hub.css">'])
         self.assertEqual(len(re.findall(r"const link = \(href, label\) => el\(", self.p)), 1)

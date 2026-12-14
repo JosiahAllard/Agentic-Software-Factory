@@ -43,9 +43,10 @@ judges it with agent role `coordinator`. Its `kit-records` calls, like its `back
 left to the tool's own role check by its mark, against the record it reads (docs/guard-rules.md,
 the kit-mcp-grant row; a row only the owner may take is refused there for everyone). A real child passes
 as its session's mark there: under a coordinator's mark it reaches `set-price`, `set-other` for
-`priority_by` on a record the owner did not price, `unblock` without `on` of a record not blocked
-on the owner, `close` of any record not blocked on the owner and `retire` of one the owner neither
-blocked nor priced; under a marked builder session whose role lists `mcp-kit-records` (deep-worker,
+`priority_by` on a record the owner did not price, `set-price-over-owner` (a move of the owner's
+price that names `priority_by`, on a record not blocked on the owner), `unblock` without `on` of a
+record not blocked on the owner, and `close` and `retire` of any record not blocked on the owner;
+under a marked builder session whose role lists `mcp-kit-records` (deep-worker,
 topic, worker, weak-worker, senior-worker, strong-worker; topic within its batch only), `unblock`
 without `on` of its own pulled record not blocked on the owner. An **unmarked** chat, the one no launcher started,
 skips the hook policy but not the shared rules, and the guard holds it two ways (docs/guard-fallback.md

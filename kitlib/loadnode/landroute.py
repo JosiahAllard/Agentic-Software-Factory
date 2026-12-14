@@ -13,6 +13,10 @@ tool reaches is a lock path, kitlib.lock.release.LOCK_PATHS).
   run_on_node the land job on one node: a gate Outcome land.py reads as it reads
               runner.merged_gate's, or Fallback
   verdict_of  how a land job ended: FALLBACK, NOT_LANDED or PASSED
+  record_outcome  the OK gate Outcome of a merged gate that passed elsewhere, from its record
+  failed_outcome  the FAILED gate Outcome of a merged gate that started elsewhere and did not
+              pass (both also used by a landing's merged gate on GitHub Actions,
+              kitlib.landing.cigate)
 
 A failure before the node started the job (no node qualifies, ssh or the push failed, the node
 is busy or refused the spec, its kit's files are not main's, main's kit hash or main's own
@@ -175,31 +179,50 @@ def verdict_of(nj, code=None, error=None, expired=False):
     return NOT_LANDED
 
 
-def outcome_of(nj, merge):
-    """The OK gate Outcome of the land job `nj`, which passed and whose record main took: land.py
-    reads it as runner.merged_gate's (verdict, results, docs, source, head, staging_skipped),
-    with ran_on, node and job for the record the landing writes."""
+def record_outcome(rec, merge, where, ran_on, node, job_id):
+    """The OK gate Outcome of a merged gate of `merge` that passed elsewhere, from the record
+    `rec` main took: land.py reads it as runner.merged_gate's (verdict, results, docs, source,
+    head, staging_skipped), with ran_on, node and job for the record the landing writes. Its last
+    line is `ran on <where>`."""
     from kitlib import gate as G
     from kitlib.gate import runner
     from kitlib.records import gate_ok
-    rec = nj.land_record
     results = [{'name': s.get('name'), 'status': str(s.get('result')).upper(),
                 'seconds': s.get('seconds') or 0, 'reasons': []} for s in rec.get('steps') or ()]
     _ok, line = runner.verdict(results)
     skipped = rec.get('staging_skipped')
-    # the node's own output is not relayed: the land log names what a staging landing left out
+    # the run's own output is not relayed: the land log names what a staging landing left out
     staging = [runner.STAGING_SKIPPED % ', '.join(skipped)] if skipped else []
-    lines = staging + [line, 'ran on load node %s as job %s' % (nj.node.name, nj.job)]
+    lines = staging + [line, 'ran on %s' % where]
     return G.Outcome(G.OK, lines, verdict=line, results=results,
                      docs=gate_ok.mode_of(rec) == 'docs', source=gate_ok.source_of(rec),
-                     head=merge, log_dir=None, ran_on=nj.ran_on, node=nj.node.name, job=nj.job,
+                     head=merge, log_dir=None, ran_on=ran_on, node=node, job=job_id,
                      record=rec, staging_skipped=skipped)
+
+
+def outcome_of(nj, merge):
+    """The OK gate Outcome of the land job `nj`, which passed and whose record main took
+    (record_outcome, ran on `load node <n> as job <j>`)."""
+    return record_outcome(nj.land_record, merge, 'load node %s as job %s' % (nj.node.name, nj.job),
+                          nj.ran_on, nj.node.name, nj.job)
+
+
+def failed_outcome(where, why, started, **facts):
+    """The FAILED gate Outcome of a merged gate that started on `where` and did not pass: `why`,
+    and `started`, why main does not gate the merge again. `facts`: more of the Outcome's fields
+    (node, job, node_exit, ...). Its lines never say NOT LANDED: the landing adds that line
+    itself."""
+    from kitlib import gate as G
+    line = 'GATE FAILED on %s: %s' % (where, why)
+    lines = [line, 'the merge is not gated again on main: %s' % started]
+    kw = dict(verdict=line, results=[], log_dir=None, ran_on=None)
+    kw.update(facts)
+    return G.Outcome(G.FAILED, lines, **kw)
 
 
 def _not_landed(nj, node, code, error, expired, ceiling_s):
     """The FAILED gate Outcome of a land job that started and did not pass. Its lines never say
-    NOT LANDED: the landing adds that line itself."""
-    from kitlib import gate as G
+    NOT LANDED: the landing adds that line itself (failed_outcome)."""
     j = nj.job if nj is not None else '?'
     if expired:
         why = 'job %s ran past the ceiling of %d s and was stopped' % (j, ceiling_s)
@@ -213,12 +236,11 @@ def _not_landed(nj, node, code, error, expired, ceiling_s):
         why = 'the merged gate passed there, and main did not take its record (job %s)' % j
     else:
         why = 'the merged gate failed there (job %s, exit %s)' % (j, code)
-    line = 'GATE FAILED on load node %s: %s' % (node.name, why)
-    lines = [line, 'the merge is not gated again on main: the job started on the node']
+    out = failed_outcome('load node %s' % node.name, why, 'the job started on the node',
+                         node=node.name, job=None if nj is None else nj.job, node_exit=code)
     if nj is not None and code in (job.EXIT_LOST, job.EXIT_AFTER_START, job.EXIT_RECORD):
-        lines.extend(nj.follow_lines())
-    return G.Outcome(G.FAILED, lines, verdict=line, results=[], log_dir=None, ran_on=None,
-                     node=node.name, job=None if nj is None else nj.job, node_exit=code)
+        out.lines.extend(nj.follow_lines())
+    return out
 
 
 def _stop(nj, say):

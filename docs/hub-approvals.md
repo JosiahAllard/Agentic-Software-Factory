@@ -24,10 +24,11 @@ verifies) are `kitlib/ownerfiles/approvals.py`, "The document"; the routes are `
 | superseded | server | `{by, from, at}`: a decided approval nobody consumed, marked superseded by its repository's coordinator (`from`), by the approval `by` (`A-<n>`) or the commit `by` on main, at `at` (`approvals.supersede_fields`). The stored status and the decision stay; the status reads `superseded`, final: it is not pending, not consumed and not verified. Not covered by the signature |
 | record | agent | `{repo, id}`: the backlog record the change is for; absent or null on an unbound request |
 | park | server | `{at, code, message}`: what binding the request did to its record, as a question's `park` (docs/hub-questions.md "A question bound to a record") |
+| attachments | agent, server | a file request's files for the owner to look at, `[{name, id, type, bytes}]` (docs/hub-records.md "Attachments"); absent when there are none. Not covered by the signature, and never applied |
 
 Routes, below `/api/v1`:
 
-- POST `/approvals` (agent): body `repo`, `title`, `head`, `files`, optional `reason`, `branch` and `record`; adds
+- POST `/approvals` (agent): body `repo`, `title`, `head`, `files`, optional `reason`, `branch`, `record` and `attachments`; adds
   a pending request. A repository this machine has no checkout of is refused (`invalid`, field `repo`),
   and so is a `base_blob` that is not the file at `head` (field `files`). A `record` (`approvals add
   --record REPO:ID`) parks the record until the request is decided (docs/hub-questions.md "A question bound to a record"),

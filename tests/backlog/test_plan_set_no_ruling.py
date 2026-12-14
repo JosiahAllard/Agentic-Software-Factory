@@ -37,8 +37,9 @@ class NoRuling(StoreCase):
         self.assertEqual(self.get('FOO').get('priority'), '-')
 
     def test_without_the_role_check_repricing_an_owner_priced_record_is_refused(self):
-        # set-price-owner (kitlib/backlog/roles.py): a price the owner gave is the owner's and the
-        # PM's to move, so a plan run without the role check refuses it (plan.refuse_top).
+        # set-price-owner (kitlib/backlog/roles.py): a bare reprice of a price the owner gave would
+        # keep the owner's label, so it is the owner's alone, and a plan run without the role
+        # check refuses it (plan.refuse_top). A lead moves it naming `priority_by`.
         self.seed(priced('FOO', priority='3', priority_by='owner'))
         with self.assertRaises(Refusal) as cm:
             self.verb('set', 'FOO', [('priority', ['2'])])

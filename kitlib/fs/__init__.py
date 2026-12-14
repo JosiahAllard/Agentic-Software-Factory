@@ -18,6 +18,8 @@
   folder or a demo artifact holds (plain names, no `..`, no device name, length caps).
 - below: file_below, the regular file a plain path names below a folder, links seen through and
   held inside it (the hub's static files).
+- hashcopy: copy, a stream of a stated size written to a new file while it is hashed, never read
+  past one byte beyond that size (the demo artifact store's and the hub attachments' uploads).
 
 Nothing here prints or exits, and nothing here imports a feature package.
 """

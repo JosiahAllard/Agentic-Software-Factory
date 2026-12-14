@@ -71,13 +71,68 @@ class Sort(unittest.TestCase):
                          owner_ask='which one?')
         self.assertEqual(policy.sort('set', one, blocked), ['set-price-owner'])
         by = {'fields': ['priority_by'], 'priority_by': ['agent']}
-        self.assertEqual(policy.sort('set', by, owner), ['set-price-owner'])
         self.assertEqual(policy.sort('set', by, priced), ['set-other'])
         given = {'fields': ['priority_by'], 'priority_by': ['owner']}   # recording the owner's price
         self.assertEqual(policy.sort('set', given, record()), ['set-other'])
         clear = {'fields': ['blocked_on'], 'blocked_on': ['-']}
         self.assertEqual(policy.sort('set', clear, blocked), ['set-other', 'unblock-owner'])
         self.assertEqual(policy.sort('set', clear, priced), ['set-other'])
+
+    def test_a_leads_move_of_the_owners_price_names_who_priced_it(self):
+        """On a record the owner priced and nothing holds for the owner, a move that names
+        `priority_by` (or moves `priority_per`) is set-price-over-owner, a lead's; a bare priority
+        keeps the owner's label, so it stays set-price-owner. Blocked on the owner, or not read,
+        every price field is set-price-owner."""
+        owner = record(priority='3', priority_by='owner')
+        held = record(priority='3', priority_by='owner', state='blocked', blocked_on='owner',
+                      owner_ask='which one?')
+
+        def argv(*flags):
+            return policy.read_argv(words('set', 'FOO', *flags)).given
+        moves = (('--priority', '2', '--priority-by', 'agent'), ('--priority-by', 'agent'),
+                 ('--unset', 'priority_per'), ('--priority', '-', '--priority-by', '-'),
+                 # a sort pin only: plan_set rejects an unset of a required field
+                 ('--unset', 'priority', '--unset', 'priority_by'))
+        for flags in moves:
+            with self.subTest(flags=flags):
+                self.assertEqual(policy.sort('set', argv(*flags), owner), ['set-price-over-owner'])
+        for flags in (('--priority', '2'), ('--priority', '-'), ('--unset', 'priority')):
+            with self.subTest(flags=flags):
+                self.assertEqual(policy.sort('set', argv(*flags), owner), ['set-price-owner'])
+        for flags in moves[:3]:
+            with self.subTest(blocked=flags):
+                self.assertEqual(policy.sort('set', argv(*flags), held), ['set-price-owner'])
+                self.assertEqual(policy.sort('set', argv(*flags), None), ['set-price-owner'])
+        self.assertEqual(policy.sort('set', argv('--unset', 'resume'), owner), ['set-price-owner'])
+        # the guard's strictest sort, no record read: an owner-only row
+        given = argv('--unset', 'priority', '--unset', 'priority_by')
+        self.assertEqual(policy.top_only(policy.sort('set', given, None)), ['set-price-owner'])
+
+    def test_a_lead_moving_the_owners_price_bare_is_told_the_form_that_passes(self):
+        """policy.lead_price_form: a usage text only when the same `set` naming `priority_by` would
+        pass for this role, so it never names a form the caller is refused on; a cleared priority
+        is told the clear form alone (an unset of a required field never passes plan_set)."""
+        owner = record(priority='3', priority_by='owner')
+        held = record(priority='3', priority_by='owner', state='blocked', blocked_on='owner',
+                      owner_ask='which one?')
+
+        def form(role, rec, *flags):
+            given = policy.read_argv(words('set', 'FOO', *flags)).given
+            return policy.lead_price_form(role, 'set', 'FOO', given, rec)
+        self.assertEqual(form('coordinator', owner, '--priority', '2'), policy.PRICE_BY_FORM % 'FOO')
+        for flags in (('--priority', '-'), ('--unset', 'priority')):
+            with self.subTest(flags=flags):
+                self.assertEqual(form('coordinator', owner, *flags), policy.CLEAR_FORM % 'FOO')
+        self.assertIsNone(form('coordinator', held, '--priority', '2'))     # the owner's hold
+        self.assertIsNone(form('coordinator', None, '--priority', '2'))     # not read
+        self.assertIsNone(form('worker', owner, '--priority', '2'))         # not a lead's
+        self.assertIsNone(form('coordinator', owner, '--unset', 'resume'))  # the owner's pause
+        self.assertIsNone(form('coordinator', owner, '--priority', '2', '--priority-by', 'owner'))
+        self.assertIn('Instead: give priority_by with the new price: agent for your own price, owner '
+                      "for the owner's word (backlog.py --priority-by, kit-records priority_by)",
+                      policy.PRICE_BY_FORM)
+        self.assertIn('Instead: clear a price with backlog.py --priority - --priority-by -',
+                      policy.CLEAR_FORM)
 
     def test_pull_block_and_close_sort_by_their_options_and_the_record(self):
         free = record()
@@ -105,8 +160,8 @@ class Sort(unittest.TestCase):
         self.assertEqual(policy.sort('retire', {}, free), ['retire'])
         self.assertEqual(policy.sort('delete', {}, held), ['close-held'])
         owner = record(priority='3', priority_by='owner')
-        self.assertEqual(policy.sort('retire', {}, owner), ['retire-priced'])
-        self.assertEqual(policy.sort('delete', {}, owner), ['retire-priced'])
+        self.assertEqual(policy.sort('retire', {}, owner), ['retire'])   # the owner's price: a lead's
+        self.assertEqual(policy.sort('delete', {}, owner), ['delete'])
         self.assertEqual(policy.sort('close', {}, owner), ['close'])
         self.assertEqual(policy.sort('retire', {}, record(priority='3', priority_by='pm')),
                          ['retire'])
@@ -117,8 +172,8 @@ class Sort(unittest.TestCase):
     def test_what_is_not_read_counts_as_every_row_it_could_be(self):
         self.assertEqual(policy.sort(None), [n for n in roles.ACTIONS if n != 'read'])
         self.assertEqual(policy.sort('set', {'unknown': True}),
-                         ['set-text', 'set-price', 'set-price-owner', 'set-other',
-                          'set-widen-collision', 'unblock-owner'])
+                         ['set-text', 'set-price', 'set-price-owner', 'set-price-over-owner',
+                          'set-other', 'set-widen-collision', 'unblock-owner'])
         self.assertEqual(policy.sort('show', {'unknown': True}), ['read'])
         self.assertEqual(policy.sort('catch-up'), ['read'])
         self.assertEqual(policy.sort('catch-up', {'apply': True}), ['catch-up'])
@@ -130,7 +185,7 @@ class TopOnly(unittest.TestCase):
     the ones only the owner may take."""
 
     def test_the_owner_gates_are_top_only(self):
-        gates = ['set-price-owner', 'unblock-owner', 'close-held', 'retire-priced']
+        gates = ['set-price-owner', 'unblock-owner', 'close-held']
         for name in gates:
             self.assertEqual(roles.ACTIONS[name].allowed, roles.TOP, name)
         # and retarget, a rewrite of many records, not an owner gate on one
@@ -329,8 +384,8 @@ class CliRole(unittest.TestCase):
 
     def test_a_role_may_not_take_a_row_roles_py_does_not_give_it(self):
         self.seed()
-        self.ok(None, 'set', 'FOO', '--priority', '1', '--priority-by', 'owner')
-        out = self.refused('coordinator', 'set', 'FOO', '--priority', '2', '--priority-by', 'agent')
+        # clearing `resume` ends an owner's pause: the owner's alone
+        out = self.refused('coordinator', 'set', 'FOO', '--unset', 'resume')
         self.assertIn('`set-price-owner` (risk medium)', out)
         self.assertIn("this session's role is coordinator", out)
         self.ok('coordinator', 'set', 'FOO', '--scope', 'tools/y.py')
@@ -451,6 +506,8 @@ class RequestOf(unittest.TestCase):
         self.assertIn('`unblock-owner`', top('unblock'))
         self.assertIn('a subagent never takes it', top('close', reason='r'))
         self.assertIn('`set-price-owner`', top('set', priority=2))
+        self.assertIn('`set-price-owner`', top('set', priority_by='agent'))
+        self.assertIn('`close-held`', top('delete', why='w'))
         for verb, params in (('add', {'summary': 's'}), ('set', {'body': 'b'}), ('set', {'add_scope': ['a']}),
                              ('unblock', {'on': 'item:BAR'}), ('block', {'on': ['deliberate'], 'reason': 'r'}),
                              ('release', {'reason': 'r'})):

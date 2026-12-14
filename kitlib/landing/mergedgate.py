@@ -1,5 +1,6 @@
-"""A landing's merged gate (docs/gate-landing.md "Landing", steps 2b and 7): where it runs (main
-or a load node) and the run, fresh or full when the change needs it. The mixin MergedGate of
+"""A landing's merged gate (docs/gate-landing.md "Landing", steps 2b and 7): where it runs (main,
+GitHub Actions for a kit landing, or a load node) and the run, fresh or full when the change needs
+it. The mixin MergedGate of
 kitlib.landing.lander.Lander: it holds no state of its own; every attribute is
 Lander.__init__'s.
 """
@@ -10,6 +11,7 @@ from kitlib.lock import kinds as lockkinds
 from kitlib.lock.store import LockError
 from kitlib.records import gate_ok
 from kitlib.records import place
+from kitlib.landing import cigate
 from kitlib.landing.checks import _what
 
 
@@ -31,9 +33,12 @@ class MergedGate(object):
         return self.node_route
 
     def plan_route(self):
-        """Step 2b, before the booking: where the merged gate runs (landroute.plan), its line said
-        unless it is quiet. A test's merged gate always gates here. A plan that raises gates here
-        too, said as `gating here: the load-node plan failed: <error>`."""
+        """Step 2b, before the booking: where the merged gate runs, its line said unless it is
+        quiet. A kit landing asks GitHub Actions first (actions_route); else, or when that is
+        quiet, landroute.plan. A test's merged gate always gates here. A plan that raises gates
+        here too, said as `gating here: the load-node plan failed: <error>`."""
+        if self.actions_route():
+            return
         lr = self.routes()
         try:
             self.route = lr.plan(self.root, place.repo_name(self.cfg, self.root),
@@ -47,9 +52,37 @@ class MergedGate(object):
         if line:
             self.say(line)
 
+    def actions_route(self):
+        """Step 2b's first question (cigate.plan): True when it decided, the route set and its
+        line said (`gating on GitHub Actions: ...`, or `gating here: <why>` for a kit landing
+        that cannot gate there); False when it is quiet (not the kit, a test's merged gate, no
+        kit-land workflow at the base) and the load-node plan decides. A plan that raises gates
+        here, said as `gating here: the GitHub Actions plan failed: <error>`."""
+        try:
+            got, why = cigate.plan(self.root, self.cfg, self.expect_main,
+                                   merged_gate_fn=self.merged_gate_fn, staging=self.staging)
+        except Exception as e:      # noqa: BLE001 - nothing booked or changed yet: gate on main
+            got, why = None, 'the GitHub Actions plan failed: %s' % _what(e)
+        if got is None and why is None:
+            return False
+        self.route = got
+        self.say(cigate.route_line(got) if got is not None else 'gating here: %s' % why)
+        return True
+
     def on_node(self):
         """True while the merged gate is routed to a load node."""
         return self.route is not None and self.route.node is not None
+
+    def on_actions(self):
+        """True while the merged gate is routed to GitHub Actions: its route has no node, so a
+        load node named as the mark is never taken for it."""
+        return self.route is not None and self.route.node is None \
+            and self.route.where == cigate.MARK
+
+    def remote_gate(self):
+        """True while the merged gate is routed away from main (a load node or GitHub Actions):
+        the landing then books one cpu slot for its own work."""
+        return self.on_node() or self.on_actions()
 
     def gate_facts(self):
         """{gate_once, escalated} for the land records (kitlib.gate.result build): gate_once is
@@ -107,6 +140,10 @@ class MergedGate(object):
             return G.Outcome(G.REFUSED, ['REFUSED: %s' % refusal])
         if self.merged_gate_fn is not None:
             return self.merged_gate_fn(self)
+        if self.on_actions():
+            out = self.actions_gate()
+            if out is not None:
+                return out
         if self.on_node():
             out = self.node_gate()
             if out is not None:
@@ -175,6 +212,30 @@ class MergedGate(object):
                           'here (%s)' % (self.expect_main[:10], kind, self.booked_kind, kind,
                                          _what(e)))
 
+    def actions_gate(self):
+        """Step 7 for a landing routed to GitHub Actions: cigate.run's Outcome, or None once it
+        fell back to main (no run started, or the route no longer holds at the turn; rebook_here
+        booked main's full run). Any other exception goes on up (recover: NOT LANDED). The
+        machine lock not giving the full run: a FAILED Outcome."""
+        from kitlib.loadnode.landroute import Fallback
+        try:
+            return cigate.run(self.root, self.tree, self.cfg, self.merge, self.expect_main,
+                              self.full, self.say, git_env=self.git_env)
+        except Fallback as e:
+            why = e.why
+        return self.fall_back(why)
+
+    def fall_back(self, why):
+        """rebook_here(why): None once main's full run is booked, or a FAILED Outcome when the
+        machine lock does not give it."""
+        try:
+            self.rebook_here(why)
+        except LockError as e:
+            line = ("the machine lock did not give main's merged gate its full %s run: %s"
+                    % (self.cfg.section('gate')['kind'], e.message))
+            return G.Outcome(G.FAILED, [line], verdict=line, results=[])
+        return None
+
     def node_gate(self):
         """Step 7 for a node-routed landing: the land job's Outcome (landroute.run_on_node), or
         None once it fell back to main (rebook_here booked main's full run): the tip's --full or
@@ -208,13 +269,7 @@ class MergedGate(object):
                                       staging=self.staging_gate())
             except lr.Fallback as e:
                 why = '%s (nothing ran on load node %s)' % (e.why, node.name)
-        try:
-            self.rebook_here(why)
-        except LockError as e:
-            line = ("the machine lock did not give main's merged gate its full %s run: %s"
-                    % (kind, e.message))
-            return G.Outcome(G.FAILED, [line], verdict=line, results=[])
-        return None
+        return self.fall_back(why)
 
     def main_gate(self):
         """Step 7 on main: the merged gate in the landing's slot (runner.merged_gate)."""

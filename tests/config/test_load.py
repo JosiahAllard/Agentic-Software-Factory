@@ -338,6 +338,27 @@ class SectionFileTest(TreeCase):
         self.assertEqual(cfg.section_file('gate'), 'tools/gate.json')
         self.assertIs(cfg.section('gate')['worktree_guard'], True)
 
+    def test_a_sections_load_reads_only_the_sections_named(self):
+        """load(sections=...), the backlog store's read (store_live.STORE_SECTIONS): a file another
+        section names is never read, so a merge's conflict markers in it stop nothing; a section
+        named is still checked whole, and one not read is a KeyError, never its defaults."""
+        files = {'tools/tt.json': '{\n<<<<<<< HEAD\n}\n'}
+        root = self.tree({'backlog': {'store': 'main'}, 'tool_tests': 'tools/tt.json'}, files).root
+        with self.assertRaises(config.ConfigError):
+            config.load(root)                       # the whole load still refuses
+        cfg = config.load(root, sections=('repo', 'backlog'))
+        self.assertEqual(cfg.written('backlog', 'store'), 'main')
+        for read in (cfg.section, cfg.raw, cfg.has, cfg.section_file, lambda n: cfg.written(n, 'mentions')):
+            with self.assertRaises(KeyError):
+                read('tool_tests')
+        with self.assertRaises(KeyError):
+            cfg.hook()
+        bad = self.tree({'backlog': {'nope': 1}, 'tool_tests': 'tools/tt.json'}, files).root
+        with self.assertRaises(config.ConfigError) as cm:
+            config.load(bad, sections=('backlog',))
+        self.assertIn('nope', str(cm.exception))
+        self.assertNotIn('tt.json', str(cm.exception))
+
 
 class DuplicateKeyTest(TreeCase):
 

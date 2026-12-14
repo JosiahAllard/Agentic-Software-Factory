@@ -6,7 +6,9 @@ transport.
 Nothing here prints, parses arguments or exits.
 
 The submodules: pagecheck (what a published page's HTML may hold: one check, refused whole, never
-stripped) and todosteps (an owner to-do's steps as PowerShell, and the to-do refusals). The
+stripped), todosteps (an owner to-do's steps as PowerShell, and the to-do refusals) and
+attachcheck (what a file attached to a question, to-do or approval may be: its type, size, name
+and signature, and the local paths a text names). The
 constants the hub's api, client, tools and MCP server share are below: BASE, WAIT_MAX_S,
 QUESTION_CLASSES, AGENT_STORY_STATUSES, HANDOFF_KINDS, MAX_FILES, MAX_CONTENT_BYTES, OWNER_ONLY.
 

@@ -1,15 +1,18 @@
 """kitlib.hubsite.cli.common: what the tools/hub.py verbs share. TOOL is the tool's path,
 START and OPEN its start and pairing commands; the hub client of a verb (hub), its printed
-lines (put, show, listed, wrote) and the bodies it posts.
+lines (put, show, listed, wrote) and the bodies it posts, with the files it attaches (attach).
 """
 import json
+import os
 
 from kitlib import hubvalidate
+from kitlib.hubvalidate import attachcheck
 from kitlib.hubclient import client, localask, scrub, settings
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubsite import selfrestart
 
+ATTACH_ROUTE = '/attachments'      # kitlib.hubsite.attachments.PATH, below hubvalidate.BASE
 TOOL = selfrestart.HUB_TOOL
 START = 'python "%s" serve' % TOOL
 OPEN = 'python "%s" open' % TOOL
@@ -89,6 +92,37 @@ def wrote(a, out, got, line):
             lines.append(hubvalidate.format_line(hubvalidate.Finding(
                 *[str(w.get(k) or '') for k in hubvalidate.Finding._fields])))
     return show(a, out, got, lines)
+
+
+def attach(hub, paths, role):
+    """The [{name, id}] of the files `paths` (--attach), uploaded as `role` (kitlib.hubsite
+    .attachments), or None when there are none. Each is checked by its name, type and size
+    (attachcheck) before any is sent: ServeError (REFUSED) for a file that cannot be attached."""
+    if not paths:
+        return None
+    if len(paths) > attachcheck.MAX_ITEM:
+        raise huberrors.ServeError('%d files to attach: an item takes at most %d'
+                                   % (len(paths), attachcheck.MAX_ITEM))
+    files = []
+    for path in paths:
+        name = os.path.basename(path)
+        why = attachcheck.name_error(name)
+        if why:
+            raise huberrors.ServeError('cannot attach %s: %s' % (path, why))
+        try:
+            size = os.path.getsize(path) if os.path.isfile(path) else None
+        except OSError as e:
+            raise huberrors.ServeError('cannot read the attachment %s: %s' % (path, type(e).__name__))
+        if size is None:
+            raise huberrors.ServeError('cannot attach %s: it is not a file' % path)
+        why = attachcheck.size_error(name, size)
+        if why:
+            raise huberrors.ServeError('cannot attach %s: %s' % (path, why))
+        files.append((path, name, size))
+    return [{'name': name, 'id': hub.upload(ATTACH_ROUTE, role, localask.UPLOAD_TYPE,
+                                            client.file_chunks(path, size), size,
+                                            query={'name': name}).get('id')}
+            for path, name, size in files]
 
 
 def text_of(path, what):

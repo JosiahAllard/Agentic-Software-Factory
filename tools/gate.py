@@ -51,6 +51,12 @@
       docs/gate-run.md "An external run"): 0 imported, 1 the run's latest attempt failed, 4
       refused (nothing imported), 7 no finished run within S seconds (default 3600). It books
       nothing on this machine and takes no run id, URL or file
+  gate.py land-job -C DIR --tag TAG
+      a kit landing's merged gate on a GitHub Actions runner (the owner's kit-land workflow runs
+      it; kitlib.loadnode.landgate.ci_job, docs/gate-landing.md "A kit landing's merged gate on
+      GitHub Actions"): the merge TAG names, checked out at DIR, gated against the base it names
+      by this kit, which must be that base, clean; on a pass its gate-OK record written there.
+      0 passed, 1 failed, 4 refused, or the gate's own code
   gate.py allow BRANCH --runs N --why TEXT [-C DIR]
       allow BRANCH N gate runs in all, past the branch gate budget (kitlib.gate.budget; a branch
       gate is refused (4) before booking one more): the coordinator's call, never the builder's
@@ -293,6 +299,22 @@ def do_external(argv):
     return emit(externalmod.take(root, tip, a.wait, ghactions.Actions(), say=say))
 
 
+def land_job_parser():
+    p = Parser(prog='gate.py land-job',
+               description="A kit landing's merged gate on a GitHub Actions runner "
+                           '(docs/gate-landing.md "A kit landing\'s merged gate on GitHub '
+                           'Actions").')
+    p.add_argument('-C', dest='root', required=True, help='the checkout at the merge')
+    p.add_argument('--tag', required=True, help='kit-land/<mode>/<base>/<merge>')
+    return p
+
+
+def do_land_job(argv):
+    a = land_job_parser().parse_args(argv)
+    from kitlib.loadnode import landgate
+    return landgate.ci_job(os.path.abspath(a.root), a.tag, say)
+
+
 def allow_parser():
     p = Parser(prog='gate.py allow',
                description='Allow BRANCH more gate runs than the branch gate budget gives '
@@ -378,6 +400,8 @@ def main(argv):
             return do_allow(argv[1:])
         if argv[:1] == ['external']:
             return do_external(argv[1:])
+        if argv[:1] == ['land-job']:
+            return do_land_job(argv[1:])
         if argv[:1] == ['stop']:
             return do_stop(argv[1:])
         a = gate_parser().parse_args(argv)

@@ -1,0 +1,29 @@
+name: kit-gate
+on:
+  push:
+    branches: ['kit/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: gate
+        env:
+          KIT_PINNED: live
+        run: python tools/gate.py -C .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: kit-gate-ok
+          path: .git/kit-gate-ok/${{ github.sha }}.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7

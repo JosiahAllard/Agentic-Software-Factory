@@ -5,6 +5,7 @@ from kitlib import hubvalidate
 
 from .apibase import (OWNER, _fields, _invalid, _pin, _session_from, _text, _typed, _via)
 from .apipark import _park_now, _unpark_now
+from . import attachments
 from .apirecord import _bound, _creator, _still_open, _withdrawn
 
 
@@ -35,9 +36,11 @@ def questions_add(api, req):
     (_class) is required. A bound question parks its record (park_item: blocked on the owner
     until it is answered), off the request when the server runs it later. A class-only question
     whose `refs` name a record pulled in a configured repository is stored, with a warning that
-    the record goes on unparked (_pulled_refs)."""
+    the record goes on unparked (_pulled_refs). Its `attachments` are bound as it is written,
+    and a local file its title, context or options name unattached is a warning
+    (attachments.add)."""
     b = _fields(req, ('repo', 'from', 'title', 'context', 'options', 'recommended', 'refs',
-                      'urgent', 'story', 'record', 'class'), required=('title',))
+                      'urgent', 'story', 'record', 'class', 'attachments'), required=('title',))
     for name in ('repo', 'from', 'title', 'context', 'story'):
         _text(b, name)
     # the session the answer goes back to: a launcher session key, read now; required
@@ -48,7 +51,10 @@ def questions_add(api, req):
         b['record'] = _bound(api, b['record'])
     b.setdefault('options', [])
     b.update(status='open', asked_at=api.clock())
-    out = api.add('questions', b, req)
+    texts = [('title', b['title']), ('context', b.get('context'))] + [
+        ('options', o.get(k)) for o in b['options'] if isinstance(o, dict)
+        for k in ('label', 'description')]
+    out = attachments.add(api, 'questions', b, req, texts)
     if 'record' in b:
         return _park_now(api, out['id'], out, _via(req))
     for rid in _pulled_refs(api, b.get('refs')):

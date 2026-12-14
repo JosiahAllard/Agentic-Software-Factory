@@ -143,13 +143,6 @@ class PublishTest(StoreCase):
             self.publish()
         self.assertEqual(at_rename, [(artifacts.PAYLOAD, True), (artifacts.MANIFEST, True)])
 
-    def test_a_long_stream_is_never_read_past_one_byte_beyond_its_size(self):
-        reader = Reader(b'x' * (300 << 10))
-        with self.assertRaises(artifacts.PublishRefused):
-            self.publish(stream=reader, size=100 << 10, sha256=sha(b'x' * (100 << 10)))
-        self.assertLessEqual(sum(n for n in reader.asked), (100 << 10) + 1)
-        self.assertTrue(all(0 < n <= artifacts.CHUNK for n in reader.asked), reader.asked)
-
     def test_a_file_over_the_cap_is_refused_before_its_stream_is_read(self):
         reader = Reader(b'x')
         with self.assertRaises(artifacts.PublishRefused) as cm:

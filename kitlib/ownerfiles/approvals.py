@@ -1092,9 +1092,11 @@ class Verifier(object):
         return True, ''
 
 
-def request(client, repo, title, head, files, reason=None, record=None, branch=None):
+def request(client, repo, title, head, files, reason=None, record=None, branch=None,
+            attachments=None):
     """Add a request for the owner (POST ROUTE, the agent's) and answer the server's reply; the
-    client's errors propagate. `files` as new_doc takes them; `record` the {repo, id} it binds."""
+    client's errors propagate. `files` as new_doc takes them; `record` the {repo, id} it binds;
+    `attachments` the [{name, id}] of its uploaded files (kitlib.hubsite.attachments)."""
     body = {'repo': repo, 'title': title, 'head': head, 'files': files}
     if reason is not None:
         body['reason'] = reason
@@ -1102,6 +1104,8 @@ def request(client, repo, title, head, files, reason=None, record=None, branch=N
         body['record'] = record
     if branch is not None:
         body['branch'] = branch
+    if attachments:
+        body['attachments'] = attachments
     return client.post(ROUTE, AGENT, body)
 
 

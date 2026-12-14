@@ -44,7 +44,7 @@ class LiveStoreRootTest(unittest.TestCase):
     def test_cfg_is_loaded_when_not_given(self):
         with live((None, None, None)), mock.patch('kitlib.config.load', return_value=Cfg('s')) as ld:
             self.assertEqual(store_live.live_store_root('R'), ('R', None))
-        ld.assert_called_once_with('R')
+        ld.assert_called_once_with('R', sections=store_live.STORE_SECTIONS)
 
     def test_an_unreadable_kit_json_raises(self):
         with mock.patch('kitlib.config.load', side_effect=ConfigError('bad')):

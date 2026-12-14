@@ -1309,7 +1309,9 @@ class StaleMarkShown(ClassifyCase):
 
     def test_a_mark_that_holds_is_shown_with_its_clear_line(self):
         path = self.workstream('open')
-        self.write_marks(self.record('open', path))
+        # a mark a second after the work: before Python 3.13 Windows' time.time() can read a
+        # tick (15.6 ms) behind the mtime of a file written just before it
+        self.write_marks(self.record('open', path, at=time.time() + 1))
         rc, out, data = self.run_classify()
         row = self.row(data, path)
         self.assertEqual(row['class'], 'C', row)

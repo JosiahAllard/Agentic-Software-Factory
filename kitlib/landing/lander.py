@@ -7,17 +7,21 @@
   2  refusals    not the main checkout, HEAD not on main, no such branch, a branch is main,
                  more branches than "landing".batch_max (read from the config at the main
                  checkout's HEAD): REFUSED, nothing changed
-  2b route      where the merged gate (7) will run, main or a load node, chosen before the
-                 booking (kitlib.loadnode.landroute.plan; docs/load-nodes.md "A landing's merged
-                 gate on a node"), its `gating here: ...` or `gating on load node ...` line said
-                 unless it is quiet (a kit checkout, no registry, no node opted in)
+  2b route      where the merged gate (7) will run, main, GitHub Actions or a load node, chosen
+                 before the booking: a kit landing asks kitlib.landing.cigate.plan first
+                 (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions"), then
+                 kitlib.loadnode.landroute.plan (docs/load-nodes.md "A landing's merged gate on a
+                 node"); its `gating here: ...`, `gating on GitHub Actions: ...` or `gating on
+                 load node ...` line said unless it is quiet (a kit checkout with no kit-land
+                 workflow at the base, no registry, no node opted in)
   3  turn        ONE booking in the machine lock (kitlib.lock.run.book): a gate run of the
                  config's "gate".kind, as its land kind when the kinds table has one
                  (Lander.land_kind: land-<kind>-staging for a staging landing's compile-only
                  merged gate, land-test-staging 2 cores; else land-<kind>, land-test 4 cores),
                  for <repo>/<branch[+branch...]>, holding the resource
                  `landing:<git common dir>` at priority "land" ("The queue" below); routed to a
-                 node, with cores=1 (the landing's own work; the node runs the gate). At once, or
+                 node or GitHub Actions, with cores=1 (the landing's own work; the gate runs
+                 there). At once, or
                  waited for up to --wait seconds (default "landing".wait_s); not given: the lock's
                  code and a NOT RUN line, nothing changed. The merged gate (7) runs in this slot
                  and books nothing more, unless a node-routed landing falls back to main (7)
@@ -107,6 +111,10 @@
                  in it as above. Else the land job runs it there (landroute.run_on_node, docs
                  included): a pass is this step's green; any other end is NOT LANDED, never
                  gated again on main, and so is any exception.
+                 Routed to GitHub Actions (2b): main gates it instead, as above, when the route
+                 no longer holds at the turn or no run of the landing's tag started
+                 (cigate.run's Fallback); a run that started and did not end in a record main
+                 takes is NOT LANDED, never gated again on main.
                  The base's config (step 4, follow) names another "gate".kind than step 3
                  booked: on main, `the base <b> books "gate".kind <k>, not <k0> ...`, the slot
                  released first, then the base's kind booked at its own size with no wait limit
@@ -124,7 +132,7 @@
   8  record      green: the gate-OK record for the merge commit (pre-push reads it), its
                  config_rev the base, its `full` whether the merged gate ran --full, its `mode`
                  "docs" when it ran only the docs-only steps, its `ran_on` the node, host key
-                 and job when the gate ran on a load node
+                 and job when the gate ran on a load node or GitHub Actions
   9  push        `git push <remote> <merge>:refs/heads/<main>` from the main checkout, never
                  forced. Someone pushed <remote>/<main> to a commit without the merge while the
                  gate ran: the push is refused, NOT LANDED (FAILED, `nothing landed`), the lock
@@ -508,14 +516,14 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         budget: a gate run of the config's "gate".kind (its land kind: land_kind) for
         <repo>/<branches>, holding the
         resource queue_key(<git common dir>) at priority "land"; with cores=1 when the plan
-        routed the merged gate to a load node. The merged gate runs in this slot (self.slot), or
-        a node-routed landing's fallback books again (rebook_here). Raises
+        routed the merged gate to a load node or GitHub Actions (remote_gate). The merged gate
+        runs in this slot (self.slot), or a routed landing's fallback books again (rebook_here). Raises
         kitlib.lock.store.LockError when the lock does not give it, and landing.LockError when the
         landing lock's place cannot be worked out."""
         self.lock = landing.LandingLock.for_config(self.root, self.cfg, **self.lock_kw)
         wait_s = self.wait_budget()
         self.deadline = time.monotonic() + wait_s
-        self.book_slot(wait_s, cores=1 if self.on_node() else None)
+        self.book_slot(wait_s, cores=1 if self.remote_gate() else None)
 
     def land_kind(self, kind):
         """The lock kind a landing of "gate".kind `kind` books, by the mode its merged gate runs
@@ -561,9 +569,10 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         self.say(self.slot.held_text())
 
     def rebook_here(self, why):
-        """A node-routed landing's merged gate falls back to main after its booking: says
-        `gating here: <why>`, releases the 1-slot run first (booking the full kind while holding
-        it may wait on itself: a kind of every slot, an owner whole hold, a gpu pool), then books
+        """A routed landing's merged gate (a load node, GitHub Actions) falls back to main after
+        its booking: says `gating here: <why>`, releases the 1-slot run first (booking the full
+        kind while holding it may wait on itself: a kind of every slot, an owner whole hold, a
+        gpu pool), then books
         the full kind as book_turn does, with no wait limit. The landing lock file stays held, so
         no other landing merges meanwhile; the next landing in the queue may book, and it gives
         the turn back (yield_turn). Raises LockError."""
@@ -621,7 +630,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         booking again, rebook_here): else each waits for the other until this landing's --wait
         runs out. Its run is released and booked again, behind the holder, waiting for what is
         left (`left`) of the --wait budget, with one cpu slot again when its merged gate is routed
-        to a load node. Its line is said once per holder: the new booking may be granted at once
+        to a load node or GitHub Actions. Its line is said once per holder: the new booking may be granted at once
         (a backfill, the holder's start being far off) and given back again at the next look,
         one look (poll_s) apart (take). A queue that cannot be read: False. Raises LockError (the
         new booking)."""
@@ -644,7 +653,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
                      'booking again behind it, waiting up to %d s'
                      % (', '.join(map(str, branches)), left))
         self.drop_slot(0, 'done')
-        self.book_slot(left, cores=1 if self.on_node() else None)
+        self.book_slot(left, cores=1 if self.remote_gate() else None)
         return True
 
     def held_by(self, rec):
@@ -910,7 +919,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             if out is not None:
                 return out
             left = (self.deadline or 0) - time.monotonic()
-            self.book_slot(max(0, int(left)), cores=1 if self.on_node() else None)
+            self.book_slot(max(0, int(left)), cores=1 if self.remote_gate() else None)
 
     def wait_folded(self):
         """A submitted landing folded into a landing that still runs, its slot released: a look

@@ -19,7 +19,7 @@ from kitlib.backlog.errors import Refusal
 import kitlib.config as kconfig
 from kitlib.config.types import ConfigError
 from kitlib.content import generated, oncommit
-from kitlib.gate import detect, reuse, runner, strict_defaults
+from kitlib.gate import detect, ghactions, reuse, runner, strict_defaults
 from kitlib.gate import rerun
 from kitlib.landing import carry, verdicts
 from kitlib.gate import steps as S
@@ -324,7 +324,9 @@ class Checks(object):
                 % (self.expect_main[:10], self.base_branch))
 
     def gate_advice(self, branch, tip):
-        """What gates `branch`'s tip: `gate that tip first: <gate_command>`. When
+        """What gates `branch`'s tip: `gate that tip first: <gate_command>`, and, where the base
+        the ref ghactions.fetch trusts (ghactions.workflow_base: <remote>/<main branch>, not the
+        work base) has the pipeline workflow, `gate.py external` too (external_advice). When
         the kit lands itself (oncommit.is_kit) the command runs the branch's own gate.py, and one
         from before records said `full` never writes it: a tip whose record lacks the key (the
         record gate_ok.verify takes, without `full`) is told to merge <remote>/<main> in first,
@@ -338,7 +340,10 @@ class Checks(object):
                         'records said `full` never writes it), then gate the merge and land '
                         'that tip: %s' % (self.cfg.remote, self.base_branch,
                                           self.expect_main[:10], branch, command))
-        return 'gate that tip first: %s' % command
+        gate_py, wt = self.gate_paths(branch)
+        return 'gate that tip first: %s%s' % (command, external_advice(
+            self.root, ghactions.workflow_base(self.cfg.remote, self.cfg.main_branch), gate_py,
+            wt))
 
     def gate_command(self, branch):
         """The command that gates `branch`'s worktree in default mode: `python "<gate.py>" -C
@@ -347,10 +352,14 @@ class Checks(object):
         gate code; docs/gate-rerun-checkout.md "The caller's checkout"), whether the running kit is a checkout or
         a plugin export; any other repository's is the running kit's. `<worktree>` stands in when
         no worktree has the branch out."""
+        return 'python "%s" -C "%s"' % self.gate_paths(branch)
+
+    def gate_paths(self, branch):
+        """(the gate.py, the worktree) of gate_command."""
         wts, _ = repo.worktrees(self.root)
         wt = next((w.path for w in wts or [] if w.branch == branch), None) or '<worktree>'
         gate_py = os.path.join(wt if oncommit.is_kit(self.root) else S.kit_live(), 'tools', 'gate.py')
-        return 'python "%s" -C "%s"' % (gate_py, wt)
+        return gate_py, wt
 
     def strict_globs(self):
         """`(globs, None)`: STRICT_DEFAULTS as STRICT_FILE holds it at the base (parse_strict;
@@ -860,3 +869,13 @@ class Checks(object):
         if bad is None:
             return 'git cannot list the commits of the branch to check owner-only paths: %s' % why
         return ownerrules.describe(rules, bad) if bad else None
+
+
+def external_advice(root, base_ref, gate_py, wt):
+    """'' where `base_ref` has no pipeline workflow (ghactions.has_workflow); else the rest of the
+    no-record advice that takes the pipeline run's record instead: `gate.py external`, run after
+    the coordinator pushes that reviewed tip (docs/gate-run.md "An external run")."""
+    if not ghactions.has_workflow(root, base_ref):
+        return ''
+    return ('; or, once the coordinator has pushed that reviewed tip, take its pipeline run\'s '
+            'record: python "%s" external -C "%s"' % (gate_py, wt))

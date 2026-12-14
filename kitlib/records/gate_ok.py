@@ -70,14 +70,17 @@ unless the caller asks for what they carry):
                 staging landing included. Never with `full` (docs/gate-landing.md "What a
                 landing re-runs and what it reuses")
 
-One more key, only on a record of a gate that ran on a load node (import_record, a branch's
-gate: docs/load-nodes.md "Gating a branch on a node"; build with `ran_on`, a landing's merged gate
-main checked with kitlib.loadnode.landgate); a record without it ran on this machine. verify()
-neither requires nor checks it:
+One more key, only on a record of a gate that ran on another machine (import_record, a branch's
+gate: docs/load-nodes.md "Gating a branch on a node", or a pipeline run's, kitlib.gate.external;
+build with `ran_on`, a landing's merged gate main checked with kitlib.loadnode.landgate); a
+record without it ran on this machine. verify() neither requires nor checks it:
 
   ran_on        {"node": its registry name, "host_key": the SHA256 fingerprint of the host key
                 main pinned for it, "job": the node job id}, written by main from its own
-                registry, never taken from the node. Its record's input_keys is always null
+                registry, never taken from the node; for a pipeline run {"node":
+                "github-actions", "host_key": "<owner>/<repo>:<workflow path>@<workflow blob>",
+                "job": "<run id>.<attempt>"}, from this machine's own lookup of the run
+                (kitlib.gate.ghactions). Its record's input_keys is always null
 
 verify() re-derives everything git can answer: the record's file name, `commit`, `tree` and
 `author` must match the repository now, and `gate_config` must match the caller's config when it
@@ -329,12 +332,18 @@ def verify_record(root, commit, kind=None, strict=False):
     whose `.kit.json` the gate ran with): `(record, None)` or `(None, why)`. A record's .git copy
     counts only when there is no record folder (no dev_drive; read). `kind`: the tested record's
     folder (KINDS) instead of the gate-OK record's. `strict`: as verify's."""
+    return verify(root, commit, config_at=config_reader(root), kind=kind, strict=strict)
+
+
+def config_reader(root):
+    """A `config_at` for verify() and import_record(): rev -> gate_config_at(root, rev), with a
+    config that cannot be read there raised as RecordError naming the rev."""
     def config_at(rev):
         try:
             return gate_config_at(root, rev)
         except ConfigError as e:
             raise RecordError('the gate config at %s: %s' % (rev[:10], e))
-    return verify(root, commit, config_at=config_at, kind=kind, strict=strict)
+    return config_at
 
 
 def verify_tested(root, commit, kind, strict=False):
@@ -636,15 +645,17 @@ def _check(root, commit, rec, gate_config=None, config_at=None, strict=False):
     return None
 
 
-def import_record(root, rec, commit, ran_on, config_at, repo_name):
-    """Take `rec`, the record a load node's `gate.py --full` wrote for the full hash `commit`
-    (the commit main pushed it), into this machine's record folder: `(path, record)` or
-    RecordError naming why not. Checked here, never taken from the node: everything verify()
-    checks with `config_at` (the hash of the gate config main's own kit reads at `config_rev`,
-    which is `commit` itself, as for any branch gate), that it is a --full pass (full_of, mode
-    "full") and that `repo` is `repo_name`. `ran_on` ({"node", "host_key", "job"}, from main's
-    registry) is added; `input_keys` is set to null, so a landing serves no step from a run on
-    another machine. A local record of the same commit is replaced, as a later pass replaces it."""
+def import_record(root, rec, commit, ran_on, config_at, repo_name, modes=('full',)):
+    """Take `rec`, the record another machine's gate wrote for the full hash `commit` (a load
+    node's `gate.py --full`, the commit main pushed it; or a pipeline run's gate, gate.external),
+    into this machine's record folder: `(path, record)` or RecordError naming why not. Checked
+    here, never taken from the other machine: everything verify() checks with `config_at` (the
+    hash of the gate config this machine's own kit reads at `config_rev`, which is `commit`
+    itself, as for any branch gate), that its mode (mode_of) is one of `modes` (the default: a
+    --full pass, full_of and mode "full") and that `repo` is `repo_name`. `ran_on` ({"node",
+    "host_key", "job"}, from this machine's own registry or run lookup) is added; `input_keys` is
+    set to null, so a landing serves no step from a run on another machine. A local record of the
+    same commit is replaced, as a later pass replaces it."""
     if not isinstance(rec, dict):
         raise RecordError('the node sent no gate-OK record')
     if not refs.is_sha(commit):
@@ -658,8 +669,13 @@ def import_record(root, rec, commit, ran_on, config_at, repo_name):
     if rec.get('config_rev') != commit:
         raise RecordError('the record for %s names config_rev %s, not the commit itself'
                           % (commit, rec.get('config_rev')))
-    if not full_of(rec) or mode_of(rec) != 'full':
-        raise RecordError('the record for %s is not from a --full gate' % commit)
+    if mode_of(rec) not in modes:
+        if tuple(modes) == ('full',):
+            raise RecordError('the record for %s is not from a --full gate' % commit)
+        names = list(modes)
+        raise RecordError('the record for %s is not from a gate of mode %s' % (
+            commit, names[0] if len(names) == 1 else '%s or %s' % (', '.join(names[:-1]),
+                                                                  names[-1])))
     if rec.get('repo') != repo_name:
         raise RecordError('the record for %s is of repository %r, not %r'
                           % (commit, rec.get('repo'), repo_name))
@@ -667,3 +683,17 @@ def import_record(root, rec, commit, ran_on, config_at, repo_name):
     out['input_keys'] = None
     out['ran_on'] = dict(ran_on)
     return write(root, out), out
+
+
+def import_checked(root, rec, commit, ran_on, repo_name, modes=('full',)):
+    """import_record() checked against the gate config this checkout's kit reads at the commit
+    (config_reader): `(path, [warnings])`, or RecordError naming why not. With no record folder
+    (no dev_drive) only the .git copy is written: its path, with a warning, as the gate itself
+    does."""
+    try:
+        path, _out = import_record(root, rec, commit, ran_on, config_reader(root), repo_name,
+                                   modes=modes)
+    except NoRecordFolder as e:             # a RecordError too: caught first
+        return legacy_path(root, commit), [
+            'the record could not go to the record folder (%s); .git copy only' % e]
+    return path, []

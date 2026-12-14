@@ -18,7 +18,7 @@ Low-level design of `kitlib/records` and `kitlib/landed`. The high-level design 
 | Path | Holds |
 |---|---|
 | `records/place.py` | The kit folder, the repo key, the log base: where each record and log goes |
-| `records/gate_ok.py` | The gate-OK record: write, read, verify |
+| `records/gate_ok.py` | The gate-OK record: write, read, verify; import one another machine wrote (`import_record` and its modes, `import_checked`) |
 | `records/landing.py` | The landing lock |
 | `records/inflight.py` | Landing in flight |
 | `records/verdict_entry.py` | A verdict-queue entry: path, parse, expired |

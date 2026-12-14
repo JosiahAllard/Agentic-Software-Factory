@@ -63,27 +63,17 @@ def repo_of(top):
 
 def import_gate_record(top, rec, commit, ran_on, repo_name):
     """Take the gate-OK record `rec` a node's gate wrote for `commit` into the record folder of
-    the checkout `top` (kitlib.records.gate_ok.import_record, checked against the gate config main
-    reads at the commit): `(path, [warnings])`; a refusal is job.RecordRefused. With no record folder (no
-    dev_drive) only the .git copy is written: its path, with a warning, as the gate itself does.
-    A record whose kit commit is not main's kit's is taken with a warning: the config hash
-    check is what refuses."""
+    the checkout `top` (kitlib.records.gate_ok.import_checked: a --full pass, checked against the
+    gate config main reads at the commit; with no record folder, the .git copy and a warning):
+    `(path, [warnings])`; a refusal is job.RecordRefused. A record whose kit commit is not main's
+    kit's is taken with a warning: the config hash check is what refuses."""
     from kitlib.gate import runner
     from kitlib.records import gate_ok
-
-    def config_at(rev):
-        try:
-            return gate_ok.gate_config_at(top, rev)
-        except runner.ConfigError as e:
-            raise gate_ok.RecordError('the gate config at %s: %s' % (rev[:10], e))
-    warnings = []
     try:
-        path, _out = gate_ok.import_record(top, rec, commit, ran_on, config_at, repo_name)
-    except gate_ok.NoRecordFolder as e:            # a RecordError too: caught first
-        path = gate_ok.legacy_path(top, commit)
-        warnings.append('the record could not go to the record folder (%s); .git copy only' % e)
+        path, warnings = gate_ok.import_checked(top, rec, commit, ran_on, repo_name)
     except gate_ok.RecordError as e:
         raise RecordRefused(str(e)) from e
+    warnings = list(warnings)
     theirs = (rec.get('kit') or {}).get('commit') if isinstance(rec.get('kit'), dict) else None
     try:
         mine = runner.kit_identity().get('commit')

@@ -48,6 +48,9 @@ ALLOWED = {
     'kitlib/dailyfull/promote.py:main_of':
         (1, 'the branch a promotion moves and the one the staging setting is read from: main '
             'itself, never the work base'),
+    'kitlib/gate/external.py:_take':
+        (1, "the pipeline workflow is the owner's file as it is on main now, staging or not "
+            '(docs/gate-run.md "An external run")'),
     'kitlib/gate/runner.py:merged_tip':
         (1, 'neither the main branch nor the work base is gated as a branch'),
     'kitlib/guard/backlogrole.py:_landed':
@@ -72,6 +75,9 @@ ALLOWED = {
         (1, 'the main branch itself; landed_branch asks staging first'),
     'kitlib/hubsite/backlog.py:main_commit':
         (1, 'the main branch when no staging branch is set (hubbacklog.staging is asked first)'),
+    'kitlib/landing/checks.py:Checks.gate_advice':
+        (1, 'the external advice reads the ref ghactions.fetch trusts the workflow of: main, '
+            'staging or not'),
     'kitlib/landing/lander.py:Lander.checkout_branch':
         (1, "the main checkout's branch, which a landing onto a staging branch never moves"),
     'kitlib/landing/merge.py:Merge.follow':

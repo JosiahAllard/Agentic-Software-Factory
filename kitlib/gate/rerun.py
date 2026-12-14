@@ -1045,34 +1045,50 @@ def scope_of(top, cls):
     return 'tests'
 
 
-def add_line(top, branch, head, classes):
-    """The `backlog.py add` line a FLAKE prints: the builder reports it; the coordinator decides
-    on filing it (skill builder, "Tests"). The summary is a short title, within plan_edit.SUMMARY_MAX
-    (the class, cut to 60 characters, and the tip); the failing test ids go into the
-    not-folded reason, which the record keeps in its body's `## Found` section. A gradle or
-    dotnet class's scope is its module or project folder (`scope`); one at the tree root (scope
-    '') takes its build files there (reports.root_files), or `none` when it has none. Each scope
-    member is its own quoted `--scope` (backlog.py takes one member a flag). Inside the double
-    quotes a `"` or backquote becomes `'` and a `$` (a nested JVM class) `.`, so no shell reads
-    them."""
-    def plain(text):
-        return text.replace('"', "'").replace('`', "'").replace('$', '.')
+def _plain(text):
+    """`text` safe inside a shell's double quotes: a `"` or backquote becomes `'`, a `$` `.`."""
+    return text.replace('"', "'").replace('`', "'").replace('$', '.')
 
+
+def name_part(text):
+    """`text` as a FLAKE record name part: letters and digits, `-` between, upper case ('' when
+    none is left). add_line's and gate.external's."""
+    return re.sub(r'[^A-Za-z0-9]+', '-', str(text)).strip('-').upper()
+
+
+def add_command(top, name, summary, scopes, branch, why):
+    """The `backlog.py add FLAKE-<name>` line a flake prints, for the builder to report and the
+    coordinator to decide on (skill builder, "Tests"): `name` (cut to 40 characters, `TEST` when
+    empty), the `summary` title, one quoted `--scope` per member of `scopes`, `--found-on` the
+    branch (`none` when there is none) and the not-folded reason `why`, which the record keeps in
+    its body's `## Found` section. The summary, scopes and reason go through _plain, so no shell
+    reads a quote, backquote or `$` in them. add_line's and gate.external's."""
+    return ('%s add FLAKE-%s --summary "%s" %s --found-on %s --why-not-folded "%s"'
+            % (kitroot.command('backlog', top), name[:40] or 'TEST', _plain(summary),
+               ' '.join('--scope "%s"' % _plain(s) for s in scopes), branch or 'none',
+               _plain(why)))
+
+
+def add_line(top, branch, head, classes):
+    """The `backlog.py add` line a FLAKE prints (add_command). The summary is a short title,
+    within plan_edit.SUMMARY_MAX (the class, cut to 60 characters, and the tip); the failing test
+    ids go into the not-folded reason. A gradle or dotnet class's scope is its module or project
+    folder (`scope`); one at the tree root (scope '') takes its build files there
+    (reports.root_files), or `none` when it has none. Each scope member is its own quoted
+    `--scope` (backlog.py takes one member a flag); a nested JVM class's `$` becomes `.`."""
     def scopes_of(c):
         if c.get('scope') is None:
             return [scope_of(top, c['cls'])]
         return [c['scope']] if c['scope'] else reports.root_files(top, c.get('runner')) or ['none']
     ids = [t for c in classes for t in c['ids']]
     cls = classes[0]['cls'].split('.')[-1]
-    name = re.sub(r'[^A-Za-z0-9]+', '-', cls).strip('-').upper()
+    name = name_part(cls)
     scopes = sorted({s for c in classes for s in scopes_of(c)})
     more = ' and %d more' % (len(classes) - 1) if len(classes) > 1 else ''
-    return ('%s add FLAKE-%s --summary "flaky: %s%s in gate.py at %s" %s '
-            '--found-on %s --why-not-folded "a flake outside this branch\'s story; it failed in '
-            'gate.py and passed its targeted rerun: %s"'
-            % (kitroot.command('backlog', top), name[:40] or 'TEST', plain(cls[:60]), more,
-               head[:10], ' '.join('--scope "%s"' % plain(s) for s in scopes), branch or 'none',
-               plain(', '.join(ids))))
+    return add_command(top, name, 'flaky: %s%s in gate.py at %s' % (cls[:60], more, head[:10]),
+                       scopes, branch,
+                       "a flake outside this branch's story; it failed in gate.py and passed its "
+                       'targeted rerun: %s' % ', '.join(ids))
 
 
 def rerun_gate(root, slug=None, log_dir=None, say=None, book_kw=None):

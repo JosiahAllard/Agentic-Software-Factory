@@ -29,6 +29,8 @@ Low-level design of `kitlib/gate`, `kitlib/loadnode` and `kitlib/dailyfull`. The
 | `gate/budget.py`, `gatecap.py`, `measure.py`, `stop.py`, `stash.py`, `caller.py`, `gitstatus.py`, `pin.py` | One concern each |
 | `gate/detached.py` | A tool's detached start: its command, its environment, the aged-file prune, the output redirect; a branch gate started detached by run id (`start_gate`) and its answer by that id (`gate_result_of`) |
 | `gate/strict_defaults.py` | The kit's default strict landing paths (owner-only) |
+| `gate/external.py` | `gate.py external`: a pipeline run's record of the tip taken in, through an adapter it is given; its checks, result record and lines (docs/gate-run.md "An external run") |
+| `gate/ghactions.py` | That adapter for GitHub Actions: the workflow contract, the `gh api` calls, the run, attempt and artifact checks |
 | `loadnode/` | `registry`, `remote`, `route`, `dispatch`, `job`, `box`, `frames`, `reply`, `mirror`, and the node's side of a gate and of a landing's gate |
 | `dailyfull/` | The run, `bisect`, `file` (the record it files), `promote` (staging to main; also the push the promotion run makes, docs/modules/staging-design.md) |
 

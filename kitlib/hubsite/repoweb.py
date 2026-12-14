@@ -10,58 +10,24 @@ page links to the host. Git runs per repository once, and again only when .git/c
 after REFRESH_S.
 """
 import os
-import re
 import time
-from urllib.parse import urlsplit
 
 from kitlib import hubbacklog
-from kitlib.git import cmd
+from kitlib.git import cmd, defaults
 
 REFRESH_S = 600
 MAX_TOP = 64
 GIT_S = 5               # each git call here; the library default is 30 s
 
-_SCP = re.compile(r'^(?:[^@/\s]+@)?([^:/\s]+):(?!//)([^\s]+)$')
-_PART = re.compile(r'^[A-Za-z0-9._-]+$')
-
-
-def _host_ok(host):
-    return host in ('github.com', 'gitlab.com') or host.startswith('gitlab.')
-
 
 def web_url(remote):
     """The https web address of the git remote URL `remote` (https, ssh:// or scp-like
     git@host:owner/repo), or None: another host, a local path, a path of other than owner/repo
-    parts (GitLab groups may nest), or text that is no URL."""
-    if not isinstance(remote, str):
+    parts (GitLab groups may nest), or text that is no URL (kitlib.git.defaults.web_repo)."""
+    got = defaults.web_repo(remote)
+    if got is None:
         return None
-    text = remote.strip()
-    if '://' in text:
-        try:
-            u = urlsplit(text)
-            host, path, scheme = (u.hostname or '').lower(), u.path, u.scheme.lower()
-        except ValueError:
-            return None
-        if scheme not in ('https', 'http', 'ssh', 'git'):
-            return None
-    else:
-        m = _SCP.match(text)
-        if not m:
-            return None
-        host, path = m.group(1).lower(), '/' + m.group(2).lstrip('/')
-    path = path.strip('/')
-    if path.endswith('.git'):
-        path = path[:-4]
-    parts = path.split('/')
-    if host.startswith('gitlab.') or host == 'gitlab.com':
-        if '-' in parts:                    # GitLab's own routes start at /-/: not part of the project
-            parts = parts[:parts.index('-')]
-        deep = True
-    else:
-        deep = False
-    if (not _host_ok(host) or len(parts) < 2 or (not deep and len(parts) != 2)
-            or not all(_PART.match(p) and p not in ('.', '..', '-') for p in parts)):
-        return None
+    host, parts = got
     return 'https://%s/%s' % (host, '/'.join(parts))
 
 

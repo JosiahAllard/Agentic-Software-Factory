@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib.landing import cigate
 from kitlib.landing import lander as land
 from kitlib.lock import queue as lockqueue
 from kitlib.lock import run as lockrun
@@ -430,6 +431,147 @@ class FallsBackToMain(NodeCase):
         [b] = self.landing_books()
         self.assertNotIn('cores', b)
         self.assertEqual(routes.names(), ['plan'])
+
+
+ACTIONS_WHY = 'the base holds %s, active on o/r' % cigate.LAND_WORKFLOW
+ACTIONS = landroute.Route(cigate.MARK, None, ACTIONS_WHY, False, [], None)
+ACTIONS_URL = 'https://github.com/o/r/actions/runs/7'
+ACTIONS_RAN_ON = {'node': cigate.MARK, 'host_key': 'o/r:%s@abc' % cigate.LAND_WORKFLOW,
+                  'job': '7.1'}
+
+
+def actions_pass(merge):
+    rec = Job(N1).land_record
+    return landroute.record_outcome(rec, merge, 'GitHub Actions as run 7.1 (%s)' % ACTIONS_URL,
+                                    ACTIONS_RAN_ON, cigate.MARK, '7.1')
+
+
+def actions_red(merge):
+    return landroute.failed_outcome(cigate.WHERE, 'the run %s: concluded failure' % ACTIONS_URL,
+                                    cigate.STARTED, node=cigate.MARK, job='7.1', url=ACTIONS_URL)
+
+
+def actions_none(merge):
+    raise landroute.Fallback('no run of %s started within 900 s' % cigate.LAND_WORKFLOW)
+
+
+def actions_broken(merge):
+    raise RuntimeError('boom')
+
+
+class OnActions(NodeCase):
+    """A kit landing's merged gate routed to GitHub Actions (docs/gate-landing.md "A kit
+    landing's merged gate on GitHub Actions"): cigate's plan decides before the load-node plan,
+    the landing books one slot while the run gates, a pass is written with its ran_on, a started
+    run's failure is NOT LANDED with no second gate, and no run started gates here in a full run.
+    cigate.plan and cigate.run are stand-ins (tests/landing/test_cigate covers them)."""
+
+    def setUp(self):
+        NodeCase.setUp(self)
+        self.checks.append(self.nothing_held)
+        self.plan_got, self.ci = (ACTIONS, None), actions_pass
+        self.ci_calls, self.plan_calls = [], []
+        for name, fn in (('plan', self.ci_plan), ('run', self.ci_run)):
+            p = mock.patch.object(cigate, name, side_effect=fn)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def ci_plan(self, root, cfg, base, merged_gate_fn=None, staging=False, **kw):
+        self.plan_calls.append((base, staging))
+        if isinstance(self.plan_got, Exception):
+            raise self.plan_got
+        return self.plan_got
+
+    def ci_run(self, root, tree, cfg, merge, base, full, say, git_env=None, **kw):
+        self.ci_calls.append((tree, merge, base, full))
+        return self.ci(merge)
+
+    def test_a_pass_on_actions_lands_with_its_ran_on_after_a_one_slot_booking(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        routes = Routes()
+        self.no_main_gate()
+        lander = self.node_lander(routes, tip)
+        out = lander.run()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.said[0], 'gating on GitHub Actions: %s' % ACTIONS_WHY)
+        [b] = self.landing_books()
+        self.assertGreater(b['said'], 0)
+        self.assertEqual((b['cores'], b['priority']), (1, 'land'))
+        self.assertEqual(routes.calls, [])          # the load-node plan is never asked
+        self.assertEqual(self.plan_calls, [(self.main, False)])
+        self.assertEqual(self.ci_calls, [(lander.tree, out.merge, self.main, False)])
+        self.assertIn('ran on GitHub Actions as run 7.1 (%s)' % ACTIONS_URL, out.lines)
+        rec, why = gate_ok.verify(self.repo.root, out.merge)
+        self.assertIsNone(why)
+        self.assertEqual(rec['ran_on'], ACTIONS_RAN_ON)
+        self.assertEqual(rec['base'], self.main)
+        self.assertTrue(out.lines[-1].startswith('LANDED kit/feature on main at %s' % out.merge))
+
+    def test_a_started_run_that_fails_is_not_landed_and_not_gated_again(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.ci = actions_red
+        self.no_main_gate()
+        out = self.node_lander(Routes(), tip).run()
+        self.assertTrue(out.lines[0].startswith('GATE FAILED on GitHub Actions: the run %s'
+                                                % ACTIONS_URL), out.lines)
+        self.assertIn('the merge is not gated again on main: the run started on GitHub Actions',
+                      out.lines)
+        self.assertIn('NOT LANDED: the merge of kit/feature was undone', out.lines[-1])
+        self.assert_untouched(out, G.FAILED)
+        self.assertEqual(len(self.landing_books()), 1)
+        self.assertFalse([s for s in self.said if s.startswith('gating here')], self.said)
+
+    def test_an_error_from_the_run_is_not_landed_and_never_a_fallback(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.ci = actions_broken
+        self.no_main_gate()
+        out = self.node_lander(Routes(), tip).run()
+        self.assertIn('NOT LANDED: RuntimeError: boom in phase gate', out.lines[-1])
+        self.assert_untouched(out, G.FAILED)
+        self.assertFalse([s for s in self.said if s.startswith('gating here')], self.said)
+
+    def test_no_run_started_gates_here_in_a_full_run(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.ci = actions_none
+        lander = self.node_lander(Routes(), tip)
+        out = lander.run()
+        self.assert_landed_here(out)
+        self.assertIn('gating here: no run of %s started within 900 s' % cigate.LAND_WORKFLOW,
+                      self.said)
+        self.assert_full_rebook(lander)
+
+    def test_a_plan_that_gates_here_books_as_before_and_asks_no_node(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.plan_got = (None, 'a staging landing gates here: GitHub Actions runs no staging mode')
+        routes = Routes()
+        out = self.node_lander(routes, tip).run()
+        self.assert_landed_here(out)
+        self.assertEqual(self.said[0], 'gating here: a staging landing gates here: GitHub Actions '
+                                       'runs no staging mode')
+        [b] = self.landing_books()
+        self.assertNotIn('cores', b)
+        self.assertEqual((routes.calls, self.ci_calls), ([], []))
+
+    def test_a_plan_that_raises_gates_here(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.plan_got = OSError('no git')
+        routes = Routes()
+        out = self.node_lander(routes, tip).run()
+        self.assert_landed_here(out)
+        self.assertEqual(self.said[0], 'gating here: the GitHub Actions plan failed: OSError: no '
+                                       'git')
+        self.assertEqual(routes.calls, [])
+
+    def test_a_quiet_plan_leaves_the_route_to_the_load_node_plan(self):
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        self.plan_got = (None, None)
+        routes = Routes()
+        self.no_main_gate()
+        out = self.node_lander(routes, tip).run()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.said[0], 'gating on load node n1: n1 has 3 cpu slots free')
+        self.assertEqual(routes.names(), ['plan', 'same_tree', 'recheck', 'run'])
+        self.assertEqual(self.ci_calls, [])
 
 
 class GivesTheTurnBack(NodeCase):

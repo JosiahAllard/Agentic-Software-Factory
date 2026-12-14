@@ -22,9 +22,11 @@ hub_client(port)  a Client of the token folder, with HUB_SITE_TIMEOUT_S per call
 
 Client(port, tokens, via=localask.VIA_CLI)
   get(path, role, query), post(path, role, body)   one call; `path` is below hubvalidate.BASE
-  upload(path, role, content_type, chunks, length, timeout)   one POST of raw bytes
+  upload(path, role, content_type, chunks, length, timeout, query)   one POST of raw bytes
                                         (localask.ask's `upload`), each socket step waiting up
                                         to `timeout` (localask.UPLOAD_TIMEOUT_S)
+file_chunks(path, size, head)           an upload's chunks: `head`, then at most `size`
+                                        bytes of the file `path`, CHUNK at a time
   listing(collection, status, repo)     the items of GET /<collection>
   pending(for_key)                      the items of GET /pending (for_key: only that session
                                         key's)
@@ -66,6 +68,7 @@ RESTART_WAIT_S = 600            # a hub down or closing this long in a row ends 
 STORE_DOWN = 'store'            # the refusal code of a hub whose store is not available
 HUB_SITE_TIMEOUT_S = 1.5        # seconds each ask of hub_client's Client waits (a session start's
                                 # check asks three times at most)
+CHUNK = 1 << 20                 # bytes file_chunks reads from a file at a time
 
 
 def exit_code(error):
@@ -76,6 +79,22 @@ def exit_code(error):
 def _path(path, query=None):
     pairs = [(k, v) for k, v in sorted((query or {}).items()) if v not in (None, '')]
     return hubvalidate.BASE + path + ('?' + urllib.parse.urlencode(pairs) if pairs else '')
+
+
+def file_chunks(path, size, head=b''):
+    """An upload's body for Client.upload: `head`, then at most `size` bytes of the file `path`
+    (a file that grew since it was hashed sends its hashed length; one that shrank sends less,
+    and the hub refuses the short body)."""
+    if head:
+        yield head
+    with open(path, 'rb') as f:
+        left = size
+        while left > 0:
+            piece = f.read(min(CHUNK, left))
+            if not piece:
+                return
+            left -= len(piece)
+            yield piece
 
 
 def part(doc_id):
@@ -126,12 +145,12 @@ class Client(object):
         return self.call('POST', path, role, {} if body is None else body)
 
     def upload(self, path, role, content_type, chunks, length,
-               timeout=localask.UPLOAD_TIMEOUT_S):
+               timeout=localask.UPLOAD_TIMEOUT_S, query=None):
         """POST `length` bytes from the iterable `chunks` as `content_type`; the answer as call
         gives it."""
         extra = {} if self.via == localask.VIA_CLI else {'via': self.via}
-        status, obj = self._ask(self.port, 'POST', _path(path), self.token(role), None, timeout,
-                                upload=(content_type, chunks, length), **extra)
+        status, obj = self._ask(self.port, 'POST', _path(path, query), self.token(role), None,
+                                timeout, upload=(content_type, chunks, length), **extra)
         if status != 200 or obj.get('ok') is False:
             raise Refused(status, obj)
         return obj

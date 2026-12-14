@@ -87,6 +87,14 @@ def _repo(p):
     p.add_argument('--repo', default=argparse.SUPPRESS)
 
 
+def _attach(p):
+    """--attach of a question's, a to-do's or an approval's add (kitlib.hubsite.cli.common.attach)."""
+    p.add_argument('--attach', action='append', default=[], metavar='FILE',
+                   help='a file the card shows, so the owner can open it remotely: an image (png, '
+                        'jpg, gif, webp), a pdf or a text file, at most 8 MiB (text 1 MiB); '
+                        'repeatable, up to 8')
+
+
 def _listed(sub, name, what, statuses=None, repo=True, since=False):
     """The parser of a verb that lists its collection when no sub-verb follows; its
     sub-parsers. `since`: the list takes --since, an ISO time with its offset (the route keeps
@@ -125,6 +133,7 @@ def _client_verbs(sub):
     x.add_argument('--refs', nargs='+', metavar='ID')
     x.add_argument('--urgent', action='store_true')
     x.add_argument('--story', metavar='S-n')
+    _attach(x)
     x.add_argument('--record', type=_record, metavar='REPO:ID',
                    help='the backlog record the question is about (checked by the hub)')
     _question_class(x, 'with no --record: what kind of question it is')
@@ -184,6 +193,7 @@ def _client_verbs(sub):
     _repo(x)
     x.add_argument('--refs', nargs='+', metavar='ID')
     x.add_argument('--urgent', action='store_true')
+    _attach(x)
     who = x.add_mutually_exclusive_group(required=True)
     who.add_argument('--from', dest='who', metavar='NAME', help='your session key or name')
     who.add_argument('--owner', action='store_true', help="the owner's own to-do")
@@ -317,6 +327,7 @@ def _client_verbs(sub):
     _repo(y)
     y.add_argument('--head', metavar='SHA', help="the base commit (default: the checkout's HEAD)")
     y.add_argument('--reason')
+    _attach(y)
     y.add_argument('--record', type=_record, metavar='REPO:ID',
                    help='the backlog record that waits on this request: the hub parks it until '
                         'the owner decides (checked by the hub)')

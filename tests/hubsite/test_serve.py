@@ -26,7 +26,7 @@ from kitlib.demosite import triage
 from kitlib.hubclient import client, scrub
 from kitlib.git import cmd as gitcmd
 from kitlib.git import repo as gitrepo
-from kitlib.hubsite import access, auth, backlog, demo, demoadmin, gitsync, httpd, selfrestart
+from kitlib.hubsite import access, attachments, auth, backlog, demo, demoadmin, gitsync, httpd, selfrestart
 from kitlib.hubsite import serve
 from kitlib.hubsite import servehealth, servesources, serveviews
 from kitlib.hubsite import reviewers, tunnel
@@ -2709,6 +2709,13 @@ class TunnelCase(ServeCase):
         self.assertEqual(r.status, 200, r.body)
         self.assertTrue(r.json()['path'].startswith(httpd.PAIR_PATH + '?code='), r.body)
         self.assertEqual(post(local.port, httpd.STRONG_PAIR_ROUTE, None, self.owner).status, 404)
+
+    def test_attachments_are_read_on_both_ports_and_uploaded_on_the_local_port_alone(self):
+        local, tunnelled = self.build().listeners
+        for lis in (local, tunnelled):
+            self.assertIn(('GET', attachments.PATH), lis.routes)
+        self.assertIn(('POST', attachments.PATH), local.routes)
+        self.assertNotIn(('POST', attachments.PATH), tunnelled.routes)
 
     def test_a_closed_hub_says_closed_of_its_tunnel_and_a_running_one_never_does(self):
         hub = self.build()

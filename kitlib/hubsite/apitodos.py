@@ -5,6 +5,7 @@ import re
 from kitlib import hubvalidate
 
 from kitlib.hubvalidate import todosteps
+from . import attachments
 from .apibase import (
     OWNER, OWNER_FROM, _SURROGATE, _agent_from, _fields, _flag, _invalid, _pin, _text, _typed,
     _via)
@@ -27,9 +28,12 @@ def todo_steps(b, judge=True):
 
 def todos_add(api, req):
     """A new open to-do. An agent's may give `record` {repo, id} (_bound, checked last): the
-    record waits on the owner until the to-do is done (park_item); the owner's takes none."""
+    record waits on the owner until the to-do is done (park_item); the owner's takes none. Its
+    `attachments` are bound as it is written, and a local file its title or detail names
+    unattached is a warning (attachments.add)."""
     owner = req.role == OWNER
-    names = ('title', 'detail', 'commands', 'steps', 'os', 'repo', 'refs', 'urgent')
+    names = ('title', 'detail', 'commands', 'steps', 'os', 'repo', 'refs', 'urgent',
+             'attachments')
     if owner:
         _no_record(req, "the owner's to-do takes no record: only an agent's to-do parks one")
     b = _fields(req, names if owner else names + ('from', 'record'), required=('title',),
@@ -44,7 +48,8 @@ def todos_add(api, req):
     if 'record' in b:               # checked last: the one part that reads a backlog
         b['record'] = _bound(api, b['record'], 'to-do')
     b.update(status='open', added_at=api.clock())
-    out = api.add('todos', b, req)
+    out = attachments.add(api, 'todos', b, req, [('title', b['title']),
+                                                  ('detail', b.get('detail'))])
     if not owner:
         field = _asks_report(b)
         if field:

@@ -1,11 +1,14 @@
 """POST /approvals/{id}/supersede and `hub.py approvals supersede`: the coordinator of the
 approval's repository marks a decided approval nobody consumed superseded, by another approval or
 by a commit on main, so it leaves pending and cannot be used (docs/hub-approvals.md
-"approvals/A-NNN"). Beside tests/hubsite/test_approvals_withdraw.py."""
+"approvals/A-NNN"); and an approval's attachments (docs/hub-records.md "Attachments"). Beside
+tests/hubsite/test_approvals_withdraw.py."""
 import datetime
+import hashlib
+import os
 import unittest
 
-from kitlib.hubsite import api
+from kitlib.hubsite import api, attachments
 from kitlib.ownerfiles import approvals
 from kitlib.hubsite.api import AGENT
 from tests.gitfixture import TempRepo
@@ -52,7 +55,8 @@ class StatusTest(unittest.TestCase):
                          (False, approvals.WHY_STATUS % approvals.SUPERSEDED))
 
 
-class SupersedeRouteTest(test_api.ApiCase):
+class RepoCase(test_api.ApiCase):
+    """An Api whose one repository, URL, has a checkout here and the coordinator key COORD."""
     @classmethod
     def setUpClass(cls):
         cls.repo = TempRepo()
@@ -69,6 +73,8 @@ class SupersedeRouteTest(test_api.ApiCase):
                            repo_name=lambda repo: COORD if repo == REPO else None)
         self.api.coordinators = lambda: {}      # never the machine's own sessions.json
 
+
+class SupersedeRouteTest(RepoCase):
     def seed(self, status='approved', at=None):
         return self.store.add('approvals', doc(at or NOW, status)).id
 
@@ -138,6 +144,32 @@ class SupersedeRouteTest(test_api.ApiCase):
         for who in (COORD, 'pm'):
             self.refused('forbidden', 'from', 'POST', *self.supersede(other, doc_id, who=who))
         self.assertIn(other, self.pending_ids())
+
+
+class AttachTest(RepoCase):
+    def request(self, **kw):
+        body = {'repo': URL, 'title': 'a draft', 'head': self.main, 'files': FILES, 'branch': 'kit/x'}
+        body.update(kw)
+        return 'POST', '/approvals', AGENT, body
+
+    def test_an_attachment_this_hub_does_not_hold_is_refused_and_nothing_is_kept(self):
+        never = hashlib.sha256(b'never uploaded').hexdigest() + '.pdf'
+        err = self.refused('invalid', 'attachments', *self.request(
+            attachments=[{'name': 'spec.pdf', 'id': never}]))
+        self.assertIn('upload it first', err['error']['message'])
+        self.assertEqual(self.store.docs('approvals'), {})
+
+    def test_a_local_file_its_title_or_reason_names_unattached_is_warned_of(self):
+        where = attachments._made(self.api)
+        local = os.path.join(where, 'render.png')
+        if any(c.isspace() for c in local):
+            self.skipTest('the temp folder has white space in its path')
+        with open(local, 'wb') as f:
+            f.write(b'\x89PNG\r\n\x1a\n')
+        obj = self.ok(*self.request(reason='see ' + local))
+        warned = [w for w in obj['warnings'] if w['code'] == attachments.CODE]
+        self.assertEqual([(w['field'], w['rel']) for w in warned], [('reason', 'approvals/' + obj['id'])])
+        self.assertIn('--attach %s' % local, warned[0]['message'])
 
 
 class SupersedeCoordinatorKeyTest(SupersedeRouteTest):

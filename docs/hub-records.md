@@ -1,4 +1,4 @@
-# Action Hub: inbox, to-dos, stories, repos, schedules, settings, demo reviewers, finding marks
+# Action Hub: inbox, to-dos, stories, repos, schedules, settings, demo reviewers, finding marks, attachments
 
 ## inbox/M-NNN
 The owner's inbox: an agent's answer to every question the owner asks in a note (on a question, a to-do or
@@ -44,6 +44,7 @@ others and does not change the count.
 | pm_ack | agent (the field keeps its old name): set once it has followed up on a done item or picked up an owner-added one; takes it off the pending list |
 | record | agent: `{repo, id}`, the backlog record an agent's to-do is about; absent or null otherwise |
 | park | hub: `{at, code, message}`, what binding the to-do did to its record, as a question's `park` (docs/hub-questions.md "A question bound to a record") |
+| attachments | the files it carries, `[{name, id, type, bytes}]` ("Attachments"); absent when there are none |
 
 A new to-do (`POST /todos`, so `hub.py todos add` and the MCP tool `hub_todo_add` alike) may also carry
 `steps`, which is not stored: `kitlib.hubvalidate.todosteps.todo_fields` (through `kitlib.hubsite.api.todo_steps`) turns each step into a command appended
@@ -282,3 +283,42 @@ does not show is `not_found`, and marking again takes the mark's `if_version`, a
 (anyone) lists the marks. Only the local owner sees a target or fix whole: any other caller, the
 tunnel included, gets each absolute path cut to `.../<its last part>`. An agent is refused `forbidden` on each write (`kitlib.hubsite.api` "Findings").
 
+## Attachments
+A question, a to-do or a file approval may carry files the owner opens on its card, locally and through
+the tunnel: `hub.py questions add`, `todos add` and `approvals add` take a repeatable `--attach <file>`
+(`kitlib.hubsite.cli.common.attach`). The MCP add tools take none. The rules are
+`kitlib.hubvalidate.attachcheck`, checked by the CLI before it sends anything and by the hub again:
+- types: an image (png, jpg, jpeg, gif, webp), a pdf, or a text (txt, md, log, json, csv, diff, patch,
+  yaml, yml); SVG and every other type are refused, as an SVG can carry script;
+- at most 8 MiB an image or a PDF, 1 MiB a text, and 8 files an item;
+- a name is a base name of 1 to 128 printable characters, with no separator, colon or leading dot.
+
+The files (`kitlib.hubsite.attachments`):
+- Upload: `POST /api/v1/attachments?name=<file name>` with the owner's or an agent's token, on the
+  local listener only, the raw bytes as `application/octet-stream`. The hub checks the type by the
+  file's signature (a text: UTF-8 with no NUL) and answers `{ok, id, bytes, type}`. The id is the
+  blob's name, `<sha256>.<ext>`, so a file uploaded twice is one blob. A refusal is `invalid` with
+  its field (`name`, `size`, `type`, `body`), or `store` when the disk refuses.
+- The item: its add takes `attachments`, `[{name, id}]`, and stores `[{name, id, type, bytes}]`. A
+  missing blob, a bad name, more than 8 and a name whose type is not the id's are refused `invalid`,
+  field `attachments`. An op approval takes none.
+- Read: `GET /api/v1/attachments?id=<id>` with the owner's or an agent's token (the page's
+  session), on the local and tunnel listeners. It is served as its type, an image as itself and a
+  text as `text/plain`, under `Content-Security-Policy: default-src 'none'; sandbox`. A PDF is served
+  as a download (`Content-Disposition: attachment`), never shown in the hub's origin. An unknown id
+  and a missing file are one `not_found`.
+- Where: `<store root>/_attachments/`, with a `.gitignore` of `*`. The git sync skips it (items are
+  synced, files are not), so a hub that has the item but not the file shows the name with "not on
+  this machine" (docs/modules/hub-design.md "State").
+- Removal: withdrawing the item removes each blob no other item names, once it is more than 24 hours
+  old. Each upload also sweeps the blobs and temp files that are more than 24 hours old and that no
+  item names. A younger blob is left for a later sweep, so a blob another add is uploading is never
+  taken. A removal that fails, or a store it cannot read, never fails the withdrawal or the upload:
+  the file waits for the next sweep. An answered or done item keeps its files.
+
+The card (`hub-cards.js` `attachBlock`) shows an image fitted to the card (a click opens it full size),
+a text as a collapsed block fetched when opened, and a PDF as a download link. An add whose title or
+text (a question's context and options, a to-do's detail, an approval's reason) names an existing
+absolute path on this machine that no attachment of the same base name carries gets a
+`local-file-unattached` warning naming `--attach`. UNC paths and paths inside a URL are never
+checked.

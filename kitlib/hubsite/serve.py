@@ -48,7 +48,8 @@ text is for the owner's console (it may name a folder):
      name, the coordinator a decided approval is for: _repo_name), then the local listener on
      settings.port with httpd.local_hosts, httpd.local_gate, httpd.pair_routes over an auth.Credentials made for
      the port that was really bound, httpd.stop_route (it sets Hub.stopping and answers this
-     process's pid and creation time; the tunnel listener never has it) and health_route. The
+     process's pid and creation time; the tunnel listener never has it), the attachment routes
+     with the upload (kitlib.hubsite.attachments.routes) and health_route. The
      Credentials keep the browser
      sessions in the token folder's sessions file for that port (auth, persist=True), so a
      paired browser stays paired when the server starts again; a file it cannot read whole is a
@@ -102,7 +103,8 @@ and a start-up that fails after one was bound closes its door. Each gets a healt
 with no tunnel, the tunnel's (fixed=True) answers fixed words only, so the tunnel's owner is
 told that a sync failed and not why. The tunnel listener has no local pairing routes, only
 httpd.strong_pair_route (an Access login asks there for a code that pairs a local browser as
-the strong owner; the code is redeemed on the local listener), and no Host rule, and its error answers are the agent's wording for the owner too (tunnel.start makes it
+the strong owner; the code is redeemed on the local listener) and the attachment reads (no
+upload), and no Host rule, and its error answers are the agent's wording for the owner too (tunnel.start makes it
 with httpd's agent_words), so none names the store folder; the local listener's rules are what
 they were with no tunnel, and it never reads the Access header.
 
@@ -205,7 +207,7 @@ from . import api as _api
 from . import jobs as _jobs
 from . import push as _push
 from . import refile as _refile
-from . import auth, demo, demoadmin, gitsync, httpd, reviewers, tunnel, view
+from . import attachments, auth, demo, demoadmin, gitsync, httpd, reviewers, tunnel, view
 from . import selfrestart, servehealth, serverepos, serveviews
 from .store import HubError, Store, StoreBusy
 
@@ -567,6 +569,8 @@ def build(settings, sources, log=None):
         notes.extend(creds.notes)
         local.gate = httpd.local_gate(creds)
         local.routes.update(httpd.pair_routes(creds))
+        # the attached files: uploaded on the local listener alone, read on both
+        local.routes.update(attachments.routes(api, upload=True))
         # the local listener's alone: the tunnel listener is never given a stop route
         stopping = threading.Event()
         local.routes.update(httpd.stop_route(creds, stopping.set,
@@ -577,6 +581,7 @@ def build(settings, sources, log=None):
             listeners.append(tunnelled)     # at once: a failure below closes its door too
             # the tunnel listener's alone: only an Access login may ask for a strong code
             tunnelled.routes.update(httpd.strong_pair_route(creds))
+            tunnelled.routes.update(attachments.routes(api, upload=False))
             # the local listener's health and Hub.tunnel say why there are no keys; the
             # tunnel's own health never does
             said = functools.partial(servehealth._tunnel_state, tunnelled, True)

@@ -56,3 +56,11 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 .cmap .cell.k-warn{background:var(--warn-soft);color:var(--warn)}.cmap .cell.k-accent{background:var(--accent-soft);color:var(--accent)}.cmap .cell.k-rec{background:var(--rec-soft);color:var(--rec)}.cmap .cell.k-ok{background:var(--ok-soft);color:var(--ok)}.cmap .cell.k-muted{background:var(--hover);color:var(--muted)}
 @media(max-width:700px){.doctree{max-height:none}.cmap{aspect-ratio:4/3}}
 .mono{font:500 .75rem var(--f-mono);font-variant-numeric:tabular-nums}
+/* Attachments (hub-cards.js attachBlock): an image fitted to the card, a text in a collapsed details, a PDF a link */
+.atts{display:grid;gap:8px;margin:8px 0}
+.att{margin:0}
+.att-img img{display:block;max-width:100%;max-height:360px;height:auto;border:1px solid var(--line);border-radius:var(--r-s);background:var(--side)}
+.att-img figcaption,.att-file{font-size:.82rem;color:var(--muted)}
+.att summary{cursor:pointer;font-size:.85rem}
+.att-text{max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:500 .78rem var(--f-mono);background:var(--side);border:1px solid var(--line);border-radius:var(--r-s);padding:8px;margin:6px 0 0}
+.att.gone{font-size:.82rem;color:var(--muted)}

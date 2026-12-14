@@ -28,6 +28,7 @@
         d.repo ? el("span", {class:"chip", text: op && d.repo === "*" ? "any repository" : String(d.repo)}) : null, d.created_at ? el("span", {text: "asked " + when(d.created_at)}) : null),
       el("h2", {text: d.title ? String(d.title) : "(untitled)"}),
       d.reason ? el("p", {class:"ctx", text: String(d.reason)}) : null,
+      attachBlock(d),
       ...body,
       pending ? el("div", {class:"act"}, ...btns, status)
         : el("p", {class:"status", role:"status", text: (APPROVAL_SAID[d.status] || String(d.status || "Decided")) + (d.decided_at ? " " + when(d.decided_at) : "") + "."}));
@@ -57,6 +58,7 @@
     );
     const parts = [head, el("h2", {text: d.title || "(untitled)"})];
     if (d.context) parts.push(el("p", {class:"ctx"}, ...linkText(d.context, d.repo)));
+    parts.push(attachBlock(d));
     const replies = inboxFor(d.id);
     if (replies.length) parts.push(el("div", {class:"links"}, el("button", {class:"link", type:"button", text: (replies.some(m => !m.read) ? "New answer" : "The answer") + (replies.length > 1 ? "s (" + replies.length + ")" : "") + " in the Inbox", onclick: () => goInbox(d.id)})));
     parts.push(refsLine(d.refs, "Refs: ", ", "));
@@ -156,3 +158,68 @@
     return el("article", {class: "q " + d.status + (d.urgent ? " urgent" : ""), id: "q-" + d.id}, ...parts);
   }
 
+
+  // ---- Attachments (docs/hub-records.md "Attachments"): the files a question, to-do or approval carries, shown by kind.
+  // An image is fetched once and kept as an object URL by blob id, so a redraw loads nothing again (the answers are
+  // no-store); a text is fetched only when its details is opened; a PDF is a plain link to the read route with download,
+  // never fetched on a draw (the same-origin navigation carries the session cookie). A blob the hub does not have (items
+  // sync, files do not) shows its name with "not on this machine". draw() (hub-core.js) calls attachSweep after each draw,
+  // which revokes the object URL of every blob that draw did not show.
+  const attachUrls = new Map();       // blob id -> {url}, {gone: true} after a 404, or {busy: promise} while it loads
+  const attachTexts = new Map();      // blob id -> a promise of its text (null after a 404)
+  const attachOpen = new Set();       // the text attachments the owner opened: open again after a redraw
+  const attachUsed = new Set();       // the blob ids the draw now running showed
+  const ATTACH_GONE = "not on this machine";
+  const attachHref = id => hub.base + "/attachments?id=" + encodeURIComponent(id);
+  const attachSize = n => !Number.isFinite(n) ? "" : n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+  // The blob's answer, or null when the hub has no such file; any other refusal throws.
+  async function attachFetch(id){
+    const r = await fetch(attachHref(id), {credentials: "same-origin", cache: "no-store", redirect: "manual"});
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error("the hub server answered " + r.status);
+    return r;
+  }
+  const attachGone = a => el("p", {class:"att gone", text: a.name + ": " + ATTACH_GONE});
+  function attachImage(a){
+    const img = el("img", {alt: a.name});
+    const link = el("a", {target: "_blank", rel: "noopener", title: "Open " + a.name + " full size"}, img);
+    const box = el("figure", {class:"att att-img"}, link, el("figcaption", {text: a.name + " · " + attachSize(a.bytes)}));
+    const show = got => { if (!got) return; if (got.gone) box.replaceChildren(attachGone(a)); else { img.src = got.url; link.href = got.url; } };
+    let held = attachUrls.get(a.id);
+    if (!held) {
+      held = {busy: attachFetch(a.id).then(async r => r ? {url: URL.createObjectURL(await r.blob())} : {gone: true})
+        .then(got => { attachUrls.set(a.id, got); return got; }, () => { attachUrls.delete(a.id); return null; })};
+      attachUrls.set(a.id, held);
+    }
+    if (held.busy) held.busy.then(show); else show(held);
+    return box;
+  }
+  function attachText(a){
+    const pre = el("pre", {class:"att-text"});
+    const det = el("details", {class:"att", open: attachOpen.has(a.id)}, el("summary", {text: a.name + " · " + attachSize(a.bytes)}), pre);
+    const fill = () => {
+      if (!attachTexts.has(a.id)) attachTexts.set(a.id, attachFetch(a.id).then(r => r ? r.text() : null).catch(e => { attachTexts.delete(a.id); throw e; }));
+      if (!pre.textContent) pre.textContent = "Loading…";
+      attachTexts.get(a.id).then(t => { if (t === null) det.replaceWith(attachGone(a)); else pre.textContent = t; },
+                                 e => { pre.textContent = "Not loaded: " + why(e) + "."; });
+    };
+    det.addEventListener("toggle", () => { if (det.open) { attachOpen.add(a.id); fill(); } else attachOpen.delete(a.id); });
+    if (det.open) fill();
+    return det;
+  }
+  const attachPdf = a => el("p", {class:"att att-file"}, el("a", {href: attachHref(a.id), download: a.name, text: a.name}), " · PDF, " + attachSize(a.bytes));
+  // The attachments block of item d, or null when it has none.
+  function attachBlock(d){
+    const list = (Array.isArray(d.attachments) ? d.attachments : []).filter(a => a && typeof a.id === "string" && typeof a.name === "string");
+    if (!list.length) return null;
+    return el("div", {class:"atts"}, ...list.map(a => {
+      attachUsed.add(a.id);
+      return a.type === "image" ? attachImage(a) : a.type === "text" ? attachText(a) : attachPdf(a);
+    }));
+  }
+  // After a draw: the object URL and the text of every blob it did not show are dropped (one still loading is kept).
+  function attachSweep(){
+    for (const [id, held] of attachUrls) if (!attachUsed.has(id) && !held.busy) { if (held.url) URL.revokeObjectURL(held.url); attachUrls.delete(id); }
+    for (const id of [...attachTexts.keys()]) if (!attachUsed.has(id)) attachTexts.delete(id);
+    attachUsed.clear();
+  }

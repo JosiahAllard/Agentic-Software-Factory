@@ -2,9 +2,12 @@
 folder, and against a port nothing listens on. No test sleeps: a wait is asked for 0 seconds or
 is answered at once."""
 import os
+import shutil
 import socket
+import tempfile
 import threading
 import unittest
+from unittest import mock
 
 from kitlib import hubvalidate
 from kitlib.hubclient import client
@@ -141,6 +144,19 @@ class RefusalCase(ClientCase):
         with self.assertRaises(client.Refused) as c:
             self.hub.post('/todos/%s/ack' % client.part('../questions'), client.AGENT)
         self.assertIn(c.exception.status, (400, 404))
+
+
+class FileChunksCase(unittest.TestCase):
+    def test_the_head_then_at_most_size_bytes_in_chunks(self):
+        folder = tempfile.mkdtemp(prefix='kit-chunks-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, 'f.bin')
+        with open(path, 'wb') as f:
+            f.write(b'0123456789')
+        with mock.patch.object(client, 'CHUNK', 4):
+            self.assertEqual(list(client.file_chunks(path, 6, b'H')), [b'H', b'0123', b'45'])
+            # a file that shrank since its size was read sends what it has
+            self.assertEqual(list(client.file_chunks(path, 20)), [b'0123', b'4567', b'89'])
 
 
 class DownCase(unittest.TestCase):

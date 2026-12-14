@@ -225,7 +225,9 @@ def build(checkout, title, files, repo=None, head=None, reason=None, now=None, r
 
 
 def request(client, body):
-    """Post the request `body` (build's) for the owner (approvals.request, the agent's route) and
-    answer the server's reply: {ok, id, version, ...}. The client's errors propagate."""
+    """Post the request `body` (build's, with the caller's `attachments` when it has any) for
+    the owner (approvals.request, the agent's route) and answer the server's reply: {ok, id,
+    version, ...}. The client's errors propagate."""
     return ap.request(client, body['repo'], body['title'], body['head'], body['files'],
-                      body.get('reason'), record=body.get('record'), branch=body.get('branch'))
+                      body.get('reason'), record=body.get('record'), branch=body.get('branch'),
+                      attachments=body.get('attachments'))

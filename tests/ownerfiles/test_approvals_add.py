@@ -17,7 +17,7 @@ from kitlib import hubvalidate
 from kitlib.ownerfiles import request as ownerrequest
 from kitlib.ownerfiles import apply as consumer
 from kitlib.hubclient import client
-from kitlib.hubsite import api, auth
+from kitlib.hubsite import api, attachments, auth
 from kitlib.ownerfiles import approvals as ap
 from kitlib.hubsite.api import AGENT, BASE, OWNER
 from kitlib.hubsite.cli import common as cli_common
@@ -214,6 +214,16 @@ class TheRequest(Case):
                                                     [('README.md', self.content('x\n'))]))
         got = ownerrequest.request(self.hub.client, body)
         self.assertEqual(self.hub.approvals()[got['id']]['record'], bind)
+
+    def test_attachments_are_carried_to_the_hub(self):
+        blob = 'a' * 64 + '.png'
+        with open(os.path.join(attachments._made(self.hub.api), blob), 'wb') as f:
+            f.write(b'\x89PNG\r\n\x1a\n')
+        body = ownerrequest.build(self.repo.root, 't', [('README.md', self.content('x\n'))])
+        body['attachments'] = [{'name': 'before.png', 'id': blob}]
+        got = ownerrequest.request(self.hub.client, body)
+        self.assertEqual(self.hub.approvals()[got['id']]['attachments'],
+                         [{'name': 'before.png', 'id': blob, 'type': 'image', 'bytes': 8}])
 
     def test_request_only_posts_the_request(self):
         calls = []
@@ -509,6 +519,14 @@ class TheCommandLine(Case):
         self.assertEqual((code, out), (client.REFUSED, ''))
         self.assertTrue(err.startswith('REFUSED: an owner approval carries owner-only files '
                                        'only, and this request names src/app.py'), err)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_file_that_cannot_be_attached_posts_nothing(self):
+        code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                      '--file', 'README.md', self.content('x\n'),
+                                      '--attach', self.content('<svg/>', 'shot.svg'))
+        self.assertEqual((code, out), (client.REFUSED, ''))
+        self.assertTrue(err.startswith('REFUSED: cannot attach '), err)
         self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
 
     def test_the_hubs_refusal_is_printed_with_its_code(self):

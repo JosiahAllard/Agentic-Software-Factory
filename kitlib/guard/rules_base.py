@@ -10,6 +10,7 @@ from kitlib.host import agentname
 from kitlib import kitroot
 from kitlib.git import repo
 from kitlib.host import Decision
+from kitlib.proc.console import split_command_line
 
 from . import commands as cm
 from . import context
@@ -395,6 +396,25 @@ def ps_native_unsure(w):
     (dropped), or a blank in it and a backslash at its end (it takes in the words after it)."""
     t = w.text
     return '"' in t or not t or (t.endswith('\\') and any(c.isspace() for c in t))
+
+
+def ps_native_argv(texts):
+    """The words Windows PowerShell 5.1 hands a program for literal texts (observed); None where 7.0-7.2 may differ."""
+    parts = []
+    for t in texts:
+        wrap = any(c.isspace() and not t[:k].count('"') % 2 for k, c in enumerate(t))
+        if '\\"' in t or (wrap and t.endswith('\\')):
+            return None
+        parts.append('"%s"' % t if wrap else t)
+    return split_command_line(' '.join(parts))
+
+
+def ps_nest_unsure(cmd):
+    """True when a PowerShell line around `cmd` (nested_in, outward) holds a ps_native_unsure word."""
+    c = cmd.nested_in
+    while c is not None and not (c.shell == sh.PS and any(ps_native_unsure(w) for w in c.words)):
+        c = c.nested_in
+    return c is not None
 
 
 def tail_word(w, value):

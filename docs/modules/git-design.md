@@ -18,7 +18,7 @@ Low-level design of `kitlib/git`. The high-level design is ARCHITECTURE.md ("Lay
 
 | Path | Holds |
 |---|---|
-| `cmd.py` | `call()` and its variants, the scrubbed environment |
+| `cmd.py` | `call()` and its variants, the scrubbed environment, `windows_native_dirs` (Git for Windows' ucrt64 and mingw64 folders, current first) |
 | `repo.py`, `refs.py`, `batch.py`, `cache.py` | Detection, queries, the batched reader, the test-only memo |
 | `checkout.py`, `stray.py`, `defaults.py`, `lockplace.py` | One rule each |
 | `fake/` | The test double: object store, refs, index, work tree, diff, merge, history, remote, worktree commands |

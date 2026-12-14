@@ -97,7 +97,7 @@ subnet. The owner re-runs the script from the VM's console with the new main add
   same way with a 10 second limit (`kitlib.loadnode.dispatch.status_lines`):
   `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`
   (`gpu none` for a node that shares no gpu card), with
-  `kit V (here W)` added when the node's kit differs, or `node: NAME  STATE: detail` for a node
+  `kit V (here W)` added when the node's kit version differs, or `node: NAME  STATE: detail` for a node
   that cannot be used (unreachable, host key mismatch, no reply and the like). No registry is no
   line; a registry that cannot be used is one line saying why. `status --json` is unchanged.
 
@@ -393,16 +393,28 @@ gpu, registry `slots` 1, with scratch repositories on main and a pinned kit. Mai
 machine with other runs holding some of its cpu slots. Every node call named the node
 (`--node NAME`), except where auto is said. The node had no readable machine config, so its lock
 used its defaults: a gate-OK record there went to the `.git` copy only, and no session gate cap
-applied. No lock-window notice was seen.
+applied. No lock-window notice was seen. The proof ran in two sittings the same day. The first
+updated the node's kit once and ran every step below except the status and list reads and the
+test-suite pairs. The second, on a newer kit, read `node.py list` and `status`, updated the
+node's kit a second time, and ran the pairs.
 
 Proven live:
 
-- setup-node.sh re-run to update the kit (Setting up a node): the last dry run would change only
-  the kit, and the real run changed only the kit. Its other
+- `node.py list` (no network): exit 0, one line naming the node, `pmnode@<address>:22`, 1 slot,
+  256 MB, both scratch repositories, the host key fingerprint, and the identity file as present.
+- `node.py status`, before and after a kit update: exit 0, `ok`, cpu 2/2 free, gpu `none`, memory
+  shown, 0 jobs, kit 0.4.0. `machine_lock.py status` ended with the node's line,
+  `node: <name>  ok  cpu 2/2 free  gpu none  memory 0.5/0.9 GB free  0 running, 0 waiting`. A
+  node kit with other files but the same version adds no `kit V (here W)`: that shows only a
+  version difference.
+- setup-node.sh re-run to update the kit (Setting up a node), once in each sitting, each to a
+  newer main commit: each sitting's last dry run would change only the kit, and the real run
+  changed only the kit. Its other
   steps read as unchanged on 26.04: python3.14 (3.14.4), the `pmnode` account with no password
   and no sudo, the sshd drop-in, ufw, the `user@.service` drop-in (cpu, cpuset, io, memory, pids)
-  and linger. After the update the node took land jobs, which it does only with main's kit files.
-- `node.py status`: `ok`, gpu `none` after the update.
+  and linger. After the first update the node took land jobs, which it does only with main's kit
+  files; after the second, `kitlib.gate.reuse.kit_files_hash` read the same on the node as on
+  main.
 - `node.py run` (Running a job): the output streamed back, an `--artifact` file was copied into
   the checkout, and the command's exit code (0, and 3) was the run's.
 - `node.py follow` and `stop` (A dropped connection): with main's `node.py run` ended by its pid
@@ -414,7 +426,9 @@ Proven live:
   failing branch it exited with the gate's exit code 1, and no record was taken. A second gate of
   the same passing commit, whose own log is not kept, left the record main holds now:
   `gate_ok.verify_record` accepts it on main, with `full` true, `ran_on` naming the node, its host
-  key fingerprint and that gate's job, and `repo` the scratch repository's name.
+  key fingerprint and that gate's job, and `repo` the scratch repository's name. Its
+  `gate_config` equals main's own hash of the commit's `.kit.json` gate
+  (`gate_ok.config_hash(gate_ok.gate_config_at(root, commit))`), computed in the second sitting.
 - A landing's merged gate on a node, driven by a scratch script that called `landroute.plan`,
   `run_on_node` and `mirror.refresh` as the Lander does (land.py did not run; nothing landed):
   - with the node's kit older than main's, `run_on_node` raised `Fallback` before any job started,
@@ -425,20 +439,29 @@ Proven live:
 - The mirror refresh (The mirror of main): the push said `pushed <sha> to load node <n>'s mirror
   of main` in about half a second. A later job on the node printed the same sha for main's tip in
   its mirror.
+- The kit's `tests/loadnode` tests (`python3 -m unittest discover -s tests/loadnode -t .`) on a
+  clone of the kit, run by `node.py run --node <name>` inside the node's resource booking, against
+  the same command on main under `machine_lock.py run --node main`. One node run first (the push
+  of the clone's history), then 3 pairs in alternating order: every run, node and main, ran the
+  same 435 tests and ended OK. The node is a VM sharing main's processors, so the run times say
+  only that the node works, not what a node is worth, and are kept out of this page. An earlier
+  run of the same tests, on a kit from before the fixes to their git fake (the job worktree of a
+  bare repository) and to a registry test (a Windows path taken as absolute), ended FAILED
+  (errors=5) on the node and OK on main.
 
 Unproven live:
 
 - 24.04, and the interim releases.
-- The kit's own test suite on a node. The same 435 tests ended FAILED (errors=5) in all four node
-  runs and OK in all three runs on main. Four errors came from `tests/loadnode/test_landgate.py`,
-  where the git fake refuses the job worktree of a bare repository, and one from a registry test
-  whose identity-file check raised a `RegistryError` on the node. That the registry test takes a
-  Windows path as absolute, and that these are faults of the tests and their fakes, not of the
-  node, is inferred. Median wall time: node 21.58 s (four runs, all FAILED), main 23.30 s
-  (three runs, OK); not like-for-like, since the VM shares main's processors and main was under
-  other load.
 - `--node auto` choosing a node, for a run, a gate or a landing's `plan`: main always had more
   free cpu slots than the node's 2, so auto ran on main and `plan` said `gating here`.
+- `--node auto` passing over a node with its reason printed (`<name>: N MB memory free of 256`
+  or another named reason): auto said only `running on main: main has N cpu slots free`. The node
+  fit (its free memory was above its registry floor), so `route.choose` named no node passed over,
+  and main won on free cpu slots.
+- The lock-window start and end notices main writes for a job it runs on a node
+  (`kitlib.loadnode.job`, written on main's side for the window on the node): main's machine
+  config, read in the second sitting, has `machine_lock` set to null, so it names no notice
+  folder (`kitlib.lock.site.notice` gives None) and no notice was written.
 - A gpu kind sent to a node, and a node that shares a card.
 - Lock-window notices on a node, and a node with a readable machine config.
 - Reattach after a dropped connection (the connection was not dropped; main's run was ended).

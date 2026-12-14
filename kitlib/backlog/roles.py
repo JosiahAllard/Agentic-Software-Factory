@@ -67,10 +67,13 @@ VIA_LAND = 'via-land'      # the close is the landing tool's, not a backlog.py c
 FACTS = (OWN_PULL, VIA_LAND)
 OWN_GRANTS = tuple((role, OWN_PULL) for role in BUILDERS)
 
-# Sorting a `set`: TEXT_FIELDS set-text, other fields but priority set-other. Priority, or
-# `priority_by`, changed on a PRICED_BY_OWNER record, or a priority on one blocked on the owner,
-# set-price-owner; else a priority is set-price (1-5 alike). `blocked_on` changed on a record
-# blocked on the owner, unblock-owner. A record blocked on the owner makes pull-held and close-held.
+# Sorting a `set`: TEXT_FIELDS set-text, other fields but priority set-other. On a PRICED_BY_OWNER
+# record not blocked on the owner, a move of `priority_by` or `priority_per`, or of the priority
+# with `priority_by` given too, is set-price-over-owner (a lead's, audited); a bare priority there,
+# any price on a record blocked on the owner or not read, and clearing `resume` (the end of an
+# owner's pause) are set-price-owner; else a priority is set-price (1-5 alike). `blocked_on`
+# changed on a record blocked on the owner, unblock-owner. A record blocked on the owner makes
+# pull-held and close-held.
 TEXT_FIELDS = ('summary', 'scope', 'effort', 'body')
 PRICED_BY_OWNER = (OWNER,)
 
@@ -82,6 +85,9 @@ ACTIONS = collections.OrderedDict([
     ('set-text', Row(('set',), LOW, LEADS, OWN_GRANTS, ())),
     ('set-price', Row(('set',), LOW, LEADS, (), ())),
     ('set-price-owner', Row(('set',), MEDIUM, TOP, (), ('set-price',))),
+    # The owner's price moved by a lead naming who priced it (`priority_by` agent, or owner to
+    # relay the owner's word), or cleared with `--priority - --priority-by -`.
+    ('set-price-over-owner', Row(('set',), MEDIUM, LEADS, (), ())),
     ('set-other', Row(('set',), MEDIUM, LEADS, (), ())),
     # A pulled record's scope widened into another branch's live pull (or a path its branch
     # changed): computed by the plan (kitlib/backlog/plan_edit.py plan_set), not read from a flag.
@@ -100,8 +106,6 @@ ACTIONS = collections.OrderedDict([
     ('close', Row(('close',), MEDIUM, LEADS, tuple((r, VIA_LAND) for r in LANDERS), ())),
     # A held record: closing, retiring or deleting it is TOP's (the owner added delete).
     ('close-held', Row(('close', 'retire', 'delete'), HIGH, TOP, (), ('close', 'retire', 'delete'))),
-    # A record the owner priced (`priority_by: owner`), not held: retiring or deleting it is TOP's.
-    ('retire-priced', Row(('retire', 'delete'), MEDIUM, TOP, (), ('retire', 'delete'))),
     ('retire', Row(('retire',), MEDIUM, LEADS, (), ())),
     ('delete', Row(('delete',), MEDIUM, LEADS, (), ())),
     ('clear-review', Row(('clear-review',), MEDIUM, LEADS, (), ())),

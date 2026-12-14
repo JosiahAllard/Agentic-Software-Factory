@@ -97,7 +97,7 @@ subnet. The owner re-runs the script from the VM's console with the new main add
   same way with a 10 second limit (`kitlib.loadnode.dispatch.status_lines`):
   `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`
   (`gpu none` for a node that shares no gpu card), with
-  `kit V (here W)` added when the node's kit differs, or `node: NAME  STATE: detail` for a node
+  `kit V (here W)` added when the node's kit version differs, or `node: NAME  STATE: detail` for a node
   that cannot be used (unreachable, host key mismatch, no reply and the like). No registry is no
   line; a registry that cannot be used is one line saying why. `status --json` is unchanged.
 
@@ -393,8 +393,10 @@ gpu, registry `slots` 1, with scratch repositories on main and a pinned kit. Mai
 machine with other runs holding some of its cpu slots. Every node call named the node
 (`--node NAME`), except where auto is said. The node had no readable machine config, so its lock
 used its defaults: a gate-OK record there went to the `.git` copy only, and no session gate cap
-applied. No lock-window notice was seen. The test-suite pairs below ran later the same day, on a
-newer kit, after a second kit update.
+applied. No lock-window notice was seen. The proof ran in two sittings the same day. The first
+updated the node's kit once and ran every step below except the status and list reads and the
+test-suite pairs. The second, on a newer kit, read `node.py list` and `status`, updated the
+node's kit a second time, and ran the pairs.
 
 Proven live:
 
@@ -405,8 +407,9 @@ Proven live:
   `node: <name>  ok  cpu 2/2 free  gpu none  memory 0.5/0.9 GB free  0 running, 0 waiting`. A
   node kit with other files but the same version adds no `kit V (here W)`: that shows only a
   version difference.
-- setup-node.sh re-run to update the kit (Setting up a node), twice, each to a newer main commit:
-  the last dry run would change only the kit, and the real run changed only the kit. Its other
+- setup-node.sh re-run to update the kit (Setting up a node), once in each sitting, each to a
+  newer main commit: each sitting's last dry run would change only the kit, and the real run
+  changed only the kit. Its other
   steps read as unchanged on 26.04: python3.14 (3.14.4), the `pmnode` account with no password
   and no sudo, the sshd drop-in, ufw, the `user@.service` drop-in (cpu, cpuset, io, memory, pids)
   and linger. After the first update the node took land jobs, which it does only with main's kit
@@ -425,7 +428,7 @@ Proven live:
   `gate_ok.verify_record` accepts it on main, with `full` true, `ran_on` naming the node, its host
   key fingerprint and that gate's job, and `repo` the scratch repository's name. Its
   `gate_config` equals main's own hash of the commit's `.kit.json` gate
-  (`gate_ok.config_hash(gate_ok.gate_config_at(root, commit))`).
+  (`gate_ok.config_hash(gate_ok.gate_config_at(root, commit))`), computed in the second sitting.
 - A landing's merged gate on a node, driven by a scratch script that called `landroute.plan`,
   `run_on_node` and `mirror.refresh` as the Lander does (land.py did not run; nothing landed):
   - with the node's kit older than main's, `run_on_node` raised `Fallback` before any job started,
@@ -455,8 +458,10 @@ Unproven live:
   or another named reason): auto said only `running on main: main has N cpu slots free`. The node
   fit (its free memory was above its registry floor), so `route.choose` named no node passed over,
   and main won on free cpu slots.
-- The lock-window start and end notices of a `node.py run` on main: main's machine config sets
-  no notice folder, so no run on main writes one.
+- The lock-window start and end notices main writes for a job it runs on a node
+  (`kitlib.loadnode.job`, written on main's side for the window on the node): main's machine
+  config, read in the second sitting, has `machine_lock` set to null, so it names no notice
+  folder (`kitlib.lock.site.notice` gives None) and no notice was written.
 - A gpu kind sent to a node, and a node that shares a card.
 - Lock-window notices on a node, and a node with a readable machine config.
 - Reattach after a dropped connection (the connection was not dropped; main's run was ended).

@@ -6,6 +6,7 @@ import re
 import shutil
 
 from kitlib import platform as _platform
+from kitlib.git import cmd as _gitcmd
 from . import command
 from . import config as _config
 from . import index as _index
@@ -1473,9 +1474,11 @@ def _template_dir(ctx, cfg_get):
     if d:
         return os.path.expanduser(d)
     prefix = _config._git_prefix()
-    for cand in (os.path.join(prefix, 'mingw64', 'share', 'git-core', 'templates'),
-                 os.path.join(prefix, 'share', 'git-core', 'templates')):
-        if prefix and os.path.isdir(cand):
+    if not prefix:
+        return None
+    for d in _gitcmd.windows_native_dirs(prefix) + [prefix]:
+        cand = os.path.join(d, 'share', 'git-core', 'templates')
+        if os.path.isdir(cand):
             return cand
     return None
 

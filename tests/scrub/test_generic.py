@@ -44,6 +44,8 @@ DRIVE_ALLOWED = (
     ('optional/procwatch/procwatch.py', 'startswith("c:\\\\windows\\\\")', "Windows' own folder"),
     ('optional/procwatch/winproc.py', 'r"C:\\Program Files', "Git for Windows' defaults "
      '(GIT_PS_EXE overrides them)'),
+    ('.github/workflows/kit-land.yml', 'path: D:/kit-temp/', "the hosted Windows runner's "
+     'checkout drive: the gate logs folder the failure artifact uploads'),
 )
 # (exact path, whole-line regex, why an install name may stand there). No glob characters: the
 # path is matched exactly, so `LICENSE` covers the root file only.

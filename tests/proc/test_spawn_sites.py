@@ -131,6 +131,10 @@ HAZARD_EXEMPT = {
     ('kitlib/guard/rules_owner.py', '_tool_run', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/commands.py', 'run_dir', 'Start-Process'): (1, GUARD_READS),
     ('kitlib/guard/commands.py', 'bash_start', 'Start-Process'): (1, GUARD_READS),
+    ('tests/testutil.py', 'run_restricted', 'CreateProcessAsUserW'): (
+        3, 'it sets CREATE_NO_WINDOW itself, and a start under a restricted token goes round the '
+           'console hook by design, for the shield tests\' taskkill only (its binding, call and '
+           'error name)'),
     ('kitlib/hubvalidate/todosteps.py', '<module>', 'Start-Process'): (
         1, 'a regex naming Start-Process for the to-do step check, which reads text and starts '
            'nothing'),

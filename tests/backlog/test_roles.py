@@ -392,6 +392,20 @@ class CoordinatorPriceCli(unittest.TestCase):
         self.assertIn('priority_by: -\n', out)
         self.assertNotIn('priority_per', out)
 
+    def test_a_coordinators_move_of_an_owner_price_keeps_its_priority_per(self):
+        # only a cleared price drops `priority_per`: a move to another band keeps it
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+            store = smod.Store(backend, record.Rules())
+            backend.publish(store.load(), priced('BAR', priority='2', priority_by='owner',
+                                                 priority_per='R-9004'), 'seed\n')
+        out = self.ok('coordinator', 'set', 'BAR', '--priority', '4', '--priority-by', 'agent')
+        self.assertNotIn('dropped', out)
+        out = self.ok(None, 'show', 'BAR')
+        self.assertIn('priority: 4\n', out)
+        self.assertIn('priority_by: agent\n', out)
+        self.assertIn('priority_per: R-9004\n', out)
+
 
 def _backlog():
     return inproc.load_tool('backlog')

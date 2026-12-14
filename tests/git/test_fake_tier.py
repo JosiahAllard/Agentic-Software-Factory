@@ -197,11 +197,6 @@ class FakeRefusesWhatWorktreeConfigLeavesUnmodelled(unittest.TestCase):
         self._write_linked_cfg('[core]\n\tbare = false\n')
         self._assert_unsupported(['status', '--porcelain=v1'], self.wt, 'core.bare in config.worktree')
 
-    def test_core_bare_true_in_the_common_config_raises_unsupported_in_a_linked_worktree(self):
-        self.r.git('config', 'extensions.worktreeConfig', 'false')
-        self.r.git('config', 'core.bare', 'true')
-        self._assert_unsupported(['status', '--porcelain=v1'], self.wt, 'core.bare true in the repository config')
-
     def test_worktree_add_copying_a_config_worktree_raises_unsupported(self):
         main_cfg = os.path.join(self.r.common_dir(), 'config.worktree')
         with open(main_cfg, 'w', encoding='utf-8', newline='\n') as f:
@@ -216,6 +211,34 @@ class FakeRefusesWhatWorktreeConfigLeavesUnmodelled(unittest.TestCase):
             with self.subTest(flag=flag):
                 self._assert_unsupported(['config', flag, '--get', 'core.bare'], self.r.root,
                                          'git config %s' % flag)
+
+
+@real_git('differential: the fake against real git on a bare clone, which the unit tier never starts')
+class FakeReadsAWorktreeOfABareClone(unittest.TestCase):
+    """A bare clone with a linked worktree (a load node's job tree): the fake answers as real git
+    does, in the worktree and from the bare directory."""
+
+    def setUp(self):
+        self.r = gitfixture.TempRepo()
+        self.addCleanup(self.r.cleanup)
+        self.env = gitfixture.fixture_env()
+        self.bare = os.path.join(self.r.base, 'bare.git')
+        self.wt = os.path.join(self.r.base, 'jobtree')
+        for argv, cwd in ((['clone', '-q', '--bare', self.r.root, self.bare], self.r.base),
+                          (['worktree', 'add', '-q', '--detach', self.wt], self.bare)):
+            subprocess.run(['git'] + argv, cwd=cwd, env=self.env, check=True, capture_output=True)
+
+    def test_the_fake_answers_what_real_git_does(self):
+        from kitlib.git import fake
+        for argv, cwd in ((['rev-parse', '--is-bare-repository', '--show-toplevel', 'HEAD'], self.wt),
+                          (['status', '--porcelain=v1'], self.wt),
+                          (['rev-parse', '--is-bare-repository'], self.bare),
+                          (['rev-parse', '--show-toplevel'], self.bare),
+                          (['rev-parse', 'HEAD'], self.bare)):
+            with self.subTest(argv=argv, cwd=os.path.basename(cwd)):
+                real = subprocess.run(['git'] + argv, cwd=cwd, env=self.env, capture_output=True)
+                rc, out, _err = fake.run(argv, cwd, None, self.env)
+                self.assertEqual((rc, out), (real.returncode, real.stdout))
 
 
 class FakePushIsACompareAndSwap(unittest.TestCase):

@@ -83,11 +83,14 @@ class Parse(unittest.TestCase):
                 self.assertIn('.' + k, self.bad(node(**{k: v})))
 
     def test_an_identity_file_must_be_absolute_and_free_of_tokens(self):
-        for f in ('key', '.ssh/key', '~user/key', '~/%d/key', 'C:\\keys\\"k"', ' ~/k', '~/k\n'):
+        # absolute on the running OS: the key is opened by ssh on this machine
+        absolute = os.path.abspath(os.path.join(os.sep, 'keys', 'k'))
+        for f in ('key', '.ssh/key', '~user/key', '~/%d/key', 'C:\\keys\\"k"', ' ~/k', '~/k\n',
+                  os.path.join(os.path.dirname(absolute), '"k"')):
             with self.subTest(identity_file=f):
                 self.assertIn('identity_file', self.bad(node(identity_file=f)))
-        self.assertEqual(registry.parse(text(node(identity_file='C:\\keys\\k')))[0].identity_file,
-                         'C:\\keys\\k')
+        self.assertEqual(registry.parse(text(node(identity_file=absolute)))[0].identity_file,
+                         absolute)
 
     def test_unknown_keys_twice_written_keys_and_twice_used_names_are_refused(self):
         self.assertIn('unknown key', self.bad(node(proxy='x')))

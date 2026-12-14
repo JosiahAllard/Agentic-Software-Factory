@@ -248,6 +248,20 @@ WORKTREES_AND_CONFLICTS = [
 # extensions.worktreeConfig (set by the Claude desktop app in the kit's own repository): each
 # worktree's config.worktree is a layer after the repository config and before -c.
 _LINKED_WT_CONFIG = '.git/worktrees/wt/config.worktree'
+# A repository whose config says core.bare true (a bare clone's does) with a linked worktree: git
+# treats the worktree as a work tree (is-bare false, a top level, status and commit work).
+# (`worktree list` of such a repository stays Unsupported: it lists a bare main entry.)
+BARE_CONFIG_WORKTREE = [
+    ('git', ['worktree', 'add', '-q', WT, '-b', 'kit/wt']),
+    ('git', ['config', 'core.bare', 'true']),
+    ('git', ['rev-parse', '--is-bare-repository', '--show-toplevel', 'HEAD'], WT),
+    ('git', ['config', '--get', 'core.bare'], WT),
+    ('write', 'w.txt', 'w\n', WT),
+    ('git', ['status', '--porcelain=v1'], WT),
+    ('git', ['add', '--', 'w.txt'], WT),
+    ('git', ['commit', '-q', '-m', 'w'], WT),
+    ('git', ['log', '--format=%s', '-n', '2'], WT),
+]
 # A linked worktree half made or half removed by another git process, as `worktree list` meets
 # it: `worktree add` writes the admin directory's gitdir before its HEAD, and `worktree remove`
 # deletes the admin directory file by file. git lists one without HEAD with the null oid,
@@ -670,6 +684,9 @@ class FakeAgainstRealGit(unittest.TestCase):
 
     def test_worktree_config(self):
         self.run_script(BRANCH_AND_LAND[:3] + WORKTREE_CONFIG)
+
+    def test_a_linked_worktree_of_a_repository_whose_config_is_bare(self):
+        self.run_script(BRANCH_AND_LAND[:3] + BARE_CONFIG_WORKTREE)
 
     def test_worktree_list_beside_a_half_made_worktree(self):
         self.run_script(BRANCH_AND_LAND[:3] + HALF_MADE_WORKTREES)

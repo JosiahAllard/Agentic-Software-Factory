@@ -115,10 +115,6 @@ class Repo:
                     raise Unsupported('repository extension %s' % name)
         if vals.get('core.worktree') is not None:
             raise Unsupported('core.worktree')
-        # discover's gitfile branch: real git takes core.bare from the common config to make
-        # even a gitfile-found work tree bare (setup.c setup_discovered_git_dir); not modelled.
-        self.common_bare = ('core.bare' in vals
-                            and _config.parse_bool(vals['core.bare'], 'core.bare'))
         if self.worktree_config:
             # setup.c read_worktree_config: with the extension on, git takes core.bare and
             # core.worktree from this worktree's config.worktree too. Neither is modelled, so
@@ -250,8 +246,6 @@ def discover(cwd, env, cli_config, git_dir=None):
             if not is_git_directory(gd):
                 raise die('not a git repository: %s' % slash(gd))
             repo = Repo(gd, d, env, cli_config, gitdir_from_env=True)
-            if repo.common_bare:
-                raise Unsupported('core.bare true in the repository config, reached by a .git file')
             return repo, _prefix(d, start)
         if os.path.isdir(dotgit) and is_git_directory(dotgit):
             repo = Repo(dotgit, d, env, cli_config)

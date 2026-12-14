@@ -5,6 +5,7 @@ is said and never fails the release. Here on Windows: a job object with a leftov
 (a Windows job object has none, and moves nothing)."""
 import importlib
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -224,6 +225,13 @@ class Release(StoreCase):
     def test_a_finished_command_s_job_is_closed_with_nothing_to_move(self):
         s = self.book(one_command=True)
         self.assertEqual(s.launcher.run(EXIT0), 0)
+        # Finished means the job is empty too: from a process with no console (a pool worker
+        # on the Actions runner) a start gets CREATE_NO_WINDOW, and Windows puts the new
+        # console's conhost.exe in the job, where it outlives the command by milliseconds.
+        end = time.monotonic() + 10
+        while s.job.pids():
+            self.assertLess(time.monotonic(), end, "the job still holds %s" % s.job.pids())
+            time.sleep(0.01)
         self.assertEqual(s.release()["how"], "done")
         self.assertEqual(self.log, [], "reaped, its job closed: nothing ran on to move or end")
 

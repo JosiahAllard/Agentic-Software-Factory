@@ -1,7 +1,7 @@
 """kitlib.staging.record: the phase record of one attempt to move the main branch
 (docs/modules/staging-design.md "The phase record").
 
-One folder per attempt, `<gate log base>/promote/<stamp>-<sha10>/` (stamp_now), holding
+One folder per attempt, `<gate log base>/promote/<stamp>-<sha10>/` (next_stamp), holding
 `promote.json` (FILE), never in the daily full run's results folder: a promotion's green is never
 a daily green.
 The record (SCHEMA 1):
@@ -59,6 +59,7 @@ from kitlib.fs import atomic
 
 SCHEMA = 1
 FILE = 'promote.json'
+STAMP_FORMAT = '%Y%m%d-%H%M%S-%f'   # an attempt folder's stamp (stamp_now, next_stamp)
 DIR = 'promote'
 LIVE = ('tested', 'pushing', 'pushed')
 STANDING = 'standing-hold'      # every FAIL a promote_hold step's (kitlib.staging.promote)
@@ -81,7 +82,29 @@ def now_text():
 def stamp_now():
     """The folder stamp: local time to the microsecond, so two attempts of one second still sort
     in the order they started (attempts() reads them by folder name)."""
-    return datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    return datetime.datetime.now().strftime(STAMP_FORMAT)
+
+
+def next_stamp(folder):
+    """stamp_now(), or 1 microsecond past the newest stamp already under `folder` when the clock has not
+    passed it: Windows' clock before Python 3.13 ticks every 15.6 ms, so attempts of one tick
+    would share a stamp and sort by sha, or share a folder. The read and the write are not one
+    step: attempts start only under promote.py's promote lock, one run at a time."""
+    now = stamp_now()
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return now
+    last = None
+    for name in names:
+        try:
+            t = datetime.datetime.strptime(name.rsplit('-', 1)[0], STAMP_FORMAT)
+        except ValueError:
+            continue                    # a stamp a caller gave, or another file
+        last = t if last is None or t > last else last
+    if last is None or now > last.strftime(STAMP_FORMAT):
+        return now
+    return (last + datetime.timedelta(microseconds=1)).strftime(STAMP_FORMAT)
 
 
 class Attempt(object):
@@ -140,7 +163,7 @@ class Attempt(object):
 
 def start(folder, sha, base, phase, via='promotion', why=None, log_dir=None, stamp=None, **more):
     """A new attempt's record under `folder`, written at `phase`; `more`: other keys (as set's)."""
-    path = os.path.join(folder, '%s-%s' % (stamp or stamp_now(), sha[:10]), FILE)
+    path = os.path.join(folder, '%s-%s' % (stamp or next_stamp(folder), sha[:10]), FILE)
     rec = {'schema': SCHEMA, 'via': via, 'sha': sha, 'base': base, 'phase': None,
            'started': now_text(), 'updated': None, 'pid': None, 'log_dir': log_dir,
            'why': why, 'tries': 0, 'announced': False, 'history': []}

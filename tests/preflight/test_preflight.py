@@ -997,12 +997,16 @@ class TheReportHookScope(Fixture):
         self.assertIs(sys.modules['hs_pyd_plain'], plain)
 
     def test_a_module_from_elsewhere_bound_to_a_repo_stdlib_name_is_dropped(self):
-        """tools/json.py shadows the stdlib json; pdb, first imported during the hook, does
-        `import json` and gets the repo's copy. It must not stay loaded bound to it."""
+        """tools/json.py shadows the stdlib json; a module from outside the tools dir, first
+        imported during the hook, does `import json` and gets the repo's copy. It must not stay
+        loaded bound to it."""
         import json as std_json
-        self.fresh('pdb')
+        self.fresh('hs_json_user')
+        self.module('hs_json_user', 'import json\n', self.side)
+        importlib.invalidate_caches()         # a second file in the same mtime tick
         self.module('json', 'WORD = "repo"\n')
-        self.module('json_hook', 'import pdb\ndef lines():\n    return [pdb.json.WORD]\n')
+        self.module('json_hook', 'import hs_json_user\n'
+                                 'def lines():\n    return [hs_json_user.json.WORD]\n')
         self.assertEqual(hooks.lines(self.tools, ['json_hook:lines']), ['repo'])
         self.assertIs(sys.modules['json'], std_json)
         bound = [k for k, m in list(sys.modules.items())

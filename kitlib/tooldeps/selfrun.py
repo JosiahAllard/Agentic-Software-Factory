@@ -87,6 +87,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from kitlib import clock, platform
 from kitlib.config import user as kuser
 from kitlib.fs.rmtree import plain_dir as _plain_dir, rmtree_force
+from kitlib.git import cmd as gitcmd
 from kitlib.proc import spawn
 from kitlib.pytests import runner as unit_runner
 from kitlib.tooldeps import pool as worker_pool
@@ -205,7 +206,8 @@ def unit_env(base_env, folder):
 
 
 def git_direct_env(base_env):
-    """(environment, note): `base_env` with Git for Windows' own git.exe first on PATH when its
+    """(environment, note): `base_env` with Git for Windows' own git.exe (in its native bin,
+    kitlib.git.cmd.windows_native_dirs) first on PATH when its
     `git` is the `<git>\\cmd\\git.exe` launcher, which starts that git.exe as a second process for
     every call; else `base_env` unchanged and note None. Git Bash already puts it first."""
     key = next((k for k in base_env if k.upper() == 'PATH'), None)
@@ -217,8 +219,9 @@ def git_direct_env(base_env):
     here = os.path.dirname(os.path.abspath(found))
     if os.path.basename(here).lower() != 'cmd':
         return base_env, None
-    direct = os.path.join(os.path.dirname(here), 'mingw64', 'bin')
-    if not os.path.isfile(os.path.join(direct, 'git.exe')):
+    direct = next((os.path.join(d, 'bin') for d in gitcmd.windows_native_dirs(os.path.dirname(here))
+                   if os.path.isfile(os.path.join(d, 'bin', 'git.exe'))), None)
+    if direct is None:
         return base_env, None
     env = dict(base_env)
     env[key] = direct + os.pathsep + base_env[key]

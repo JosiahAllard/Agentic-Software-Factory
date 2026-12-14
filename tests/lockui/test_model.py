@@ -479,8 +479,10 @@ class Grid(unittest.TestCase):
         self.assertEqual(m.clamp_offset(-14), -14)
         self.assertEqual(m.clamp_offset(-3), -3)
         self.assertEqual(m.clamp_offset(2), 0)
-        now = self.DAY0 + dt.timedelta(hours=15, minutes=7)
-        self.assertEqual(m.day_start(now, -2), self.DAY0 - dt.timedelta(days=2))
+        # day_start reads the machine's own zone: this day's midnight there, not DAY0's UTC-4
+        day0 = dt.datetime(2026, 10, 8).astimezone()
+        now = day0 + dt.timedelta(hours=15, minutes=7)
+        self.assertEqual(m.day_start(now, -2), day0 - dt.timedelta(days=2))
 
     def test_a_drag_becomes_a_window_that_starts_no_earlier_than_now(self):
         now = self.DAY0 + dt.timedelta(hours=9, minutes=10)

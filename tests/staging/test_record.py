@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from kitlib.staging import record as R
 
@@ -91,6 +92,13 @@ class Reading(Case):
     def test_attempts_of_one_second_keep_their_order(self):
         for sha in (S2, S1, S2, S1):            # S1 sorts first by name; the order is by start
             R.start(self.dir, sha, BASE, 'done')
+        self.assertEqual([a.sha for a in R.attempts(self.dir)], [S2, S1, S2, S1])
+
+    def test_attempts_of_one_clock_tick_keep_their_order(self):
+        # Windows' clock before Python 3.13 ticks every 15.6 ms: one stamp for all four
+        with mock.patch.object(R, 'stamp_now', return_value='20261112-000000-000000'):
+            for sha in (S2, S1, S2, S1):
+                R.start(self.dir, sha, BASE, 'done')
         self.assertEqual([a.sha for a in R.attempts(self.dir)], [S2, S1, S2, S1])
 
     def test_no_folder_is_no_attempts(self):

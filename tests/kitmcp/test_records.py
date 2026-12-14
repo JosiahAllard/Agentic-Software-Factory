@@ -205,6 +205,42 @@ class Writes(Case):
         self.assertIn('priority: 4', shown)
         self.assertIn('priority_by: agent', shown)
 
+    def owner_priced(self):
+        self.cli('add', 'FOO', '--summary', 'a thing to do', '--scope', 'tools/x.py', *ADD_FLAGS)
+        self.cli('set', 'FOO', '--priority', '2', '--priority-by', 'owner')
+        return self.server({sessionmark.ENV: 'coordinator'})
+
+    def audited(self, verb):
+        self.assertEqual([(x['verb'], x['id'], x['role'], x['via'], x['store_sha'])
+                          for x in self.lines() if x['via'] == 'mcp'],
+                         [(verb, 'FOO', 'coordinator', 'mcp', self.tip())])
+
+    def test_a_coordinator_retires_an_owner_priced_record(self):
+        """The owner's price is no owner gate: a coordinator-marked server's retire of it is a
+        lead's `retire`, written and audited via mcp."""
+        server = self.owner_priced()
+        before = self.tip()
+        self.ok(server, 'backlog_retire', id='FOO', why='superseded by a later record')
+        self.assertNotEqual(self.tip(), before)
+        self.assertTrue(any('ENDED: FOO is no longer' in l for l in self.record('FOO')))
+        self.audited('retire')
+
+    def test_a_coordinator_reprices_an_owner_price_naming_who_priced_it(self):
+        """With `priority_by` the move is set-price-over-owner, a lead's, written and audited via
+        mcp; without it the usage error names the parameter to add, and nothing is written."""
+        server = self.owner_priced()
+        before = self.tip()
+        err = self.error(server, 'backlog_set', 'usage', id='FOO', priority=4)
+        self.assertEqual(err['instead'], "give priority_by with the new price: agent for your own "
+                         "price, owner for the owner's word (backlog.py --priority-by, kit-records "
+                         "priority_by)")
+        self.assertEqual(self.tip(), before)
+        self.ok(server, 'backlog_set', id='FOO', priority=4, priority_by='agent')
+        shown = [l.strip() for l in self.record('FOO')]
+        self.assertIn('priority: 4', shown)
+        self.assertIn('priority_by: agent', shown)
+        self.audited('set')
+
     def test_a_block_with_no_end_gets_the_end_refusal(self):
         """The server's block meets plan.hold_end_error as the CLI's does, and writes nothing."""
         server = self.server(OWNER)

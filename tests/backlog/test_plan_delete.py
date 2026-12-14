@@ -73,18 +73,13 @@ class Delete(DeleteCase):
 
 
 class OwnerGates(DeleteCase):
-    """Retire's gates: an owner-priced record is the `retire-priced` row and an owner-held one
-    `close-held` (kitlib/backlog/roles.py), both top-only, so a plan with no role check refuses
-    them; any other record goes without one."""
+    """Delete's gate: an owner-held record is `close-held` (kitlib/backlog/roles.py), top-only, so a
+    plan with no role check refuses it; any other record, an owner-priced one too, goes without
+    one."""
 
-    def test_an_owner_priced_record_takes_the_role_check(self):
+    def test_an_owner_priced_record_goes_without_the_role_check(self):
         self.seed(rec('FOO', **OWNER_PRICED), rec('BAR'))
-        with self.assertRaises(Refusal) as cm:
-            self.verb('delete', 'FOO', WHY)
-        self.assertIn('retire-priced', str(cm.exception))
-        self.assertIn('no role check ran', str(cm.exception))
-        self.assertIsNotNone(self.get('FOO'))
-        change = self.verb('delete', 'FOO', WHY, role_checked=True)
+        change = self.verb('delete', 'FOO', WHY)
         self.assertNotIn('Ruling', change.subject)
         self.verb('delete', 'BAR', WHY)
         self.assertEqual(self.store.load().file_count, 0)

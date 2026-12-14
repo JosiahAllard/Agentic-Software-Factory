@@ -38,6 +38,8 @@ ID_SHAPE_FOLDERS = (
 
 ALLOWED = tuple(('%s' % glob, 'record-id', '', why) for glob, why in ID_SHAPE_FOLDERS) + (
     ('kitlib/git/fake/wtcmds.py', 'pinned-hash', 'abc1234', 'an invented hash in the fake git'),
+    ('.github/workflows/*.yml', 'pinned-hash', '',
+     "GitHub Actions pinned to full commit SHAs (owner's workflows, supply-chain pinning)"),
     ('tests/launcher/test_current_account.py', 'record-id', "HOME + '\\\\.",
      'an invented config folder upper-cased to prove Windows case folding'),
     ('tests/scrub/test_no_cites.py', 'record-id', "'docs/near.md': 'PR-",
@@ -228,6 +230,15 @@ class TheChecks(unittest.TestCase):
                  'tests/guard/test_rules_hub_read.py': line, 'tests/guard/test_other.py': line}
         hits, _ = scrub.scan(sorted(files), files.get, ALLOWED)
         self.assertEqual([h.path for h in hits], ['kitlib/other.py', 'tests/guard/test_other.py'])
+
+    def test_the_workflow_pin_entry_covers_only_workflow_pins(self):
+        line = j('uses: actions/checkout@', '11d5960a32', '6750d5838078e36cf38b85af677262', '\n')
+        files = {'.github/workflows/a.yml': line, '.github/other.yml': line, 'kitlib/a.py': line, 'docs/a.md': line,
+                 '.github/workflows/b.yml': j('see ', 'Q', '-123\n')}
+        hits, _ = scrub.scan(sorted(files), files.get, ALLOWED)
+        self.assertEqual([(h.path, h.cls) for h in hits], [
+            ('.github/other.yml', 'pinned-hash'), ('.github/workflows/b.yml', 'record-id'),
+            ('docs/a.md', 'pinned-hash'), ('kitlib/a.py', 'pinned-hash')])
 
     def test_standard_crypto_names_are_no_record_ids(self):
         real = j('ABC', '-DEF-12')

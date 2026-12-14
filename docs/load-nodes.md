@@ -54,16 +54,19 @@ the owner's to install.
 
 The release check refuses earlier Ubuntu and other distros. It also passes the interim releases
 (24.10, 25.04), but no proof covers the interim ones. The script was written and unit-tested for
-24.04 (no live run on 24.04 is recorded) and checked against the 26.04 release notes; the live
-proof on 26.04 is still pending. It is to check what
-differs there: sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`,
+24.04; no live run on 24.04 is recorded. For 26.04 it was checked against the release notes:
+sudo changed to sudo-rs (the check that `pmnode` has no sudo reads `/etc/sudoers`,
 `/etc/sudoers.d` and, since sudo-rs reads it when it exists, `/etc/sudoers-rs`, each path that
 exists on its own, so a missing one never hides a match in another; unit-tested only), the
-`sshd -T` output on OpenSSH
-10.2, the `ufw` rule listing, the `user@.service` drop-in under systemd 259, user linger, and where
-apt finds `python3.14`. A dry run names the Python source from the apt cache as it stands, so on a
-box whose apt lists are empty it may say deadsnakes where the real run (after the update) takes
-the archive.
+`sshd -T` output on OpenSSH 10.2, the `ufw` rule listing, the `user@.service` drop-in under
+systemd 259, user linger, and where apt finds `python3.14`. One 26.04 box was run live: see
+"Live proof, 2026-12-14".
+
+"The same arguments" includes the key line as given. On the live box one dry run said the key
+file would change and a later one said it was unchanged; that the difference was the form of
+main's key line given (a comment included or left out) is inferred.
+A dry run names the Python source from the apt cache as it stands, so on a box whose apt lists
+are empty it may say deadsnakes where the real run (after the update) takes the archive.
 
 The node's kit must be main's: a landing's merged gate runs on a node only when the node's kit
 files hash as main's do (A landing's merged gate on a node). After every kit landing that changes
@@ -88,8 +91,8 @@ subnet. The owner re-runs the script from the VM's console with the new main add
   is `none` when its lock shares no gpu card (the reply's `lock.gpus` 0, `kitlib.loadnode.reply`):
   its one gpu slot is then the placeholder a machine with no shared card keeps, and an integrated
   card or one with too little memory of its own is listed in its hardware but not shared. A reply
-  from an older node kit has no `lock.gpus` and reads as `none`. This is proved by unit tests
-  only, not yet on a live node.
+  from an older node kit has no `lock.gpus` and reads as `none`. A node that shares a card, with
+  the key above 0, is proved by unit tests only.
 - `machine_lock.py status` (text) ends with one `node:` line per node in the registry, asked the
   same way with a 10 second limit (`kitlib.loadnode.dispatch.status_lines`):
   `node: NAME  ok  cpu F/S free  gpu F/S free  memory X/Y GB free  N running, M waiting`
@@ -150,10 +153,10 @@ when its machine lock has the slots free and nobody waits there. A node also qua
 
 A node's need is the kind's size on main capped at the node's slots. A kind that needs a gpu
 qualifies only a node whose lock shares a gpu card (`lock.gpus` above 0), never one whose gpu slot
-is the placeholder, and never a node whose older kit does not say (proved by unit tests only, not
-yet on a live node). The machine with the most
+is the placeholder, and never a node whose older kit does not say (proved by unit tests only; no
+gpu kind was sent to a live node). The machine with the most
 free cpu slots wins; a tie goes to main. When none qualifies, the job runs on main, whose lock
-queues it.
+queues it. So a node is chosen only while it has more free cpu slots than main.
 
 Auto runs on main, and says why, for any of these:
 
@@ -234,8 +237,9 @@ would gate it with other code than the checkout's. Auto keeps it on main and say
 
 Known limits:
 
-- Unproven on a live box: tested against the real node code and real git on the main machine
-  only. The live proof follows the machine-setup proofs.
+- What a live node showed, and what it did not, is in "Live proof, 2026-12-14".
+- A node kit installed from a tar (setup-node.sh `--kit-src`) cannot name its commit, so main
+  warns `the node's kit is at unknown` on every gate it takes.
 - The node's own copy of the record (in its record folder, when its machine config names a
   `dev_drive`) and its gate logs and result folder stay on the node; the job folder goes.
 - `gate.py` itself does not send a gate to a node; `node.py gate` is the only way in.
@@ -378,11 +382,71 @@ forced command serves the push with no job, and the mirror refuses deletes and n
   run booked at the old kind.
 - A 1-slot landing run's held time goes into the `land` mode of the kind's expected times
   (`history_expect`), beside the full runs.
-- Not yet proven on a live machine with a real node: the tests use a stand-in for
-  `kitlib.loadnode.landroute` on the real landing, git and scratch lock store.
-- The mirror refresh (The mirror of main) is tested against a real bare mirror made with the
-  node's settings and real git, with ssh stood in for; its push over ssh to a live node is not yet
-  observed, and its 60 second cap is not measured.
+- The mirror refresh's 60 second cap is an estimate.
+- What a live node showed for a landing's gate and the mirror, and what it did not, is in
+  "Live proof, 2026-12-14".
+
+## Live proof, 2026-12-14
+
+One live node: Ubuntu 26.04.1 (set up as a Hyper-V VM on the Default Switch), 2 cpu slots, no
+gpu, registry `slots` 1, with scratch repositories on main and a pinned kit. Main was a shared
+machine with other runs holding some of its cpu slots. Every node call named the node
+(`--node NAME`), except where auto is said. The node had no readable machine config, so its lock
+used its defaults: a gate-OK record there went to the `.git` copy only, and no session gate cap
+applied. No lock-window notice was seen.
+
+Proven live:
+
+- setup-node.sh re-run to update the kit (Setting up a node): the last dry run would change only
+  the kit, and the real run changed only the kit. Its other
+  steps read as unchanged on 26.04: python3.14 (3.14.4), the `pmnode` account with no password
+  and no sudo, the sshd drop-in, ufw, the `user@.service` drop-in (cpu, cpuset, io, memory, pids)
+  and linger. After the update the node took land jobs, which it does only with main's kit files.
+- `node.py status`: `ok`, gpu `none` after the update.
+- `node.py run` (Running a job): the output streamed back, an `--artifact` file was copied into
+  the checkout, and the command's exit code (0, and 3) was the run's.
+- `node.py follow` and `stop` (A dropped connection): with main's `node.py run` ended by its pid
+  mid-job, the job ran on; `follow` re-attached and streamed it from its start, `stop` ended it,
+  and the follow ended with the job's exit code, 1. Afterwards `pmnode` ran only its systemd user
+  manager, `(sd-pam)` and its session bus, and status showed 0 jobs.
+- `node.py gate` (Gating a branch on a node), on a scratch repository whose gate is one step,
+  `unit`, in full mode: on a passing branch the gate exited 0 and main took the record. On a
+  failing branch it exited with the gate's exit code 1, and no record was taken. A second gate of
+  the same passing commit, whose own log is not kept, left the record main holds now:
+  `gate_ok.verify_record` accepts it on main, with `full` true, `ran_on` naming the node, its host
+  key fingerprint and that gate's job, and `repo` the scratch repository's name.
+- A landing's merged gate on a node, driven by a scratch script that called `landroute.plan`,
+  `run_on_node` and `mirror.refresh` as the Lander does (land.py did not run; nothing landed):
+  - with the node's kit older than main's, `run_on_node` raised `Fallback` before any job started,
+    the reason naming the kit files;
+  - after the update, a passing merge gave an OK Outcome with `ran_on`, `node` and `job` set, and
+    its record (step `unit` in select mode) was the land record main's checker took;
+  - a failing merge gave a FAILED Outcome (`the merged gate failed there`), not a Fallback.
+- The mirror refresh (The mirror of main): the push said `pushed <sha> to load node <n>'s mirror
+  of main` in about half a second. A later job on the node printed the same sha for main's tip in
+  its mirror.
+
+Unproven live:
+
+- 24.04, and the interim releases.
+- The kit's own test suite on a node. The same 435 tests ended FAILED (errors=5) in all four node
+  runs and OK in all three runs on main. Four errors came from `tests/loadnode/test_landgate.py`,
+  where the git fake refuses the job worktree of a bare repository, and one from a registry test
+  whose identity-file check raised a `RegistryError` on the node. That the registry test takes a
+  Windows path as absolute, and that these are faults of the tests and their fakes, not of the
+  node, is inferred. Median wall time: node 21.58 s (four runs, all FAILED), main 23.30 s
+  (three runs, OK); not like-for-like, since the VM shares main's processors and main was under
+  other load.
+- `--node auto` choosing a node, for a run, a gate or a landing's `plan`: main always had more
+  free cpu slots than the node's 2, so auto ran on main and `plan` said `gating here`.
+- A gpu kind sent to a node, and a node that shares a card.
+- Lock-window notices on a node, and a node with a readable machine config.
+- Reattach after a dropped connection (the connection was not dropped; main's run was ended).
+- The gate-OK record a node landing writes on main (the Lander writes it, and no real landing
+  ran).
+- The Lander's turn, booking, yield and fallback (tests/landing/test_land_node.py only, with a
+  stand-in for `kitlib.loadnode.landroute` on the real landing, git and a scratch lock store).
+- The mirror push after a real landing, and a push near the 60 second cap.
 
 ## Lock runs on a node
 

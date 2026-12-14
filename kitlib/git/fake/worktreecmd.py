@@ -220,7 +220,7 @@ def _list(ctx, args):
     wts = [w for w in _wts.all_worktrees(repo) if w.is_main or not w.gitdir_unread]
     for w in wts:
         if w.bare:
-            raise Unsupported('worktree list of a bare repository')
+            continue        # listed as `bare`, with no HEAD (worktree.c)
         if w.head_oid is None and w.head_ref is None and not w.detached:
             if w.is_main:
                 raise Unsupported('worktree list with a main worktree whose HEAD cannot be read')
@@ -234,6 +234,9 @@ def _list(ctx, args):
         out = []
         for w in wts:
             rec = 'worktree %s%s' % (w.path, t)
+            if w.bare:
+                out.append(rec + 'bare' + t + t)
+                continue
             # an unborn branch prints the null oid (worktree.c add_head_info)
             rec += 'HEAD %s%s' % (w.head_oid or '0' * repo.hexlen, t)
             rec += ('detached' if w.detached else 'branch %s' % w.head_ref) + t
@@ -254,10 +257,13 @@ def _list(ctx, args):
     if opts.get('verbose'):
         raise Unsupported('worktree list -v')
     width = max(len(w.path) for w in wts)
-    abbrevs = [_pl.abbrev(repo, w.head_oid) for w in wts]
-    alen = max(len(a) for a in abbrevs)
+    abbrevs = [None if w.bare else _pl.abbrev(repo, w.head_oid) for w in wts]
+    alen = max([len(a) for a in abbrevs if a] or [0])
     out = []
     for w, a in zip(wts, abbrevs):
+        if w.bare:
+            out.append('%-*s (bare)\n' % (width, w.path))
+            continue
         line = '%-*s %-*s ' % (width, w.path, alen, a)
         line += '(detached HEAD)' if w.detached else '[%s]' % _pl.shorten_ref(repo, w.head_ref)
         if w.locked is not None:

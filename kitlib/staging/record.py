@@ -88,7 +88,8 @@ def stamp_now():
 def next_stamp(folder):
     """stamp_now(), or 1 microsecond past the newest stamp already under `folder` when the clock has not
     passed it: Windows' clock before Python 3.13 ticks every 15.6 ms, so attempts of one tick
-    would share a stamp and sort by sha, or share a folder."""
+    would share a stamp and sort by sha, or share a folder. The read and the write are not one
+    step: attempts start only under promote.py's promote lock, one run at a time."""
     now = stamp_now()
     try:
         names = os.listdir(folder)

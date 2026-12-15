@@ -16,8 +16,9 @@ Run needs nothing local? A remote worker may take it instead (skill coordinator-
 5. Threads: `MACHINE_LOCK_CPUS` (also `MACHINE_LOCK_CPUMASK`), never assumed. New container: `docker run --cpuset-cpus "$MACHINE_LOCK_CPUS"`. Running one: pin per exec, `docker exec -e MACHINE_LOCK_CPUS <c> sh -c 'exec taskset -c "$MACHINE_LOCK_CPUS" <cmd>'` (image needs taskset); not `docker update`, which outlives the run: if used, read the old `HostConfig.CpusetCpus` (`docker inspect <c>`) first (empty: all, `0-<cpus-1>` from `docker info` CPUs). In-container `timeout -k 30 <limit>`; one `--on-release "<kill>; docker update --cpuset-cpus <old> <c>"` (Windows: `&`, not `;`): the kill, then any restore.
 6. `--hold <id>`: only owner-given (exit 12 if unusable). `--detach` prints `<run id> pid <n>`; follow: `status <run id>`. `--within <threads>` (Linux cpuset list, e.g. 8-15, container's `--cpuset-cpus`): whole slots inside only; `--cores N` <= those.
 7. Output to log; read at end.
-8. Past `warn_min`: WARNING, no kill; check progress.
-9. Stop own run: `python <kit>/tools/machine_lock.py stop <run id>`.
+8. Windowed program (a Godot preview, a windowed Blender), locked or light: first `python <kit>/tools/machine_lock.py screen --wait 30m` (`--wait 0` inside a locked run); exit 6 = owner has a full-screen app in front: do not open it, report. Repo runners may make this call for you (profile says).
+9. Past `warn_min`: WARNING, no kill; check progress.
+10. Stop own run: `python <kit>/tools/machine_lock.py stop <run id>`.
 
 Refusals: exit 6 busy (`--no-wait`), 8 `--max-wait` out. 11: reservation leaves too few slots: wait, ask coordinator; `--expect` if shorter than guide. 2 nested: exceeds outer run's hold; run outside. 2 `--within`: malformed, no whole slot, fewer than `--cores`, or with `--hold`. 9 (LOST, node), 14 (started or reply lost, no exit code): may run; printed follow/stop lines, never rerun. 13: artifacts lost. 10 (lock not taken), 1 (`could not start the command`), 12: report. Bare `bash` = Git Bash, never WSL; missing: refused pre-booking, give full path. Gate's build daemons stopped only if that gate alone used them (machine config `machine_lock` `"daemons"`).
 ## Never

@@ -348,22 +348,24 @@ class LockVerbs(Base):
 
     def test_a_writer_runs_locked_jobs(self):
         for args in ('status', 'status --days 3', 'run --repo x --kind engine-test -- python -m unittest --force',
-                     'background --repo x --kind build -- x', 'stop r-1'):
+                     'background --repo x --kind build -- x', 'stop r-1', 'screen --wait 30m'):
             with self.subTest(args):
                 self.assertIsNone(rolepolicy.check(self.shell('%s %s' % (LOCK, args)), self.w.ctx()))
         self.assertIsNone(rolepolicy.check(self.shell('%s run --kind build -- x' % LOCK, 'test-runner'), self.w.ctx()))
 
     def test_a_read_role_only_reads_the_lock_and_a_lander_also_runs(self):
-        self.assertIsNone(rolepolicy.check(self.shell(LOCK + ' status', 'reviewer'), self.w.ctx()))
+        for args in ('status', 'screen', 'screen --wait 0'):
+            with self.subTest(args):
+                self.assertIsNone(rolepolicy.check(self.shell('%s %s' % (LOCK, args), 'reviewer'), self.w.ctx()))
         d = self.denied(self.shell(LOCK + ' run --kind build -- x', 'reviewer'), 'role-lock')
-        self.assertIn('(status; never --force)', d.reason)
-        for args in ('status', 'status --days 3', 'run --kind build -- python tools/gate.py'):
+        self.assertIn('(status, screen; never --force)', d.reason)
+        for args in ('status', 'status --days 3', 'run --kind build -- python tools/gate.py', 'screen --wait 30m'):
             with self.subTest(args):
                 self.assertIsNone(rolepolicy.check(self.shell('%s %s' % (LOCK, args), 'lander'), self.w.ctx()))
         for args in ('background --kind build -- x', 'hold agent', 'stop r-1', 'run --forc -- x'):
             with self.subTest(args):
                 d = self.denied(self.shell('%s %s' % (LOCK, args), 'lander'), 'role-lock')
-                self.assertIn('(status, run; never --force)', d.reason)
+                self.assertIn('(status, run, screen; never --force)', d.reason)
 
     def test_a_force_before_any_verb_is_named_without_a_leading_space(self):
         from kitlib.guard import shell as sh

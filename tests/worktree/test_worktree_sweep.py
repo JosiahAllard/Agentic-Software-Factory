@@ -331,8 +331,11 @@ class StaleMarkCase(SweepCase):
         return os.path.join(self.fx.common_dir(), MARKS_FILE)
 
     def record(self, slug, path, why='superseded by kit/other', at=None):
+        # The default is a second past now: a file time can lead time.time() by a clock tick on
+        # Windows, which voided a mark written just after the workstream's commit (CI land run).
+        # The activity tests set their file times minutes later, so the second hides none.
         return {'branch': 'kit/' + slug, 'tip': self.git('rev-parse', 'kit/' + slug),
-                'path': path, 'why': why, 'at': stamp(time.time() if at is None else at),
+                'path': path, 'why': why, 'at': stamp(time.time() + 1 if at is None else at),
                 'by': 'coord-test (coordinator)'}
 
     def write_marks(self, *records, text=None):

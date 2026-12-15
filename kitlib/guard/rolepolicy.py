@@ -110,13 +110,13 @@ RULES = (
     ('write-jail', OWNER_PATHS_READ_ONLY, 'every host\'s owner paths in its checkout are read-only'),
 )
 # The lock verbs a mode runs: verb -> None (any argument) or the sub-verbs it may take ('' none). Only verbs
-# tools/machine_lock.py has (run, background, status, stop, top, hold, division, game); AGENT_LOCK is an agent's
-# rights among them (docs/guard-owner.md "Lock CLI owner writes" "Still open"); `status` also the run history (--days).
+# tools/machine_lock.py has (run, background, status, stop, top, hold, division, game, screen); AGENT_LOCK is an agent's
+# rights among them (docs/guard-owner.md "Lock CLI owner writes" "Still open"); `status` also history; `screen` reads.
 AGENT_LOCK = {'status': None, 'run': None, 'background': None, 'stop': None,
-              'hold': ('agent', 'list', 'end', 'edit'), 'division': ('',), 'game': ('', 'show')}
+              'hold': ('agent', 'list', 'end', 'edit'), 'division': ('',), 'game': ('', 'show'), 'screen': None}
 LOCK_VERBS = {'controller': AGENT_LOCK, 'write': AGENT_LOCK, 'test': AGENT_LOCK,
-              'lander': {'status': None, 'run': None},
-              'read': {'status': None}}
+              'lander': {'status': None, 'run': None, 'screen': None},
+              'read': {'status': None, 'screen': None}}
 # The lock MCP server's TOOLS (all reads) and its retired owner writes (kitlib.lock.names.OWNER_ONLY, still
 # served by a server started from an older release) as the lock CLI's verbs they match, held to LOCK_VERBS the
 # same way. A tool under the lock's prefix that is not here is refused.

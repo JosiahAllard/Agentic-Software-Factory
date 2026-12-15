@@ -142,12 +142,11 @@ def computed_script(inv):
     "$K/tools/backlog.py" block X-1`), which tool_run gives as None; else None. The options before
     the script are python's own, read as tool_run reads them (commands.py_program); -c, -m and standard input are
     None. A computed word python would read as its options (`-$V`, not -X's value) is never read as options: the
-    first such word is the script, so py_program reads each as a word with no dash."""
+    first such word is the script."""
     if inv is None or inv.dyn or not PY_RUN_RE.match(inv.name or ''):
         return None
     args = list(inv.args)
-    kind, _, end, _ = cm.py_program(inv.name, [sh.Word('$', True, w.start, w.end)
-                                               if w.dyn and w.text.startswith('-') else w for w in args])
+    kind, _, end, _ = cm.py_program(inv.name, args, '$')
     if kind != 'script' or not args[end - 1].dyn:
         return None                                     # -c, -m, stdin, or a literal script: tool_run's
     m = COMPUTED_TAIL_RE.search(args[end - 1].text)
@@ -192,7 +191,7 @@ def _tool_run(inv):
         return cm.base_name(args[k].text), args[k + 1:]
     if not PY_RUN_RE.match(name):
         return name, args
-    kind, mod, end, _ = cm.py_program(name, args)
+    kind, mod, end, _ = cm.py_program(name, args, '-B')     # a computed option word: one no-value option
     if kind == 'module' and mod is not None and not (mod.dyn and mod is args[end - 1]):
         return mod.text.rsplit('.', 1)[-1].lower() + '.py', args[end:]  # -m, -Bm, -mtools.hub (joined: as written)
     if kind != 'script' or args[end - 1].dyn:

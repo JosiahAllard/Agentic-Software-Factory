@@ -31,7 +31,7 @@ CEILINGS = {
     'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
     'cdfail.py': 87,
     'cdtrack.py': 282,
-    'commands.py': 807,     # python's option facts and py_program, the one reader of a python command line
+    'commands.py': 808,     # python's option facts and py_program, the one reader of a python command line
     'commands_env.py': 302,
     'commands_git.py': 169,
     'commands_nested.py': 616,
@@ -58,7 +58,7 @@ CEILINGS = {
     'rules_gitread.py': 504,
     'rules_gitref.py': 1310,
     'rules_net.py': 429,
-    'rules_owner.py': 734,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
+    'rules_owner.py': 733,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
     'rules_push.py': 411,
     'rules_run.py': 799,
     'rules_tools.py': 609,    # py_program moved to commands.py

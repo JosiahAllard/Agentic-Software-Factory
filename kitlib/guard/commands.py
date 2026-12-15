@@ -24,8 +24,8 @@ EXE_SUFFIXES = ('.exe', '.cmd', '.bat', '.com')
 PY_FLAGS = 'bBdEiIOPqRsStuvx'
 PY_SHORT_VALUE = 'cmWX'
 PY_LONG_VALUE = {'--check-hash-based-pycs'}
-# the py launcher's version choice (-3, -3.12, -3.12-64), taken before python's own options
-PY_LAUNCHER_VER_RE = re.compile(r'^-\d+(\.\d+)*(-(32|64))?$')
+# the py launcher's version choice (-3, -3.12, -3.12-64, -V:3.12-arm64), taken before python's own options
+PY_LAUNCHER_VER_RE = re.compile(r'^-(\d+(\.\d+)*(-(32|64))?|V:.+)$')
 ASSIGN_RE = re.compile(r'^[A-Za-z_]\w*\+?=')         # FOO=x, and bash's FOO+=x
 # bash words that start a command without being its program, and words that start a construct
 # whose first command is not a program run (for f in ...; select; the closing words)
@@ -613,20 +613,21 @@ def env_nested(words, i, cmd=None):
 
 # ---------------------------------------------------------------- python and the wrappers
 
-def py_program(name, args):
+def py_program(name, args, computed=None):
     """(kind, value, end, opts): how python, run as `name`, reads its program from the Words `args`; the guard's one
     reader of a python command line. kind is 'code' (value the -c Word), 'module' (-m), 'stdin' (`-`), 'script' or
     'none' (no program named: python reads standard input). value is the word after the option itself, or a Word cut
     from the option word (-cCODE), None when absent. end is the index in `args` of the first word after the program:
     the script is args[end - 1], the program's own words args[end:]. opts are python's own options that take no
-    value, in order: a short one as -<letter> (-Bi gives -B, -i), a long one by its name. Each word is read by its
-    text: a caller that must not read a computed word as options checks Word.dyn itself."""
+    value, in order: a short one as -<letter> (-Bi gives -B, -i), a long one by its name. A computed word that starts
+    with a dash is read by its text, or, given `computed`, as that text: '-B' skips it as one no-value option (the
+    script and module readers), '$' makes it the script (computed_script)."""
     k, opts = 0, []
-    if name == 'py' and args and PY_LAUNCHER_VER_RE.match(args[0].text):
+    if name in ('py', 'pyw') and args and PY_LAUNCHER_VER_RE.match(args[0].text):
         k = 1
     while k < len(args):
         w = args[k]
-        t = w.text
+        t = computed if computed and w.dyn and w.text.startswith('-') else w.text
         if t == '-':
             return 'stdin', None, k + 1, opts
         if t == '--':                                   # `-- -` still reads standard input
@@ -661,7 +662,7 @@ def python_script(inv):
     """(script word index in inv.args, script base name) when inv runs a python script (py_program); else None."""
     if not PYTHON_RE.match(inv.name):
         return None
-    kind, _, end, _ = py_program(inv.name, inv.args)
+    kind, _, end, _ = py_program(inv.name, inv.args, '-B')
     if kind != 'script':
         return None
     return end - 1, ntpath.basename(inv.args[end - 1].text.replace('/', '\\')).lower()

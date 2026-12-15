@@ -85,7 +85,7 @@ def py_module(inv):
     if inv is None or inv.dyn or not rules.PY_RUN_RE.match(inv.name or ''):
         return None
     args = list(inv.args)
-    kind, mod, end, _ = cm.py_program(inv.name, args)
+    kind, mod, end, _ = cm.py_program(inv.name, args, '-B')   # a computed option word: one no-value option
     if kind != 'module' or mod is None or (mod.dyn and mod is args[end - 1]):
         return None
     rest = args[end:]

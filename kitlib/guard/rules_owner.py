@@ -85,8 +85,6 @@ UI_NAME_RE = re.compile(r'(?i)^reserve_ui(?:\.pyw?)?$')
 OPENERS = ('invoke-item', 'ii', 'explorer')     # open a file through its association: runs a .pyw
 # the interpreters the guard knows: commands.PYTHON_RE plus the pyw launcher
 PY_RUN_RE = re.compile(r'^(python|pythonw|py|pyw)(\d+(\.\d+)*)?$')
-# python's -c or -m, alone or ending a cluster of its no-value flags (-Bm), its value maybe joined
-PY_FLAG_RE = re.compile(r'^-[%s]*([cm])(.*)$' % cm.PY_FLAGS)
 LOCK_SCRIPT = 'machine_lock.py'
 # options of either lock CLI that take a value, so their value is not read as a subcommand
 LOCK_VALUE_OPTS = {'--test-root', '--test-hardware', '--test-kinds', '--test-actor', '--kind', '--repo',
@@ -142,19 +140,17 @@ def computed_script(inv):
     """(the file's lower-case name, the Words after it) when python runs a script whose word is
     computed but ends in a literal file name after a slash or backslash (`python
     "$K/tools/backlog.py" block X-1`), which tool_run gives as None; else None. The options before
-    the script are python's own, read as tool_run reads them; -c, -m and standard input are None."""
+    the script are python's own, read as tool_run reads them (commands.py_program); -c, -m and standard input are
+    None. A computed word python would read as its options (`-$V`, not -X's value) is never read as options: the
+    first such word is the script."""
     if inv is None or inv.dyn or not PY_RUN_RE.match(inv.name or ''):
         return None
-    args, k = list(inv.args), 0
-    while k < len(args) and not args[k].dyn:
-        t = args[k].text
-        if t == '-' or PY_FLAG_RE.match(t) or not t.startswith('-'):
-            return None                                 # -c, -m, stdin, or a literal script: tool_run's
-        k += 2 if cm.py_value_opt(t) else 1
-    if k >= len(args):
-        return None
-    m = COMPUTED_TAIL_RE.search(args[k].text)
-    return (m.group(1).lower(), args[k + 1:]) if m else None
+    args = list(inv.args)
+    kind, _, end, _ = cm.py_program(inv.name, args, '$')
+    if kind != 'script' or not args[end - 1].dyn:
+        return None                                     # -c, -m, stdin, or a literal script: tool_run's
+    m = COMPUTED_TAIL_RE.search(args[end - 1].text)
+    return (m.group(1).lower(), args[end:]) if m else None
 
 
 def _tool_run(inv):
@@ -195,25 +191,12 @@ def _tool_run(inv):
         return cm.base_name(args[k].text), args[k + 1:]
     if not PY_RUN_RE.match(name):
         return name, args
-    k = 0
-    while k < len(args):
-        t = args[k].text
-        flag = PY_FLAG_RE.match(t)
-        if t == '-' or (flag and flag.group(1) == 'c'):
-            return None
-        if flag:                                        # -m, -Bm, -mtools.hub: python's own -m
-            if not flag.group(2):
-                if k + 1 >= len(args) or args[k + 1].dyn:
-                    return None
-                k += 1
-            mod = flag.group(2) or args[k].text
-            return mod.rsplit('.', 1)[-1].lower() + '.py', args[k + 1:]
-        if not t.startswith('-'):
-            break
-        k += 2 if cm.py_value_opt(t) else 1
-    if k >= len(args) or args[k].dyn:
+    kind, mod, end, _ = cm.py_program(name, args, '-B')     # a computed option word: one no-value option
+    if kind == 'module' and mod is not None and not (mod.dyn and mod is args[end - 1]):
+        return mod.text.rsplit('.', 1)[-1].lower() + '.py', args[end:]  # -m, -Bm, -mtools.hub (joined: as written)
+    if kind != 'script' or args[end - 1].dyn:
         return None
-    return cm.base_name(args[k].text), args[k + 1:]
+    return cm.base_name(args[end - 1].text), args[end:]
 
 
 def tool_words(words):
@@ -563,17 +546,15 @@ def inline_code(cmd, inv, skip_pipe=None):
     if not (py or node):
         return []
     args = [w.text for w in inv.args]
-    code, stdin, k = False, True, 0
-    while k < len(args):
+    kind = cm.py_program(inv.name, inv.args)[0] if py else None     # python's: its one reader
+    code, stdin, k = kind == 'code', kind in (None, 'stdin', 'none'), 0
+    while node and k < len(args):
         t = args[k]
-        if (py and cm.py_value_opt(t)) or (node and t in NODE_VALUE_OPTS):
+        if t in NODE_VALUE_OPTS:
             k += 2
             continue
-        if (py and re.match(r'^-[A-Za-z]*c', t)) or (node and t.split('=', 1)[0] in NODE_EVAL):
+        if t.split('=', 1)[0] in NODE_EVAL:
             code = True
-            break
-        if py and t == '-m':
-            stdin = False
             break
         if t.startswith('-') and t != '-':
             k += 1

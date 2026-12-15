@@ -7,7 +7,7 @@ import re
 
 from . import paths
 from . import shell as sh
-from .commands import PY_LONG_VALUE, PY_SHORT_VALUE
+from .commands import py_program
 from .rules_base import WIN_OPT_RE, here, ps_native_unsure, tail_word
 
 
@@ -573,45 +573,6 @@ def eval_writes(name, args, cmd_word):
 
 
 EVALS = {'node': ('-e', '--eval', '-p', '--print'), 'ruby': ('-e',)}
-# the py launcher's version choice (-3, -3.12, -3.12-64), taken before python's own options
-PY_LAUNCHER_VER_RE = re.compile(r'^-\d+(\.\d+)*(-(32|64))?$')
-
-
-def py_program(name, args):
-    """(kind, value): how python reads its program from `args`. kind is 'code' (value the -c
-    Word), 'module' (-m), 'stdin' (`-`), 'script' or 'none' (no program named: python reads
-    standard input)."""
-    k = 0
-    if name == 'py' and args and PY_LAUNCHER_VER_RE.match(args[0].text):
-        k = 1
-    while k < len(args):
-        w = args[k]
-        t = w.text
-        if t == '-':
-            return 'stdin', None
-        if t == '--':
-            return ('script' if k + 1 < len(args) else 'none'), None
-        if t.startswith('--'):
-            k += 2 if t in PY_LONG_VALUE else 1
-            continue
-        if not t.startswith('-') or len(t) < 2:
-            return 'script', None
-        for j in range(1, len(t)):
-            ch = t[j]
-            if ch not in PY_SHORT_VALUE:
-                continue
-            if t[j + 1:]:
-                value, k = sh.Word(t[j + 1:], w.dyn, w.start, w.end), k + 1
-            else:
-                value, k = (args[k + 1] if k + 1 < len(args) else None), k + 2
-            if ch == 'c':
-                return 'code', value
-            if ch == 'm':
-                return 'module', value
-            break
-        else:
-            k += 1
-    return 'none', None
 
 
 def python_writes(cmd, name, args, cmd_word, via=None):
@@ -638,7 +599,7 @@ def python_unread(cmd, name, args, via=None):
         if c.shell == sh.PS and any(ps_native_unsure(w) for w in c.words):
             return PY_PS_WHY
         c = c.nested_in
-    kind, _ = py_program(name, args)
+    kind = py_program(name, args)[0]
     if kind in ('code', 'stdin'):
         return PY_UNREAD_WHY                    # the guard does not read what the code writes
     if kind in ('module', 'script'):

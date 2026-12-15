@@ -23,14 +23,15 @@ SLACK_PERCENT = 5
 # judging in each (rules_gitjail.git_place, git_named_refusal); raised for design-first (design_first.py, split out
 # of rules_edit.py), then lowered by 79 as it came to read the record's design approval alone: the kit-design-review
 # pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
-# (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy)
-TOTAL_CEILING = 18921
+# (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy);
+# lowered by 71 as python's command line came to one reader (commands.py_program) and the other six went
+TOTAL_CEILING = 18850
 CEILINGS = {
     '__init__.py': 21,
-    'backlogrole.py': 1100,   # the own-pull and --as worktree reads went (backlog-role judges TOP rows only)
+    'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
     'cdfail.py': 87,
     'cdtrack.py': 282,
-    'commands.py': 778,     # python's option facts, one copy (PY_FLAGS, py_value_opt)
+    'commands.py': 808,     # python's option facts and py_program, the one reader of a python command line
     'commands_env.py': 302,
     'commands_git.py': 169,
     'commands_nested.py': 616,
@@ -47,7 +48,7 @@ CEILINGS = {
     'place.py': 360,
     'prepush.py': 582,
     'refusal_log.py': 215,    # a backlog-role line carries its command and Instead, masked (TEXT_RULES)
-    'rolepolicy.py': 660,     # kit-mcp-grant (kit_grant), the always-on kit write-server grant
+    'rolepolicy.py': 641,     # kit-mcp-grant (kit_grant); _python_opts reads py_program, its option copy went
     'rules.py': 735,
     'rules_base.py': 527,     # ps_native_argv, ps_nest_unsure, ps_split_words: how PowerShell 5.1 hands python its words
     'rules_edit.py': 1150,    # design-first moved out to design_first.py; the design-record rule went
@@ -57,10 +58,10 @@ CEILINGS = {
     'rules_gitread.py': 504,
     'rules_gitref.py': 1310,
     'rules_net.py': 429,
-    'rules_owner.py': 752,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
+    'rules_owner.py': 733,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
     'rules_push.py': 411,
     'rules_run.py': 799,
-    'rules_tools.py': 651,
+    'rules_tools.py': 609,    # py_program moved to commands.py
     'rules_write.py': 888,
     'shell.py': 1311,          # ps_dot_split and the smart quote flags (PowerShell reads them as quotes)
 }

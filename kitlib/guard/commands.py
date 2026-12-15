@@ -18,13 +18,14 @@ PYTHON_RE = re.compile(r'^(python|pythonw|py)(\d+(\.\d+)*)?$')
 BASH_SHELLS = {'bash', 'sh', 'zsh', 'dash', 'ksh'}
 PS_SHELLS = {'powershell', 'pwsh'}
 EXE_SUFFIXES = ('.exe', '.cmd', '.bat', '.com')
-# python's short options that take no value (python -h; 3.14 also takes -R and -t), its short options
-# that take one (the rest of the word, or the next word: -c CODE, -cCODE, -Ic CODE) and its long
-# option that takes one; every python argument reader skips options by these (py_value_opt)
+# python's short options that take no value (python -h; 3.14 also takes -R and -t: fallback.PY_M's text
+# match), its short options that take one (the rest of the word, or the next word: -c CODE, -cCODE, -Ic CODE)
+# and its long option that takes one; py_program, the one reader of a python command line, reads by these
 PY_FLAGS = 'bBdEiIOPqRsStuvx'
 PY_SHORT_VALUE = 'cmWX'
 PY_LONG_VALUE = {'--check-hash-based-pycs'}
-_PY_VALUE_OPT_RE = re.compile(r'^-[%s]*[WX]$' % PY_FLAGS)
+# the py launcher's version choice (-3, -3.12, -3.12-64, -3.12-arm64, -V:3.12-arm64), taken before python's own options
+PY_LAUNCHER_VER_RE = re.compile(r'^-(\d+(\.\d+)*(-\w+)?|V:.+)$')
 ASSIGN_RE = re.compile(r'^[A-Za-z_]\w*\+?=')         # FOO=x, and bash's FOO+=x
 # bash words that start a command without being its program, and words that start a construct
 # whose first command is not a program run (for f in ...; select; the closing words)
@@ -612,30 +613,59 @@ def env_nested(words, i, cmd=None):
 
 # ---------------------------------------------------------------- python and the wrappers
 
-def py_value_opt(t):
-    """True when python takes the word after the option word `t` as its value: --check-hash-based-pycs,
-    or -X or -W alone or ending a cluster of PY_FLAGS (-BX dev); -c and -m are each reader's own."""
-    return t in PY_LONG_VALUE or bool(_PY_VALUE_OPT_RE.match(t))
+def py_program(name, args, computed=None):
+    """(kind, value, end, opts): how python, run as `name`, reads its program from the Words `args`; the guard's one
+    reader of a python command line. kind is 'code' (value the -c Word), 'module' (-m), 'stdin' (`-`), 'script' or
+    'none' (no program named: python reads standard input). value is the word after the option itself, or a Word cut
+    from the option word (-cCODE), None when absent. end is the index in `args` of the first word after the program:
+    the script is args[end - 1], the program's own words args[end:]. opts are python's own options that take no
+    value, in order: a short one as -<letter> (-Bi gives -B, -i), a long one by its name. A computed word that starts
+    with a dash is read by its text, or, given `computed`, as that text: '-B' skips it as one no-value option (the
+    script and module readers), '$' makes it the script (computed_script)."""
+    k, opts = 0, []
+    if name in ('py', 'pyw') and args and PY_LAUNCHER_VER_RE.match(args[0].text):
+        k = 1
+    while k < len(args):
+        w = args[k]
+        t = computed if computed and w.dyn and w.text.startswith('-') else w.text
+        if t == '-':
+            return 'stdin', None, k + 1, opts
+        if t == '--':                                   # `-- -` still reads standard input
+            if k + 1 >= len(args):
+                return 'none', None, k + 1, opts
+            return 'stdin' if args[k + 1].text == '-' else 'script', None, k + 2, opts
+        if t.startswith('--'):
+            if t not in PY_LONG_VALUE:
+                opts.append(t.split('=', 1)[0])
+            k += 2 if t in PY_LONG_VALUE else 1
+            continue
+        if not t.startswith('-') or len(t) < 2:
+            return 'script', None, k + 1, opts
+        for j in range(1, len(t)):
+            ch = t[j]
+            if ch not in PY_SHORT_VALUE:
+                opts.append('-' + ch)
+                continue
+            if t[j + 1:]:
+                value, k = sh.Word(t[j + 1:], w.dyn, w.start, w.end), k + 1
+            else:
+                value, k = (args[k + 1] if k + 1 < len(args) else None), k + 2
+            if ch in 'cm':
+                return 'code' if ch == 'c' else 'module', value, min(k, len(args)), opts
+            break
+        else:
+            k += 1
+    return 'none', None, len(args), opts
 
 
 def python_script(inv):
-    """(script word index in inv.args, script base name) when inv runs a python script; else None."""
+    """(script word index in inv.args, script base name) when inv runs a python script (py_program); else None."""
     if not PYTHON_RE.match(inv.name):
         return None
-    a = inv.args
-    k = 0
-    while k < len(a):
-        t = a[k].text
-        if t in ('-c', '-m'):
-            return None
-        if py_value_opt(t):
-            k += 2
-            continue
-        if t.startswith('-') and t != '-':
-            k += 1
-            continue
-        return k, ntpath.basename(t.replace('/', '\\')).lower()
-    return None
+    kind, _, end, _ = py_program(inv.name, inv.args, '-B')
+    if kind != 'script':
+        return None
+    return end - 1, ntpath.basename(inv.args[end - 1].text.replace('/', '\\')).lower()
 
 
 # The kit command (tools/kit.py, and the `kit` program on the PATH: kit, kit.cmd, kit.exe and a

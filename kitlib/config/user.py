@@ -171,7 +171,7 @@ SCHEMA = {
     'guard_mcp_tools': Field(ListOf(Str()), None, 'more full tool names the guard treats as the lock MCP\'s owner-only tools, as a PreToolUse payload names them (docs/guard-fallback.md "Lock MCP")'),
     'guard_agent_marks': Field(ListOf(Str()), None, 'the session marks the guard treats as agent sessions for the kill-by-name, lock-state, kit-json, write-jail and git-stash-shared rules; it replaces the default list, so it names every mark it holds; unset: coordinator, deep-worker and consultant (docs/guard-fallback.md "Session mark")'),
     'guard_mark_roots': Field(MarkMap(ListOf(MARK_ROOT), what='mark'), None, 'more write-jail roots for the main sessions of one launcher mark, as {mark: [{path, mode, why}]}; a root that is, holds or lies inside the machine config folder is ignored unless it is read-only (docs/guard-jail-roles.md "Write jail")'),
-    'guard_repo_groups': Field(MapOf(ListOf(AbsPath()), what='group'), None, 'repositories managed together, as {group: [absolute main-checkout path]}: a session in one listed main checkout or its worktrees reaches the linked worktrees of the others in its groups, and a coordinator their main checkouts too, for writes, git and the kit MCP tools\' `checkout` (docs/guard-jail-roles.md "Write jail"); a path that is no main checkout\'s top, or whose .kit.json does not load, counts for nothing; never list a path that is, holds or lies in the host\'s account folder, the machine config folder or the live kit folder; older kit copies reject the key; set it only after every copy knows it (`hub.py setup --check`)'),
+    'guard_repo_groups': Field(MapOf(ListOf(AbsPath()), what='group'), None, 'repositories managed together, as {group: [absolute main-checkout path]}: a session in one listed main checkout or its worktrees reaches the linked worktrees of the others in its groups, and a coordinator their main checkouts too, for writes, git and the kit MCP tools\' `checkout` (docs/guard-jail-roles.md "Write jail"); a path that is no main checkout\'s top, or whose .kit.json does not load, counts for nothing; never list a path that is, holds or lies in the host\'s account folder, the machine config folder or the live kit folder; older kit copies reject the key; set it only after every copy knows it (`hub.py setup --check`); an agent asks the owner for a change with a hub file approval of the whole file (docs/hub-approvals.md "Changing a repo group")'),
     'guard_rules': Field(MapOf(Enum('deny', 'warn', 'off'), what='rule'), None, 'the guard\'s rule modes, {rule: deny|warn|off}, over the kit defaults (kitlib.guard.modes.DEFAULTS); set here only, never in .kit.json (docs/guard-core.md "Rule modes"); older kit copies reject the key; set it only after every folder runs a kit that knows it'),
     'pm_data': Field(Owned('kitlib.config.pmdata'), None, 'the worktree of the PM data branch: {path, branch, remote} (docs/pm-data-branch.md "Layout")'),
     'hub': Field(Owned('kitlib.hubclient.settings'), None, 'the Action Hub site settings: port, tunnel_port, store, commit_every_s, push (unset: on only when store is unset and pm_data is set), backlog_refresh_s, access: {team, aud, emails}, demo: {port, aud, artifacts: {dir, max_file_mib, max_total_mib, kinds}, view: {port, host, sites: [{project, version, isolated, connect}]}} (the demo listener for reviewers, a port of its own; aud the audience tag of a second Access application, for the demo alone, never access.aud; without aud or access.team the listener stays off; the artifact store it serves, its dir outside every git work tree; view the view listener, which serves site versions on their own host: a port of its own, host a lower-case DNS name, each sites entry one version\'s isolation and the https origins its pages may fetch from; unset: off); unset: every default, and the site still runs; older kit copies reject the key; set it only after every folder runs a kit that knows it; the same for `demo`, `demo.aud`, `demo.artifacts` and `demo.view`: an older copy refuses the whole `hub` key with any of them, so every hub-settings reader there fails, not just its hub, and `hub.py setup --check` cannot see these inner keys: the kitlib/hubclient/settings.py HUB of each copy must name `demo` (and its DEMO `aud`, `artifacts` and `view`), or its kit.json version be at or past the one each came in'),
@@ -879,6 +879,9 @@ def _dropped(key, where):
     return '%s: %s is a key the move drops (%s); nothing reads it here' % (where, key, MOVE_DOC)
 
 
+_UNREAD = object()      # _read_pm: read the policy file from disk
+
+
 def _read_object(path):
     """The JSON value of the file `path`, or None when it is absent. ConfigError when it cannot
     be read or parsed."""
@@ -905,13 +908,14 @@ def _read_home(path):
     return data
 
 
-def _read_pm(loc):
+def _read_pm(loc, policy=_UNREAD):
     """The PM repository's two files merged, each key from its own file, RELATIVE_KEYS read
-    against the PM repository. ConfigError naming every problem."""
+    against the PM repository. `policy`: the policy file's parsed value, judged in place of the
+    file at loc.path (policy_problem). ConfigError naming every problem."""
     merged, errs = {}, []
     files = ((loc.path, POLICY_KEYS, loc.local, LOCAL_KEYS), (loc.local, LOCAL_KEYS, loc.path, POLICY_KEYS))
     for path, own, other, other_keys in files:
-        data = _read_object(path)
+        data = policy if own is POLICY_KEYS and policy is not _UNREAD else _read_object(path)
         if data is None:
             continue
         if not isinstance(data, dict):
@@ -936,6 +940,19 @@ def _read_pm(loc):
     if errs:
         raise ConfigError('; '.join(errs))
     return merged
+
+
+def policy_problem(text, location):
+    """None when the machine config would load with `text` as its policy file (the file at
+    `location`.path, a Location locate() gave in state OK) beside the local.json on disk
+    (`location`.local); else the ConfigError's text. What a hub approval of the policy file is
+    judged by before it is committed (kitlib.hubsite.apiapprovals _policy_loads), as
+    machineconfig.set_key re-reads after its write."""
+    try:
+        _read_pm(location, parse_json(text, location.path))
+    except ConfigError as e:
+        return str(e)
+    return None
 
 
 def resolved(policy, pm):

@@ -60,8 +60,8 @@ FIELDS = {
     'approvals': (('status', 'repo', 'title', 'created_at'), {
         'status': _STR, 'repo': _STR, 'title': _STR, 'head': _STR, 'files': _LIST,
         'created_at': _STR, 'reason': _STR, 'decision': _STR, 'decided_at': _STR, 'sig': _STR,
-        'commit': _STR, 'consumed_at': _STR, 'diff': _LIST, 'kind': _STR, 'op': _STR,
-        'line': _STR, 'args_sha256': _STR, 'what': _STR, 'record': _DICT, 'park': _DICT,
+        'commit': _STR, 'consumed_at': _STR, 'diff': _LIST, 'widens': _LIST, 'kind': _STR,
+        'op': _STR, 'line': _STR, 'args_sha256': _STR, 'what': _STR, 'record': _DICT, 'park': _DICT,
         'spent': _STR, 'spent_at': _STR, 'branch': _STR, 'apply': _DICT, 'applied': _DICT,
         'attachments': _LIST, 'onboard': _DICT}),
     # kitlib.hubsite.api, "Schedules": the owner's times for the kit's automatic tasks

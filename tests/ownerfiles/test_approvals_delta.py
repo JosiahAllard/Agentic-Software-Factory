@@ -2,8 +2,11 @@
 file (base blob B0 to approved blob A) gives on a parent P: A where P is B0 or already A, the clean
 three-way merge (`git merge-file -p P B0 A`) where P moved on, and a refusal on a conflict or any
 doubt. spent is the commit on main that carries the approval's Owner-Approval trailer: once its
-change is on main the approval is used up. The fast paths and spent run on the fake git; the
-merges on real git (the fake has no merge-file)."""
+change is on main the approval is used up. applied_error judges a commit as the hub's application
+of an approval: the exact signed change, its one carrier on the signed branch. The fast paths,
+spent and applied_error run on the fake git; the merges and a mode change on real git (the fake
+has no merge-file and no update-index --chmod)."""
+import datetime
 import os
 import unittest
 
@@ -11,6 +14,10 @@ from kitlib.ownerfiles import approvals as ap
 from tests.gitfixture import TempRepo
 from tests.realgit import real_git
 
+KEY = 'k' * 64                                    # the approval key the documents are signed with
+REPO = 'git.example.invalid/owner/repo'
+LONG_AGO = datetime.datetime(2020, 1, 2, 3, 4, 5, tzinfo=datetime.timezone.utc)
+CFG = '.pm-kit/config.json'
 LINES = ''.join('line %d\n' % n for n in range(1, 13))       # twelve lines, one per number
 
 
@@ -208,3 +215,110 @@ class Landed(DeltaCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _AppliedCase(DeltaCase):
+    """A base commit holding CFG and an approval A-7 of one change to it, on main."""
+
+    def setUp(self):
+        DeltaCase.setUp(self)
+        self.repo.write(CFG, LINES)
+        self.repo.write('other.txt', 'other\n')
+        self.head = self.repo.commit('base', CFG, 'other.txt')
+        self.doc = self.approve('A-7', {CFG: edit(LINES, 2, 'two')})
+
+    def approve(self, doc_id, files, key=KEY, branch='main'):
+        base = self.repo.git('rev-parse', '%s:%s' % (self.head, CFG))
+        doc = ap.new_doc(REPO, 'group change', self.head, [
+            {'path': p, 'base_blob': base, 'content': c} for p, c in sorted(files.items())],
+            LONG_AGO, branch=branch)
+        doc.update(ap.decide_fields(key, doc_id, doc, ap.APPROVE, LONG_AGO))
+        return doc
+
+    def commit(self, files, values=('hub:A-7',), mode=None):
+        for p, text in files.items():
+            self.repo.write(p, text)
+        self.repo.git('add', '--', *files)
+        if mode:
+            self.repo.git('update-index', '--chmod=' + mode, *files)
+        trailers = ''.join('Owner-Approval: %s\n' % v for v in values)
+        self.repo.git('commit', '-q', '-m', 'apply\n\n' + trailers)
+        return self.repo.head()
+
+    def judge(self, sha, doc=None, key=KEY):
+        return ap.applied_error(key, 'A-7', doc or self.doc, self.root, sha)
+
+
+class Applied(_AppliedCase):
+    """applied_error(key, doc_id, doc, checkout, commit): '' only for the exact signed change, made
+    by a single-parent commit that alone on the signed branch carries hub:<doc_id>. It reads no
+    clock and no unsigned field."""
+
+    def test_the_hub_commit_on_a_later_parent_passes_however_old_the_approval(self):
+        self.repo.write('other.txt', 'moved on\n')
+        self.repo.commit('gitsync', 'other.txt')
+        self.assertEqual(self.judge(self.commit({CFG: edit(LINES, 2, 'two')})), '')
+
+    def test_unsigned_store_fields_change_no_answer(self):
+        sha = self.commit({CFG: edit(LINES, 2, 'two')})
+        edited = dict(self.doc, status=ap.PENDING, commit='0' * 40)
+        self.assertEqual(self.judge(sha, edited), '')
+        self.assertEqual(self.judge(sha, key='x' * 64), ap.WHY_UNSIGNED)
+
+    def test_an_op_approval_is_refused(self):
+        doc = ap.new_op_doc('D-001', 'kit', 'run D-001', 'an op', LONG_AGO)
+        doc.update(ap.decide_fields(KEY, 'A-7', doc, ap.APPROVE, LONG_AGO))
+        self.assertEqual(self.judge(self.commit({CFG: edit(LINES, 2, 'two')}), doc), ap.WHY_KIND_OP)
+
+    def test_a_commit_not_in_the_repository_is_refused(self):
+        self.assertIn('is not a commit of', self.judge('1' * 40))
+        self.assertIn('40 lowercase hex', self.judge('HEAD'))
+
+    def test_a_second_carrier_on_the_branch_refuses_both(self):
+        first = self.commit({CFG: edit(LINES, 2, 'two')})
+        second = self.commit({CFG: edit(LINES, 3, 'three')})
+        for sha in (first, second):
+            self.assertIn('is not the one commit on main', self.judge(sha))
+
+    def test_a_merged_replay_on_a_moved_parent_is_refused(self):
+        self.repo.write(CFG, edit(LINES, 11, 'eleven'))
+        self.repo.commit('owner edit', CFG)
+        sha = self.commit({CFG: edit(edit(LINES, 11, 'eleven'), 2, 'two')})
+        self.assertIn('is not the signed blob', self.judge(sha))
+
+    def test_other_content_at_the_approved_path_is_refused(self):
+        never_applied = self.approve('A-8', {CFG: edit(LINES, 2, 'TWO')})
+        sha = self.commit({CFG: edit(LINES, 2, 'two')}, values=('hub:A-8',))
+        why = ap.applied_error(KEY, 'A-8', never_applied, self.root, sha)
+        self.assertIn('is not the signed blob', why)
+
+    def test_a_commit_that_changes_another_path_is_refused(self):
+        sha = self.commit({CFG: edit(LINES, 2, 'two'), 'other.txt': 'more\n'})
+        self.assertIn('other.txt is not in the approval', self.judge(sha))
+
+    def test_a_second_trailer_is_refused(self):
+        sha = self.commit({CFG: edit(LINES, 2, 'two')}, values=('hub:A-7', 'hub:A-9'))
+        self.assertIn('as its only one', self.judge(sha))
+
+    def test_a_commit_with_two_parents_is_refused(self):
+        one = self.commit({CFG: edit(LINES, 2, 'two')})
+        tree = self.repo.git('rev-parse', one + '^{tree}')
+        sha = self.repo.git('commit-tree', tree, '-p', one, '-p', self.head, '-m',
+                            'merge\n\nOwner-Approval: hub:A-7\n')
+        self.assertIn('does not have exactly one parent', self.judge(sha))
+
+    def test_a_commit_off_the_signed_branch_is_refused(self):
+        sha = self.commit({CFG: edit(LINES, 2, 'two')})
+        doc = self.approve('A-7', {CFG: edit(LINES, 2, 'two')}, branch='pmdata')
+        self.assertTrue(self.judge(sha, doc))
+        self.repo.git('branch', 'pmdata', self.head)
+        self.assertIn('is not the one commit on pmdata', self.judge(sha, doc))
+
+
+@real_git('update-index --chmod: the fake has none')
+class AppliedMode(_AppliedCase):
+    """delta_error inside applied_error: the approved blob in another mode is not the change."""
+
+    def test_a_commit_that_changes_the_mode_is_refused(self):
+        sha = self.commit({CFG: edit(LINES, 2, 'two')}, mode='+x')
+        self.assertIn('changes its mode', self.judge(sha))

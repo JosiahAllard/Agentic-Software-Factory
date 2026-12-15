@@ -5,8 +5,9 @@
                                                      now (an expired one says expired;
                                                      kitlib.ownerfiles.approvals status_at)
   hub.py approvals show A-1                         its status, repo, head, the branch it is
-                                                     committed on, title and reason, then
-                                                     `<path> <base_blob> -> <blob>` per file
+                                                     committed on, title and reason, what a
+                                                     policy-file change widens (`widens ...`),
+                                                     then `<path> <base_blob> -> <blob>` per file
   hub.py approvals add --title T --file PATH CONTENT_FILE [--file ...] [--checkout DIR] [--repo R]
         [--head SHA] [--reason TEXT] [--record REPO:ID] [--attach FILE ...] [--onboard NAME]
                                                      `REQUESTED A-001`: asks the owner to approve
@@ -97,11 +98,13 @@ def approvals(a, out, stop=None):
         if d is None:
             raise huberrors.ServeError('no approval %s' % a.id)
         onboard = d.get('onboard') if isinstance(d.get('onboard'), dict) else None
+        widens = d.get('widens') if isinstance(d.get('widens'), list) else []
         lines = [common.item(d), 'head %s' % d.get('head')] + (
             ['branch %s' % d['branch']] if d.get('branch') else []) + (
             ['reason %s' % d['reason']] if d.get('reason') else []) + (
             ['onboard launcher.repos %s = %s' % (onboard.get('name'), onboard.get('path'))]
-            if onboard else [])
+            if onboard else []) + [
+            'widens %s' % line for line in widens if isinstance(line, str)]
         note = d.get('superseded')
         if isinstance(note, dict):
             lines.append('superseded by %s from %s at %s'

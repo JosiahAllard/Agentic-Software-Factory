@@ -16,6 +16,7 @@ verifies) are `kitlib/ownerfiles/approvals.py`, "The document"; the routes are `
 | onboard | agent | `{name, path}`: the `launcher.repos` entry the approval adds before the change is applied ("Onboarding a repository"); absent on any other request. Covered by the signature when present, and shown on the card and in `hub.py approvals show` |
 | files | agent, server | `[{path, base_blob, blob, content}]` sorted by path; the server computes `blob` from `content`. A null `base_blob` is a new file, a null `content` (and `blob`) a delete (`approvals.new_doc`) |
 | diff | server | the unified diff lines the page shows, from the base read with git from this machine's checkout of `repo` to `content` (`approvals.diff`) |
+| widens | server | for a file at `.pm-kit/config.json` only: the lines the card and `hub.py approvals show` give above the diff, what the change widens (`kitlib.hubsite.onboard.widens`, from the same base and content; "Changing a repo group"). Display only, like `diff` |
 | created_at | server | ISO time of the request |
 | decision, decided_at, sig | server | once the owner decides; `sig` (the approval key's signature) on an approval only, over the id, repo, head, each file's path, base blob and blob, the decision, `decided_at` and, when present, `branch` and `onboard` (`approvals.canonical`) |
 | commit, consumed_at | server | once the hub applies the approval: its commit ("Applying"). Nothing else writes them: no route takes a commit from an agent |
@@ -73,6 +74,17 @@ Routes, below `/api/v1`:
   optional `commit`; answers `{ok, valid, why}`, never the key or the sig. With `commit`, only a consumed
   approval is valid, consumed by that commit or another: a rebuilt branch keeps its approval (the
   approval's `commit` stays the first one consumed it).
+- GET `/approvals/{id}/applied` (agent): query `commit`; answers `{ok, valid, why}`: whether that
+  commit, in this machine's checkout of the approval's repo, is the hub's apply of the file approval
+  (`approvals.applied_error`). It trusts only the signed fields (repo, files with base and blob,
+  branch), the approval key and git: the signature checks and the approval is a file approval; the
+  commit (40 lowercase hex, checked before any git call) has one parent; its only Owner-Approval
+  value is `hub:<id>`; it is the one commit the signed branch reaches that carries it; and it turns
+  each approved path from its signed base blob on its parent into its signed blob, with no other
+  path changed (never a merge onto a moved file). The stored `status` and `commit` are not read, and
+  there is no expiry: it says whether the change was made, not whether it may be made now (that is
+  `verify`). An unknown or ill-formed id is valid false, `approvals.WHY_UNKNOWN`. The coordinator
+  start's integrity line asks it ("Changing a repo group").
 
 An approval of kind `op` approves one run of a delegated operation (docs/delegations.md "Hub approvals"),
 not a change. It has no `head`, `files` or `diff`, and holds instead:
@@ -188,6 +200,63 @@ pushes it, as every approved change. No agent writes `local.json`: POST only sto
   with no hub restart. A read is kept for 60 s while `local.json` and `config.json` are unchanged,
   and a failed read for 5 s (`servesources.LAUNCHER_TTL_S`, `LAUNCHER_MISS_TTL_S`).
 
+## Changing a repo group
+
+`guard_repo_groups`, like every key of the PM repository's tracked `.pm-kit/config.json`
+(docs/kit-json.md "Machine config keys"), is the owner's: the file is in the default owner paths
+(`kitlib/config/schema.py` OWNER_PATHS), so an agent's commit of it is refused, and the guard
+refuses an agent's write. An agent asks for a change with a file approval: the coordinator writes
+the whole new file to its scratch folder and runs `hub.py approvals add --checkout <data worktree>
+--title T --file .pm-kit/config.json <content file>` (the data worktree is the PM repository the
+pointer names, a linked worktree of the kit's repository on the data branch, so the request is the
+kit's and its decide push goes to the kit coordinator; another coordinator reads the result with
+`hub.py approvals show A-<n>`).
+
+- The card and `approvals show` give `widens` above the diff: one line per changed group, a path
+  added and what it and the others now reach each way (each other's linked worktrees, and their
+  coordinators each other's main checkouts), a path or group dropped, and `also changes: <keys>`
+  for any other key that differs.
+- The owner's approve applies it ("Applying") in the data worktree, on the data branch. Before the
+  commit point, the probe `apiapprovals._policy_loads` refuses the apply when the file is not this
+  machine's machine config (`kitlib.config.user.locate`), when any approved path at HEAD is not its
+  signed base blob (`HEAD changed <path> since the request: ask again`: the hub never merges this
+  file, so what is committed is what the owner saw), or when the machine config does not load with
+  the approved content beside the `local.json` on disk (`user.policy_problem`). A refusal leaves the
+  approval approved with `apply` {at, error}, and nothing is committed.
+- The guard reads the work tree's file, so the change counts at once; gitsync commits nothing of it
+  and pushes the data branch with the hub's commit.
+- The coordinator start's integrity line (`kitlib.coordinatorstart.configcheck`): a last commit of
+  the file that is not the owner's passes only when it carries exactly one Owner-Approval value
+  `hub:<id>` and the hub answers GET `/approvals/<id>/applied` valid for it. Anything else is the
+  "someone other than the owner" line (with the hub's why when it answered), and a hub that cannot
+  be asked is the "cannot check" line.
+- The request's check (`request.owner_paths_error`) reads the data branch's own `.kit.json`: it must
+  set no `owner.paths`, or list `.pm-kit/config.json` there, since a set list replaces the default
+  (`owner.from_section`). The kit main's `.kit.json` does not matter: the apply's rules are main's
+  and the tip's merged (`owner.merge` takes the union).
+- On the data branch `tools/commit.py` is the only commit-level check of an agent's commit of the
+  file: the data branch's `.kit.json` sets `repo.main_branch` to the data branch, so the pre-push
+  hook treats a push of it as a main push, but its owner check (`prepush.owner_refusal`) runs only
+  with `repo.push_block` on, and that is off there (the default).
+
+Known limits:
+- The owner commits a hand edit of the file before the first request: the request and the apply
+  both refuse a work-tree copy that is not HEAD's.
+- An apply while a gitsync pass has store files staged is refused by the nothing-staged check, and
+  a gitsync commit between the checks and the branch move makes the compare-and-swap refuse: the
+  approval stays approved and the owner applies it again.
+- A start that reads in the short gap between the branch move and the end of the apply can see one
+  DIRTY or "someone other than the owner" line; the next start clears it. If the put-back after a
+  failed write or consume cannot move the branch back (a gitsync commit on the new tip), the commit
+  stays, unconsumed, and still reads as applied: it is the signed change. A put-back that moved the
+  branch but not the files leaves the file DIRTY until the owner commits or restores it.
+- The applied route has no expiry: the exact signed change, as a single-parent commit with its
+  trailer on the signed branch, reads as applied however old the approval is. Only the hub or the
+  owner can make such a commit, and it can only be what the owner signed.
+- The approval key is per machine: a second machine sharing the data branch gets valid false for
+  this machine's approvals, so its start says "someone other than the owner" until the owner
+  commits the file there.
+
 ## Applying
 
 The hub commits a file approval itself, when the owner approves it (the decide route) or later with
@@ -209,7 +278,8 @@ first ("Onboarding a repository").
   applies on HEAD by the delta rule (`prewrite`, docs/commit.md "Owner approval" for the rule); the
   worktree's filters (`.gitattributes`, `core.autocrlf`: `git hash-object --path`) keep each approved
   file as its approved blob; nothing is staged, on an approved path or any other; the backlog's
-  narrowed-scope check passes on the paths (docs/commit.md "A narrowed record").
+  narrowed-scope check passes on the paths (docs/commit.md "A narrowed record"); for the PM
+  repository's policy file, the load probe passes too ("Changing a repo group").
 - The commit: made on a private index from HEAD's tree and the approved blobs (hashed as they are,
   no filters), one parent, the request's title and reason and `Owner-Approval: hub:A-<n>`, author and
   committer `PM kit hub <hub@pm-kit.invalid>` (`apply.AUTHOR`, never the owner), no hook. The

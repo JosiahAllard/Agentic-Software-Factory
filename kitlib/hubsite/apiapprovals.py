@@ -1,21 +1,23 @@
 """kitlib.hubsite.apiapprovals: the api's approval routes: add, decide, apply, consume, withdraw,
-supersede and verify (kitlib.ownerfiles.approvals holds the rules). kitlib.hubsite.api re-exports
-every name here.
+supersede, verify and applied (kitlib.ownerfiles.approvals holds the rules). kitlib.hubsite.api
+re-exports every name here.
 
 Approvals (kitlib.ownerfiles.approvals holds the rules; these routes only carry them). POST approvals
 (AGENT) adds a pending request: the base of each file is read with git from this machine's
 checkout of the request's repo (Api's checkout; no checkout is `invalid`, field repo, and a base
 that is not the file at head is `invalid`, field files), and the unified diff lines the page
-shows are stored in the document as `diff`; a file request may name the `branch` the change is
-applied on, which the decision's signature covers, and an `onboard` {name, path}, the
-launcher.repos entry its approval adds (signed too): a repository the hub has no checkout of is
+shows are stored in the document as `diff`, and for the PM repository's policy file
+(onboard.POLICY_PATH) the lines of what it widens as `widens` (onboard.widens); a file request
+may name the `branch` the change is applied on, which the decision's signature covers, and an
+`onboard` {name, path}, the launcher.repos entry its approval adds (signed too): a repository the hub has no checkout of is
 then read at that folder, once kitlib.hubsite.onboard passes it, and one the hub has at another
 folder, or a name the hub already uses for another repository or folder, is `invalid`, field
 onboard (_onboard_root, _onboard_problem). POST approvals/{id}/decide (APPROVER) writes
 the owner's decision, signed with Api's approval_key; an approve of a file request then applies
 it (_applied, kitlib.ownerfiles.apply, docs/hub-approvals.md "Applying"; an onboarding
 request's entry is added first, once its stored signature and _onboard_problem pass again, and
-one refused leaves it approved with the reason): the change is
+one refused leaves it approved with the reason; one that holds the policy file must be this
+machine's, still at its base at HEAD, and load, _policy_loads): the change is
 committed on the request's branch in its one linked worktree of the checkout, and the approval
 consumed by that commit with `applied` {by, branch, worktree}; one that cannot be applied stays
 approved with `apply` {at, error}, and the answer says `applied` false and why. POST
@@ -38,6 +40,11 @@ which must exist, or a commit this machine's checkout of the repo has on main as
 approvals.on_main) and `if_version`; it leaves pending and is never consumed. GET approvals/{id}/verify
 (AGENT, query repo, head, files as JSON {path: blob} and an optional commit) answers
 {ok, valid, why} and never the key or the sig; an unknown id is valid false, approvals.WHY_UNKNOWN.
+GET approvals/{id}/applied (AGENT, query commit) answers {ok, valid, why}: whether the commit,
+in this machine's checkout of the approval's repo, is the hub's application of it
+(approvals.applied_error: the signed fields, the key and git, never the stored status or commit,
+and no clock), what a coordinator start asks of a policy-file commit not the owner's
+(kitlib.coordinatorstart.configcheck).
 An approval of kind `op` (one run of a delegated operation, docs/delegations.md "Hub approvals")
 is added with kind, op, repo, line, title and optional reason and what, and no checkout is read;
 any other kind is `invalid`, field kind. It is consumed with args_sha256 (a `commit` is
@@ -47,6 +54,7 @@ consume that follows.
 GET snapshot carries `strong`: true only on the strong owner's call (Request.strong), so the page
 shows Approve and Deny as usable; the decide route checks the role itself all the same.
 """
+import functools
 import json
 
 from . import attachments, schema
@@ -105,12 +113,15 @@ def approvals_add(api, req):
     root = _onboard_root(api, doc) if 'onboard' in doc else api.checkout(doc['repo'])
     if not root:
         raise _invalid('this machine has no checkout of %s' % doc['repo'], 'repo')
+    from . import onboard
     lines = []
     for f in doc['files']:
         base, why = ap.read_base(root, doc['head'], f['path'], f['base_blob'])
         if why:
             raise _invalid('%s: %s' % (f['path'], why), 'files')
         lines.extend(ap.diff(f['path'], base, f['content']))
+        if f['path'] == onboard.POLICY_PATH:
+            doc['widens'] = onboard.widens(base, f['content'])
     doc['diff'] = lines
     if 'record' in b:               # checked last: the one part that reads a backlog
         doc['record'] = _bound(api, b['record'], 'approval')
@@ -211,6 +222,38 @@ def _narrowed(root, paths):
     return '; '.join(refusal) if refusal else None
 
 
+def _policy_loads(d, root, paths):
+    """The probe of kitlib.ownerfiles.apply for a request `d` that holds the PM repository's
+    policy file (onboard.POLICY_PATH) among `paths`: why it refuses, or None (and None for any
+    other paths). The file in `root` must be this machine's machine config (locate()); every
+    approved path must be its signed base_blob at HEAD, so the hub never merges the file and
+    commits the approved bytes; and the machine config must load with the approved content
+    (user.policy_problem, beside locate()'s local.json). Run before the commit point, so a file
+    that does not load is never committed."""
+    import os
+    from kitlib.config import user as kuser
+    from kitlib.git import cmd
+    from . import onboard
+    if onboard.POLICY_PATH not in paths:
+        return None
+    loc = kuser.locate()
+    full = os.path.join(root, *onboard.POLICY_PATH.split('/'))
+    if os.path.normcase(os.path.abspath(full)) != os.path.normcase(os.path.abspath(loc.path)):
+        return 'not this machine\'s machine config (%s)' % loc.path
+    content = None
+    for f in d.get('files') or []:
+        r = cmd.call(['rev-parse', '--verify', '-q', 'HEAD:' + f['path']], root)
+        at_head = cmd.text(r.out).strip() if r.rc == 0 else None
+        if at_head != f.get('base_blob'):
+            return 'HEAD changed %s since the request: ask again' % f['path']
+        if f['path'] == onboard.POLICY_PATH:
+            content = f.get('content')
+    if content is None:
+        return 'the approval deletes the machine config: it is changed, never removed'
+    why = kuser.policy_problem(content, loc)
+    return 'the machine config does not load with it: %s' % why if why else None
+
+
 def _onboarded(api, doc_id, d, key, now):
     """For an onboarding request `d` (the decision merged in), its launcher.repos entry added
     (kitlib.hubsite.onboard): None, or why not. None for any other request. Nothing is written
@@ -254,7 +297,8 @@ def _applied(api, req, doc_id, d, decided):
         else:
             worktree, why = applier.worktree_for(root, branch)
     if worktree:
-        done, why = applier.apply(worktree, branch, doc_id, d, key, now, checks=(_narrowed,))
+        done, why = applier.apply(worktree, branch, doc_id, d, key, now,
+                                  checks=(_narrowed, functools.partial(_policy_loads, d)))
     if done is None:
         out = api.change(ap.COLLECTION, doc_id, pinned,
                          dict(decided, apply={'at': api.clock(), 'error': why}), req)
@@ -355,3 +399,20 @@ def approvals_verify(api, req):
     valid, why = ap.check(api.approval_key(), doc_id, d, _q(req, 'repo'), _q(req, 'head'), blobs,
                           _when(api.clock(), ''), commit)
     return {'ok': True, 'valid': valid, 'why': why}
+
+
+def approvals_applied(api, req):
+    """Whether the commit `commit` is the hub's application of the file approval (module
+    docstring): {ok, valid, why}, failing closed at each step. The commit is 40 lowercase hex
+    before any git call (approvals.applied_error)."""
+    from kitlib.ownerfiles import approvals as ap
+    doc_id = req.params['id']
+    d = api.store.get(ap.COLLECTION, doc_id) if schema.check_id(doc_id) is None else None
+    if d is None:
+        return {'ok': True, 'valid': False, 'why': ap.WHY_UNKNOWN}
+    root = api.checkout(d.get('repo'))
+    if not root:
+        return {'ok': True, 'valid': False,
+                'why': 'this machine has no checkout of %s' % d.get('repo')}
+    why = ap.applied_error(api.approval_key(), doc_id, d, root, _q(req, 'commit'))
+    return {'ok': True, 'valid': not why, 'why': why}

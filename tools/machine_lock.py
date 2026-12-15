@@ -9,6 +9,8 @@
   hold whole|half|slots|agent ... / hold end|edit ID / hold list    holds
   division [--set JSON | --default]                          the owner's division
   game [on|off|set JSON]                                     game mode
+  screen [--wait D]                                          may a windowed run open its window
+                                                             now (kitlib.lock.screen)
 
 run may run the command on a load node instead (kitlib.loadnode.dispatch, docs/load-nodes.md
 "Lock runs on a node"): --node auto (the default) when a node has opted the repository in and
@@ -17,8 +19,9 @@ has more room, --node main never, --node NAME on that node; status adds a `node:
 A thin entry point (ARCHITECTURE.md, Layers): it parses, calls kitlib.lock, prints and exits.
 Everything it shows or changes goes through kitlib.lock.api. Exit codes: 0 done, the
 command's own code for run, 1 no such record or not stopped, 2 usage or refused, 6 busy
-(--no-wait), 8 --max-wait ran out, 10 the lock cannot be had (fail closed; with --node NAME,
-the node could not be used: nothing ran), 11 a hold keeps it out, 12 the hold cannot be used.
+(--no-wait; screen: the owner's screen stayed busy), 8 --max-wait ran out, 10 the lock cannot be
+had (fail closed; with --node NAME, the node could not be used: nothing ran), 11 a hold keeps it
+out, 12 the hold cannot be used.
 A run on a load node also: 9 the connection to the node was lost (the job may still run there: the
 follow and stop lines are said), 13 the job succeeded but its artifacts did not all come (none
 was copied in), 14 the node started the job but it ended there with no exit code of its own or
@@ -39,13 +42,14 @@ from kitlib.lock import api                                        # noqa: E402
 from kitlib.lock import detach as dt                               # noqa: E402
 from kitlib.lock import holds as hl                                # noqa: E402
 from kitlib.lock import layout as lay                              # noqa: E402
+from kitlib.lock import screen                                    # noqa: E402
 from kitlib.lock import status as st                               # noqa: E402
 from kitlib.lock.background import run_background                  # noqa: E402
 from kitlib.lock.run import check_resource, origin_value, run_command  # noqa: E402
 from kitlib.lock.run_cmdline import ScriptArgError, path_alias_line, script_command  # noqa: E402
 from kitlib.lock.run_held import ORIGIN_ENV                        # noqa: E402
-from kitlib.lock.store import (EXIT_REQUIRE, EXIT_USAGE, LockError, Settings,  # noqa: E402
-                               Store, caller, iso, new_id, utc_now)
+from kitlib.lock.store import (EXIT_BUSY, EXIT_REQUIRE, EXIT_USAGE, LockError,  # noqa: E402
+                               Settings, Store, caller, iso, new_id, utc_now)
 from kitlib.loadnode import box, dispatch                          # noqa: E402
 from kitlib.proc import bash                                       # noqa: E402
 from kitlib.proc import spawn                                      # noqa: E402
@@ -271,6 +275,12 @@ def parser():
     m.add_argument("action", nargs="?", choices=("show", "on", "off", "set"), default="show")
     m.add_argument("games", nargs="?", type=parse_json, metavar="JSON",
                    help="with set: [{\"exe\": \"Game.exe\", \"pin\": false, \"name\": \"...\"}]")
+    c = sub.add_parser("screen", allow_abbrev=False,
+                       help="may a windowed run open its window now: exit 0 yes, 6 the owner "
+                            "still has a full-screen app in front")
+    c.add_argument("--wait", dest="wait_s", type=parse_wait, default=1800.0, metavar="D",
+                   help="wait up to D (N, Ns, Nm, Nh or Nd; default 30m, 0 one look) for it to "
+                        "free")
     for p in [ap] + list(sub.choices.values()) + list(hs.choices.values()):
         p.add_argument("--test-root", dest="test_root_%d" % id(p), help=argparse.SUPPRESS)
         p.add_argument("--test-hardware", dest="test_hw_%d" % id(p), help=argparse.SUPPRESS)
@@ -565,6 +575,20 @@ def cmd_game(a, store):
     return 0
 
 
+def cmd_screen(a, store):
+    def failed_note(failed):
+        return " (probe failed: %s)" % ", ".join(failed) if failed else ""
+
+    free, reason, waited, failed = screen.wait_free(
+        store, a.wait_s, on_wait=lambda why: out("screen: waiting: %s" % why))
+    if not free:
+        out("screen: busy: %s%s" % (reason, failed_note(failed)))
+        return EXIT_BUSY
+    out("screen: free%s%s" % (" after %ds" % round(waited) if waited >= 1 else "",
+                              failed_note(failed)))
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     i = argv.index("--") if "--" in argv else len(argv)
@@ -578,7 +602,8 @@ def main(argv=None):
             say("usage: only run and background take a command after --")
             return EXIT_USAGE
         return {"status": cmd_status, "stop": cmd_stop, "top": cmd_top, "hold": cmd_hold,
-                "division": cmd_division, "game": cmd_game}[a.cmd](a, store)
+                "division": cmd_division, "game": cmd_game,
+                "screen": cmd_screen}[a.cmd](a, store)
     except LockError as e:
         say(str(e))
         return e.code

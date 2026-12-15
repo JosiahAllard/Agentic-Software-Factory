@@ -23,6 +23,7 @@ Low-level design of `kitlib/lock`, `kitlib/lockui` and `kitlib/lockmcp`. The hig
 | `lock/queue.py`, `holds.py` | The queue; holds (owner, agent, game) |
 | `lock/run.py`, `run_wait.py`, `run_held.py`, `run_end.py`, `run_cmdline.py` | A run under the lock, split by responsibility: booking (`run`), the wait in the queue (`run_wait`), the held run and its launcher (`run_held`), ending and cleanup (`run_end`), the command line a run starts (`run_cmdline`) |
 | `lock/giveback.py`, `background.py`, `bg_client.py`, `game.py`, `stale.py`, `notice.py`, `jobset.py`, `detach.py`, `release.py` | One concern each |
+| `lock/screen.py` | The owner's screen: whether a windowed run may open its window now (`machine_lock.py screen`; docs/lock-api.md "The owner's screen") |
 | `lock/api.py`, `status.py` | The API; the status text |
 | `lockui/` | The schedule window's model, actions and tkinter view |
 | `lockmcp/` | The MCP server: read tools over `lock.api` |

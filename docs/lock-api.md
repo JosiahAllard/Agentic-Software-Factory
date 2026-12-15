@@ -287,6 +287,26 @@ Known limits:
 
 A run booked by `book()` (`machine_lock.py run`, a gate, a `slot()`) watches for console windows from its first command's start to its release (`kitlib/lock/run_held.py` `Slot.start`; `Slot.watch_stop`, which the release calls before it ends the job; `kitlib/platform/windows/winwatch.py`). A window is the run's when its program is in the run's job (`Slot.window_owner`, `Job.contains`). The ended record gets `windows` (a list of `at cls how title pid exe host_pid host_exe ours`, at most `winwatch.RECORD_CAP`, 50, with `windows_truncated` the count left out) when any window was seen, and `windows_error` when the monitor could not run or raised as it started (`Slot.watch_start`; the run goes on); the history line carries neither (`kitlib/lock/store.py` `Store.HISTORY_KEYS`). `machine_lock.py run` (`run_command`) says the report after the release (`Slot.window_lines`; the lines are in `docs/gate-run.md` "Console windows"); a gate says it itself; any other run says nothing. A window warns and never changes a run's exit code. `WATCH_WINDOWS = False` in `kitlib/lock/run_held.py` turns the monitor off.
 
+## The owner's screen
+
+A windowed run (a Godot preview, light or under the lock) asks before it opens a window, and waits while the owner has a full-screen app in front. A new window that never takes focus can still make a full-screen game leave full screen or minimise, so a window that does not open is the one sure way. The one call a repository tool makes, before it starts a windowed program, outside the lock or inside a run:
+
+`python <kit>/tools/machine_lock.py screen [--wait D]`
+
+- Busy when the shell reports a full-screen app in front (SHQueryUserNotificationState: QUNS_BUSY, borderless full screen included; measured 2026-12-15 with a tkinter `-fullscreen` window) or an exclusive Direct3D one (QUNS_RUNNING_D3D_FULL_SCREEN), or when game mode is on and one of its listed games runs (`kitlib.lock.game`). No window geometry is read, so a maximised window with a title bar is not busy.
+- `--wait D` (N, Ns, Nm, Nh or Nd; default 30m; 0 one look) polls every 2 s. Lines, each after the `[machine-lock]` prefix: `screen: free`, or `screen: waiting: <reason>` once and then `screen: free after <n>s`, or `screen: busy: <reason>`. Exit 0: open the window now. 6: the owner still has the screen; do not open it. 2: usage.
+- Each probe that fails counts as free, and the line ends `(probe failed: <which>)`: a broken probe never blocks a run.
+- Inside a booked run the wait holds the run's slots, so a run under the lock passes `--wait 0` and ends on exit 6.
+- Every guard mode may run it (`kitlib/guard/rolepolicy.py` `LOCK_VERBS`): it only reads.
+- Code: `kitlib/lock/screen.py`, `kitlib/platform/windows/foreground.py`. Tests: `tests/lock/test_screen.py`, `tests/platform/test_foreground.py`.
+
+Known limits:
+
+- A full-screen app started after the window opened is not protected.
+- A game Windows does not report as full screen, and not in game mode's list, is not seen.
+- A repository tool that skips the call is not covered: the kit does not start the window.
+- Linux: always free (no probe there).
+
 ## App Execution Aliases
 
 A Windows App Execution Alias, a file in `%LOCALAPPDATA%\Microsoft\WindowsApps` (or a package subfolder of it) such as `python3.exe` or `winget.exe`, starts its program outside the job of whoever starts it. That program is not pinned to the run's cores, runs on every core, and outlives the stop that ends the job.

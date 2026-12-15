@@ -14,7 +14,7 @@ Busy when Windows reports a full-screen app (QUNS_BUSY) or an exclusive Direct3D
 (QUNS_RUNNING_D3D_FULL_SCREEN), or when game mode is on and one of its listed games runs. No
 window geometry is read, so a maximised window with a title bar is never busy. Each probe that
 fails counts as free and is named in `failed`, so a broken probe never blocks a run. On Linux it
-is always free: there is no probe there.
+is always free: the probe is never called there.
 
 Tests pass fakes through store.game_probes, the dict kitlib.lock.game reads: "quns" (callable ->
 int or None), "foreground" (callable -> exe name or None), and game's own "procs".
@@ -23,9 +23,9 @@ import time
 
 import kitlib.platform
 from kitlib.lock import game
+from kitlib.platform.windows import foreground
 
 POLL_S = 2.0
-QUNS_BUSY, QUNS_D3D = 2, 3     # kitlib.platform.windows.foreground's, without loading it
 
 
 def _probe(store, name):
@@ -36,7 +36,6 @@ def _quns(store):
     fake = _probe(store, "quns")
     if fake is not None:
         return fake()
-    from kitlib.platform.windows import foreground
     return foreground.notification_state()
 
 
@@ -44,7 +43,6 @@ def _foreground(store):
     fake = _probe(store, "foreground")
     if fake is not None:
         return fake()
-    from kitlib.platform.windows import foreground
     return foreground.foreground_exe()
 
 
@@ -59,12 +57,12 @@ def check(store):
         q = None
     if q is None:
         failed.append("notification state")
-    elif q in (QUNS_BUSY, QUNS_D3D):
+    elif q in (foreground.QUNS_BUSY, foreground.QUNS_RUNNING_D3D_FULL_SCREEN):
         try:
             exe = _foreground(store)
         except OSError:
             exe = None
-        what = "a full-screen app" if q == QUNS_BUSY else "a full-screen Direct3D app"
+        what = "a full-screen app" if q == foreground.QUNS_BUSY else "a full-screen Direct3D app"
         return "%s is in front (%s)" % (what, exe or "unknown program"), failed
     try:
         lst = game.read_list(store)

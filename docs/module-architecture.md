@@ -72,7 +72,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | hubbacklog | apps | - | `kitlib/hubbacklog` | The Action Hub server |
 | hubjobs | apps | `hubsite`, `pmwatch`, `machinesetup` | `kitlib/hubjobs` | The Action Hub server |
 | hubmcp | apps | - | `kitlib/hubmcp` | The MCP servers |
-| hubsite | apps | `hubbacklog`, `autotasks`, `maintlint`, `pmwatch` | `kitlib/hubsite` | The Action Hub server |
+| hubsite | apps | `hubbacklog`, `autotasks`, `maintlint`, `pmwatch`, `machinesetup` | `kitlib/hubsite` | The Action Hub server |
 | kitcmd | apps | - | `kitlib/kitcmd` | Install |
 | kitmcp | apps | - | `kitlib/kitmcp` | The MCP servers |
 | lockmcp | apps | - | `kitlib/lockmcp` | The MCP servers |
@@ -347,6 +347,7 @@ None: no module is open to every other.
 | hubsite | lock | build | apps uses services |
 | hubsite | lockui | build | apps uses services |
 | hubsite | maintlint | build | same layer (apps): hubsite's row names maintlint |
+| hubsite | machinesetup | build | same layer (apps): hubsite's row names machinesetup |
 | hubsite | ownerfiles | build | apps uses services |
 | hubsite | platform | build | apps uses base |
 | hubsite | pluginsource | build | apps uses services |

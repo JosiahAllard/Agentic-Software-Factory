@@ -26,8 +26,7 @@ import sys
 import time
 
 import kitlib.config as kconfig
-from kitlib import kitroot
-from kitlib.backlog import opener, plan_edit
+from kitlib.backlog import at_landing, opener, plan_edit
 from kitlib.backlog import scope as bscope
 from kitlib.backlog import store as bstore
 from kitlib.backlog.errors import Failure, Refusal, Usage
@@ -103,11 +102,11 @@ def _changed(root, cfg, old, new):
 
 
 def _add_command(top, rid, summary, scopes, ref):
-    words = [kitroot.command('backlog', top), 'add', rid, '--summary', '"%s"' % summary]
+    words = ['add', rid, '--summary', '"%s"' % summary]
     for s in scopes:
         words += ['--scope', s]
     words += ['--ref', '"%s"' % ref, '--found-on', 'none', '--why-not-folded', '"%s"' % NOT_FOLDED]
-    return ' '.join(words)
+    return at_landing.backlog_command(top, *words)
 
 
 def _file_one(top, rid, summary, scopes, ref, body):

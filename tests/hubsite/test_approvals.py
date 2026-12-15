@@ -606,6 +606,12 @@ class PolicyFileTest(test_api.ApiCase):
                 self.assertEqual(apiapprovals._policy_loads(d, self.wt, paths),
                                  'HEAD changed %s since the request: ask again' % path)
 
+    def test_the_probe_refuses_an_approval_that_deletes_the_policy_file(self):
+        d = {'files': [{'path': onboard.POLICY_PATH, 'base_blob': approvals.blob_id(self.before),
+                        'content': None}]}
+        self.assertEqual(apiapprovals._policy_loads(d, self.wt, [onboard.POLICY_PATH]),
+                         'the approval deletes the machine config: it is changed, never removed')
+
 
 class SupersedeVerbTest(test_hub_cli.VerbCase):
     def setUp(self):

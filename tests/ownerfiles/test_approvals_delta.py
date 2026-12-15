@@ -213,10 +213,6 @@ class Landed(DeltaCase):
                 self.assertTrue(why)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class _AppliedCase(DeltaCase):
     """A base commit holding CFG and an approval A-7 of one change to it, on main."""
 
@@ -322,3 +318,7 @@ class AppliedMode(_AppliedCase):
     def test_a_commit_that_changes_the_mode_is_refused(self):
         sha = self.commit({CFG: edit(LINES, 2, 'two')}, mode='+x')
         self.assertIn('changes its mode', self.judge(sha))
+
+
+if __name__ == '__main__':
+    unittest.main()

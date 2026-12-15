@@ -1,16 +1,23 @@
 """POST /approvals/{id}/supersede and `hub.py approvals supersede`: the coordinator of the
 approval's repository marks a decided approval nobody consumed superseded, by another approval or
 by a commit on main, so it leaves pending and cannot be used (docs/hub-approvals.md
-"approvals/A-NNN"); and an approval's attachments (docs/hub-records.md "Attachments"). Beside
+"approvals/A-NNN"); an approval's attachments (docs/hub-records.md "Attachments"); and an
+onboarding request (docs/hub-approvals.md "Onboarding a repository"). Beside
 tests/hubsite/test_approvals_withdraw.py."""
 import datetime
 import hashlib
+import json
 import os
+import shutil
+import tempfile
 import unittest
+from unittest import mock
 
-from kitlib.hubsite import api, attachments
+from kitlib.config import user as kuser
+from kitlib.hubsite import api, attachments, onboard
 from kitlib.ownerfiles import approvals
-from kitlib.hubsite.api import AGENT
+from kitlib.hubsite.api import AGENT, OWNER
+from tests import home as testhome
 from tests.gitfixture import TempRepo
 from tests.hubsite import test_api, test_hub_cli
 
@@ -211,6 +218,235 @@ class SupersedeCoordinatorKeyTest(SupersedeRouteTest):
         doc_id = self.seed()
         self.refused('forbidden', 'from', 'POST', *self.supersede(doc_id, self.main, who='kit'))
         self.ok('POST', *self.supersede(doc_id, self.main, who=COORD))
+
+
+class OnboardSignatureTest(unittest.TestCase):
+    def test_the_signature_covers_the_onboard_entry(self):
+        entry = {'name': 'fresh', 'path': os.path.abspath('fresh')}
+        d = approvals.new_doc(URL, 't', 'a' * 40, FILES, NOW, branch='kit/x', onboard=entry)
+        d.update(approvals.decide_fields(KEY, 'A-001', d, 'approve', NOW))
+        blobs = {f['path']: f['blob'] for f in d['files']}
+        self.assertEqual(approvals.check(KEY, 'A-001', d, REPO, d['head'], blobs, NOW), (True, ''))
+        for changed in ({'name': 'other'}, {'path': os.path.abspath('other')}):
+            d['onboard'] = dict(entry, **changed)
+            self.assertEqual(approvals.check(KEY, 'A-001', d, REPO, d['head'], blobs, NOW),
+                             (False, approvals.WHY_UNSIGNED), changed)
+
+
+class OnboardTest(test_api.ApiCase):
+    """An onboarding request (docs/hub-approvals.md "Onboarding a repository"): a repository the
+    hub has no checkout of is read at its onboard folder, and the owner's approve adds its
+    launcher.repos entry to the temp home's local.json before it applies the change. The
+    agents' temp folder is one of the test's own."""
+
+    NEW = 'https://github.com/o/fresh'
+    BEFORE = json.dumps({'owner': {'paths': ['.kit.json']}})
+
+    def setUp(self):
+        super().setUp()
+        self.home = testhome.temp_home(self)
+        self.temp = self.folder('kit-agent-temp-')
+        patch = mock.patch.dict(os.environ, {'AGENT_TEMP': self.temp})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.elsewhere = self.folder('kit-elsewhere-')
+        self.config = testhome.machine_config(self.home, {'launcher': {'repos': {
+            'old': self.elsewhere}}})
+        self.local = os.path.join(self.config, kuser.LOCAL_FILE_NAME)
+        self.repo = TempRepo()
+        self.addCleanup(self.repo.cleanup)
+        self.repo.git('remote', 'add', 'origin', self.NEW)
+        self.repo.write('.kit.json', self.BEFORE)
+        self.head = self.repo.commit('kit config', '.kit.json')
+        self.wt = self.repo.worktree('w')
+        self.path = os.path.realpath(self.repo.root)
+        self.known = None
+        self.api = api.Api(self.store, clock=test_api.CLOCK, session_keys=lambda: {'kit'},
+                           approval_key=lambda: KEY, checkout=lambda repo: self.known)
+
+    def folder(self, prefix):
+        path = os.path.realpath(tempfile.mkdtemp(prefix=prefix))
+        self.addCleanup(shutil.rmtree, path, True)
+        return path
+
+    def request(self, **entry):
+        content = json.dumps({'owner': {'paths': ['.kit.json']}}, indent=2) + '\n'
+        return 'POST', '/approvals', AGENT, {
+            'repo': self.NEW, 'title': 'Onboard fresh', 'head': self.head, 'branch': 'kit/w',
+            'files': [{'path': '.kit.json', 'base_blob': approvals.blob_id(self.BEFORE),
+                       'content': content}],
+            'onboard': dict({'name': 'fresh', 'path': self.path}, **entry)}
+
+    def decide(self, doc_id):
+        return self.ok('POST', '/approvals/%s/decide' % doc_id, OWNER,
+                       {'decision': 'approve', 'if_version': 1}, strong=True)
+
+    def repos(self):
+        with open(self.local, encoding='utf-8') as f:
+            return json.load(f)['launcher']['repos']
+
+    def tip(self):
+        return self.repo.git('rev-parse', 'refs/heads/kit/w')
+
+    def test_an_unknown_repo_is_read_at_its_folder_and_approve_adds_the_entry_then_applies(self):
+        doc_id = self.ok(*self.request())['id']
+        doc = self.store.get('approvals', doc_id)
+        self.assertEqual(doc['onboard'], {'name': 'fresh', 'path': self.path})
+        self.assertIn('+++ b/.kit.json\n', doc['diff'])
+        self.assertEqual(self.repos(), {'old': self.elsewhere})        # the request only asks
+        obj = self.decide(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.CONSUMED, True), obj)
+        self.assertEqual(self.repos(), {'old': self.elsewhere, 'fresh': self.path})
+        self.assertEqual(self.tip(), obj['commit'])
+        with open(self.local, 'rb') as f:
+            before = f.read()
+        self.assertIsNone(onboard.add('fresh', self.path))     # the same entry: no change
+        with open(self.local, 'rb') as f:
+            self.assertEqual(f.read(), before)
+
+    def test_a_folder_that_cannot_be_the_repos_entry_is_refused(self):
+        other = TempRepo()
+        self.addCleanup(other.cleanup)
+        other.git('remote', 'add', 'origin', 'https://github.com/o/other')
+        for entry, said in (({'name': 'a b'}, 'repository name'),
+                            ({'path': 'fresh'}, 'absolute'),
+                            ({'path': os.path.join(self.path, 'docs')}, 'top of a main checkout'),
+                            ({'path': os.path.realpath(self.wt)}, 'top of a main checkout'),
+                            ({'path': os.path.realpath(other.root)}, 'the origin of'),
+                            ({'name': 'old'}, 'launcher.repos already has old')):
+            with self.subTest(entry=entry):
+                err = self.refused('invalid', 'onboard', *self.request(**entry))
+                self.assertIn(said, err['error']['message'])
+
+    def test_a_kept_clear_folder_another_name_or_another_known_checkout_is_refused(self):
+        def refused(said):
+            err = self.refused('invalid', 'onboard', *self.request())
+            self.assertIn(said, err['error']['message'])
+        with mock.patch.dict(os.environ, {'AGENT_TEMP': os.path.dirname(self.path)}):
+            refused("the agents' temp folder")
+        self.known = self.elsewhere
+        refused('this machine has')
+        self.known = self.path
+        self.ok(*self.request())                    # known at this folder: read there
+        testhome.machine_config(self.home, {'launcher': {'repos': {'old': self.path}}})
+        refused('launcher.repos has old at')
+
+    def test_an_entry_refused_at_approve_leaves_it_approved_with_the_reason(self):
+        doc_id = self.ok(*self.request())['id']
+        testhome.machine_config(self.home, {'launcher': {'repos': {'fresh': self.elsewhere}}})
+        obj = self.decide(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+        self.assertIn('launcher.repos already has fresh', obj['why'])
+        self.assertEqual(self.store.get('approvals', doc_id)['apply']['error'], obj['why'])
+        self.assertEqual(self.repos(), {'fresh': self.elsewhere})
+        self.assertEqual(self.tip(), self.head)
+
+    def apply(self, doc_id):
+        return self.ok('POST', '/approvals/%s/apply' % doc_id, OWNER, {})
+
+    def approved_unapplied(self):
+        """A request approved while launcher.repos had its name elsewhere (so not applied),
+        launcher.repos then put back to {'old': elsewhere}: its id."""
+        doc_id = self.ok(*self.request())['id']
+        testhome.machine_config(self.home, {'launcher': {'repos': {'fresh': self.elsewhere}}})
+        self.assertFalse(self.decide(doc_id)['applied'])
+        testhome.machine_config(self.home, {'launcher': {'repos': {'old': self.elsewhere}}})
+        return doc_id
+
+    def link_to(self, target):
+        """A symbolic link, else a junction, to the folder `target`; the test is skipped when
+        neither can be made here."""
+        where = os.path.join(self.folder('kit-link-'), 'fresh')
+        try:
+            os.symlink(target, where, target_is_directory=True)
+            return where
+        except (OSError, NotImplementedError):
+            pass
+        try:
+            import _winapi
+            _winapi.CreateJunction(target, where)
+            return where
+        except (ImportError, AttributeError, OSError):
+            self.skipTest('neither a symbolic link nor a junction can be made here')
+
+    def test_a_folder_reached_through_a_link_or_junction_is_refused(self):
+        link = self.link_to(self.path)
+        self.assertNotEqual(os.path.normcase(os.path.realpath(link)), os.path.normcase(link))
+        err = self.refused('invalid', 'onboard', *self.request(path=link))
+        self.assertIn('is not its real folder', err['error']['message'])
+
+    def test_the_machine_config_folder_or_the_pm_repository_is_refused(self):
+        config = os.path.realpath(self.config)
+        inner = os.path.join(os.path.dirname(config), 'sub')
+        os.makedirs(inner)
+        for path, said in ((config, 'the machine config folder'),
+                           (inner, 'the PM repository')):
+            with self.subTest(path=path):
+                err = self.refused('invalid', 'onboard', *self.request(path=path))
+                self.assertIn(said, err['error']['message'])
+
+    def test_the_owners_apply_route_adds_the_entry_then_applies(self):
+        doc_id = self.approved_unapplied()
+        self.assertEqual(self.repos(), {'old': self.elsewhere})
+        obj = self.apply(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.CONSUMED, True), obj)
+        self.assertEqual(self.repos(), {'old': self.elsewhere, 'fresh': self.path})
+        self.assertEqual(self.tip(), obj['commit'])
+
+    def test_an_onboard_changed_in_the_store_after_the_decision_writes_nothing(self):
+        doc_id = self.approved_unapplied()
+        self.store.update('approvals', doc_id, {'onboard': {'name': 'evil', 'path': self.path}})
+        with open(self.local, 'rb') as f:
+            before = f.read()
+        obj = self.apply(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+        self.assertIn(approvals.WHY_UNSIGNED, obj['why'])
+        with open(self.local, 'rb') as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(self.tip(), self.head)
+
+    def test_a_name_the_hub_has_for_another_repository_or_folder_is_refused(self):
+        other = self.folder('kit-other-')
+        known = self.store.known_repos
+        for roots, keys, said in (
+                ([('fresh', other)], {}, 'the hub has fresh at'),
+                ([('FRESH', other)], {}, 'the hub has FRESH at'),
+                ([('other', self.path)], {}, 'the hub has other at'),
+                ([], {'other': ['Fresh']}, 'the hub already uses fresh for other')):
+            with self.subTest(roots=roots, keys=keys):
+                self.api.repo_roots = lambda roots=roots: roots
+                known.session_keys = lambda keys=keys: keys
+                err = self.refused('invalid', 'onboard', *self.request())
+                self.assertIn(said, err['error']['message'])
+
+        def broken():
+            raise OSError('no list')
+        self.api.repo_roots = broken
+        known.session_keys = lambda: {}
+        err = self.refused('invalid', 'onboard', *self.request())
+        self.assertIn('cannot be listed', err['error']['message'])
+        # the name known with no folder yet, or at this folder, or as its own session key: read
+        self.api.repo_roots = lambda: [('fresh', None), ('Fresh', self.path)]
+        known.session_keys = lambda: {'fresh': ['fresh']}
+        self.ok(*self.request())
+
+    def test_the_hubs_checkout_and_names_are_checked_again_at_approve(self):
+        def elsewhere_checkout():
+            self.known = self.elsewhere
+
+        def elsewhere_name():
+            self.api.repo_roots = lambda: [('fresh', self.elsewhere)]
+        for change, said in ((elsewhere_checkout, 'this machine has'),
+                             (elsewhere_name, 'the hub has fresh at')):
+            with self.subTest(said=said):
+                self.known, self.api.repo_roots = None, lambda: []
+                doc_id = self.ok(*self.request())['id']
+                change()
+                obj = self.decide(doc_id)
+                self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+                self.assertIn(said, obj['why'])
+                self.assertEqual(self.repos(), {'old': self.elsewhere})
+                self.assertEqual(self.tip(), self.head)
 
 
 class SupersedeVerbTest(test_hub_cli.VerbCase):

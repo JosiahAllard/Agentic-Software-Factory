@@ -1,7 +1,7 @@
 """kitlib.hubjobs.unblock_conditions: the hub server's check of the backlog's hold end conditions
 (docs/hub-push.md "Timed jobs", docs/backlog.md "block --until").
 
-  make(sources) -> jobs.Job | None   the job; None when launcher.repos names no repository
+  make(sources) -> jobs.Job          the job; launcher.repos is read at each run
   UnblockJob(roots, readers, ...)    its run(ctx): one pass
   Readers(hub_store, plugin_root, record_closed, today=None)
                                      what a condition is read against (conditions.evaluate),
@@ -593,9 +593,13 @@ def hub_store(home):
 def make(sources):
     from kitlib.launcher import settings as lsettings
     home = getattr(sources, 'home', None)
-    s = lsettings.load(home)
-    if not s.repos:
-        return None                     # no repository to read on this machine
-    job = UnblockJob(lambda: repo_roots(s),
-                     lambda: Readers(hub_store(home), plugin_root(home), RecordReader(s)))
+    run = {}
+
+    def roots():
+        # the run's first read: launcher.repos loaded once per run, so a repository added after
+        # the hub started is read on the next one (none: no store, a skip)
+        run['settings'] = lsettings.load(home)
+        return repo_roots(run['settings'])
+    job = UnblockJob(roots, lambda: Readers(hub_store(home), plugin_root(home),
+                                            RecordReader(run['settings'])))
     return jobs.Job(NAME, EVERY_S, job)

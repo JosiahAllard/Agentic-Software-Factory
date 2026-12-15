@@ -108,7 +108,11 @@ down the longer the machine stays up: docs/windows-token-leak.md.
    `templates/stacks/<stack>/tools/gate.json`); where landers edit the main checkout,
    `roles.lander.edit_main_checkout: true`. `<kit>/tools/gate.py` books the machine lock itself:
    do not wrap it in `machine_lock.py run`, or it books twice. The committed setup below writes a
-   starting `.kit.json` and the rest in one step.
+   starting `.kit.json` and the rest in one step. On a machine that runs the hub, a coordinator
+   asks for the first `.kit.json` from a linked worktree of the new repository with `hub.py
+   approvals add --onboard NAME`: the owner's approve adds `launcher.repos` NAME for the main
+   checkout and commits the file on the branch, and the landing pushes it (docs/hub-approvals.md
+   "Onboarding a repository").
 5. **Later:** turn on `repo.push_block` only after the repository has landed once through
    `<kit>/tools/land.py` or `gate.py land` (docs/gate-landing.md).
 

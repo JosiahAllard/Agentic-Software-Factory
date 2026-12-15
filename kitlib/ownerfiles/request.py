@@ -40,6 +40,7 @@ from kitlib import config as kconfig
 from kitlib import hubvalidate
 from kitlib.content import oncommit
 from kitlib.git import batch, cmd
+from kitlib.git import repo as repo_place
 from kitlib.ownerfiles import approvals as ap
 
 _HEX40 = re.compile(r'[0-9a-f]{40}\Z')
@@ -127,13 +128,15 @@ def _run_text(args, cwd, stdin=None):
 
 
 def build(checkout, title, files, repo=None, head=None, reason=None, now=None, run=None,
-          cat=None, record=None, branch=None):
+          cat=None, record=None, branch=None, onboard=None):
     """The body of POST /approvals for the change `files`, a list of (path, content_file): path
     relative to the repository top with `/`, content_file the file holding its proposed text.
     `repo` defaults to the checkout's origin (ap.remote_id), `head` to its HEAD. `run` is
     _run_text (kitlib.git.cmd.run_text, which also takes stdin) and `cat` kitlib.git.batch.cat_file,
     or stand-ins. `record`, when given, is the {repo, id} the request binds (the hub checks it);
     `branch`, the branch the hub applies it on, defaults to the checkout's current one.
+    `onboard`, a repository name, asks the owner's approval to add it to launcher.repos at the
+    checkout's main checkout (body['onboard'] {name, path}; the hub checks the folder).
     RequestError for anything refused (module docstring); nothing is posted."""
     run, cat = run or _run_text, cat or batch.cat_file
     top, why = run(['rev-parse', '--show-toplevel'], checkout)
@@ -216,9 +219,15 @@ def build(checkout, title, files, repo=None, head=None, reason=None, now=None, r
         body['reason'] = reason
     if record is not None:
         body['record'] = record
+    if onboard is not None:
+        main = repo_place.main_checkout_toplevel(top)
+        if main is None:
+            raise RequestError('git cannot name the main checkout of %s to onboard' % top,
+                               'onboard')
+        body['onboard'] = {'name': onboard, 'path': os.path.realpath(main)}
     try:
         ap.new_doc(repo, title, head, out, now or datetime.datetime.now(datetime.timezone.utc),
-                   reason, branch)
+                   reason, branch, body.get('onboard'))
     except ap.ApprovalError as e:
         raise RequestError(e.message, e.field)
     return body
@@ -230,4 +239,4 @@ def request(client, body):
     version, ...}. The client's errors propagate."""
     return ap.request(client, body['repo'], body['title'], body['head'], body['files'],
                       body.get('reason'), record=body.get('record'), branch=body.get('branch'),
-                      attachments=body.get('attachments'))
+                      attachments=body.get('attachments'), onboard=body.get('onboard'))

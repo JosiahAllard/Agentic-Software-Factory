@@ -24,6 +24,7 @@ from kitlib.hubsite.cli import common as cli_common
 from kitlib.hubsite.store import HubError as HubStoreError
 from kitlib.hubsite.store import Store
 from tests.gitfixture import TempRepo
+from tests.home import temp_home
 from tests.realgit import real_git
 
 NOW = '2026-01-02T03:04:05+00:00'
@@ -308,6 +309,21 @@ class WhatIsRefusedBeforeAnyCall(Case):
     def test_content_that_is_the_file_at_head(self):
         self.refused('files', 'would change nothing', [('README.md', self.content('hello\n'))])
 
+    def test_an_onboard_name_that_is_not_a_repository_name(self):
+        for name in ('a b', '.hidden', 'x' * 101, '../up'):
+            with self.subTest(name=name):
+                self.refused('onboard', 'repository name', [('README.md', self.content('x\n'))],
+                             onboard=name)
+        for entry in ({'name': 'r'}, {'name': 'r', 'path': 'rel'}, 'r',
+                      {'name': 'r', 'path': os.path.abspath('r'), 'more': 1}):
+            with self.subTest(entry=entry):
+                try:
+                    ap.onboard_entry(entry)
+                    field = None
+                except ap.ApprovalError as e:
+                    field = e.field
+                self.assertEqual(field, 'onboard')
+
     def test_what_the_approvals_module_refuses_in_its_words(self):
         title = 't' * (ap.MAX_TITLE + 1)
         with self.assertRaises(ap.ApprovalError) as want:
@@ -535,6 +551,23 @@ class TheCommandLine(Case):
         self.assertEqual(code, client.REFUSED)
         self.assertTrue(err.startswith('REFUSED invalid: '), err)
         self.assertEqual(self.hub.approvals(), {})
+
+    def test_add_with_onboard_names_the_main_checkout_from_a_linked_worktree(self):
+        temp_home(self)
+        temp = tempfile.mkdtemp(prefix='kit-agent-temp-')
+        self.addCleanup(shutil.rmtree, temp, True)
+        wt = self.repo.worktree('w')
+        own(wt)
+        with mock.patch.dict(os.environ, {'AGENT_TEMP': temp}):
+            code, out, err = self.run_hub('approvals', 'add', '--checkout', wt, '--title', 't',
+                                          '--file', 'README.md', self.content('x\n'),
+                                          '--onboard', 'repo')
+        self.assertEqual((code, err), (0, ''))
+        (doc_id, doc), = self.hub.approvals().items()
+        self.assertEqual((doc['onboard'], doc['branch']),
+                         ({'name': 'repo', 'path': os.path.realpath(self.repo.root)}, 'kit/w'))
+        self.assertIn('onboard launcher.repos repo = %s' % os.path.realpath(self.repo.root),
+                      self.run_hub('approvals', 'show', doc_id)[1])
 
     def test_title_and_a_file_are_required(self):
         for argv in (('approvals', 'add', '--title', 't'),

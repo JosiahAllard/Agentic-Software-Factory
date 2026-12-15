@@ -357,6 +357,8 @@ class Api(object):
     for the routes (default: time.monotonic). `approval_key()` gives the approval key or None,
     read on each decide and verify; `checkout(repo_id)` gives the root of this machine's checkout
     of that repository or None ("Approvals" in apiapprovals); both default to None, which no approval passes.
+    `repo_roots()` gives the configured repositories as [(name, root or None)], read on each use
+    (default: none), for an onboarding request's name check (apiapprovals _onboard_problem).
     `repo_name(repo_id)` gives the name of this machine's configured repository with that remote,
     or None (default), which leaves a decided approval no session's ("Routes").
     `lock` is the machine lock's door or None ("Machine lock" in apilock). `schedule_repos()` gives the
@@ -382,7 +384,7 @@ class Api(object):
     `reviewers` is the demo reviewer roster (a kitlib.hubsite.reviewers.Roster, not a function)
     or None (default), which makes every demo reviewer route `unavailable` ("Demo reviewers" in
     apidemo).
-    The hooks (session_keys, approval_key, checkout, repo_name, schedule_repos, tick_seen,
+    The hooks (session_keys, approval_key, checkout, repo_roots, repo_name, schedule_repos, tick_seen,
     tick_state, kit_key, kit_blob, kit_text, coordinators, coordinator_entries, pm_folder,
     processes, launcher_accounts, reviewers) are the fields of
     an ApiConfig, given
@@ -411,6 +413,7 @@ class Api(object):
         self.clock = clock or store.clock
         self.approval_key = config.approval_key or (lambda: None)
         self.checkout = config.checkout or (lambda repo: None)
+        self.repo_roots = config.repo_roots or (lambda: [])
         self.repo_name = config.repo_name or (lambda repo: None)
         self._session_keys = config.session_keys or launcher_keys
         self.pm_folder = config.pm_folder or machine_pm_folder

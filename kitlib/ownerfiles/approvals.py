@@ -20,8 +20,9 @@ their change is the approved one (Verifier) and fail closed on any doubt.
                                   scheme and `.git` dropped, the host lower-cased
   as_repo_id(value)               a repo_id kept as it is, a remote URL made one
   check_path(path)                why a path cannot be approved, or None
-  new_doc(repo, title, head, files, now, reason=None, branch=None)
+  new_doc(repo, title, head, files, now, reason=None, branch=None, onboard=None)
                                   the pending document of a request; ApprovalError
+  onboard_entry(onboard)          a request's onboard {name, path} checked; ApprovalError
   canonical(doc_id, doc)          the bytes a decision's signature covers
   sign(key, doc_id, doc)          that signature: HMAC with SHA-256 under the approval key, hex
   expires_at(doc)                 when the document stops counting, or None (never or unknown)
@@ -116,6 +117,9 @@ The document (collection `approvals`, ids A-<n>):
   branch                         the branch the hub applies the change on, in its one linked
                                  worktree (kitlib.ownerfiles.apply); covered by the signature
                                  when present (canonical), and shown to the owner on the card
+  onboard {name, path}           the launcher.repos entry the owner's approval adds before the
+                                 apply (kitlib.hubsite.onboard; onboard_entry); covered by the
+                                 signature when present, and shown on the card
   apply {at, error}              the last apply that failed: the approval stays approved
   applied {by, branch, worktree} once the hub applied it (with commit and consumed_at)
 
@@ -206,6 +210,8 @@ ROUTE = '/' + COLLECTION            # below api.BASE
 
 MAX_PATH = 400
 BRANCH = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}\Z')     # a request's branch
+# an onboard entry's name: a hub repository name (kitlib.hubsite.backlog _REPO_NAME)
+ONBOARD_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}\Z')
 MAX_TITLE = 200
 MAX_REASON = 4000
 MAX_LINE = 4000                     # an op's run line
@@ -356,13 +362,14 @@ def _text(value, field, limit, required):
     return value
 
 
-def new_doc(repo, title, head, files, now, reason=None, branch=None):
+def new_doc(repo, title, head, files, now, reason=None, branch=None, onboard=None):
     """The pending document of a request (no id: the store gives it). `repo` is a remote URL or a
     repo_id; `files` is a list of {path, base_blob, content}: base_blob the file's blob at `head`
     (None: a new file), content its new text (None: a delete). Any `blob` a caller sends is
     ignored: blob_id(content) is computed here. `branch`, the branch the hub applies the change
     on, is a branch name (BRANCH); None only for a legacy stored document (the hub's add
-    route requires one). `now` is an aware datetime. ApprovalError names the
+    route requires one). `onboard`, optional, the launcher.repos entry {name, path} the approval
+    adds (onboard_entry). `now` is an aware datetime. ApprovalError names the
     field that is wrong."""
     try:
         repo = as_repo_id(repo)
@@ -416,7 +423,28 @@ def new_doc(repo, title, head, files, now, reason=None, branch=None):
             raise ApprovalError('branch is a branch name (as kit/<slug>), not %r' % (branch,),
                                 'branch')
         doc['branch'] = branch
+    if onboard is not None:
+        doc['onboard'] = onboard_entry(onboard)
     return doc
+
+
+def onboard_entry(onboard):
+    """`onboard` checked as a request's onboard field: {name, path}, the launcher.repos entry the
+    owner's approval adds (kitlib.hubsite.onboard), name a repository name (ONBOARD_NAME) and
+    path an absolute folder of at most MAX_PATH characters. Whether the folder is the main
+    checkout of the request's repository is the hub's check, which reads git. ApprovalError
+    (field onboard)."""
+    if not isinstance(onboard, dict) or set(onboard) != {'name', 'path'}:
+        raise ApprovalError('onboard is an object {name, path}', 'onboard')
+    name, path = onboard['name'], onboard['path']
+    if not isinstance(name, str) or not ONBOARD_NAME.match(name):
+        raise ApprovalError('onboard.name is a repository name (letters, digits, . _ -), not %r'
+                            % (name,), 'onboard')
+    if not isinstance(path, str) or len(path) > MAX_PATH or '\0' in path \
+            or not os.path.isabs(path):
+        raise ApprovalError('onboard.path is an absolute folder of at most %d characters'
+                            % MAX_PATH, 'onboard')
+    return {'name': name, 'path': path}
 
 
 def line_sha256(line):
@@ -466,7 +494,8 @@ def new_op_doc(op, repo, line, title, now, reason=None, what=None):
 def canonical(doc_id, doc):
     """The bytes sign() covers: JSON of the id, repo, head, each file's [path, base_blob, blob]
     sorted by path, the decision, decided_at and, only when the document has one, the branch
-    (so a signature made before branches stays valid), with sorted keys and no spaces; for an op
+    (so a signature made before branches stays valid) and the onboard entry, with sorted keys
+    and no spaces; for an op
     document, of the id, kind, op, repo, args_sha256, the decision and decided_at. ValueError
     for a document that has not their shape, that names a path twice or is of no known kind."""
     if _is_op(doc):
@@ -490,6 +519,8 @@ def canonical(doc_id, doc):
             'decision': doc.get('decision'), 'decided_at': doc.get('decided_at')}
     if 'branch' in doc:
         body['branch'] = doc['branch']
+    if 'onboard' in doc:
+        body['onboard'] = doc['onboard']
     return json.dumps(body, sort_keys=True, separators=(',', ':'),
                       ensure_ascii=True).encode('ascii')
 
@@ -1093,10 +1124,11 @@ class Verifier(object):
 
 
 def request(client, repo, title, head, files, reason=None, record=None, branch=None,
-            attachments=None):
+            attachments=None, onboard=None):
     """Add a request for the owner (POST ROUTE, the agent's) and answer the server's reply; the
     client's errors propagate. `files` as new_doc takes them; `record` the {repo, id} it binds;
-    `attachments` the [{name, id}] of its uploaded files (kitlib.hubsite.attachments)."""
+    `attachments` the [{name, id}] of its uploaded files (kitlib.hubsite.attachments);
+    `onboard` the {name, path} launcher.repos entry it adds (new_doc)."""
     body = {'repo': repo, 'title': title, 'head': head, 'files': files}
     if reason is not None:
         body['reason'] = reason
@@ -1104,6 +1136,8 @@ def request(client, repo, title, head, files, reason=None, record=None, branch=N
         body['record'] = record
     if branch is not None:
         body['branch'] = branch
+    if onboard is not None:
+        body['onboard'] = onboard
     if attachments:
         body['attachments'] = attachments
     return client.post(ROUTE, AGENT, body)

@@ -7,9 +7,15 @@ Approvals (kitlib.ownerfiles.approvals holds the rules; these routes only carry 
 checkout of the request's repo (Api's checkout; no checkout is `invalid`, field repo, and a base
 that is not the file at head is `invalid`, field files), and the unified diff lines the page
 shows are stored in the document as `diff`; a file request may name the `branch` the change is
-applied on, which the decision's signature covers. POST approvals/{id}/decide (APPROVER) writes
+applied on, which the decision's signature covers, and an `onboard` {name, path}, the
+launcher.repos entry its approval adds (signed too): a repository the hub has no checkout of is
+then read at that folder, once kitlib.hubsite.onboard passes it, and one the hub has at another
+folder, or a name the hub already uses for another repository or folder, is `invalid`, field
+onboard (_onboard_root, _onboard_problem). POST approvals/{id}/decide (APPROVER) writes
 the owner's decision, signed with Api's approval_key; an approve of a file request then applies
-it (_applied, kitlib.ownerfiles.apply, docs/hub-approvals.md "Applying"): the change is
+it (_applied, kitlib.ownerfiles.apply, docs/hub-approvals.md "Applying"; an onboarding
+request's entry is added first, once its stored signature and _onboard_problem pass again, and
+one refused leaves it approved with the reason): the change is
 committed on the request's branch in its one linked worktree of the checkout, and the approval
 consumed by that commit with `applied` {by, branch, worktree}; one that cannot be applied stays
 approved with `apply` {at, error}, and the answer says `applied` false and why. POST
@@ -90,13 +96,13 @@ def approvals_add(api, req):
                         _when(api.clock(), ''), b.get('reason'), b.get('what'))
         return api.add(ap.COLLECTION, doc, req)
     b = _fields(req, ('repo', 'title', 'head', 'files', 'reason', 'record', 'branch',
-                      'attachments'))
+                      'attachments', 'onboard'))
     doc = _approval(ap.new_doc, b.get('repo'), b.get('title'), b.get('head'), b.get('files'),
-                    _when(api.clock(), ''), b.get('reason'), b.get('branch'))
+                    _when(api.clock(), ''), b.get('reason'), b.get('branch'), b.get('onboard'))
     if 'branch' not in doc:
         raise _invalid('a file request names the branch the hub applies it on (as kit/<slug>)',
                        'branch')
-    root = api.checkout(doc['repo'])
+    root = _onboard_root(api, doc) if 'onboard' in doc else api.checkout(doc['repo'])
     if not root:
         raise _invalid('this machine has no checkout of %s' % doc['repo'], 'repo')
     lines = []
@@ -115,6 +121,55 @@ def approvals_add(api, req):
     if 'record' in doc:
         return _park_now(api, out['id'], out, _via(req))
     return out
+
+
+def _onboard_root(api, doc):
+    """The checkout an onboarding request `doc` is read in: its onboard folder, when
+    _onboard_problem passes it. `invalid`, field onboard, otherwise."""
+    entry = doc['onboard']
+    why = _onboard_problem(api, doc['repo'], entry.get('name'), entry.get('path'))
+    if why:
+        raise _invalid(why, 'onboard')
+    return entry['path']
+
+
+def _hub_aliases(api):
+    """{other name, lowercased: repository} of every name the hub knows a repository by besides
+    its own: each sessions.json session key (the store's known_repos.session_keys) and each hub
+    repos/ document's alias."""
+    out = {}
+    keys = getattr(api.store.known_repos, 'session_keys', None)     # {repo: [hub keys]}
+    for repo, ks in (keys() if keys else {}).items():
+        for k in ks:
+            if isinstance(k, str) and k.strip() and isinstance(repo, str):
+                out.setdefault(k.strip().lower(), repo)
+    for doc_id, d in sorted(api.store.docs('repos').items()):
+        own = d.get('name') if isinstance(d.get('name'), str) and d['name'].strip() else doc_id
+        for a in d.get('aliases') if isinstance(d.get('aliases'), list) else ():
+            if isinstance(a, str) and a.strip():
+                out.setdefault(a.strip().lower(), own.strip())
+    return out
+
+
+def _onboard_problem(api, repo_id, name, path):
+    """Why {name: path} cannot be the launcher.repos entry of repo_id on this hub, or None,
+    checked at add, decide and apply alike: onboard.problem (the folder, launcher.repos), the
+    hub's checkout of repo_id at another folder (Api.checkout), and onboard.hub_clash against
+    every name the hub has (_hub_aliases, Api.repo_roots). The hub's names that cannot be read
+    refuse: the check is not skipped."""
+    from kitlib.git import repo as gitrepo
+    from . import onboard
+    why = onboard.problem(name, path, repo_id)
+    if why:
+        return why
+    root = api.checkout(repo_id)
+    if root and gitrepo.real(root) != gitrepo.real(path):
+        return 'this machine has %s at %s, not %s' % (repo_id, root, path)
+    try:
+        aliases, roots = _hub_aliases(api), list(api.repo_roots())
+    except Exception as e:          # noqa: BLE001 - a list that cannot be read refuses
+        return "the hub's repositories cannot be listed to check the name: %s" % e
+    return onboard.hub_clash(name, path, aliases, roots)
 
 
 def approvals_decide(api, req):
@@ -156,9 +211,33 @@ def _narrowed(root, paths):
     return '; '.join(refusal) if refusal else None
 
 
+def _onboarded(api, doc_id, d, key, now):
+    """For an onboarding request `d` (the decision merged in), its launcher.repos entry added
+    (kitlib.hubsite.onboard): None, or why not. None for any other request. Nothing is written
+    before the stored signature passes (approvals.check, with key and now: the onboard entry is
+    signed, so one changed in the store file after the decision is refused here, not only later
+    by the apply), nor before _onboard_problem passes it again (the folder and the hub's names
+    may have changed since the request)."""
+    entry = d.get('onboard')
+    if not isinstance(entry, dict):
+        return None
+    from kitlib.ownerfiles import approvals as ap
+    from . import onboard
+    name, path = entry.get('name'), entry.get('path')
+    if ap.approved_files(d) is None:
+        return 'onboarding %s: hub:%s is not a well-formed file approval' % (name, doc_id)
+    ok, why = ap.check(key, doc_id, d, d.get('repo'), d.get('head'),
+                       {f['path']: f.get('blob') for f in d['files']}, now)
+    if not ok:
+        return 'onboarding %s: hub:%s cannot be applied: %s' % (name, doc_id, why)
+    why = _onboard_problem(api, d.get('repo'), name, path) or onboard.add(name, path)
+    return 'onboarding %s: %s' % (name, why) if why else None
+
+
 def _applied(api, req, doc_id, d, decided):
     """Apply the file request `doc_id`, approved once `decided` (the decision's fields, {} for one
-    already approved) is merged into its document `d` (kitlib.ownerfiles.apply), and write the
+    already approved) is merged into its document `d` (kitlib.ownerfiles.apply), an onboarding
+    request's launcher.repos entry added first (_onboarded), and write the
     decision and what came of it in one write pinned to `d`: consumed by the commit, with
     `applied`, or `apply` {at, error} with the approved status. The write's result, with
     `status`, `applied` (true or false) and `commit` or `why`. A write that fails after the
@@ -167,12 +246,13 @@ def _applied(api, req, doc_id, d, decided):
     from kitlib.ownerfiles import approvals as ap
     pinned, d = d, dict(d, **decided)
     now, key, branch = _when(api.clock(), ''), api.approval_key(), d.get('branch')
-    root = api.checkout(d.get('repo'))
-    done, worktree = None, None
-    if not root:
-        why = 'this machine has no checkout of %s' % d.get('repo')
-    else:
-        worktree, why = applier.worktree_for(root, branch)
+    done, worktree, why = None, None, _onboarded(api, doc_id, d, key, now)
+    if not why:     # an entry just added is a checkout at once (servesources reads it live)
+        root = api.checkout(d.get('repo')) or (d.get('onboard') or {}).get('path')
+        if not root:
+            why = 'this machine has no checkout of %s' % d.get('repo')
+        else:
+            worktree, why = applier.worktree_for(root, branch)
     if worktree:
         done, why = applier.apply(worktree, branch, doc_id, d, key, now, checks=(_narrowed,))
     if done is None:

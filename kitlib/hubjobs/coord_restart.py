@@ -791,7 +791,8 @@ class StartFailed(Exception):
 
 def make(sources):
     from kitlib.launcher import settings as lsettings
-    s = lsettings.load(getattr(sources, 'home', None))
+    home = getattr(sources, 'home', None)
+    s = lsettings.load(home)
     try:
         s.state_dir()
     except LaunchError:
@@ -810,6 +811,7 @@ def make(sources):
     job = RestartJob(s, hub=HubReads(
         lambda key, entry: owner_items(getattr(sources, 'pending', None), key),
         lambda: (getattr(sources, 'settings', None) or dict)(), handoffs, finder, deliverer(sources)))
+    job.load = lambda: lsettings.load(home)
 
     def coord_start(key, account):
         """Queue an owner start and run the job now (Owner starts)."""
@@ -841,7 +843,11 @@ class RestartJob(object):
     settings/ documents (the owner's coordinator switches), `handoffs()` the newest hand-off
     records and `finder()` the host's transcript reader (Ready records), `deliver(name, text)` the
     memory recycle's message; default HubReads(None, None), no pending item, no switch, no ready
-    pass and no memory recycle; make gives the hub's."""
+    pass and no memory recycle; make gives the hub's. `load()`, when set (make sets it), gives
+    the launcher Settings afresh at the start of each run, so a repository added to
+    launcher.repos after the hub started is read on the next run; None keeps `settings`."""
+
+    load = None
 
     def __init__(self, settings, procs=None, child=None, clock=None, kit=None, uptime=None, detached=None,
                  backlog=None, hub=None):
@@ -851,7 +857,7 @@ class RestartJob(object):
         self._session_live = None       # this run's session liveness (_run), for the wake
         self._listed = []               # this run's process rows (_run), for the ready pass's work check
         self.backlog = backlog or (lambda key, entry: offered_ids(
-            settings, key, entry, session_live=self._session_live))
+            self.settings, key, entry, session_live=self._session_live))
         self.procs = procs or list_processes
         self.child = child or run_child
         self.clock = clock or time.time
@@ -926,6 +932,8 @@ class RestartJob(object):
         return result
 
     def _run(self, ctx):
+        if self.load is not None:
+            self.settings = self.load()     # once per run: launcher.repos as it is now
         now = self.clock()
         try:
             records = self._read_records()

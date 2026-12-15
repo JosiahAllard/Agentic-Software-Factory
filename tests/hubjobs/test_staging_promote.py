@@ -169,18 +169,21 @@ class Job(unittest.TestCase):
         self.looks = {}
         self.assertIsInstance(self.run_job({'a': '/a'}), jobs.Skip)
 
-    def test_no_repository_is_no_job(self):
+    def test_launcher_repos_are_read_at_each_run_and_none_is_a_skip(self):
         class S(object):
             repos = {}
-        with mock.patch('kitlib.launcher.settings.load', return_value=S()):
-            self.assertIsNone(sp.make(object()))
-
-    def test_a_repository_is_one_job(self):
-        class S(object):
-            repos = {'kit': '/kit'}
-        with mock.patch('kitlib.launcher.settings.load', return_value=S()):
+        with mock.patch('kitlib.launcher.settings.load', return_value=S()) as load:
             job = sp.make(object())
-        self.assertEqual((job.name, job.every_s), (sp.NAME, sp.EVERY_S))
+            self.assertEqual((job.name, job.every_s), (sp.NAME, sp.EVERY_S))
+            self.assertEqual(load.call_count, 0)
+            out = job.run(self.ctx)
+            self.assertIsInstance(out, jobs.Skip)
+            self.assertEqual(out.note, sp.NO_REPOS)
+            S.repos = {'new': '/new'}           # added after the hub started
+            self.looks = {'/new': ('start', 'due', [])}
+            job.run.look, job.run.start = self.look, self.start
+            self.assertEqual(job.run(self.ctx), 'started new (due, pid 4242)')
+        self.assertEqual(load.call_count, 2)
 
     def test_a_config_that_cannot_be_read_is_an_error_verdict(self):
         with mock.patch('kitlib.config.load', side_effect=ValueError('broken')):

@@ -2178,6 +2178,38 @@ class MachineCase(unittest.TestCase):
                                   ('rev-parse', '--show-toplevel'))])
         self.assertEqual(listed, [(['a', 'b'], 'the/pm/root', {'a': 'p'})] * 2)
 
+    def test_launcher_repos_join_the_repo_list_live_and_are_read_once_per_change(self):
+        new, other, own = (os.path.join(self.home, n) for n in ('new', 'other', 'own'))
+        for d in (new, other, own):
+            os.makedirs(os.path.join(d, '.git'))
+        path = os.path.join(self.home, 'pm', 's.json')
+        os.makedirs(os.path.dirname(path))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('{}')
+        pm_start = {'sessions_file': path, 'repo_paths': {'own': own}}
+        self.config({'pm_start': pm_start})
+        from kitlib.launcher import settings as lsettings
+        loads, real_load = [], lsettings.load
+
+        def load(home=None):
+            loads.append(home)
+            return real_load(home)
+        with mock.patch.object(servesources.pmconfig, '_toplevel', lambda d: None), \
+                mock.patch.object(servesources.hubbacklog, 'git', lambda *a, **kw: b'pm\n'), \
+                mock.patch.object(lsettings, 'load', load):
+            src = servesources.machine_sources(self.home)
+            views = src.backlog(0)
+            self.assertEqual((src.known_repos(), views.repos()), ([], []))
+            # added after the hub started: seen on the next read, no restart
+            self.config({'pm_start': pm_start,
+                         'launcher': {'repos': {'fresh': new, 'own': other}}})
+            want = [('fresh', new), ('own', own)]       # pm_start.repo_paths still wins
+            for _ in range(3):
+                self.assertEqual(views.repos(), want)
+                self.assertEqual(src.known_repos(), ['fresh', 'own'])
+                self.assertEqual([r['name'] for r in src.repos([])], ['fresh', 'own'])
+        self.assertEqual(len(loads), 2, loads)      # once before the change, once after
+
     def test_an_unreadable_sessions_file_gives_no_repo_names_and_a_write_still_lands(self):
         self.config({'pm_start': {'sessions_file': os.path.join(self.home, 'missing', 's.json')}})
         src = servesources.machine_sources(self.home)

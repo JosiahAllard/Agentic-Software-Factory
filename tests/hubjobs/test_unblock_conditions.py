@@ -706,15 +706,20 @@ class Readers(Case):
         self.assertEqual(len(notes), 1)
         self.assertTrue(notes[0].startswith('gone skipped: '), notes)
 
-    def test_make_needs_a_repository(self):
+    def test_launcher_repos_are_read_once_per_run_so_a_repo_added_later_is_read(self):
         sources = mock.Mock(home=os.environ['USERPROFILE'])
-        with mock.patch('kitlib.launcher.settings.load', return_value=Settings({})):
-            self.assertIsNone(U.make(sources))
-        with mock.patch('kitlib.launcher.settings.load',
-                        return_value=Settings({'kit': self.repo.root})):
+        given = [Settings({})]
+        with mock.patch('kitlib.launcher.settings.load', side_effect=lambda home: given[0]) as load:
             job = U.make(sources)
-        self.assertEqual((job.name, job.every_s), ('unblock-conditions', 300))
-        self.assertTrue(callable(job.run))
+            self.assertEqual((job.name, job.every_s, load.call_count), ('unblock-conditions', 300, 0))
+            out = job.run(Ctx())
+            self.assertIsInstance(out, jobs.Skip)
+            self.assertEqual(out.note, 'no condition met (0 watched)')
+            given[0] = Settings({'kit': self.repo.root})      # added after the hub started
+            seen = []
+            job.run.snapshot = lambda root: seen.append(root) or (None, None)
+            job.run(Ctx())
+        self.assertEqual((seen, load.call_count), ([self.repo.root], 2))
 
 
 if __name__ == '__main__':

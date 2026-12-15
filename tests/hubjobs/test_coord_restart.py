@@ -365,6 +365,22 @@ class Job(JobBase):
         with mock.patch.object(lsettings, 'load', lambda home=None: self.settings):
             job = C.make(S())
         self.assertEqual((job.name, job.every_s, job.first_s), (C.NAME, C.EVERY_S, C.FIRST_S))
+        with mock.patch.object(lsettings, 'load', lambda home=None: (home, 'fresh')):
+            self.assertEqual(job.run.load(), (self.tmp, 'fresh'))      # each run loads again
+
+    def test_each_run_reads_the_launcher_settings_afresh(self):
+        newer = lsettings.Settings({'state_dir': self.state, 'repos': {'new': self.tmp},
+                                    'accounts': {n: [d] for n, d in self.acct.items()}},
+                                   home=self.tmp)
+        loads, offered = [], []
+        self.job.load = lambda: loads.append(1) or newer      # an entry added after make
+        with mock.patch.object(C, 'offered_ids', lambda s, *a, **k: offered.append(s) or []):
+            self.run_job()
+            self.assertIs(self.job.settings, newer)
+            self.job.backlog('kit', ENTRY)
+            self.run_job()
+        self.assertEqual(len(loads), 2)
+        self.assertIs(offered[-1], newer)
 
     def down_twice(self):
         self.live = ['kit-coord-a2']

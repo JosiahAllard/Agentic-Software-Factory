@@ -19,7 +19,7 @@ tier map; never edit them by hand. To change a role's tier, effort or "use for" 
 `tier:`, `effort:` or `summary:` front matter (docs/content.md "Role front matter") and render; the
 render also rewrites that role's agent file on every host. `python tools/render_content.py` (and
 `python tools/agent_roster.py`, which checks this file alone) lists any disagreement. `-` = no
-effort key. Never `fable` unless the owner asks (the owner set it for deep-worker, below); override a dispatch only upward, and never the
+effort key. Never `fable` unless the owner asks (the owner set it for deep-worker, below, and for art and UI direction: the dispatch skill's roster file, "Tier rules"); override a dispatch only upward, and never the
 lander's. The per-dispatch rules have one home, content/skills/coordinator-dispatch/roster.md,
 "Tier rules", written in tiers for every host: which reviews are raised to the strong tier (from the
 review pack's printed risk groups and the strict landing paths), and the host's built-in agent

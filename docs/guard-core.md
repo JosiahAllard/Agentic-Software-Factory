@@ -84,6 +84,8 @@ The guard judges a neutral `kitlib.host.Action` and answers a `kitlib.host.Decis
   - Put `--` before a variable path, so it is not read as an option.
 - **Unclean parse:** the parse is unclean when the text holds something the tokeniser does not model:
   - an unclosed quote, substitution or heredoc, a PowerShell `<#` with no `#>` (`shell._Scan.tokens`), or a `case` statement;
+  - on PowerShell, a smart quote (`shell.PS_SMART_QUOTES`) where PowerShell reads a quote: one opening or ending a string, one inside a string of its own kind, or one opening a here-string's closing line (`shell._Scan.smart_quote`); one inside a string of the other kind is text;
+  - on PowerShell, a word Windows PowerShell 5.1 splits at its dot (`shell.ps_dot_split`) where the guard cannot read the split: a quote, `$`, backtick or `(` after the dot, or a parenthesis or brace before it;
   - an encoded command, or a shell, `iex` or `Invoke-Expression` reading its commands from a pipe;
   - `iex`/`Invoke-Expression` of a computed value (`iex ("git " + "stash")`, or `"git $s" | iex`);
   - a shell or `source` reading a process substitution (`bash <(...)`, `source <(...)`);

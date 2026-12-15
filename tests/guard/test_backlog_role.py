@@ -184,7 +184,9 @@ class Spellings(Base):
         for text in ('python -m tools.backlog close X-1', 'python -Bm tools.backlog close X-1',
                      'python -mtools.backlog close X-1', 'python -m runpy tools.backlog close X-1',
                      'py -3 -m tools.backlog set X-1 --priority 2', 'python3 tools/backlog.py close X-1',
-                     'python "%s" close X-1' % self.tool.replace('/', '\\')):
+                     'python "%s" close X-1' % self.tool.replace('/', '\\'),
+                     'python --check-hash-based-pycs default tools/backlog.py close X-1',
+                     'python -BX dev -m tools.backlog close X-1'):
             with self.subTest(text):
                 self.refused(self.cmd(text))
 

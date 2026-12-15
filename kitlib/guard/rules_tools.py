@@ -7,6 +7,7 @@ import re
 
 from . import paths
 from . import shell as sh
+from .commands import PY_LONG_VALUE, PY_SHORT_VALUE
 from .rules_base import WIN_OPT_RE, here, ps_native_unsure, tail_word
 
 
@@ -572,10 +573,6 @@ def eval_writes(name, args, cmd_word):
 
 
 EVALS = {'node': ('-e', '--eval', '-p', '--print'), 'ruby': ('-e',)}
-# python's short options that take a value: the rest of the word, or the next word (-c CODE,
-# -cCODE, -Ic CODE); its long option that takes one
-PY_SHORT_VALUE = 'cmWX'
-PY_LONG_VALUE = {'--check-hash-based-pycs'}
 # the py launcher's version choice (-3, -3.12, -3.12-64), taken before python's own options
 PY_LAUNCHER_VER_RE = re.compile(r'^-\d+(\.\d+)*(-(32|64))?$')
 

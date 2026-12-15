@@ -31,13 +31,13 @@ PS_VALUE_PARAMS = frozenset(('value', 'encoding', 'filter', 'include', 'exclude'
 # (?>)), so a word not ending where _PS_END allows fails at once, not after 2^n splits (a hang). Same end: the alternatives'
 # first characters are disjoint, and every shorter cut leaves a next character that is not an END character
 _atomic = r'(?=(?P<{0}>(?:{1})+))(?P={0})'.format
-_PS_SQ = r"'(?:[^'‘’‚‛]|'')*'"
-_PS_DQ_PLAIN = r'"[^"“”„`$]*"'
-_PS_BARE = r'[^\s$(){}\[\]@`\'"“”„‘’‚‛,;|&<>#]+'
+_PS_SQ = r"'(?:[^'%s]|'')*'" % sh.PS_SQ_KINDS
+_PS_DQ_PLAIN = r'"[^"%s`$]*"' % sh.PS_DQ_KINDS
+_PS_BARE = r'[^\s$(){}\[\]@`\'"%s,;|&<>#]+' % sh.PS_SMART_QUOTES
 _PS_VAR = r'\$(?:\{[A-Za-z_]\w*(?::[A-Za-z_]\w*)?\}|[A-Za-z_]\w*(?::[A-Za-z_]\w*)?)'
 # its body one run too (a name is body characters too: an unclosed string tried each split); same match: a " in the run
 # is only a backtick pair's, so no shorter run can close. Group dqbody: embed _PS_DQ once per pattern
-_PS_DQ = r'"(?:%s)?"' % _atomic('dqbody', r'[^"“”„`$]|`[^\r\n]|%s' % _PS_VAR)
+_PS_DQ = r'"(?:%s)?"' % _atomic('dqbody', r'[^"%s`$]|`[^\r\n]|%s' % (sh.PS_DQ_KINDS, _PS_VAR))
 _PS_END = r'(?=[\s;|)}]|$)'
 # a native program's argument: plain words and strings with no variable
 PS_PLAIN_ARG_RE = re.compile(_atomic('plain', r'%s|%s|%s' % (_PS_BARE, _PS_SQ, _PS_DQ_PLAIN)) + _PS_END)
@@ -50,7 +50,7 @@ _PS_VALUE_ATOM = re.compile(r'%s|%s|%s|%s' % (_PS_VAR, _PS_SQ, _PS_DQ, _PS_BARE)
 _PS_VALUE_END = re.compile(_PS_END)
 # a here-string body line PowerShell may end it on: any quote of its kind then @, indented or not. ^[^\S\n]* (also in
 # PS_DRIVE_REMAP_RE, PS_DOTNET_RE): ^\s* ran from each line start over all blank lines after (quadratic), same matches
-_PS_HERE_CLOSE = {"'": re.compile("(?m)^[^\\S\\n]*['‘’‚‛]@"), '"': re.compile('(?m)^[^\\S\\n]*["“”„]@')}
+_PS_HERE_CLOSE = {q: re.compile('(?m)^[^\\S\\n]*[%s%s]@' % (q, k)) for q, k in (("'", sh.PS_SQ_KINDS), ('"', sh.PS_DQ_KINDS))}
 
 
 def _ps_group_end(src, k):
@@ -67,7 +67,7 @@ def _ps_group_end(src, k):
                 return None
             k = net_string_end(src, k)
             continue
-        if c in '#“”„‘’‚‛':
+        if c == '#' or c in sh.PS_SMART_QUOTES:
             return None
         if c == '(':
             depth += 1

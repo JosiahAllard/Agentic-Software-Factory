@@ -439,6 +439,8 @@ class LockVerbs(Base):
                 ('bash', 'py -3 %s hold --force' % lock), ('bash', 'py -3.12 %s hold --force' % lock),
                 ('bash', 'pythonw %s hold --force' % lock), ('bash', 'pyw %s hold --force' % lock),
                 ('bash', 'python3 -X utf8 -W ignore %s hold --force' % lock),
+                ('bash', 'python --check-hash-based-pycs default %s hold --force' % lock),
+                ('bash', 'python -BX dev %s hold --force' % lock),
                 ('bash', 'python -- %s hold --force' % lock), ('bash', '%s hold --force' % lock),
                 ('bash', 'echo x | python %s hold --force' % lock), ('bash', 'cd x; py -3 %s hold --force' % lock),
                 ('bash', 'git status && python %s hold --force' % lock),

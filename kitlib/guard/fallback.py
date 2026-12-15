@@ -129,7 +129,7 @@ ANYWHERE = (
 # is refused whole under that tool's rule, in every session but the owner's own, read verbs included
 # python's -m, alone or ending a cluster of its no-value flags (-Im) as rules.PY_FLAG_RE reads it, the
 # module joined or not, and maybe quoted
-PY_M = r'(?<![\w-])-[bBdEiIOPqsSuvx]*m\s*[\'"]?'
+PY_M = r'(?<![\w-])-[%s]*m\s*[\'"]?' % cm.PY_FLAGS
 NAMED = (
     ('hub-owner-verb', re.compile(r'(?i)(?<![\w.-])hub\.py\b|\btools\.hub(?![\w.])|' + PY_M + r'hub(?![\w.])|'
                                   + KIT_WORD + r'hub(?![\w.-])'),
@@ -395,6 +395,16 @@ def named_runs(event, ctx, parsed, cwd, role, level=0):
     return None
 
 
+def named_text(text, shell):
+    """(the text NAMED is matched on, the line position of each of its characters): on PowerShell the line
+    without its smart quotes (shell.PS_SMART_QUOTES), which PowerShell drops as quotes (`tools/h‘’ub.py` runs
+    tools/hub.py); else the line itself."""
+    if shell != sh.PS:
+        return text, range(len(text))
+    at = [k for k, c in enumerate(text) if c not in sh.PS_SMART_QUOTES]
+    return ''.join(text[k] for k in at), at
+
+
 def check(event, ctx, cwd, role, parsed):
     text = parsed.text
     why = WHY % ('; '.join(parsed.unclean) or 'the parser gave no reason')
@@ -417,13 +427,14 @@ def check(event, ctx, cwd, role, parsed):
         return rules.refuse('unreadable-match', role, '%s Its text matches the %s rule.%s' % (why, rule, last), alt)
 
     owner = rules.is_owner_session(event, ctx)
+    named, at = named_text(text, shell)
     for rule, pat, what in () if owner else NAMED:
         if modes.mode(rule) == modes.OFF:
             continue
-        m = pat.search(text)
+        m = pat.search(named)
         if not m:
             continue
-        d = named_reread(event, ctx, text, shell, parsed, m.start(), cwd, role, rule)
+        d = named_reread(event, ctx, text, shell, parsed, at[m.start()], cwd, role, rule)
         if d is not None:
             return rules.reworded(d, '%s %s' % (why, d.reason))
         last, alt = plainly(ctx, parsed)

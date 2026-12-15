@@ -74,7 +74,7 @@ class NetWrite(object):
         self.word, self.end, self.paths = word, end, paths if paths is not None else [word]
 
 
-NET_QUOTES = '‘’‚‛“”„'     # PowerShell reads these as quotes too
+NET_QUOTES = sh.PS_SMART_QUOTES     # PowerShell reads these as quotes too
 
 
 def net_string_end(src, k):

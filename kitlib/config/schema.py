@@ -10,6 +10,7 @@ from kitlib import platform
 from kitlib.host import registry
 from kitlib.host.content import MODES
 
+from . import user
 from .types import (Any, Bool, Either, Email, Enum, Field, Int, ListOf, MapOf, Obj, Regex, RelPath,
                     Str, T)
 
@@ -39,12 +40,13 @@ Regexes = Either(Regex(), ListOf(Regex()))
 # AGENTS.md is the canonical rules file and docs/agent-profile.md the neutral profile (each host's
 # own rules file and folder point at them), so they are locked as their old homes are. Each host's
 # own paths are its hosts.json profile owner_paths, and its agent worktrees under them are not
-# locked (worktrees_directory).
+# locked (worktrees_directory). The data repository's machine config policy file is the owner's
+# too: it changes by a hub approval (docs/hub-approvals.md "Changing a repo group").
 OWNER_PATHS = list(dict.fromkeys(
     ['AGENTS.md'] + list(registry.union('owner_paths'))
     + ['docs/agent-profile.md', '.github/workflows/', '.kit.json', 'tools/gate.json',
        'kitlib/gate/strict_defaults.py', 'kitlib/backlog/roles.py',
-       'hosts/claude/managed-settings.json']))
+       'hosts/claude/managed-settings.json', user.DIR_NAME + '/' + user.FILE_NAME]))
 OWNER_PATHS_EXCEPT = [w + '/' for w in registry.union('worktrees_directory')]
 
 # The heavy-program entry shape: kit defaults (policy.HEAVY_DEFAULTS) and `.kit.json` "heavy".programs.

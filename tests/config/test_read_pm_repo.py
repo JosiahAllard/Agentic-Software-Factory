@@ -317,5 +317,31 @@ class MemoTest(_PmRepo):
             self.assertEqual(user.locate(self.home).pm, os.path.normpath(self.pm))
 
 
+class PolicyProblemTest(_PmRepo):
+    """policy_problem: the policy file's text judged beside the local.json on disk, before a hub
+    approval of it is committed (docs/hub-approvals.md "Changing a repo group")."""
+
+    def test_a_good_text_is_none_and_a_misplaced_key_is_named(self):
+        self.write(self.local, {'owner_email': 'owner@example.invalid'})
+        loc = user.locate(self.home)
+        self.assertIsNone(user.policy_problem(json.dumps({'guard_mcp_prefix': 'mcp__x'}), loc))
+        why = user.policy_problem(json.dumps({'owner_email': 'x@example.invalid'}), loc)
+        self.assertIn('owner_email belongs in %s, not here' % self.local, why)
+        self.assertIn('must be an object', user.policy_problem('[]', loc))
+        self.assertIn(self.policy, user.policy_problem('{', loc))
+
+    def test_it_reads_local_json_and_never_the_policy_file(self):
+        self.write(self.policy, '{')                        # the file on disk does not load
+        self.write(self.local, {'guard_mcp_prefix': 'mcp__x'})  # a policy key in local.json
+        why = user.policy_problem(json.dumps({'temp_dir': 'Q:\\t'}), user.locate(self.home))
+        self.assertIn('guard_mcp_prefix belongs in %s' % self.policy, why)
+
+    def test_a_given_policy_reads_as_the_file_does(self):
+        body = {'guard_mcp_prefix': 'mcp__x', 'ledger_path': 'rulings'}
+        self.write(self.policy, body)
+        loc = user.locate(self.home)
+        self.assertEqual(user._read_pm(loc, body), user._read_pm(loc))
+
+
 if __name__ == '__main__':
     unittest.main()

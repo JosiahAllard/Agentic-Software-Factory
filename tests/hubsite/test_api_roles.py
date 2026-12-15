@@ -338,6 +338,8 @@ ROWS = {
                                             None),
     ('GET', '/approvals/{id}/verify'): (lambda s: seed_approval(s, ap.APPROVE), None,
                                         {'repo': URL, 'head': 'a' * 40, 'files': '{}'}),
+    ('GET', '/approvals/{id}/applied'): (lambda s: seed_approval(s, ap.APPROVE), None,
+                                         {'commit': 'c' * 40}),
     ('GET', '/backlog'): (None, None, None),
     ('GET', '/completed'): (None, None, None),
     ('GET', '/records/{repo}/new'): (None, None, None),
@@ -511,6 +513,7 @@ class RolesCase(unittest.TestCase):
                 ('POST', '/approvals/{id}/delete'): AGENT,
                 ('POST', '/approvals/{id}/supersede'): AGENT,
                 ('GET', '/approvals/{id}/verify'): AGENT,
+                ('GET', '/approvals/{id}/applied'): AGENT,
                 # the machine lock's reads are the owner's: an agent reads the lock through its
                 # own MCP server, never through the hub (the owner's decision)
                 ('GET', '/lock/view'): OWNER, ('GET', '/lock/stats'): OWNER,

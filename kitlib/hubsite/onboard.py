@@ -1,11 +1,14 @@
-"""kitlib.hubsite.onboard: the launcher.repos entry an onboarding approval adds (docs/hub-approvals.md
-"Onboarding a repository").
+"""kitlib.hubsite.onboard: the machine config changes an approval makes: an onboarding's
+launcher.repos entry and what a policy-file change widens (docs/hub-approvals.md "Onboarding a
+repository", "Changing a repo group").
 
   problem(name, path, repo_id, home=None)   why {name: path} cannot be the launcher.repos entry
                                             of the repository repo_id, or None
   hub_clash(name, path, aliases, roots)     why it clashes with a name the hub already has, or None
   add(name, path, home=None)                put it in the machine config's local.json: None, or
                                             why it was not written
+  widens(base_text, new_text)               the lines a card shows for a change of the PM
+                                            repository's policy file (POLICY_PATH)
 
 The entry's folder is the real folder (no link or junction on the way) of a main checkout whose
 origin is the repository; it is not the agents' temp folder, a folder holding the machine config,
@@ -17,6 +20,7 @@ read, the file's layout kept, its folder's .gitignore made when missing, the fil
 the machine config cannot be read after the write. Only the owner's decide and apply routes call
 add (kitlib.hubsite.apiapprovals _applied). `home` is the home folder (default the user's).
 """
+import json
 import os
 
 from kitlib.config import ConfigError
@@ -26,6 +30,13 @@ from kitlib.launcher import settings as lsettings
 from kitlib.machinesetup import machineconfig
 from kitlib.machinesetup import settings as filesettings
 from kitlib.ownerfiles import approvals as ap
+
+
+# The PM repository's policy file, as an approval names it (a path in that repository).
+POLICY_PATH = kuser.DIR_NAME + '/' + kuser.FILE_NAME
+GROUPS = 'guard_repo_groups'
+_REACH = ("reach each other's linked worktrees, and their coordinators each other's main "
+          "checkouts")
 
 
 def _around(a, b):
@@ -124,3 +135,61 @@ def add(name, path, home=None):
     except (ConfigError, RuntimeError, OSError, ValueError) as e:
         return 'launcher.repos was not written: %s' % e
     return None
+
+
+def _object(text):
+    """The JSON object `text` holds ({} for None, an absent file), else None."""
+    if text is None:
+        return {}
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def _groups(data):
+    groups = data.get(GROUPS)
+    if not isinstance(groups, dict):
+        return {}
+    return {g: [p for p in m if isinstance(p, str)] if isinstance(m, list) else []
+            for g, m in groups.items()}
+
+
+def _group_line(name, old, new):
+    """The line of one changed guard_repo_groups group (old or new None: absent), or None."""
+    if new is None:
+        return 'guard_repo_groups %s: drops the group (%s)' % (name, ', '.join(old))
+    if old is None:
+        if len(new) < 2:
+            return 'guard_repo_groups %s: a new group of %s alone, which reaches nothing' % (
+                name, ', '.join(new) or 'no path')
+        return 'guard_repo_groups %s: a new group of %s; they %s' % (name, ', '.join(new), _REACH)
+    said = []
+    for path in [p for p in new if p not in old]:
+        others = [p for p in new if p != path]
+        said.append('adds %s; %s' % (path, 'it and %s %s' % (', '.join(others), _REACH)
+                                     if others else 'it reaches nothing'))
+    said += ['drops %s' % p for p in old if p not in new]
+    return 'guard_repo_groups %s: %s' % (name, '; '.join(said)) if said else None
+
+
+def widens(base_text, new_text):
+    """The lines a card shows above the diff of a change of the PM repository's policy file from
+    `base_text` to `new_text` (None: absent): one per guard_repo_groups group it changes (a path
+    added and the members it and they now reach each way, a path dropped, a new or dropped group),
+    then `also changes: <keys>` for every other top-level key that differs. [] when either side
+    is not a JSON object."""
+    old, new = _object(base_text), _object(new_text)
+    if old is None or new is None:
+        return []
+    was, now = _groups(old), _groups(new)
+    lines = [_group_line(g, was.get(g), now.get(g)) for g in sorted(set(was) | set(now))
+             if was.get(g) != now.get(g)]
+    lines = [line for line in lines if line]
+    others = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k)
+                    and (k != GROUPS or not (isinstance(old.get(k, {}), dict)
+                                             and isinstance(new.get(k, {}), dict))))
+    if others:
+        lines.append('also changes: %s' % ', '.join(others))
+    return lines

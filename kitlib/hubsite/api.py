@@ -225,7 +225,7 @@ from .apirecord import (  # noqa: F401 - re-exported: callers and tests read the
     RECORD_SHAPE, _holders, _bound, _no_record, _creator, _still_open, _withdrawn)
 from .apiapprovals import (  # noqa: F401 - re-exported: callers and tests read these off api
     _approval, approvals_add, approvals_decide, approvals_apply, _narrowed, _applied,
-    approvals_consume, approvals_delete, approvals_supersede, approvals_verify)
+    approvals_consume, approvals_delete, approvals_supersede, approvals_verify, approvals_applied)
 from .apiread import (  # noqa: F401 - re-exported: callers and tests read these off api
     backlog, completed, _segment, skill_get, skill_source_get, record, record_new, _strings,
     record_add, record_edit, record_delete, record_unblock, _listing, pending, _filed,
@@ -1340,6 +1340,7 @@ ROUTES = (
     _r('POST', '/approvals/{id}/delete', AGENT, approvals_delete),
     _r('POST', '/approvals/{id}/supersede', AGENT, approvals_supersede),
     _r('GET', '/approvals/{id}/verify', AGENT, approvals_verify),
+    _r('GET', '/approvals/{id}/applied', AGENT, approvals_applied),
     _r('GET', '/backlog', ANY, backlog),
     _r('GET', '/completed', ANY, completed),
     _r('GET', '/records/{repo}/new', ANY, record_new),

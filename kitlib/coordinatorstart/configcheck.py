@@ -5,8 +5,9 @@ kitlib.hoststart.shared_checks, the claude host's start text).
                            (kitlib.config.user.locate): no pointer, a pointer or file that cannot be
                            read, a copy left in the home folder, an auto-tasks state folder git
                            does not ignore, the auto-tasks state left in the home folder, or a
-                           policy file that is not committed by the owner and
-                           unchanged (the integrity line)
+                           policy file that is not committed by the owner (or by the hub's
+                           apply of an owner approval, as the hub answers) and unchanged (the
+                           integrity line)
   appended(text, check)    `text` and those lines, each as "\\n- <line>"; never raises
 
 The leftover is the home folder's machine config FILE that locate() still finds beside the PM
@@ -17,6 +18,11 @@ the move; so does a PM repository whose git does not ignore that state folder (t
 its line names the ignore line to add. The tick's own refusal reaches no one (it runs windowless),
 so these lines are where the owner sees it. No line names an email address: the owner check compares the last author with the owner
 rules and says only whether they match.
+
+A last commit not the owner's passes when it carries exactly one Owner-Approval trailer, a
+`hub:<id>` value, and this machine's hub answers GET /approvals/<id>/applied valid for it: the
+hub judges it (kitlib.ownerfiles.approvals applied_error), never this module
+(docs/hub-approvals.md "Changing a repo group").
 
 Nothing here stops a session itself. A git call that fails is a "could not check machine_config"
 line after the leftover lines.
@@ -36,6 +42,8 @@ NOT_OWNER = PREFIX + ('%s was last committed by someone other than the owner: ch
                       '(git -C %s log -1 -- %s)')
 NEVER = PREFIX + "%s was never committed: commit it from the owner's terminal"
 NO_OWNER = PREFIX + "cannot check %s's author: %s"
+NOT_APPLIED = '; the hub does not take it as its apply of hub:%s: %s'
+TRAILERS = '%(trailers:key=Owner-Approval,valueonly,separator=%x01)'
 
 
 def _git(run, args, cwd):
@@ -58,11 +66,41 @@ def _unignored(pm):
     return tick.unignored(pm)
 
 
-def integrity(loc, run=None, rules=None):
+def _hub_line(run, pm, rel, shown, client):
+    """None when the hub answers that the policy file's last commit C (not the owner's) is its
+    apply of an owner approval; else NOT_OWNER, with the hub's why when it answered, or NO_OWNER
+    when it cannot be asked. Only a C with exactly one Owner-Approval value `hub:<id>` is asked
+    about; the id's form is the hub's to judge."""
+    sha, _, values = _git(run, ['log', '-1', '--format=%H%x00' + TRAILERS, '--', rel],
+                          pm).partition('\0')
+    values = [v.strip() for v in values.split('\x01') if v.strip()]
+    not_owner = NOT_OWNER % (shown, pm, rel)
+    if len(values) != 1 or not values[0].startswith('hub:') or not values[0][4:]:
+        return not_owner
+    doc_id = values[0][4:]
+    try:
+        from kitlib.hubclient import client as hubclient
+        if client is None:
+            from kitlib.hubclient import settings
+            from .parts import PART_TIMEOUT
+            client = hubclient.Client(settings.load().port, timeout=PART_TIMEOUT)
+        got = client.get('/approvals/%s/applied' % hubclient.part(doc_id), hubclient.AGENT,
+                         {'commit': sha.strip()})
+    except Exception as e:      # noqa: BLE001 - no answer is no pass: said, never guessed
+        return NO_OWNER % (shown, 'the hub cannot say whether hub:%s applied it: %s: %s'
+                           % (doc_id, type(e).__name__, e))
+    if got.get('valid') is True:
+        return None
+    return not_owner + NOT_APPLIED % (doc_id, got.get('why') or 'no reason given')
+
+
+def integrity(loc, run=None, rules=None, client=None):
     """The integrity line for an OK or LEFTOVER Location `loc`, or None when its policy file is
-    committed by the owner and unchanged, or is not there and never was tracked (an empty config). `run(args, cwd)` gives a kitlib.git.cmd
-    Result (default kitlib.git.cmd.call); `rules` the owner rules (default the PM repository's
-    kitlib.config.load owner_rules). Raises when git cannot answer."""
+    committed by the owner and unchanged, or by the hub's apply of an owner approval as the hub
+    answers (_hub_line), or is not there and never was tracked (an empty config). `run(args,
+    cwd)` gives a kitlib.git.cmd Result (default kitlib.git.cmd.call); `rules` the owner rules
+    (default the PM repository's kitlib.config.load owner_rules); `client` the hub client
+    (default this machine's, kitlib.hubclient). Raises when git cannot answer."""
     if run is None:
         from kitlib.git import cmd
         run = cmd.call
@@ -81,7 +119,7 @@ def integrity(loc, run=None, rules=None):
     if problem:
         return NO_OWNER % (shown, problem)
     if not rules.is_owner(author):
-        return NOT_OWNER % (shown, pm, rel)
+        return _hub_line(run, pm, rel, shown, client)
     return None
 
 
@@ -97,9 +135,10 @@ def appended(text, check=None):
     return text + ''.join('\n- ' + l for l in extra)
 
 
-def lines(loc=None, run=None, rules=None):
+def lines(loc=None, run=None, rules=None, client=None):
     """The machine config's session-start lines for the Location `loc` (default
-    kitlib.config.user.locate()): [] when all is well; `run` and `rules` as integrity."""
+    kitlib.config.user.locate()): [] when all is well; `run`, `rules` and `client` as
+    integrity."""
     loc = loc if loc is not None else kuser.locate()
     if loc.state == kuser.NONE:
         return [NO_POINTER]
@@ -114,7 +153,7 @@ def lines(loc=None, run=None, rules=None):
         if state:
             out.append(PREFIX + state)
     try:
-        line = integrity(loc, run, rules)
+        line = integrity(loc, run, rules, client)
     except Exception as e:                      # the leftover line still shows
         line = 'could not check machine_config: %s: %s' % (type(e).__name__, e)
     return out + ([line] if line else [])

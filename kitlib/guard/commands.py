@@ -24,8 +24,8 @@ EXE_SUFFIXES = ('.exe', '.cmd', '.bat', '.com')
 PY_FLAGS = 'bBdEiIOPqRsStuvx'
 PY_SHORT_VALUE = 'cmWX'
 PY_LONG_VALUE = {'--check-hash-based-pycs'}
-# the py launcher's version choice (-3, -3.12, -3.12-64, -V:3.12-arm64), taken before python's own options
-PY_LAUNCHER_VER_RE = re.compile(r'^-(\d+(\.\d+)*(-(32|64))?|V:.+)$')
+# the py launcher's version choice (-3, -3.12, -3.12-64, -3.12-arm64, -V:3.12-arm64), taken before python's own options
+PY_LAUNCHER_VER_RE = re.compile(r'^-(\d+(\.\d+)*(-\w+)?|V:.+)$')
 ASSIGN_RE = re.compile(r'^[A-Za-z_]\w*\+?=')         # FOO=x, and bash's FOO+=x
 # bash words that start a command without being its program, and words that start a construct
 # whose first command is not a program run (for f in ...; select; the closing words)

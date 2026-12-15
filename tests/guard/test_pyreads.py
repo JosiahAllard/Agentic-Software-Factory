@@ -88,7 +88,8 @@ def inv_of(line):
 class OwnerToolRuns(unittest.TestCase):
     """The script and module readers skip a computed option word as one no-value option, and the py launcher's
     -V:<tag> as its own word: the owner's tools stay read behind them."""
-    PRE = ('python "-$m"', 'python "-$X"', 'python "-$c"', 'py -V:3.12-arm64', 'pyw -V:3.12-arm64')
+    PRE = ('python "-$m"', 'python "-$X"', 'python "-$c"', 'py -V:3.12-arm64', 'pyw -V:3.12-arm64', 'py -3.12-arm64',
+           'pyw -3.12-arm64')
 
     def test_hub_owner_verb(self):
         for pre in self.PRE:

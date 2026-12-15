@@ -174,6 +174,7 @@ class Job(unittest.TestCase):
             repos = {}
         with mock.patch('kitlib.launcher.settings.load', return_value=S()) as load:
             job = sp.make(object())
+            self.assertIsNotNone(job, 'a machine with no repository yet still has the job')
             self.assertEqual((job.name, job.every_s), (sp.NAME, sp.EVERY_S))
             self.assertEqual(load.call_count, 0)
             out = job.run(self.ctx)

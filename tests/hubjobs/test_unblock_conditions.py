@@ -711,6 +711,7 @@ class Readers(Case):
         given = [Settings({})]
         with mock.patch('kitlib.launcher.settings.load', side_effect=lambda home: given[0]) as load:
             job = U.make(sources)
+            self.assertIsNotNone(job, 'a machine with no repository yet still has the job')
             self.assertEqual((job.name, job.every_s, load.call_count), ('unblock-conditions', 300, 0))
             out = job.run(Ctx())
             self.assertIsInstance(out, jobs.Skip)

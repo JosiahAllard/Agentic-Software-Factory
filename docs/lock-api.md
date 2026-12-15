@@ -295,7 +295,7 @@ A windowed run (a Godot preview, light or under the lock) asks before it opens a
 
 - Busy when the shell reports a full-screen app in front (SHQueryUserNotificationState: QUNS_BUSY, borderless full screen included; measured 2026-12-15 with a tkinter `-fullscreen` window) or an exclusive Direct3D one (QUNS_RUNNING_D3D_FULL_SCREEN), or when game mode is on and one of its listed games runs (`kitlib.lock.game`). No window geometry is read, so a maximised window with a title bar is not busy.
 - `--wait D` (N, Ns, Nm, Nh or Nd; default 30m; 0 one look) polls every 2 s. Lines, each after the `[machine-lock]` prefix: `screen: free`, or `screen: waiting: <reason>` once and then `screen: free after <n>s`, or `screen: busy: <reason>`. Exit 0: open the window now. 6: the owner still has the screen; do not open it. 2: usage.
-- Each probe that fails counts as free, and the line ends `(probe failed: <which>)`: a broken probe never blocks a run.
+- A probe that fails counts as free: a failed notification-state read ends the line `(probe failed: notification state)`, and an unreadable game list or process table reads as no game running. A broken probe never blocks a run.
 - Inside a booked run the wait holds the run's slots, so a run under the lock passes `--wait 0` and ends on exit 6.
 - Every guard mode may run it (`kitlib/guard/rolepolicy.py` `LOCK_VERBS`): it only reads.
 - Code: `kitlib/lock/screen.py`, `kitlib/platform/windows/foreground.py`. Tests: `tests/lock/test_screen.py`, `tests/platform/test_foreground.py`.

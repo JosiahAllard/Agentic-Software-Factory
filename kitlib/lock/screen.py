@@ -64,12 +64,8 @@ def check(store):
             exe = None
         what = "a full-screen app" if q == foreground.QUNS_BUSY else "a full-screen Direct3D app"
         return "%s is in front (%s)" % (what, exe or "unknown program"), failed
-    try:
-        lst = game.read_list(store)
-        g, pid = game.running(store, lst) if lst["enabled"] else (None, None)
-    except (OSError, ValueError):
-        g, pid = None, None
-        failed.append("game list")
+    lst = game.read_list(store)       # an unreadable list or process table reads as no game
+    g, pid = game.running(store, lst) if lst["enabled"] else (None, None)
     if g is not None:
         return "game mode: %s runs (pid %d)" % (g.get("name") or g["exe"], pid), failed
     return None, failed

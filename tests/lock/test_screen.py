@@ -61,6 +61,15 @@ class Screen(StoreCase):
         self.store.game_probes["quns"] = broken
         self.assertEqual(screen.check(self.store), (None, ["notification state"]))
 
+    def test_a_failed_foreground_read_names_an_unknown_program(self):
+        self.quns = [2]
+
+        def broken():
+            raise OSError("gone")
+        self.store.game_probes["foreground"] = broken
+        self.assertEqual(screen.owner_screen(self.store),
+                         "a full-screen app is in front (unknown program)")
+
     def test_linux_is_always_free_and_reads_no_probe(self):
         self.quns = [2]
         with mock.patch("kitlib.platform.NAME", "linux"):
@@ -100,6 +109,18 @@ class ScreenCli(CliBase):
             code, out, _ = self.call("screen", "--wait", "0")
         self.assertEqual((code, out.strip()),
                          (6, "[machine-lock] screen: busy: x is in front (probe failed: game list)"))
+
+    def test_a_wait_says_waiting_once_then_free_after_its_seconds(self):
+        clock, real = FakeClock(), screen.wait_free
+        looks = [("x is in front", []), ("x is in front", []), (None, [])]
+        with mock.patch("kitlib.lock.screen.check", side_effect=looks), \
+                mock.patch("kitlib.lock.screen.wait_free",
+                           lambda store, wait_s, on_wait: real(store, wait_s, clock=clock,
+                                                               sleep=clock.sleep, on_wait=on_wait)):
+            code, out, _ = self.call("screen", "--wait", "1m")
+        self.assertEqual((code, out.splitlines()),
+                         (0, ["[machine-lock] screen: waiting: x is in front",
+                              "[machine-lock] screen: free after 4s"]))
 
     def test_a_bad_wait_is_usage(self):
         code, _, _ = self.call("screen", "--wait", "soon")

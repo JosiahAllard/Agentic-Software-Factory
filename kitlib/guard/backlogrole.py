@@ -102,7 +102,7 @@ def py_module(inv):
             return mod
         if not t.startswith('-'):
             return None
-        k += 2 if t in cm.PY_VALUE_OPTS else 1
+        k += 2 if cm.py_value_opt(t) else 1
     return None
 
 
@@ -290,7 +290,7 @@ def c_code(inv):
     args, k = inv.args, 0
     while k < len(args):
         t = args[k].text
-        if t in cm.PY_VALUE_OPTS:
+        if cm.py_value_opt(t):
             k += 2
             continue
         if C_FLAGS_RE.match(t):

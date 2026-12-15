@@ -145,7 +145,7 @@ def dyn_head(cmd, w):
     if cmd.shell not in DYN_SAFE_BARE or w.start is None or w.end is None or not 0 <= w.start < w.end <= len(src):
         return None
     raw, ps = src[w.start:w.end], cmd.shell == sh.PS
-    if ps and (cm.PS_SPLAT_RE.match(raw) or any(c in raw for c in '“”„‘’‚‛')):
+    if ps and (cm.PS_SPLAT_RE.match(raw) or any(c in raw for c in sh.PS_SMART_QUOTES)):
         return None
     # a doubled quote or a backtick inside returns None below, so the first matching quote after
     # the opening one is its close

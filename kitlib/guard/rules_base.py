@@ -409,6 +409,22 @@ def ps_native_argv(texts):
     return split_command_line(' '.join(parts))
 
 
+def ps_split_words(cmd, words):
+    """The PowerShell Words `words` of `cmd` with each one 5.1 splits at its dot (shell.ps_dot_split) as the two
+    literal words it hands on, read from the source as written; None when no word splits."""
+    out, split = [], False
+    for w in words:
+        ok = not w.synth and w.start is not None and w.end is not None and 0 <= w.start < w.end <= len(cmd.source)
+        parts = sh.ps_dot_split(cmd.source[w.start:w.end]) if ok else None
+        if isinstance(parts, tuple):
+            cut = w.start + len(parts[0])
+            out += [sh.Word(parts[0], False, w.start, cut, synth=True), sh.Word(parts[1], False, cut, w.end, synth=True)]
+            split = True
+        else:
+            out.append(w)
+    return out if split else None
+
+
 def ps_nest_unsure(cmd):
     """True when a PowerShell line around `cmd` (nested_in, outward) holds a ps_native_unsure word."""
     c = cmd.nested_in

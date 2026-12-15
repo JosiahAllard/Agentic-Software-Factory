@@ -10,6 +10,7 @@ from a Sources; a test hands it one of stand-ins.
 """
 import json
 import os
+import threading
 import time
 
 from kitlib import hubbacklog, kitroot, pmwatch
@@ -152,11 +153,86 @@ def _toplevels(clock=time.monotonic):
     return toplevel
 
 
-def _repo_pairs(cfg, toplevel=None):
-    """A callable giving backlog.Views its (name, root) pairs from the pm_start config `cfg`,
+LAUNCHER_TTL_S = 60.0       # the longest a kept read of launcher.repos answers (_LauncherRepos)
+LAUNCHER_MISS_TTL_S = 5.0   # the longest a kept failure to read it answers
+
+
+class _LauncherRepos(object):
+    """callable() -> {name: folder}, the machine config's launcher.repos under `home` (None: the
+    user's), kept the way serverepos._RemoteIds keeps a remote: a kept read answers while the
+    stat (mtime, size) of both files lsettings.load reads (kitlib.config.user.key_file, local.json,
+    and readable_file, config.json) is the one it was read under, and it is younger than
+    LAUNCHER_TTL_S, or LAUNCHER_MISS_TTL_S for a read that failed. So an entry the owner or an
+    onboard approval (kitlib.hubsite.onboard) adds counts on the next read, with no hub restart;
+    a rewrite the stat misses (same size, same mtime tick) within the TTL; and a config briefly
+    unreadable drops the launcher-only repos for a few seconds only. {} when launcher is unset or
+    the config cannot be read (ConfigError, OSError): the repo list is then what pm_start names.
+    `clock` gives monotonic seconds (tests). A lock guards the kept answer; the read runs outside
+    it, so two callers that miss at once both read and the later answer is kept."""
+
+    def __init__(self, home=None, clock=time.monotonic, ttl_s=LAUNCHER_TTL_S,
+                 miss_ttl_s=LAUNCHER_MISS_TTL_S):
+        self._home = home
+        self._clock = clock
+        self._ttl_s = ttl_s
+        self._miss_ttl_s = miss_ttl_s
+        self._got = None            # (stat key, clock when read, read ok, {name: folder})
+        self._lock = threading.Lock()
+
+    def _stat(self):
+        key = []
+        for find in (lambda: user.key_file(self._home, 'launcher'),
+                     lambda: user.readable_file(self._home)):
+            try:
+                path = find()
+                st = os.stat(path)
+                key.append((path, st.st_mtime_ns, st.st_size))
+            except (ConfigError, OSError, TypeError, ValueError):
+                key.append(None)
+        return tuple(key)
+
+    def __call__(self):
+        from kitlib.launcher import settings as lsettings
+        key, now = self._stat(), self._clock()
+        with self._lock:
+            got = self._got
+        if got is not None and got[0] == key and now - got[1] < (
+                self._ttl_s if got[2] else self._miss_ttl_s):
+            return got[3]
+        try:
+            repos, ok = lsettings.load(self._home).repos, True
+        except (ConfigError, OSError):
+            repos, ok = {}, False
+        with self._lock:
+            self._got = (key, now, ok, repos)
+        return repos
+
+
+def _with_launcher(cfg, launcher):
+    """The pm_start config `cfg` with launcher.repos merged in (`launcher`, a _LauncherRepos, or
+    None for `cfg` as it is): its names join "repos" and its folders fill "repo_paths", where an
+    entry of cfg's own repo_paths still wins. A "repos" or "repo_paths" that is not a list or an
+    object is left as it is, for its reader to refuse."""
+    got = launcher() if launcher is not None else None
+    if not got:
+        return cfg
+    out = dict(cfg)
+    own = cfg.get('repos')
+    if own is None or isinstance(own, list):
+        out['repos'] = list(own or []) + sorted(n for n in got if isinstance(n, str) and n)
+    paths = cfg.get('repo_paths')
+    if paths is None or isinstance(paths, dict):
+        out['repo_paths'] = dict(got)
+        out['repo_paths'].update(paths or {})
+    return out
+
+
+def _repo_pairs(cfg, toplevel=None, launcher=None):
+    """A callable giving backlog.Views its (name, root) pairs from the pm_start config `cfg`
+    with launcher.repos merged in (_with_launcher; `launcher` a _LauncherRepos, None for none),
     each root as kitlib.hubbacklog.repo_root finds it. The PM repository's root is asked of git
     once, and so is each folder pmconfig.known_repos names a repository by (`toplevel`, a
-    _toplevels(); default a new one); sessions_file is read on each call."""
+    _toplevels(); default a new one); sessions_file and launcher.repos are read on each call."""
     found = []
     toplevel = toplevel or _toplevels()
 
@@ -165,8 +241,9 @@ def _repo_pairs(cfg, toplevel=None):
             top = hubbacklog.git(os.path.dirname(os.path.abspath(cfg['sessions_file'])),
                                  'rev-parse', '--show-toplevel')
             found.append(top.decode('utf-8').strip())
-        return backlog.repo_list(pmconfig.known_repos(cfg, toplevel=toplevel), found[0],
-                                 cfg.get('repo_paths'))
+        merged = _with_launcher(cfg, launcher)
+        return backlog.repo_list(pmconfig.known_repos(merged, toplevel=toplevel), found[0],
+                                 merged.get('repo_paths'))
     return pairs
 
 
@@ -190,11 +267,12 @@ def skills_dirs():
     return tuple((os.path.join(root, *rel.split('/')), rel) for rel, _pack in kcontent.skill_folders(root))
 
 
-def _configured_repos(cfg, toplevel=None):
-    """A callable giving pmconfig.known_repos of the pm_start config `cfg`, the store's repo-alias
-    check's names. As in _repo_pairs, git is asked once: each folder's git top level (the PM's
-    repository and the kit's, two git runs) is kept (`toplevel`, a _toplevels(); default a new
-    one), while sessions_file is read on each call, so
+def _configured_repos(cfg, toplevel=None, launcher=None):
+    """A callable giving pmconfig.known_repos of the pm_start config `cfg` with launcher.repos
+    merged in (_with_launcher), the store's repo-alias check's names. As in _repo_pairs, git is
+    asked once: each folder's git top level (the PM's repository and the kit's, two git runs) is
+    kept (`toplevel`, a _toplevels(); default a new one), while sessions_file and launcher.repos
+    are read on each call, so
     a new coordinator's repository counts at once, as on the repo menu (derived.repos). () when
     the names cannot be read, since a store write must never fail on them: KeyError no
     sessions_file, ValueError bad "repos" or bad JSON, OSError an unreadable sessions file,
@@ -205,7 +283,8 @@ def _configured_repos(cfg, toplevel=None):
 
     def names():
         try:
-            return list(pmconfig.known_repos(cfg, toplevel=toplevel)) + sorted(
+            return list(pmconfig.known_repos(_with_launcher(cfg, launcher),
+                                             toplevel=toplevel)) + sorted(
                 {k for ks in _session_aliases(cfg).values() for k in ks}, key=str.lower)
         except (KeyError, ValueError, OSError, AttributeError, TypeError):
             return ()
@@ -230,9 +309,10 @@ def _session_aliases(cfg):
         return {}
 
 
-def _repos_with_session_keys(cfg, stored, toplevel):
-    """derived.repos of `cfg` with each repository's session keys added to its aliases."""
-    found = derived.repos(cfg, stored, toplevel=toplevel)
+def _repos_with_session_keys(cfg, stored, toplevel, launcher=None):
+    """derived.repos of `cfg` with launcher.repos merged in (_with_launcher), each repository's
+    session keys added to its aliases."""
+    found = derived.repos(_with_launcher(cfg, launcher), stored, toplevel=toplevel)
     keys = {r.lower(): ks for r, ks in _session_aliases(cfg).items()}
     for r in found:
         r['aliases'] = r['aliases'] + [k for k in keys.get(r['name'].lower(), ())
@@ -273,8 +353,10 @@ def machine_sources(home=None, sync=True, jobs=()):
         src.usage = report
     if cfg and cfg.get('sessions_file'):
         tops = _toplevels()         # one memo: the repo menu, the alias check, the backlog
-        webs = repoweb.Webs(_repo_pairs(cfg, tops))     # each repo's web address, for repo-path links
-        src.repos = lambda stored: webs.annotate(_repos_with_session_keys(cfg, stored, tops))
-        src.known_repos = _configured_repos(cfg, tops)
-        src.backlog = lambda refresh_s: backlog.Views(_repo_pairs(cfg, tops), refresh_s)
+        launcher = _LauncherRepos(home)     # one kept read of launcher.repos for all three
+        webs = repoweb.Webs(_repo_pairs(cfg, tops, launcher))   # each repo's web address
+        src.repos = lambda stored: webs.annotate(
+            _repos_with_session_keys(cfg, stored, tops, launcher))
+        src.known_repos = _configured_repos(cfg, tops, launcher)
+        src.backlog = lambda refresh_s: backlog.Views(_repo_pairs(cfg, tops, launcher), refresh_s)
     return src

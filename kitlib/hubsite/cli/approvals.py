@@ -8,7 +8,7 @@
                                                      committed on, title and reason, then
                                                      `<path> <base_blob> -> <blob>` per file
   hub.py approvals add --title T --file PATH CONTENT_FILE [--file ...] [--checkout DIR] [--repo R]
-        [--head SHA] [--reason TEXT] [--record REPO:ID] [--attach FILE ...]
+        [--head SHA] [--reason TEXT] [--record REPO:ID] [--attach FILE ...] [--onboard NAME]
                                                      `REQUESTED A-001`: asks the owner to approve
                                                      writing each PATH (relative to the repo top)
                                                      as CONTENT_FILE's exact UTF-8 bytes; its base
@@ -19,7 +19,10 @@
                                                      --record: the record waits on the owner until
                                                      the request is decided (the hub parks it);
                                                      --attach: a file the card shows (as for a
-                                                     question), repeatable
+                                                     question), repeatable; --onboard: the
+                                                     approval also adds NAME = DIR's main checkout
+                                                     to launcher.repos (docs/hub-approvals.md
+                                                     "Onboarding a repository")
   hub.py approvals apply A-1 [--if-version V]       `APPLIED A-1 <commit>`, or `UNAPPLIED A-1:
                                                      <why>` and exit 1: the owner has the hub
                                                      apply an approved change again, on the
@@ -74,7 +77,7 @@ def approvals(a, out, stop=None):
         try:
             body = ownerrequest.build(a.checkout, a.title, [tuple(f) for f in a.files],
                                     repo=getattr(a, 'repo', None), head=a.head, reason=a.reason,
-                                    record=a.record)
+                                    record=a.record, onboard=getattr(a, 'onboard', None))
         except ownerrequest.RequestError as e:
             raise huberrors.ServeError(e.message)
         hub = common.hub(a)
@@ -93,9 +96,12 @@ def approvals(a, out, stop=None):
         d = next((d for d in items if d['id'] == a.id), None)
         if d is None:
             raise huberrors.ServeError('no approval %s' % a.id)
+        onboard = d.get('onboard') if isinstance(d.get('onboard'), dict) else None
         lines = [common.item(d), 'head %s' % d.get('head')] + (
             ['branch %s' % d['branch']] if d.get('branch') else []) + (
-            ['reason %s' % d['reason']] if d.get('reason') else [])
+            ['reason %s' % d['reason']] if d.get('reason') else []) + (
+            ['onboard launcher.repos %s = %s' % (onboard.get('name'), onboard.get('path'))]
+            if onboard else [])
         note = d.get('superseded')
         if isinstance(note, dict):
             lines.append('superseded by %s from %s at %s'

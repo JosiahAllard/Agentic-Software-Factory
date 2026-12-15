@@ -397,12 +397,22 @@ class Make(unittest.TestCase):
     def test_told_states_are_push_written_and_uncertain(self):
         self.assertEqual(W.told_states(), (P.WRITTEN, P.UNCERTAIN))
 
-    def test_no_repository_is_no_job(self):
+    def test_launcher_repos_are_read_at_each_run_so_a_repo_added_later_is_read(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
-        s = lsettings.Settings({'state_dir': tmp, 'repos': {}}, home=tmp)
-        with mock.patch.object(lsettings, 'load', lambda home=None: s):
-            self.assertIsNone(W.make(mock.Mock(home=tmp, push=None)))
+        given = [lsettings.Settings({'state_dir': tmp, 'repos': {}}, home=tmp)]
+        with mock.patch.object(lsettings, 'load', lambda home=None: given[0]):
+            run = W.make(mock.Mock(home=tmp, push=None))
+            self.assertIsNotNone(run, 'a machine with no repository yet still has the job')
+            run = run.run
+            given[0] = lsettings.Settings({'state_dir': tmp, 'repos': {'game': tmp}}, home=tmp)
+            with open(os.path.join(tmp, 'sessions.json'), 'w', encoding='utf-8') as f:
+                f.write('{}')
+            self.assertEqual(run.sessions(), {})    # each run's first read loads the settings
+        read = []
+        with mock.patch.object(W, 'read_slots', lambda *a, **k: read.append(a) or (5, 0, [])):
+            run.read('game', dict(COORD))
+        self.assertIs(read[0][0], given[0])
 
     def test_the_pull_the_reads_and_the_hand_offs_are_wired(self):
         tmp = tempfile.mkdtemp()

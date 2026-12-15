@@ -13,10 +13,11 @@ verifies) are `kitlib/ownerfiles/approvals.py`, "The document"; the routes are `
 | title, reason | agent | what the change is and why; reason is optional |
 | head | agent | the commit the change applies to (40 hex) |
 | branch | agent | the branch the hub applies the change on, in its linked worktree ("Applying"); `approvals add` and `hub_approval_request` give the checkout's current branch. Covered by the signature when present (`approvals.canonical`; one signed before branches stays valid), and shown to the owner on the card and in `hub.py approvals show` |
+| onboard | agent | `{name, path}`: the `launcher.repos` entry the approval adds before the change is applied ("Onboarding a repository"); absent on any other request. Covered by the signature when present, and shown on the card and in `hub.py approvals show` |
 | files | agent, server | `[{path, base_blob, blob, content}]` sorted by path; the server computes `blob` from `content`. A null `base_blob` is a new file, a null `content` (and `blob`) a delete (`approvals.new_doc`) |
 | diff | server | the unified diff lines the page shows, from the base read with git from this machine's checkout of `repo` to `content` (`approvals.diff`) |
 | created_at | server | ISO time of the request |
-| decision, decided_at, sig | server | once the owner decides; `sig` (the approval key's signature) on an approval only, over the id, repo, head, each file's path, base blob and blob, the decision, `decided_at` and, when present, `branch` (`approvals.canonical`) |
+| decision, decided_at, sig | server | once the owner decides; `sig` (the approval key's signature) on an approval only, over the id, repo, head, each file's path, base blob and blob, the decision, `decided_at` and, when present, `branch` and `onboard` (`approvals.canonical`) |
 | commit, consumed_at | server | once the hub applies the approval: its commit ("Applying"). Nothing else writes them: no route takes a commit from an agent |
 | applied | server | `{by, branch, worktree}`: the hub applied it, in that worktree |
 | apply | server | `{at, error}`: the hub's last try to apply it failed, and why; the approval stays approved |
@@ -28,9 +29,10 @@ verifies) are `kitlib/ownerfiles/approvals.py`, "The document"; the routes are `
 
 Routes, below `/api/v1`:
 
-- POST `/approvals` (agent): body `repo`, `title`, `head`, `files`, optional `reason`, `branch`, `record` and `attachments`; adds
+- POST `/approvals` (agent): body `repo`, `title`, `head`, `files`, optional `reason`, `branch`, `record`, `attachments` and `onboard`; adds
   a pending request. A repository this machine has no checkout of is refused (`invalid`, field `repo`),
-  and so is a `base_blob` that is not the file at `head` (field `files`). A `record` (`approvals add
+  unless the request onboards it: then it is read at the `onboard` folder ("Onboarding a
+  repository"). A `base_blob` that is not the file at `head` is refused (field `files`). A `record` (`approvals add
   --record REPO:ID`) parks the record until the request is decided (docs/hub-questions.md "A question bound to a record"),
   dropping a pulled record's pull and design approval, so a branch's own request takes none; an
   `op` approval takes none (`invalid`, field `record`).
@@ -122,7 +124,7 @@ hours after the decision. The server pushes it to that coordinator at the decisi
 not consumed, once more 4 hours before it expires (docs/hub-push.md "Push notifications").
 
 An agent asks for one with `hub.py approvals add --title T --file PATH CONTENT_FILE [--file ...]
-[--checkout DIR] [--repo R] [--head SHA] [--reason TEXT]`, or the MCP tool `hub_approval_request`
+[--checkout DIR] [--repo R] [--head SHA] [--reason TEXT] [--onboard NAME]`, or the MCP tool `hub_approval_request`
 (docs/hub-mcp.md); both build the body with `kitlib.ownerfiles.request` and post it to POST `/approvals`, and
 neither decides nor applies a request. Each PATH (relative to the repository top, with `/`) gets
 CONTENT_FILE's exact bytes as its content, read as UTF-8 with its line endings kept, so the blob is the
@@ -148,16 +150,51 @@ Known limits:
 
 `GET /api/v1/snapshot` carries the collection whole, and `strong`: true only on the strong owner's call.
 The page draws each request as a card in the Approvals section (`approvalCard`; Waiting and Decided tabs, docs/hub-using.md "Using the hub"), the pending ones counted in the Approvals
-badge: its title, repo, head, reason and the stored diff as text. Approve and Deny post the decide route
+badge: its title, repo, head, reason, an onboarding request's "Adds launcher.repos NAME = PATH" and
+the stored diff as text. Approve and Deny post the decide route
 with the version the page read; they are disabled unless the snapshot says `strong`, and a refusal (a 403
 included) is shown on the card in the server's words.
+
+## Onboarding a repository
+
+A new repository joins the machine with one file approval: its `.kit.json` (backlog store, data
+roots), asked from a branch of a linked worktree of the new repository with `hub.py approvals add
+--onboard NAME`. The request carries `onboard` {name, path}: NAME, a repository name (letters,
+digits, `.`, `_`, `-`; `approvals.ONBOARD_NAME`), and the real folder of the checkout's main
+checkout. The owner's approve adds `launcher.repos` NAME = path to the machine config's
+`local.json`, then commits `.kit.json` on the branch ("Applying"); the coordinator's landing
+pushes it, as every approved change. No agent writes `local.json`: POST only stores the request.
+
+- On POST (`kitlib.hubsite.onboard.problem`, `invalid`, field `onboard`): the folder is absolute and
+  its own real folder (no link or junction on the way), the top of a main checkout whose origin is
+  the request's repository; it is not in or around the agents' temp folder, a folder holding the
+  machine config, the PM repository or another `launcher.repos` folder; `launcher.repos` has neither
+  NAME at another folder nor the folder under another name. A repository this machine already has
+  a checkout of at another folder is refused; one it has at that folder, or none, is read there.
+  NAME is checked against every name the hub has too (`onboard.hub_clash`): a `sessions.json`
+  session key or hub repos/ alias of another repository refuses, and so does a repository the hub
+  knows (`pm_start` repos and repo_paths, `sessions.json`, `launcher.repos`) as NAME at another
+  folder, or under another name in or around the folder. The hub's names that cannot be read
+  refuse.
+- On approve and on `approvals apply` (`onboard.add`, before the file apply): the stored approval's
+  signature is checked first (`approvals.check`: an `onboard` changed in the store file after the
+  decision writes nothing), then the same checks run
+  again, then the entry is written with `kitlib.machinesetup.machineconfig.set_key`: compare-and-swap
+  on the bytes read, the file's layout kept, its folder's `.gitignore` made when missing, the file
+  put back when the machine config cannot be read after. The same entry already there is no write,
+  so a re-apply works. A refusal leaves the approval approved with `apply` {at, error}, and nothing
+  is committed.
+- The hub reads `launcher.repos` live (docs/launcher.md "launcher"): the checkout is found at once,
+  with no hub restart. A read is kept for 60 s while `local.json` and `config.json` are unchanged,
+  and a failed read for 5 s (`servesources.LAUNCHER_TTL_S`, `LAUNCHER_MISS_TTL_S`).
 
 ## Applying
 
 The hub commits a file approval itself, when the owner approves it (the decide route) or later with
 `hub.py approvals apply A-<n>` (the apply route, the owner's alone: the guard holds the verb for an
 agent, docs/guard-owner.md). The steps are `kitlib/ownerfiles/apply.py`'s docstring; the route side is
-`kitlib.hubsite.apiapprovals._applied`.
+`kitlib.hubsite.apiapprovals._applied`. An onboarding request's `launcher.repos` entry is added
+first ("Onboarding a repository").
 
 - Where: the request's `branch`, in the one linked worktree of this machine's checkout of `repo` that
   has it checked out (`apply.worktree_for`). The main checkout's branch, a branch no linked worktree

@@ -4,8 +4,8 @@ fill-watch.json, so a hub restart does not nudge again (stage 2); PULL_AFTER_S i
 the hub pulls for it (stage 3); the nudge names the auto-pull stand-down when one holds (stage
 4).
 
-  make(sources) -> jobs.Job | None   the job; None when launcher.repos names no repository or
-                                     launcher.state_dir is not set
+  make(sources) -> jobs.Job | None   the job; None when launcher.state_dir is not set. The
+                                     launcher settings are read again at each run
   FillWatch(sessions, live, read, deliver, claims=None, standdown=None, store=None, now=time.time,
             pull=None, handoffs=None, waits=None, quiet=None)
                                      its run(ctx): one pass over the live coordinators
@@ -1026,13 +1026,20 @@ def make(sources):
     from kitlib.launcher import settings as lsettings
     from kitlib.launcher import state
     from kitlib.launcher.settings import LaunchError
-    s = lsettings.load(getattr(sources, 'home', None))
-    if not s.repos:
-        return None
+    home = getattr(sources, 'home', None)
+    s = lsettings.load(home)
     try:
         s.state_dir()
     except LaunchError:
         return None
+    # The run's launcher settings, loaded again at each run's start (sessions(), its first read),
+    # so a repository added to launcher.repos after the hub started is read on the next run; with
+    # none yet, each coordinator's read is unread and the run is a skip.
+    run = {'settings': s}
+
+    def sessions():
+        run['settings'] = lsettings.load(home)
+        return state.read_sessions(run['settings'])
 
     def deliver(key, text):             # sources.push is read at each run
         if getattr(sources, 'push', None) is None:
@@ -1041,34 +1048,37 @@ def make(sources):
 
     def claims():
         from kitlib.hubjobs import usage_crossover      # it imports coord_restart
-        return usage_crossover.claims(s, time.time())
+        return usage_crossover.claims(run['settings'], time.time())
 
     def quiet(key, entry):              # the fill hold, then usage
         now = job.now()
-        held = hold_reason(read_hold(state.path(s, HOLD_FILE)), entry.get('repo'), now)
+        held = hold_reason(read_hold(state.path(run['settings'], HOLD_FILE)), entry.get('repo'), now)
         if held:
             return held
         try:
-            rows = A.week_rows(s, datetime.datetime.fromtimestamp(now, datetime.timezone.utc))
+            rows = A.week_rows(run['settings'],
+                               datetime.datetime.fromtimestamp(now, datetime.timezone.utc))
         except Exception:               # noqa: BLE001 - unread readings are unknown: fails open
             rows = None
         return usage_reason(rows)
 
     def stood_down(key, entry):
-        return standdown(s.repo_path(entry.get('repo')))
+        return standdown(run['settings'].repo_path(entry.get('repo')))
 
     def handoffs():                     # sources.handoffs is read at each run: the hub sets it
         read = getattr(sources, 'handoffs', None)
         return read() if read is not None else None
 
     # read and pull take the run's own session liveness (job.liveness), set before either runs
-    job = FillWatch(lambda: state.read_sessions(s), live_names,
-                    lambda key, entry: read_slots(s, key, entry, session_live=job.liveness),
+    job = FillWatch(sessions, live_names,
+                    lambda key, entry: read_slots(run['settings'], key, entry,
+                                                  session_live=job.liveness),
                     deliver, claims, standdown=stood_down,
                     store=FileState(state.path(s, STATE_FILE)),
                     pull=lambda key, entry, ids, free, stop: auto_pull(
-                        s, key, entry, ids, free, job.liveness, stop),
+                        run['settings'], key, entry, ids, free, job.liveness, stop),
                     handoffs=handoffs,
-                    waits=lambda key, entry: read_waits(s, key, entry, session_live=job.liveness),
+                    waits=lambda key, entry: read_waits(run['settings'], key, entry,
+                                                        session_live=job.liveness),
                     quiet=quiet)
     return jobs.Job(NAME, EVERY_S, job, first_s=FIRST_S)

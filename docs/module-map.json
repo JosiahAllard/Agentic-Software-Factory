@@ -336,7 +336,8 @@
     "hubbacklog",
     "autotasks",
     "maintlint",
-    "pmwatch"
+    "pmwatch",
+    "machinesetup"
    ]
   },
   "hubvalidate": {
@@ -2222,6 +2223,12 @@
    "to": "maintlint",
    "kind": "build",
    "why": "same layer (apps): hubsite's row names maintlint"
+  },
+  {
+   "from": "hubsite",
+   "to": "machinesetup",
+   "kind": "build",
+   "why": "same layer (apps): hubsite's row names machinesetup"
   },
   {
    "from": "hubsite",

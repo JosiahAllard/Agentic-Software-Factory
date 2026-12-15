@@ -331,6 +331,9 @@ def _client_verbs(sub):
     y.add_argument('--record', type=_record, metavar='REPO:ID',
                    help='the backlog record that waits on this request: the hub parks it until '
                         'the owner decides (checked by the hub)')
+    y.add_argument('--onboard', metavar='NAME',
+                   help="the approval also adds NAME = the checkout's main checkout to "
+                        'launcher.repos (a new repository; checked by the hub)')
     y = _leaf(x, 'apply', 'the owner has the hub apply an approved change again')
     y.add_argument('id')
     _pins(y)

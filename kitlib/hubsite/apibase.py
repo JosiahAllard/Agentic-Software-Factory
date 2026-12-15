@@ -309,6 +309,7 @@ class ApiConfig(object):
     session_keys: object = None
     approval_key: object = None
     checkout: object = None
+    repo_roots: object = None
     repo_name: object = None
     schedule_repos: object = None
     tick_seen: object = None

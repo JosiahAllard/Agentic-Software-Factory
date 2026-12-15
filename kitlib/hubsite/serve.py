@@ -549,6 +549,7 @@ def build(settings, sources, log=None):
         config = _api.ApiConfig(
             approval_key=functools.partial(auth.read_approval_key, sources.tokens),
             checkout=serverepos._checkout(views_b), repo_name=repo_name,
+            repo_roots=serverepos._repo_roots(views_b),
             kit_key=serverepos._kit_key(repo_name, remote_ids), kit_blob=serverepos._kit_blob(),
             kit_text=serverepos._kit_text(), reviewers=roster)
         api = _api.Api(store, views, lock=sources.lock, config=config)

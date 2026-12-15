@@ -1,10 +1,11 @@
 """kitlib.hubjobs.staging_promote: the hub server's trigger of a staging branch's promotion
 (docs/modules/staging-design.md "The trigger"; docs/hub-push.md "Timed jobs").
 
-  make(sources) -> jobs.Job | None   the job; None when launcher.repos names no repository
+  make(sources) -> jobs.Job          the job
   PromoteJob(roots, ...)             its run(ctx): one pass
 
-Every EVERY_S the job looks at each repository launcher.repos names (kitlib.staging.promote.look:
+Every EVERY_S the job looks at each repository launcher.repos names, read at each run (none: a
+skip, NO_REPOS) (kitlib.staging.promote.look:
 no fetch, the promote lock probed and let go again). Staging off there: nothing, and nothing
 said. A promotion run holding the promote lock: nothing. Owed (an attempt a run left unfinished,
 or "staging".promote_after_landings untested landings, or the oldest of them
@@ -42,6 +43,7 @@ from kitlib.hubsite import jobs
 NAME = 'staging-promote'
 EVERY_S = 600
 EVENTS = ('red', 'refused', 'diverged', 'failed', 'error', 'revert', 'machine-red')  # promote-<word>
+NO_REPOS = 'launcher.repos names no repository'
 
 
 class PromoteFailed(Exception):
@@ -78,7 +80,10 @@ class PromoteJob(object):
 
     def __call__(self, ctx):
         started, notes, bad = [], [], []
-        for name, root in sorted(self.roots().items()):
+        roots = self.roots()
+        if not roots:
+            return jobs.Skip(NO_REPOS)
+        for name, root in sorted(roots.items()):
             if ctx.stop.is_set():
                 break
 
@@ -112,7 +117,7 @@ def repo_roots(s):
 
 def make(sources):
     from kitlib.launcher import settings as lsettings
-    s = lsettings.load(getattr(sources, 'home', None))
-    if not s.repos:
-        return None
-    return jobs.Job(NAME, EVERY_S, PromoteJob(lambda: repo_roots(s)))
+    home = getattr(sources, 'home', None)
+    # launcher.repos is read at each run: a repository added after the hub started is looked at
+    # on the next one, with no restart
+    return jobs.Job(NAME, EVERY_S, PromoteJob(lambda: repo_roots(lsettings.load(home))))

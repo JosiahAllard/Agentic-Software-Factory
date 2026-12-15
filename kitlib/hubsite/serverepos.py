@@ -1,7 +1,8 @@
 """kitlib.hubsite.serverepos: the repositories the hub server's Api asks about: the kit
 checkout's skill sources at a branch (kit_checkout, _kit_key, _kit_blob, _kit_text: the Api's
-"Skill edits") and a configured repository by its origin remote (_checkout, _repo_name over
-_RemoteIds: an approval's repo_id and its coordinator). kitlib.hubsite.serve hands them to the
+"Skill edits"), a configured repository by its origin remote (_checkout, _repo_name over
+_RemoteIds: an approval's repo_id and its coordinator) and every configured (name, root)
+(_repo_roots: an onboarding request's name check). kitlib.hubsite.serve hands them to the
 Api; every one is a read, and none writes a repository.
 """
 import os
@@ -22,6 +23,15 @@ def _checkout(backlog_views):
         found = _configured(backlog_views, repo_id)
         return found[0][1] if found else None
     return checkout
+
+
+def _repo_roots(backlog_views):
+    """Api's repo_roots() (kitlib.hubsite.api): backlog_views.repos(), the configured (name,
+    root) pairs, read on each call; [] when there is no backlog. A list that cannot be read
+    raises, so the onboarding check that asks refuses (apiapprovals _onboard_problem)."""
+    def repo_roots():
+        return list(backlog_views.repos()) if backlog_views is not None else []
+    return repo_roots
 
 
 def kit_checkout(kit_root=None):

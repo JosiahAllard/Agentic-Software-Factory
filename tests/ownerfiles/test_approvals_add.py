@@ -316,9 +316,13 @@ class WhatIsRefusedBeforeAnyCall(Case):
                              onboard=name)
         for entry in ({'name': 'r'}, {'name': 'r', 'path': 'rel'}, 'r',
                       {'name': 'r', 'path': os.path.abspath('r'), 'more': 1}):
-            with self.subTest(entry=entry), self.assertRaises(ap.ApprovalError) as got:
-                ap.onboard_entry(entry)
-            self.assertEqual(got.exception.field, 'onboard')
+            with self.subTest(entry=entry):
+                try:
+                    ap.onboard_entry(entry)
+                    field = None
+                except ap.ApprovalError as e:
+                    field = e.field
+                self.assertEqual(field, 'onboard')
 
     def test_what_the_approvals_module_refuses_in_its_words(self):
         title = 't' * (ap.MAX_TITLE + 1)

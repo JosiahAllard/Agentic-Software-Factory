@@ -15,7 +15,7 @@ finding whose target is the step name. Fewer samples is a note, never a finding.
   samples(root, now)                 `({step: [seconds, newest first]}, None)` or `(None, why)`
   findings(root, now)                `(findings, notes)` for kitlib.maintlint.run
   file(root, result, now, opener)    a plain run's filing: one record per gate-time finding
-                                     through kitlib.dailyfull.file.open_filing_store, never a
+                                     through kitlib.backlog.opener.open_filing_store, never a
                                      second while a live record of that step is in the store;
                                      the lines to print
 
@@ -158,7 +158,7 @@ def _live(snap, prefix, name):
 def file(root, result, now=None, opener=None):
     """Files one record per `gate-time` row of `result` (kitlib.maintlint.run's dict) in the
     store of the checkout at `root`, and none for a step a live record already covers. The
-    lines to print. `opener(root, session)`: kitlib.dailyfull.file.open_filing_store."""
+    lines to print. `opener(root, session)`: kitlib.backlog.opener.open_filing_store."""
     rows = [r for r in (result or {}).get('findings') or ()
             if isinstance(r, dict) and r.get('check') == CHECK]
     if not rows:
@@ -173,7 +173,7 @@ def file(root, result, now=None, opener=None):
         return ['gate time: not filed (%d step(s) over the bound): no "maint_lint".gate_time.prefix'
                 ' in .kit.json' % len(rows)]
     if opener is None:
-        from kitlib.dailyfull.file import open_filing_store as opener
+        from kitlib.backlog.opener import open_filing_store as opener
     lines = []
     try:
         ctx, why = opener(root, SLUG)

@@ -119,6 +119,24 @@ def open_for(root, *, fetch, session, branch, probes):
     return ctx
 
 
+def open_filing_store(root, session):
+    """`(Context, None)` for the store a kit tool files a found record in: the repository's
+    configured one, or the PM data branch's when the configured one is the implicit default;
+    fetched, its commits carrying `session` as their Session: line. `(None, why)` when there is
+    neither. Raises Refusal (the store's own). The daily bisect (kitlib.dailyfull.file),
+    maint_lint's gate time (kitlib.maintlint.gatetime) and the pin bump (kitlib.landing.pinbump)
+    file through it. A filing only adds and prices, stopping no pull, so the store opens with
+    NO_PROBES."""
+    from . import at_landing             # here: the PM data lookup only an implicit store needs
+    ctx = open_store(root, fetch=True, session=session, probes=NO_PROBES)
+    if not getattr(ctx.store.backend, 'implicit', False):
+        return ctx, None
+    pm_root, _cfg, _backend, why = at_landing.pm_data_store(root, None)
+    if pm_root is None:
+        return None, why or store_live.default_store_refusal(ctx.root)
+    return open_store(pm_root, fetch=True, session=session, probes=NO_PROBES), None
+
+
 def load_for_read(ctx, verb):
     """(snapshot, note) a read verb works on; Refusal when the empty default store is refused
     (store_live.empty_default_refusal). kitlib.backlog.check is imported only for `check`."""

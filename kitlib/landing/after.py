@@ -1,10 +1,11 @@
 """After a landing pushed (docs/gate-landing.md "Landing", steps 11 and 12): the feed post and
-deploy note, the approvals it carried, the load-node mirrors, the records it closes and the
-branch cleanup. The mixin After of kitlib.landing.lander.Lander: it holds no state of its own;
-every attribute is Lander.__init__'s.
+deploy note, the approvals it carried, the pin bumps it files, the load-node mirrors, the records
+it closes and the branch cleanup. The mixin After of kitlib.landing.lander.Lander: it holds no
+state of its own; every attribute is Lander.__init__'s.
 """
 
 import re
+import time
 
 from kitlib.backlog import at_landing, reopen
 from kitlib.landing import cleanup
@@ -47,6 +48,24 @@ class After(object):
         for line in lines:
             try:
                 self.say(line)
+            except BaseException:   # noqa: BLE001 - the outcome stands
+                pass
+
+    def file_pin_bumps(self):
+        """Landed onto the main branch (never a staging branch: there the promotion files them),
+        after post_landing: each published pin the landing changed gets a pin-bump record in each
+        grouped consumer's store (kitlib.landing.pinbump), within PIN_BUMP_S. Its lines are said
+        as progress; an exception or Ctrl+C is a WARNING, and the landing stands. Never raises."""
+        from kitlib.landing import pinbump
+        if self.staging:
+            return
+        try:
+            pinbump.file_bumps(self.root, self.cfg, self.expect_main, self.merge, self.say,
+                               time.monotonic() + pinbump.PIN_BUMP_S)
+        except BaseException as e:  # noqa: BLE001 - landed: only the bump records miss it
+            try:
+                self.say('pin-bump: WARNING: filing the pin bumps stopped (%s); the landing '
+                         'stands, and a missed bump is filed by hand (docs/pin-bump.md)' % _what(e))
             except BaseException:   # noqa: BLE001 - the outcome stands
                 pass
 

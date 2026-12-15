@@ -46,7 +46,7 @@ read-only or add-only root holds it, and every other check here, with the defaul
 """
 import os
 
-from kitlib.config import types as ktypes
+from kitlib.config import pm as kpm
 from kitlib.config import user as kuser
 from kitlib.git import repo
 from kitlib.guard import paths
@@ -182,16 +182,9 @@ def group_tops(ctx, cwd):
     table = ctx.user().get('guard_repo_groups') if cwd else None
     if not isinstance(table, dict) or ctx.pm_data_error():
         return []
-    strict, own, out = paths.posix(), ctx.main_top(cwd), {}
-    own = own and real(own, strict)
-    for name, entries in table.items():         # a note key (`_about`) is no group
-        ok = isinstance(entries, list) and not ktypes.is_note(name)
-        listed = {real(p, strict): p for p in entries if member(ctx, p)} if ok else {}
-        if own in listed:
-            for r, p in listed.items():
-                out.setdefault(r, p)
-    out.pop(own, None)
-    return list(out.values())
+    strict, own = paths.posix(), ctx.main_top(cwd)
+    return kpm.repo_group(table, own and real(own, strict), real=lambda p: real(p, strict),
+                          keep=lambda p: member(ctx, p))
 
 
 def member(ctx, path):

@@ -9,7 +9,7 @@ import subprocess
 
 from kitlib import kitroot
 from kitlib.config import user as kuser
-from kitlib.config.types import ConfigError
+from kitlib.config.types import ConfigError, is_note
 
 KEY = "pm_start"
 TIMEOUT = 4           # seconds the git ask of _toplevel waits
@@ -62,6 +62,30 @@ def machine_config(path=None):
     if loc.state == kuser.OK and loc.local:
         data.update(_object(loc.local))
     return data
+
+
+def _real(path):
+    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
+
+
+def repo_group(table, own, real=_real, keep=None):
+    """The paths of guard_repo_groups `table` listed in every group that also lists `own` (a path
+    already in `real` form), `own` left out; each path as first spelled. A note key (`_about`) or
+    a non-list value is no group; an entry `keep` refuses (default: one that is not a string) is
+    dropped before `own` is looked for. [] when `own` is None or `table` is not an object.
+    kitlib.guard.jail.group_tops and kitlib.landing.pinbump read a group here."""
+    if own is None or not isinstance(table, dict):
+        return []
+    keep = keep or (lambda p: isinstance(p, str))
+    out = {}
+    for name, entries in table.items():
+        ok = isinstance(entries, list) and not is_note(name)
+        listed = {real(p): p for p in entries if keep(p)} if ok else {}
+        if own in listed:
+            for r, p in listed.items():
+                out.setdefault(r, p)
+    out.pop(own, None)
+    return list(out.values())
 
 
 def _toplevel(path):

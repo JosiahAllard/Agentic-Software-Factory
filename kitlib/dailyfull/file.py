@@ -6,9 +6,9 @@ run's commit when the bisect named only a range. Its scope is the paths the culp
 against its first parent (`none` when there is no culprit, none of its paths is a valid scope
 member, or more than MAX_SCOPE are). Its ref is `daily-bisect <sha>`.
 
-The write goes through the backlog library (kitlib.backlog.opener open_store, fetched first, and
-plan_add / plan_set in Store.write), so every store check applies. When the repository's store
-is the implicit default one, the PM data branch's store is used instead
+The write goes through the backlog library (kitlib.backlog.opener open_filing_store, fetched
+first, and plan_add / plan_set in Store.write), so every store check applies. When the
+repository's store is the implicit default one, the PM data branch's store is used instead
 (kitlib.backlog.at_landing.pm_data_store).
 
 The record is priced in the same call, always at priority 2, priority_by agent, and no machine
@@ -19,11 +19,10 @@ Filing is idempotent. An id the store already holds is not added again, and a re
 priced is never repriced. Nothing is filed without a prefix. Nothing here prints or exits: file()
 returns the lines to say.
 """
-from kitlib.backlog import at_landing, opener
+from kitlib.backlog import opener
 from kitlib.backlog import plan_edit
 from kitlib.backlog import scope as bscope
 from kitlib.backlog import store as bstore
-from kitlib.backlog import store_live
 from kitlib.backlog.errors import Refusal
 from kitlib.config.types import ConfigError
 
@@ -50,21 +49,6 @@ def culprit_scope(root, culprit, git):
     return paths
 
 
-def open_filing_store(root, session=SLUG):
-    """`(Context, None)` for the store a kit tool files a found record in: the repository's
-    configured one, or the PM data branch's when the configured one is the implicit default;
-    fetched, its commits carrying `session` as their Session: line. `(None, why)` when there is
-    neither. Raises Refusal (the store's own). kitlib.maintlint.gatetime files through it too. A
-    filing only adds and prices, stopping no pull, so the store opens with opener.NO_PROBES."""
-    ctx = opener.open_store(root, fetch=True, session=session, probes=opener.NO_PROBES)
-    if not getattr(ctx.store.backend, 'implicit', False):
-        return ctx, None
-    pm_root, _cfg, _backend, why = at_landing.pm_data_store(root, None)
-    if pm_root is None:
-        return None, why or store_live.default_store_refusal(ctx.root)
-    return opener.open_store(pm_root, fetch=True, session=session, probes=opener.NO_PROBES), None
-
-
 def file(root, settings, found, red, git):
     """Files the bisect `found` (kitlib.dailyfull.bisect.bisect, with `bad`) of the red steps
     `red`, through the store of the repository at `root`. `settings`: the "daily_full".bisect
@@ -85,7 +69,7 @@ def file(root, settings, found, red, git):
     scopes = culprit_scope(root, found.get('culprit'), git)
     lines = []
     try:
-        ctx, why = open_filing_store(root)
+        ctx, why = opener.open_filing_store(root, SLUG)
         if ctx is None:
             return None, ['daily: not filed: %s' % why]
 

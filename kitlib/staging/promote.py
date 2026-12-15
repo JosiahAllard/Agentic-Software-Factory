@@ -198,6 +198,7 @@ def _held(main, cfg, say, force, book, git, gate, record, mover, clock, hunter):
             lines += move.advance(left)
         except R.RecordError as e:
             return G.Outcome(G.REFUSED, lines + ['REFUSED: %s' % e])
+        lines += _moved(main, left)
         return G.Outcome(code_of(left), lines + [R.line(left)])
 
     got, why = C.untested(main, two, staging, git)
@@ -310,7 +311,31 @@ def _test(main, cfg, two, staging, tip, base, where, count, say, book, git, gate
     lines = ['promote: GREEN at %s (%s)' % (tip[:10], 'every step in full' if full else
                                             'the merged gate\'s selection')]
     lines += move.advance(a)
+    lines += _moved(main, a)
     return G.Outcome(code_of(a), lines + [R.line(a), 'logs: %s' % log_dir], log_dir=log_dir)
+
+
+def _moved(main, a):
+    """The pin-bump lines once attempt `a` moved the main branch (its phase `done`): each published
+    pin the promotion changed, from the attempt's base to its tip, filed in each grouped
+    consumer's store (kitlib.landing.pinbump), with the config at the promoted tip. Never raises
+    but a KeyboardInterrupt, which is a WARNING line too."""
+    if a.phase != 'done':
+        return []
+    from kitlib.landing import pinbump
+    lines = []
+    try:
+        cfg_at = load_at(main, a.sha)
+    except (ConfigError, OSError) as e:
+        return ['pin-bump: WARNING: the config at %s was not read (%s); nothing filed'
+                % (a.sha[:10], ' '.join(str(e).split()))]
+    try:
+        pinbump.file_bumps(main, cfg_at, a.rec.get('base'), a.sha, lines.append,
+                           time.monotonic() + pinbump.PIN_BUMP_S)
+    except BaseException as e:  # noqa: BLE001 - promoted: only the bump records miss it
+        lines.append('pin-bump: WARNING: filing the pin bumps stopped (%s); the promotion '
+                     'stands' % (type(e).__name__ if not str(e) else e))
+    return lines
 
 
 def last_red(found):

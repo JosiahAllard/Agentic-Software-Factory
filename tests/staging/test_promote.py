@@ -190,6 +190,44 @@ class Promotes(Case):
         self.assertLess(last_slot, names.index('take'), names)
 
 
+class PinBumps(Case):
+    """promote._moved: a promotion that moved the main branch files its pin bumps from the
+    attempt's base to its tip (kitlib.landing.pinbump, docs/pin-bump.md); its lines join the
+    outcome and nothing they do ends the promotion."""
+
+    def test_a_green_promotion_files_from_its_base_to_the_promoted_tip(self):
+        from kitlib.landing import pinbump
+        base = self.remote_main()
+        tip = self.land()
+        seen = []
+
+        def file_bumps(main, cfg, old, new, say, deadline):
+            seen.append((main, old, new))
+            say('pin-bump: consumer: ADDED EX-PIN-X')
+        with mock.patch.object(pinbump, 'file_bumps', side_effect=file_bumps):
+            out = self.run_promote()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(seen, [(self.main_dir, base, tip)])
+        self.assertIn('pin-bump: consumer: ADDED EX-PIN-X', out.lines)
+
+    def test_a_filing_that_raises_is_a_warning_and_main_still_moved(self):
+        from kitlib.landing import pinbump
+        tip = self.land()
+        with mock.patch.object(pinbump, 'file_bumps', side_effect=RuntimeError('boom')):
+            out = self.run_promote()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.remote_main(), tip)
+        self.assertIn('pin-bump: WARNING: filing the pin bumps stopped (boom); the promotion '
+                      'stands', out.lines)
+
+    def test_an_attempt_that_is_not_done_files_nothing(self):
+        from kitlib.landing import pinbump
+        a = self.crafted('pushing')
+        with mock.patch.object(pinbump, 'file_bumps') as fb:
+            self.assertEqual(SP._moved(self.main_dir, a), [])
+        fb.assert_not_called()
+
+
 class Due(Case):
     def test_three_fresh_landings_are_not_due_and_four_are(self):
         for _ in range(3):

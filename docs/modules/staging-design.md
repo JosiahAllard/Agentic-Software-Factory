@@ -77,6 +77,8 @@ Records are written atomically, and only by the process holding the promote lock
 
 There is no `synced` phase: `pushed` goes straight to `done` once the sync has been tried.
 
+An attempt that reached `done`, in a run or a recovery, then files its feed pin bumps (`promote._moved`, `kitlib.landing.pinbump.file_bumps` from the attempt's base to S, with the config `load_at` reads at S; docs/pin-bump.md): the `pin-bump:` lines are the run's own, a WARNING when the config or a store cannot be used, and the promotion stands. Only the promote lock is held then.
+
 ## Culprit and revert
 
 `culprit.after_red`, called by `run` once a red attempt is written, still under the promote lock. By default it inspects and hands over: the red is the coordinator's to fix first, and the hunt is the fallback after one failed fix (the owner's ruling). It replaces the "REVERT DUE" line of the staging plan's v3: nothing is reverted, pushed or landed by itself, and no reviewer is skipped.

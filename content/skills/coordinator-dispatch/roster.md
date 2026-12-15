@@ -14,6 +14,8 @@ Read from skill `coordinator-dispatch`, "Which role, which tier". Use only the r
 
 Not installed: weak-worker -> the worker; strong-worker -> the worker raised to strong. Never the host's general-purpose agent for code. An escalation reassigns upward with the findings: not a failure.
 
+A pin-bump record (ref `pin-bump ...`, `<kit>/docs/pin-bump.md`): weak-worker, brief of one command, `python <kit>/tools/pin_bump.py -C <worktree> apply <ID>`, then commit with `Closes: <ID>` and the branch gate; light reviewer as pinned.
+
 ## Other roles
 
 - analyst: the read type: design and branch review (skill `specialty-review`), research (`specialty-research`), art critique (`specialty-art-critique`). Builds and edits nothing.

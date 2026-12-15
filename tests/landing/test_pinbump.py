@@ -4,6 +4,7 @@ the consumer's apply into its worktree (apply, tools/pin_bump.py). Real temp rep
 producer, and a consumer with a ref store on a bare remote, grouped in a temp home's machine
 config."""
 import os
+import subprocess
 import sys
 import time
 import types
@@ -17,6 +18,8 @@ import kitlib.config as kconfig
 from tests import home as thome
 from tests.backlog.helpers import kit_json_ref
 from tests.gitfixture import TempRepo, fixture_env
+from tests.landing.test_land import BRANCH
+from tests.landing.test_land_feed import FakeHub, FeedCase
 
 PIN = 'protocol-pin.props'
 V1 = b'version=1\r\nhash=aaa\r\n'
@@ -93,7 +96,7 @@ class Files(Case):
         self.assertEqual(rec.all('scope'), [PIN])
         self.assertEqual(rec.get('ref'), 'pin-bump protocol producer %s %s' % (self.new, PIN))
         self.assertIn('pin_bump.py -C <worktree> apply %s' % rid, rec.text)
-        self.assertEqual(rid, 'PIN-PROTOCOL-%s' % self.blob()[:10].upper())
+        self.assertEqual(rid, 'PIN-%s-%s' % ('PROTOCOL', self.blob()[:10].upper()))
 
     def test_a_second_filing_says_already_filed_and_adds_nothing(self):
         self.file()
@@ -196,6 +199,17 @@ class LandingHook(unittest.TestCase):
                 self.assertIn('pin-bump: WARNING: filing the pin bumps stopped', said[0])
 
 
+class LandingFiles(FeedCase):
+    """The lander calls After.file_pin_bumps once it landed onto the main branch."""
+
+    def test_a_landing_files_from_its_base_to_its_merge(self):
+        tip = self.branch_with('add a')
+        with mock.patch.object(pinbump, 'file_bumps') as fb:
+            out = self.lander(BRANCH, self.main, tip, hub=FakeHub(self)).run()
+        self.landed(out)
+        self.assertEqual(fb.call_args[0][2:4], (self.main, out.merge))
+
+
 class Apply(Case):
     def setUp(self):
         Case.setUp(self)
@@ -227,21 +241,37 @@ class Apply(Case):
         self.assertIn('not a linked worktree', why)
 
     def test_a_record_that_is_no_pin_bump_is_refused(self):
-        self.add('NOT-A-BUMP', 'daily-bisect %s' % self.new)
-        self.assertIn('is not a pin-bump record', self.refused('NOT-A-BUMP'))
+        self.add('EX-NOT-A-BUMP', 'daily-bisect %s' % self.new)
+        self.assertIn('is not a pin-bump record', self.refused('EX-NOT-A-BUMP'))
         self.assertIn('no record NOPE', self.refused('NOPE'))
 
     def test_a_feed_this_repository_does_not_pin_is_refused(self):
-        self.add('PIN-OTHER-1', 'pin-bump other producer %s %s' % (self.new, PIN))
-        self.assertIn('takes no feed other from producer', self.refused('PIN-OTHER-1'))
+        self.add('EX-PIN-OTHER-1', 'pin-bump other producer %s %s' % (self.new, PIN))
+        self.assertIn('takes no feed other from producer', self.refused('EX-PIN-OTHER-1'))
 
     def test_a_commit_the_producer_does_not_have_is_refused(self):
-        self.add('PIN-PROTOCOL-2', 'pin-bump protocol producer %s %s' % ('1' * 40, PIN))
-        self.assertIn('is not in', self.refused('PIN-PROTOCOL-2'))
+        self.add('EX-PIN-PROTOCOL-2', 'pin-bump protocol producer %s %s' % ('1' * 40, PIN))
+        self.assertIn('is not in', self.refused('EX-PIN-PROTOCOL-2'))
 
     def test_a_producer_in_no_group_with_this_repository_is_refused(self):
         self.group([self.consumer.root])
         self.assertIn('producer is in no guard_repo_groups group', self.refused(self.rid()))
+
+
+    def test_the_record_is_read_from_the_store_filing_used(self):
+        real = opener.open_filing_store
+        seen = []
+
+        def filing(top, session):
+            seen.append(session)
+            return real(self.consumer.root, session)
+        with mock.patch.object(opener, 'open_filing_store', side_effect=filing):
+            code, lines = pinbump.apply(self.wt, self.rid())
+        self.assertEqual((code, seen), (pinbump.OK, [pinbump.SESSION]), lines)
+
+    def test_no_filing_store_is_refused_with_its_reason(self):
+        with mock.patch.object(opener, 'open_filing_store', return_value=(None, 'no PM data')):
+            self.assertIn('no PM data', self.refused(self.rid()))
 
 
 class ApplyCmd(Case):
@@ -265,6 +295,16 @@ class ApplyCmd(Case):
             code, lines = pinbump.apply(wt, self.rid())
         self.assertEqual(code, pinbump.REFUSED, lines)
         self.assertIn('its cmd exited 3', lines[-1])
+
+
+    def test_a_cmd_past_its_time_is_refused(self):
+        self.file()
+        wt = self.consumer.worktree('bump')
+        with mock.patch.object(pinbump.inflight, 'run',
+                               side_effect=subprocess.TimeoutExpired('x', pinbump.PIN_CMD_S)):
+            code, lines = pinbump.apply(wt, self.rid())
+        self.assertEqual(code, pinbump.REFUSED, lines)
+        self.assertIn('ran past %d s' % pinbump.PIN_CMD_S, lines[-1])
 
 
 class Cli(unittest.TestCase):

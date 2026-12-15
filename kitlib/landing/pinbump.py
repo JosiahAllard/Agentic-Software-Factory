@@ -72,7 +72,7 @@ def members(root):
     own = repo.main_checkout_toplevel(root)
     table = kpm.machine_config().get('guard_repo_groups')
     out, notes = [], []
-    for top in kpm.repo_group(table, own and repo.real(own), keep=_main_top):
+    for top in kpm.repo_group(table, own and repo.real(own), real=repo.real, keep=_main_top):
         try:
             out.append((top, kconfig.load(top)))
         except ConfigError as e:
@@ -190,8 +190,10 @@ def _refused(why):
 
 
 def apply(worktree, rid):
-    """Write the pin of record `rid` (a pin-bump record of the store `worktree` opens) into the
-    linked worktree `worktree`: `(OK, lines)`, or `(REFUSED, lines)` with nothing written."""
+    """Write the pin of record `rid` into the linked worktree `worktree`: `(OK, lines)`, or
+    `(REFUSED, lines)` with nothing written. The record is read from the store file_bumps files
+    in (opener.open_filing_store: the PM data store when the configured one is the implicit
+    default)."""
     there = repo.classify(worktree)
     if there.kind != repo.LINKED:
         return _refused('%s is not a linked worktree (a bump is built on a branch, never in a '
@@ -199,10 +201,12 @@ def apply(worktree, rid):
     top = there.top
     try:
         cfg = kconfig.load(top)
-        ctx = opener.open_store(top, fetch=True, probes=opener.NO_PROBES)
-        rec = ctx.store.load().get(rid)
+        ctx, why = opener.open_filing_store(top, SESSION)     # the store file_bumps wrote
+        rec = ctx.store.load().get(rid) if ctx is not None else None
     except (Refusal, Failure, ConfigError, OSError) as e:
         return _refused(' '.join(str(e).split()))
+    if ctx is None:
+        return _refused(why)
     if rec is None:
         return _refused('no record %s in this repository\'s store' % rid)
     words = (rec.get('ref') or '').split()
@@ -248,7 +252,8 @@ def _run_cmd(top, pin, data, producer, sha, path):
         except OSError as e:
             return _refused('its cmd did not start (%s)' % e)
         except subprocess.TimeoutExpired:
-            return _refused('its cmd ran past %d s and was ended' % PIN_CMD_S)
+            return REFUSED, ['REFUSED: pin_bump apply: its cmd ran past %d s and was ended; what '
+                             'it wrote is left for you to check' % PIN_CMD_S]
     except OSError as e:
         return _refused('the pin text could not be written for its cmd (%s)' % e)
     finally:

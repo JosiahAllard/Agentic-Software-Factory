@@ -56,10 +56,10 @@ class After(object):
         after post_landing: each published pin the landing changed gets a pin-bump record in each
         grouped consumer's store (kitlib.landing.pinbump), within PIN_BUMP_S. Its lines are said
         as progress; an exception or Ctrl+C is a WARNING, and the landing stands. Never raises."""
-        from kitlib.landing import pinbump
-        if self.staging:
-            return
         try:
+            if self.staging:
+                return
+            from kitlib.landing import pinbump
             pinbump.file_bumps(self.root, self.cfg, self.expect_main, self.merge, self.say,
                                time.monotonic() + pinbump.PIN_BUMP_S)
         except BaseException as e:  # noqa: BLE001 - landed: only the bump records miss it

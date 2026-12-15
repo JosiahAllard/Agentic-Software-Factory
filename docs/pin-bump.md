@@ -55,7 +55,8 @@ reviewed and landed as any branch.
 python tools/pin_bump.py -C <worktree> apply <ID>
 ```
 
-`apply` reads the record's ref, finds the producer's main checkout in the group by its repo name,
+`apply` reads the record from the store filing wrote it to (the PM data store when the configured
+one is the implicit default), reads its ref, finds the producer's main checkout in the group by its repo name,
 reads the pin with `git show <sha>:<pin path>` there, and writes it into the worktree (or runs
 `cmd`, 600 s at most, `PIN_CMD_S`). It refuses, writing nothing, in a main checkout, for a record
 that is not a pin bump, a producer in no group with this repository, a commit or path the producer

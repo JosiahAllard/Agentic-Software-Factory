@@ -64,13 +64,10 @@ def machine_config(path=None):
     return data
 
 
-def _real(path):
-    return os.path.normcase(os.path.realpath(os.path.abspath(path)))
-
-
-def repo_group(table, own, real=_real, keep=None):
+def repo_group(table, own, real, keep=None):
     """The paths of guard_repo_groups `table` listed in every group that also lists `own` (a path
-    already in `real` form), `own` left out; each path as first spelled. A note key (`_about`) or
+    already in `real` form: the caller's own path fold, kitlib.git.repo.real or the guard's), `own`
+    left out; each path as first spelled. A note key (`_about`) or
     a non-list value is no group; an entry `keep` refuses (default: one that is not a string) is
     dropped before `own` is looked for. [] when `own` is None or `table` is not an object.
     kitlib.guard.jail.group_tops and kitlib.landing.pinbump read a group here."""

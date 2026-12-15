@@ -318,18 +318,19 @@ def _test(main, cfg, two, staging, tip, base, where, count, say, book, git, gate
 def _moved(main, a):
     """The pin-bump lines once attempt `a` moved the main branch (its phase `done`): each published
     pin the promotion changed, from the attempt's base to its tip, filed in each grouped
-    consumer's store (kitlib.landing.pinbump), with the config at the promoted tip. Never raises
-    but a KeyboardInterrupt, which is a WARNING line too."""
-    if a.phase != 'done':
-        return []
-    from kitlib.landing import pinbump
+    consumer's store (kitlib.landing.pinbump), with the config at the promoted tip. A config
+    that does not read is one WARNING line and nothing filed. Never raises: anything else,
+    Ctrl+C too, is a WARNING line and the promotion stands."""
     lines = []
     try:
-        cfg_at = load_at(main, a.sha)
-    except (ConfigError, OSError) as e:
-        return ['pin-bump: WARNING: the config at %s was not read (%s); nothing filed'
-                % (a.sha[:10], ' '.join(str(e).split()))]
-    try:
+        if a.phase != 'done':
+            return lines
+        from kitlib.landing import pinbump
+        try:
+            cfg_at = load_at(main, a.sha)
+        except (ConfigError, OSError) as e:
+            return ['pin-bump: WARNING: the config at %s was not read (%s); nothing filed'
+                    % (a.sha[:10], ' '.join(str(e).split()))]
         pinbump.file_bumps(main, cfg_at, a.rec.get('base'), a.sha, lines.append,
                            time.monotonic() + pinbump.PIN_BUMP_S)
     except BaseException as e:  # noqa: BLE001 - promoted: only the bump records miss it

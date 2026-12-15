@@ -4,6 +4,9 @@ does not read it (docs/guard-jail-roles.md "Shell writes"). rules.ps_native_unsu
 that make any python run such a write."""
 import unittest
 
+from kitlib.guard import commands as cm
+from kitlib.guard import commands_nested as cn
+from kitlib.guard import rolepolicy
 from kitlib.guard import rules
 from kitlib.guard import shell as sh
 
@@ -40,6 +43,40 @@ class PyProgram(unittest.TestCase):
         self.assertEqual(rules.py_program('py', words('-3.12', '-I', '-c', 'x'))[0], 'code')
         self.assertEqual(rules.py_program('py', words('-3', 'x.py'))[0], 'script')
         self.assertEqual(rules.py_program('python', words('-3', '-c', 'x'))[0], 'code')
+
+    def test_end_and_opts(self):
+        """end indexes the word after the program; opts are python's no-value options in order."""
+        args = words('-Bi', '--isolate', 'x.py', 'a')
+        kind, _, end, opts = rules.py_program('python', args)
+        self.assertEqual((kind, end, opts, args[end - 1].text), ('script', 3, ['-B', '-i', '--isolate'], 'x.py'))
+        args = words('-X', 'dev', '-c', 'x', 'a')
+        kind, value, end, opts = rules.py_program('python', args)
+        self.assertEqual((kind, end, opts), ('code', 4, []))
+        self.assertIs(value, args[end - 1])
+        args = words('-Icprint(1)', 'a')
+        kind, value, end, opts = rules.py_program('python', args)
+        self.assertEqual((kind, value.text, end, opts), ('code', 'print(1)', 1, ['-I']))
+        self.assertIsNot(value, args[end - 1])  # cut from the option word, not a word of its own
+        self.assertEqual(rules.py_program('python', words('--', '-', 'a'))[:3], ('stdin', None, 2))
+
+    def test_computed_option_word(self):
+        """rules.computed_script: a computed word python would read as options is the script; -X's value is not."""
+        for line, want in (('python -X "-$V" "$K/tools/backlog.py" b', 'backlog.py'),
+                           ('python "-$V" "$K/tools/backlog.py" b', None)):
+            with self.subTest(line):
+                inv = cm.invocation(cn.read(line, sh.BASH, '.').commands[0])
+                got = rules.computed_script(inv)
+                self.assertEqual(got and (got[0], [w.text for w in got[1]]), want and (want, ['b']))
+
+    def test_info_option_beats_interactive(self):
+        """rolepolicy.shell_gap: python prints and ends on an info option wherever it stands, -i or not."""
+        for line in ('python -iV', 'python -i -V', 'python -i --help-env', 'python -Vi'):
+            with self.subTest(line):
+                self.assertIsNone(rolepolicy.shell_gap(cn.read(line, sh.BASH, '.')))
+        for line in ('python -i', 'python -Bi x.py'):
+            with self.subTest(line):
+                self.assertEqual(rolepolicy.shell_gap(cn.read(line, sh.BASH, '.'))[1],
+                                 'starts an interactive interpreter')
 
 
 class PsNativeUnsure(unittest.TestCase):

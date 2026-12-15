@@ -127,7 +127,7 @@ ANYWHERE = (
 )
 # the owner's tools by name (docs/guard-fallback.md "Fallback"): a line the guard cannot read that names one
 # is refused whole under that tool's rule, in every session but the owner's own, read verbs included
-# python's -m, alone or ending a cluster of its no-value flags (-Im) as rules.PY_FLAG_RE reads it, the
+# python's -m, alone or ending a cluster of its no-value flags (-Im) as commands.py_program reads it, the
 # module joined or not, and maybe quoted
 PY_M = r'(?<![\w-])-[%s]*m\s*[\'"]?' % cm.PY_FLAGS
 NAMED = (

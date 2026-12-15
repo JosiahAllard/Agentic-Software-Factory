@@ -80,30 +80,18 @@ def _judged_subagent(event):
 
 def py_module(inv):
     """The module python's -m runs, as written (`python -m runpy <module>`: that module), or None
-    for a script, -c, standard input or a module the text does not show."""
+    for a script, -c, standard input or a module the text does not show (a computed word of its own; joined, -mX, it
+    is read as written). python's words are read by commands.py_program."""
     if inv is None or inv.dyn or not rules.PY_RUN_RE.match(inv.name or ''):
         return None
     args = list(inv.args)
-    k = 0
-    while k < len(args):
-        t = args[k].text
-        flag = rules.PY_FLAG_RE.match(t)
-        if t == '-' or (flag and flag.group(1) == 'c'):
-            return None
-        if flag:
-            if flag.group(2):
-                mod, rest = flag.group(2), args[k + 1:]
-            elif k + 1 < len(args) and not args[k + 1].dyn:
-                mod, rest = args[k + 1].text, args[k + 2:]
-            else:
-                return None
-            if mod == 'runpy' and rest and not rest[0].dyn and not rest[0].text.startswith('-'):
-                return rest[0].text
-            return mod
-        if not t.startswith('-'):
-            return None
-        k += 2 if cm.py_value_opt(t) else 1
-    return None
+    kind, mod, end, _ = cm.py_program(inv.name, args)
+    if kind != 'module' or mod is None or (mod.dyn and mod is args[end - 1]):
+        return None
+    rest = args[end:]
+    if mod.text == 'runpy' and rest and not rest[0].dyn and not rest[0].text.startswith('-'):
+        return rest[0].text
+    return mod.text
 
 
 def run_words(inv):
@@ -276,33 +264,21 @@ def backlog_code(event, ctx, cmd, inv, role):
                         'python %s -C <worktree> <verb> <arguments>' % rules.kit_tool(ctx, TOOL))
 
 
-C_FLAGS_RE = re.compile(r'^-[bBdEhiIOPqsSuvx]*c$')     # -c, or flags that take no value then c, a word of its own
-
-
 def c_code(inv):
-    """The code python runs from -c when it is the word after -c (C_FLAGS_RE), or None: no -c, -cCODE, a launch other
-    than plain or xargs (commands.Invocation.via: a PowerShell process-start call re-splits its words), or a word up to
-    the code the line computes or the shell may split (rules.native_unsure: a PowerShell word holding a double quote,
-    cmd's quotes), so python may run other code than the guard reads. backlog_code reads it with py_reach, a None by
-    CODE_RE alone over the line's code texts; piped_script (_printed_name) judges no -c code when it is None."""
+    """The code python runs from -c when it is the word after -c (-c, -Ic: commands.py_program), or None: no -c,
+    -cCODE, a launch other than plain or xargs (commands.Invocation.via: a PowerShell process-start call re-splits its
+    words), or a word up to the code the line computes or the shell may split (rules.native_unsure: a PowerShell word
+    holding a double quote, cmd's quotes), so python may run other code than the guard reads. backlog_code reads it
+    with py_reach, a None by CODE_RE alone over the line's code texts; piped_script (_printed_name) judges no -c code
+    when it is None."""
     if inv is None or rules.PY_RUN_RE.match(inv.name or '') is None or inv.via not in (None, 'xargs'):
         return None
-    args, k = inv.args, 0
-    while k < len(args):
-        t = args[k].text
-        if cm.py_value_opt(t):
-            k += 2
-            continue
-        if C_FLAGS_RE.match(t):
-            if k + 1 >= len(args) or any(w.dyn or (inv.cmd is not None and rules.native_unsure(inv.cmd, w))
-                                         for w in args[:k + 2]):
-                return None
-            return args[k + 1].text
-        if t.startswith('-') and t not in ('-', '-m') and not re.match(r'^-[A-Za-z]*c', t):
-            k += 1
-            continue
+    args = inv.args
+    kind, code, end, _ = cm.py_program(inv.name, args)
+    if kind != 'code' or code is None or code is not args[end - 1] or any(
+            w.dyn or (inv.cmd is not None and rules.native_unsure(inv.cmd, w)) for w in args[:end]):
         return None
-    return None
+    return code.text
 
 
 def stdin_code(inv):
@@ -367,25 +343,25 @@ PS_PATH_OPTS = ('-path', '-literalpath', '-raw')
 
 def reads_stdin(inv):
     """The kind (shell.BASH, shell.PS or 'py') a POSIX shell, PowerShell or python reads its code from standard input
-    in, when it has no script, -c, -m or -Command text of its own (PowerShell given `-` reads it); else None."""
+    in, when it has no script, -c, -m or -Command text of its own (PowerShell given `-` reads it); else None. Any
+    computed word before python's program, or none (commands.py_program), is None: it may be any option."""
     if inv is None or inv.dyn:
         return None
     name = (inv.name or '').lower()
-    py = rules.PY_RUN_RE.match(name) is not None
     ps = name in cm.PS_SHELLS
-    if not (py or ps or name in cm.BASH_SHELLS):
+    if rules.PY_RUN_RE.match(name):
+        kind, _, end, _ = cm.py_program(name, inv.args)   # python - <args>: the words after `-` are sys.argv
+        return 'py' if kind in ('stdin', 'none') and not any(w.dyn for w in inv.args[:end]) else None
+    if not (ps or name in cm.BASH_SHELLS):
         return None
     if ps and any(w.text == '-' for w in inv.args):
         return rules.sh.PS
     for w in inv.args:
-        t = w.text
-        if py and t == '-' and not w.dyn:
-            break                               # python - <args>: the words after it are sys.argv
-        if w.dyn or not t.startswith('-'):
+        if w.dyn or not w.text.startswith('-'):
             return None
-        if rules.PY_FLAG_RE.match(t) if py else t.lower() in PS_CODE_OPTS if ps else BASH_C_RE.match(t):
+        if w.text.lower() in PS_CODE_OPTS if ps else BASH_C_RE.match(w.text):
             return None
-    return 'py' if py else rules.sh.PS if ps else rules.sh.BASH
+    return rules.sh.PS if ps else rules.sh.BASH
 
 
 def reader_files(cmd):

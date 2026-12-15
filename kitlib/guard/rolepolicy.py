@@ -134,8 +134,7 @@ STDIN_OPS = ('<', '<<', '<<<')
 # What an interpreter's own options say (shell_gap): it runs a script or command and ends, it reads
 # its script from standard input, it stays on the terminal, or (PowerShell) it stays open.
 FINITE, STDIN, INTERACTIVE, NOEXIT = 'finite', 'stdin', 'interactive', 'noexit'
-PY_INFO, PY_INFO_LONG = 'Vh?', ('--version', '--help')         # python -V, --help-env, ...
-PY_VALUE, PY_VALUE_LONG = 'WX', ('--check-hash-based-pycs',)   # options that take the next word
+PY_INFO = ('-V', '-h', '-?', '--version')    # python's info options; --help, --help-env, ... too
 SH_INFO_LONG = ('--version', '--help')
 SH_VALUE, SH_VALUE_LONG = 'oO', ('--rcfile', '--init-file')
 PS_INFO = ('version', 'v', 'help', 'h', '?')
@@ -294,34 +293,16 @@ def _ps_key(word, names, short=(), least=3):
     return word in short or (len(word) >= least and any(n.startswith(word) for n in names))
 
 
-def _python_opts(args):
-    """What python's own options say, read up to the operand that ends them (the script, `-`, or
-    the text after -c or -m): FINITE, STDIN, (INTERACTIVE, word) or None (no operand)."""
-    k = 0
-    while k < len(args):
-        a = args[k]
-        if a == '-':
-            return STDIN
-        if a == '--':
-            return FINITE if k + 1 < len(args) else None
-        if not a.startswith('-'):
-            return FINITE                       # the script; every later word is its own
-        if a.startswith('--'):
-            name = a.split('=', 1)[0]
-            if name in PY_INFO_LONG or name.startswith('--help'):
-                return FINITE
-            k += 2 if name in PY_VALUE_LONG and '=' not in a else 1
-            continue
-        for j, ch in enumerate(a[1:], 1):       # a cluster: -Bc "...", -Wignore, -OO
-            if ch in 'cm' or ch in PY_INFO:
-                return FINITE                   # -c, -m: the rest of the word or the next is the command; -V, -h: info
-            if ch == 'i':
-                return INTERACTIVE, a
-            if ch in PY_VALUE:
-                k += 0 if j + 1 < len(a) else 1  # -Wignore holds its value; -W ignore takes the next
-                break
-        k += 1
-    return None
+def _python_opts(inv):
+    """What python's own options say, read up to the program that ends them (commands.py_program: the script, `-`,
+    -c or -m): FINITE, STDIN, (INTERACTIVE, '-i') or None (no program). An info option wherever it stands (-iV,
+    -i --help-env) is FINITE: python prints and ends."""
+    kind, _, _, opts = cm.py_program(inv.name, inv.args)
+    if any(o in PY_INFO or o.startswith('--help') for o in opts):
+        return FINITE
+    if '-i' in opts:
+        return INTERACTIVE, '-i'
+    return STDIN if kind == 'stdin' else None if kind == 'none' else FINITE
 
 
 def _bash_opts(args):
@@ -384,7 +365,7 @@ def _cmd_opts(args):
     return None
 
 
-OPTS = {'py': _python_opts, 'sh': _bash_opts, 'ps': _ps_opts, 'cmd': _cmd_opts}
+OPTS = {'sh': _bash_opts, 'ps': _ps_opts, 'cmd': _cmd_opts}
 
 
 def shell_gap(parsed):
@@ -401,7 +382,7 @@ def shell_gap(parsed):
         args = inv.argv if kind in ('py', 'sh') else [a.lower() for a in inv.argv]
         instead = {'ps': '%s -NoProfile -Command "<command>"', 'cmd': '%s /c <command>'}.get(
             kind, '%s -c "<command>"') % inv.name
-        said = OPTS[kind](args)
+        said = _python_opts(inv) if kind == 'py' else OPTS[kind](args)
         if said == FINITE:
             continue
         if isinstance(said, tuple):

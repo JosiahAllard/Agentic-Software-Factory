@@ -44,7 +44,7 @@ The machine config (docs/kit-json.md "Machine config keys"), key `launcher` (che
 | `memory_recycle_mb` | the private memory, in whole MB, over which the hub asks an idle coordinator to restart ("Hub restart", Memory recycle); a positive whole number | `1024` |
 | `terminal` | Linux: the terminal command a window opens in, a list of words, with `/bin/bash -c <script>` appended (`["xterm", "-e"]`; "The window") | a detached tmux session |
 
-`repos` keys match case-sensitively and must equal the `repo` values in sessions.json.
+`repos` keys match case-sensitively and must equal the `repo` values in sessions.json. The hub reads `repos` live: it reads `local.json` again when its modified time or size changed, so a new entry takes effect with no hub restart. A new repository's entry comes with its first owner approval (docs/hub-approvals.md "Onboarding a repository"): the owner's approve adds it.
 
 The default folder `~/.claude` launches with `CLAUDE_CONFIG_DIR` removed, never set to it: setting it moves where Claude keeps `.claude.json`.
 

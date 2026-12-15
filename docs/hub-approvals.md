@@ -171,14 +171,22 @@ pushes it, as every approved change. No agent writes `local.json`: POST only sto
   machine config, the PM repository or another `launcher.repos` folder; `launcher.repos` has neither
   NAME at another folder nor the folder under another name. A repository this machine already has
   a checkout of at another folder is refused; one it has at that folder, or none, is read there.
-- On approve and on `approvals apply` (`onboard.add`, before the file apply): the same checks run
+  NAME is checked against every name the hub has too (`onboard.hub_clash`): a `sessions.json`
+  session key or hub repos/ alias of another repository refuses, and so does a repository the hub
+  knows (`pm_start` repos and repo_paths, `sessions.json`, `launcher.repos`) as NAME at another
+  folder, or under another name in or around the folder. The hub's names that cannot be read
+  refuse.
+- On approve and on `approvals apply` (`onboard.add`, before the file apply): the stored approval's
+  signature is checked first (`approvals.check`: an `onboard` changed in the store file after the
+  decision writes nothing), then the same checks run
   again, then the entry is written with `kitlib.machinesetup.machineconfig.set_key`: compare-and-swap
   on the bytes read, the file's layout kept, its folder's `.gitignore` made when missing, the file
   put back when the machine config cannot be read after. The same entry already there is no write,
   so a re-apply works. A refusal leaves the approval approved with `apply` {at, error}, and nothing
   is committed.
 - The hub reads `launcher.repos` live (docs/launcher.md "launcher"): the checkout is found at once,
-  with no hub restart.
+  with no hub restart. A read is kept for 60 s while `local.json` and `config.json` are unchanged,
+  and a failed read for 5 s (`servesources.LAUNCHER_TTL_S`, `LAUNCHER_MISS_TTL_S`).
 
 ## Applying
 

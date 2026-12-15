@@ -323,6 +323,18 @@ class RepoNameCase(unittest.TestCase):
             self.assertEqual(serverepos._checkout(views)(REPO), 'root-kit')
         self.assertIsNone(serverepos._repo_name(None)(REPO))
 
+    def test_repo_roots_reads_the_list_on_each_call_and_a_failed_read_raises(self):
+        views = mock.Mock()
+        roots = serverepos._repo_roots(views)
+        views.repos.return_value = [('kit', 'root-kit')]
+        self.assertEqual(roots(), [('kit', 'root-kit')])
+        views.repos.return_value = [('kit', 'root-kit'), ('new', None)]
+        self.assertEqual(roots(), [('kit', 'root-kit'), ('new', None)])
+        views.repos.side_effect = OSError('no list')
+        with self.assertRaises(OSError):
+            roots()
+        self.assertEqual(serverepos._repo_roots(None)(), [])
+
     def test_two_names_on_one_origin_name_the_session_key(self):
         """The kit's folder name sorts before its coordinator's key and shares its remote: the
         name that is a session key is the coordinator's; with none of them a key, the first."""

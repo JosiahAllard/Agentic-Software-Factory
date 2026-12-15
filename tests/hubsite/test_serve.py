@@ -2210,6 +2210,32 @@ class MachineCase(unittest.TestCase):
                 self.assertEqual([r['name'] for r in src.repos([])], ['fresh', 'own'])
         self.assertEqual(len(loads), 2, loads)      # once before the change, once after
 
+    def test_a_failed_launcher_read_is_kept_briefly_and_a_good_one_until_its_ttl(self):
+        """A config read that failed is tried again after LAUNCHER_MISS_TTL_S, not kept until
+        local.json changes; a good read whose rewrite the stat cannot see ends at LAUNCHER_TTL_S."""
+        from kitlib.config import ConfigError
+        from kitlib.launcher import settings as lsettings
+        self.config({'launcher': {'repos': {'a': os.path.join(self.home, 'a')}}})
+        now, answers = [0.0], [ConfigError('briefly unreadable'), None, None]
+
+        def load(home=None):
+            got = answers.pop(0)
+            if isinstance(got, Exception):
+                raise got
+            return mock.Mock(repos={'a': 'A%d' % len(answers)})
+        launcher = servesources._LauncherRepos(self.home, clock=lambda: now[0])
+        with mock.patch.object(lsettings, 'load', load):
+            self.assertEqual(launcher(), {})
+            now[0] = servesources.LAUNCHER_MISS_TTL_S - 1
+            self.assertEqual(launcher(), {})                # the miss is kept a moment
+            now[0] = servesources.LAUNCHER_MISS_TTL_S
+            self.assertEqual(launcher(), {'a': 'A1'})       # then read again, the stat unchanged
+            now[0] += servesources.LAUNCHER_TTL_S - 1
+            self.assertEqual(launcher(), {'a': 'A1'})
+            now[0] += 1
+            self.assertEqual(launcher(), {'a': 'A0'})       # a good read ends at its TTL
+        self.assertEqual(answers, [])
+
     def test_an_unreadable_sessions_file_gives_no_repo_names_and_a_write_still_lands(self):
         self.config({'pm_start': {'sessions_file': os.path.join(self.home, 'missing', 's.json')}})
         src = servesources.machine_sources(self.home)

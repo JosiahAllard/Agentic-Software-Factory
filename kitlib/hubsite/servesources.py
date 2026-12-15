@@ -153,42 +153,58 @@ def _toplevels(clock=time.monotonic):
     return toplevel
 
 
+LAUNCHER_TTL_S = 60.0       # the longest a kept read of launcher.repos answers (_LauncherRepos)
+LAUNCHER_MISS_TTL_S = 5.0   # the longest a kept failure to read it answers
+
+
 class _LauncherRepos(object):
     """callable() -> {name: folder}, the machine config's launcher.repos under `home` (None: the
-    user's), read again only when the stat (mtime, size) of the file holding it
-    (kitlib.config.user.key_file: local.json) differs from the one it was read under, the way
-    serverepos._RemoteIds keeps a remote: an entry the owner or an onboard approval
-    (kitlib.hubsite.onboard) adds counts on the next read, with no hub restart. {} when launcher
-    is unset or the config cannot be read (ConfigError, OSError): the repo list is then what
-    pm_start names. A lock guards the kept answer; the read runs outside it, so two callers that
-    miss at once both read and the later answer is kept."""
+    user's), kept the way serverepos._RemoteIds keeps a remote: a kept read answers while the
+    stat (mtime, size) of both files lsettings.load reads (kitlib.config.user.key_file, local.json,
+    and readable_file, config.json) is the one it was read under, and it is younger than
+    LAUNCHER_TTL_S, or LAUNCHER_MISS_TTL_S for a read that failed. So an entry the owner or an
+    onboard approval (kitlib.hubsite.onboard) adds counts on the next read, with no hub restart;
+    a rewrite the stat misses (same size, same mtime tick) within the TTL; and a config briefly
+    unreadable drops the launcher-only repos for a few seconds only. {} when launcher is unset or
+    the config cannot be read (ConfigError, OSError): the repo list is then what pm_start names.
+    `clock` gives monotonic seconds (tests). A lock guards the kept answer; the read runs outside
+    it, so two callers that miss at once both read and the later answer is kept."""
 
-    def __init__(self, home=None):
+    def __init__(self, home=None, clock=time.monotonic, ttl_s=LAUNCHER_TTL_S,
+                 miss_ttl_s=LAUNCHER_MISS_TTL_S):
         self._home = home
-        self._got = None            # (stat key, {name: folder})
+        self._clock = clock
+        self._ttl_s = ttl_s
+        self._miss_ttl_s = miss_ttl_s
+        self._got = None            # (stat key, clock when read, read ok, {name: folder})
         self._lock = threading.Lock()
 
     def _stat(self):
-        path = user.key_file(self._home, 'launcher')
-        try:
-            st = os.stat(path)
-        except (OSError, TypeError, ValueError):
-            return (path, None)
-        return (path, st.st_mtime_ns, st.st_size)
+        key = []
+        for find in (lambda: user.key_file(self._home, 'launcher'),
+                     lambda: user.readable_file(self._home)):
+            try:
+                path = find()
+                st = os.stat(path)
+                key.append((path, st.st_mtime_ns, st.st_size))
+            except (ConfigError, OSError, TypeError, ValueError):
+                key.append(None)
+        return tuple(key)
 
     def __call__(self):
         from kitlib.launcher import settings as lsettings
-        key = self._stat()
+        key, now = self._stat(), self._clock()
         with self._lock:
             got = self._got
-        if got is not None and got[0] == key:
-            return got[1]
+        if got is not None and got[0] == key and now - got[1] < (
+                self._ttl_s if got[2] else self._miss_ttl_s):
+            return got[3]
         try:
-            repos = lsettings.load(self._home).repos
+            repos, ok = lsettings.load(self._home).repos, True
         except (ConfigError, OSError):
-            repos = {}
+            repos, ok = {}, False
         with self._lock:
-            self._got = (key, repos)
+            self._got = (key, now, ok, repos)
         return repos
 
 

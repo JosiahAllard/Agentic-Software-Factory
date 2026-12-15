@@ -3,13 +3,15 @@
 
   problem(name, path, repo_id, home=None)   why {name: path} cannot be the launcher.repos entry
                                             of the repository repo_id, or None
+  hub_clash(name, path, aliases, roots)     why it clashes with a name the hub already has, or None
   add(name, path, home=None)                put it in the machine config's local.json: None, or
                                             why it was not written
 
 The entry's folder is the real folder (no link or junction on the way) of a main checkout whose
 origin is the repository; it is not the agents' temp folder, a folder holding the machine config,
 or in or around the PM repository or another launcher.repos folder. The name at another folder,
-or the folder under another name, refuses; the same entry again is no change, so a re-apply
+or the folder under another name, refuses, in launcher.repos (problem) and among every name the
+hub has (hub_clash, the caller's lists); the same entry again is no change, so a re-apply
 works. add writes with kitlib.machinesetup.machineconfig.set_key: compare-and-swap on the bytes it
 read, the file's layout kept, its folder's .gitignore made when missing, the file put back when
 the machine config cannot be read after the write. Only the owner's decide and apply routes call
@@ -40,6 +42,30 @@ def _clash(repos, name, path):
             return 'launcher.repos already has %s at %s' % (name, folder)
         if other != name and isinstance(folder, str) and _around(folder, path):
             return 'launcher.repos has %s at %s, in or around %s' % (other, folder, path)
+    return None
+
+
+def hub_clash(name, path, aliases, roots):
+    """Why {name: path} clashes with what the hub already names, or None. `aliases` maps each
+    other name the hub knows a repository by, lowercased (a sessions.json session key, a hub
+    repos/ document's alias), to that repository: the name, in any case, as another
+    repository's alias refuses. `roots` is the hub's [(name, root or None)] (pm_start's repos
+    and repo_paths, sessions.json's repos, the PM's and the kit's own, launcher.repos): the name
+    at another folder refuses, and so does another name at a folder in or around `path`. A name
+    the hub knows with no folder yet (a new repository's coordinator registered first) passes:
+    the entry gives it one."""
+    low = name.lower()
+    other = aliases.get(low)
+    if isinstance(other, str) and other.lower() != low:
+        return 'the hub already uses %s for %s' % (name, other)
+    for known, root in roots:
+        if not isinstance(known, str) or not root:
+            continue
+        if known.lower() == low:
+            if gitrepo.real(root) != gitrepo.real(path):
+                return 'the hub has %s at %s' % (known, root)
+        elif _around(root, path):
+            return 'the hub has %s at %s, in or around %s' % (known, root, path)
     return None
 
 

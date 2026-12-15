@@ -341,6 +341,113 @@ class OnboardTest(test_api.ApiCase):
         self.assertEqual(self.repos(), {'fresh': self.elsewhere})
         self.assertEqual(self.tip(), self.head)
 
+    def apply(self, doc_id):
+        return self.ok('POST', '/approvals/%s/apply' % doc_id, OWNER, {})
+
+    def approved_unapplied(self):
+        """A request approved while launcher.repos had its name elsewhere (so not applied),
+        launcher.repos then put back to {'old': elsewhere}: its id."""
+        doc_id = self.ok(*self.request())['id']
+        testhome.machine_config(self.home, {'launcher': {'repos': {'fresh': self.elsewhere}}})
+        self.assertFalse(self.decide(doc_id)['applied'])
+        testhome.machine_config(self.home, {'launcher': {'repos': {'old': self.elsewhere}}})
+        return doc_id
+
+    def link_to(self, target):
+        """A symbolic link, else a junction, to the folder `target`; the test is skipped when
+        neither can be made here."""
+        where = os.path.join(self.folder('kit-link-'), 'fresh')
+        try:
+            os.symlink(target, where, target_is_directory=True)
+            return where
+        except (OSError, NotImplementedError):
+            pass
+        try:
+            import _winapi
+            _winapi.CreateJunction(target, where)
+            return where
+        except (ImportError, AttributeError, OSError):
+            self.skipTest('neither a symbolic link nor a junction can be made here')
+
+    def test_a_folder_reached_through_a_link_or_junction_is_refused(self):
+        link = self.link_to(self.path)
+        self.assertNotEqual(os.path.normcase(os.path.realpath(link)), os.path.normcase(link))
+        err = self.refused('invalid', 'onboard', *self.request(path=link))
+        self.assertIn('is not its real folder', err['error']['message'])
+
+    def test_the_machine_config_folder_or_the_pm_repository_is_refused(self):
+        config = os.path.realpath(self.config)
+        inner = os.path.join(os.path.dirname(config), 'sub')
+        os.makedirs(inner)
+        for path, said in ((config, 'the machine config folder'),
+                           (inner, 'the PM repository')):
+            with self.subTest(path=path):
+                err = self.refused('invalid', 'onboard', *self.request(path=path))
+                self.assertIn(said, err['error']['message'])
+
+    def test_the_owners_apply_route_adds_the_entry_then_applies(self):
+        doc_id = self.approved_unapplied()
+        self.assertEqual(self.repos(), {'old': self.elsewhere})
+        obj = self.apply(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.CONSUMED, True), obj)
+        self.assertEqual(self.repos(), {'old': self.elsewhere, 'fresh': self.path})
+        self.assertEqual(self.tip(), obj['commit'])
+
+    def test_an_onboard_changed_in_the_store_after_the_decision_writes_nothing(self):
+        doc_id = self.approved_unapplied()
+        self.store.update('approvals', doc_id, {'onboard': {'name': 'evil', 'path': self.path}})
+        with open(self.local, 'rb') as f:
+            before = f.read()
+        obj = self.apply(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+        self.assertIn(approvals.WHY_UNSIGNED, obj['why'])
+        with open(self.local, 'rb') as f:
+            self.assertEqual(f.read(), before)
+        self.assertEqual(self.tip(), self.head)
+
+    def test_a_name_the_hub_has_for_another_repository_or_folder_is_refused(self):
+        other = self.folder('kit-other-')
+        known = self.store.known_repos
+        for roots, keys, said in (
+                ([('fresh', other)], {}, 'the hub has fresh at'),
+                ([('FRESH', other)], {}, 'the hub has FRESH at'),
+                ([('other', self.path)], {}, 'the hub has other at'),
+                ([], {'other': ['Fresh']}, 'the hub already uses fresh for other')):
+            with self.subTest(roots=roots, keys=keys):
+                self.api.repo_roots = lambda roots=roots: roots
+                known.session_keys = lambda keys=keys: keys
+                err = self.refused('invalid', 'onboard', *self.request())
+                self.assertIn(said, err['error']['message'])
+
+        def broken():
+            raise OSError('no list')
+        self.api.repo_roots = broken
+        known.session_keys = lambda: {}
+        err = self.refused('invalid', 'onboard', *self.request())
+        self.assertIn('cannot be listed', err['error']['message'])
+        # the name known with no folder yet, or at this folder, or as its own session key: read
+        self.api.repo_roots = lambda: [('fresh', None), ('Fresh', self.path)]
+        known.session_keys = lambda: {'fresh': ['fresh']}
+        self.ok(*self.request())
+
+    def test_the_hubs_checkout_and_names_are_checked_again_at_approve(self):
+        def elsewhere_checkout():
+            self.known = self.elsewhere
+
+        def elsewhere_name():
+            self.api.repo_roots = lambda: [('fresh', self.elsewhere)]
+        for change, said in ((elsewhere_checkout, 'this machine has'),
+                             (elsewhere_name, 'the hub has fresh at')):
+            with self.subTest(said=said):
+                self.known, self.api.repo_roots = None, lambda: []
+                doc_id = self.ok(*self.request())['id']
+                change()
+                obj = self.decide(doc_id)
+                self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+                self.assertIn(said, obj['why'])
+                self.assertEqual(self.repos(), {'old': self.elsewhere})
+                self.assertEqual(self.tip(), self.head)
+
 
 class SupersedeVerbTest(test_hub_cli.VerbCase):
     def setUp(self):

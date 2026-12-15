@@ -1,6 +1,7 @@
 """kitlib.coordinatorstart.configcheck: the machine config's session-start lines: the leftover home
 file, a missing or unreadable pointer, and the integrity line (a file never committed, dirty, or
-last committed by someone other than the owner); no line at all when all is well. Every case runs on
+last committed by someone other than the owner, unless the hub answers that it applied an owner
+approval there); no line at all when all is well. Every case runs on
 a temp home; this module puts the real check back over the package's stub
 (tests/coordinatorstart/__init__.py stub_config_lines). Where the start texts print it is
 tests/coordinatorstart/test_machine_config.py and tests/hoststart/test_machine_config_check.py.
@@ -13,6 +14,7 @@ from kitlib.config import owner
 from kitlib.config import user as kuser
 from kitlib.coordinatorstart import configcheck
 from kitlib.git.cmd import Result
+from kitlib.hubclient import client as hubclient
 from tests import coordinatorstart as tcs
 from tests import gitfixture
 from tests import home as khome
@@ -20,6 +22,7 @@ from tests import home as khome
 OWNER = 'owner@example.com'
 OTHER = 'agent@example.com'
 REL = '.pm-kit/config.json'
+SHA = 'c' * 40
 
 
 def setUpModule():
@@ -29,9 +32,10 @@ def setUpModule():
     unittest.addModuleCleanup(p.stop)
 
 
-def git(status='', author=OWNER, tracked=REL, rc=0):
+def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
     """A fake kitlib.git.cmd.call: `tracked` for ls-files, `status` for status --porcelain,
-    `author` for log -1."""
+    `author` for log -1, and for the log of the last commit's trailers C (SHA) and the values
+    `trailers` (a list) when given."""
     calls = []
 
     def run(args, cwd):
@@ -39,15 +43,17 @@ def git(status='', author=OWNER, tracked=REL, rc=0):
         if rc:
             return Result(rc, b'', 'fatal: not a git repository')
         out = {'ls-files': tracked, 'status': status}.get(args[0], author)
+        if trailers is not None and args[:2] == ['log', '-1'] and '%H' in args[2]:
+            out = SHA + '\0' + '\x01'.join(trailers) + '\n'
         return Result(0, out.encode('utf-8'), '')
     run.calls = calls
     return run
 
 
-def commit(pm, email):
+def commit(pm, email, message='machine config'):
     """Commit the PM repository's config.json as `email` (the fixture's git)."""
     for args in (['add', REL], ['-c', 'user.name=someone', '-c', 'user.email=' + email,
-                                'commit', '-q', '-m', 'machine config']):
+                                'commit', '-q', '-m', message]):
         r = gitfixture.own_git(args, pm)
         if r.returncode:
             raise AssertionError('git %s: %s' % (args, r.stderr))
@@ -156,6 +162,52 @@ class LinesTest(ConfigCheckCase):
         self.assertTrue(out[1].startswith('could not check machine_config: RuntimeError'), out)
 
 
+class Hub(object):
+    """A stand-in hub client: GET answers `answer` (or raises it), each call recorded."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def get(self, path, role, query=None):
+        self.calls.append((path, role, query))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class HubAppliedTest(ConfigCheckCase):
+    """A last commit not the owner's, read by the hub: one Owner-Approval value hub:<id> is asked
+    about (GET /approvals/<id>/applied), anything else is NOT_OWNER without a call."""
+
+    def check(self, trailers, answer):
+        hub = Hub(answer)
+        out = configcheck.lines(kuser.locate(self.home), git(author=OTHER, trailers=trailers),
+                                self.rules, hub)
+        return out, hub.calls
+
+    def test_a_commit_the_hub_says_it_applied_gives_no_line(self):
+        out, calls = self.check(['hub:A-12'], {'ok': True, 'valid': True, 'why': ''})
+        self.assertEqual(out, [])
+        self.assertEqual(calls, [('/approvals/A-12/applied', hubclient.AGENT, {'commit': SHA})])
+
+    def test_no_trailer_two_or_another_kind_is_not_the_owners_with_no_call(self):
+        for trailers in ([], ['hub:A-1', 'hub:A-2'], ['A-1'], ['hub:'], ['owner']):
+            with self.subTest(trailers=trailers):
+                (line,), calls = self.check(trailers, {'ok': True, 'valid': True, 'why': ''})
+                self.assertIn('someone other than the owner', line)
+                self.assertEqual(calls, [])
+
+    def test_the_hubs_why_is_said_when_it_does_not_take_the_commit(self):
+        (line,), _ = self.check(['hub:A-3'], {'ok': True, 'valid': False, 'why': 'not signed'})
+        self.assertIn('someone other than the owner', line)
+        self.assertTrue(line.endswith(configcheck.NOT_APPLIED % ('A-3', 'not signed')), line)
+
+    def test_a_hub_that_cannot_be_asked_is_said_not_guessed(self):
+        (line,), _ = self.check(['hub:A-4'], ConnectionRefusedError('no listener'))
+        self.assertIn('cannot check', line)
+        self.assertIn('ConnectionRefusedError: no listener', line)
+
+
 class RealGitTest(ConfigCheckCase):
     """The check's own defaults: the PM repository's git (the fixture's) and its owner rules."""
 
@@ -173,6 +225,14 @@ class RealGitTest(ConfigCheckCase):
         (line,) = configcheck.lines(loc)
         self.assertIn('someone other than the owner', line)
         self.assertNotIn('@', line)
+
+    def test_the_trailer_of_the_last_commit_is_what_the_hub_is_asked_about(self):
+        loc = kuser.locate(self.home)
+        commit(self.pm, OTHER, 'group\n\nOwner-Approval: hub:A-6\n')
+        sha = gitfixture.own_git(['rev-parse', 'HEAD'], self.pm).stdout.strip()
+        hub = Hub({'ok': True, 'valid': True, 'why': ''})
+        self.assertEqual(configcheck.lines(loc, client=hub), [])
+        self.assertEqual(hub.calls, [('/approvals/A-6/applied', hubclient.AGENT, {'commit': sha})])
 
 
 class PointerTest(unittest.TestCase):

@@ -62,9 +62,15 @@ their change is the approved one (Verifier) and fail closed on any doubt.
   delta_error(checkout, doc, parent, commit, blobs, call=None, cat=None)
                                   ({path: approved blob}, None) when a commit makes the approved
                                   change on its parent, or (None, why)
+  applied_error(key, doc_id, doc, checkout, commit, call=None, cat=None)
+                                  '' when a commit is the hub's application of a file approval
+                                  (the exact signed change, its one carrier on the signed
+                                  branch), else why not; no clock
   spent(checkout, doc_id, rev, call=None)
                                   (sha, None) of the newest commit `rev` reaches that carries the
                                   approval (TRAILER), (None, None), or (None, why)
+  carriers(checkout, doc_id, rev, call=None)
+                                  ([sha, ...], None) of every such commit, newest first
   landed(checkout, base, tip, call=None)
                                   ({doc id: sha}, None) of the approvals the commits base..tip
                                   carry, as spent reads one, or (None, why): what a landing puts
@@ -933,6 +939,16 @@ def spent(checkout, doc_id, rev, call=None):
     """(sha, None): the newest commit `rev` (main as last fetched) reaches that carries the trailer
     `Owner-Approval: hub:<doc_id>` exactly (TRAILER), so the approved change is on main and the
     approval is used up; (None, None) when none does; (None, why) when git cannot tell."""
+    found, why = carriers(checkout, doc_id, rev, call=call)
+    if found is None:
+        return None, why
+    return (found[0] if found else None), None
+
+
+def carriers(checkout, doc_id, rev, call=None):
+    """([sha, ...], None): every commit `rev` reaches that carries the trailer
+    `Owner-Approval: hub:<doc_id>` exactly (TRAILER), newest first ([] for none); (None, why)
+    when git cannot tell."""
     if not (isinstance(rev, str) and rev and not rev.startswith('-')):
         return None, 'not a rev: %r' % (rev,)
     want = 'hub:%s' % doc_id
@@ -942,12 +958,12 @@ def spent(checkout, doc_id, rev, call=None):
         rev, '--'], checkout)
     if r.rc != 0:
         return None, 'git log %s failed: %s' % (rev, r.err or 'exit %s' % r.rc)
-    fields = cmd.text(r.out).split('\0')
+    fields, found = cmd.text(r.out).split('\0'), []
     for i in range(0, len(fields) - 1, 2):
         sha = fields[i].strip()
         if sha and want in [v.strip() for v in fields[i + 1].split('\x01')]:
-            return sha, None
-    return None, None
+            found.append(sha)
+    return found, None
 
 
 def landed(checkout, base, tip, call=None):
@@ -1033,6 +1049,65 @@ def delta_error(checkout, doc, parent, commit, blobs, call=None, cat=None):
             return None, '%s: %s at %s changes its mode from %s to %s' % (
                 WHY_FILES, p, commit[:12], par[0], c[0])
     return {p: files[p][1] for p in paths}, None
+
+
+def applied_error(key, doc_id, doc, checkout, commit, call=None, cat=None):
+    """'' when the commit `commit` in `checkout` is the hub's application of the file approval
+    `doc_id` (the stored `doc`), else why not. It reads only what the signature covers, the key
+    and git, never the unsigned `status` or `commit`, and no clock: whether the change was made,
+    not whether it may be made now (check). In order: `doc` is signed under `key` and a file
+    approval; `commit` has one parent P; its only Owner-Approval value is hub:<doc_id>; it is the
+    one commit refs/heads/<the signed branch> reaches that carries it (carriers); it changes only
+    approved paths, each from its base_blob at P to its blob (the exact change, never a merge
+    onto a later base), and delta_error holds (regular files, the mode kept). The hub's GET
+    /approvals/{id}/applied (kitlib.hubsite.apiapprovals)."""
+    why = _signed(key, doc_id, doc)
+    if why:
+        return why
+    if doc.get('kind') is not None:      # signed, so of a known kind: an op
+        return WHY_KIND_OP
+    files, branch = approved_files(doc), doc.get('branch')
+    if files is None or not (isinstance(branch, str) and branch and not branch.startswith('-')):
+        return WHY_BAD
+    if not (isinstance(commit, str) and _HEX40.match(commit)):
+        return 'commit is a commit id of 40 lowercase hex digits'
+    call = call or cmd.call
+    r = call(_NOREPLACE + ['rev-list', '--parents', '-n', '1', commit, '--'], checkout)
+    shas = cmd.text(r.out).split() if r.rc == 0 else []
+    if not shas or shas[0] != commit:
+        return '%s is not a commit of %s' % (commit[:12], checkout)
+    if len(shas) != 2:
+        return '%s does not have exactly one parent' % commit[:12]
+    parent = shas[1]
+    got, why = landed(checkout, parent, commit, call=call)
+    if got is None:
+        return why
+    if got != {doc_id: commit}:
+        return '%s does not carry %s: hub:%s as its only one' % (commit[:12], TRAILER, doc_id)
+    found, why = carriers(checkout, doc_id, 'refs/heads/' + branch, call=call)
+    if found is None:
+        return why
+    if found != [commit]:
+        return ('%s is not the one commit on %s that carries hub:%s (%d do)'
+                % (commit[:12], branch, doc_id, len(found)))
+    r = call(_NOREPLACE + ['diff-tree', '-r', '-z', '--no-renames', '--name-only',
+                           '--no-commit-id', commit], checkout)      # against its one parent
+    if r.rc != 0:
+        return 'git diff-tree %s failed: %s' % (commit[:12], r.err or 'exit %s' % r.rc)
+    changed = sorted(p for p in cmd.text(r.out).split('\0') if p)
+    paths, at = sorted(files), []
+    for rev in (parent, commit):
+        got, why = _entries(checkout, rev, paths, call)
+        if got is None:
+            return why
+        at.append(got)
+    for p in paths:
+        for entries, rev, want in ((at[0], parent, files[p][0]), (at[1], commit, files[p][1])):
+            if (entries[p][2] if p in entries else None) != want:
+                return '%s: %s at %s is not the signed blob' % (WHY_FILES, p, rev[:12])
+    blobs = {p: (at[1][p][2] if p in at[1] else None) for p in changed}
+    approved, why = delta_error(checkout, doc, parent, commit, blobs, call=call, cat=cat)
+    return why if approved is None else ''
 
 
 def delta_targets(checkout, doc, parent, call=None, cat=None):

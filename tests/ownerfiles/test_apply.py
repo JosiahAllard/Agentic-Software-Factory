@@ -601,6 +601,49 @@ class MapPageLink(_MapPage):
         self.refused(self.signed(), 'reached through a link out of the work tree')
 
 
+class TheDataBranch(unittest.TestCase):
+    """The PM data branch: an orphan branch in a linked worktree of the checkout, its policy file
+    owner-only by default, while the main checkout stays on main (docs/hub-approvals.md
+    "Changing a repo group")."""
+
+    def test_a_change_of_the_policy_file_applies_on_the_orphan_branch(self):
+        from kitlib.config import user as kuser
+        home = temp_home(self)
+        repo = TempRepo()
+        self.addCleanup(repo.cleanup)
+        repo.git('remote', 'add', 'origin', URL)
+        main = repo.head()
+        data = os.path.join(repo.base, 'data')
+        repo.git('worktree', 'add', '-q', '--detach', data)
+        repo.git('checkout', '-q', '--orphan', 'pmdata', cwd=data)
+        repo.git('rm', '-r', '-q', '--cached', '.', cwd=data)
+        rel = kuser.DIR_NAME + '/' + kuser.FILE_NAME
+        folder = os.path.join(data, kuser.DIR_NAME)
+        os.makedirs(folder)
+        with open(os.path.join(folder, kuser.FILE_NAME), 'wb') as f:
+            f.write(b'{}\n')
+        repo.git('add', '--', rel, cwd=data)
+        repo.git('commit', '-q', '-m', 'data', cwd=data)
+        head = repo.git('rev-parse', 'HEAD', cwd=data)
+        path = os.path.join(folder, kuser.FILE_NAME)
+        loc = kuser.Location(kuser.OK, path, os.path.join(folder, kuser.LOCAL_FILE_NAME), folder,
+                             data, None, None, None, home, path)
+        patch = mock.patch.object(kuser, 'locate', return_value=loc)
+        patch.start()
+        self.addCleanup(patch.stop)
+        hub = Hub(self, repo.root)
+        status, obj = hub.api.call('POST', BASE + '/approvals', AGENT, {
+            'repo': URL, 'title': 'Group', 'head': head, 'branch': 'pmdata',
+            'files': [{'path': rel, 'base_blob': ap.blob_id('{}\n'),
+                       'content': '{"temp_dir": "%s"}\n' % home.replace('\\', '/')}]}, None)
+        self.assertEqual(status, 200, obj)
+        got = hub.decide(obj['id'])
+        self.assertEqual((got['status'], got['applied']), (ap.CONSUMED, True), got)
+        self.assertEqual(repo.git('rev-parse', 'refs/heads/pmdata^'), head)
+        self.assertEqual((repo.git('rev-parse', 'HEAD'), repo.git('branch', '--show-current')),
+                         (main, 'main'))
+
+
 class Where(unittest.TestCase):
 
     def test_branch_not_a_linked_worktree_refuses(self):

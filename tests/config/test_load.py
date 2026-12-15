@@ -308,6 +308,47 @@ class GateRulesTest(TreeCase):
         self.assertEqual(cfg.section('gate')['steps'], [step])
 
 
+class FeedsTest(TreeCase):
+    """"feeds" (kitlib.landing.pinbump): its shape, and the cross-field rules of load._feeds_rules."""
+
+    PUBLISH = [{'name': 'protocol', 'pin': 'protocol-pin.props'}]
+    PIN = {'feed': 'protocol', 'from': 'producer', 'paths': ['protocol-pin.props']}
+
+    def test_absent_is_nothing_published_or_pinned(self):
+        self.assertEqual(self.load({}).section('feeds'), {'publish': [], 'pins': []})
+
+    def test_a_publish_and_a_pin_load_as_written(self):
+        cmd = {'feed': 'java', 'from': 'producer', 'paths': ['a.props', 'b.xml'],
+               'cmd': ['{python}', '{root}/tools/bump.py', '{pin}']}
+        cfg = self.load({'feeds': {'publish': self.PUBLISH, 'pins': [self.PIN, cmd]}})
+        self.assertEqual(cfg.section('feeds')['pins'], [self.PIN, cmd])
+        self.assertEqual(cfg.written('feeds', 'publish'), self.PUBLISH)
+
+    def test_a_feed_name_is_lower_case_words(self):
+        why = self.refused({'feeds': {'publish': [{'name': 'Protocol', 'pin': 'p'}]}})
+        self.assertIn('a feed name', why)
+
+    def test_a_published_name_is_listed_once(self):
+        why = self.refused({'feeds': {'publish': self.PUBLISH * 2}})
+        self.assertIn('"feeds".publish names protocol more than once', why)
+
+    def test_a_feed_from_one_producer_is_pinned_once(self):
+        why = self.refused({'feeds': {'pins': [self.PIN, self.PIN]}})
+        self.assertIn('feed protocol from producer is pinned more than once', why)
+
+    def test_a_pin_with_no_cmd_names_exactly_one_path(self):
+        why = self.refused({'feeds': {'pins': [dict(self.PIN, paths=['a', 'b'])]}})
+        self.assertIn('"feeds".pins[0]: with no "cmd"', why)
+
+    def test_a_pin_cmd_takes_python_root_and_pin_only(self):
+        why = self.refused({'feeds': {'pins': [dict(self.PIN, cmd=['{python}', '{base}'])]}})
+        self.assertIn('"feeds".pins[0].cmd: unknown placeholder(s) {base}', why)
+
+    def test_a_pin_path_stays_in_the_repository(self):
+        why = self.refused({'feeds': {'pins': [dict(self.PIN, paths=['../x'])]}})
+        self.assertIn('must be a path inside the repository', why)
+
+
 class SectionFileTest(TreeCase):
 
     def test_a_section_may_name_a_repo_relative_file(self):

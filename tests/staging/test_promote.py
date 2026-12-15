@@ -190,6 +190,83 @@ class Promotes(Case):
         self.assertLess(last_slot, names.index('take'), names)
 
 
+class PinBumps(Case):
+    """promote._moved: a promotion that moved the main branch files its pin bumps from the
+    attempt's base to its tip (kitlib.landing.pinbump, docs/pin-bump.md); its lines join the
+    outcome and nothing they do ends the promotion."""
+
+    def test_a_green_promotion_files_from_its_base_to_the_promoted_tip(self):
+        from kitlib.landing import pinbump
+        base = self.remote_main()
+        tip = self.land()
+        seen = []
+
+        def file_bumps(main, cfg, old, new, say, deadline):
+            seen.append((main, old, new))
+            say('pin-bump: consumer: ADDED EX-PIN-X')
+        with mock.patch.object(pinbump, 'file_bumps', side_effect=file_bumps):
+            out = self.run_promote()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(seen, [(self.main_dir, base, tip)])
+        self.assertIn('pin-bump: consumer: ADDED EX-PIN-X', out.lines)
+
+    def test_a_filing_that_raises_is_a_warning_and_main_still_moved(self):
+        from kitlib.landing import pinbump
+        tip = self.land()
+        with mock.patch.object(pinbump, 'file_bumps', side_effect=RuntimeError('boom')):
+            out = self.run_promote()
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(self.remote_main(), tip)
+        self.assertIn('pin-bump: WARNING: filing the pin bumps stopped (boom); the promotion '
+                      'stands', out.lines)
+
+    def test_an_attempt_that_is_not_done_files_nothing(self):
+        from kitlib.landing import pinbump
+        a = self.crafted('pushing')
+        with mock.patch.object(pinbump, 'file_bumps') as fb:
+            self.assertEqual(SP._moved(self.main_dir, a), [])
+        fb.assert_not_called()
+
+
+    def test_a_recovered_attempt_that_ends_done_files_too(self):
+        from kitlib.landing import pinbump
+        base = self.remote_main()
+        tip = self.land()
+        R.start(SP.folder(self.cfg(), self.main_dir), tip, base, 'tested')
+        with mock.patch.object(pinbump, 'file_bumps') as fb:
+            out = self.run_promote(gate=self.no_gate)
+        self.assertEqual(out.code, G.OK, out.lines)
+        self.assertEqual(fb.call_args[0][2:4], (base, tip))
+
+    def test_the_config_filed_with_is_the_one_at_the_promoted_tip(self):
+        from kitlib.landing import pinbump
+        a = self.crafted('done')
+        at_tip = object()
+        with mock.patch.object(SP, 'load_at', return_value=at_tip) as la, \
+                mock.patch.object(pinbump, 'file_bumps') as fb:
+            SP._moved(self.main_dir, a)
+        la.assert_called_once_with(self.main_dir, a.sha)
+        self.assertIs(fb.call_args[0][1], at_tip)
+
+    def test_a_config_that_does_not_read_is_one_warning_and_nothing_filed(self):
+        from kitlib.landing import pinbump
+        a = self.crafted('done')
+        with mock.patch.object(SP, 'load_at', side_effect=SP.ConfigError('bad json')), \
+                mock.patch.object(pinbump, 'file_bumps') as fb:
+            lines = SP._moved(self.main_dir, a)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn('was not read (bad json); nothing filed', lines[0])
+        fb.assert_not_called()
+
+    def test_ctrl_c_while_filing_is_a_warning_line(self):
+        from kitlib.landing import pinbump
+        a = self.crafted('done')
+        with mock.patch.object(pinbump, 'file_bumps', side_effect=KeyboardInterrupt):
+            lines = SP._moved(self.main_dir, a)
+        self.assertEqual(lines, ['pin-bump: WARNING: filing the pin bumps stopped '
+                                 '(KeyboardInterrupt); the promotion stands'])
+
+
 class Due(Case):
     def test_three_fresh_landings_are_not_due_and_four_are(self):
         for _ in range(3):

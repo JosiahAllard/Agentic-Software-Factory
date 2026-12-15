@@ -814,6 +814,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         out.facts['result_record'] = (paths[0] if len(self.branches) == 1 else paths) if paths else None
         if out.code == G.OK and out.facts.get('merge'):
             self.post_landing()
+            self.file_pin_bumps()
         return out
 
     def still_ours(self, rr):

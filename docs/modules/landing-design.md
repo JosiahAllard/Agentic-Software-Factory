@@ -19,7 +19,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 - **Scope at landing**: every path a branch changes falls in a record it holds. A breach of a narrowed record refuses; otherwise it warns.
 - **Owner-only changes** are judged by `ownerfiles`, on the commits, not the net blob.
 - **A commit with no agent trailer warns.** It never refuses a landing.
-- **After the push**: the records named by `Closes:` close (each branch of a batch merged as a stack with its own merge, else every branch with the batch's last merge: `After.close_pulled`), what the landings its `Reverts-landing:` lines name closed is reopened (`kitlib.backlog.reopen`, docs/backlog-store.md "Reopen at a revert"), the branch's remote branch, worktree and local branch go, the load nodes' mirror of main refreshes, the hub's landing feed gets the event. A failure after the push is reported; it never undoes the landing.
+- **After the push**: the records named by `Closes:` close (each branch of a batch merged as a stack with its own merge, else every branch with the batch's last merge: `After.close_pulled`), what the landings its `Reverts-landing:` lines name closed is reopened (`kitlib.backlog.reopen`, docs/backlog-store.md "Reopen at a revert"), the branch's remote branch, worktree and local branch go, the load nodes' mirror of main refreshes, the hub's landing feed gets the event, and a landing onto the main branch files its feed pin bumps in the grouped consumers' stores. A failure after the push is reported; it never undoes the landing.
 - **The result is one `RESULT` line** in the result record: `pass land` with `LANDED`, or the reason (`NOT LANDED:`, `STUCK:`, `REFUSED:`, `BUSY:`, `NOT RUN:`, `GATE FAILED:`, `RERUN VOID:`). A caller waits on the record and reports the line as it is.
 
 ## Packages and files
@@ -34,6 +34,7 @@ Low-level design of `kitlib/landing`. The high-level design is ARCHITECTURE.md (
 | `landing/merge.py`, `mergedgate.py`, `push.py` | The merge and its undo; the merged-tree gate and what it runs; push and verify |
 | `landing/cigate.py` | A kit landing's merged gate on GitHub Actions: the route's plan before the booking, the tag push, the wait for its run (started or not), the record taken as a load node's, the tag's delete (docs/gate-landing.md "A kit landing's merged gate on GitHub Actions") |
 | `landing/after.py`, `cleanup.py`, `feed.py` | Record closes and notices; branch cleanup; the hub's landing event |
+| `landing/pinbump.py` | Feed pin bumps: the records a moved main files in each grouped consumer's store (landing and promotion), and `apply` for tools/pin_bump.py (docs/pin-bump.md) |
 
 ## State
 

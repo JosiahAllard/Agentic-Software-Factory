@@ -101,6 +101,8 @@ Off with no file, each switched on by its key: `repo.push_block` (a push to main
 - `doc_index.roles_doc` (repo path): doc holding the role map instead
 - `doc_index.roles_marker` (string): line before the role bullets in roles_doc
 - `doc_index.role_lines` (int >= 1, default 80): lines printed per role section
+- `feeds.publish` (list of {name, pin}, default []): feeds this repository publishes, each name once: when a landing or promotion moves the main branch and changes a pin file, each repository grouped with this one (machine config guard_repo_groups) that pins the feed gets an unpriced pin-bump record in its store (docs/pin-bump.md)
+- `feeds.pins` (list of {feed, from, paths, cmd}, default []): feeds of other repositories this one pins, each feed and from once: with no cmd the pin text replaces the one path; a cmd (argv) rewrites the paths itself, run in the worktree with {python} {root} {pin} (a file holding the pin text); tools/pin_bump.py apply writes a filed bump
 - `forbidden`: a table the kit passes through unchecked (a file path or an object)
 - `gate.steps` (list of step object, default []): the repo gate steps
 - `gate.setup` (list of string): argv run before the steps

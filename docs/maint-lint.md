@@ -168,7 +168,7 @@ docs/kit-json.md) is a `gate-time` finding whose target is the step name. Fewer 
 note; no record folder, or no full record in 14 days, is a NOT CHECKED note.
 
 The one write in maint_lint: after the page is published, a plain run files a backlog record for
-each `gate-time` finding, through the store `kitlib.dailyfull.file.open_filing_store` opens (the
+each `gate-time` finding, through the store `kitlib.backlog.opener.open_filing_store` opens (the
 repository's, or the PM data branch's when that is the implicit default). Its id is
 `<prefix>-GATE-TIME-<STEP>-<YYYYMMDD>`, its ref `maint-lint gate-time <step>`, its scope `none`,
 unpriced (the `unpriced` check then lists it). Nothing is filed while a live record of that step

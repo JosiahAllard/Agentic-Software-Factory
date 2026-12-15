@@ -42,6 +42,8 @@ PLACEHOLDERS = ('python', 'root', 'base', 'here', 'tools')    # gate.py's substi
 # "staging".suspects_cmd's: the gate's, and the two files the culprit hunt writes for it
 # (kitlib.staging.culprit cmd_suspects).
 SUSPECTS_PLACEHOLDERS = PLACEHOLDERS + ('tests_file', 'landings_file')
+# "feeds".pins[].cmd's (kitlib.landing.pinbump apply): the interpreter, the worktree, the pin file.
+PIN_PLACEHOLDERS = ('python', 'root', 'pin')
 # Step keys about running a subprocess; a hook check is called, not run.
 CMD_ONLY = ('cwd', 'daily_cmd', 'full_cmd', 'merged_args', 'ok_exits', 'promote_args', 'reuse',
             'staging_args', 'staging_pass', 'toolchain')
@@ -163,6 +165,29 @@ def _staging_rules(staging, errs):
     if isinstance(staging, dict):
         _placeholders('"staging".suspects_cmd', staging.get('suspects_cmd'),
                       SUSPECTS_PLACEHOLDERS, errs)
+
+
+def _feeds_rules(feeds, errs):
+    """The cross-field rules of a type-checked "feeds" section: each published name once, each
+    pinned feed and producer once, one path for a pin with no cmd, and cmd's placeholders."""
+    if not isinstance(feeds, dict):
+        return
+    names = [e.get('name') for e in feeds.get('publish') or () if isinstance(e, dict)]
+    for n in sorted({n for n in names if names.count(n) > 1}):
+        errs.append('"feeds".publish names %s more than once' % n)
+    seen = set()
+    for i, e in enumerate(feeds.get('pins') or ()):
+        if not isinstance(e, dict):
+            continue
+        where = '"feeds".pins[%d]' % i
+        key = (e.get('feed'), e.get('from'))
+        if key in seen:
+            errs.append('%s: feed %s from %s is pinned more than once' % ((where,) + key))
+        seen.add(key)
+        if e.get('cmd') is None and len(e.get('paths') or ()) != 1:
+            errs.append('%s: with no "cmd" the pin text replaces one file: "paths" must hold '
+                        'exactly one path' % where)
+        _placeholders('%s.cmd' % where, e.get('cmd'), PIN_PLACEHOLDERS, errs)
 
 
 class Config(object):
@@ -379,6 +404,7 @@ def _build(root, where, reader, home=None, machine=None, sections=None):
             errs.append(why)
     if not errs:
         _staging_rules(raw.get('staging'), errs)
+        _feeds_rules(raw.get('feeds'), errs)
     if isinstance(raw.get('gate'), dict) and not errs:     # cross-field rules walk checked types only
         _gate_rules(raw['gate'], errs)
         hooked = isinstance(hook, dict) and hook.get('module')

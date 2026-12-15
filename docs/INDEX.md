@@ -104,6 +104,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `optional/bridge/README.md` | the agent bridge (optional install): layout, the host port, contracts, configuration, status per host and direction, install | changing or installing the bridge, adding a host's bridge half | kw: bridge, optional, port, mcp, messaging, install, status, capability, matrix
 - `docs/new-host.md` | adding a host: the hosts.json entry, adapter, shell, fixtures and the conformance suite | adding an AI platform | kw: new-host, host, adapter, conformance, hosts.json
 - `docs/new-worktree.md` | new_worktree | starting a task | kw: new-worktree, worktree
+- `docs/pin-bump.md` | pin bumps: a producer's feed pin filed as a record in each grouped consumer's store, and pin_bump.py apply | keeping a pin of another repository's feed current | kw: pin-bump, feeds, pin, pin_bump
 - `docs/pm-data-branch.md` | PM data on a private branch of the kit repo | PM data | kw: pm-data, data-branch
 - `docs/plugin-source.md` | the plugin's source: export of pushed kit main, refresh, migrate | installing or refreshing the plugin | kw: plugin-source, plugin, plugin_refresh, export, pm-kit-hooks
 - `docs/pm-start.md` | the pm_start config, and where the retired PM checklist's checks went | a pm_start key or a moved start check | kw: pm-start, checklist, pm_start
@@ -159,6 +160,7 @@ bold bullet label). Add a new doc's line in the same commit that adds the doc.
 - `tools/land.py` | land a reviewed branch (`docs/shipping.md`) | kw: land
 - `tools/allow_rules.py` | print the land permission rules for a repository (`docs/allow-rules.md`) | kw: allow_rules, permissions
 - `tools/landed.py` | has a branch landed (`docs/landed.md`) | kw: landed
+- `tools/pin_bump.py` | write a filed pin bump into a worktree (`docs/pin-bump.md`) | kw: pin_bump, pin-bump, feeds
 - `tools/branch_overlap.py` | unmerged branches that change files in a set (`docs/branch-overlap.md`) | kw: branch_overlap, overlap
 - `tools/machine_lock.py` | machine lock (`docs/lock-api.md`) | kw: machine_lock, lock
 - `tools/lock_release_check.py` | lock release pre-check (`docs/lock-release.md`) | kw: lock_release_check

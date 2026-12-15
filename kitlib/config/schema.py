@@ -172,6 +172,20 @@ RUNNER = Obj({
     'lock': Field(Str(pattern=NAME_RE, what='a kind name'), None, 'the kinds-table kind booked around its command (unset: build for command, else the kind of the heavy-list entry the command matches - build for gradle and dotnet, none for python)'),
 }, required=('glob', 'kind'), what='{glob, kind, pythonpath, dir, project, csproj, command, result, no_test, assertion, args, lock}')
 
+# A feed this repository publishes and a pin it keeps of another's (kitlib/landing/pinbump.py,
+# docs/pin-bump.md): the producer commits the pin text in one file on its main.
+FEED_NAME = Str(pattern=r'[a-z0-9][a-z0-9-]*', what='a feed name ([a-z0-9][a-z0-9-]*)')
+FEED_PUBLISH = Obj({
+    'name': Field(FEED_NAME, None, 'the feed, unique in publish'),
+    'pin': Field(RelPath(), None, 'the file on the main branch holding the feed\'s exact pin text'),
+}, required=('name', 'pin'), what='{name, pin}')
+FEED_PIN = Obj({
+    'feed': Field(FEED_NAME, None, 'the producer\'s feed name'),
+    'from': Field(Str(pattern=NAME_RE, what='a repository name'), None, 'the producer\'s repo.name'),
+    'paths': Field(ListOf(RelPath(), nonempty=True), None, 'the files the bump rewrites: exactly one with no cmd'),
+    'cmd': Field(Argv, None, 'rewrites paths from the pin text, run in the worktree: {python} {root} {pin} (a file holding the pin text)'),
+}, required=('feed', 'from', 'paths'), what='{feed, from, paths, cmd}')
+
 SECTIONS = {
     'repo': {
         'name': Field(Str(nonempty=False), '', 'repository name for reports; unset or empty: the last part of the remote\'s URL, else the main checkout\'s folder name'),
@@ -255,6 +269,10 @@ SECTIONS = {
         'roles_doc': Field(RelPath(), None, 'doc holding the role map instead'),
         'roles_marker': Field(Str(), None, 'line before the role bullets in roles_doc'),
         'role_lines': Field(Int(1), 80, 'lines printed per role section'),
+    },
+    'feeds': {
+        'publish': Field(ListOf(FEED_PUBLISH), [], 'feeds this repository publishes, each name once: when a landing or promotion moves the main branch and changes a pin file, each repository grouped with this one (machine config guard_repo_groups) that pins the feed gets an unpriced pin-bump record in its store (docs/pin-bump.md)'),
+        'pins': Field(ListOf(FEED_PIN), [], 'feeds of other repositories this one pins, each feed and from once: with no cmd the pin text replaces the one path; a cmd (argv) rewrites the paths itself, run in the worktree with {python} {root} {pin} (a file holding the pin text); tools/pin_bump.py apply writes a filed bump'),
     },
     'forbidden': {},
     'gate': {

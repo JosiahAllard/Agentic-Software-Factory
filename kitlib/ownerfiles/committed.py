@@ -4,8 +4,8 @@ and of the group rules the kit header serves (kitlib.hookrun.header).
 
   problem(pm, rel, shown, run, rules, confirm)
                   None when the file `rel` of the repository `pm` is committed and clean, and its
-                  last commit is the owner's or one the hub's apply made (`confirm` asks the hub,
-                  when given); else the line that says why (NEVER, DIRTY, NOT_OWNER, NO_OWNER,
+                  last commit is the owner's or one the hub's apply made (author and committer
+                  the hub's, one hub:<id> trailer; `confirm` asks the hub, when given); else the line that says why (NEVER, DIRTY, NOT_OWNER, NO_OWNER,
                   each without a prefix: the caller adds its own). No file and no history is no
                   problem (an empty config). Raises RuntimeError when git cannot answer.
 
@@ -23,6 +23,7 @@ NEVER = "%s was never committed: commit it from the owner's terminal"
 NO_OWNER = "cannot check %s's author: %s"
 NOT_APPLIED = '; the hub does not take it as its apply of hub:%s: %s'
 TRAILERS = '%(trailers:key=Owner-Approval,valueonly,separator=%x01)'
+MADE = '%H%x00%an%x00%ae%x00%cn%x00%ce%x00'    # the commit, its author and its committer
 
 
 def git(run, args, cwd):
@@ -39,15 +40,23 @@ def _rules(pm):
 
 
 def _hub_line(run, pm, rel, shown, confirm):
-    """None when the last commit C of `rel` (not the owner's) carries exactly one Owner-Approval
-    value `hub:<id>` and `confirm` (when given) takes C as the hub's apply of that approval; else
-    NOT_OWNER, with the hub's why when it answered, or NO_OWNER when it cannot be asked. Only such
-    a C is asked about; the id's form is the hub's to judge. `confirm(doc_id, sha)` gives the
-    hub's GET /approvals/<id>/applied answer (a dict) or raises."""
-    sha, _, values = git(run, ['log', '-1', '--format=%H%x00' + TRAILERS, '--', rel],
-                         pm).partition('\0')
+    """None when the last commit C of `rel` (not the owner's) is the hub's: author and committer
+    both the hub's apply.AUTHOR, and exactly one Owner-Approval value `hub:<id>`; and `confirm`
+    (when given) takes C as the hub's apply of that approval. Else NOT_OWNER, with the hub's why
+    when it answered, or NO_OWNER when it cannot be asked. Only such a C is asked about; the id's
+    form is the hub's to judge. `confirm(doc_id, sha)` gives the hub's GET
+    /approvals/<id>/applied answer (a dict) or raises. With no `confirm` the pass is local (git
+    only): the author, committer and trailer are what C says, which only the guard's and
+    commit.py's refusals of an owner path stand behind (docs/hub-approvals.md "Group rules")."""
+    from .apply import AUTHOR
+    sha, _, rest = git(run, ['log', '-1', '--format=' + MADE + TRAILERS, '--', rel],
+                       pm).partition('\0')
+    made = rest.split('\0', 4)
+    values = made.pop() if len(made) == 5 else ''
     values = [v.strip() for v in values.split('\x01') if v.strip()]
     not_owner = NOT_OWNER % (shown, pm, rel)
+    if made != list(AUTHOR) * 2:
+        return not_owner
     if len(values) != 1 or not values[0].startswith('hub:') or not values[0][4:]:
         return not_owner
     if confirm is None:

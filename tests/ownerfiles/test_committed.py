@@ -10,6 +10,7 @@ import unittest
 from kitlib.config import owner
 from kitlib.git.cmd import Result
 from kitlib.ownerfiles import committed
+from kitlib.ownerfiles.apply import AUTHOR as HUB
 
 OWNER = 'owner@example.com'
 OTHER = 'agent@example.com'
@@ -17,9 +18,10 @@ REL = '.pm-kit/groups/g/rules.md'
 SHA = 'c' * 40
 
 
-def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
+def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None, made=(HUB, HUB)):
     """A fake kitlib.git.cmd.call: `tracked` for ls-files, `status` for status --porcelain,
-    `author` for log -1 --format=%ae, and for the trailer log the commit SHA and the values
+    `author` for log -1 --format=%ae, and for the maker and trailer log the commit SHA, its
+    author and committer `made` (two (name, email) pairs, the hub's by default) and the values
     `trailers` (a list) when given."""
     calls = []
 
@@ -29,7 +31,7 @@ def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
             return Result(rc, b'', 'fatal: not a git repository')
         out = {'ls-files': tracked, 'status': status}.get(args[0], author)
         if trailers is not None and args[:2] == ['log', '-1'] and '%H' in args[2]:
-            out = SHA + '\0' + '\x01'.join(trailers) + '\n'
+            out = '\0'.join([SHA] + [x for pair in made for x in pair] + ['\x01'.join(trailers)]) + '\n'
         return Result(0, out.encode('utf-8'), '')
     run.calls = calls
     return run
@@ -91,6 +93,16 @@ class ProblemTest(unittest.TestCase):
                 self.assertEqual(line, committed.NOT_OWNER % ('rules (g)', self.pm, REL))
                 self.assertEqual(ask.calls, [])
                 self.assertNotIn('@', line)
+
+    def test_a_hub_trailer_on_a_commit_the_hub_did_not_make_is_not_the_owners(self):
+        other = ('someone', OTHER)
+        for made in ((other, other), (HUB, other), (other, HUB), (('PM kit hub', OTHER), HUB)):
+            with self.subTest(made=made):
+                for ask in (None, Confirm({'valid': True})):
+                    line = self.problem(git(author=OTHER, trailers=['hub:A-9'], made=made),
+                                        confirm=ask)
+                    self.assertEqual(line, committed.NOT_OWNER % ('rules (g)', self.pm, REL))
+                    self.assertEqual(ask.calls if ask else [], [])
 
     def test_confirm_is_asked_about_the_one_hub_trailer(self):
         ask = Confirm({'valid': True})

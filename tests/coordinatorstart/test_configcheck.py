@@ -15,6 +15,7 @@ from kitlib.config import user as kuser
 from kitlib.coordinatorstart import configcheck
 from kitlib.git.cmd import Result
 from kitlib.hubclient import client as hubclient
+from kitlib.ownerfiles.apply import AUTHOR as HUB
 from tests import coordinatorstart as tcs
 from tests import gitfixture
 from tests import home as khome
@@ -32,9 +33,10 @@ def setUpModule():
     unittest.addModuleCleanup(p.stop)
 
 
-def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
+def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None, made=(HUB, HUB)):
     """A fake kitlib.git.cmd.call: `tracked` for ls-files, `status` for status --porcelain,
-    `author` for log -1, and for the log of the last commit's trailers C (SHA) and the values
+    `author` for log -1, and for the log of the last commit's maker and trailers C (SHA), its
+    author and committer `made` (two (name, email) pairs, the hub's by default) and the values
     `trailers` (a list) when given."""
     calls = []
 
@@ -44,15 +46,16 @@ def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
             return Result(rc, b'', 'fatal: not a git repository')
         out = {'ls-files': tracked, 'status': status}.get(args[0], author)
         if trailers is not None and args[:2] == ['log', '-1'] and '%H' in args[2]:
-            out = SHA + '\0' + '\x01'.join(trailers) + '\n'
+            out = '\0'.join([SHA] + [x for pair in made for x in pair] + ['\x01'.join(trailers)]) + '\n'
         return Result(0, out.encode('utf-8'), '')
     run.calls = calls
     return run
 
 
-def commit(pm, email, message='machine config'):
-    """Commit the PM repository's config.json as `email` (the fixture's git)."""
-    for args in (['add', REL], ['-c', 'user.name=someone', '-c', 'user.email=' + email,
+def commit(pm, email, message='machine config', name='someone'):
+    """Commit the PM repository's config.json as `name` <`email`>, author and committer (the
+    fixture's git)."""
+    for args in (['add', REL], ['-c', 'user.name=' + name, '-c', 'user.email=' + email,
                                 'commit', '-q', '-m', message]):
         r = gitfixture.own_git(args, pm)
         if r.returncode:
@@ -183,13 +186,14 @@ class Hub(object):
 
 
 class HubAppliedTest(ConfigCheckCase):
-    """A last commit not the owner's, read by the hub: one Owner-Approval value hub:<id> is asked
-    about (GET /approvals/<id>/applied), anything else is NOT_OWNER without a call."""
+    """A last commit not the owner's, read by the hub: a commit made by the hub's apply.AUTHOR
+    (author and committer) with one Owner-Approval value hub:<id> is asked about (GET
+    /approvals/<id>/applied), anything else is NOT_OWNER without a call."""
 
-    def check(self, trailers, answer):
+    def check(self, trailers, answer, made=(HUB, HUB)):
         hub = Hub(answer)
-        out = configcheck.lines(kuser.locate(self.home), git(author=OTHER, trailers=trailers),
-                                self.rules, hub)
+        out = configcheck.lines(kuser.locate(self.home),
+                                git(author=HUB[1], trailers=trailers, made=made), self.rules, hub)
         return out, hub.calls
 
     def test_a_commit_the_hub_says_it_applied_gives_no_line(self):
@@ -202,6 +206,15 @@ class HubAppliedTest(ConfigCheckCase):
             with self.subTest(trailers=trailers):
                 (line,), calls = self.check(trailers, {'ok': True, 'valid': True, 'why': ''})
                 self.assertIn('someone other than the owner', line)
+                self.assertEqual(calls, [])
+
+    def test_a_hub_trailer_on_a_commit_the_hub_did_not_make_is_not_the_owners_with_no_call(self):
+        other = ('someone', OTHER)
+        for made in ((other, other), (HUB, other), (other, HUB)):
+            with self.subTest(made=made):
+                (line,), calls = self.check(['hub:A-8'], {'ok': True, 'valid': True, 'why': ''}, made)
+                self.assertIn('someone other than the owner', line)
+                self.assertNotIn('@', line)
                 self.assertEqual(calls, [])
 
     def test_the_hubs_why_is_said_when_it_does_not_take_the_commit(self):
@@ -245,7 +258,7 @@ class RealGitTest(ConfigCheckCase):
 
     def test_the_trailer_of_the_last_commit_is_what_the_hub_is_asked_about(self):
         loc = kuser.locate(self.home)
-        commit(self.pm, OTHER, 'group\n\nOwner-Approval: hub:A-6\n')
+        commit(self.pm, HUB[1], 'group\n\nOwner-Approval: hub:A-6\n', name=HUB[0])
         sha = gitfixture.own_git(['rev-parse', 'HEAD'], self.pm).stdout.strip()
         hub = Hub({'ok': True, 'valid': True, 'why': ''})
         self.assertEqual(configcheck.lines(loc, client=hub), [])

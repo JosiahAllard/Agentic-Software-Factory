@@ -180,6 +180,7 @@ None: no module is open to every other.
 | coordinatorstart | launcher | build | apps uses services |
 | coordinatorstart | ledger | build | apps uses services |
 | coordinatorstart | machinesetup | build | same layer (apps): coordinatorstart's row names machinesetup |
+| coordinatorstart | ownerfiles | build | apps uses services |
 | coordinatorstart | pluginsource | build | apps uses services |
 | coordinatorstart | proc | build | apps uses base |
 | coordinatorstart | records | build | apps uses services |
@@ -259,6 +260,7 @@ None: no module is open to every other.
 | hookrun | config | build | guard uses facts |
 | hookrun | guard | build | same layer (guard): hookrun's row names guard |
 | hookrun | host | build | guard uses facts |
+| hookrun | ownerfiles | build | guard uses services |
 | hookrun | platform | build | guard uses base |
 | hookrun | pluginsource | build | guard uses services |
 | host | platform | build | facts uses base |

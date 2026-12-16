@@ -75,27 +75,30 @@ def held(records, branch):
 
 
 def follow_up_closes(backend, records, root, branch, tip, base):
-    """`(ids, None)`: the ids of `records` (read from `backend`'s store) that the landing of
-    `branch` at `tip` onto `base` would close, as close_landed decides it: those the branch holds
-    pulled (held), in a store a landing closes in (_closing_store; never the implicit default
-    store), when its commits in `tip --not base` have no Part-of line or a Closes line names the
-    id, and a live-proof id only when a Live-pass line
-    cites it (_landing_acts). `()` with no git read when nothing is held or the store closes
-    nothing. `(None, why)` when that cannot be told:
+    """`({id: closes}, None)` for each id of `records` (read from `backend`'s store) that the
+    landing of `branch` at `tip` onto `base` acts on, as close_landed decides it: those the branch
+    holds pulled (held), in a store a landing closes in (_closing_store; never the implicit default
+    store). `closes` True when its commits in `tip --not base` have no Part-of line or a Closes line
+    names the id (a live-proof id only when a Live-pass line cites it), else False: the landing
+    releases it (_landing_acts). An id it does not act on is absent. `{}` with no git read when
+    nothing is held or the store closes nothing. `(None, why)` when that cannot be told:
     the store's kind, `base` None (main as fetched unread) while one is held, or lines git cannot
-    read; never `()` then. tools/verdict.py add refuses a --follow-up in `ids` (verdicts.follow_up_why)."""
+    read; never `{}` then. tools/verdict.py add refuses a --follow-up it closes, and a carried one it
+    does not release (verdicts.follow_up_why)."""
     closing, why = _closing_store(backend)
     if why:
         return None, why
     ids = held(records, branch) if closing else []
     if not ids:
-        return (), None
+        return {}, None
     if not base:
         return None, ('main as fetched cannot be read, so the Closes and Part-of lines of %s '
                       'cannot be read' % branch)
     acts, why = _landing_acts(root, tip, base, ids,
                               [x.id for x in records if at_landing.is_live_proof(x)])
-    return (None, why) if acts is None else (acts[0], None)
+    if acts is None:
+        return None, why
+    return dict([(r, True) for r in acts[0]] + [(r, False) for r in acts[1]]), None
 
 
 def code_base(ctx):

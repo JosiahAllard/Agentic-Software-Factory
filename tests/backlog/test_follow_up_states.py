@@ -1,10 +1,11 @@
 """kitlib.backlog.opener.follow_up_states, the read tools/verdict.py add makes for --follow-up:
 from the main checkout of a repository whose PM data worktree names the live store, the records
 come from that store (store_live.live_store_root), not the main checkout's dead default ref, on a
-real two-store layout (tests/backlog/test_worktree_live_store.py's). Each id also says whether the
-landing of the queued branch would close it (kitlib.backlog.landable.follow_up_closes): a record
-the branch holds pulled, in a store a landing closes in, with no Part-of line in its commits above
-main or a Closes line naming it (at_landing.close_landed)."""
+real two-store layout (tests/backlog/test_worktree_live_store.py's). Each id also says what the
+landing of the queued branch does to it (kitlib.backlog.landable.follow_up_closes): it closes a
+record the branch holds pulled, in a store a landing closes in, with no Part-of line in its commits
+above main or a Closes line naming it, releases the other held ones (at_landing.close_landed), and
+does not act on the rest (None)."""
 import json
 import os
 import unittest
@@ -64,8 +65,8 @@ class FollowUpStates(unittest.TestCase):
         tip = self.tip_with('work')
         got, why = self.states(['OPEN', 'PARKED', 'PULLED', 'GONE'], tip)
         self.assertIsNone(why)
-        self.assertEqual(got, {'OPEN': ('open', True, False), 'PARKED': ('parked', True, False),
-                               'PULLED': ('pulled', True, True), 'GONE': (None, False, False)})
+        self.assertEqual(got, {'OPEN': ('open', True, None), 'PARKED': ('parked', True, None),
+                               'PULLED': ('pulled', True, True), 'GONE': (None, False, None)})
         self.assertTrue(all(s in rmod.STATES for s, ok, _ in got.values() if ok))
 
     def test_a_closed_record_is_not_open(self):
@@ -73,11 +74,11 @@ class FollowUpStates(unittest.TestCase):
         os.remove(os.path.join(self.pm, STORE, 'OPEN.md'))
         self.repo.commit('close OPEN', STORE + '/OPEN.md', cwd=self.pm)
         got, why = self.states(['OPEN'], self.tip_with('work'))
-        self.assertEqual((got, why), ({'OPEN': (None, False, False)}, None))
+        self.assertEqual((got, why), ({'OPEN': (None, False, None)}, None))
 
     def test_the_landing_closes_a_held_record_as_close_landed_decides(self):
-        """No Part-of line, or a Closes line naming it: closed. A Part-of line naming it or
-        another record, with no Closes line naming it: released, so it stays a follow-up."""
+        """No Part-of line, or a Closes line naming it: closed (True). A Part-of line naming it or
+        another record, with no Closes line naming it: released (False), so it stays a follow-up."""
         cases = [('work', True),
                  ('part one\n\nPart-of: PULLED', False),
                  ('part one\n\nPart-of: OPEN', False),
@@ -102,13 +103,13 @@ class FollowUpStates(unittest.TestCase):
 
     def test_another_branchs_pull_is_not_closed(self):
         got, why = self.states(['OTHERS'], self.tip_with('work'))
-        self.assertEqual((got, why), ({'OTHERS': ('pulled', True, False)}, None))
+        self.assertEqual((got, why), ({'OTHERS': ('pulled', True, None)}, None))
 
     def test_main_unread_is_no_answer_only_when_a_follow_up_is_held(self):
         tip = self.tip_with('work')
         got, why = self.states(['OPEN', 'OTHERS'], tip, base=None)
-        self.assertEqual((got, why), ({'OPEN': ('open', True, False),
-                                       'OTHERS': ('pulled', True, False)}, None))
+        self.assertEqual((got, why), ({'OPEN': ('open', True, None),
+                                       'OTHERS': ('pulled', True, None)}, None))
         got, why = self.states(['OPEN', 'PULLED'], tip, base=None)
         self.assertIsNone(got)
         self.assertIn('main as fetched cannot be read', why)
@@ -125,8 +126,8 @@ class FollowUpStates(unittest.TestCase):
         self.assertIn('bad json', why)
 
     def test_the_implicit_default_store_closes_nothing(self):
-        """A landing only reads it (at_landing._read_default), so a pull held there never closes
-        and no git is read."""
+        """A landing only reads it (at_landing._read_default), so a pull held there is never
+        acted on and no git is read."""
         implicit = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF,
                                         implicit=True)
         rec = rmod.parse('PULLED.md', priced('PULLED', state='pulled', pulled_at=TODAY,
@@ -134,7 +135,7 @@ class FollowUpStates(unittest.TestCase):
         with mock.patch.object(landable, '_landing_acts') as acts:
             got = landable.follow_up_closes(implicit, [rec], self.repo.root, BRANCH,
                                             self.main, None)
-        self.assertEqual(got, ((), None))
+        self.assertEqual(got, ({}, None))
         acts.assert_not_called()
 
 

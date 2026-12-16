@@ -39,7 +39,7 @@ Read from skill `coordinator-dispatch`, "The brief".
   loop within the round cap.
 - Round cap: 4 rounds per area. Then the consultant gets the best round, with its scores and open gaps,
   to accept (none running: you decide and note it). The builder's brief carries the cap and the "Visual loop" section of `specialty-tech-art/creative.md` (in `<kit>/content/packs/creative/skills/`).
-- Art lessons (owner rule `art.lessons-self-file`): the coordinator or builder that receives a lesson (the critic is read-only) writes each lesson a critique's `Lessons:` block names, and each piece of owner art guidance, straight into the pack art skill it concerns (in the pm-kit-creative repo) as it works, unless that skill already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
+- Art lessons (owner rule `art.lessons-self-file`): the session using the creative pack (never the read-only critic) writes each lesson a critique's `Lessons:` block names, and each piece of owner art guidance, straight into the pack art skill it concerns (in the pm-kit-creative repo) as it works, unless that skill already says it; nothing else is filed: no rule, record, to-do or pack coordinator. The edit lands as a pm-kit-creative branch, by that repo's own route.
 - Creative library (`<kit>/knowledge/asset-generation/LIBRARY.md`). The brief names the library
   folder and the category (library path unknown: skip this block and say so). The builder reads that
   category's lessons and searches the entries before generating, then adds what it keeps, with

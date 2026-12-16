@@ -47,7 +47,7 @@ if not os.path.isfile(os.path.join(live, '.pm-kit-export')):
 
 ## Verifying a pinned feed folder
 
-A reader of another repository's sha256-pinned feed folder (retribution's "build-kit") checks the files it will use with the kit's `tools/pinned_feed.py`, instead of keeping its own copy of the check. The pin is the sha256 of the folder's `SHA256SUMS` (`<64 lowercase hex>  <path>` lines, `/` paths relative to the folder), and each file the reader names must be listed there with its own sha256. Find the kit folder from the live pointer as "For processes outside the kit" says, never from `PM_KIT_ROOT`.
+A reader of another repository's sha256-pinned feed folder (a published "build-kit" folder, say) checks the files it will use with the kit's `tools/pinned_feed.py`, instead of keeping its own copy of the check. The pin is the sha256 of the folder's `SHA256SUMS` (`<64 lowercase hex>  <path>` lines, `/` paths relative to the folder), and each file the reader names must be listed there with its own sha256. Find the kit folder from the live pointer as "For processes outside the kit" says, never from `PM_KIT_ROOT`.
 
 `python <kit>/tools/pinned_feed.py verify <folder> --pin <sha256> --file <path> [--file <path> ...]`
 
@@ -61,10 +61,10 @@ A reader of another repository's sha256-pinned feed folder (retribution's "build
 $p = Get-Content "$env:LOCALAPPDATA\pm-kit\plugin-live.json" -Raw | ConvertFrom-Json
 if (-not (Test-Path (Join-Path $p.path '.pm-kit-export'))) { throw 'stale pm-kit pointer' }
 $out = & python (Join-Path $p.path 'tools\pinned_feed.py') verify $dir --pin $pin --file 'buildscripts/_common.ps1'
-if ($LASTEXITCODE -ne 0) { throw ($out -join "`n") }
+if ($LASTEXITCODE -ne 0) { throw "pinned_feed exit ${LASTEXITCODE}: $($out -join "`n")" }
 ```
 
-A Python reader runs the same command with `subprocess`, the kit folder from the snippet above; code inside the kit calls `kitlib.pinnedfeed.verify.verify(folder, pin, files)`, which returns the sorted paths or raises `Refused`.
+A Python reader reads the live pointer as the Python snippet above does, then runs `subprocess.run([sys.executable, os.path.join(live, 'tools', 'pinned_feed.py'), 'verify', folder, '--pin', pin, '--file', rel])` and refuses on a non-zero return code (the reason is in stdout); code inside the kit calls `kitlib.pinnedfeed.verify.verify(folder, pin, files)`, which returns the sorted paths or raises `Refused`.
 
 ## Refresh
 

@@ -2,9 +2,8 @@
 
   verify(folder, pin, files)   the sorted paths checked, or Refused naming the file
 
-The pin is the sha256 of the bytes of `<folder>/SHA256SUMS` (the publisher's `kit_pin`, retribution
-tools/java_feed.py), a file of `<64 lowercase hex>  <path>` lines, `/` paths relative to the folder
-(a `*` may take the second space, as sha256sum's binary mode writes it); blank lines are skipped.
+The pin is the sha256 of the bytes of `<folder>/SHA256SUMS` (what the feed's publisher pins), a file
+of `<64 lowercase hex>  <path>` lines, `/` paths relative to the folder (a `*` may take the second space, as sha256sum's binary mode writes it); blank lines are skipped.
 A reader names the files it will use: each must be listed and have the listed sha256. A listed file
 nobody named is not read, and a folder holding more than SHA256SUMS lists is the publisher's check,
 not this one. Names are plain paths (kitlib.fs.names) and resolve below the folder through

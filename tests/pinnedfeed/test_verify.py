@@ -76,6 +76,11 @@ class VerifyTest(FeedFolder):
         self.sums(line + line.replace('log-tokens', 'LOG-tokens'))
         self.assertIn('twice', self.refused(['log-tokens.json']))
 
+    def test_sums_that_are_not_utf8_text_are_refused(self):
+        data = b'\xff\xfe not text\n'
+        self.put('SHA256SUMS', data)
+        self.assertIn('not UTF-8', self.refused(['log-tokens.json'], pin=sha(data)))
+
     def test_a_star_line_and_blank_lines_are_read(self):
         self.sums('\n%s *log-tokens.json\n\n' % sha(FILES['log-tokens.json']))
         self.assertEqual(verify.verify(self.root, self.pin, ['log-tokens.json']), ['log-tokens.json'])

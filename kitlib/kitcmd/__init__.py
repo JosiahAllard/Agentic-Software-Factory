@@ -67,7 +67,7 @@ KIT_ONLY = (
     'maint_lint', 'branch_overlap', 'delegated', 'hub', 'kit',
     'kit_tests', 'launch', 'lock_release_check', 'machine_lock', 'machine_setup', 'no_window',
     'pm_data', 'plugin_refresh', 'render_content', 'worktree_sweep_task',
-    'stray_restore', 'ci_ratchet', 'node', 'account_inventory',
+    'stray_restore', 'ci_ratchet', 'node', 'account_inventory', 'pinned_feed',
 )
 
 REFRESH_FIX = 'refresh the plugin export (tools/plugin_refresh.py --apply; docs/plugin-source.md)'

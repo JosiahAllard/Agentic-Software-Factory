@@ -1224,6 +1224,12 @@
   },
   {
    "from": "coordinatorstart",
+   "to": "ownerfiles",
+   "kind": "build",
+   "why": "apps uses services"
+  },
+  {
+   "from": "coordinatorstart",
    "to": "pluginsource",
    "kind": "build",
    "why": "apps uses services"
@@ -1695,6 +1701,12 @@
    "to": "host",
    "kind": "build",
    "why": "guard uses facts"
+  },
+  {
+   "from": "hookrun",
+   "to": "ownerfiles",
+   "kind": "build",
+   "why": "guard uses services"
   },
   {
    "from": "hookrun",

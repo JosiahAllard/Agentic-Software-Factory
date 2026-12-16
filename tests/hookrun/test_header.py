@@ -176,6 +176,13 @@ class GroupText(unittest.TestCase):
         self.assertEqual(self.text(tops={}), '')
         self.assertEqual(self.text(user={}), '')
 
+    def test_nothing_while_the_guard_cannot_tell_the_pm_data_worktree(self):
+        # as jail.group_tops: no group at all while Ctx.pm_data_error gives a reason
+        self.write('g', 'Shared.\n')
+        ctx = Ctx({self.a: self.a})
+        ctx.pm_data_error = lambda path=None: 'pm_data does not read'
+        self.assertEqual(header.group_text('C:/k', self.a, self.user, git(), ctx, self.loc), '')
+
     def test_a_fenced_or_unreadable_config_gives_nothing(self):
         self.write('g', 'Shared.\n')
         ctx = Ctx({self.a: self.a}, self.user)

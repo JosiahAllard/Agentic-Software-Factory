@@ -5,14 +5,15 @@ and of the group rules the kit header serves (kitlib.hookrun.header).
   problem(pm, rel, shown, run, rules, confirm)
                   None when the file `rel` of the repository `pm` is committed and clean, and its
                   last commit is the owner's or one the hub's apply made (author and committer
-                  the hub's, one hub:<id> trailer; `confirm` asks the hub, when given); else the line that says why (NEVER, DIRTY, NOT_OWNER, NO_OWNER,
-                  each without a prefix: the caller adds its own). No file and no history is no
-                  problem (an empty config). Raises RuntimeError when git cannot answer.
+                  the hub's, one hub:<id> trailer; `confirm` asks the hub, when given); else the
+                  line that says why (NEVER, DIRTY, NOT_OWNER, NO_OWNER, each without a prefix:
+                  the caller adds its own). No file and no history is no problem (an empty
+                  config). Raises RuntimeError when git cannot answer.
 
 No line names an email address: the owner check compares the last author with the owner rules and
 says only whether they match. The hub's judgement (GET /approvals/<id>/applied,
 kitlib.ownerfiles.approvals applied_error) is the caller's `confirm`, never made here, so a
-caller on a session's start path asks no hub (docs/hub-approvals.md "Changing a repo group").
+caller on a session's start path asks no hub (docs/hub-approvals.md "Group rules").
 """
 import os
 

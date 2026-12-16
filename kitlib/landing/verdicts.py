@@ -597,12 +597,13 @@ def follow_up_why(entry, follow_ups):
     """Why add() refuses `entry`'s follow-ups, or None. `follow_ups`: `{id: (state, open, closes)}`
     for each --follow-up given, `state` the record's `state:` in the store, or None when the store
     holds no record of that id (a closed or retired record has none), `open` True when that state
-    is one of kitlib.backlog.record.STATES (open, blocked, parked, pulled), and `closes` True when
-    the branch's landing would close it (kitlib.backlog.landable.follow_up_closes: the branch holds
-    it pulled, with no Part-of line in its commits above main or a Closes line naming it; the
-    caller reads the store). Refused: LAND WITH FOLLOW-UP
-    naming none; a plain LAND naming one; an id with no open record, one of the records the
-    branch carries, or one its landing closes. Pure."""
+    is one of kitlib.backlog.record.STATES (open, blocked, parked, pulled), and `closes` what the
+    branch's landing does to it (kitlib.backlog.landable.follow_up_closes; the caller reads the
+    store): True closes it (the branch holds it pulled, with no Part-of line in its commits above
+    main or a Closes line naming it), False releases it (held, with a Part-of line and no Closes
+    line naming it), None does not act on it. Refused: LAND WITH FOLLOW-UP naming none; a plain
+    LAND naming one; an id with no open record, one its landing closes, or one of the records the
+    branch carries (`entry['records']`) that its landing does not release. Pure."""
     if entry['verdict'] == 'LAND':
         if not follow_ups:
             return None
@@ -613,10 +614,7 @@ def follow_up_why(entry, follow_ups):
                 % FOLLOW_UP_INSTEAD)
     parts, closed = [], []
     for rid, (state, is_open, closes) in sorted(follow_ups.items()):
-        if rid in entry['records']:
-            parts.append('--follow-up %s is a record this branch carries, which its landing closes'
-                         % rid)
-        elif not is_open:
+        if not is_open:
             parts.append('--follow-up %s is no open record in the store (%s)'
                          % (rid, 'none of that id' if state is None else 'state: %s' % state))
         elif closes:
@@ -624,6 +622,11 @@ def follow_up_why(entry, follow_ups):
             parts.append('--follow-up %s is a record this branch holds pulled, and its landing '
                          'closes it (no Part-of line in its commits above main, or a Closes: %s '
                          'line)' % (rid, rid))
+        elif closes is None and rid in entry['records']:
+            parts.append('--follow-up %s is a record this branch carries (--record), and its '
+                         'landing does not release it (only a pull the branch holds in a store a '
+                         'landing closes in, with a Part-of line and no Closes: %s line, is '
+                         'released)' % (rid, rid))
     if not parts:
         return None
     instead = FOLLOW_UP_INSTEAD if not closed else (
@@ -1005,7 +1008,7 @@ def add(common_dir, entry, now=None, seen=None, said=None, follow_ups=None, new=
     says SEND BACK, or has no `Verdict:` line, is ReviewerSaid (reviewer_verdict_why); so is one
     that does not name the tip (tip_why), one with no `Checks:` line or one lacking a CODE_CHECKS id (checks_why), and a plain LAND over a
     Done-when item it reports UNMET (done_when_why). `follow_ups`: `{id: (state, open, closes)}` of
-    each --follow-up, `closes` whether the branch's landing would close it (follow_up_why), None
+    each --follow-up, `closes` what the branch's landing does to it (follow_up_why), None
     not checked. `new`: new_sources() of the range, None not
     checked; when it lists any, `approval` (design_approval() of the branch) must name an approving
     design review (approval_why). Each refusal is ReviewerSaid. A High-risk

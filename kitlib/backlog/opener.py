@@ -157,15 +157,16 @@ def follow_up_states(root, ids, branch, tip, base):
     records (store_live.live_store_root: from a main checkout naming no store, its PM data
     worktree's), as last fetched: `state` the record's `state:`, None when the store holds none of
     that id (a closed or retired one), `unreadable` when it cannot be parsed; `open` True when the
-    state is one of record.STATES; `closes` True when the landing of `branch` at `tip` onto `base`
-    (main as fetched, or None when it cannot be read) would close it (landable.follow_up_closes,
-    git read in `root`). `(None, why)` when the live store cannot be found or opened, or whether
-    the landing closes one cannot be told. A read, so it opens the store with NO_PROBES."""
+    state is one of record.STATES; `closes` what the landing of `branch` at `tip` onto `base`
+    (main as fetched, or None when it cannot be read) does to it (landable.follow_up_closes, git
+    read in `root`): True closes it, False releases it, None does not act on it. `(None, why)` when
+    the live store cannot be found or opened, or what the landing does to one cannot be told. A
+    read, so it opens the store with NO_PROBES."""
     store, snap, why = _live_snapshot(root)
     if why:
         return None, why
     recs = {rid: snap.get(rid) for rid in ids}
-    closes, why = landable.follow_up_closes(
+    acts, why = landable.follow_up_closes(
         store.backend, [r for r in recs.values() if r is not None and r.readable], root, branch,
         tip, base)
     if why:
@@ -173,7 +174,7 @@ def follow_up_states(root, ids, branch, tip, base):
     out = {}
     for rid, rec in recs.items():
         state = None if rec is None else rec.get('state') if rec.readable else 'unreadable'
-        out[rid] = (state, state in rmod.STATES, rid in closes)
+        out[rid] = (state, state in rmod.STATES, acts.get(rid))
     return out, None
 
 

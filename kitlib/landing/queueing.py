@@ -44,8 +44,9 @@ def main_as_fetched(root):
 
 def follow_up_states(root, ids, branch, tip, main):
     """`{id: (state, open, closes)}` for each --follow-up id (verdicts.follow_up_why), read from
-    the live store, `closes` whether the landing of `branch` at the reviewed `tip` onto `main` (main
-    as fetched, None when unread) would close it (kitlib.backlog.opener.follow_up_states).
+    the live store, `closes` what the landing of `branch` at the reviewed `tip` onto `main` (main
+    as fetched, None when unread) does to it: True closes, False releases, None does not act on it
+    (kitlib.backlog.opener.follow_up_states).
     VerdictError (NOT DONE) when that cannot be read or told."""
     if not ids:
         return {}

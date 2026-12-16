@@ -30,6 +30,7 @@ line after the leftover lines.
 import os
 
 from kitlib.config import user as kuser
+from kitlib.ownerfiles import committed
 
 PREFIX = 'machine config: '
 LEFTOVER = PREFIX + ("a copy is still in the home folder (%s); the kit reads only %s and stops "
@@ -37,26 +38,12 @@ LEFTOVER = PREFIX + ("a copy is still in the home folder (%s); the kit reads onl
 UNREADABLE = PREFIX + 'cannot be read: %s'
 NO_POINTER = PREFIX + ('no data repo pointer: set it (tools/machine_setup.py --pm-repo, %s)'
                        % kuser.POINTER_DOC)
-DIRTY = PREFIX + '%s has uncommitted changes: check them (git -C %s diff -- %s)'
-NOT_OWNER = PREFIX + ('%s was last committed by someone other than the owner: check it '
-                      '(git -C %s log -1 -- %s)')
-NEVER = PREFIX + "%s was never committed: commit it from the owner's terminal"
-NO_OWNER = PREFIX + "cannot check %s's author: %s"
-NOT_APPLIED = '; the hub does not take it as its apply of hub:%s: %s'
-TRAILERS = '%(trailers:key=Owner-Approval,valueonly,separator=%x01)'
-
-
-def _git(run, args, cwd):
-    """`git <args>`'s output text; RuntimeError naming the command when it fails."""
-    r = run(args, cwd)
-    if r.rc != 0:
-        raise RuntimeError('git %s: %s' % (' '.join(args[:2]), (r.err or 'exit %s' % r.rc)[:200]))
-    return r.out.decode('utf-8', 'replace').strip()
-
-
-def _rules(pm):
-    from kitlib import config as kconfig
-    return kconfig.load(pm).owner_rules()
+DIRTY = PREFIX + committed.DIRTY
+NOT_OWNER = PREFIX + committed.NOT_OWNER
+NEVER = PREFIX + committed.NEVER
+NO_OWNER = PREFIX + committed.NO_OWNER
+NOT_APPLIED = committed.NOT_APPLIED
+TRAILERS = committed.TRAILERS
 
 
 def _unignored(pm):
@@ -66,61 +53,32 @@ def _unignored(pm):
     return tick.unignored(pm)
 
 
-def _hub_line(run, pm, rel, shown, client):
-    """None when the hub answers that the policy file's last commit C (not the owner's) is its
-    apply of an owner approval; else NOT_OWNER, with the hub's why when it answered, or NO_OWNER
-    when it cannot be asked. Only a C with exactly one Owner-Approval value `hub:<id>` is asked
-    about; the id's form is the hub's to judge."""
-    sha, _, values = _git(run, ['log', '-1', '--format=%H%x00' + TRAILERS, '--', rel],
-                          pm).partition('\0')
-    values = [v.strip() for v in values.split('\x01') if v.strip()]
-    not_owner = NOT_OWNER % (shown, pm, rel)
-    if len(values) != 1 or not values[0].startswith('hub:') or not values[0][4:]:
-        return not_owner
-    doc_id = values[0][4:]
-    try:
-        from kitlib.hubclient import client as hubclient
-        if client is None:
-            from kitlib.hubclient import settings
-            from .parts import PART_TIMEOUT
-            client = hubclient.Client(settings.load().port, timeout=PART_TIMEOUT)
-        got = client.get('/approvals/%s/applied' % hubclient.part(doc_id), hubclient.AGENT,
-                         {'commit': sha.strip()})
-    except Exception as e:      # noqa: BLE001 - no answer is no pass: said, never guessed
-        return NO_OWNER % (shown, 'the hub cannot say whether hub:%s applied it: %s: %s'
-                           % (doc_id, type(e).__name__, e))
-    if got.get('valid') is True:
-        return None
-    return not_owner + NOT_APPLIED % (doc_id, got.get('why') or 'no reason given')
+def _confirm(client, doc_id, sha):
+    """The hub's GET /approvals/<doc_id>/applied answer for the commit `sha` (the `confirm` of
+    kitlib.ownerfiles.committed): `client`, or this machine's hub client with the start parts'
+    timeout. Raises when the hub cannot be asked."""
+    from kitlib.hubclient import client as hubclient
+    if client is None:
+        from kitlib.hubclient import settings
+        from .parts import PART_TIMEOUT
+        client = hubclient.Client(settings.load().port, timeout=PART_TIMEOUT)
+    return client.get('/approvals/%s/applied' % hubclient.part(doc_id), hubclient.AGENT,
+                      {'commit': sha})
 
 
 def integrity(loc, run=None, rules=None, client=None):
     """The integrity line for an OK or LEFTOVER Location `loc`, or None when its policy file is
     committed by the owner and unchanged, or by the hub's apply of an owner approval as the hub
-    answers (_hub_line), or is not there and never was tracked (an empty config). `run(args,
-    cwd)` gives a kitlib.git.cmd Result (default kitlib.git.cmd.call); `rules` the owner rules
-    (default the PM repository's kitlib.config.load owner_rules); `client` the hub client
-    (default this machine's, kitlib.hubclient). Raises when git cannot answer."""
-    if run is None:
-        from kitlib.git import cmd
-        run = cmd.call
+    answers, or is not there and never was tracked (an empty config): kitlib.ownerfiles.committed
+    problem, with this module's PREFIX. `run(args, cwd)` gives a kitlib.git.cmd Result (default
+    kitlib.git.cmd.call); `rules` the owner rules (default the PM repository's kitlib.config.load
+    owner_rules); `client` the hub client (default this machine's, kitlib.hubclient). Raises when
+    git cannot answer."""
     shown, pm = loc.display(), loc.pm
     rel = os.path.relpath(loc.path, pm).replace('\\', '/')
-    if not _git(run, ['ls-files', '--', rel], pm):         # untracked: never committed
-        # no file at all is an empty config: nothing to commit (a tracked one deleted is a change)
-        return NEVER % shown if os.path.lexists(loc.path) else None
-    if _git(run, ['status', '--porcelain', '--', rel], pm):
-        return DIRTY % (shown, pm, rel)
-    author = _git(run, ['log', '-1', '--format=%ae', '--', rel], pm)
-    if not author:
-        return NEVER % shown
-    rules = rules if rules is not None else _rules(pm)
-    problem = rules.identity_problem()
-    if problem:
-        return NO_OWNER % (shown, problem)
-    if not rules.is_owner(author):
-        return _hub_line(run, pm, rel, shown, client)
-    return None
+    line = committed.problem(pm, rel, shown, run, rules,
+                             confirm=lambda doc_id, sha: _confirm(client, doc_id, sha))
+    return PREFIX + line if line else None
 
 
 def appended(text, check=None):

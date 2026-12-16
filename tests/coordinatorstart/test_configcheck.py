@@ -155,6 +155,13 @@ class LinesTest(ConfigCheckCase):
         self.assertIn("Remove-Item -LiteralPath '%s')" % left.replace("'", "''"), line)
         self.assertIn('home folder (%s)' % left, line)
 
+    def test_the_integrity_lines_are_the_owner_commit_checks_with_the_prefix(self):
+        from kitlib.ownerfiles import committed
+        for name in ('DIRTY', 'NOT_OWNER', 'NEVER', 'NO_OWNER'):
+            self.assertEqual(getattr(configcheck, name), configcheck.PREFIX + getattr(committed, name))
+        self.assertEqual((configcheck.NOT_APPLIED, configcheck.TRAILERS),
+                         (committed.NOT_APPLIED, committed.TRAILERS))
+
     def test_git_failing_keeps_the_leftover_line(self):
         self.leave()
         out = self.lines(git(rc=128))
@@ -206,6 +213,16 @@ class HubAppliedTest(ConfigCheckCase):
         (line,), _ = self.check(['hub:A-4'], ConnectionRefusedError('no listener'))
         self.assertIn('cannot check', line)
         self.assertIn('ConnectionRefusedError: no listener', line)
+
+    def test_this_machines_hub_is_asked_with_the_start_parts_timeout(self):
+        from kitlib.coordinatorstart.parts import PART_TIMEOUT
+        from kitlib.hubclient import settings
+        hub = Hub({'valid': True})
+        with mock.patch.object(settings, 'load', return_value=mock.Mock(port=4321)), \
+                mock.patch.object(hubclient, 'Client', return_value=hub) as made:
+            self.assertEqual(configcheck._confirm(None, 'A-7', SHA), {'valid': True})
+        made.assert_called_once_with(4321, timeout=PART_TIMEOUT)
+        self.assertEqual(hub.calls, [('/approvals/A-7/applied', hubclient.AGENT, {'commit': SHA})])
 
 
 class RealGitTest(ConfigCheckCase):

@@ -7,7 +7,8 @@ kitlib.hoststart.shared_checks, the claude host's start text).
                            does not ignore, the auto-tasks state left in the home folder, or a
                            policy file that is not committed by the owner (or by the hub's
                            apply of an owner approval, as the hub answers) and unchanged (the
-                           integrity line)
+                           integrity line), and the same line for each group rules file the PM
+                           repository tracks (groups: advisory, the header has served it already)
   appended(text, check)    `text` and those lines, each as "\\n- <line>"; never raises
 
 The leftover is the home folder's machine config FILE that locate() still finds beside the PM
@@ -43,6 +44,7 @@ NOT_OWNER = PREFIX + committed.NOT_OWNER
 NEVER = PREFIX + committed.NEVER
 NO_OWNER = PREFIX + committed.NO_OWNER
 NOT_APPLIED = committed.NOT_APPLIED
+GROUP_PREFIX = 'group rules: '
 TRAILERS = committed.TRAILERS
 
 
@@ -81,6 +83,24 @@ def integrity(loc, run=None, rules=None, client=None):
     return PREFIX + line if line else None
 
 
+def groups(loc, run=None, rules=None, client=None):
+    """The integrity line, with GROUP_PREFIX, of each group rules file
+    (GROUPS_DIR<group>/RULES_NAME) the PM repository of the OK or LEFTOVER Location `loc` tracks,
+    with the hub asked as integrity asks it: the hub's check of a file kitlib.hookrun.header
+    served on git alone, so it is advice and stops nothing (docs/hub-approvals.md "Group rules").
+    One git ls-files, then each file's check, one after another. Raises when git cannot answer."""
+    if run is None:
+        from kitlib.git import cmd
+        run = cmd.call
+    pm, out = loc.pm, []
+    for rel in committed.git(run, ['ls-files', '--', kuser.GROUPS_DIR], pm).splitlines():
+        if rel.count('/') == 3 and rel.endswith('/' + kuser.RULES_NAME):
+            line = committed.problem(pm, rel, loc.display(os.path.join(pm, *rel.split('/'))), run, rules,
+                                     confirm=lambda doc_id, sha: _confirm(client, doc_id, sha))
+            out.extend([GROUP_PREFIX + line] if line else [])
+    return out
+
+
 def appended(text, check=None):
     """`text` and then each line of the machine config check (`check`, default lines) as a
     "\\n- <line>": for a start text with no checks to run it in (a coordinator start with no
@@ -113,5 +133,10 @@ def lines(loc=None, run=None, rules=None, client=None):
     try:
         line = integrity(loc, run, rules, client)
     except Exception as e:                      # the leftover line still shows
-        line = 'could not check machine_config: %s: %s' % (type(e).__name__, e)
-    return out + ([line] if line else [])
+        return out + ['could not check machine_config: %s: %s' % (type(e).__name__, e)]
+    out.extend([line] if line else [])
+    try:                                        # the same git: one that failed above is said once
+        out.extend(groups(loc, run, rules, client))
+    except Exception as e:
+        out.append('could not check the group rules: %s: %s' % (type(e).__name__, e))
+    return out

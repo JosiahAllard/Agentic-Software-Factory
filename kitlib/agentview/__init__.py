@@ -14,7 +14,7 @@ conformance suite pins to what the host writes:
                            `@<path>` lines import
   User instructions        that file name in the host's per-user folder (the `user_folder` token,
                            or the folder its `config_dir_env` names); never read
-  Kit header               kitlib.hookrun.header.text(kit), what every host's start hook adds
+  Kit header               kitlib.hookrun.header.text(kit, cwd=repo), what every host's start hook adds
   At start                 the adapter's start_text(event, kit, payload, environ, part) for each
                            part its start_parts(event, role) names (default: the plain hook alone),
                            the call boot/hook.py makes, past the header, for a session marked with
@@ -88,7 +88,7 @@ def view(kit, repo, name, host, renderer, start_text=None, environ=None, brief=F
         role_file(kit, role, content, renderer, brief),
         instructions(repo, values, brief),
         user_instructions(values, environ),
-        kit_header(kit, event, brief),
+        kit_header(kit, repo, event, brief),
         start(kit, repo, role, event, start_text, environ, brief, start_parts),
         skills(content, role, host, renderer, brief),
         profile(kit, repo, role, values),
@@ -180,11 +180,11 @@ def user_instructions(values, environ):
                    ['%s%s: the user\'s own, if it exists; the kit never reads it' % (where, moved)])
 
 
-def kit_header(kit, event, brief):
+def kit_header(kit, repo, event, brief):
     title = 'Kit header (%s)' % event
     lines = ['kitlib.hookrun.header.text: the kit folder, and what <kit> and the other placeholders mean']
     if not brief:
-        lines.append(block(header.text(kit)))
+        lines.append(block(header.text(kit, cwd=os.path.abspath(repo))))
     return Section(title, lines)
 
 
@@ -208,7 +208,7 @@ def start(kit, repo, role, event, start_text, environ, brief, start_parts=None):
         return Section(title, ['the adapter\'s start_text%s, for a session marked %s; run without --brief to see '
                                'it (it runs the start checks)' % (' and its parts ' + named if named else '',
                                                                    role.name)])
-    head = header.text(kit)
+    head = header.text(kit, cwd=os.path.abspath(repo))
     payload, env = {'cwd': os.path.abspath(repo)}, _mark(environ, role)
     lines = []
     for part in parts:

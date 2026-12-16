@@ -17,7 +17,8 @@ the owner's decision, signed with Api's approval_key; an approve of a file reque
 it (_applied, kitlib.ownerfiles.apply, docs/hub-approvals.md "Applying"; an onboarding
 request's entry is added first, once its stored signature and _onboard_problem pass again, and
 one refused leaves it approved with the reason; one that holds the policy file must be this
-machine's, still at its base at HEAD, and load, _policy_loads): the change is
+machine's and load, _policy_loads, and one that holds it or a group rules file must be at its
+base at HEAD, _at_base): the change is
 committed on the request's branch in its one linked worktree of the checkout, and the approval
 consumed by that commit with `applied` {by, branch, worktree}; one that cannot be applied stays
 approved with `apply` {at, error}, and the answer says `applied` false and why. POST
@@ -222,17 +223,33 @@ def _narrowed(root, paths):
     return '; '.join(refusal) if refusal else None
 
 
+def _at_base(d, root, paths):
+    """The probe of kitlib.ownerfiles.apply for a request `d` that holds a path the hub applies
+    only at its signed base (kitlib.config.user EXACT_APPLY: the machine config, the group rules)
+    among `paths`: every approved path must be its signed base_blob at HEAD in `root`, so the hub
+    never merges such a file and commits the approved bytes, which GET applied then reads as the
+    exact signed change. Why it refuses, or None (and None for any other paths)."""
+    from kitlib.config import user as kuser
+    from kitlib.git import cmd
+    if not any(p == e or (e.endswith('/') and p.startswith(e)) for p in paths for e in kuser.EXACT_APPLY):
+        return None
+    for f in d.get('files') or []:
+        r = cmd.call(['rev-parse', '--verify', '-q', 'HEAD:' + f['path']], root)
+        at_head = cmd.text(r.out).strip() if r.rc == 0 else None
+        if at_head != f.get('base_blob'):
+            return 'HEAD changed %s since the request: ask again' % f['path']
+    return None
+
+
 def _policy_loads(d, root, paths):
     """The probe of kitlib.ownerfiles.apply for a request `d` that holds the PM repository's
     policy file (onboard.POLICY_PATH) among `paths`: why it refuses, or None (and None for any
-    other paths). The file in `root` must be this machine's machine config (locate()); every
-    approved path must be its signed base_blob at HEAD, so the hub never merges the file and
-    commits the approved bytes; and the machine config must load with the approved content
+    other paths, a group rules file among them). The file in `root` must be this machine's machine
+    config (locate()), and the machine config must load with the approved content
     (user.policy_problem, beside locate()'s local.json). Run before the commit point, so a file
-    that does not load is never committed."""
+    that does not load is never committed; _at_base has already held every path at its base."""
     import os
     from kitlib.config import user as kuser
-    from kitlib.git import cmd
     from . import onboard
     if onboard.POLICY_PATH not in paths:
         return None
@@ -242,10 +259,6 @@ def _policy_loads(d, root, paths):
         return 'not this machine\'s machine config (%s)' % loc.path
     content = None
     for f in d.get('files') or []:
-        r = cmd.call(['rev-parse', '--verify', '-q', 'HEAD:' + f['path']], root)
-        at_head = cmd.text(r.out).strip() if r.rc == 0 else None
-        if at_head != f.get('base_blob'):
-            return 'HEAD changed %s since the request: ask again' % f['path']
         if f['path'] == onboard.POLICY_PATH:
             content = f.get('content')
     if content is None:
@@ -298,7 +311,8 @@ def _applied(api, req, doc_id, d, decided):
             worktree, why = applier.worktree_for(root, branch)
     if worktree:
         done, why = applier.apply(worktree, branch, doc_id, d, key, now,
-                                  checks=(_narrowed, functools.partial(_policy_loads, d)))
+                                  checks=(_narrowed, functools.partial(_at_base, d),
+                                          functools.partial(_policy_loads, d)))
     if done is None:
         out = api.change(ap.COLLECTION, doc_id, pinned,
                          dict(decided, apply={'at': api.clock(), 'error': why}), req)

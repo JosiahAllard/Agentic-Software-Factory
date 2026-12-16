@@ -71,18 +71,34 @@ def repo_group(table, own, real, keep=None):
     a non-list value is no group; an entry `keep` refuses (default: one that is not a string) is
     dropped before `own` is looked for. [] when `own` is None or `table` is not an object.
     kitlib.guard.jail.group_tops and kitlib.landing.pinbump read a group here."""
+    out = {}
+    for _, listed in _groups_of(table, own, real, keep):
+        for r, p in listed.items():
+            out.setdefault(r, p)
+    out.pop(own, None)
+    return list(out.values())
+
+
+def group_names(table, own, real, keep=None):
+    """The names of the guard_repo_groups `table` groups that list `own` (as repo_group reads
+    them), sorted. [] when `own` is None or `table` is not an object. kitlib.hookrun.header serves
+    each one's rules."""
+    return sorted(name for name, _ in _groups_of(table, own, real, keep))
+
+
+def _groups_of(table, own, real, keep=None):
+    """(name, {real path: path as spelled}) for each group of `table` that lists `own`: the one
+    walk of repo_group and group_names."""
     if own is None or not isinstance(table, dict):
         return []
     keep = keep or (lambda p: isinstance(p, str))
-    out = {}
+    out = []
     for name, entries in table.items():
         ok = isinstance(entries, list) and not is_note(name)
         listed = {real(p): p for p in entries if keep(p)} if ok else {}
         if own in listed:
-            for r, p in listed.items():
-                out.setdefault(r, p)
-    out.pop(own, None)
-    return list(out.values())
+            out.append((name, listed))
+    return out
 
 
 def _toplevel(path):

@@ -25,6 +25,7 @@ Low-level design of `kitlib/ownerfiles` and `kitlib/delegations`. The high-level
 | `ownerfiles/approvals.py` | The approval record: the delta rule, verify, consume, spent, the 30-day life, the onboard entry |
 | `ownerfiles/request.py` | Building a request from a checkout (the CLI and the hub MCP tool call it) |
 | `ownerfiles/apply.py` | The hub's apply of an approved change on the request's branch in its linked worktree: checks, a commit on a private index (and the module page's commit after a map approval), the branch moved by compare-and-swap, files and index written, put back on a failure |
+| `ownerfiles/committed.py` | Whether an owner-only file is committed by the owner (or by the hub's apply) and unchanged, on git alone; the hub's answer only through the caller's `confirm`: the machine config's integrity line and the group rules the kit header serves (docs/hub-approvals.md "Group rules") |
 | `delegations/load.py`, `schema.py`, `place.py`, `run.py` | The list, its checks, where a run may act, running one operation |
 
 ## State

@@ -54,7 +54,7 @@ A reader of another repository's sha256-pinned feed folder (a published "build-k
 - Exit 0: every named file is listed and matches; stdout is `OK <n> files` and each path. Exit 1: stdout is `REFUSED: <reason>`; use nothing from the folder. Exit 2: a usage error, on stderr. Exit 130: Ctrl+C.
 - Refused: a pin that is not 64 lowercase hex, no `--file`, a missing or changed `SHA256SUMS`, a line that is not `<sha256>  <path>`, a path listed twice (compared casefolded), a named file that is unlisted, missing or changed, and a name that is not a plain `/` path (`..`, `\`, a drive, UNC, NUL, a `.` or empty segment, a trailing dot or space). A listed file nobody named is not read; a folder holding files `SHA256SUMS` does not list is the publisher's check.
 - Limits: a name outside the plain set (a space, say) is refused. A link or junction is followed and one that leaves the folder is refused, but a hostile link inside it is not looked for: the publisher is the only writer of the folder.
-- `python` (Python 3, standard library only) must be on PATH of the machine that runs the reader; the PowerShell scripts of a repo that ran none before gain that requirement.
+- A PowerShell caller needs `python` (Python 3, standard library only) on the PATH of the machine that runs it; the PowerShell scripts of a repo that ran none before gain that requirement. A Python caller runs the tool with its own interpreter (`sys.executable`).
 - PowerShell 5.1: no `2>&1` (5.1 turns a native command's stderr lines into error records); a refusal's reason is on stdout.
 
 ```powershell

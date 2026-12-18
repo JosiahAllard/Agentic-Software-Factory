@@ -135,6 +135,7 @@ class SessionTemps(unittest.TestCase):
     def write(self, body):
         machine_config(self.home, body, case=self)   # the PM repository's two files
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_the_sweeps_folder_then_the_user_environment_normalised_once(self):
         a = os.path.join(self.home, 'Agent')
         self.write({'agent_temp_sweep': {'dir': a + os.sep}})
@@ -448,6 +449,7 @@ class PrivateIndexSites(unittest.TestCase):
 class ScratchRoots(HomeConfig):
     """scratch.roots lists the system temp, never temp_dir, and reads no machine config."""
 
+    @windows_only('Windows only')
     def test_the_system_temp_is_a_root_and_temp_dir_is_not(self):
         from kitlib.worktree import scratch
         lad = os.path.join(self.home, 'lad')

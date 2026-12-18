@@ -75,11 +75,15 @@ class Folder(unittest.TestCase):
     def test_a_repo_key_is_the_folder_name_and_a_hash_of_the_common_dir(self):
         a = place.repo_key(r'C:\work\My.Repo\.git')
         self.assertRegex(a, r'^myrepo-[0-9a-f]{12}$')
-        self.assertEqual(place.repo_key(r'c:\WORK\my.repo\.GIT'), a)   # Windows ignores case
         self.assertNotEqual(place.repo_key(r'C:\other\My.Repo\.git'), a)
         self.assertRegex(place.repo_key(r'C:\remotes\proj.git'), r'^projgit-[0-9a-f]{12}$')
         self.assertRegex(place.repo_key(r'C:\x\%%%\.git'), r'^repo-[0-9a-f]{12}$')
         self.assertLessEqual(len(place.repo_key('C:\\x\\%s\\.git' % ('n' * 200))), 40 + 13)
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_a_repo_key_ignores_case(self):
+        a = place.repo_key(r'C:\work\My.Repo\.git')
+        self.assertEqual(place.repo_key(r'c:\WORK\my.repo\.GIT'), a)   # Windows ignores case
 
 
 if __name__ == '__main__':

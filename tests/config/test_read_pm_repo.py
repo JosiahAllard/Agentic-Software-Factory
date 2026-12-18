@@ -11,6 +11,7 @@ from unittest import mock
 from kitlib.config import pmdata
 from kitlib.config import ConfigError, user
 from tests.home import RECORD_ROOT, PM_REPO_FENCE_ENV, pm_repo, temp_home
+ABS = os.path.abspath(os.path.join(os.sep, 'q', 'ledger.md'))     # absolute where this runs
 RID = 'R-' + '9001'     # built, so tests/scrub sees no ruling id in this file
 
 
@@ -45,10 +46,10 @@ class KeySetsTest(unittest.TestCase):
 
 class TwoFilesTest(_PmRepo):
     def test_each_file_gives_its_own_keys(self):
-        self.write(self.policy, {'guard_mcp_prefix': 'mcp__x', 'temp_dir': 'Q:\\t'})
+        self.write(self.policy, {'guard_mcp_prefix': 'mcp__x', 'temp_dir': ABS})
         self.write(self.local, {'owner_email': 'owner@example.invalid', 'hub': {'port': 9001}})
         cfg = user.user_config(self.home)
-        self.assertEqual((cfg['guard_mcp_prefix'], cfg['temp_dir']), ('mcp__x', 'Q:\\t'))
+        self.assertEqual((cfg['guard_mcp_prefix'], cfg['temp_dir']), ('mcp__x', ABS))
         self.assertEqual((cfg['owner_email'], cfg['hub']), ('owner@example.invalid', {'port': 9001}))
         self.assertIsNone(cfg['ledger_path'])
 
@@ -127,16 +128,16 @@ class RelativeKeysTest(_PmRepo):
         self.assertEqual(cfg['ledger_dir'], os.path.join(self.pm, 'rulings'))
 
     def test_an_absolute_value_is_kept(self):
-        self.write(self.policy, {'ledger_path': 'Q:\\ledger.md'})
-        self.assertEqual(user.user_config(self.home)['ledger_path'], 'Q:\\ledger.md')
+        self.write(self.policy, {'ledger_path': ABS})
+        self.assertEqual(user.user_config(self.home)['ledger_path'], ABS)
 
     def test_another_path_key_written_relative_is_still_refused(self):
         self.write(self.policy, {'temp_dir': 'temp'})
         self.refused('temp_dir must be an absolute path')
 
     def test_resolved_leaves_other_keys_and_empty_values_alone(self):
-        got = user.resolved({'ledger_path': 'a.md', 'temp_dir': 'b', 'ledger_dir': ''}, 'Q:\\pm')
-        self.assertEqual(got, {'ledger_path': 'Q:\\pm\\a.md', 'temp_dir': 'b', 'ledger_dir': ''})
+        got = user.resolved({'ledger_path': 'a.md', 'temp_dir': 'b', 'ledger_dir': ''}, os.path.dirname(ABS))
+        self.assertEqual(got, {'ledger_path': os.path.join(os.path.dirname(ABS), 'a.md'), 'temp_dir': 'b', 'ledger_dir': ''})
 
     def test_a_home_file_keeps_relative_paths_refused(self):
         h = os.path.join(self.home, user.DIR_NAME, user.FILE_NAME)
@@ -333,7 +334,7 @@ class PolicyProblemTest(_PmRepo):
     def test_it_reads_local_json_and_never_the_policy_file(self):
         self.write(self.policy, '{')                        # the file on disk does not load
         self.write(self.local, {'guard_mcp_prefix': 'mcp__x'})  # a policy key in local.json
-        why = user.policy_problem(json.dumps({'temp_dir': 'Q:\\t'}), user.locate(self.home))
+        why = user.policy_problem(json.dumps({'temp_dir': ABS}), user.locate(self.home))
         self.assertIn('guard_mcp_prefix belongs in %s' % self.policy, why)
 
     def test_a_given_policy_reads_as_the_file_does(self):

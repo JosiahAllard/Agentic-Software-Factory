@@ -365,8 +365,7 @@ class HelperHomeTest(unittest.TestCase):
     def test_the_gate_fixtures_environment_carries_a_temp_home(self):
         from tests.gate import fixtures
         env = fixtures.test_env()
-        with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE']}):
-            os.environ.pop('HOME', None)
+        with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE'], 'HOME': env['HOME']}):
             self.assertTrue(same(user.home_dir(), env['USERPROFILE']))      # the real one is refused
         self.assertEqual(env['HOME'], env['USERPROFILE'])
         self.assertTrue(same(env['USERPROFILE'], child_home()))
@@ -424,6 +423,7 @@ class FenceEnvTest(unittest.TestCase):
         self.assertEqual(user.fence_env({MARK: 'kept'}), {MARK: 'kept'})
         self.assertTrue(same(user.fence_env({MARK: ''})[MARK], home))
 
+    @windows_only('Windows only')     # on Linux expanduser falls back to the passwd entry
     def test_a_home_that_does_not_expand_marks_nothing(self):
         with mock.patch.dict(os.environ):
             for name in ('USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH'):

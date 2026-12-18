@@ -10,6 +10,7 @@ import unittest
 from kitlib.guard import commands as cm
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import shell as sh
+from tests.platforms import WINDOWS
 
 from . import world as W
 from .claudehost import decide
@@ -32,10 +33,12 @@ class RunDir(unittest.TestCase):
         return [cm.invocation(c) for c in parsed.commands if c.text == text][0]
 
     def test_the_workdir_is_where_the_program_runs(self):
-        inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory C:\\m")
-        self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase('C:\\m'))
-        inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory sub")
-        self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase('C:\\w\\sub'))
+        # absolute folders of the platform: the command's folder and the workdir
+        here, there = ('C:\\w', 'C:\\m') if WINDOWS else ('/w', '/m')
+        inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory %s" % there, here)
+        self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase(there))
+        inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory sub", here)
+        self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase(os.path.join(here, 'sub')))
 
     def test_no_workdir_is_the_command_s_directory(self):
         self.assertEqual(cm.run_dir(self.inv("Start-Process git -ArgumentList 'status'")), 'C:\\w')

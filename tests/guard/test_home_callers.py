@@ -13,9 +13,11 @@ from kitlib.guard import commands_nested as cn
 from kitlib.guard import rolepolicy, rules
 from kitlib.guard import shell as sh
 from tests.home import fence_decoy
+from tests.platforms import WINDOWS
 
-CWD = 'D:\\w'
-GIVEN = 'C:\\given-home'
+# absolute on the platform: a drive path on Windows, a `/` path on Linux
+CWD = 'D:\\w' if WINDOWS else '/w'
+GIVEN = 'C:\\given-home' if WINDOWS else '/given-home'
 
 
 def same(a, b):
@@ -34,13 +36,13 @@ class HomeCallers(unittest.TestCase):
 
     def test_git_dash_c_tilde_is_the_parsed_home(self):
         inv = cm.invocation(cn.read('git -C ~/repo status', sh.BASH, CWD, home=GIVEN).commands[0])
-        self.assertTrue(same(cg.git_call(inv).dir, GIVEN + '\\repo'))
+        self.assertTrue(same(cg.git_call(inv).dir, os.path.join(GIVEN, 'repo')))
         with self.assertRaises(kuser.HomeFenced):       # read() asks git_call too (expand)
             cn.read('git -C ~/repo status', sh.BASH, CWD)
 
     def test_an_edit_of_a_tilde_path_is_under_the_given_home(self):
         action = SimpleNamespace(path='~/x.txt')
-        self.assertTrue(same(rolepolicy.edit_path(action, CWD, GIVEN), GIVEN + '\\x.txt'))
+        self.assertTrue(same(rolepolicy.edit_path(action, CWD, GIVEN), os.path.join(GIVEN, 'x.txt')))
         with self.assertRaises(kuser.HomeFenced):
             rolepolicy.edit_path(action, CWD)
 

@@ -24,6 +24,7 @@ from kitlib.guard import refusal_log
 from kitlib.host import Action, Decision
 from tests.gitfixture import TempRepo, fixture_parent, rmtree
 from tests.home import machine_config, pm_repo, temp_home
+from tests.platforms import windows_only
 
 NOW = datetime.datetime(2026, 10, 20, 9, 8, 7, tzinfo=datetime.timezone.utc)
 SECRET_PATH = 'D:\\private\\notes\\journal.txt'
@@ -177,10 +178,15 @@ class RepoName(unittest.TestCase):
         repo = TempRepo()
         self.addCleanup(repo.cleanup)
         self.assertEqual(self.name(repo.root, {'USERPROFILE': repo.root + os.sep}), '-')
-        self.assertEqual(self.name(repo.root, {'USERPROFILE': repo.root.upper()}), '-')
         self.assertEqual(self.name(repo.root, {'USERNAME': 'Repo'}), '-')
         self.assertEqual(self.name(repo.root, {'USERPROFILE': repo.base, 'USERNAME': 'someone'}), 'repo',
                          "a checkout inside the profile folder keeps its own name")
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_the_profile_folder_in_another_case_is_missing(self):
+        repo = TempRepo()
+        self.addCleanup(repo.cleanup)
+        self.assertEqual(self.name(repo.root, {'USERPROFILE': repo.root.upper()}), '-')
 
 
 class Record(unittest.TestCase):

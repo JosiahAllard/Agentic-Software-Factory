@@ -6,6 +6,7 @@ import os
 import unittest
 
 from kitlib.guard import delegfile
+from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
@@ -56,10 +57,15 @@ class HubTokenFolder(Hub):
         home = W.fwd(self.w.home)
         for shell, line in ((bash, 'cat ~/.pm-kit/hub/o\\</../../x'),
                             (bash, 'cat %s/.pm-kit/hub/o\\<' % home),
-                            (bash, 'cat "%s/.pm-kit/hub/o>"' % home),
-                            (ps, 'gc "%s\\.pm-kit\\hub\\o<\\..\\..\\x"' % self.w.home)):
+                            (bash, 'cat "%s/.pm-kit/hub/o>"' % home)):
             with self.subTest(line=line):
                 self.denied(lambda sub, shell=shell, line=line: shell(line, self.w.wt, sub), 'hub-secrets')
+
+    @windows_only('DOS wildcards < and > are Windows only')
+    def test_a_dos_wildcard_after_the_token_folder_in_powershell_is_in_it(self):
+        line = 'gc "%s\\.pm-kit\\hub\\o<\\..\\..\\x"' % self.w.home
+        with self.subTest(line=line):
+            self.denied(lambda sub: ps(line, self.w.wt, sub), 'hub-secrets')
 
     def test_the_same_star_form_is_refused(self):
         self.denied(lambda sub: bash('cat ~/.pm-kit/hub/o*/../../x', self.w.wt, sub), 'hub-secrets')

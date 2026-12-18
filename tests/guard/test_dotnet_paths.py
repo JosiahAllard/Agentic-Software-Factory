@@ -3,15 +3,21 @@ like; rules.net_writes, rules.write_targets): a literal absolute path is judged 
 a relative one where the PowerShell location puts it and, for an agent session, refused as well
 (rules.net_process_dir; tests/guard/test_dotnet_relative_write.py), a computed one as a cmdlet's
 computed target is, and any other path (driveless, a share, one the guard does not read) is not
-placed, so it is refused outside a worktree; reads are left alone."""
+placed, so it is refused outside a worktree; reads are left alone.
+
+A row's `{sep}` is the platform's separator (`\\` on Windows, so its text there is as before): a .NET
+path on Linux is separated by `/` only."""
+import os
 import unittest
 
 from kitlib.guard import context
+from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}     # a jailed main session: it may edit a main checkout
+NT_FORMS = 'NT namespace, device, share and stream paths are Windows path forms'
 
 
 class Base(unittest.TestCase):
@@ -20,7 +26,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.w.cleanup)
 
     def run_ps(self, text, cwd=None, env=None, sub=True):
-        text = text.format(main=self.w.main, wt=self.w.wt)
+        text = text.format(main=self.w.main, wt=self.w.wt, sep=os.sep)
         return decide(W.ps(text, cwd or self.w.wt, sub), self.w.ctx(environ=env or {}))
 
     def denied(self, d, rule):
@@ -87,28 +93,28 @@ class Absolute(Base):
         self.allowed(self.run_ps("[IO.File]::WriteAllText(\"{wt}/x.txt\", 'y')"))
 
     def test_net_literal_worktree_path_from_main_cwd_passes(self):
-        for text in (r"[IO.File]::WriteAllText('{wt}\x.txt', 'y')", r"[IO.Directory]::CreateDirectory('{wt}\d')",
-                     r"[IO.File]::Copy('{main}\a.txt', '{wt}\b.txt', $true)",
-                     r"$s = [IO.StreamWriter]::new('{wt}\x.txt')"):
+        for text in ("[IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')", "[IO.Directory]::CreateDirectory('{wt}{sep}d')",
+                     "[IO.File]::Copy('{main}{sep}a.txt', '{wt}{sep}b.txt', $true)",
+                     "$s = [IO.StreamWriter]::new('{wt}{sep}x.txt')"):
             with self.subTest(text=text):
                 self.allowed(self.run_ps(text, cwd=self.w.main))
 
     def test_into_the_main_checkout_from_a_worktree(self):
-        d = self.denied(self.run_ps(r"[IO.File]::WriteAllText('{main}\x.txt', 'y')"), 'main-checkout')
+        d = self.denied(self.run_ps("[IO.File]::WriteAllText('{main}{sep}x.txt', 'y')"), 'main-checkout')
         self.assertIn('is in the main checkout', d.reason)
 
     def test_copy_writes_its_destination_only(self):
-        self.allowed(self.run_ps(r"[IO.File]::Copy('{main}\a.txt', '{wt}\b.txt', $true)"))
-        self.denied(self.run_ps(r"[IO.File]::Copy('{wt}\a.txt', '{main}\b.txt')"), 'main-checkout')
+        self.allowed(self.run_ps("[IO.File]::Copy('{main}{sep}a.txt', '{wt}{sep}b.txt', $true)"))
+        self.denied(self.run_ps("[IO.File]::Copy('{wt}{sep}a.txt', '{main}{sep}b.txt')"), 'main-checkout')
         # a relative source is read from the process's directory: refused, both paths made absolute
-        d = self.denied(self.run_ps(r"[IO.File]::Copy('a.txt', '{wt}\b.txt')"), 'write-jail')
+        d = self.denied(self.run_ps("[IO.File]::Copy('a.txt', '{wt}{sep}b.txt')"), 'write-jail')
         self.assertEqual(d.instead, '[IO.File]::Copy("{0}/a.txt", "{0}/b.txt")'.format(W.fwd(self.w.wt)))
         self.allowed(self.run_ps(d.instead))
-        self.denied(self.run_ps(r"[IO.File]::Copy('{wt}\a.txt', 'b.txt')"), 'write-jail')
-        self.denied(self.run_ps(r"[IO.File]::Copy('{wt}\a.txt', 'b.txt')", cwd=self.w.main), 'main-checkout')
+        self.denied(self.run_ps("[IO.File]::Copy('{wt}{sep}a.txt', 'b.txt')"), 'write-jail')
+        self.denied(self.run_ps("[IO.File]::Copy('{wt}{sep}a.txt', 'b.txt')", cwd=self.w.main), 'main-checkout')
 
     def test_move_writes_both(self):
-        self.denied(self.run_ps(r"[IO.File]::Move('{main}\a.txt', '{wt}\b.txt')"), 'main-checkout')
+        self.denied(self.run_ps("[IO.File]::Move('{main}{sep}a.txt', '{wt}{sep}b.txt')"), 'main-checkout')
 
     def test_replace_with_no_backup(self):
         self.allowed(self.run_ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', $null)"))
@@ -212,15 +218,15 @@ class ParseEdges(Base):
     literals it read are still judged. A second call on the line is read on its own."""
 
     def test_a_braced_variable_in_a_single_quoted_string(self):
-        self.denied(self.run_ps("[IO.File]::Copy('{wt}\\s${{a', '{main}\\x')"), 'main-checkout')
-        self.allowed(self.run_ps("[IO.File]::Copy('{wt}\\s${{a', '{wt}\\x')"))
-        self.denied(self.run_ps("[IO.File]::Copy('{wt}\\s${{a', '{wt}\\x')", cwd=self.w.main), 'unplaced')
+        self.denied(self.run_ps("[IO.File]::Copy('{wt}{sep}s${{a', '{main}{sep}x')"), 'main-checkout')
+        self.allowed(self.run_ps("[IO.File]::Copy('{wt}{sep}s${{a', '{wt}{sep}x')"))
+        self.denied(self.run_ps("[IO.File]::Copy('{wt}{sep}s${{a', '{wt}{sep}x')", cwd=self.w.main), 'unplaced')
 
     def test_a_braced_variable_after_a_backtick(self):
-        self.denied(self.run_ps("[IO.File]::Copy(\"{wt}\\s`${{a\", '{main}\\x')"), 'main-checkout')
+        self.denied(self.run_ps("[IO.File]::Copy(\"{wt}{sep}s`${{a\", '{main}{sep}x')"), 'main-checkout')
 
     def test_beside_a_second_call(self):
-        self.denied(self.run_ps("[IO.File]::Copy(${{a'}}, '{wt}\\ok') + [IO.File]::Delete('{main}\\x')"),
+        self.denied(self.run_ps("[IO.File]::Copy(${{a'}}, '{wt}{sep}ok') + [IO.File]::Delete('{main}{sep}x')"),
                     'main-checkout')
 
 
@@ -235,9 +241,9 @@ class ProcessDirectory(Base):
                 self.allowed(self.run_ps("Set-Location '{wt}'; " + text, cwd=self.w.main))
 
     def test_a_placed_write_is_judged_where_it_points(self):
-        self.allowed(self.run_ps("Set-Location '{wt}'; [IO.File]::WriteAllText('{wt}\\x.txt', 'y')",
+        self.allowed(self.run_ps("Set-Location '{wt}'; [IO.File]::WriteAllText('{wt}{sep}x.txt', 'y')",
                                  cwd=self.w.main))
-        self.denied(self.run_ps("Set-Location '{wt}'; [IO.File]::WriteAllText('{main}\\x.txt', 'y')",
+        self.denied(self.run_ps("Set-Location '{wt}'; [IO.File]::WriteAllText('{main}{sep}x.txt', 'y')",
                                 cwd=self.w.main), 'main-checkout')
 
     def test_a_nested_shell_is_judged_at_its_location(self):
@@ -254,6 +260,7 @@ class DevicePaths(Base):
     def share(self, path):
         return '\\\\localhost\\%s$%s' % (path[0], path[2:])
 
+    @windows_only(NT_FORMS)
     def test_a_device_path(self):
         for text in (r"[IO.File]::WriteAllText('\\?\{main}\x.txt', 'y')",
                      r"[IO.File]::WriteAllText('\\.\{main}\x.txt', 'y')",
@@ -288,16 +295,16 @@ class Constructors(Base):
     """A StreamWriter or FileStream opened on a path ([IO.StreamWriter]::new, New-Object) is a .NET
     write as a File call is, by its first argument."""
 
-    INTO_MAIN = (r"$s = [IO.StreamWriter]::new('{main}\x.txt')",
-                 r"[System.IO.FileStream]::new('{main}\x.txt', 'Create').Close()",
-                 r"$s = New-Object IO.StreamWriter('{main}\x.txt')",
-                 r"$s = New-Object System.IO.StreamWriter {main}\x.txt -ErrorAction Stop",
-                 r"$s = New-Object -TypeName System.IO.FileStream -ArgumentList '{main}\x.txt', 'Create'",
-                 r"$s = New-Object -ArgumentList '{main}\x.txt' -TypeName IO.StreamWriter",
-                 r"$s = New-Object IO.FileStream -Args @('{main}\x.txt', 'Create')",
-                 r"$f = [IO.FileStream]::new('{main}\x.txt', 'Open', 'Read', 'None', 4096, 'DeleteOnClose')",
-                 r"$f = New-Object IO.FileStream('{main}\x.txt', [IO.FileMode]::Open, [IO.FileAccess]::Read, "
-                 r"[IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)")
+    INTO_MAIN = ("$s = [IO.StreamWriter]::new('{main}{sep}x.txt')",
+                 "[System.IO.FileStream]::new('{main}{sep}x.txt', 'Create').Close()",
+                 "$s = New-Object IO.StreamWriter('{main}{sep}x.txt')",
+                 "$s = New-Object System.IO.StreamWriter {main}{sep}x.txt -ErrorAction Stop",
+                 "$s = New-Object -TypeName System.IO.FileStream -ArgumentList '{main}{sep}x.txt', 'Create'",
+                 "$s = New-Object -ArgumentList '{main}{sep}x.txt' -TypeName IO.StreamWriter",
+                 "$s = New-Object IO.FileStream -Args @('{main}{sep}x.txt', 'Create')",
+                 "$f = [IO.FileStream]::new('{main}{sep}x.txt', 'Open', 'Read', 'None', 4096, 'DeleteOnClose')",
+                 "$f = New-Object IO.FileStream('{main}{sep}x.txt', [IO.FileMode]::Open, [IO.FileAccess]::Read, "
+                 "[IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)")
 
     def test_into_the_main_checkout(self):
         for text in self.INTO_MAIN:
@@ -313,19 +320,19 @@ class Constructors(Base):
     def test_net_readonly_filestream_counts_as_write(self):
         # a FileStream opened Open, Read writes nothing, but the guard counts it (docs/guard-rules.md
         # "Shell writes", stricter): allowed before
-        for text in (r"$f = [IO.FileStream]::new('{main}\x.txt', 'Open', 'Read')",
-                     r"$f = [IO.FileStream]::new('{main}\x.txt', 'Open', 'Read', 'ReadWrite', 4096)",
-                     r"$f = New-Object IO.FileStream('{main}\x.txt', [IO.FileMode]::Open, [IO.FileAccess]::Read)"):
+        for text in ("$f = [IO.FileStream]::new('{main}{sep}x.txt', 'Open', 'Read')",
+                     "$f = [IO.FileStream]::new('{main}{sep}x.txt', 'Open', 'Read', 'ReadWrite', 4096)",
+                     "$f = New-Object IO.FileStream('{main}{sep}x.txt', [IO.FileMode]::Open, [IO.FileAccess]::Read)"):
             with self.subTest(text=text):
                 self.denied(self.run_ps(text), 'main-checkout')
                 self.allowed(self.run_ps(text.replace('{main}', '{wt}')))
 
     def test_net_constructor_argument_indexed(self):
         # the first argument is the path; an append flag or an encoding after it is not a path
-        self.denied(self.run_ps(r"$s = [IO.StreamWriter]::new('{main}\x.txt', $true, [Text.Encoding]::UTF8)"),
+        self.denied(self.run_ps("$s = [IO.StreamWriter]::new('{main}{sep}x.txt', $true, [Text.Encoding]::UTF8)"),
                     'main-checkout')
-        self.allowed(self.run_ps(r"$s = [IO.StreamWriter]::new('{wt}\x.txt', $true, [Text.Encoding]::UTF8)"))
-        self.allowed(self.run_ps(r"$s = New-Object IO.StreamWriter('{wt}\x.txt', $true)", cwd=self.w.main))
+        self.allowed(self.run_ps("$s = [IO.StreamWriter]::new('{wt}{sep}x.txt', $true, [Text.Encoding]::UTF8)"))
+        self.allowed(self.run_ps("$s = New-Object IO.StreamWriter('{wt}{sep}x.txt', $true)", cwd=self.w.main))
 
     def test_a_relative_or_computed_path(self):
         for text, rule, here in (("$s = [IO.StreamWriter]::new('x.txt')", 'main-checkout', 'write-jail'),
@@ -405,6 +412,7 @@ class LockedMain(Base):
         self.allowed(self.run_ps("Set-Location '{wt}'; [IO.File]::WriteAllText.Invoke('x.txt', 'y')",
                                  cwd=self.w.main, sub=False))
 
+    @windows_only(NT_FORMS)
     def test_a_device_path_or_a_share(self):
         share = '\\\\localhost\\%s$%s' % (self.w.main[0], self.w.main[2:])
         # a device path names the main checkout, from anywhere; a share is a path the guard cannot
@@ -423,10 +431,15 @@ class LoosenedEdges(Base):
     it): a path that climbs out of the worktree is judged where it lands, and one written after a
     move to a location the line computes is a write the guard cannot place, never a plain allow."""
 
-    CLIMBS = (r"[IO.File]::WriteAllText('..\..\..\x.txt', 'y')", r"[IO.File]::WriteAllText('../../../x.txt', 'y')",
-              r"[IO.File]::WriteAllText('sub\..\..\..\..\x.txt', 'y')", r"[IO.File]::WriteAllText('..\x.txt', 'y')",
-              r"[IO.Directory]::CreateDirectory('..\..\..\d')", r"[IO.File]::Copy('a.txt', '..\..\..\b.txt')",
-              r"$s = [IO.StreamWriter]::new('..\..\..\x.txt')",
+    # a .NET path's separator is the platform's; the Set-Location row keeps PowerShell's `\` on
+    # every platform (the B1 row of KIT-LINUX-GUARD-HOLES)
+    CLIMBS = ("[IO.File]::WriteAllText('..{sep}..{sep}..{sep}x.txt', 'y')",
+              r"[IO.File]::WriteAllText('../../../x.txt', 'y')",
+              "[IO.File]::WriteAllText('sub{sep}..{sep}..{sep}..{sep}..{sep}x.txt', 'y')",
+              "[IO.File]::WriteAllText('..{sep}x.txt', 'y')",
+              "[IO.Directory]::CreateDirectory('..{sep}..{sep}..{sep}d')",
+              "[IO.File]::Copy('a.txt', '..{sep}..{sep}..{sep}b.txt')",
+              "$s = [IO.StreamWriter]::new('..{sep}..{sep}..{sep}x.txt')",
               r"Set-Location ..\..\..; [IO.File]::WriteAllText('x.txt', 'y')")
     UNKNOWN = (r"cd $x; [IO.File]::WriteAllText('x.txt', 'y')", r"Set-Location $x; [IO.File]::WriteAllText('x.txt', 'y')",
                r"Push-Location $x; [IO.File]::WriteAllText('x.txt', 'y')",

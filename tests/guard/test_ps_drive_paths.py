@@ -12,6 +12,7 @@ import unittest
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import context
 from kitlib.guard import shell as sh
+from tests.platforms import WINDOWS, windows_only
 
 from . import world as W
 from .claudehost import decide
@@ -157,7 +158,7 @@ class IntoMain(Base):
 
     def test_root_search_through_filesystem_provider(self):
         drive = os.path.splitdrive(self.w.base)[0]
-        self.denied(self.run_ps('Get-ChildItem FileSystem::%s\\ -Recurse' % drive), 'root-search')
+        self.denied(self.run_ps('Get-ChildItem FileSystem::%s%s -Recurse' % (drive, os.sep)), 'root-search')
 
 
 class ModuleQualifiedLocation(Base):
@@ -855,6 +856,7 @@ class Unchanged(Base):
             with self.subTest(text):
                 self.allowed(self.run_ps(text))
 
+    @windows_only('drive letters are Windows only')
     def test_missing_one_letter_drive_still_refused(self):
         letter = missing_drive()
         self.denied(self.run_ps('New-Item %s:\\x.txt' % letter), 'write-jail')
@@ -885,26 +887,32 @@ class Unchanged(Base):
 class ResolvePath(unittest.TestCase):
     """shell.resolve_path and shell.ps_unplaceable on their own."""
 
-    CWD = 'C:\\w\\wt'
+    # the platform's absolute forms: the location, an absolute path and that path with `/`
+    CWD, ABS, ABS_FWD = ('C:\\w\\wt', 'C:\\m\\x', 'C:/m/x') if WINDOWS else ('/w/wt', '/m/x', '/m/x')
+
+    def in_cwd(self, *parts):
+        # joined by hand: os.path.join on Windows reads the `a:` of `a:b` as a drive
+        return os.sep.join((self.CWD,) + parts)
 
     def test_bash_and_cmd_unchanged(self):
+        main = 'Main:' + os.sep + 'x'
         for shell in (None, sh.BASH, sh.CMD):
             with self.subTest(shell):
-                self.assertEqual(sh.resolve_path('FileSystem::C:\\m\\x', self.CWD, shell),
-                                 'C:\\w\\wt\\FileSystem::C:\\m\\x')
-                self.assertEqual(sh.resolve_path('Main:\\x', self.CWD, shell), 'C:\\w\\wt\\Main:\\x')
-                self.assertEqual(sh.resolve_path('C::x', self.CWD, shell), None)
-                self.assertEqual(sh.resolve_path('C:\\m\\x', self.CWD, shell), 'C:\\m\\x')
+                self.assertEqual(sh.resolve_path('FileSystem::' + self.ABS, self.CWD, shell),
+                                 self.in_cwd('FileSystem::' + self.ABS))
+                self.assertEqual(sh.resolve_path(main, self.CWD, shell), self.in_cwd(main))
+                # a drive and a colon on Windows; on Linux a name in the location
+                self.assertEqual(sh.resolve_path('C::x', self.CWD, shell), None if WINDOWS else self.in_cwd('C::x'))
+                self.assertEqual(sh.resolve_path(self.ABS, self.CWD, shell), self.ABS)
 
     def test_powershell(self):
         cases = {
-            'FileSystem::C:\\m\\x': 'C:\\m\\x',
-            'filesystem::C:/m/x': 'C:\\m\\x',
-            'Microsoft.PowerShell.Core\\FileSystem::C:\\m\\x': 'C:\\m\\x',
-            'FileSystem::\\\\srv\\share\\x': '\\\\srv\\share\\x',
+            'FileSystem::' + self.ABS: self.ABS,
+            'filesystem::' + self.ABS_FWD: self.ABS,
+            'Microsoft.PowerShell.Core\\FileSystem::' + self.ABS: self.ABS,
             # relative: read from the location, as a .NET path is (B17, cut)
-            'FileSystem::x.txt': 'C:\\w\\wt\\x.txt',
-            'FileSystem::sub\\x.txt': 'C:\\w\\wt\\sub\\x.txt',
+            'FileSystem::x.txt': self.in_cwd('x.txt'),
+            'FileSystem::' + os.path.join('sub', 'x.txt'): self.in_cwd('sub', 'x.txt'),
             'FileSystem::C:x': None,
             'FileSystem::': None,
             'Other.Module\\FileSystem::C:\\m\\x': None,
@@ -912,17 +920,27 @@ class ResolvePath(unittest.TestCase):
             'Main:\\x': None,
             'Temp:\\x': None,
             'env:FOO': None,
-            'C:x': None,                            # one-letter drive-relative: as before
-            'C:\\m\\x': 'C:\\m\\x',
-            'x.txt': 'C:\\w\\wt\\x.txt',
-            '.\\a:b': 'C:\\w\\wt\\a:b',
-            '\\\\srv\\share\\x': '\\\\srv\\share\\x',
+            # one-letter drive-relative: as before; on Linux a name in the location
+            'C:x': None if WINDOWS else self.in_cwd('C:x'),
+            self.ABS: self.ABS,
+            'x.txt': self.in_cwd('x.txt'),
+            '.' + os.sep + 'a:b': self.in_cwd('a:b'),
             # a separator before the provider: still the provider path
-            '\\FileSystem::C:\\m\\x': 'C:\\m\\x',
-            '/FileSystem::C:/m/x': 'C:\\m\\x',
-            '\\Microsoft.PowerShell.Core\\FileSystem::C:\\m\\x': 'C:\\m\\x',
-            '\\FileSystem::x.txt': 'C:\\w\\wt\\x.txt',
+            '\\FileSystem::' + self.ABS: self.ABS,
+            '/FileSystem::' + self.ABS_FWD: self.ABS,
+            '\\Microsoft.PowerShell.Core\\FileSystem::' + self.ABS: self.ABS,
+            '\\FileSystem::x.txt': self.in_cwd('x.txt'),
             '\\Registry::HKCU\\x': None,
+        }
+        for text, want in cases.items():
+            with self.subTest(text):
+                self.assertEqual(sh.resolve_path(text, self.CWD, sh.PS), want)
+
+    @windows_only('NT namespace, device, share and stream paths are Windows path forms')
+    def test_powershell_shares_and_streams(self):
+        cases = {
+            'FileSystem::\\\\srv\\share\\x': '\\\\srv\\share\\x',
+            '\\\\srv\\share\\x': '\\\\srv\\share\\x',
             # the stream of a file in a folder the text names: a file, not a provider
             '.\\x.txt::$DATA': 'C:\\w\\wt\\x.txt::$DATA',
             '..\\x.txt::$DATA': 'C:\\w\\x.txt::$DATA',

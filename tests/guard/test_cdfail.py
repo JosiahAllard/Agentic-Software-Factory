@@ -9,11 +9,15 @@ import unittest
 from kitlib import guard
 from kitlib.guard import cdfail, rules
 from kitlib.guard import shell as s
+from tests.platforms import WINDOWS
 
 from . import world as W
 from .claudehost import action
 
 CWD = 'D:\\w'
+# CWD as an absolute path of the platform, for the rows that place a folder against it: on
+# Windows CWD itself, which Git Bash names /d/w; on Linux /d/w
+PLACED_CWD = CWD if WINDOWS else '/d/w'
 
 
 def gits(text, sh, cwd=CWD):
@@ -53,8 +57,8 @@ class Track(unittest.TestCase):
                 self.assertEqual(alts(line, s.PS), {'a': (CWD,)})
 
     def test_a_missing_literal_folder_may_fail(self):
-        a, = gits('cd /d/w/missing; git a', s.BASH)
-        self.assertEqual((a.cwd, a.cwd_alt), (CWD + '\\missing', (CWD,)))
+        a, = gits('cd /d/w/missing; git a', s.BASH, PLACED_CWD)
+        self.assertEqual((a.cwd, a.cwd_alt), (os.path.join(PLACED_CWD, 'missing'), (PLACED_CWD,)))
 
     def test_a_cd_that_cannot_fail_clears_the_other_folders(self):
         t = tempfile.mkdtemp()
@@ -64,9 +68,9 @@ class Track(unittest.TestCase):
         self.assertIsNotNone(b.cwd)
 
     def test_a_relative_cd_moves_each_other_folder(self):
-        a, = gits('cd "$S"; cd sub; git a', s.BASH)
+        a, = gits('cd "$S"; cd sub; git a', s.BASH, PLACED_CWD)
         self.assertIsNone(a.cwd)
-        self.assertEqual(sorted(a.cwd_alt), sorted([CWD, CWD + '\\sub']))
+        self.assertEqual(sorted(a.cwd_alt), sorted([PLACED_CWD, os.path.join(PLACED_CWD, 'sub')]))
 
     def test_a_subshell_drops_what_a_cd_inside_it_held(self):
         a, b = gits('(cd "$S"; git a); git b', s.BASH)

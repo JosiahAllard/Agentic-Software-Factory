@@ -18,6 +18,11 @@ take (top_only); every other row is this check's, as the session.
   lead_price_form(role, verb, rid, given, rec, facts)
                                 the usage text (CLEAR_FORM, PRICE_BY_FORM) for a lead's move of
                                 the owner's price that passes once it names `priority_by`, or None
+  lead_until_form(role, verb, rid, given, rec, facts)
+                                the usage text naming the owner-event form for a lead's
+                                `block --on owner --until C` refused only because C is not one,
+                                or None
+  hand_owner_hold(rec)          True when `rec` is held on the owner by hand (no `until: owner`)
   own_pull(rec, branch)         the OWN_PULL fact: `rec` is pulled by `branch`
   cli_role(environ, tree)       the role of the session tools/backlog.py runs in
   unowned(tree)                 why an unmarked session is not the owner's, or None
@@ -512,6 +517,45 @@ def lead_price_form(role, verb, rid, given, rec, facts=()):
     return form % rid
 
 
+def hand_owner_hold(rec):
+    """True when `rec` is held on the owner with no `until: owner` line: a hold set by hand,
+    which only the owner, or the hub's legacy step (plan_bind), gives an end."""
+    return 'owner' in rec.all('blocked_on') and \
+        not any(condmod.split(v)[0] == 'owner' for v in rec.all('until'))
+
+
+UNTIL_FORMS = ', '.join('`%s`' % (condmod.OWNER_FORMS[k] % ('%s-<n>' % k)) for k in 'TQA')
+
+
+def lead_until_form(role, verb, rid, given, rec, facts=()):
+    """The usage text for a `block --on owner --until C` `role` may not take because C is not an
+    owner-event form a lead may set (lead_until) but may once it is one, or None. `C` is a str,
+    or True (given but not a readable condition: blank, empty, a non-string). Only a present
+    record that plan_block takes (any state, not held on the owner by hand, which plan_block
+    refuses to a lead whatever the form) gets it: an id the store lacks gets the plain role refusal (the role
+    check runs before the plan's NOT FOUND), and a role still refused with a form (a worker)
+    keeps its refusal. A bare `T-n done`, `Q-n answered` or
+    `A-n decided` names its exact form, any other text the three. It promises the form only: a
+    pulled record also needs `--reason`, and a live holder still ends at stop_pull."""
+    until = given.get('until')
+    if verb != 'block' or rec is None or isinstance(rec, _Absent) or \
+            not (until is True or isinstance(until, str)) or \
+            until is not True and lead_until(until) or hand_owner_hold(rec):
+        return None
+    if refusal(role, sort(verb, dict(given, until='todo:T-1 done'), rec), facts) is not None:
+        return None
+    words = until.split() if until is not True else ()
+    form = condmod.owner_form(words[0]) if len(words) == 2 else None
+    form = form if form and form.endswith(' ' + words[1]) and lead_until(form) else None
+    ask = '' if rec.has('owner_ask') or given.get('owner_ask') else ' --owner-ask "<ask>"'
+    why = ' --reason "<why>"' if rec.get('state') == 'pulled' else ''
+    return ('`block %s --on owner --until %s` is not an owner-event form a lead may set, so it is '
+            'the owner\'s row (the backlog action `unblock-owner`). Instead: block %s --on owner '
+            '--until %s%s%s%s' % (rid, '"%s"' % until if until is not True else '<C>', rid,
+                                  '"%s"' % form if form else '"<form>"', ask, why,
+                                  '' if form else ', where <form> is one of %s' % UNTIL_FORMS))
+
+
 def check(req, ctx, snap, environ=None, tree=None):
     """The write's check before it plans (kitlib.backlog.write.run): Refusal when the session's
     role (cli_role) may not take a row the Request `req` sorts into. `snap` (None for catch-up)
@@ -536,7 +580,8 @@ def check(req, ctx, snap, environ=None, tree=None):
             facts = (roles.OWN_PULL,)
     text = role_refusal(role, rows, environ, tree, facts)
     if text:
-        form = lead_price_form(role, req.verb, rid, given, read, facts)
+        form = lead_price_form(role, req.verb, rid, given, read, facts) or \
+            lead_until_form(role, req.verb, rid, given, rec, facts)
         if form:
             raise Usage(form)
         raise Refusal(text)

@@ -137,6 +137,7 @@ class LeadUntilOnOwner(unittest.TestCase):
     run_tool = test_policy.CliRole.run_tool
     ok = test_policy.CliRole.ok
     refused = test_policy.CliRole.refused
+    usage = test_policy.CliRole.usage
     seed = test_policy.CliRole.seed
 
     def test_the_rows_from_the_text_the_guard_reads(self):
@@ -170,10 +171,38 @@ class LeadUntilOnOwner(unittest.TestCase):
         for form in LEAD_FORMS:
             self.assertIn('until: owner %s' % form, shown)
         for form in TOP_FORMS:
-            out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
-                               'until A-103 is decided', '--until', form)
+            out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
+                             'until A-103 is decided', '--until', form)
             self.assertIn('`unblock-owner`', out)
         self.assertEqual(self.ok(None, 'show', 'FOO'), shown)       # nothing written
+
+    def test_the_hint_names_a_command_that_passes(self):
+        # the form the usage error names is accepted as given
+        self.seed()
+        out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--until', 'T-101 done')
+        self.assertIn('Instead: block FOO --on owner --until "todo:T-101 done" '
+                      '--owner-ask "<ask>"', out)
+        self.ok('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
+                '--until', 'todo:T-101 done')
+        self.assertIn('until: owner todo:T-101 done', self.ok(None, 'show', 'FOO'))
+
+    def test_the_hint_names_the_optional_words_only_when_needed(self):
+        self.seed()
+        self.ok('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
+                '--until', LEAD_FORMS[0])
+        # the record holds an owner_ask and is not pulled: neither word is named
+        out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--until',
+                         'T-822 done').split('example:')[0]     # the tool's own example line follows
+        self.assertNotIn('--owner-ask', out)
+        self.assertNotIn('--reason', out)
+        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+        backend.publish(smod.Store(backend, rmod.Rules()).load(),
+                        priced('FOO', state='pulled', pulled_by='kit/foo', scope='tools/x.py',
+                               owner_ask='which one, Q-101?'), 'seed\n')
+        out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--until',
+                         'T-822 done').split('example:')[0]
+        self.assertIn('--until "todo:T-822 done" --reason "<why>"', out)
+        self.assertNotIn('--owner-ask', out)
 
     def test_a_lead_never_ends_a_hold_set_by_hand(self):
         # review finding 1: `owner` held by hand (no `until: owner` line) keeps its own end, as
@@ -191,6 +220,11 @@ class LeadUntilOnOwner(unittest.TestCase):
             self.assertEqual(rc, 2, out)
             self.assertIn('held on the owner by hand', out)
             self.assertIn('The owner sets it (the backlog action `unblock-owner`', out)
+        # a form that is not a lead's: the plain role refusal, and no hint to a still-refused command
+        for text in ('T-822 done', 'when T-101 is done', ''):
+            out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
+                               'until A-103 is decided', '--until', text)
+            self.assertNotIn('Instead:', out)
         self.assertEqual(self.ok(None, 'show', 'FOO'), shown)       # nothing written
         self.ok(None, 'block', 'FOO', '--on', 'owner', '--reason', 'until A-103 is decided',
                 '--until', LEAD_FORMS[2])

@@ -8,6 +8,7 @@ import sys
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.ledger import rulebook, vcs, write
 from kitlib.ledger.errors import Refused, Usage
 from tests.gitfixture import TempRepo, fixture_env
@@ -538,7 +539,7 @@ class CliTest(WriteBase):
         self.assertEqual(lines[0], 'conflicts for kit.md landing.fast, read against kit.md, all.md:')
         self.assertIn('same topic: kit.md landing.batch: Landers batch up to three branches. (from %s, %s)'
                       % (R1, R2), lines)
-        self.assertTrue(any(l.startswith('guidelines: python ') and 'doc_index.py' in l for l in lines))
+        self.assertTrue(any(l.startswith('guidelines: %s ' % kitroot.python()) and 'doc_index.py' in l for l in lines))
         checked = lines[-1].split('checked: ', 1)[1]
         add = self.run_tool('add', '--repo', 'kit', '--prov', 'selected', '--q', 'q', '--a', 'a',
                             '--decides', 'Small branches land fast.', '--source', 's',

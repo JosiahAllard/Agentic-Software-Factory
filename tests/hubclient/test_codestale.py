@@ -1,14 +1,16 @@
 """kitlib.hubclient.codestale: the one text that tells the owner to restart a stale hub."""
 import unittest
 
+from kitlib import kitroot
 from kitlib.hubclient import codestale
 
 
 class NoticeTest(unittest.TestCase):
     def test_a_stale_code_object_gives_the_text_with_the_exact_step(self):
         got = codestale.notice({'stale': True})
-        self.assertIn('Owner step: restart the Action Hub: python "%s" restart' % codestale.HUB_TOOL, got)
-        self.assertIn('python "%s" stop, then python "%s" serve' % (codestale.HUB_TOOL, codestale.HUB_TOOL), got)
+        py = kitroot.python()
+        self.assertIn('Owner step: restart the Action Hub: %s "%s" restart' % (py, codestale.HUB_TOOL), got)
+        self.assertIn('%s "%s" stop, then %s "%s" serve' % (py, codestale.HUB_TOOL, py, codestale.HUB_TOOL), got)
         self.assertEqual(codestale.notice({'stale': True}, 'X/hub.py').count('X/hub.py'), 3)
 
     def test_anything_else_gives_none_and_never_raises(self):

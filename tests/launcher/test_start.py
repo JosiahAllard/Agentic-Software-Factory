@@ -8,6 +8,7 @@ import os
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.launcher import start, window
 from kitlib.launcher import settings as S
 from kitlib.host.registry import PLUGIN_NAME
@@ -730,6 +731,9 @@ class CodexRoot(Base):
     def test_a_claude_start_passes_no_cli_host(self):
         start.start(self.h.settings, self.host, repo='alpha', account='1')
         self.assertEqual(self.host.open_kw, [{}])
+
+    def test_the_hint_names_the_platforms_interpreter(self):
+        self.assertTrue(start.cli('start').startswith(kitroot.python() + ' "'))
 
     def test_each_claude_only_flag_is_refused_not_ignored(self):
         for flag, kw in (('--account', {'account': '1'}), ('--org', {'org': '1'}), ('--mcp', {'mcp': ('x',)}),

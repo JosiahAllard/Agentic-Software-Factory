@@ -33,7 +33,7 @@ CODEMAP = 'python tools/codemap.py -C "D:/src/Repo/.claude/worktrees/y"'    # Th
 def kit(name, root):
     """How the report names the tool `name` of the kit at `root`: every command it prints runs the
     kit's own tools (nextblock.command over the kit's tools folder)."""
-    return nextblock.command(root.replace('\\', '/') + '/tools', name)
+    return nextblock.command(root.replace('\\', '/') + '/tools', name, kitroot.python())
 FREE = {'at': '2026-10-07T12:00:00Z', 'slots': {'cpu': [{'slot': i, 'holder': None} for i in range(4)],
                                                 'gpu': [{'slot': i, 'holder': None} for i in range(2)]},
         'runs': [], 'queue': {'entries': [], 'error': None}, 'holds': [], 'holds_error': None}

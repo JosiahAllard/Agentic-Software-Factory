@@ -14,6 +14,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.gate import caller, steps
 from kitlib.git import repo
 from tests import gitfixture
@@ -45,8 +46,8 @@ THIS_GATE = 'if you meant the checkout this gate.py is in'
 def advice(top, intent=None):
     """The refusal's line naming the documented command that gates the checkout `top`, headed by
     `intent` (no -C) or by the tree it gates (a relative -C). Paths with no space are bare."""
-    return '  %s: python %s -C %s' % (intent or 'to gate %s' % top,
-                                      os.path.join(top, 'tools', 'gate.py'), top)
+    return '  %s: %s %s -C %s' % (intent or 'to gate %s' % top, kitroot.python(),
+                                   os.path.join(top, 'tools', 'gate.py'), top)
 
 
 def linked(top, main_top):
@@ -159,11 +160,11 @@ class OwnCopy(unittest.TestCase):
                                   repo.norm(wt): linked(wt, main)})
         out = caller.own_copy_refusal(main, wt, classify=classify)
         self.assertEqual(out.lines[1:], [
-            '  %s: python "%s" -C "%s"' % (RAN_FROM, os.path.join(main, 'tools', 'gate.py'), main),
-            '  %s: python "%s" -C "%s"' % (THIS_GATE, os.path.join(wt, 'tools', 'gate.py'), wt)])
+            '  %s: %s "%s" -C "%s"' % (RAN_FROM, kitroot.python(), os.path.join(main, 'tools', 'gate.py'), main),
+            '  %s: %s "%s" -C "%s"' % (THIS_GATE, kitroot.python(), os.path.join(wt, 'tools', 'gate.py'), wt)])
         out = caller.own_copy_refusal(main, wt, rel='.', classify=classify)
-        self.assertEqual(out.lines[1:], ['  to gate %s: python "%s" -C "%s"' % (
-            main, os.path.join(main, 'tools', 'gate.py'), main)])
+        self.assertEqual(out.lines[1:], ['  to gate %s: %s "%s" -C "%s"' % (
+            main, kitroot.python(), os.path.join(main, 'tools', 'gate.py'), main)])
 
 
 class LogDir(unittest.TestCase):

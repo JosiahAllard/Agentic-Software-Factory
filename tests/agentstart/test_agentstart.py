@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from kitlib import agentstart
+from kitlib import agentstart, kitroot
 from kitlib.git import cmd
 from tests import gitfixture
 
@@ -50,6 +50,7 @@ class MainCheckout(Fixture):
         self.assertIn('branch main @ %s' % self.head, row)
         nxt = self.row(lines, 'next ')
         self.assertIn('new_worktree.py', nxt)
+        self.assertIn('%s ' % kitroot.python(), nxt)
         self.assertIn('-C "%s"' % slash(self.repo.root), nxt)
         self.assertIn('<area>/<slug>', nxt)
         self.assertNotIn('vs base', '\n'.join(lines))

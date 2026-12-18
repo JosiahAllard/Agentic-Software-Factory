@@ -15,7 +15,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from kitlib import kitmcp
+from kitlib import kitmcp, kitroot
 from kitlib.backlog import errors as berr
 from kitlib.backlog import offer as omod
 from kitlib.config import ConfigError
@@ -244,7 +244,7 @@ class Branches(Case):
             self.assertEqual(self.ok('preflight')['lines'], ['repo  Z:/a/b'])
             self.assertEqual(self.ok('preflight', full=True)['lines'], ['repo  Z:/a/b', 'dirty  0'])
         self.assertEqual(rep.call_args.args[:2], (self.top, 'cfg'))
-        self.assertEqual(rep.call_args.kwargs, {'base': None, 'fetch': False})
+        self.assertEqual(rep.call_args.kwargs, {'base': None, 'fetch': False, 'python': kitroot.python()})
         self.assertEqual(self.error('preflight', 'usage', base='-x')['field'], 'base')
         with mock.patch('kitlib.config.load', side_effect=ConfigError('bad')):
             self.error('preflight', 'refused')

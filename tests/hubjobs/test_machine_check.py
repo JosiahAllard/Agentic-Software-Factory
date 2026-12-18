@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import ConfigError, user as kuser
 from kitlib.git import cmd as gitcmd
 from kitlib.hubjobs import machine_check as mc
@@ -244,7 +245,7 @@ class PluginEnabledTest(unittest.TestCase):
         got = self.check([on, has, off, core_off, none], packs=[pack])
         self.assertEqual(len(got), 2, got)
         self.assertIn('pm-kit plugin: not enabled in %s' % none, got[0])
-        self.assertTrue(got[1].startswith('pm-kit pack plugin %s: not enabled in %s: python "' % (pack, on)), got[1])
+        self.assertTrue(got[1].startswith('pm-kit pack plugin %s: not enabled in %s: %s "' % (pack, on, kitroot.python())), got[1])
         self.assertIn('/tools/machine_setup.py" --apply', got[1])
         self.assertEqual(self.check([on], packs=[]), [])          # the export lists no pack
 

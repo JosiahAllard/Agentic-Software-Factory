@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+import kitlib.platform
 from kitlib.proc import bash
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -134,14 +135,15 @@ class SetupNodeSh(unittest.TestCase):
                 'ls() { return 1; }; step_packages 2>&1; :')
         bare = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bare, True)
-        if os.name == 'nt':                 # Git Bash on Windows has no add-apt-repository to hide
+        windows = kitlib.platform.NAME == 'windows'
+        if windows:                         # Git Bash on Windows has no add-apt-repository to hide
             call = 'apt-cache() { %s; }; %s' % (cache, call)
         else:                               # dash takes no function named apt-cache: a script
             os.symlink(shutil.which('sed'), os.path.join(bare, 'sed'))
             with open(os.path.join(bare, 'apt-cache'), 'w', newline='\n') as fh:
                 fh.write('#!/bin/sh\n%s\n' % cache)
             os.chmod(os.path.join(bare, 'apt-cache'), 0o755)
-        code, out = self.lib(call, path=None if os.name == 'nt' else bare)
+        code, out = self.lib(call, path=None if windows else bare)
         self.assertEqual(code, 0, out)
         return out
 

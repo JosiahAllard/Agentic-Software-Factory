@@ -522,8 +522,8 @@ class WriteCase(httpfix.ListenerCase):
             with self.subTest(body=body[:20]):
                 r = self.write(self.good(), body)
                 self.assertEqual((r.status, r.code()), (400, 'invalid'))
-                if body is not deep:    # a stack that holds 50000 levels (Linux) parses it; the route refuses its shape
-                    self.assertEqual(r.json()['error']['field'], 'body')
+                field = r.json()['error']['field']      # a stack that holds 50000 levels (Linux) parses the deep
+                self.assertIn(field, ('body', 'a') if body is deep else ('body',))   # body; the route refuses its shape
         self.assertEqual(self.errors(), [])
 
     def test_an_empty_body_is_no_body(self):

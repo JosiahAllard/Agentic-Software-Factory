@@ -135,15 +135,21 @@ class SessionTemps(unittest.TestCase):
     def write(self, body):
         machine_config(self.home, body, case=self)   # the PM repository's two files
 
-    @windows_only('case-insensitive paths are a Windows matter')
     def test_the_sweeps_folder_then_the_user_environment_normalised_once(self):
         a = os.path.join(self.home, 'Agent')
         self.write({'agent_temp_sweep': {'dir': a + os.sep}})
         got = user.session_temps(self.home, reg=reader({
-            'AGENT_TEMP': a.upper(), 'TEMP': os.path.join(self.home, 'desk', '.'),
+            'AGENT_TEMP': a, 'TEMP': os.path.join(self.home, 'desk', '.'),
             'TMP': os.path.join(self.home, 'desk')}))
         self.assertEqual(got, [os.path.normcase(a), os.path.normcase(os.path.join(self.home,
                                                                                  'desk'))])
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_the_sweeps_folder_and_the_user_environment_agree_in_any_case(self):
+        a = os.path.join(self.home, 'Agent')
+        self.write({'agent_temp_sweep': {'dir': a + os.sep}})
+        got = user.session_temps(self.home, reg=reader({'AGENT_TEMP': a.upper()}))
+        self.assertEqual(got, [os.path.normcase(a)])
 
     def test_empty_relative_and_unset_values_are_dropped(self):
         self.write({'agent_temp_sweep': {'dir': 'relative'}})

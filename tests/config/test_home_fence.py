@@ -15,6 +15,7 @@ import textwrap
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from tests.platforms import windows_only
 import tests
 from kitlib.config import user
@@ -365,7 +366,11 @@ class HelperHomeTest(unittest.TestCase):
     def test_the_gate_fixtures_environment_carries_a_temp_home(self):
         from tests.gate import fixtures
         env = fixtures.test_env()
-        with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE'], 'HOME': env['HOME']}):
+        with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE']}):
+            if kitlib.platform.NAME == 'windows':
+                os.environ.pop('HOME', None)        # Windows reads USERPROFILE alone
+            else:
+                os.environ['HOME'] = env['HOME']    # POSIX expanduser reads HOME
             self.assertTrue(same(user.home_dir(), env['USERPROFILE']))      # the real one is refused
         self.assertEqual(env['HOME'], env['USERPROFILE'])
         self.assertTrue(same(env['USERPROFILE'], child_home()))

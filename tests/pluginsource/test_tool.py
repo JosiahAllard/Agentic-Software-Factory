@@ -11,6 +11,7 @@ import stat
 import sys
 import unittest
 
+import kitlib.platform
 from tests import gitfixture
 from tests.pluginsource import Kit
 
@@ -39,7 +40,7 @@ class ToolTest(unittest.TestCase):
         os.makedirs(self.bin)
         self.default, self.two = self.k.folders('.claude', '.claude-two')
         self.pf = os.path.join(self.k.base, 'pf')
-        if os.name == 'nt':
+        if kitlib.platform.NAME == 'windows':
             with open(os.path.join(self.bin, 'claude.cmd'), 'w', encoding='ascii', newline='\r\n') as fh:
                 fh.write('@echo off\n>>"%s" echo [%%CLAUDE_CONFIG_DIR%%] %%*\nexit /b 0\n' % self.log)
             self.root = os.path.join(self.lad, 'pm-kit', 'plugin')
@@ -57,11 +58,15 @@ class ToolTest(unittest.TestCase):
             self.site = os.path.join(self.k.base, 'site')
             os.makedirs(self.site)
             with open(os.path.join(self.site, 'sitecustomize.py'), 'w', newline='\n') as fh:
-                fh.write('import sys\nsys.path.insert(0, %r)\n'
-                         'from kitlib.platform.linux import paths\n'
-                         'from hosts.claude.adapter import host\n'
-                         'paths._pw_dir = lambda: %r\n'
-                         'host.LINUX_MANAGED_SETTINGS = %r\n' % (ROOT, profile, self.managed))
+                fh.write('import os, sys\n'
+                         'try:\n'
+                         '    sys.path.insert(0, %r)\n'
+                         '    from kitlib.platform.linux import paths\n'
+                         '    from hosts.claude.adapter import host\n'
+                         '    paths._pw_dir = lambda: %r\n'
+                         '    host.LINUX_MANAGED_SETTINGS = %r\n'
+                         'except BaseException:       # fail closed: never run on the real profile\n'
+                         '    os._exit(97)\n' % (ROOT, profile, self.managed))
 
     def run_tool(self, *args):
         env = gitfixture.fixture_env({'USERPROFILE': self.k.home, 'HOME': self.k.home,
@@ -70,7 +75,7 @@ class ToolTest(unittest.TestCase):
         env.pop('CODEX_HOME', None)                             # the Codex home: <temp home>\.codex
         env['ProgramW6432'] = env['ProgramFiles'] = self.pf     # never the machine's managed settings
         env['PATH'] = self.bin + os.pathsep + env.get('PATH', '')
-        if os.name != 'nt':
+        if kitlib.platform.NAME != 'windows':
             env['PYTHONPATH'] = self.site + os.pathsep + env.get('PYTHONPATH', '')
         return subprocess.run([sys.executable, TOOL, '--kit', self.k.kit] + list(args), env=env,
                               capture_output=True, text=True, encoding='utf-8', errors='replace',

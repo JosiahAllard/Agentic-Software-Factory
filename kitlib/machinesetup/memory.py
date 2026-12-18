@@ -20,7 +20,8 @@ survey() reads the key from either file (the local one first) and gives one of f
   BAD      what this cannot edit, in either file: not JSON, not an object, the key not an absolute path
            string, a symbolic or hard link, or a checkout git cannot place: apply() refuses it
 apply() writes only in the MISSING state, and only the local file. A missing file is created holding the key alone (a .tmp
-renamed onto the path, which refuses a file made since the survey); an existing file is re-read and
+renamed onto the path on Windows, which refuses a file made since the survey; linked into place and
+removed elsewhere, where a rename would replace one); an existing file is re-read and
 refused when it changed since the survey, then written with the key added and nothing else changed:
 a file in a json.dumps layout is rewritten in that layout (kitlib.machinesetup.settings), any other
 gets one line inserted after its opening brace. It never makes the memory folder (Claude Code makes

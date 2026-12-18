@@ -196,6 +196,7 @@ class AgentTemp(Temp):
         self.assertIn('on Linux there is no default folder', notes(plan)[0])
 
     def test_folder_is_made_private(self):
+        os.chmod(self.dir, 0o755)           # open to others (mkdtemp makes it 0700 already)
         plan = Plan()
         with LINUX:
             extras._acl(plan, SimpleNamespace(host=None), self.dir)

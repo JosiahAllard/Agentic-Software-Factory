@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import ConfigError, load as load_config
 from kitlib.git import cmd
 from kitlib.config import user
@@ -580,7 +581,7 @@ class TheLeftoversLine(Fixture):
         self.assertEqual(self.line(out, 'leftovers '),
                          'leftovers WARN 1 under .claude/worktrees - drive each to an end:')
         self.assertRegex(out, r"\n            done \[x/done\]  landed \(its own commits are in origin's master\): "
-                         r'python "[^"]*/tools/worktree_remove\.py" -C "[^"]+" done\n')
+                         + kitroot.python() + r' "[^"]*/tools/worktree_remove\.py" -C "[^"]+" done\n')
 
     def test_the_worktree_preflight_runs_in_is_not_listed(self):
         wt = self.landed('done', 'x/done')

@@ -8,7 +8,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from kitlib.launcher import accounts, start
 from kitlib.launcher import settings as S
 from tests.home import machine_config
-from tests.launcher.fakes import NOW, FakeHost, Home
+from tests.launcher.fakes import NOW, FakeHost, Home, windows_text
 from tools import launch
 
 ENTRY = {'repo': 'alpha', 'agent': True, 'stem': 'alpha-coord', 'state': 's.md', 'account': 1,
@@ -17,6 +17,7 @@ ENTRY = {'repo': 'alpha', 'agent': True, 'stem': 'alpha-coord', 'state': 's.md',
 
 class Current(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self, accounts=('1', '2', '10'), signed_out=('1',), repos=('alpha',))
         self.h.write_state('sessions.json', {'kit': dict(ENTRY)})
 

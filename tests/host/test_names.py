@@ -10,12 +10,14 @@ import unittest
 
 from kitlib import lockmcp
 from kitlib.host import agentname
+from tests.launcher.fakes import windows_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class Names(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.dir = tempfile.mkdtemp(prefix='names-hosts-')
         self.addCleanup(shutil.rmtree, self.dir, True)
         with open(os.path.join(ROOT, 'hosts.json'), encoding='utf-8') as f:

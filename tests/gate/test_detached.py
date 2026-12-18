@@ -43,23 +43,26 @@ class Start(unittest.TestCase):
 
     def test_the_command_is_the_carrier_beside_the_tool(self):
         """The machine lock's detach shape (kitlib.lock.detach.command), with no --detached-id:
-        the pythonw and python.exe beside the interpreter, the carrier beside the tool."""
+        the pythonw and python.exe beside the interpreter, the carrier beside the tool. command()
+        builds the argv only, so the Windows shape is checked on any platform."""
         tool = os.path.join(self.tmp, 'export', 'tools', 'land.py')
         py = os.path.join(self.tmp, 'py', 'pythonw.exe')
-        self.assertEqual(detached.command(tool, ['-C', 'r', 'b'], python=py),
-                         [py, os.path.join(self.tmp, 'export', 'tools', 'no_window.py'),
-                          os.path.join(self.tmp, 'py', 'python.exe'), '-B', tool, '-C', 'r', 'b'])
-        self.assertEqual(detached.command(LAND_PY, [])[:5],
-                         [PYTHONW, CARRIER, CONSOLE_PY, '-B', LAND_PY])
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            self.assertEqual(detached.command(tool, ['-C', 'r', 'b'], python=py),
+                             [py, os.path.join(self.tmp, 'export', 'tools', 'no_window.py'),
+                              os.path.join(self.tmp, 'py', 'python.exe'), '-B', tool,
+                              '-C', 'r', 'b'])
+            self.assertEqual(detached.command(LAND_PY, [])[:5],
+                             [PYTHONW, CARRIER, CONSOLE_PY, '-B', LAND_PY])
 
     def test_on_linux_the_command_is_the_python_and_the_tool_and_the_start_its_backend(self):
         """kitlib.platform.linux.detach: no pythonw, no carrier; the start is its trampoline."""
         from kitlib.platform.linux import detach as ld
         tool = os.path.join(self.tmp, 'export', 'tools', 'land.py')
+        gone = os.path.join(self.tmp, 'py', 'python3')       # a python that is not there
         with mock.patch('kitlib.platform.NAME', 'linux'):
-            argv = detached.command(tool, ['-C', 'r', 'b'], python='/usr/bin/python3')
-            self.assertEqual(argv, [os.path.abspath('/usr/bin/python3'), '-B', tool,
-                                    '-C', 'r', 'b'])
+            argv = detached.command(tool, ['-C', 'r', 'b'], python=gone)
+            self.assertEqual(argv, [os.path.abspath(gone), '-B', tool, '-C', 'r', 'b'])
             self.assertEqual(detached.detach(argv, '/w', {}),
                              (None, 'the detached start: python is not a file: %s' % argv[0]))
             with mock.patch.object(ld, 'create', return_value=(4242, None)) as made:
@@ -68,6 +71,7 @@ class Start(unittest.TestCase):
             self.assertEqual(made.call_args[0][0], ok)
             self.assertEqual(made.call_args[0][2]['A'], '1')
 
+    @windows_only('the detached start is Windows only')
     def test_the_detach_reads_the_start_scripts_answer(self):
         argv = detached.command(LAND_PY, ['b'])
         seen = []
@@ -97,6 +101,7 @@ class Start(unittest.TestCase):
         self.assertEqual(detached.detach(argv, 'C:\\cwd', {}, run=broken),
                          (None, 'the detached start failed: no powershell'))
 
+    @windows_only('the detached start is Windows only')
     def test_a_missing_pythonw_or_carrier_starts_nothing(self):
         def run(args, **kw):
             raise AssertionError('started')

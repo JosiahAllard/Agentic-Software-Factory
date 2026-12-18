@@ -10,6 +10,9 @@ attr.tree and GIT_ATTR_SOURCE are Unsupported. Files are hashed under the work t
 (git's checkin direction); a checkout writes them under the result index's .gitattributes
 (the checkout direction, unpack-trees.c check_updates).
 core.filemode false (Git for Windows) keeps the index's mode; a symlink entry is Unsupported.
+Stat data is recorded as index.Entry.stat_ids gives it (the git that reads the index, told by
+kitlib.platform.NAME): refresh re-stats a clean entry whose ino, uid or gid differ from it (a
+copied tree off Windows; on Windows both sides are 0).
 """
 import os
 import re
@@ -472,7 +475,8 @@ class Tree:
         """Bring stat data up to date for clean entries; `report(path, why)` for others.
         True when the index changed. ctime counts only under core.trustctime (git's default
         true), as in git's refresh: the fixture sets it false, so a copied repository's new
-        creation times leave the index bytes alone."""
+        creation times leave the index bytes alone. ino, uid and gid count as Entry.stat_ids gives
+        them; dev does not (git compares it only when built with USE_STDEV)."""
         changed = False
         racy = self.index.mtime_ns
         trust_ctime = self.repo.config.bool('core.trustctime', True)
@@ -493,6 +497,7 @@ class Tree:
                 continue
             if (e.mtime != st.st_mtime_ns or e.size != (st.st_size & 0xffffffff)
                     or (trust_ctime and e.ctime != _ctime(st))
+                    or (e.ino, e.uid, e.gid) != Entry.stat_ids(st)[1:]
                     or (racy is not None and e.mtime >= racy)):
                 e.set_stat(st)
                 changed = True

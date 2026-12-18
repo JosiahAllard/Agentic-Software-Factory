@@ -828,12 +828,14 @@ class HubApproval(Fixture):
         self.own_log = os.path.join(repo.root, 'rulings', 'repo.md')
         return dict(self.cfg, ledger_repos=['repo', 'pm'], launcher={'repos': {'Repo': repo.root}})
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_run_for_a_repo_with_its_own_rulings_is_refused_before_anything_is_spent(self):
         cfg = self.in_repo()
         self.refused_approval('written only in a linked worktree', op=self.op(repo='repo'), cfg=cfg)
         self.assertEqual(self.events, [])
         self.assertFalse(os.path.exists(self.own_log), 'the main checkout was written')
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_run_is_verified_checked_consumed_claimed_then_started(self):
         real = lwrite.add
 
@@ -859,6 +861,7 @@ class HubApproval(Fixture):
         self.assertEqual(drun.fmt.validate(text, repo='kit'), [])
         return [drun.fmt.parse_block(b)[0] for _, b in drun.fmt.split_entries(text)[1]]
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_run_entry_is_delegated_under_the_approval_and_no_owner_entry_is_written(self):
         res = self.approve()
         entries = self.entries()
@@ -874,6 +877,7 @@ class HubApproval(Fixture):
         self.assertEqual(drun.used(texts, None, 'hub:A-001'), 'H-kit-0001')
         self.assertIsNone(drun.used(texts, None, 'hub:A-002'))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_with_ledger_dir_the_entry_goes_to_the_ops_repo_file_never_the_frozen_one(self):
         frozen = os.path.join(self.dir, 'LEDGER.md')
         with open(frozen, 'w', encoding='utf-8') as fh:
@@ -899,6 +903,7 @@ class HubApproval(Fixture):
                     'under hub:A-000: D-001 hub:A-000', 'under hub:A-0001: D-001 hub:A-0001'):
             self.assertIsNone(drun.SOURCE_RE.match(bad), bad)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_used_approval_is_refused_before_the_hub_is_asked(self):
         self.approve()
         self.events.clear()
@@ -916,6 +921,7 @@ class HubApproval(Fixture):
                         when='2026-10-20 11:00Z', repos=self.cfg.get('ledger_repos'), split=split)
         return found, path, split
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_any_live_entry_under_the_approval_refuses_it(self):
         self.add_under_approval()
         with self.assertRaises(drun.RunRefused) as cm:
@@ -932,6 +938,7 @@ class HubApproval(Fixture):
         self.assertIn('Retired: spent', self.text())
         self.assertIsNone(drun.used(texts, None, 'hub:A-001'))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_run_entry_is_no_owner_order(self):
         # The approval leaves no owner entry: the run entry it wrote is delegated, so it never
         # passes as an owner-session order for an op that also lists owner-session.
@@ -950,6 +957,7 @@ class HubApproval(Fixture):
         self.assertEqual(self.spawn.calls, [])
         self.assertEqual(len(self.entries()), 1)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_child_runs_in_a_new_empty_folder_removed_when_left_empty(self):
         self.approve()
         cwd = self.spawn.calls[0][1]['cwd']
@@ -957,6 +965,7 @@ class HubApproval(Fixture):
         self.assertNotEqual(os.path.normcase(cwd), os.path.normcase(self.kit))
         self.assertFalse(os.path.exists(cwd))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_folder_the_child_wrote_in_is_kept(self):
         def write(argv, kw):
             open(os.path.join(kw['cwd'], 'made.txt'), 'w').close()
@@ -964,6 +973,7 @@ class HubApproval(Fixture):
         self.approve()
         self.assertTrue(os.path.isfile(os.path.join(self.cwds[0], 'made.txt')))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_default_folder_is_under_the_machine_temp_folder(self):
         with mock.patch.object(kuser, 'mkdtemp', side_effect=lambda prefix, home=None: (
                 self.events.append(('mkdtemp', prefix, home)) or self.make_cwd())):
@@ -983,6 +993,7 @@ class HubApproval(Fixture):
         self.assertIn('owner-session', msg)
         self.assertEqual(self.events, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_path_off_the_dev_drive_is_refused_before_the_hub_is_asked(self):
         other = os.path.join(self.dir, 'other')
         msg = self.refused_approval('D-001 on hub:A-001 would act where no approved run may',
@@ -990,6 +1001,7 @@ class HubApproval(Fixture):
         self.assertIn(place.WHY_OFF % (other, self.dev), msg)
         self.assertEqual(self.events, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_path_in_the_command_itself_is_judged(self):
         repo = os.path.join(self.dev, 'repo')
         os.makedirs(os.path.join(repo, '.git'))
@@ -1003,9 +1015,11 @@ class HubApproval(Fixture):
         self.refused_approval('sets no dev_drive')
         self.assertEqual(self.events, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_no_hub_refuses(self):
         self.refused_approval('no hub to verify hub:A-001 on', hub=None)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_hub_verdict_against_it_is_refused(self):
         for why in (hubapprovals.WHY_ARGS, hubapprovals.WHY_OP, hubapprovals.WHY_REPO,
                     hubapprovals.WHY_KIND_FILES, hubapprovals.WHY_STATUS % 'consumed'):
@@ -1015,27 +1029,32 @@ class HubApproval(Fixture):
                 self.refused_approval('the hub refused hub:A-001: %s' % why)
                 self.assertEqual(self.events, ['verify'])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_hub_that_cannot_answer_is_refused(self):
         self.hub.verify_error = huberrors.ServeError('down')
         msg = self.refused_approval('the hub cannot be reached: ')
         self.assertIn('nothing was run', msg)
         self.assertEqual(self.events, ['verify'])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_verdict_with_no_version_is_refused(self):
         self.hub.verdict = {'ok': True, 'valid': True, 'why': ''}
         self.refused_approval('the hub refused hub:A-001: %s' % hubapprovals.WHY_ANSWER)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_failed_precondition_consumes_nothing(self):
         self.refused_approval('precondition 0 (file-exists) does not hold',
                               checks={'file-exists': lambda pre: self.events.append('pre') or 'no'})
         self.assertEqual(self.events, ['verify', 'pre'])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_folder_that_cannot_be_made_consumes_nothing(self):
         def broken():
             raise OSError('disk full')
         self.refused_approval('cannot make the empty working folder: disk full', make_cwd=broken)
         self.assertEqual(self.events, ['verify', 'precondition'])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_consume_that_fails_runs_and_logs_nothing(self):
         for error in (huberrors.ServeError('409 conflict'), OSError('reset'), ValueError('bad')):
             with self.subTest(error=error):
@@ -1048,6 +1067,7 @@ class HubApproval(Fixture):
                 self.assertEqual(self.events, ['verify', 'precondition', 'cwd', 'consume'])
                 self.assertFalse(os.path.exists(self.cwds[0]))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_refused_claim_leaves_the_approval_unspent(self):
         self.add(decides='run D-001 name=alpha')
         with open(self.ledger, 'a', encoding='utf-8') as fh:
@@ -1060,6 +1080,7 @@ class HubApproval(Fixture):
         self.assertEqual(self.spawn.calls, [])
         self.assertFalse(os.path.exists(self.cwds[0]))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_star_op_on_a_split_ledger_runs_with_pm_entries_present(self):
         self.add(repo='pm', decides='run D-002 other=1')
         try:
@@ -1071,6 +1092,7 @@ class HubApproval(Fixture):
         with open(os.path.join(self.folder, 'pm.md'), encoding='utf-8') as fh:
             self.assertIn('| pm | delegated', fh.read())
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_repo_outside_ledger_repos_leaves_the_approval_unspent(self):
         path = os.path.join(self.dir, 'LEDGER.md')
         cfg = dict(self.cfg, ledger_path=path, ledger_repos=['pm'])
@@ -1080,6 +1102,7 @@ class HubApproval(Fixture):
         self.assertIn('the ledger refused the run entry', str(cm.exception))
         self.assertNotIn('consume', self.events)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_pre_check_refuses_an_entry_as_add_refuses_it(self):
         self.add(decides='run D-001 name=alpha')
         with open(self.ledger, 'a', encoding='utf-8') as fh:
@@ -1092,6 +1115,7 @@ class HubApproval(Fixture):
         self.assertIn(str(want.exception), str(got.exception))
         self.assertNotIn('consume', self.events)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_busy_ledger_write_lock_leaves_the_approval_unspent(self):
         self.add()
         with mock.patch.object(lwrite, 'LOCK_WAIT', 0.2), lwrite.locked(self.ledger):
@@ -1108,6 +1132,7 @@ class HubApproval(Fixture):
         self.assertIn('the ledger refused the run entry', out.get('e', ''))
         self.assertNotIn('consume', self.events)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_racing_runner_that_claimed_first_refuses_before_the_consume(self):
         inside, out, events = threading.Event(), {}, {'a': [], 'b': []}
         hubs = {n: ApprovalHub(events[n]) for n in events}
@@ -1133,6 +1158,7 @@ class HubApproval(Fixture):
         self.assertEqual(events['a'].count('consume'), 1)
         self.assertNotIn('consume', events['b'])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_consume_answering_another_status_runs_nothing(self):
         for answer in ({'status': 'approved'}, {}, ['consumed'], {'status': None}):
             with self.subTest(answer=answer):
@@ -1185,6 +1211,7 @@ class Request(Fixture):
         self.assertIn(needle, str(cm.exception))
         return str(cm.exception)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_request_posts_the_run_line_and_answers_the_new_id(self):
         self.assertEqual(self.ask(), 'A-007')
         self.assertEqual(self.hub_r.calls, [('/approvals', hubclient.AGENT, {
@@ -1193,6 +1220,7 @@ class Request(Fixture):
         self.assertFalse(os.path.exists(self.ledger), 'a request wrote the ledger')
         self.assertEqual(self.spawn.calls, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_request_off_the_dev_drive_is_never_asked(self):
         off = os.path.join(self.dir, 'elsewhere')
         why = self.refused_request('would act where no approved run may', pairs=(('dest', off),))
@@ -1214,6 +1242,7 @@ class Request(Fixture):
         self.refused_request('sets no dev_drive', cfg=cfg)
         self.assertEqual(self.hub_r.calls, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_request_the_run_would_refuse_is_never_asked(self):
         self.refused_request('written only in a linked worktree', op=self.op(repo='repo'),
                              cfg=self.in_repo())
@@ -1221,9 +1250,11 @@ class Request(Fixture):
         self.refused_request('is not one of ledger_repos', op=self.op(repo='other'))
         self.assertEqual(self.hub_r.calls, [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_no_hub_is_refused(self):
         self.refused_request('no hub to ask on', hub=None)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_hub_refusal_is_refused(self):
         for error in (huberrors.ServeError('409 invalid line'), OSError('down'),
                       ValueError('not json')):
@@ -1231,6 +1262,7 @@ class Request(Fixture):
                 self.refused_request('the hub did not take the request',
                                      hub=RequestHub(error=error))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_reply_without_an_id_is_refused(self):
         for reply in ({'ok': True}, {'id': ''}, ['A-001']):
             with self.subTest(reply=reply):

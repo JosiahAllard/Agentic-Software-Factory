@@ -3,7 +3,6 @@ remote (tests/gate/fixtures.GateRepoCase), and its pure parts with a stand-in gi
 promotion is due is kitlib.staging.changes' (tests/staging/test_changes.py)."""
 import json
 import os
-import stat
 import unittest
 from unittest import mock
 
@@ -12,6 +11,7 @@ from kitlib.config import load as load_config
 from kitlib.dailyfull import promote as P
 from kitlib.git import cmd as gitcmd
 from tests.gate import fixtures
+from tests.gitfixture import write_hook
 from tests.home import temp_home
 from tests.realgit import real_git
 
@@ -204,11 +204,7 @@ class PromoteOnRealGit(StagingCase):
     def test_a_refusing_pre_push_hook_is_obeyed(self):
         tested = self.land()
         hooks = os.path.join(self.tmp, 'hooks')
-        os.makedirs(hooks)
-        hook = os.path.join(hooks, 'pre-push')
-        with open(hook, 'w', newline='\n') as f:
-            f.write('#!/bin/sh\necho "the test hook refuses" >&2\nexit 1\n')
-        os.chmod(hook, os.stat(hook).st_mode | stat.S_IEXEC)
+        write_hook(hooks, 'pre-push', '#!/bin/sh\necho "the test hook refuses" >&2\nexit 1\n')
         self.repo.git('config', 'core.hooksPath', hooks)
         before = self.remote_main()
         p = self.promote(tested)

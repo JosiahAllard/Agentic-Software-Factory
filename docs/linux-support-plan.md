@@ -43,7 +43,8 @@ it was and is proved with the existing Windows suite.
 - The end-to-end landing tests skip on Linux (some carry `windows_only`), so a landing has not run
   end to end there.
 - The delegation runner (`kitlib/delegations/place.py`, `run.py`) is Windows only by design (drive
-  paths, `.exe`, winreg); its tests that need a junction or the real registry carry `windows_only`.
+  paths, `.exe`, winreg); its tests that hand it a drive path or need a junction or the real
+  registry carry `windows_only`.
 - ssh-agent, gpg-agent and a desktop's gcr agent stay unread processes in the worktree holders
   search, so a removal while one runs still falls to the owner (docs/worktree-remove.md "Classify").
 - Pid namespaces: queue entries and background runs carry no `pidns` and no `jobns`; `giveback.py`

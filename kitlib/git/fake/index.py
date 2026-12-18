@@ -1,8 +1,11 @@
 """The index file: read versions 2-4, write version 2 (3 when an entry needs extended flags).
 
 Extensions are dropped on write (the cache tree and untracked cache are optional; git rebuilds
-them). A split index or sparse index is Unsupported. Stat data is recorded as Git for Windows
-records it (ctime is the creation time; dev, ino, uid and gid are 0). A recent entry whose stat
+them). A split index or sparse index is Unsupported. Stat data is recorded as the git that
+reads the index records it, told by kitlib.platform.NAME at call time (Entry.stat_ids): Git for
+Windows (ctime is the creation time; dev, ino, uid and gid are 0), or off Windows git on POSIX
+(dev, ino, uid and gid of the stat, each masked to 32 bits as the index stores them), whose
+refresh compares ino, uid and gid (dev only when built with USE_STDEV). A recent entry whose stat
 data matches a file with other content is smudged (size 0), as git does, so a later reader checks
 its content; a clean entry keeps its size, which real git trusts without refreshing.
 """
@@ -11,6 +14,7 @@ import os
 import struct
 import time
 
+from kitlib import platform as _platform
 from . import retry
 from .errors import GitExit, Unsupported
 
@@ -42,11 +46,21 @@ class Entry:
         e.assume_valid, e.skip_worktree, e.intent_to_add = self.assume_valid, self.skip_worktree, self.intent_to_add
         return e
 
+    @staticmethod
+    def stat_ids(st):
+        """(dev, ino, uid, gid) as the index records them for the stat `st`: all 0 on Windows (Git
+        for Windows), else the stat's, each masked to 32 bits (git on POSIX). The one place the
+        platform rule sits: set_stat records these, and wt.refresh compares against them."""
+        if _platform.NAME == 'windows':
+            return 0, 0, 0, 0
+        return (st.st_dev & 0xffffffff, st.st_ino & 0xffffffff, st.st_uid & 0xffffffff,
+                st.st_gid & 0xffffffff)
+
     def set_stat(self, st):
         self.ctime = _ctime_ns(st)
         self.mtime = st.st_mtime_ns
         self.size = st.st_size & 0xffffffff
-        self.dev = self.ino = self.uid = self.gid = 0
+        self.dev, self.ino, self.uid, self.gid = self.stat_ids(st)
 
     def stat_matches(self, st):
         return (self.mtime == st.st_mtime_ns and self.size == (st.st_size & 0xffffffff)

@@ -605,6 +605,16 @@ DIFF_RAW = [
     ('git', _RAW + ['HEAD', '--', 'a.txt']),
 ]
 
+# The index the fake wrote, read by real git without a refresh: diff-files compares the stat
+# data as it stands (ino, uid and gid on POSIX), so an entry recorded as the other git records it
+# is listed as changed on the fake side alone. --exit-code puts the answer in the exit code.
+INDEX_STAT_AS_GIT = [
+    ('write', 'a.txt', 'a\n'),
+    ('git', ['add', '--', 'a.txt']),
+    ('git', ['commit', '-q', '-m', 'a']),
+    ('setup', ['diff-files', '--name-only', '--exit-code']),
+]
+
 # Real git reads both repositories after a script.
 END_STATE = [
     ['for-each-ref', '--format=%(refname) %(objectname)'],
@@ -717,6 +727,9 @@ class FakeAgainstRealGit(unittest.TestCase):
 
     def test_diff_raw_with_numstat(self):
         self.run_script(BRANCH_AND_LAND[:3] + DIFF_RAW)
+
+    def test_real_git_reads_the_fakes_index_stat_data_as_its_own(self):
+        self.run_script(INDEX_STAT_AS_GIT)
 
     def test_merge_abort_refuses_an_untracked_file_in_the_way_before_any_write(self):
         # Fake only (real git is not probed here): the merge deletes d.txt and conflicts on

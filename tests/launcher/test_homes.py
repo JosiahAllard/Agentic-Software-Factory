@@ -17,7 +17,7 @@ from kitlib.host import registry
 from kitlib.launcher import home, start
 from kitlib.launcher.settings import LaunchError
 from tests.home import machine_config
-from tests.launcher.fakes import FakeHost, Home, session
+from tests.launcher.fakes import FakeHost, Home, session, windows_text
 from tests.realgit import real_git
 from tests.worktree.test_worktree_sweep import SweepCase
 
@@ -186,6 +186,7 @@ class Verb(unittest.TestCase):
     """start.homes: the main checkout, a session name or a home-<name> folder, a running session."""
 
     def setUp(self):
+        windows_text(self)
         self.h = Home(self, repos=('alpha',))
         self.repo = self.h.repos['alpha']
         self.host = FakeHost(self.h.root)

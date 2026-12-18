@@ -145,7 +145,10 @@ def dangling_items(by_id):
             if m.startswith('item:') and m[len('item:'):] not in by_id:
                 out.append(rmod.Finding(rmod.ITEM_TARGETS, r.path, r.line_of('blocked_on'),
                                         '`%s` names no live record - closed? `unblock %s --on %s '
-                                        '--reason "<why>"`' % (m, r.id, m)))
+                                        '--reason "<why>"`; if it lives in another repo\'s '
+                                        'store, hold on `%s`'
+                                        % (m, r.id, m, rmod.OTHER_STORE_HOLD
+                                           % ('<repo>', m[len('item:'):]))))
     return out
 
 

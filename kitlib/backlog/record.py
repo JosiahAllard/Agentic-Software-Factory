@@ -62,6 +62,13 @@ def retired(member):
     return member in RETIRED_PLAIN or member.startswith(RETIRED_PREFIXES)
 
 
+# The end of a hold on a record in a repo's store (repo, id): conditions.py's `record` form, and
+# the hold on an item in another repo's store, which `item:` cannot name (docs/backlog.md
+# "block --until").
+RECORD_END = 'record:%s:%s closed'
+# The member and end that hold on a record in another repo's store (repo, id).
+OTHER_STORE_HOLD = '--on condition --until "' + RECORD_END + '"'
+
 # What a hold is, when it is one (docs/backlog.md "block --until"): the `Instead:` of every
 # refusal of a hold with no end the kit checks. %(id)s the record, %(hub)s the hub tool.
 END_FORMS = ('every hold names its end. Instead: `block %(id)s --on item:<ID>` (another record '
@@ -69,8 +76,8 @@ END_FORMS = ('every hold names its end. Instead: `block %(id)s --on item:<ID>` (
              'questions add --record <REPO>:%(id)s` (or `todos add`, `approvals add`: it parks the '
              'record), or `block %(id)s --on owner --until "question:Q-n answered" --owner-ask '
              '"<Q-n: ...>"`; or a condition a program checks, `block %(id)s --on condition '
-             '--until "<form>"` (`date:YYYY-MM-DD reached`, `record:<repo>:<ID> closed`, '
-             '`path:<path> exists`, kitlib/backlog/conditions.py). Nothing fits: it is not held; '
+             '--until "<form>"` (`date:YYYY-MM-DD reached`, `' + RECORD_END % ('<repo>', '<ID>')
+             + '`, `path:<path> exists`, kitlib/backlog/conditions.py). Nothing fits: it is not held; '
              'leave it open to be offered, narrow it, or retire it')
 
 
@@ -86,8 +93,8 @@ def blocked_on_error(v, rules):
                 return '`%s` names nothing after `%s`' % (v, prefix)
             if prefix == 'item:':
                 if not rules.id_re.match(name):
-                    return ('`%s` is not an item id - `item:<ID>`, an id is `%s`'
-                            % (v, rules.id_pattern))
+                    return ('`%s` is not an item id - `item:<ID>`, an id is `%s`%s'
+                            % (v, rules.id_pattern, _other_store(name, rules)))
             elif prefix == 'phase:':
                 if name not in rules.phases:
                     return ('`%s` is not a phase in .kit.json "backlog".phases (%s)'
@@ -97,6 +104,16 @@ def blocked_on_error(v, rules):
             return None
     return ('`%s` is not in the closed set: %s, %s' % (
         v, ', '.join(BLOCKED_ON_PLAIN), ', '.join(p + '<name>' for p in BLOCKED_ON_PREFIXES)))
+
+
+def _other_store(name, rules):
+    """The pointer for an `item:<repo>:<ID>` name, '' for any other: `item:` names only this
+    store's records, and an item in another repo's store is a `record:` condition. The repo is
+    conditions.py's rule (the `record` form parses), the id this store's."""
+    repo, _, rid = name.partition(':')
+    if not rules.id_re.match(rid) or condmod.parse(RECORD_END % (repo, rid)) is None:
+        return ''
+    return ('; an item in another repo\'s store is `%s`' % (OTHER_STORE_HOLD % (repo, rid)))
 
 
 # --- hold citations (a hold cites the ruling, question or item it waits on, or it is void) --------

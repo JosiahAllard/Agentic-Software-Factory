@@ -73,6 +73,8 @@ class ClosedItemHold(unittest.TestCase):
         res = result(snap, rmod.ITEM_TARGETS)
         self.assertEqual([w.path for w in res.warnings], ['backlog/FOO.md'])
         self.assertIn('`item:GONE` names no live record', res.warnings[0].message)
+        self.assertIn('if it lives in another repo\'s store, hold on `--on condition --until '
+                      '"record:<repo>:GONE closed"`', res.warnings[0].message)
         self.assertFalse(res.red)
 
 

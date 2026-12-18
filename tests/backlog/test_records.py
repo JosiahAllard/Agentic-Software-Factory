@@ -140,10 +140,10 @@ class Schema(unittest.TestCase):
 
     def test_an_item_in_another_repos_store_names_the_record_condition(self):
         rules = rmod.Rules()
-        err = rmod.blocked_on_error('item:retribution:A-X', rules)
+        err = rmod.blocked_on_error('item:otherrepo:A-X', rules)
         self.assertIn('is not an item id', err)
-        self.assertIn('`--on condition --until "record:retribution:A-X closed"`', err)
-        for plain in ('item:a-x', 'item:-bad:A-X', 'item:retribution:a-x', 'item:r:A-X:B'):
+        self.assertIn('`--on condition --until "record:otherrepo:A-X closed"`', err)
+        for plain in ('item:a-x', 'item:-bad:A-X', 'item:otherrepo:a-x', 'item:r:A-X:B'):
             self.assertNotIn('record:', rmod.blocked_on_error(plain, rules), plain)
 
     def test_the_filename_is_the_id(self):

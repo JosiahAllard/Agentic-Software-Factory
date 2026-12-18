@@ -79,10 +79,10 @@ class ClosedItemHold(unittest.TestCase):
 
     def test_a_hold_written_with_another_repo_names_that_repo_and_id(self):
         snap = snapshot(parse('FOO', id='FOO', state='blocked',
-                              blocked_on='item:retribution:A-X'))
+                              blocked_on='item:otherrepo:A-X'))
         res = result(snap, rmod.ITEM_TARGETS)
-        self.assertIn('`item:retribution:A-X` names no live record', res.warnings[0].message)
-        self.assertIn('hold on `--on condition --until "record:retribution:A-X closed"`',
+        self.assertIn('`item:otherrepo:A-X` names no live record', res.warnings[0].message)
+        self.assertIn('hold on `--on condition --until "record:otherrepo:A-X closed"`',
                       res.warnings[0].message)
         self.assertFalse(res.red)
 

@@ -33,8 +33,9 @@ class RunDir(unittest.TestCase):
         return [cm.invocation(c) for c in parsed.commands if c.text == text][0]
 
     def test_the_workdir_is_where_the_program_runs(self):
-        # absolute folders of the platform: the command's folder and the workdir
-        here, there = ('C:\\w', 'C:\\m') if WINDOWS else ('/w', '/m')
+        # absolute folders of the platform: the command's folder and the workdir (on Linux not a
+        # one-letter top folder, which sp_workdir_unplaceable reads as Git Bash's /c/x spelling)
+        here, there = ('C:\\w', 'C:\\m') if WINDOWS else ('/w', '/main')
         inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory %s" % there, here)
         self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase(there))
         inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory sub", here)

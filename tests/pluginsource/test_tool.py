@@ -80,6 +80,7 @@ class ToolTest(unittest.TestCase):
         env['PATH'] = self.bin + os.pathsep + env.get('PATH', '')
         if kitlib.platform.NAME != 'windows':
             env['PYTHONPATH'] = self.site + os.pathsep + env.get('PYTHONPATH', '')
+            env['PYTHONDONTWRITEBYTECODE'] = '1'    # else the tool caches the sitecustomize in the test base
         return subprocess.run([sys.executable, TOOL, '--kit', self.k.kit] + list(args), env=env,
                               capture_output=True, text=True, encoding='utf-8', errors='replace',
                               timeout=120)

@@ -23,6 +23,7 @@ from kitlib.preflight import configline, hooks, lockline, machine, nextblock, re
 from kitlib.worktree import remove_checks
 from tests import gitfixture
 from tests.home import PM_REPO_FENCE_ENV, machine_config
+from tests.platforms import windows_only
 from tools import preflight
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -976,6 +977,7 @@ class TheReportHookScope(Fixture):
         self.assertIs(sys.modules['hs_pkg'], kit_pkg)
         self.assertIs(sys.modules['hs_pkg.sub'], kit_sub)
 
+    @windows_only('CPython imports .pyw files only on Windows')
     def test_a_pyw_sibling_displaces_the_kits_module(self):
         kit = self.outside('hs_pyw')
         with open(os.path.join(self.tools, 'hs_pyw.pyw'), 'w', encoding='utf-8') as fh:

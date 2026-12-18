@@ -16,7 +16,7 @@ from unittest import mock
 
 from kitlib.git import batch, cmd
 from kitlib.proc import process
-from tests.realgit import real_git
+from tests.realgit import real_git, stub_git
 
 LAUNCHER = (
     'import subprocess, sys\n'
@@ -59,10 +59,9 @@ class LauncherGitTest(unittest.TestCase):
         real = subprocess.Popen
 
         def fake(args, *a, **kw):
-            args = list(args)
-            if args and args[0] == 'git':
-                args = [sys.executable, '-c'] + self.script
-                self.started.append(real(args, *a, **kw))
+            stubbed = stub_git(list(args), [sys.executable, '-c'] + self.script)
+            if stubbed is not None:
+                self.started.append(real(stubbed, *a, **kw))
                 return self.started[-1]
             return real(args, *a, **kw)
         patcher = mock.patch.object(subprocess, 'Popen', fake)

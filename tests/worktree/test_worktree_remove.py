@@ -1491,6 +1491,7 @@ class Holders(RemoveCase):
         self.assertIn(os.path.normcase(path), self.registered())
         self.assertTrue(os.path.isdir(path))
 
+    @windows_only('a junction and a sharing violation are Windows only')
     def test_an_open_file_handle_refuses(self):
         path = self.workstream('handle')
         self.land('kit/handle')
@@ -1500,6 +1501,7 @@ class Holders(RemoveCase):
         self.assertIn('held open (ERROR_SHARING_VIOLATION)', out)
         self.assertTrue(os.path.isdir(path))
 
+    @windows_only('a junction and a sharing violation are Windows only')
     def test_a_junction_inside_refuses(self):
         import _winapi
         self.fx.write('.gitignore', 'bin/\n')

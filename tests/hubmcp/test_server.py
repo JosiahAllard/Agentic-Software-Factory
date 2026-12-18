@@ -5,7 +5,6 @@ import io
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +18,7 @@ from kitlib.hubclient import errors as huberrors
 from kitlib.hubclient import localask
 from kitlib.hubsite import api, auth, demoadmin
 from kitlib.ownerfiles import approvals
+from kitlib.proc import spawn
 from kitlib.hubvalidate import pagecheck, todosteps
 from tests.gitfixture import TempRepo
 from tests.hubsite import httpfix
@@ -1098,11 +1098,10 @@ class EntryPoint(unittest.TestCase):
 
     def test_a_marked_session_is_refused_an_owner_tool(self):
         env = clean_env(PM_KIT_ROLE="coordinator")
-        p = subprocess.run([sys.executable, ENTRY], input=json.dumps(
+        p = spawn.run([sys.executable, ENTRY], input=json.dumps(
             {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
              "params": {"name": "hub_answer", "arguments": {}}}).encode("utf-8") + b"\n",
-            capture_output=True, env=env, cwd=REPO, timeout=60,
-            creationflags=subprocess.CREATE_NO_WINDOW)
+            capture_output=True, env=env, cwd=REPO, timeout=60)
         res = json.loads(p.stdout.decode("utf-8"))["result"]
         self.assertTrue(res["isError"])
         self.assertEqual(res["structuredContent"]["error"]["code"], "forbidden")

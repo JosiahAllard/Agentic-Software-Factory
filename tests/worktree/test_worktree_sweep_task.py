@@ -8,6 +8,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.git import defaults as gitdefaults
 from kitlib.schedtask import line as L
 from kitlib.worktree import task
@@ -175,6 +176,7 @@ class Task(TaskCase):
 @mock.patch('kitlib.platform.NAME', 'windows')
 class Entry(TaskCase):
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_the_entry_point_prints_usage_to_stderr(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('worktree_sweep_task_entry', ENTRY)

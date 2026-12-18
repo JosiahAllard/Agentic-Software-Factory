@@ -6,6 +6,7 @@ that reports the windows a test gives it, so no window opens."""
 import os
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib import gate as G
 import kitlib.config as kconfig
 from kitlib.gate import runner
@@ -39,6 +40,7 @@ class FakeMonitor:
         return self.windows
 
 
+@windows_only('counting console windows is Windows only')
 class Windows(fixtures.GateRepoCase):
     def setUp(self):
         super().setUp()

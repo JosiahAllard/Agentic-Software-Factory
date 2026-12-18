@@ -42,6 +42,7 @@ def carry_out(plan, apply):
 
 
 class LauncherText(unittest.TestCase):
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_three_crlf_lines_running_the_checkouts_kit_py_with_every_argument(self):
         text = K.launcher_text(ROOT)
         self.assertEqual(text.split('\r\n'), ['@echo off', text.split('\r\n')[1],
@@ -49,11 +50,13 @@ class LauncherText(unittest.TestCase):
         self.assertTrue(text.split('\r\n')[1].startswith(K.MARK))
         self.assertNotIn('\n', text.replace('\r\n', ''))
 
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_a_percent_in_the_path_is_doubled(self):
         self.assertIn('python "C:\\50%%\\tools\\kit.py" %*', K.launcher_text('C:\\50%'))
 
 
 class PathValue(unittest.TestCase):
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_a_listed_folder_is_found_whatever_its_spelling(self):
         for raw in ('C:\\a;C:\\Kit\\Bin', 'c:/kit/bin/;C:\\a', '"C:\\kit\\bin"', 'C:\\a;;C:\\KIT\\bin;'):
             with self.subTest(raw=raw):
@@ -61,6 +64,7 @@ class PathValue(unittest.TestCase):
         self.assertFalse(K.path_has('C:\\kit\\bin2;C:\\kit', 'C:\\kit\\bin'))
         self.assertFalse(K.path_has(None, 'C:\\kit\\bin'))
 
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_a_var_entry_is_matched_expanded(self):
         with mock.patch.dict(os.environ, {'KITTESTDIR': 'C:\\kit'}):
             self.assertTrue(K.path_has('%KITTESTDIR%\\bin', 'C:\\kit\\bin'))
@@ -84,6 +88,7 @@ class Steps(unittest.TestCase):
         K.plan_steps(plan, self.host, ROOT, self.folder)
         return plan
 
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_the_dry_run_plans_both_reads_the_path_and_writes_nothing(self):
         code, out = carry_out(self.plan(), apply=False)
         self.assertEqual(code, M.EXIT_OK, out)
@@ -116,6 +121,7 @@ class Steps(unittest.TestCase):
         carry_out(self.plan(), apply=True)
         self.assertEqual(self.host.writes, [(self.folder, K.REG_EXPAND_SZ)])
 
+    @windows_only('kit.cmd and the Windows PATH value are Windows only')
     def test_stale_text_is_rewritten_and_a_listed_folder_left(self):
         MS.touch(self.path, '%s\r\npython "C:\\moved\\tools\\kit.py" %%*\r\n' % K.MARK)
         self.host = PathHost('C:\\a;' + self.folder)

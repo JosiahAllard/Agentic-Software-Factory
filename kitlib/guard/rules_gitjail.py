@@ -2,8 +2,7 @@
 forms in the main checkout, git that writes a checkout outside the session's own (git_jail), where a
 git line runs (git_place: a cd before it may have failed), and the text of a git line a refusal quotes."""
 import os
-from kitlib import config as kconfig
-from kitlib import kitroot
+from kitlib import config as kconfig, kitroot
 from kitlib.git import repo
 
 from . import cdtrack

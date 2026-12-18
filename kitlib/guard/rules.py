@@ -81,8 +81,7 @@ unreadable, a warning by default, and unreadable-kept, a deny).
 import os
 import posixpath
 
-from kitlib import config as kconfig
-from kitlib import kitroot
+from kitlib import config as kconfig, kitroot
 from kitlib.git import repo
 from kitlib.host import Decision
 

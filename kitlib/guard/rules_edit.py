@@ -6,8 +6,7 @@ import fnmatch
 import os
 import re
 from kitlib.host import agentname
-from kitlib import config as kconfig
-from kitlib import kitroot
+from kitlib import config as kconfig, kitroot
 from kitlib.config import user as kuser
 from kitlib.content import generated
 from kitlib.git import repo

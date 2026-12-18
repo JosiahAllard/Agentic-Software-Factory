@@ -1,5 +1,7 @@
 """Where this kit is, for code that names one of its tools in a command it prints or runs.
 
+  python()           the interpreter word a printed hint or command names: `python3` on Linux
+                     (stock Linux has no `python`), `python` on Windows
   root()             the kit checkout (or plugin export) this module is in
   tool(name, kit)    `<kit>/tools/<name>.py`, a kit tool; `kit` defaults to root(). A repository
                      holds no copy of the kit's tools (docs/install.md "Ported repo tools"), so a
@@ -17,9 +19,9 @@ import os
 from kitlib import platform
 
 
-def _python():
-    """The interpreter name a printed hint uses: stock Linux has only `python3`. (Same rule as
-    machinesetup.common.python_name; kept local so kitroot depends on nothing above platform.)"""
+def python():
+    """The interpreter word a printed hint uses: stock Linux has only `python3`. NAME is read at
+    call time."""
     return 'python3' if platform.NAME == 'linux' else 'python'
 
 
@@ -38,7 +40,7 @@ def command(name, checkout=None, kit=None):
     """`python "<kit>/tools/<name>.py"` (`python3` on Linux), plus ` -C "<checkout>"` when
     `checkout` is given, in forward slashes: a hint printed for a repository names the kit's own
     tool."""
-    out = '%s "%s"' % (_python(), tool(name, kit).replace('\\', '/'))
+    out = '%s "%s"' % (python(), tool(name, kit).replace('\\', '/'))
     return out + (' -C "%s"' % checkout.replace('\\', '/') if checkout else '')
 
 

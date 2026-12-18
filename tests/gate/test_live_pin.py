@@ -6,8 +6,9 @@ whose marker names none and a run already pinned stay live; a pin that cannot be
 loudly.
 
 Temp repositories, temp homes and temp export roots only: every run here sets USERPROFILE, HOME
-and LOCALAPPDATA to temp folders, and drops KIT_PINNED and KIT_LIVE_ROOT inherited from a pinned
-gate that may be running these tests."""
+and LOCALAPPDATA to temp folders, names the export root in a fenced machine config (on Linux the
+default root is the profile's, not LOCALAPPDATA's), and drops KIT_PINNED and KIT_LIVE_ROOT
+inherited from a pinned gate that may be running these tests."""
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ from kitlib.pluginsource import (
     layout as plugin_layout, export as plugin_export, prune as plugin_prune,
     refresh as plugin_refresh)
 from tests import gitfixture
+from tests.home import machine_config
 from tests.pluginsource import Kit
 
 HERE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,13 +56,29 @@ def temp_dir(case, prefix):
 
 
 def temp_places(case):
-    """{USERPROFILE, HOME, LOCALAPPDATA}: a temp home with no machine config and a temp local
-    app data folder, so the export root is <temp>/pm-kit/plugin."""
+    """{USERPROFILE, HOME, LOCALAPPDATA}: a temp home and a temp local app data folder, and a
+    fenced machine config (tests.home: children inherit the fence) whose plugin.export_dir is
+    <local>/pm-kit/plugin, so the export root is that folder on every platform."""
     base = temp_dir(case, 'kit-pin-')
     home, local = os.path.join(base, 'home'), os.path.join(base, 'local')
     os.makedirs(home)
     os.makedirs(local)
+    export_dir(case, home, os.path.join(local, 'pm-kit', 'plugin'))
     return {'USERPROFILE': home, 'HOME': home, 'LOCALAPPDATA': local}
+
+
+def export_dir(case, home, path):
+    """Name `path` as plugin.export_dir in the fenced machine config of `case`."""
+    machine_config(home, {'plugin': {'export_dir': path}}, case=case)
+
+
+def no_export_dir(case, places):
+    """Name a file as the export root, so no pin can be made under it; the file's own name."""
+    name = 'not-a-folder'
+    with open(os.path.join(places['HOME'], name), 'w', encoding='utf-8') as fh:
+        fh.write('a file where the export root would be\n')
+    export_dir(case, places['HOME'], os.path.join(places['HOME'], name))
+    return name
 
 
 def isolated(case, places):
@@ -434,13 +452,12 @@ class Run(ProbeKit):
         self.assertFalse(os.path.exists(self.out))
 
     def test_a_pin_that_cannot_be_made_fails_open_with_a_warning(self):
-        del self.env['LOCALAPPDATA']
-        os.environ.pop('LOCALAPPDATA')
+        blocker = no_export_dir(self, self.places)
         pin = _pin()
         code, said = pin.run(self.tool, [self.out], environ=self.env)
         self.assertIsNone(code)
         self.assertIn("WARNING: pin: running the live checkout's code", said)
-        self.assertIn('LOCALAPPDATA', said)
+        self.assertIn(blocker, said)
         self.assertEqual(self.env[pin.PINNED_ENV], pin.LIVE)
         self.assertFalse(os.path.exists(self.out))
 
@@ -490,12 +507,12 @@ class RunFromExport(ProbeKit):
         self.assertEqual(plugin_layout.read_marker(folder)['made_by'], pin.MADE_BY)
 
     def test_a_pin_that_fails_open_still_names_the_checkout(self):
-        del self.env['LOCALAPPDATA']
-        os.environ.pop('LOCALAPPDATA')
+        blocker = no_export_dir(self, self.places)
         pin = _pin()
         code, said = pin.run(self.tool, [self.out], environ=self.env)
         self.assertIsNone(code)
         self.assertIn("WARNING: pin: running the live checkout's code", said)
+        self.assertIn(blocker, said)
         self.assertEqual(self.env[pin.PINNED_ENV], pin.LIVE)
         self.assert_names_the_checkout(self.env[plugin_layout.LIVE_ROOT_ENV])
         self.assert_names_the_checkout(plugin_layout.live_root(self.export, self.env))

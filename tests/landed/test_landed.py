@@ -16,6 +16,7 @@ from kitlib.config import load
 from kitlib.config import user as kuser
 from kitlib.git import cmd
 from kitlib.git import defaults as gitdefaults
+from kitlib.platform.linux import paths as linux_paths
 from kitlib.records import gate_ok, landing
 from tests import gitfixture
 from tests.home import machine_config, result_drive
@@ -47,13 +48,14 @@ class Fixture(unittest.TestCase):
         self.tmp = os.path.realpath(self.fx.base)
         self.root = os.path.realpath(self.fx.root)
         # The gate's default log base lives in the kit temp (kitlib.config.user.work_temp): for a
-        # checkout on the drive of the shared temp (%LOCALAPPDATA%/Temp on Windows,
-        # tempfile.gettempdir() elsewhere), that shared temp; both point here. No machine config
-        # (an empty home) sets temp_dir.
+        # checkout on the drive of the shared temp (%LOCALAPPDATA%/Temp on Windows, /tmp on Linux
+        # (kitlib.platform.linux.paths.temp), tempfile.gettempdir() elsewhere), that shared temp;
+        # all point here. No machine config (an empty home) sets temp_dir.
         os.environ['LOCALAPPDATA'] = os.path.join(self.tmp, 'localappdata')
         self.temp = os.path.join(self.tmp, 'localappdata', 'Temp')
         os.makedirs(self.temp)
         for patch in (mock.patch.object(tempfile, 'tempdir', self.temp),
+                      mock.patch.object(linux_paths, 'temp', return_value=self.temp),
                       mock.patch.object(kuser, 'home_dir', return_value=self.tmp)):
             patch.start()
             self.addCleanup(patch.stop)

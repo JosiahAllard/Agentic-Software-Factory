@@ -28,8 +28,8 @@ TOOL = os.path.join(KIT, 'tools', 'new_worktree.py')
 REFUSAL = new.REFUSAL
 # the red-first command a `route` line names: the kit's own tool, quoted in forward slashes
 # (docs/install.md "Ported repo tools")
-REDFIRST = '`python "%s/tools/redfirst.py" -C <your worktree> --tests <test file>`' % (
-    KIT.replace('\\', '/'))
+REDFIRST = '`%s "%s/tools/redfirst.py" -C <your worktree> --tests <test file>`' % (
+    kitroot.python(), KIT.replace('\\', '/'))
 MASTER_CONFIG = {'repo': {'main_branch': 'master'}}
 
 

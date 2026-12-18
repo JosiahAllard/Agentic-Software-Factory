@@ -13,13 +13,14 @@ import os
 import shlex
 
 import kitlib.platform
+from kitlib import kitroot
 from kitlib.config import pointer as cpointer
 from kitlib.config import user
 from kitlib.git import repo
 from kitlib.platform.linux import paths as linux_paths
 from kitlib.platform.windows import registry
 
-from .common import Plan, kit_file, make_folder, python_name
+from .common import Plan, kit_file, make_folder
 from . import settings
 
 SECTION = 'pointer'
@@ -27,7 +28,7 @@ COMMAND = 'tools/machine_setup.py'
 
 
 def command(kit, path, apply=True):
-    return '%s %s --pm-repo %s%s' % (python_name(), kit_file(kit, COMMAND).replace('\\', '/'),
+    return '%s %s --pm-repo %s%s' % (kitroot.python(), kit_file(kit, COMMAND).replace('\\', '/'),
                                      cpointer.quoted(path), ' --apply' if apply else '')
 
 

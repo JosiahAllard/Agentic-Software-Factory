@@ -32,9 +32,6 @@ from tests.platforms import windows_only
 
 LAND_PY = os.path.join(KIT_ROOT, 'tools', 'land.py')
 GATE_PY = os.path.join(KIT_ROOT, 'tools', 'gate.py')
-CARRIER = os.path.join(KIT_ROOT, 'tools', 'no_window.py')
-PYTHONW = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
-CONSOLE_PY = os.path.join(os.path.dirname(sys.executable), 'python.exe')
 
 
 class Detach(object):
@@ -120,10 +117,10 @@ class TheLine(SubmitCase):
             self.assertTrue(f.read().startswith('=== landing kit/feature at %s submitted '
                                                 % tip[:10]))
         [(argv, cwd, env)] = detach.calls
-        # pythonw (no console) runs the carrier, which starts the console python with no window
-        self.assertEqual(argv[:5], [PYTHONW, CARRIER, CONSOLE_PY, '-B', LAND_PY])
-        self.assertEqual(argv[5:], ['-C', self.repo.root, '--expect-tip', tip, BRANCH,
-                                    '--submitted', payload])
+        # the detached start's argv (Windows: pythonw runs the carrier, which starts the console
+        # python with no window; Linux: python -B), then the landing's arguments
+        self.assertEqual(argv, detached.command(LAND_PY, ['-C', self.repo.root, '--expect-tip', tip,
+                                                          BRANCH, '--submitted', payload]))
         self.assertEqual(cwd, self.repo.root)
         self.assertNotIn('MACHINE_LOCK_RUN', env)   # never a slot nested in the submitter's run
         # the submitter's ancestry (its role, and whose run the landing's is), as a run booked
@@ -1240,7 +1237,13 @@ class Prune(SubmitCase):
     def test_a_file_in_use_is_left_and_the_rest_go(self):
         payload, output = self.finished()
         self.age(payload, output)
-        with open(output, encoding='utf-8'):        # open: Windows refuses its delete
+        real = os.remove
+
+        def remove(path, *a, **kw):                 # in use: the delete is refused
+            if os.path.normcase(path) == os.path.normcase(output):
+                raise PermissionError(13, 'in use', path)
+            return real(path, *a, **kw)
+        with mock.patch.object(detached.os, 'remove', side_effect=remove):
             self.assertEqual(submit.prune(self.repo.root), [payload])
         self.assertEqual((os.path.exists(payload), os.path.exists(output)), (False, True))
 

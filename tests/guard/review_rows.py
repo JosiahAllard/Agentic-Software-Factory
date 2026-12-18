@@ -5,8 +5,10 @@ worktree remove from a worktree, more main-checkout writers, more root spellings
 denies that must stay allowed. Same shape as ROWS there.
 
 Backslashes are built from BS so no editor or shell on this machine can rewrite them."""
+from tests.platforms import WINDOWS
+
 from . import world as W
-from .shell_rows import BS, heavy, win
+from .shell_rows import BS, WINDOWS_ROWS, heavy, mark, root, win
 from .world import bash, ps
 
 WT_ADD = 'git -C "{main}" worktree add .claude/worktrees/<slug> -b <branch>'
@@ -168,11 +170,11 @@ ROWS = [
     ('gci HOMEDRIVE HOMEPATH', lambda w: ps('gci $env:HOMEDRIVE$env:HOMEPATH -Recurse', w.wt), 'deny', 'root-search', None),
     ('cmd dir /s HOMEPATH', lambda w: ps('cmd /c dir /s %HOMEDRIVE%%HOMEPATH%', w.wt), 'deny', 'root-search', None),
     ('tree on /', lambda w: bash('tree /', w.wt), 'deny', 'root-search', 'tree "{wt}"'),
-    ('tree on C:', lambda w: ps('tree C:' + BS + ' /f', w.wt), 'deny', 'root-search', None),
+    ('tree on C:', lambda w: ps('tree C:' + BS + ' /f' if WINDOWS else 'tree -f /', w.wt), 'deny', 'root-search', None),
     ('tree here', lambda w: ps('tree /f', w.wt), None, None, None),
-    ('findstr /s on a root', lambda w: ps('findstr /s /i foo C:' + BS + '*.cs', w.wt), 'deny', 'root-search', None),
+    mark(WINDOWS_ROWS, ('findstr /s on a root', lambda w: ps('findstr /s /i foo C:' + BS + '*.cs', w.wt), 'deny', 'root-search', None)),
     ('findstr /s here', lambda w: ps('findstr /s /i foo *.cs', w.wt), None, None, None),
-    ('du on a root', lambda w: bash('du -sh /c/', w.wt), 'deny', 'root-search', None),
+    ('du on a root', lambda w: bash('du -sh ' + root('/c/'), w.wt), 'deny', 'root-search', None),
     ('du here', lambda w: bash('du -sh .', w.wt), None, None, None),
 
     # ---------------------------------------------------------------- 13: false denies
@@ -200,7 +202,7 @@ ROWS = [
      'deny', 'main-checkout', None),
     ('python -c in main from its worktree', lambda w: bash('python -c "print(1)"', w.main, sub=True), 'deny', 'unplaced',
      'cd "<worktree>" && python -c "print(1)"'),
-    ('root-search from the root itself', lambda w: bash('find . -name x', 'C:' + BS), 'deny', 'root-search',
+    ('root-search from the root itself', lambda w: bash('find . -name x', root('C:' + BS)), 'deny', 'root-search',
      'Glob(pattern="**/*", path="<a project folder>")'),
     ('git alias running a shell', lambda w: bash("git -c 'alias.x=!echo hi' x", w.wt), 'deny', 'git-alias', 'echo hi'),
     ('push main from an unknown place', lambda w: bash('cd "$X" && git push origin main', w.wt), 'deny', 'git-push-main',

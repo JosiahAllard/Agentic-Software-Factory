@@ -152,10 +152,6 @@ class FilesystemPlaces(unittest.TestCase):
             subprocess.run(['subst', cls.drive, '/D'], capture_output=True, timeout=30)
         cls.repo.cleanup()
 
-    def cases(self):
-        """Every case: the ones every platform runs and the Windows-only ones."""
-        return self.own_cases() + self.windows_cases()
-
     def windows_cases(self):
         return [('main, other case', self.repo.path('SRC').upper(), repo.MAIN, FS)]
 

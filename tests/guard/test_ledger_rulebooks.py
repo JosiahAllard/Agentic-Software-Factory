@@ -229,10 +229,16 @@ class Rulebooks(unittest.TestCase):
     @windows_only('DOS wildcards < and > are Windows only')
     def test_a_dos_wildcard_in_a_cmd_path_that_can_name_them_is_refused(self):
         self.w.user_config({'ledger_path': self.w.ledger})
+        self.cmd_del_refused((('rules\\alpha.m>', BOOK),))
+
+    @windows_only('cmd.exe and its programs read a word that starts with / as a switch')
+    def test_a_dos_wildcard_in_an_absolute_cmd_path_that_can_name_them_is_refused(self):
+        # an absolute path: on Linux it starts with /, a switch to cmd.exe's del
+        self.w.user_config({'ledger_path': self.w.ledger})
         f = self.folder
         self.cmd_del_refused(((os.path.join(f, 'LEDGER<.md'), LOG), (os.path.join(f, 'LEDGER.m>'), LOG),
                               (os.path.join(f, 'LEDGER<'), LOG), (os.path.join(self.rules, 'alpha.m>'), BOOK),
-                              (os.path.join(self.rules, '<'), BOOK), ('rules\\alpha.m>', BOOK)))
+                              (os.path.join(self.rules, '<'), BOOK)))
 
     def cmd_del_refused(self, rows):
         for name, why in rows:

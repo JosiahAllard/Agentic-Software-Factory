@@ -14,6 +14,7 @@ import socket
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import webbrowser
 from unittest import mock
@@ -1128,7 +1129,9 @@ class StopRestartCase(CliCase):
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch('kitlib.platform.NAME', 'windows')
+        # the task's advice is read from autostart's platform: the rest (the machine config, the
+        # PM-repo pointer) keeps the real one, which a Windows-form pointer would not satisfy
+        patch = mock.patch.object(hub_autostart, 'platform', types.SimpleNamespace(NAME='windows'))
         patch.start()
         self.addCleanup(patch.stop)
 

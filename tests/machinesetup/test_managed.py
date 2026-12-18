@@ -594,8 +594,10 @@ class FromExport(ManagedBase):
         code, lines = M.run_managed(self.export_ctx(), apply=True)
         out = '\n'.join(lines)
         self.assertEqual(code, M.EXIT_REFUSED, out)
-        self.assertIn(managed.command(self.kit), out)
-        self.assertNotIn(T.fwd(self.exp), out)
+        refusal = '\n'.join(l for l in lines if 'REFUSED' in l)      # the header names the export as its kit
+        self.assertIn(managed.command(self.kit), refusal)
+        self.assertNotIn(self.exp, refusal)
+        self.assertNotIn(T.fwd(self.exp), refusal)
 
     def tool(self, argv, kit):
         sys.path.insert(0, os.path.dirname(T.TOOL))
@@ -629,15 +631,17 @@ class RealHost(unittest.TestCase):
         with mock.patch('kitlib.platform.NAME', 'windows'), \
                 mock.patch.dict(os.environ, {'ProgramFiles': 'X:\\PF'}):
             os.environ.pop('ProgramW6432', None)
-            self.assertEqual(extras.Host().managed_path(), 'X:\\PF\\ClaudeCode\\managed-settings.json')
+            self.assertEqual(extras.Host().managed_path(),
+                             os.path.join('X:\\PF', 'ClaudeCode', 'managed-settings.json'))
 
     def test_program_w6432_is_read_first(self):
         from hosts.claude.adapter.host import ClaudeAdapter
         env = {'ProgramW6432': 'X:\\PF64', 'ProgramFiles': 'X:\\PF32'}
         with mock.patch('kitlib.platform.NAME', 'windows'):
-            self.assertEqual(ClaudeAdapter().managed_settings_path(env), 'X:\\PF64\\ClaudeCode\\managed-settings.json')
+            self.assertEqual(ClaudeAdapter().managed_settings_path(env),
+                             os.path.join('X:\\PF64', 'ClaudeCode', 'managed-settings.json'))
             self.assertEqual(ClaudeAdapter().managed_settings_path({'ProgramFiles': 'X:\\PF32'}),
-                             'X:\\PF32\\ClaudeCode\\managed-settings.json')
+                             os.path.join('X:\\PF32', 'ClaudeCode', 'managed-settings.json'))
 
     def test_on_linux_the_managed_file_is_under_etc_claude_code(self):
         """Claude Code's Linux system directory (code.claude.com/docs/en/managed-settings), whatever

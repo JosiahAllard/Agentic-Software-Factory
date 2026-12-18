@@ -126,16 +126,21 @@ class SetupNodeSh(unittest.TestCase):
 
     def packages_step(self, candidate):
         """Run step_packages on a dry run for a box with no python3.14, no deadsnakes sources and
-        no add-apt-repository (the PATH it runs with has only sed, which the step reads the cache
-        with: `command` cannot be stubbed in dash), whose apt-cache reports `candidate` for python3.14:
+        no add-apt-repository (on Linux the PATH it runs with has only sed, which the step reads
+        the cache with, and the fake apt-cache), whose apt-cache reports `candidate` for python3.14:
         stdout."""
+        cache = 'printf "python3.14:\\n  Installed: (none)\\n  Candidate: %s\\n"' % candidate
         call = ('DRY=1; PY=/nonexistent/python3.14; pkg_installed() { return 0; }; '
-                'apt-cache() { printf "python3.14:\\n  Installed: (none)\\n  Candidate: %s\\n"; }; '
-                'ls() { return 1; }; step_packages 2>&1; :' % candidate)
+                'ls() { return 1; }; step_packages 2>&1; :')
         bare = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, bare, True)
-        if os.name != 'nt':                 # Git Bash on Windows has no add-apt-repository to hide
+        if os.name == 'nt':                 # Git Bash on Windows has no add-apt-repository to hide
+            call = 'apt-cache() { %s; }; %s' % (cache, call)
+        else:                               # dash takes no function named apt-cache: a script
             os.symlink(shutil.which('sed'), os.path.join(bare, 'sed'))
+            with open(os.path.join(bare, 'apt-cache'), 'w', newline='\n') as fh:
+                fh.write('#!/bin/sh\n%s\n' % cache)
+            os.chmod(os.path.join(bare, 'apt-cache'), 0o755)
         code, out = self.lib(call, path=None if os.name == 'nt' else bare)
         self.assertEqual(code, 0, out)
         return out

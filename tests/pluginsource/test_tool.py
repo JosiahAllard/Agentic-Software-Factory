@@ -1,8 +1,8 @@
 """tools/plugin_refresh.py end to end: a temp home and LOCALAPPDATA, a fake claude.cmd (a `claude`
 script on Linux) first on PATH that logs each call; the dry run writes nothing, --apply logs the
 per-folder calls. On Linux the export root and the managed settings are the password database's
-profile and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points both at the temp
-home."""
+profile and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points both at temp
+folders."""
 import json
 import os
 import subprocess
@@ -49,8 +49,9 @@ class ToolTest(unittest.TestCase):
             with open(claude, 'w', newline='\n') as fh:
                 fh.write('#!/bin/sh\necho "[$CLAUDE_CONFIG_DIR] $*" >> "%s"\n' % self.log)
             os.chmod(claude, os.stat(claude).st_mode | stat.S_IXUSR)
-            self.root = os.path.join(self.k.home, '.local', 'share', 'pm-kit', 'plugin')
-            self.watch = os.path.join(self.k.home, '.local', 'share')
+            profile = os.path.join(self.k.base, 'profile')     # not the home: the home fence refuses that
+            self.root = os.path.join(profile, '.local', 'share', 'pm-kit', 'plugin')
+            self.watch = os.path.join(profile, '.local', 'share')
             self.managed = os.path.join(self.k.base, 'managed-settings.json')
             self.site = os.path.join(self.k.base, 'site')
             os.makedirs(self.site)
@@ -59,7 +60,7 @@ class ToolTest(unittest.TestCase):
                          'from kitlib.platform.linux import paths\n'
                          'from hosts.claude.adapter import host\n'
                          'paths._pw_dir = lambda: %r\n'
-                         'host.LINUX_MANAGED_SETTINGS = %r\n' % (ROOT, self.k.home, self.managed))
+                         'host.LINUX_MANAGED_SETTINGS = %r\n' % (ROOT, profile, self.managed))
 
     def run_tool(self, *args):
         env = gitfixture.fixture_env({'USERPROFILE': self.k.home, 'HOME': self.k.home,

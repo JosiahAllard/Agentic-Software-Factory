@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from kitlib.machinesetup import memory
 from tests.platforms import windows_only
 
@@ -108,9 +109,15 @@ class Files(unittest.TestCase):
     WANT = 'D:/Agent-memory/proj'
 
     def setUp(self):
-        p = mock.patch('kitlib.platform.NAME', 'windows')       # the D: value is the Windows form
-        p.start()
-        self.addCleanup(p.stop)
+        if kitlib.platform.NAME == 'windows':
+            patches = [mock.patch('kitlib.platform.NAME', 'windows')]   # the D: value is the Windows form
+        else:           # a D: path has no drive off Windows: the same cases with the Linux form
+            self.TOP, self.WANT = '/home/u/src/proj', '/home/u/Agent-memory/proj'
+            patches = [mock.patch('kitlib.platform.NAME', 'linux'),
+                       mock.patch('os.path.expanduser', lambda path: '/home/u' if path == '~' else path)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = os.path.realpath(d.name)

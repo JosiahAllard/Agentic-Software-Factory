@@ -5,7 +5,8 @@ reference VM"; tools/linux_vm.py is the entry point).
   run(worktree, repo, slug, command, rev=None, say=None, ...) -> exit code
         books the machine lock (kind test, resource vm:kit-linux-ref, waiting BOOK_WAIT_S), starts
         the VM when it is off, syncs `rev` (default HEAD) into ~/kit-runs/<slug> on it by
-        `git archive | ssh tar`, runs `command` there and the containment probe, collects
+        `git archive | ssh tar` and one git commit of it there (a work tree), runs `command` there
+        and the containment probe, collects
         (removes the folder; a pmkit-* unit or a kitvm python3 process is a LEFT BEHIND line),
         stops the VM when this kit started it and no other run holds or waits for it, then lets
         the slot go. The exit code is the command's, or one of the codes below.
@@ -72,7 +73,7 @@ READY_S = 180           # ssh answering after a start
 POLL_S = 5              # between two ssh tries
 CONNECT_S = 5           # ssh's ConnectTimeout
 PROBE_S = CONNECT_S + 15    # one `ssh ... true`
-SYNC_S = 600            # the git archive | ssh tar
+SYNC_S = 600            # the git archive | ssh tar and git commit
 COLLECT_S = 60          # the collect's one ssh
 BOOT_SLACK_S = 120
 LOCK_PAUSE_S = 0.5      # between two tries of a busy VM lock
@@ -117,9 +118,12 @@ def _short(text):
     return one[:_SHORT]
 
 
-def sync_remote(slug):
-    return ('rm -rf ~/kit-runs/{0} && mkdir -p ~/kit-runs/{0} && tar -xf - -C ~/kit-runs/{0}'
-            .format(slug))
+def sync_remote(slug, sha):
+    """Extract the archive, then commit it as a work tree (`add -Af`: git archive ignores
+    .gitignore, so the commit must too)."""
+    return ('rm -rf ~/kit-runs/{0} && mkdir -p ~/kit-runs/{0} && tar -xf - -C ~/kit-runs/{0} '
+            '&& cd ~/kit-runs/{0} && git init -q && git add -Af && git -c user.name=kit '
+            '-c user.email=kit@localhost.invalid commit -q -m {1}'.format(slug, sha[:12]))
 
 
 def command_remote(slug, words):
@@ -174,7 +178,7 @@ class Guest(object):
             git = self.slot.start(['git'] + args, cwd=worktree, env=env, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=gerr)
             try:
-                tar = self.slot.start(self.ssh(ip, sync_remote(slug)), stdin=git.stdout,
+                tar = self.slot.start(self.ssh(ip, sync_remote(slug, sha)), stdin=git.stdout,
                                       stdout=subprocess.DEVNULL, stderr=serr)
             except BaseException:
                 git.kill()

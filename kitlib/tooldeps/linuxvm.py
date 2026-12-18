@@ -5,7 +5,8 @@ reference VM"; tools/linux_vm.py is the entry point).
   run(worktree, repo, slug, command, rev=None, say=None, ...) -> exit code
         books the machine lock (kind test, resource vm:kit-linux-ref, waiting BOOK_WAIT_S), starts
         the VM when it is off, syncs `rev` (default HEAD) into ~/kit-runs/<slug> on it by
-        `git archive | ssh tar` and one git commit of it there (a work tree), runs `command` there and the containment probe, collects
+        `git archive | ssh tar` and one git commit of it there (a work tree), runs `command` there
+        and the containment probe, collects
         (removes the folder; a pmkit-* unit or a kitvm python3 process is a LEFT BEHIND line),
         stops the VM when this kit started it and no other run holds or waits for it, then lets
         the slot go. The exit code is the command's, or one of the codes below.

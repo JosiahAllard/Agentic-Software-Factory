@@ -12,6 +12,7 @@ import unittest
 
 from kitlib.pluginsource import state as plugin_state
 from kitlib.launcher import accounts
+from tests.platforms import windows_only
 
 
 def _bytes(path):
@@ -72,6 +73,7 @@ class MismatchTest(MarketplaceCase):
         self.assertEqual(accounts.marketplace_mismatches(self.export, [self.account('a', self.export)],
                                                        managed=m), [])
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_slashes_case_and_a_trailing_separator_do_not_count(self):
         same = self.export.replace('\\', '/').upper() + '/'
         m = self.managed(same)

@@ -30,7 +30,7 @@ class InGitTest(unittest.TestCase):
         lock = L.lock_path(self.path, 'kit-x')
         common = os.path.normcase(os.path.realpath(self.repo.common_dir()))
         self.assertEqual(os.path.normcase(os.path.dirname(lock)), common)
-        self.assertTrue(os.path.basename(lock).startswith('kit-x-file.md-'), lock)
+        self.assertTrue(os.path.basename(lock).startswith('kit-x-%s-' % os.path.normcase('FILE.md')), lock)
         self.assertNotEqual(L.lock_path(self.path, 'kit-y'), lock)  # two features, two locks
         os.makedirs(os.path.dirname(self.path))
         self.assertEqual(L.lock_path(self.path, 'kit-x'), lock)

@@ -23,6 +23,7 @@ import time
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from tests.platforms import windows_only
 from kitlib.config import ConfigError, load as load_config
 from kitlib.proc import job as job_mod
@@ -336,17 +337,19 @@ class Timeouts(Fakes):
     def test_a_hung_unit_is_killed_with_its_grandchild_and_reported_timeout(self):
         pidfile = os.path.join(self.dir, 'grandchild.pid')
         # The unit reports its own shield first: TerminateJobObject must end a shielded unit.
-        self.write('test_hang', SHIELDED + textwrap.dedent('''
+        # The pid shield is Windows only, so elsewhere there is nothing to report.
+        win = kitlib.platform.NAME == 'windows'
+        self.write('test_hang', (SHIELDED if win else '') + textwrap.dedent('''
             import os, subprocess, sys, time, unittest
 
             class Hang(unittest.TestCase):
                 def test_hang(self):
-                    print('SHIELDED=%%s' %% shielded(), flush=True)
+                    %s
                     p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])
                     with open(%r, 'w') as fh:
                         fh.write(str(p.pid))
                     time.sleep(600)
-            ''' % pidfile))
+            ''' % ("print('SHIELDED=%s' % shielded(), flush=True)" if win else 'pass', pidfile)))
         # An unrelated process, started outside the unit: it must survive the kill.
         bystander = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])
         self.addCleanup(bystander.wait)
@@ -358,7 +361,8 @@ class Timeouts(Fakes):
         self.assertIn('==== test_hang (0 tests, ', out)
         self.assertIn(', TIMEOUT) ====', out)
         self.assertIn('pytests: TIMEOUT - test_hang still running after 8s', out)
-        self.assertIn('SHIELDED=True', out)
+        if win:
+            self.assertIn('SHIELDED=True', out)
         self.assertEqual(out.splitlines()[-1], 'FAILED (units: test_hang)')
         with open(pidfile) as fh:
             grandchild = named(int(fh.read()))

@@ -139,10 +139,17 @@ class SessionTemps(unittest.TestCase):
         a = os.path.join(self.home, 'Agent')
         self.write({'agent_temp_sweep': {'dir': a + os.sep}})
         got = user.session_temps(self.home, reg=reader({
-            'AGENT_TEMP': a.upper(), 'TEMP': os.path.join(self.home, 'desk', '.'),
+            'AGENT_TEMP': a, 'TEMP': os.path.join(self.home, 'desk', '.'),
             'TMP': os.path.join(self.home, 'desk')}))
         self.assertEqual(got, [os.path.normcase(a), os.path.normcase(os.path.join(self.home,
                                                                                  'desk'))])
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_the_sweeps_folder_and_the_user_environment_agree_in_any_case(self):
+        a = os.path.join(self.home, 'Agent')
+        self.write({'agent_temp_sweep': {'dir': a + os.sep}})
+        got = user.session_temps(self.home, reg=reader({'AGENT_TEMP': a.upper()}))
+        self.assertEqual(got, [os.path.normcase(a)])
 
     def test_empty_relative_and_unset_values_are_dropped(self):
         self.write({'agent_temp_sweep': {'dir': 'relative'}})
@@ -448,6 +455,7 @@ class PrivateIndexSites(unittest.TestCase):
 class ScratchRoots(HomeConfig):
     """scratch.roots lists the system temp, never temp_dir, and reads no machine config."""
 
+    @windows_only('Windows only')
     def test_the_system_temp_is_a_root_and_temp_dir_is_not(self):
         from kitlib.worktree import scratch
         lad = os.path.join(self.home, 'lad')

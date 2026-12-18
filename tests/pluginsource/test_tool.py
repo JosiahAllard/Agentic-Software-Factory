@@ -1,16 +1,22 @@
-"""tools/plugin_refresh.py end to end: a temp home and LOCALAPPDATA, a fake claude.cmd first on
-PATH that logs each call; the dry run writes nothing, --apply logs the per-folder calls."""
+"""tools/plugin_refresh.py end to end: a temp home and LOCALAPPDATA, a fake claude.cmd (a `claude`
+script on Linux) first on PATH that logs each call; the dry run writes nothing, --apply logs the
+per-folder calls. On Linux the export root and the managed settings are the password database's
+profile and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points both at temp
+folders."""
 import json
 import os
+import re
 import subprocess
+import stat
 import sys
 import unittest
 
+import kitlib.platform
 from tests import gitfixture
 from tests.pluginsource import Kit
 
-TOOL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                    'tools', 'plugin_refresh.py')
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+TOOL = os.path.join(ROOT, 'tools', 'plugin_refresh.py')
 
 
 def tree(root):
@@ -32,11 +38,35 @@ class ToolTest(unittest.TestCase):
         self.log = os.path.join(self.k.base, 'claude.log')
         os.makedirs(self.lad)
         os.makedirs(self.bin)
-        with open(os.path.join(self.bin, 'claude.cmd'), 'w', encoding='ascii', newline='\r\n') as fh:
-            fh.write('@echo off\n>>"%s" echo [%%CLAUDE_CONFIG_DIR%%] %%*\nexit /b 0\n' % self.log)
         self.default, self.two = self.k.folders('.claude', '.claude-two')
-        self.root = os.path.join(self.lad, 'pm-kit', 'plugin')
         self.pf = os.path.join(self.k.base, 'pf')
+        if kitlib.platform.NAME == 'windows':
+            with open(os.path.join(self.bin, 'claude.cmd'), 'w', encoding='ascii', newline='\r\n') as fh:
+                fh.write('@echo off\n>>"%s" echo [%%CLAUDE_CONFIG_DIR%%] %%*\nexit /b 0\n' % self.log)
+            self.root = os.path.join(self.lad, 'pm-kit', 'plugin')
+            self.watch = self.lad           # what a dry run must leave as it was
+            self.managed = os.path.join(self.pf, 'ClaudeCode', 'managed-settings.json')
+        else:
+            claude = os.path.join(self.bin, 'claude')
+            with open(claude, 'w', newline='\n') as fh:
+                fh.write('#!/bin/sh\necho "[$CLAUDE_CONFIG_DIR] $*" >> "%s"\n' % self.log)
+            os.chmod(claude, os.stat(claude).st_mode | stat.S_IXUSR)
+            profile = os.path.join(self.k.base, 'profile')     # not the home: the home fence refuses that
+            self.root = os.path.join(profile, '.local', 'share', 'pm-kit', 'plugin')
+            self.watch = os.path.join(profile, '.local', 'share')
+            self.managed = os.path.join(self.k.base, 'managed-settings.json')
+            self.site = os.path.join(self.k.base, 'site')
+            os.makedirs(self.site)
+            with open(os.path.join(self.site, 'sitecustomize.py'), 'w', newline='\n') as fh:
+                fh.write('import os, sys\n'
+                         'try:\n'
+                         '    sys.path.insert(0, %r)\n'
+                         '    from kitlib.platform.linux import paths\n'
+                         '    from hosts.claude.adapter import host\n'
+                         '    paths._pw_dir = lambda: %r\n'
+                         '    host.LINUX_MANAGED_SETTINGS = %r\n'
+                         'except BaseException:       # fail closed: never run on the real profile\n'
+                         '    os._exit(97)\n' % (ROOT, profile, self.managed))
 
     def run_tool(self, *args):
         env = gitfixture.fixture_env({'USERPROFILE': self.k.home, 'HOME': self.k.home,
@@ -45,6 +75,8 @@ class ToolTest(unittest.TestCase):
         env.pop('CODEX_HOME', None)                             # the Codex home: <temp home>\.codex
         env['ProgramW6432'] = env['ProgramFiles'] = self.pf     # never the machine's managed settings
         env['PATH'] = self.bin + os.pathsep + env.get('PATH', '')
+        if kitlib.platform.NAME != 'windows':
+            env['PYTHONPATH'] = self.site + os.pathsep + env.get('PYTHONPATH', '')
         return subprocess.run([sys.executable, TOOL, '--kit', self.k.kit] + list(args), env=env,
                               capture_output=True, text=True, encoding='utf-8', errors='replace',
                               timeout=120)
@@ -57,14 +89,14 @@ class ToolTest(unittest.TestCase):
 
     def test_dry_run_writes_nothing_migrate_one_folder_then_apply(self):
         os.makedirs(self.root)
-        before = tree(self.lad)
+        before = tree(self.watch)
         r = self.run_tool('--migrate')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('DRY RUN', r.stdout)
         r = self.run_tool()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)      # no folder migrated yet
         self.assertIn('DRY RUN', r.stdout)
-        self.assertEqual(tree(self.lad), before)
+        self.assertEqual(tree(self.watch), before)
         self.assertEqual(self.calls(), [])
         r = self.run_tool('--migrate', '--apply', '--folder', self.two)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -76,9 +108,9 @@ class ToolTest(unittest.TestCase):
         r = self.run_tool('--apply')                 # the default folder is not migrated yet
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         # the hint names the kit's own tool in full (docs/install.md "Ported repo tools")
-        self.assertIn('REFUSED %s: not migrated to the export yet: python "%s" --migrate --apply '
-                      '--folder "%s"' % (self.default, TOOL.replace('\\', '/'), self.default),
-                      r.stdout)
+        self.assertRegex(r.stdout, re.escape('REFUSED %s: not migrated to the export yet: ' % self.default)
+                         + 'python3? ' + re.escape('"%s" --migrate --apply --folder "%s"'
+                                                   % (TOOL.replace('\\', '/'), self.default)))
         self.assertEqual(self.calls(), [])           # two is current already
         self.k.repo.write('later.txt', 'z\n')
         self.k.repo.commit('later', 'later.txt')
@@ -102,7 +134,7 @@ class ToolTest(unittest.TestCase):
     def test_a_marketplace_path_off_the_export_is_a_warning_and_nothing_is_rewritten(self):
         elsewhere = os.path.join(self.k.base, 'elsewhere')
         known = os.path.join(self.two, 'plugins', 'known_marketplaces.json')
-        managed = os.path.join(self.pf, 'ClaudeCode', 'managed-settings.json')
+        managed = self.managed
         for path, data in ((known, {'pm-kit': {'installLocation': elsewhere}}),
                            (managed, {'extraKnownMarketplaces': {'pm-kit': {'source': {'path': elsewhere}}}})):
             os.makedirs(os.path.dirname(path), exist_ok=True)

@@ -15,6 +15,7 @@ import textwrap
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from tests.platforms import windows_only
 import tests
 from kitlib.config import user
@@ -366,7 +367,10 @@ class HelperHomeTest(unittest.TestCase):
         from tests.gate import fixtures
         env = fixtures.test_env()
         with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE']}):
-            os.environ.pop('HOME', None)
+            if kitlib.platform.NAME == 'windows':
+                os.environ.pop('HOME', None)        # Windows reads USERPROFILE alone
+            else:
+                os.environ['HOME'] = env['HOME']    # POSIX expanduser reads HOME
             self.assertTrue(same(user.home_dir(), env['USERPROFILE']))      # the real one is refused
         self.assertEqual(env['HOME'], env['USERPROFILE'])
         self.assertTrue(same(env['USERPROFILE'], child_home()))
@@ -424,6 +428,7 @@ class FenceEnvTest(unittest.TestCase):
         self.assertEqual(user.fence_env({MARK: 'kept'}), {MARK: 'kept'})
         self.assertTrue(same(user.fence_env({MARK: ''})[MARK], home))
 
+    @windows_only('Windows only')     # on Linux expanduser falls back to the passwd entry
     def test_a_home_that_does_not_expand_marks_nothing(self):
         with mock.patch.dict(os.environ):
             for name in ('USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH'):

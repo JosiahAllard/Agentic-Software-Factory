@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import kitlib.platform
 from kitlib.proc import spawn
 from tests.platforms import windows_only
 
@@ -398,6 +399,13 @@ class AgentTempEnvTest(_Folder):
         self.assertTrue(os.path.isdir(agent_temp))
         self.assertEqual(given, before)                       # the one given is never changed
         self.assertIsNot(env, given)
+
+    def test_a_linux_path_has_no_drive_and_is_used(self):
+        agent_temp = os.path.join(self.dir, "linux", "tmp")
+        with mock.patch.object(kitlib.platform, "NAME", "linux"), \
+                mock.patch.object(spawn.os.path, "splitdrive", lambda p: ("", p)):
+            env = spawn.agent_temp_env({"AGENT_TEMP": agent_temp})
+        self.assertEqual((env["TMPDIR"], env["TEMP"], env["TMP"]), (agent_temp,) * 3)
 
     def test_an_existing_folder_is_used_as_it_is(self):
         env = spawn.agent_temp_env({"AGENT_TEMP": self.dir})

@@ -14,6 +14,7 @@ import socket
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import webbrowser
 from unittest import mock
@@ -1123,7 +1124,24 @@ class ClientCase(CliCase):
 
 class StopRestartCase(CliCase):
     """hub.py stop and hub.py restart (kitlib.hubsite.control). No test here reads or starts
-    the real scheduled task: its state and its start are replaced in every restart."""
+    the real scheduled task: its state and its start are replaced in every restart. The advice
+    these cases assert is the Windows task's, so each runs as on Windows."""
+
+    def setUp(self):
+        super().setUp()
+        # the task's advice is read from these two modules' platform: the rest (the machine
+        # config, the PM-repo pointer) keeps the real one, which a Windows-form pointer would not satisfy
+        self.names = types.SimpleNamespace(NAME='windows')
+        for module in (hub_autostart, cli_task):
+            patch = mock.patch.object(module, 'platform', self.names)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @contextlib.contextmanager
+    def as_platform(self, name):
+        """The case runs as on platform `name`: those two modules and every other reader of it."""
+        with mock.patch.object(self.names, 'NAME', name), mock.patch('kitlib.platform.NAME', name):
+            yield
 
     def running(self):
         """A hub that serve.run serves on a thread, as `hub.py serve` does: the hub and the
@@ -1263,7 +1281,7 @@ class StopRestartCase(CliCase):
 
     def test_restart_advice_on_linux_names_systemctl_and_never_the_scheduled_task(self):
         unit = 'pm-kit-hub.service'
-        with mock.patch('kitlib.platform.NAME', 'linux'), \
+        with self.as_platform('linux'), \
                 mock.patch.object(hub_autostart, 'linux_is_autostart', lambda: False):
             for outcome in (control.NO_TASK, control.DISABLED, control.HAND_STARTED):
                 said = cli_task.not_started(outcome)
@@ -1277,13 +1295,13 @@ class StopRestartCase(CliCase):
             self.assertIn('systemctl --user enable ' + unit,
                           cli_task.task_advice(control.DISABLED))
             self.assertIn('systemctl --user start ' + unit, cli_task.task_advice(None))
-        with mock.patch('kitlib.platform.NAME', 'windows'):
+        with self.as_platform('windows'):
             self.assertEqual(cli_task.not_started(control.NO_TASK),
                              cli_task.NOT_STARTED[control.NO_TASK])
             self.assertIn('Start-ScheduledTask', cli_task.task_advice(None))
 
     def test_restart_advice_for_an_xdg_autostart_entry_offers_no_systemctl_start(self):
-        with mock.patch('kitlib.platform.NAME', 'linux'), \
+        with self.as_platform('linux'), \
                 mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': os.path.join(self.home, 'x')}), \
                 mock.patch.object(hub_autostart, 'linux_is_autostart', lambda: True):
             for outcome in (control.DISABLED, control.HAND_STARTED):
@@ -1309,7 +1327,7 @@ class StopRestartCase(CliCase):
     def test_xdg_advice_names_the_entry_under_xdg_config_home(self):
         conf = os.path.join(self.home, 'xdgconf')
         entry = os.path.join(conf, 'autostart', 'pm-kit-hub.desktop')
-        with mock.patch('kitlib.platform.NAME', 'linux'), \
+        with self.as_platform('linux'), \
                 mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': conf}), \
                 mock.patch.object(hub_autostart, 'linux_is_autostart', lambda: True):
             self.assertEqual(hub_autostart.linux_desktop_path(), entry)
@@ -1347,12 +1365,12 @@ class StopRestartCase(CliCase):
                                                'no systemd')
 
     def test_restart_names_the_task_on_windows_and_the_job_on_linux(self):
-        with mock.patch('kitlib.platform.NAME', 'linux'), \
+        with self.as_platform('linux'), \
                 mock.patch.object(hub_autostart, 'linux_is_autostart', lambda: False):
             self.assertIn('register the job', cli_task.task_advice(control.NO_TASK))
             self.assertNotIn('the task', cli_task.task_advice(control.NO_TASK))
             self.assertNotIn('scheduled task', cli_task.NO_CONSOLE_LINUX)
-        with mock.patch('kitlib.platform.NAME', 'windows'):
+        with self.as_platform('windows'):
             self.assertIn('register the task', cli_task.task_advice(control.NO_TASK))
             self.assertEqual(cli_task.job(), "the scheduled task 'PM kit hub server'")
 

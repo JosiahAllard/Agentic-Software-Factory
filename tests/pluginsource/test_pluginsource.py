@@ -1031,7 +1031,12 @@ class MigratedTest(Base):
     def test_pick_folders(self):
         a, b = self.k.folders('.claude', '.claude-two')
         self.assertEqual(plugin_state.pick_folders([a, b], []), ([a, b], []))
-        self.assertEqual(plugin_state.pick_folders([a, b], [b.upper(), b + os.sep, 'X:\\nope']), ([b], ['X:\\nope']))
+        self.assertEqual(plugin_state.pick_folders([a, b], [b + os.sep, 'X:\\nope']), ([b], ['X:\\nope']))
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_pick_folders_ignores_case(self):
+        a, b = self.k.folders('.claude', '.claude-two')
+        self.assertEqual(plugin_state.pick_folders([a, b], [b.upper()]), ([b], []))
 
 
 class ExportStepsTest(Base):

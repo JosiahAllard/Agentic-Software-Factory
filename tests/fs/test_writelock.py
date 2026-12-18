@@ -44,7 +44,8 @@ class WriteLockTest(unittest.TestCase):
             except W.Busy as e:
                 seen.append(e)
         with W.locked(self.path, 1):
-            with W.locked(self.path.upper(), 1):
+            alias = os.path.join(self.dir, 'sub', '..', 'sub', '.FILE.md.lock')     # the same file, spelt another way
+            with W.locked(alias, 1):
                 self.assertTrue(W.held(self.path))
             self.assertTrue(W.held(self.path))
             t = threading.Thread(target=other)

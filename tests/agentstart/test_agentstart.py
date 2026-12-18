@@ -13,6 +13,8 @@ from kitlib import agentstart
 from kitlib.git import cmd
 from tests import gitfixture
 
+ROOT = os.path.abspath(os.sep + 'r')       # an absolute path on either platform
+
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 NETWORK = ('fetch', 'pull', 'push', 'ls-remote', 'remote', 'clone', 'submodule')
 
@@ -154,10 +156,10 @@ class Never(unittest.TestCase):
 
     def test_it_never_raises(self):
         with mock.patch.object(agentstart.repo, 'classify', side_effect=RuntimeError('boom')):
-            lines = agentstart.lines('C:/r', KIT)
+            lines = agentstart.lines(ROOT, KIT)
         self.assertEqual(lines, ['could not check: RuntimeError: boom'])
         with mock.patch.object(agentstart.threading, 'Thread', side_effect=RuntimeError('no threads')):
-            self.assertEqual(agentstart.lines('C:/r', KIT), ['could not check: RuntimeError: no threads'])
+            self.assertEqual(agentstart.lines(ROOT, KIT), ['could not check: RuntimeError: no threads'])
 
     def test_the_budget_cuts_what_is_left(self):
         release = threading.Event()
@@ -168,7 +170,7 @@ class Never(unittest.TestCase):
             raise RuntimeError('too late')
         start = time.monotonic()
         with mock.patch.object(agentstart.repo, 'classify', slow):
-            lines = agentstart.lines('C:/r', KIT, budget=0.2)
+            lines = agentstart.lines(ROOT, KIT, budget=0.2)
         took = time.monotonic() - start
         self.assertLess(took, 1.5)
         self.assertEqual(lines, ['NOT CHECKED - the rest: over the 0.2 s budget'])
@@ -195,7 +197,7 @@ class NoNetwork(Fixture):
 class Text(unittest.TestCase):
     def test_the_block_names_the_role_the_time_and_no_fetch(self):
         with mock.patch.object(agentstart, 'lines', return_value=['a', 'b']):
-            got = agentstart.text('C:/r', KIT, 'worker')
+            got = agentstart.text(ROOT, KIT, 'worker')
         first, rest = got.split('\n', 1)
         self.assertTrue(first.startswith('Agent start (worker):'), first)
         self.assertIn('no fetch', first)
@@ -206,7 +208,7 @@ class Text(unittest.TestCase):
 
     def test_no_role_is_a_subagent(self):
         with mock.patch.object(agentstart, 'lines', return_value=['a']):
-            self.assertTrue(agentstart.text('C:/r', KIT).startswith('Agent start (subagent):'))
+            self.assertTrue(agentstart.text(ROOT, KIT).startswith('Agent start (subagent):'))
 
 
 class Dispatched(unittest.TestCase):

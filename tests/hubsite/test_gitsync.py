@@ -21,6 +21,7 @@ from kitlib.hubsite import gitsync
 from kitlib.hubsite.store import LOCK_NAME, Store
 from tests.gitfixture import EMAIL, NAME, TempRepo, fixture_env
 from tests.realgit import real_git
+from tests.platforms import windows_only
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FETCH = ['fetch', '-q', '--no-tags', 'origin', 'refs/heads/pmdata:refs/remotes/origin/pmdata']
@@ -884,6 +885,7 @@ class PrepareTest(Case):
         self.assertIn('detached', str(cm.exception))
         self.assertIn('the data branch cannot be determined', str(cm.exception))
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_the_store_folder_is_named_as_it_is_on_disk(self):
         self.write('hub/pages/a.json')
         plan = gitsync.prepare(os.path.join(self.wt, 'HUB'), remote='origin', branch='pmdata')
@@ -894,6 +896,7 @@ class PrepareTest(Case):
         self.assertEqual(gitsync.prepare(os.path.join(self.wt, 'DATA', 'New', 'Hub')).rel,
                          'data/New/Hub')
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_a_store_git_tracks_under_another_spelling_is_refused(self):
         self.write('hub/pages/a.json')
         self.repo.commit('tracked as hub', 'hub/pages/a.json', cwd=self.wt)
@@ -1121,6 +1124,7 @@ class EndToEndTest(Case):
         self.assertEqual((self.head(), self.git('diff', '--cached', '--name-only')), (first, ''))
         self.assertEqual(self.hub_status(), '?? hub/pages/home.json')
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_a_store_named_in_another_case_is_committed_all_the_same(self):
         self.write('hub/pages/home.json')
         mine = self.sync(store=os.path.join(self.wt, 'HUB'))

@@ -2,6 +2,7 @@
 and its rule, never the value the owner wrote. Moved from tests/pmstart/test_hub_site.py (the PM
 checklist's hub key and kit_sync lines, whose helper this was); the coordinator start and the hub
 machine-check job use it now."""
+import os
 import unittest
 
 from kitlib.config import ConfigError, pmdata
@@ -55,7 +56,8 @@ class FailureTextTest(unittest.TestCase):
         self.assertEqual(ktypes.failure_text(e), TEAM)
 
     def test_a_pm_data_refusal_loses_its_values(self):
-        for bad, rule in (({"path": "C:\\SECRETPATH", "branch": "SECRET BR", "remote": 7654321},
+        for bad, rule in (({"path": os.path.abspath(os.sep + "SECRETPATH"), "branch": "SECRET BR",
+                            "remote": 7654321},
                            "pm_data: branch must be a branch or remote name; "
                            "remote must be a branch or remote name"),
                           ({"path": ["SECRETPATH"]}, "pm_data: path must be an absolute path")):

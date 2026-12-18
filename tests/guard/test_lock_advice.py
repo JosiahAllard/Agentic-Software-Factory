@@ -10,6 +10,7 @@ import os
 import shlex
 import unittest
 
+from kitlib import kitroot
 from kitlib.git import repo
 from kitlib.guard import context, rules
 from kitlib.guard import shell as sh
@@ -18,6 +19,8 @@ from kitlib.lock import kinds
 from . import world as W
 from .claudehost import MCP_PREFIX, decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -65,7 +68,7 @@ class AdvisedLockLine(unittest.TestCase):
         """(the script word, the lock tool's own arguments, the wrapped command) of an advised
         line, split as the tool's main() splits it: at the first `--`."""
         words = shlex.split(line)
-        self.assertEqual(words[0], 'python', line)
+        self.assertEqual(words[0], PY, line)
         at = [i for i, w in enumerate(words) if w.replace('\\', '/').rsplit('/', 1)[-1] == SCRIPT]
         self.assertEqual(at, [1], line)
         rest = words[2:]
@@ -142,7 +145,7 @@ class AdvisedLockLine(unittest.TestCase):
         want = '"%s/tools/%s"' % (W.fwd(kit), SCRIPT)
         for line, verb in ((self.heavy_line(ctx=ctx), 'run'), (self.status_lines(ctx)[0], 'status')):
             with self.subTest(verb):
-                self.assertTrue(line.startswith('python %s %s' % (want, verb)), line)
+                self.assertTrue(line.startswith('%s %s %s' % (PY, want, verb)), line)
                 script, head, _ = self.lock_call(line)
                 self.assertEqual(script, want.strip('"'))
                 self.assertEqual(self.parse(head).cmd, verb)
@@ -161,7 +164,7 @@ class AdvisedLockLine(unittest.TestCase):
             ctx = self.w.ctx(kit=kit)
             for line in self.advised_lines(ctx):
                 with self.subTest(line):
-                    self.assertTrue(line.startswith("python '%s' " % want), line)
+                    self.assertTrue(line.startswith("%s '%s' " % (PY, want)), line)
                     script, head, _ = self.lock_call(line)
                     self.assertEqual(script, want)
                     self.assertIn(self.parse(head).cmd, ('run', 'status'))
@@ -175,14 +178,14 @@ class AdvisedLockLine(unittest.TestCase):
         # a quote alone: the double-quoted word is literal in both shells, so it is unchanged
         kit = os.path.join(self.w.base, "o'neil", 'kit')
         line = self.heavy_line(ctx=self.w.ctx(kit=kit))
-        self.assertTrue(line.startswith('python "%s/tools/%s" run' % (W.fwd(kit), SCRIPT)), line)
+        self.assertTrue(line.startswith('%s "%s/tools/%s" run' % (PY, W.fwd(kit), SCRIPT)), line)
 
     def test_a_kit_path_with_a_quote_and_a_dollar_is_the_known_limit(self):
         # docs/guard-rules.md "Rules", the `heavy` row: no one quoted word is literal in both shells; it stays
         # double-quoted, as before. Asserted so that a change to it is a deliberate one.
         kit = os.path.join(self.w.base, "o'$x", 'kit')
         line = self.heavy_line(ctx=self.w.ctx(kit=kit))
-        self.assertTrue(line.startswith('python "%s/tools/%s" run' % (W.fwd(kit), SCRIPT)), line)
+        self.assertTrue(line.startswith('%s "%s/tools/%s" run' % (PY, W.fwd(kit), SCRIPT)), line)
 
     def assert_allowed_when_run(self, kit, sub):
         ctx = self.w.ctx(kit=kit)

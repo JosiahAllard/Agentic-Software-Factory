@@ -7,6 +7,7 @@ from unittest import mock
 
 from hosts.claude.adapter import host as claude_host
 from hosts.codex.adapter.host import ADAPTER as CODEX
+from kitlib import kitroot
 from kitlib import config
 from kitlib.config import pmdata
 from kitlib.config import schema, user
@@ -18,6 +19,8 @@ from . import world as W
 from .claudehost import action, output
 from .world import event
 from kitlib import guard
+
+PY = kitroot.python()
 
 
 def write_ev(target, cwd, sub=True):
@@ -408,8 +411,8 @@ class InlineAliasJudged(unittest.TestCase):
                 d = self.decide(text)
                 self.assertEqual(d.verdict, 'deny', d.reason)
                 self.assertNotIn('alias.', d.instead)
-                self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                                 % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
+                self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                                 % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
         # a git the text cannot place (--git-dir): drop it, the same command in the worktree; a
         # commit there is the kit's commit tool
         d = self.decide("git --git-dir=../x -c alias.x='rm -q y' x")
@@ -417,8 +420,8 @@ class InlineAliasJudged(unittest.TestCase):
         self.assertEqual(d.instead, 'git -C "%s" rm -q y' % W.fwd(self.w.wt))
         d = self.decide("git --git-dir=../x -c alias.x='commit -m y' x")
         self.assertEqual(d.verdict, 'deny', d.reason)
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                         % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
+        self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                         % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
 
     def test_a_hooks_path_setting_an_alias_gives_is_denied(self):
         # the alias is expanded, so git-hooks-path judges the clone it runs (the hint written out

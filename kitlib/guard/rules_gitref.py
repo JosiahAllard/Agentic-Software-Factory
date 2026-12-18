@@ -9,7 +9,7 @@ from kitlib.git import repo
 from . import jail
 from . import paths
 from . import shell as sh
-from .rules_base import UNPLACED, agent_session, bare, fwd, kit_tool, own_worktree, quote, refuse, spelt
+from .rules_base import UNPLACED, agent_session, bare, fwd, own_worktree, quote, refuse, run_tool, spelt
 from .rules_gitcore import GIT_LONGS, _canon_long, _opts, _pos, computed_word, git_prefix_configs
 from .rules_push import _guarded_mains, kit_judged
 from .rules_edit import session_mark
@@ -1220,8 +1220,8 @@ def git_worktree_remove(ctx, gc, role, text):
         word, mark_why = stale_mark_word(ctx, target, head) if merged is False and head else (False, None)
         if word:
             return None                         # a stale mark that holds: the owner's word
-        how = ('Merge it first; unmerged work goes to the owner, who decides (python %s -C %s %s --abandon "<why>" '
-               'only on the owner\'s word).' % (kit_tool(ctx, 'worktree_remove'),
+        how = ('Merge it first; unmerged work goes to the owner, who decides (%s -C %s %s --abandon "<why>" '
+               'only on the owner\'s word).' % (run_tool(ctx, 'worktree_remove'),
                                              quote(main_top) if main_top else '"<main checkout>"',
                                              os.path.basename(target)))
         if mark_why:

@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import commands as cm
 from kitlib.guard import commands_nested as cn
 from kitlib.guard import shell as sh
@@ -16,6 +17,8 @@ from tests.platforms import WINDOWS
 from . import world as W
 from .claudehost import decide
 from .world import bash, ps
+
+PY = kitroot.python()
 
 EXPORT = 'a1b2c3d4e5f6'
 OLD = '0f0e0d0c0b0a'
@@ -201,7 +204,7 @@ class AdviceKit(unittest.TestCase):
     def test_advice_names_the_current_export(self):
         d = self.heavy_advice()
         self.assertEqual(d.rule, 'heavy')
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(self.export), d.instead)
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.export)), d.instead)
         d = decide(bash('python tools/gate.py --full | tail', self.w.wt, sub=True), self.w.ctx())
         self.assertTrue(d.instead.startswith('python "%s/tools/gate.py" -C ' % W.fwd(self.export)), d.instead)
 
@@ -210,11 +213,11 @@ class AdviceKit(unittest.TestCase):
 
     def test_an_export_of_another_checkout_is_not_named(self):
         self.write(os.path.join(self.export, '.pm-kit-export'), {'checkout': self.w.main})
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(self.w.kit_dir), self.heavy_advice().instead)
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.w.kit_dir)), self.heavy_advice().instead)
 
     def test_no_marketplace_names_the_kit_checkout(self):
         os.remove(os.path.join(self.plugin, '.claude-plugin', 'marketplace.json'))
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(self.w.kit_dir), self.heavy_advice().instead)
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.w.kit_dir)), self.heavy_advice().instead)
 
     def own_export(self, marker):
         """A guard run from an older export A of the kit (Ctx.kit, the folder its hook booted),
@@ -236,7 +239,7 @@ class AdviceKit(unittest.TestCase):
             f.write(self.export)                 # the session's header names B
         d = decide(bash('python x.py', self.w.wt, sub=True), self.w.ctx(kit=old))
         self.assertEqual(d.rule, 'heavy')
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(self.export), d.instead)
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.export)), d.instead)
         self.assertNotIn(W.fwd(old), d.instead)
         d = decide(bash('python tools/gate.py --full | tail', self.w.wt, sub=True), self.w.ctx(kit=old))
         self.assertTrue(d.instead.startswith('python "%s/tools/gate.py" -C ' % W.fwd(self.export)), d.instead)
@@ -245,7 +248,7 @@ class AdviceKit(unittest.TestCase):
 
     def test_a_guard_run_from_an_export_of_no_known_checkout_names_its_own_folder(self):
         old = self.own_export({})
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(old),
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(old)),
                       decide(bash('python x.py', self.w.wt, sub=True), self.w.ctx(kit=old)).instead)
 
     def assert_names_own_folder(self, old):
@@ -253,7 +256,7 @@ class AdviceKit(unittest.TestCase):
         folder it runs from (rules.advice_kit fails closed)."""
         d = decide(bash('python x.py', self.w.wt, sub=True), self.w.ctx(kit=old))
         self.assertEqual(d.rule, 'heavy')
-        self.assertIn('python "%s/tools/machine_lock.py" run ' % W.fwd(old), d.instead)
+        self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(old)), d.instead)
         self.assertNotIn(W.fwd(self.export), d.instead)
 
     def test_an_export_run_guard_whose_marker_is_not_json_names_its_own_folder(self):

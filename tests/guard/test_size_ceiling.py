@@ -59,7 +59,7 @@ CEILINGS = {
     'rules_gitref.py': 1310,
     'rules_net.py': 429,
     'rules_owner.py': 733,    # hub_run_verb reads a PowerShell python run as written, split at a dot and as 5.1 hands it on
-    'rules_push.py': 411,
+    'rules_push.py': 412,     # the interpreter word of a hint (kitroot.python())
     'rules_run.py': 799,
     'rules_tools.py': 609,    # py_program moved to commands.py
     'rules_write.py': 888,

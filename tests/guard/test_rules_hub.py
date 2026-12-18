@@ -8,12 +8,15 @@ import subprocess
 import sys
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import context, rules_base, shell
 from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import action, decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLAIN = {context.ROLE_ENV: 'plain'}
@@ -190,7 +193,7 @@ class SecretShell(Hub):
         # the kit whose kitlib the guard loaded (ctx.kit, kitlib.kitroot.root), not a copy elsewhere
         d = decide(bash('cat "%s/owner.token"' % W.fwd(self.secrets), self.w.wt, True), self.ctx(OWNER))
         self.assertEqual(d.rule, 'hub-secrets', d.reason)
-        self.assertIn(' Instead: python "%s" questions' % self.hub, d.reason)
+        self.assertIn(' Instead: %s "%s" questions' % (PY, self.hub), d.reason)
 
     def test_a_parser_of_a_hub_verb_still_may_not_name_the_secrets(self):
         # the parser's own code is read as before, and an owner verb upstream is still one
@@ -1035,8 +1038,8 @@ class OwnerVerbs(Hub):
 
     def test_the_alternative_names_the_kit_hub_tool(self):
         d = decide(self.run_hub('answer Q-1 --choice 1')(True), self.ctx(OWNER))
-        self.assertEqual(d.instead, 'python "%s" questions add --title "<what the owner should decide>" '
-                                    '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % self.hub)
+        self.assertEqual(d.instead, '%s "%s" questions add --title "<what the owner should decide>" '
+                                    '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % (PY, self.hub))
 
 
 class ParsedRuns(Hub):

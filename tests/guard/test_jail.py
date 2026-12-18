@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib import config as kconfig
 from kitlib import guard
 from kitlib.git import repo
@@ -21,6 +22,8 @@ from tests.platforms import WINDOWS, windows_only
 from . import world as W
 from .claudehost import action, decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 P = PLUGIN_NAME + ':'                 # kitlib.host.agentname.PREFIX (tests/host/test_agentname.py pins it)
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
@@ -1019,8 +1022,8 @@ class ShellForms(Base):
         self.assertIn('Instead: git -C "%s" rm -q x' % W.fwd(self.w.wt), d.reason)
         # a commit: plain git in the worktree is refused too (git-plain-commit), so the kit's commit tool there
         d = self.jailed(self.run_bash('git -C "%s" commit -m x' % W.fwd(self.w.plain)))
-        self.assertIn('Instead: python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                      % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)), d.reason)
+        self.assertIn('Instead: %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                      % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)), d.reason)
 
 
 class MainGit(Base):
@@ -1153,7 +1156,7 @@ class LanderMainCheckout(MainGit):
         # a repository whose .kit.json does not let the lander write its main checkout: the cause is
         # roles.lander.edit_main_checkout, and the refusal says so (fetch: the jail; merge: main history)
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" fetch origin main' % self.main, 'write-jail'),
                            ('git -C "%s" fetch origin' % self.main, 'write-jail'),
                            ('git -C "%s" merge --ff-only origin/main' % self.main, 'git-main-history')):
@@ -1168,7 +1171,7 @@ class LanderMainCheckout(MainGit):
         # every landing form is refused until the role is set, so the role is named first: a refusal
         # that named the arguments would offer an Instead that is refused too
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" merge feature' % self.main, 'git-main-history'),
                            ('git -C "%s" merge --no-ff origin/main' % self.main, 'git-main-history'),
                            ('git -C "%s" fetch --all' % self.main, 'write-jail'),
@@ -1715,8 +1718,8 @@ class UnplacedGit(MainGit):
                 # in the worktree plain git's commit is refused too (git-plain-commit): the kit's tool
                 d = self.jailed(self.git(text, 'worker'), 'git-main-history')
                 self.assertIn(cause, d.reason)
-                self.assertIn('Instead: python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed> ['
-                              % (rules.kit_tool(self.w.ctx(), 'commit'), wt), d.reason)
+                self.assertIn('Instead: %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed> ['
+                              % (rules.run_tool(self.w.ctx(), 'commit'), wt), d.reason)
 
     def test_an_unplaceable_git_grep_reads_with_or_without_a_pager(self):
         # grep -O runs the pager it names; only an attacker hides a write there (honest mistakes only)

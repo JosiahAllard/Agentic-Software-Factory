@@ -6,12 +6,15 @@ import os
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.guard import context, delegfile, rules
 from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 RULE = delegfile.RULE
 # (environ, subagent) of every session the rule holds: a coordinator, a plain-marked session (one
@@ -45,7 +48,7 @@ class OwnerDelegations(unittest.TestCase):
     def run_one(self, payload_of, environ, sub, **kw):
         return decide(payload_of(sub), self.ctx(environ, **kw))
 
-    def assert_refused(self, payload_of, label, sessions=SESSIONS, instead='python -m json.tool "', rule=RULE, **kw):
+    def assert_refused(self, payload_of, label, sessions=SESSIONS, instead=PY + ' -m json.tool "', rule=RULE, **kw):
         for environ, sub in sessions:
             with self.subTest(label, environ=environ, sub=sub):
                 d = self.run_one(payload_of, environ, sub, **kw)
@@ -401,7 +404,7 @@ class OwnerDelegations(unittest.TestCase):
                          {context.ROLE_ENV: 'coordinator'}, False)
         self.assertIn('This session is marked coordinator.', d.reason)
         self.assertIn('Ask the owner to change it.', d.reason)
-        self.assertEqual(d.instead, 'python -m json.tool %s' % rules.quote(self.pm_copy))
+        self.assertEqual(d.instead, '%s -m json.tool %s' % (PY, rules.quote(self.pm_copy)))
 
 
 class FolderWildcards(unittest.TestCase):

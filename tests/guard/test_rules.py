@@ -9,7 +9,7 @@ import os
 import re
 import unittest
 
-from kitlib import lockmcp as lockmcp_names
+from kitlib import kitroot, lockmcp as lockmcp_names
 from kitlib.config import pmdata
 from kitlib.config import user as kuser
 from kitlib.git import repo
@@ -27,6 +27,8 @@ from .extra_rows import ROWS as EXTRA_ROWS
 from .review_rows import ROWS as REVIEW_ROWS
 from .shell_rows import B1_ROWS, COMMIT, LOCK, ROWS as SHELL_ROWS, WINDOWS_ROWS, mark, root
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 CMD_SWITCH = 'cmd.exe and its programs read a word that starts with / as a switch'
 
@@ -149,7 +151,7 @@ ROWS = [
     ('subagent commit in main', lambda w: bash('git commit -m "two words"', w.main, sub=True), 'deny', 'git-main-history',
      'git -C "{main}" worktree add .claude/worktrees/<slug> -b <branch>'),
     ('subagent commit in main via -C from its worktree', lambda w: bash('git -C %s commit -m "two words"' % W.fwd(w.main), w.wt, sub=True),
-     'deny', 'git-main-history', 'python "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'),
+     'deny', 'git-main-history', '{py} "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'),
     ('subagent merge in main', lambda w: ps('git merge kit/wt', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent rebase in main', lambda w: bash('git rebase origin/main', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent cherry-pick in main', lambda w: bash('git cherry-pick abc123', w.main, sub=True), 'deny', 'git-main-history', None),
@@ -162,9 +164,9 @@ ROWS = [
 
     # ---------------------------------------------------------------- push to main (push_block on)
     ('push main with no record', lambda w: bash('git push origin main', w.main), 'deny', 'git-push-main',
-     'python "{kit}/tools/land.py" -C "{main}" <branch> --expect-tip <branch tip sha>'),
+     '{py} "{kit}/tools/land.py" -C "{main}" <branch> --expect-tip <branch tip sha>'),
     ('push HEAD:main from a worktree', lambda w: bash('git push origin HEAD:main', w.wt), 'deny', 'git-push-main',
-     'python "{kit}/tools/land.py" -C "{main}" kit/wt --expect-tip %s' % W.SHA_WT),
+     '{py} "{kit}/tools/land.py" -C "{main}" kit/wt --expect-tip %s' % W.SHA_WT),
     ('push a gated commit to main', lambda w: bash('git push origin gated:main', w.wt), None, None, None),
     ('push --no-verify to main', lambda w: bash('git push --no-verify origin gated:main', w.wt), 'deny', 'git-push-main', None),
     ('force push to main', lambda w: bash('git push origin +gated:main', w.wt), 'deny', 'git-push-main', None),
@@ -226,14 +228,14 @@ ROWS = [
     # ---------------------------------------------------------------- backlog roles (tests/guard/test_backlog_role.py)
     ('subagent builder closes a record', lambda w: bash('python "%s/tools/backlog.py" -C "%s" close X-1'
                                                         % (W.fwd(w.kit_dir), W.fwd(w.wt)), w.wt, sub=True),
-     'deny', 'backlog-role', 'python "{kit}/tools/backlog.py" -C "{wt}" close X-1 <the run\'s other words>'),
+     'deny', 'backlog-role', '{py} "{kit}/tools/backlog.py" -C "{wt}" close X-1 <the run\'s other words>'),
     ('subagent builder adds a record', lambda w: bash('python "%s/tools/backlog.py" add --summary s'
                                                       % W.fwd(w.kit_dir), w.wt, sub=True), None, None, None),
     ('subagent code importing the backlog library', lambda w: bash('python -c "from kitlib.backlog import store; store.save()"',
                                                                    w.wt, sub=True),
-     'deny', 'backlog-raw-write', 'python "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
+     'deny', 'backlog-raw-write', '{py} "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
     ('subagent push of the backlog store ref', lambda w: bash('git push origin HEAD:refs/backlog/main', w.wt, sub=True),
-     'deny', 'backlog-raw-write', 'python "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
+     'deny', 'backlog-raw-write', '{py} "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
 
     # ---------------------------------------------------------------- git run by interpreter code
     ('subagent heredoc python running git update-ref', lambda w: bash(
@@ -244,7 +246,7 @@ ROWS = [
      'deny', 'interpreter-git', COMMIT),
     ('subagent python -c merging through an f-string', lambda w: bash(
         'python -c "import subprocess; subprocess.run(f\'git -C {w} merge x\', shell=True)"', w.wt, sub=True),
-     'deny', 'interpreter-git', 'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     'deny', 'interpreter-git', '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
     ('owner python -c running git', lambda w: bash(
         'python -c "import subprocess; subprocess.run([\'git\', \'push\'])"', w.wt), None, None, None),
 ] + SHELL_ROWS + REVIEW_ROWS + EXTRA_ROWS
@@ -268,7 +270,7 @@ class RuleTable(unittest.TestCase):
     def fill(self, text):
         w = self.w
         return text.format(main=W.fwd(w.main), wt=W.fwd(w.wt), temp=W.fwd(w.temp), home=W.fwd(w.home),
-                           kit=W.fwd(w.kit_dir), main_bs=w.main)
+                           kit=W.fwd(w.kit_dir), main_bs=w.main, py=PY)
 
     def check_row(self, name, make, kind, rule, instead):
         with self.subTest(name):
@@ -347,7 +349,7 @@ class Ledger(unittest.TestCase):
         self.w = W.World()
         self.addCleanup(self.w.cleanup)
         os.makedirs(os.path.dirname(self.w.ledger))
-        self.alt = ('python "%s/tools/ledger.py" add --repo <repo> --prov <prov> ' % W.fwd(self.w.kit_dir) +
+        self.alt = ('%s "%s/tools/ledger.py" add --repo <repo> --prov <prov> ' % (PY, W.fwd(self.w.kit_dir)) +
                     '--q "<question>" --a "<answer>" --decides "<what it decides>" --source "<source>" ')
 
     def check(self, ev, rule='ledger'):
@@ -390,8 +392,8 @@ class Ledger(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s" '
-                                  % W.fwd(self.w.config_file), d.reason)
+                    self.assertIn('The owner fixes it. Instead: %s -m json.tool "%s" '
+                                  % (PY, W.fwd(self.w.config_file)), d.reason)
                     self.assertIn(why, d.reason)
                 # the main session is asked (the ledger may be at any path: rules.ledger_unread); reads stay open
                 d = decide(event('Write', {'file_path': target, 'content': ''}, self.w.wt), self.w.ctx())
@@ -692,7 +694,7 @@ class LockMcp(unittest.TestCase):
                 d = decide(self.ev(name), self.w.ctx(environ={context.ROLE_ENV: 'coordinator'}))
                 self.assertEqual(d.verdict, 'deny')
                 self.assertIn('This session is coordinator.', d.reason)
-                self.assertIn('Instead: python "%s/tools/machine_lock.py" status ' % W.fwd(self.w.kit_dir), d.reason)
+                self.assertIn('Instead: %s "%s/tools/machine_lock.py" status ' % (PY, W.fwd(self.w.kit_dir)), d.reason)
                 # a session nothing marks is the owner's own (docs/guard-fallback.md "Session mark")
                 self.assertIsNone(decide(self.ev(name), self.w.ctx(environ={})))
 
@@ -858,7 +860,7 @@ class OwnerLockTools(unittest.TestCase):
         return decide(make(text, self.w.wt, sub=sub), self.w.ctx(environ=environ))
 
     def check_blocked(self, rows):
-        status = 'python "%s/tools/machine_lock.py" status' % W.fwd(self.w.kit_dir)
+        status = '%s "%s/tools/machine_lock.py" status' % (PY, W.fwd(self.w.kit_dir))
         for shell, text in rows:
             for sub in (True, False):
                 with self.subTest(text, sub=sub):
@@ -981,7 +983,7 @@ class OwnerSetup(unittest.TestCase):
         return decide(make(text, self.w.wt, sub=sub), self.w.ctx(environ=environ))
 
     def test_blocked(self):
-        dry = 'python "%s/tools/machine_setup.py"' % W.fwd(self.w.kit_dir)
+        dry = '%s "%s/tools/machine_setup.py"' % (PY, W.fwd(self.w.kit_dir))
         for shell, text in self.BLOCKED:
             for sub, environ in ((True, None), (False, None), (False, UNHELD)):
                 with self.subTest(text, sub=sub, environ=environ):
@@ -1106,7 +1108,7 @@ class PushBlockOff(unittest.TestCase):
         d = decide(bash('git push origin main', w.main), w.ctx())
         self.assertEqual(d.rule, 'git-push-main')
         self.assertIn('does not load', d.reason)
-        self.assertIn('Instead: python -m json.tool "%s/.kit.json" ' % W.fwd(w.main), d.reason)
+        self.assertIn('Instead: %s -m json.tool "%s/.kit.json" ' % (PY, W.fwd(w.main)), d.reason)
 
 
 class PmDataNoVerify(unittest.TestCase):
@@ -1471,7 +1473,7 @@ class PlainCommit(unittest.TestCase):
     def test_a_merge_or_pull_names_sync_base_with_the_worktree_and_the_typed_hash(self):
         """The Instead line is the exact command to run: this worktree, and the one hash the agent
         typed (rules.typed_hash); a branch name or two hashes leave <hash> for the coordinator's."""
-        tool = 'python "%s/tools/sync_base.py" -C "%s" ' % (W.fwd(self.w.kit_dir), W.fwd(self.w.wt))
+        tool = '%s "%s/tools/sync_base.py" -C "%s" ' % (PY, W.fwd(self.w.kit_dir), W.fwd(self.w.wt))
         for shell, text, commit in (
                 (bash, 'git merge --no-edit d6454c8fa', 'd6454c8fa'),
                 (ps, 'git merge -m "sync" 0123abcdef', '0123abcdef'),
@@ -1626,17 +1628,17 @@ class InterpreterGit(unittest.TestCase):
                 (ps, "@'\nimport subprocess\nsubprocess.run(['git','push'])\n'@ | python -", None),
                 (bash, 'node -e "require(\'child_process\').execSync(\'git branch -D x\')"', None),
                 (bash, 'node -r x -e "require(\'child_process\').execSync(\'git commit -m y\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --require x --import y -e "require(\'child_process\').execSync(\'git push\')"',
                  None),
                 (bash, 'node -pe "require(\'child_process\').execSync(\'git commit -m x\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --loader a --experimental-loader b -C c --conditions d --input-type module '
                        '-e "require(\'child_process\').execSync(\'git push\')"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([r\'C:/Program Files/Git/cmd/git.exe\', \'st\'])"',
                  None),
                 (bash, 'python -c "import subprocess as s; s.run(f\'git -C {w} cherry-pick {c}\', shell=True)"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'python -c "import shutil, subprocess; subprocess.run([shutil.which(\'git\'), \'log\'])"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([\'git\', \'update-ref\', r, c])"', None)):
             with self.subTest(text):

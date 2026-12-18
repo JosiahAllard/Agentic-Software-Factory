@@ -342,6 +342,14 @@ class CliRole(unittest.TestCase):
         self.assertIn('(kitlib/backlog/roles.py); ask a session whose role may', out)
         return out
 
+    def usage(self, mark, *args):
+        """A usage error (not a role refusal): the caller fixes the form and retries."""
+        rc, out = self.run_tool(mark, *args)
+        self.assertEqual(rc, 2, out)
+        self.assertIn('USAGE: ', out)
+        self.assertNotIn('ask a session whose role may', out)
+        return out
+
     def body_file(self, text):
         folder = tempfile.mkdtemp(prefix='kit-body-')
         self.addCleanup(rmtree, folder)
@@ -403,12 +411,35 @@ class CliRole(unittest.TestCase):
                 '--until', 'question:Q-101 answered')
         before = self.ok(None, 'show', 'FOO')
         # the record already holds the owner's ask, so no new one is needed: the role decides
-        out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
-                           'until T-101 is done', '--until', 'when T-101 is done')
+        # not a lead's form: a usage error naming the owner-event forms
+        out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
+                         'until T-101 is done', '--until', 'when T-101 is done')
         self.assertIn('`unblock-owner`', out)
-        out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask',
-                           'which one now, Q-102?', '--until', 'question:Q-102 filed')
+        for form in ('`todo:T-<n> done`', '`question:Q-<n> answered`', '`approval:A-<n> decided`'):
+            self.assertIn(form, out)
+        out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--owner-ask',
+                         'which one now, Q-102?', '--until', 'question:Q-102 filed')
         self.assertIn('`unblock-owner`', out)
+        # a bare hub id and its own state word: the exact prefixed form, whitespace as lead_until reads it
+        for text, form in (('T-822 done', 'todo:T-822 done'), ('Q-12  answered', 'question:Q-12 answered'),
+                           (' A-3 decided', 'approval:A-3 decided')):
+            out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
+                             'until it is done', '--until', text)
+            self.assertIn('Instead: block FOO --on owner --until "%s"' % form, out)
+            self.assertNotIn('where <form>', out)
+        # a wrong state word and an empty condition get the three forms, no id guessed
+        for text in ('T-822 answered', ''):
+            out = self.usage('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
+                             'until it is done', '--until', text)
+            self.assertIn('`todo:T-<n> done`', out)
+            self.assertNotIn('--until "todo:T-822', out)
+        # a worker may not take the block at all: the plain role refusal, no hint
+        self.refused('worker', 'block', 'FOO', '--on', 'owner', '--reason', 'until it is done',
+                     '--until', 'T-822 done')
+        # an id the store lacks keeps the plain path, never a hint to a retry that fails NOT FOUND
+        out = self.refused('coordinator', 'block', 'NOPE', '--on', 'owner', '--reason',
+                           'until it is done', '--until', 'T-822 done')
+        self.assertNotIn('Instead:', out)
         self.assertEqual(self.ok(None, 'show', 'FOO'), before)
         self.ok(None, 'block', 'FOO', '--on', 'owner', '--reason', 'until T-101 is done',
                 '--until', 'todo:T-101 done')

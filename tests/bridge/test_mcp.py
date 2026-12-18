@@ -5,19 +5,22 @@ import json
 from pathlib import Path
 import unittest
 
-from optional.bridge.hosts.codex.account import CodexAccount
-from optional.bridge.hosts.codex.calls import CodexCalls
-from optional.bridge.core.callers import CallProofs
-from optional.bridge.core.dispatch import CoreBroker
-from optional.bridge.core.mcp import Server, serve
-from optional.bridge.core.outbox import Outbox
-from optional.bridge.core.pairing import PairingStore
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.codex.account import CodexAccount
+    from optional.bridge.hosts.codex.calls import CodexCalls
+    from optional.bridge.core.callers import CallProofs
+    from optional.bridge.core.dispatch import CoreBroker
+    from optional.bridge.core.mcp import Server, serve
+    from optional.bridge.core.outbox import Outbox
+    from optional.bridge.core.pairing import PairingStore
 from tests.bridge.test_pairing import chat
 from tests.bridge import test_codex_context as nativefixtures
 
 NATIVE_SOURCE = 'optional/bridge/hosts/codex/calls.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class McpTests(unittest.TestCase):
     def setUp(self):
         self.native=nativefixtures.CodexContextTests()

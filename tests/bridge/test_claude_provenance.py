@@ -7,16 +7,19 @@ import sys
 import unittest
 import uuid
 
-from optional.bridge.hosts.claude.provenance import PluginMcp
-from optional.bridge.hosts.claude.runtime import ClaudeSources
-from optional.bridge.hosts.claude.hook import entry_command
-from optional.bridge.core.mcp import TOOLS
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win.runtime import Config
-from optional.bridge.win.install import _render
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.claude.provenance import PluginMcp
+    from optional.bridge.hosts.claude.runtime import ClaudeSources
+    from optional.bridge.hosts.claude.hook import entry_command
+    from optional.bridge.core.mcp import TOOLS
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win.runtime import Config
+    from optional.bridge.win.install import _render
 import tests.bridge.test_claude_runtime as runtime_fixture
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class PluginNamespaceTests(unittest.TestCase):
     def test_registration_scope_tool_names_and_hook_matcher_are_distinct(self):
         names=PluginMcp('bridge-native-probe','agent-bridge')
@@ -79,6 +82,7 @@ class PluginNamespaceTests(unittest.TestCase):
         with self.assertRaises(DeliveryError):_render(config,kit.parent/'owned-prepared-path')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ScopedOwnedRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.fixture=runtime_fixture.ClaudeRuntimeTests()

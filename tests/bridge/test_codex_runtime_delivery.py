@@ -13,15 +13,17 @@ import time
 import unittest
 import uuid
 
-from optional.bridge.hosts.codex.runtime import CodexSources
-from optional.bridge.core.contracts import Capability
-from optional.bridge.core.messages import BeforeWriteError,DeliveryError,OutboundMessage,reply_operation_id
-from optional.bridge.core.owner import OwnerControls
-from kitlib.platform.windows.pipe import (INVALID,SecurityAttributes,connect_pipe,create_file,
-    create_pipe,disconnect_pipe,from_sddl,local_free,peek,process_sids,read,write,close)
-from optional.bridge.win.channel import NativeChannel
-from optional.bridge.win.frontend import NativeFrontend
-from optional.bridge.win.transport import PipeTarget
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.codex.runtime import CodexSources
+    from optional.bridge.core.contracts import Capability
+    from optional.bridge.core.messages import BeforeWriteError,DeliveryError,OutboundMessage,reply_operation_id
+    from optional.bridge.core.owner import OwnerControls
+    from kitlib.platform.windows.pipe import (INVALID,SecurityAttributes,connect_pipe,create_file,
+        create_pipe,disconnect_pipe,from_sddl,local_free,peek,process_sids,read,write,close)
+    from optional.bridge.win.channel import NativeChannel
+    from optional.bridge.win.frontend import NativeFrontend
+    from optional.bridge.win.transport import PipeTarget
 from kitlib.proc.process import own_ctime,proc_ctime
 from tests.bridge import test_codex_runtime as runtime_fixtures
 from tests.bridge.test_codex_context import counting
@@ -98,6 +100,7 @@ class OwnedNativeRPC:
         if self.thread.is_alive() or self.errors: raise AssertionError('fixture server failed')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class DirectRuntimeDeliveryTests(unittest.TestCase):
     """Fixtures for the leased-writer tests; the bridge carries no Codex-to-Codex delivery."""
     write=runtime_fixtures.CodexRuntimeTests.write
@@ -161,6 +164,7 @@ class DirectRuntimeDeliveryTests(unittest.TestCase):
         with self.path.open('ab') as stream: stream.write(json.dumps(event).encode()+b'\n')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class LeasedWriterDeliveryTests(unittest.TestCase):
     """Another host's sender reaches a Codex chat only through an owner-leased Codex writer."""
     write=DirectRuntimeDeliveryTests.write
@@ -472,6 +476,7 @@ class LeasedWriterDeliveryTests(unittest.TestCase):
 HOOK=b'{"timestamp":"2026-10-12T12:00:01Z","type":"event_msg","payload":{"type":"token_count","hook":"fold-hook"}}\n'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RolloutAppendDuringLiveCheckTests(unittest.TestCase):
     """A chat appending to its rollout while a live check reads it is not a dead chat."""
     write=DirectRuntimeDeliveryTests.write
@@ -558,6 +563,7 @@ class RolloutAppendDuringLiveCheckTests(unittest.TestCase):
         self.assertEqual(len(reads),3)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class OwnedNativeRPCFixtureTests(unittest.TestCase):
     """The fixture must never cut off a client the product is verifying."""
 

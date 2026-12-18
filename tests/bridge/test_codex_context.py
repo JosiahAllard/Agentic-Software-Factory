@@ -7,8 +7,10 @@ import tempfile
 import unittest
 import uuid
 
-from optional.bridge.core.jsonwire import JsonLineDecoder
-from optional.bridge.hosts.codex.context import CodexObserver, ContextError, MAX_FOLDS, _sha
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.core.jsonwire import JsonLineDecoder
+    from optional.bridge.hosts.codex.context import CodexObserver, ContextError, MAX_FOLDS, _sha
 from kitlib.proc.process import own_ctime
 
 NATIVE_SOURCE = 'optional/bridge/hosts/codex/context.py'
@@ -39,6 +41,7 @@ def parsing():
     return patch.object(JsonLineDecoder,'feed',counted_feed),lines
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CodexContextTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-codex-context-')

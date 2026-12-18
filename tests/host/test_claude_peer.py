@@ -141,6 +141,7 @@ class Packet(unittest.TestCase):
             with self.assertRaises(ValueError):
                 peer.build_packet(token, 'fine')
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_the_bridge_names_pipes_and_senders_through_this_module(self):
         # One copy of the wire format: the optional bridge's Claude half calls these functions.
         # A copy of its own there never sees the patch, and this fails.

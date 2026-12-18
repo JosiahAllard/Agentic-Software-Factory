@@ -11,21 +11,23 @@ import time
 import unittest
 from unittest import mock
 
+from tests.platforms import WINDOWS, windows_only
 from tests.bridge import pipes
 import uuid
 
-from hosts.claude.adapter import peer as claude_peer
-from optional.bridge.hosts.claude.peer import (MAX_PENDING, ClaudePeerAdapter, ClaudePeerEndpoint,
-                                               native_message_id, peer_address)
-from optional.bridge.hosts.claude.sessions import ClaudeDirectory, NativeSessionError
-from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
-from optional.bridge.core.dispatch import CoreBroker
-from optional.bridge.core.jsonwire import encode_frame
-from optional.bridge.core.messages import BeforeWriteError, DeliveryError, OutboundMessage, SenderAuthority
-from optional.bridge.core.outbox import Outbox
-from optional.bridge.core.pairing import ChatBinding, PairingStore
-from kitlib.platform.windows.pipe import PrivateListener, connect
-from optional.bridge.win.transport import PipeTarget, write_peer
+if WINDOWS:
+    from hosts.claude.adapter import peer as claude_peer
+    from optional.bridge.hosts.claude.peer import (MAX_PENDING, ClaudePeerAdapter, ClaudePeerEndpoint,
+                                                   native_message_id, peer_address)
+    from optional.bridge.hosts.claude.sessions import ClaudeDirectory, NativeSessionError
+    from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
+    from optional.bridge.core.dispatch import CoreBroker
+    from optional.bridge.core.jsonwire import encode_frame
+    from optional.bridge.core.messages import BeforeWriteError, DeliveryError, OutboundMessage, SenderAuthority
+    from optional.bridge.core.outbox import Outbox
+    from optional.bridge.core.pairing import ChatBinding, PairingStore
+    from kitlib.platform.windows.pipe import PrivateListener, connect
+    from optional.bridge.win.transport import PipeTarget, write_peer
 from kitlib.platform import ProcError
 from kitlib.proc.process import own_ctime
 from tests.bridge.test_pairing import chat
@@ -33,6 +35,7 @@ from tests.bridge.test_pairing import chat
 NATIVE_SOURCE = 'optional/bridge/hosts/claude/peer.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudePeerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-peer-')

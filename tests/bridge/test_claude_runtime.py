@@ -11,16 +11,18 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from optional.bridge.hosts.claude.runtime import ClaudeSources
-from optional.bridge.hosts.claude.hook import entry_command
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.port import NativeSource
-from optional.bridge.win.service import BrokerService
+from tests.platforms import WINDOWS, windows_only
 from kitlib.proc.job import Job
-from kitlib.platform.windows.process import close,open_process,own_ctime,proc_ctime
+if WINDOWS:
+    from optional.bridge.hosts.claude.runtime import ClaudeSources
+    from optional.bridge.hosts.claude.hook import entry_command
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.port import NativeSource
+    from optional.bridge.win.service import BrokerService
+    from kitlib.platform.windows.process import close,open_process,own_ctime,proc_ctime
 from tests.bridge.test_pairing import chat
 
 RUNTIME_SOURCE='optional/bridge/hosts/claude/runtime.py'
@@ -35,6 +37,7 @@ def long_hook_context(test):
     patcher.start();test.addCleanup(patcher.stop)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-claude-runtime-')

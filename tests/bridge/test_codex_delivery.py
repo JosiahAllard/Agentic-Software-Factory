@@ -14,15 +14,17 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from optional.bridge.hosts.codex.context import CodexContext
-from optional.bridge.hosts.codex.delivery import CodexDesktopAdapter, CodexTerminalAdapter, DesktopLease, native_id
-from optional.bridge.hosts.codex.delivery_transport import MAX_FRAME, NativeEndpoint, NativeToolsPipe
-from optional.bridge.core.contracts import Capability
-from optional.bridge.core.messages import BeforeWriteError, DeliveryError, NativeResult, OutboundMessage
-from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
-from optional.bridge.core.pairing import ChatBinding
+from tests.platforms import WINDOWS, windows_only
 from kitlib.platform import ProcError
-from kitlib.platform.windows.pipe import PrivateListener, peek, read, write
+if WINDOWS:
+    from optional.bridge.hosts.codex.context import CodexContext
+    from optional.bridge.hosts.codex.delivery import CodexDesktopAdapter, CodexTerminalAdapter, DesktopLease, native_id
+    from optional.bridge.hosts.codex.delivery_transport import MAX_FRAME, NativeEndpoint, NativeToolsPipe
+    from optional.bridge.core.contracts import Capability
+    from optional.bridge.core.messages import BeforeWriteError, DeliveryError, NativeResult, OutboundMessage
+    from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
+    from optional.bridge.core.pairing import ChatBinding
+    from kitlib.platform.windows.pipe import PrivateListener, peek, read, write
 from kitlib.proc.job import Job
 from kitlib.proc.process import own_ctime, proc_ctime
 
@@ -33,6 +35,7 @@ SERVE_GUARD = 30
 START_SECONDS = 10
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CodexDeliveryTests(unittest.TestCase):
     def setUp(self):
         self.name = r'\\.\pipe\LOCAL\kit-codex-delivery-' + uuid.uuid4().hex

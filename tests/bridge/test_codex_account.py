@@ -5,11 +5,14 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from optional.bridge.hosts.codex.account import AccountError, CodexAccount
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.codex.account import AccountError, CodexAccount
 
 NATIVE_SOURCE = 'optional/bridge/hosts/codex/account.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CodexAccountTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-account-')

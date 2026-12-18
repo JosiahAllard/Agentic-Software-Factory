@@ -3,9 +3,12 @@ import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from optional.bridge.win.leader import ServiceLeader,LeaderError
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.win.leader import ServiceLeader,LeaderError
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ServiceLeaderTests(unittest.TestCase):
     def test_real_ownership_rejects_same_process_recursion_and_releases_for_next_owner(self):
         scope=uuid.uuid4().hex

@@ -36,6 +36,7 @@ import json
 import os
 import re
 
+from kitlib import kitroot
 from kitlib.gate import result
 from kitlib.git import refs, repo
 from kitlib.lock import run as lockrun
@@ -194,8 +195,8 @@ def refusal(root, store, repo_name, branch, say, who=None):
             'branch gets until its coordinator allows more (%s); nothing ran' % (
                 branch, len(done), when, ', '.join(str(d.get('id')) for d in done), n, DOC),
             'Instead: stop and send your coordinator what each run found and why another is '
-            'needed; it allows more with python <kit>/tools/gate.py allow %s --runs %d --why '
-            '"<reason>" -C %s' % (branch, len(done) + 1, root)]
+            'needed; it allows more with %s <kit>/tools/gate.py allow %s --runs %d --why '
+            '"<reason>" -C %s' % (kitroot.python(), branch, len(done) + 1, root)]
 
 
 def allow(root, branch, total, why, store, who=None):

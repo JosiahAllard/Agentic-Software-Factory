@@ -241,7 +241,7 @@ def t_preflight(args, caller):
     base = _rev(args, 'base')
     top = checkout(args)
     kit = kitroot.root()
-    lines = report.report(top, load_config(top), kit, base=base, fetch=False)
+    lines = report.report(top, load_config(top), kit, base=base, fetch=False, python=kitroot.python())
     shown = lines if args.get('full') else report.brief(lines, kit)
     return result(0, [paths.forward(line, top) for line in shown])
 

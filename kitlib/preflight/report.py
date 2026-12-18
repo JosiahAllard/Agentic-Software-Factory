@@ -49,11 +49,12 @@ def _base_line(cfg, explicit, base, b, ob):
 
 
 def report(top, cfg, kit_root, base=None, fetch=False, lock_reader=lockline.read_snapshot,
-           home=None):
+           home=None, python='python'):
     """The report's lines for the work tree whose top level is `top`. `cfg` is its loaded
     kitlib.config Config (kitlib.config.ConfigError for a "preflight" value preflight cannot
     use). `base` is --base (any revision), else the configured or guessed base branch. `home` is
-    the home folder the `config` line reads the machine config under (default the user's). It
+    the home folder the `config` line reads the machine config under (default the user's); `python`
+    the interpreter word the printed commands name (kitroot.python(), passed by the callers). It
     starts with the `damaged` lines (kitlib.preflight.damaged), whose scan runs no git."""
     out = damaged.scan(top)
     s = st.settings(cfg)
@@ -94,13 +95,13 @@ def report(top, cfg, kit_root, base=None, fetch=False, lock_reader=lockline.read
     # The kit's own tools folder: a repository holds no copy of the kit's tools (docs/install.md
     # "Ported repo tools"), so every command printed runs them from the kit, with -C.
     tools = kit_root.replace('\\', '/').rstrip('/') + '/tools'
-    out.extend(defaultstore.lines(top, cfg, tools))
+    out.extend(defaultstore.lines(top, cfg, tools, python))
     here = '"%s"' % top.replace('\\', '/')
     in_main = place.kind == repo.MAIN
     if in_main:
         out.append('NOTE: this is the MAIN checkout %s. Agents: create your worktree (%s -C %s '
                    '<area>/<slug>) and edit only under %s/<slug>/.'
-                   % (top, nextblock.command(tools, 'new_worktree'), here,
+                   % (top, nextblock.command(tools, 'new_worktree', python), here,
                       _slash(cfg.repo['worktrees_dir'])))
     budget = os.path.join(kit_root, 'tools', 'doc_budget.py')
     if os.path.isfile(budget):
@@ -130,9 +131,9 @@ def report(top, cfg, kit_root, base=None, fetch=False, lock_reader=lockline.read
     index = cfg.section('doc_index')['index']
     gone = '' if os.path.isfile(os.path.join(top, index)) else ' (none: the doc index is opt-in)'
     out.append('index     docs: %s%s | a doc section: %s -C %s --section "<title>"'
-               % (index, gone, nextblock.command(tools, 'doc_index'), here))
+               % (index, gone, nextblock.command(tools, 'doc_index', python), here))
     out.extend(nextblock.lines(top, tools, branch, base, kconfig.work_base(cfg), behind, dirty or [],
-                               in_main))
+                               in_main, python))
     out.append('lock      %s' % lockline.line_for(kit_root, lock_reader))
     return out
 

@@ -124,7 +124,7 @@ def consultant_repo(folder):
 def cli(*args):
     """A launch.py command line for the owner or a coordinator to run."""
     kit = kitroot.root()
-    return 'python "%s" %s' % (os.path.join(kit, 'tools', 'launch.py'), ' '.join(args))
+    return '%s "%s" %s' % (kitroot.python(), os.path.join(kit, 'tools', 'launch.py'), ' '.join(args))
 
 
 def stop_cmd(name, successor=None, pid=None):

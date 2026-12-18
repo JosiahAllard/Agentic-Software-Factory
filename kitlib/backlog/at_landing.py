@@ -71,7 +71,7 @@ def backlog_py():
 
 def backlog_command(root, *args):
     """The backlog.py command line that runs `args` against `root`."""
-    return 'python "%s" -C "%s" %s' % (backlog_py(), root, ' '.join(args))
+    return '%s "%s" -C "%s" %s' % (kitroot.python(), backlog_py(), root, ' '.join(args))
 
 
 def close_command(root, *args):
@@ -82,7 +82,7 @@ def close_command(root, *args):
         tool = 'tools/backlog.py'
     else:
         tool = '"%s"' % backlog_py()
-    return 'python %s -C "%s" %s' % (tool, WORKTREE, ' '.join(args))
+    return '%s %s -C "%s" %s' % (kitroot.python(), tool, WORKTREE, ' '.join(args))
 
 
 def ref_store(root, cfg, fetch=False):

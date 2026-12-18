@@ -30,16 +30,16 @@ from kitlib.preflight import nextblock
 LABEL = 'backlog   '
 
 
-def lines(top, cfg, tools):
+def lines(top, cfg, tools, python='python'):
     """`[]` or the one line for the checkout whose top level is `top`; `tools` is the kit's tools
     folder, whose backlog.py the line names."""
     try:
-        return _lines(top, cfg, tools)
+        return _lines(top, cfg, tools, python)
     except Exception as e:               # noqa: BLE001 - a WARN line must never become the failure
         return [LABEL + 'WARN default store not checked: %s: %s' % (type(e).__name__, e)]
 
 
-def _lines(top, cfg, tools):
+def _lines(top, cfg, tools, python):
     named = cfg.written('backlog', 'store')
     if named == 'ref':
         return []
@@ -55,7 +55,7 @@ def _lines(top, cfg, tools):
         return []
     head = (LABEL + 'WARN the default store %s holds %d record(s) here (local ref, not fetched)'
             % (smod.STORE_REF, len(entries)))
-    command = nextblock.command(tools, 'backlog')
+    command = nextblock.command(tools, 'backlog', python)
     if named is not None:
         return [head + ', but .kit.json names "backlog".store "%s"; read the configured store: '
                 '%s -C "%s" list' % (named, command, _slash(top))]

@@ -58,7 +58,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from kitlib import ledger                                          # noqa: E402
+from kitlib import kitroot, ledger                                  # noqa: E402
 from kitlib.host import registry                                    # noqa: E402
 from kitlib.ledger import audit, files, fmt, rulebook, vcs, views, write  # noqa: E402
 from kitlib.ledger.errors import Failed, Refused, Usage            # noqa: E402
@@ -251,8 +251,8 @@ def do_conflicts(a, found):
         print('none')
     kit = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for w in got.rare:
-        print('guidelines: python %s -C <checkout> --find %s; and content/roles'
-              % (os.path.join(kit, 'tools', 'doc_index.py'), w))
+        print('guidelines: %s %s -C <checkout> --find %s; and content/roles'
+              % (kitroot.python(), os.path.join(kit, 'tools', 'doc_index.py'), w))
     print('checked: %s' % got.digest)
     return 0
 

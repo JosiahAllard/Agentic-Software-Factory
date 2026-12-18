@@ -30,6 +30,7 @@ what the no_window carrier gave it at start (kitlib.proc.spawn.carry), a snapsho
 import ctypes
 import os
 
+from kitlib import kitroot
 from kitlib.config import types as ktypes
 from kitlib.hubsite import jobs
 
@@ -128,8 +129,8 @@ def plugin_enabled(home=None, settings=_READ, folders=None, packs=None):
     if s is None:
         return []
     ids = plugin_refresh.pack_ids(s.export_dir) if packs is None else packs
-    setup = 'python "%s/tools/machine_setup.py" --apply (docs/machine-setup.md "Default mode")' % (
-        plugin_layout.live_root().replace('\\', '/'))
+    setup = '%s --apply (docs/machine-setup.md "Default mode")' % kitroot.command(
+        'machine_setup', kit=plugin_layout.live_root())
     lines, absent, pack_absent = [], [], {pid: [] for pid in ids}
     for d in _account_folders(home) if folders is None else folders:
         path = os.path.join(d, 'settings.json')

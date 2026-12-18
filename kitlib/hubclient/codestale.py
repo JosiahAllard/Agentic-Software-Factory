@@ -16,9 +16,10 @@ def restart_step(tool=None):
     """The owner's to-do: restart the hub server, and the fallback for a hub with no
     autostart task (hub.py restart needs the task)."""
     tool = tool or HUB_TOOL
-    return ('Owner step: restart the Action Hub: python "%s" restart '
-            '(a hub with no autostart task: python "%s" stop, then python "%s" serve)'
-            % (tool, tool, tool))
+    py = kitroot.python()
+    return ('Owner step: restart the Action Hub: %s "%s" restart '
+            '(a hub with no autostart task: %s "%s" stop, then %s "%s" serve)'
+            % (py, tool, py, tool, py, tool))
 
 
 def text(tool=None):

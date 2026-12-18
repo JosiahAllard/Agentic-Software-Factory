@@ -51,7 +51,7 @@ from kitlib.loadnode import box, dispatch, job, registry, remote, reply, route  
 
 OK, FAILED, USAGE = 0, 1, 2
 PREFIX = 'node.py:'
-TOOL = 'python "%s"' % os.path.abspath(__file__)
+TOOL = dispatch.NODE_TOOL
 
 
 class Parser(argparse.ArgumentParser):

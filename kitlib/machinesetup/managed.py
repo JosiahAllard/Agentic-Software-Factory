@@ -46,10 +46,10 @@ import json
 import os
 import re
 
-from kitlib import platform
+from kitlib import kitroot, platform
 from kitlib.config import user
 
-from .common import Plan, free_name, is_link, kit_file, norm, python_name
+from .common import Plan, free_name, is_link, kit_file, norm
 from . import settings
 
 SOURCE = 'hosts/%s/managed-settings.json'                         # the default host's (source())
@@ -81,7 +81,8 @@ def source():
 
 
 def command(kit, apply=True):
-    return '%s %s --managed-settings%s' % (python_name(), kit_file(kit, COMMAND).replace('\\', '/'),
+    return '%s %s --managed-settings%s' % (kitroot.python(),
+                                           kit_file(kit, COMMAND).replace('\\', '/'),
                                            ' --apply' if apply else '')
 
 

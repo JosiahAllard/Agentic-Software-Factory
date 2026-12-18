@@ -90,8 +90,7 @@ class HooksAndTheReflog(LinkedCase):
     def hook(self, name, body):
         hooks = tempfile.mkdtemp(prefix='kit-test-hooks-')
         self.addCleanup(shutil.rmtree, hooks, True)
-        with open(os.path.join(hooks, name), 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write('#!/bin/sh\n%s\n' % body)
+        gitfixture.write_hook(hooks, name, '#!/bin/sh\n%s\n' % body)
         self.git('config', 'core.hooksPath', hooks.replace('\\', '/'))
 
     def around_commit(self, before=None, after=None):

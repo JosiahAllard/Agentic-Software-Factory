@@ -12,6 +12,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import load
 from kitlib.git import cmd
 from kitlib.records import landing
@@ -370,7 +371,8 @@ class Runs(Case):
                            run=litter, cleanup=self.here)
         self.assertEqual(rc, V.EXIT_LEFTOVER, out.getvalue())
         self.assertIn('holds files the run left', out.getvalue())
-        self.assertRegex(out.getvalue(), r'python "[^"]*/tools/worktree_remove\.py" -C "[^"]+" redfirst-')
+        self.assertRegex(out.getvalue(),
+                         kitroot.python() + r' "[^"]*/tools/worktree_remove\.py" -C "[^"]+" redfirst-')
         left = self.throwaways()
         self.assertEqual(len(left), 1)
         tw = os.path.join(self.home, left[0])

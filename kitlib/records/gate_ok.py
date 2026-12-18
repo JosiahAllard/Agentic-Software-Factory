@@ -545,7 +545,7 @@ def _load(path, strict=False):
     try:
         with open(path, encoding='utf-8') as f:
             rec = json.load(f)
-    except FileNotFoundError:
+    except fsreplace.MISSING:
         return None, 'none'
     except OSError as e:
         if strict:

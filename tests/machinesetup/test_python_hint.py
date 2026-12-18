@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from kitlib.machinesetup import common, managed, pointer
+from kitlib.machinesetup import managed, pointer
 
 
 class PythonHintTest(unittest.TestCase):
@@ -21,12 +21,6 @@ class PythonHintTest(unittest.TestCase):
             self.assertTrue(pointer.command('/opt/kit', '/srv/pm').startswith('python3 /opt/kit/tools/'))
         with self.on('windows'):
             self.assertTrue(pointer.command('C:\\kit', 'C:\\pm').startswith('python C:/kit/tools/'))
-
-    def test_python_name(self):
-        with self.on('linux'):
-            self.assertEqual(common.python_name(), 'python3')
-        with self.on('windows'):
-            self.assertEqual(common.python_name(), 'python')
 
 
 if __name__ == '__main__':

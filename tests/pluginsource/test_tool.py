@@ -1,8 +1,8 @@
 """tools/plugin_refresh.py end to end: a temp home and LOCALAPPDATA, a fake claude.cmd (a `claude`
 script on Linux) first on PATH that logs each call; the dry run writes nothing, --apply logs the
-per-folder calls. On Linux the export root and the managed settings are the password database's
-profile and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points both at temp
-folders."""
+per-folder calls. The export root is the machine config's plugin.export_dir (the home fence
+refuses the default). On Linux the profile and the managed settings are the password database's
+and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points both at temp folders."""
 import json
 import os
 import re
@@ -13,6 +13,7 @@ import unittest
 
 import kitlib.platform
 from tests import gitfixture
+from tests.home import machine_config
 from tests.pluginsource import Kit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -67,6 +68,8 @@ class ToolTest(unittest.TestCase):
                          '    host.LINUX_MANAGED_SETTINGS = %r\n'
                          'except BaseException:       # fail closed: never run on the real profile\n'
                          '    os._exit(97)\n' % (ROOT, profile, self.managed))
+        # the tool is marked for the home fence, which refuses the default export root
+        machine_config(self.k.home, {'plugin': {'export_dir': self.root}}, case=self)
 
     def run_tool(self, *args):
         env = gitfixture.fixture_env({'USERPROFILE': self.k.home, 'HOME': self.k.home,
@@ -77,6 +80,7 @@ class ToolTest(unittest.TestCase):
         env['PATH'] = self.bin + os.pathsep + env.get('PATH', '')
         if kitlib.platform.NAME != 'windows':
             env['PYTHONPATH'] = self.site + os.pathsep + env.get('PYTHONPATH', '')
+            env['PYTHONDONTWRITEBYTECODE'] = '1'    # else the tool caches the sitecustomize in the test base
         return subprocess.run([sys.executable, TOOL, '--kit', self.k.kit] + list(args), env=env,
                               capture_output=True, text=True, encoding='utf-8', errors='replace',
                               timeout=120)

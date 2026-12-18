@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from kitlib.fs.rmtree import rmtree_force
+from kitlib.lock import jobset
 from kitlib.lock.store import LockError
 from kitlib.modulemap import MapError, ModuleMap
 from kitlib.modulemap import isolate as I
@@ -135,11 +136,12 @@ class Tree(unittest.TestCase):
 
 
 class JobSlot(object):
-    """A stand-in for the machine-lock Slot: its commands start in one kill-on-close job, and
-    end_tree ends every process in it."""
+    """A stand-in for the machine-lock Slot: its commands start in one kill-on-close job (on
+    Linux, where a job starts one command, a JobSet, as run_held's Slot holds), and end_tree ends
+    every process in it."""
 
     def __init__(self, stop_after=None):
-        self.job = Job()
+        self.job = jobset.JobSet(make=Job) if jobset.one_command() else Job()
         self.env = dict(os.environ)
         self.ended = 0
         self.stop_after = stop_after        # stop_asked is True from this call on

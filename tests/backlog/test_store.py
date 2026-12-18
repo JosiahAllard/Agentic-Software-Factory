@@ -20,7 +20,7 @@ from kitlib.fs import writelock
 from kitlib.git import cmd
 
 from tests.backlog.helpers import ADD_NONE, BRANCH, StoreCase, priced, race, rec
-from tests.gitfixture import TempRepo, fixture_env
+from tests.gitfixture import TempRepo, fixture_env, write_hook
 from tests.home import TempHomeCase
 from tests.realgit import real_git
 
@@ -412,9 +412,8 @@ class HookRejectedPush(StoreCase):
     """A push the remote refuses (moved out of PushFailures for the real-git tier)."""
 
     def test_a_rejected_push_fails_without_a_retry(self):
-        hook = os.path.join(self.repo.remote, 'hooks', 'pre-receive')
-        with open(hook, 'w', newline='\n') as f:
-            f.write('#!/bin/sh\necho "refused by the test hook" >&2\nexit 1\n')
+        write_hook(os.path.join(self.repo.remote, 'hooks'), 'pre-receive',
+                   '#!/bin/sh\necho "refused by the test hook" >&2\nexit 1\n')
         attempts = []
         self.store.before_publish = attempts.append
         with self.assertRaises(Failure) as cm:

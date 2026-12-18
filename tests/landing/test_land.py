@@ -19,6 +19,7 @@ from kitlib.landing import lander as land
 from kitlib.git import cmd, refs
 from kitlib.lock import queue as lockqueue
 from kitlib.records import gate_ok, landing
+from tests import gitfixture
 from tests.gate import fixtures
 from tests.realgit import real_git
 
@@ -221,9 +222,8 @@ class PushRejected(PushCase):
         # git exits 1 and the remote's main is still the base: nothing was published, so the
         # landing is NOT LANDED and the lock released, as on a red merged gate
         _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
-        hook = os.path.join(self.repo.remote, 'hooks', 'pre-receive')
-        with open(hook, 'w', newline='\n') as f:
-            f.write('#!/bin/sh\necho rejected by test >&2\nexit 1\n')
+        hook = gitfixture.write_hook(os.path.join(self.repo.remote, 'hooks'), 'pre-receive',
+                                     '#!/bin/sh\necho rejected by test >&2\nexit 1\n')
         out = self.lander(BRANCH, self.main, tip).run()
         self.assertEqual(out.code, G.FAILED, out.lines)
         self.assertTrue(out.lines[-1].startswith('NOT LANDED: '), out.lines)

@@ -186,8 +186,10 @@ class Verb(unittest.TestCase):
     """start.homes: the main checkout, a session name or a home-<name> folder, a running session."""
 
     def setUp(self):
-        windows_text(self)
         self.h = Home(self, repos=('alpha',))
+        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
+        kuser.locate(self.h.root)     # the pointer's git check, remembered before git is scripted
+        windows_text(self)            # after the pointer: a Windows NAME refuses a /tmp pointer (Linux)
         self.repo = self.h.repos['alpha']
         self.host = FakeHost(self.h.root)
         self.host.where = gitrepo.MAIN
@@ -273,8 +275,6 @@ class Verb(unittest.TestCase):
 
     def main(self, argv):
         """launch.main(argv) with this test's settings file, host and scripted git: (exit code, out, err)."""
-        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
-        kuser.locate(self.h.root)     # the pointer's git check, remembered before git is scripted
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cmd, 'call', self.git), redirect_stdout(out), redirect_stderr(err):
             code = launch.main(argv, self.host)

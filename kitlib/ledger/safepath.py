@@ -21,12 +21,11 @@ import os
 import stat
 
 from kitlib import platform
+from kitlib.fs.replace import MISSING
 
 REPARSE_POINT = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400)
 ADMINISTRATORS = 'S-1-5-32-544'
 SYSTEM = 'S-1-5-18'
-
-_MISSING = (FileNotFoundError, NotADirectoryError)
 
 
 REPARSE_FIX = ('point ledger_path at the real target, or move the ledger off OneDrive (a cloud '
@@ -44,7 +43,7 @@ def refusal(path):
     while os.path.dirname(p) != p:              # the drive root is not checked
         try:
             st = os.lstat(p)
-        except _MISSING:
+        except MISSING:
             st = None
         except OSError as exc:
             return head + 'cannot check %s (%s): check that this user may read it' % (p, exc)

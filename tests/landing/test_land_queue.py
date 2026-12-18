@@ -290,10 +290,11 @@ class StopAtTheLockFile(QueueCase):
         t.join(STOP_WAIT_S / 2)                 # its --wait running out is not the stop
         self.assertFalse(t.is_alive(), said)
         out = results['a']
-        self.assertEqual(out.lines, ['NOT RUN: the machine lock did not give the landing its turn: '
-                                     'run %s was cancelled by stop while it waited for the landing '
-                                     'lock; nothing was changed' % e['id']])
+        self.assertEqual(out.lines, ['NOT RUN: run %s was asked to stop while it waited for the '
+                                     'landing lock; nothing was changed' % e['id']])
         self.assertEqual(self.entries(), [])
+        [h] = [h for h in self.store.history_records(1) if h.get('id') == e['id']]
+        self.assertEqual((h['how'], h['code']), ('cancelled', 1))
         self.assertEqual(self.lock().read()['token'], held['token'])     # never its to take
         self.lock().release(held['token'])
         self.assert_untouched(out, 1)

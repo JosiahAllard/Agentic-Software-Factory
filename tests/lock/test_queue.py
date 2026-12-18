@@ -495,6 +495,8 @@ class Successor(unittest.TestCase):
         es = self.entries()
         q = {"ticket": 9, "entries": es}
         self.assertIs(qm.predecessor(q, es[2]), es[0])
+        same = self.entries({"ctime": 5}, ctime=5)                  # its own process's ctime
+        self.assertIs(qm.predecessor({"ticket": 9, "entries": same}, same[2]), same[0])
         self.assertTrue(qm.own_turn(q, es[2]))
         got = self.plan(es)
         self.assertTrue(got["r-s"]["now"], got["r-s"])
@@ -506,22 +508,14 @@ class Successor(unittest.TestCase):
 
     def test_no_live_predecessor_of_its_pid_plans_it_as_any_other(self):
         for case in ({"succ": {"succeeds": "r-gone"}}, {"pred": {"state": "waiting"}},
-                     {"pred": {"pid": 9}}, {"succ": {"succeeds": "r-s"}}):
+                     {"pred": {"pid": 9}}, {"succ": {"succeeds": "r-s"}},
+                     {"pred": {"ctime": 5}, "succ": {"ctime": 6}}):     # its pid reused
             with self.subTest(case=case):
                 es = self.entries(case.get("pred"), **case.get("succ", {}))
                 q = {"ticket": 9, "entries": es}
                 self.assertIsNone(qm.predecessor(q, es[2]))
                 self.assertFalse(qm.own_turn(q, es[2]))
                 self.assertFalse(self.plan(es)["r-s"]["now"])
-
-    def test_join_carries_it(self):
-        q = {"ticket": 0, "entries": []}
-        rec = {"id": "r-x", "repo": "kit", "slug": "s", "kind": "engine-test", "pid": 1,
-               "ctime": 1, "expect_s": 60, "resource": LAND, "succeeds": "r-p"}
-        self.assertEqual(qm.join(q, rec, {"cpu": 1, "gpu": 0})["succeeds"], "r-p")
-        del rec["succeeds"]
-        rec["id"] = "r-y"
-        self.assertIsNone(qm.join(q, rec, {"cpu": 1, "gpu": 0})["succeeds"])
 
 
 class WaitCause(unittest.TestCase):

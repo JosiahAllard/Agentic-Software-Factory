@@ -161,13 +161,16 @@ def entry_priority(e):
 
 def predecessor(q, e):
     """The entry of q that entry e takes over (its `succeeds`, book(..., succeeds=)) while that
-    entry holds (state held or bg) under e's pid; else None. Its slots and resource are e's own
-    (plan, resource_holders, mem_exempt, run_wait.acquire's in_way) and e is planned first
-    (own_turn) only while this names it: a stale or hand-edited succeeds, or a predecessor gone
-    or force-released, gets nothing."""
+    entry holds (state held or bg) under e's pid, and its ctime when both carry one (a reused
+    pid never matches); else None. Its slots and resource are e's own (plan, resource_holders,
+    mem_exempt, run_wait.acquire's in_way) and e is planned first (own_turn) only while this
+    names it: a stale or hand-edited succeeds, or a predecessor gone or force-released, gets
+    nothing."""
     s = e.get("succeeds")
     x = entry_of(q, s) if isinstance(s, str) and s and s != e["id"] else None
     if x is None or x["state"] not in ("held", "bg") or x.get("pid") != e.get("pid"):
+        return None
+    if None not in (x.get("ctime"), e.get("ctime")) and x["ctime"] != e["ctime"]:
         return None
     return x
 

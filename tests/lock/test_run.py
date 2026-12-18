@@ -1119,6 +1119,16 @@ class Resources(StoreCase):
         for rid in ("", "r-1", 5, "r-20261006T120000Z-a0a0a0"):
             with self.subTest(succeeds=rid):
                 self.assertEqual(self.busy("t", succeeds=rid).code, 2)
+        # A real record that is not this process's held run: another wrapper's (pid or ctime),
+        # or one still waiting.
+        for n, fields in enumerate(({"pid": os.getpid() + 1}, {"ctime": process.own_ctime() + 1},
+                                    {"state": "waiting"})):
+            rid = "r-20261006T120000Z-b0b0b%d" % n
+            self.live_record(rid, **fields)
+            with self.subTest(record=fields):
+                e = self.busy("t", succeeds=rid)
+                self.assertEqual((e.code, "names run %s, which this process does not hold" % rid
+                                  in e.message), (2, True), e.message)
         self.assertIn("which this process does not hold",
                       self.busy("t", succeeds="r-20261006T120000Z-a0a0a0").message)
         self.assertIsNone(self.store.read("queue.json"))

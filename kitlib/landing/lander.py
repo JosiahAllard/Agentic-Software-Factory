@@ -590,8 +590,8 @@ class Lander(Checks, Merge, MergedGate, Push, After):
     def take(self):
         """Step 4, the slot held: None when this landing holds the landing lock file; else why not
         (BUSY), once what is left of the --wait budget ran out. Raises landing.LockError or
-        ConfigError (REFUSED), or the machine lock's LockError (NOT RUN) when its run is asked
-        to stop meanwhile (machine_lock.py stop)."""
+        ConfigError (REFUSED), or the machine lock's LockError (NOT RUN; _run releases the slot
+        as cancelled) when its run is asked to stop meanwhile (machine_lock.py stop)."""
         said = False
         while True:
             why, final = self.try_take()
@@ -601,8 +601,8 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             if final or left <= 0:
                 return why
             if self.slot is not None and self.slot.stop_asked():
-                raise LockError(1, 'run %s was cancelled by stop while it waited for the landing '
-                                   'lock' % self.slot.id)
+                raise LockError(1, 'run %s was asked to stop while it waited for the landing lock'
+                                % self.slot.id)
             if not said:
                 said = True
                 self.say('waiting up to %d s for the landing lock: %s' % (left, why))
@@ -822,8 +822,9 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             why = self.take()
         except (landing.LockError, ConfigError) as e:
             return G.Outcome(G.REFUSED, ['REFUSED: the landing lock: %s; nothing was changed' % e])
-        except LockError as e:      # its run asked to stop while it waited at the lock file
-            return self.not_run(e)
+        except LockError as e:      # its run was asked to stop while it waited at the lock file
+            self.drop_slot(e.code, 'cancelled')
+            return G.Outcome(e.code, ['NOT RUN: %s; nothing was changed' % e.message])
         if why:
             return G.Outcome(G.BUSY, ['BUSY: %s; nothing was changed' % why])
         try:

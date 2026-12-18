@@ -172,13 +172,15 @@ def acquire(store, run, L, need, wait_s, no_wait, prefer=None, within=None):
                     e.pop("mem_wait", None)
                 if mem_said != (not fits):
                     mem_said, said = not fits, None     # its next wait line names the change
-                if ready:
+                # A stop read this look wins over a grant in the same look: else it is lost, as
+                # a held run's stop_asked no longer reads its predecessor's .stop file.
+                if stop:
+                    result = 1
+                elif ready:
                     got = {p: info[PICK[p]] for p in POOLS}
                     moved = e.get("moved")
                     e.update(state="held", cores=got["cpu"], gpus=got["gpu"], held_at=time.time(),
                              parked=False, blocked_by=None)
-                elif stop:
-                    result = 1
                 elif no_wait and bg_only and yielding is not None and time.monotonic() > yielding:
                     result, text = EXIT_BUSY, ("NOT ACQUIRED: %s; --no-wait, and the background "
                                                "run did not yield in time"

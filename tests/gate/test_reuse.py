@@ -23,6 +23,7 @@ from kitlib.landing import lander as land
 from kitlib.landing import verdicts
 from kitlib.gate import steps as S
 from kitlib.records import gate_ok
+from tests.platforms import windows_only
 from tests.gate import fixtures
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -596,6 +597,7 @@ class Store(unittest.TestCase):
         for p in kept:
             self.assertTrue(os.path.exists(p), p)
 
+    @windows_only('directory junctions are Windows only')
     def test_prune_never_follows_a_junction(self):
         import _winapi
         outside = tempfile.mkdtemp()

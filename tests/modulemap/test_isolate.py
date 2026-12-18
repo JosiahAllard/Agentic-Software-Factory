@@ -19,6 +19,7 @@ from kitlib.modulemap import isolate as I
 from kitlib.proc.job import Job
 
 from tests.gitfixture import TempRepo, fixture_env
+from tests.platforms import windows_only
 from tests.realgit import real_git
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -403,6 +404,7 @@ class Sweep(unittest.TestCase):
         self.assertEqual(I.sweep(self.parent, keep=own, alive=lambda pid, ctime: False), (0, []))
         self.assertTrue(os.path.isdir(own))
 
+    @windows_only('directory junctions are Windows only')
     def test_a_junction_or_file_of_a_run_folders_name_is_skipped_never_followed(self):
         import _winapi
         target = os.path.join(self.parent, 'target')

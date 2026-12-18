@@ -13,6 +13,7 @@ from kitlib.landing import verdicts as V
 from kitlib.records import verdict_entry as VE
 from tests.backlog.helpers import TODAY, live_store, priced
 from tests.gate.fixtures import GateRepoCase
+from tests.platforms import windows_only
 
 
 def given(branch, tip, base='0' * 10, **over):
@@ -544,7 +545,9 @@ class Queue(QueueCase):
         self.assertEqual([e['tip'] for e in V.entries(self.common)], [second])
         self.assertTrue(V.drop(self.common, 'kit/a', tip=second))
 
-    def test_a_file_that_is_not_an_entry_stops_entries_and_is_named(self):
+    def unreadable_and_foreign(self):
+        """The queue with kit/a's entry, an unreadable kit%2Fb.json and kit%2Fc.json holding
+        kit/C's entry; kit/a's tip."""
         _, tip = self.branch('a', {'a.txt': 'a\n'})
         V.add(self.common, given('kit/a', tip))
         folder = VE.queue_dir(self.common)
@@ -553,6 +556,10 @@ class Queue(QueueCase):
         with open(os.path.join(folder, 'kit%2Fc.json'), 'w', encoding='utf-8') as f:
             json.dump(dict(given('kit/C', tip), queued_utc=V.utc(), state='queued',
                            last_result=None), f)                       # another branch's entry
+        return tip
+
+    def test_a_file_that_is_not_an_entry_stops_entries_and_is_named(self):
+        tip = self.unreadable_and_foreign()
         with self.assertRaises(VE.VerdictError) as cm:
             V.entries(self.common)
         self.assertIn('kit%2Fb.json', str(cm.exception))
@@ -565,14 +572,23 @@ class Queue(QueueCase):
             V.add(self.common, given('kit/b', tip_b))   # an unreadable entry is not replaced
         self.assertIs(type(cm.exception), VE.VerdictError)
         self.assertIn('not a verdict entry', str(cm.exception))
-        with self.assertRaises(V.OtherBranch):
-            V.drop(self.common, 'kit/B')                 # unreadable, and named for kit/b
         self.assertTrue(V.drop(self.common, 'kit/b'))    # drop without a tip removes it
         with self.assertRaises(V.OtherBranch):
             V.drop(self.common, 'kit/c')                 # it holds kit/C's entry
-        self.assertTrue(V.drop(self.common, 'kit/C'))
+        good, bad = V.scan(self.common)
+        self.assertEqual(([e['branch'] for e in good], [os.path.basename(p) for p, _ in bad]),
+                         (['kit/a'], ['kit%2Fc.json']))
+
+    @windows_only('Windows paths compare without case')
+    def test_drop_names_one_file_for_branches_differing_only_in_case(self):
+        self.unreadable_and_foreign()
+        with self.assertRaises(V.OtherBranch):
+            V.drop(self.common, 'kit/B')                 # unreadable, and named for kit/b
+        self.assertTrue(V.drop(self.common, 'kit/C'))    # kit%2Fc.json holds kit/C's entry
+        self.assertTrue(V.drop(self.common, 'kit/b'))
         self.assertEqual([e['branch'] for e in V.entries(self.common)], ['kit/a'])
 
+    @windows_only('Windows paths compare without case')
     def test_drop_refuses_a_branch_differing_only_in_case(self):
         _, tip = self.branch('a', {'a.txt': 'a\n'})
         V.add(self.common, given('kit/a', tip))

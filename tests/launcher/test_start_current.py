@@ -5,6 +5,7 @@ import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
+from kitlib.config import user as kuser
 from kitlib.launcher import accounts, start
 from kitlib.launcher import settings as S
 from tests.home import machine_config
@@ -17,9 +18,11 @@ ENTRY = {'repo': 'alpha', 'agent': True, 'stem': 'alpha-coord', 'state': 's.md',
 
 class Current(unittest.TestCase):
     def setUp(self):
-        windows_text(self)
         self.h = Home(self, accounts=('1', '2', '10'), signed_out=('1',), repos=('alpha',))
         self.h.write_state('sessions.json', {'kit': dict(ENTRY)})
+        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
+        kuser.locate(self.h.root)
+        windows_text(self)            # after the pointer: a Windows NAME refuses a /tmp pointer (Linux)
 
     def host(self, folder=None):
         env = {'CLAUDE_CONFIG_DIR': folder} if folder else {}
@@ -58,7 +61,6 @@ class Current(unittest.TestCase):
         self.assertEqual(out[0], 'auto picked account 2')
 
     def test_the_cli_takes_current(self):
-        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
         host = self.host(self.h.accounts['10'][0])
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):

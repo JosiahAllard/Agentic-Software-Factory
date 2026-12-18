@@ -10,6 +10,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
+from kitlib.config import user as kuser
 from kitlib.launcher import handoff, reboot
 from tests.home import machine_config
 from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
@@ -103,6 +104,7 @@ class Cli(unittest.TestCase):
     def setUp(self):
         self.h = Home(self)
         machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
+        kuser.locate(self.h.root)     # remembered before a test's windows_text: a Windows NAME refuses a /tmp pointer (Linux)
 
     def main(self, argv, procs=(), host=None):
         host = host or FakeHost(self.h.root, procs)
@@ -112,6 +114,7 @@ class Cli(unittest.TestCase):
         return code, out.getvalue(), err.getvalue(), host
 
     def test_start_what_if_exits_0_with_the_marked_script(self):
+        windows_text(self)
         code, out, _, host = self.main(['start', '--repo', 'alpha', '--account', '1', '--what-if'])
         self.assertEqual(code, 0)
         self.assertEqual(role_of(out), 'coordinator')
@@ -123,6 +126,7 @@ class Cli(unittest.TestCase):
         self.assertIn("launch.py start: repo 'nope' is not in launcher.repos", err)
 
     def test_a_stop_whose_log_write_fails_exits_0_and_says_so_on_stderr(self):
+        windows_text(self)
         from tests.launcher.test_lookup_stop import windowed
         os.rmdir(self.h.state)
         open(self.h.state, 'w').close()                  # the state folder is a file: the log write fails
@@ -134,6 +138,7 @@ class Cli(unittest.TestCase):
         self.assertIn('launch.py stop: could not write stop.log', err)
 
     def test_a_refused_stop_exits_2(self):
+        windows_text(self)
         code, out, err, _ = self.main(['stop', '--name', 'gone'])
         self.assertEqual(code, 2)
         self.assertIn("REFUSED: no claude.exe with --remote-control exactly 'gone'", err)
@@ -182,6 +187,7 @@ class Cli(unittest.TestCase):
         self.assertIn('100000..1000000', err)
 
     def test_session_refuses_the_flags_its_entry_sets(self):
+        windows_text(self)
         self.h.write_state('sessions.json', {'rev': dict(ALPHA)})
         base = ['start', '--session', 'rev', '--what-if']
         for extra in (['--org', '1'], ['--brief', 'b.md'], ['--name', 'n'], ['--agent', 'reviewer'],

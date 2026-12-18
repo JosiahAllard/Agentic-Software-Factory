@@ -165,7 +165,6 @@ class Verbs(Base):
 
     def test_an_option_the_guard_does_not_know_is_named_and_its_help_passes(self):
         # argparse may take a prefix for a longer option (`--prio` for `--priority`): name it, never an empty list
-        kit = backlogrole.rules.kit_tool(self.w.ctx(environ={}), backlogrole.TOOL)
         d = self.refused(self.cmd(self.bl('set X-1 --prio 2')))
         self.assertIn('does not know the option `--prio`', d.reason)
         self.assertEqual(d.instead, '%s set --help' % backlogrole.rules.run_tool(self.w.ctx(environ={}), 'backlog'))

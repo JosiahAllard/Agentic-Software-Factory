@@ -292,7 +292,7 @@ def owner_tool(event, ctx, cmd, inv, cwd, role):
         return None
     if found.split()[0] in SETUP_SCRIPTS:
         return refuse('owner-tool', role, '`%s` runs %s: %s' % (bare(cmd), found, OWNER_SETUP_WHY),
-                      '%s' % run_tool(ctx, 'machine_setup'))
+                      run_tool(ctx, 'machine_setup'))
     return refuse('owner-tool', role, '`%s` runs %s, the owner\'s: %s' % (bare(cmd), found, OWNER_LOCK_WHY),
                   '%s status' % run_lock(ctx))
 

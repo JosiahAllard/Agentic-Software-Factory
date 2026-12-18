@@ -321,7 +321,7 @@ class Alternatives(unittest.TestCase):
         os.makedirs(os.path.dirname(self.w.ledger))
         self.w.user_config({'ledger_path': self.w.ledger})
         ctx = self.w.ctx()
-        self.assertEqual(rules.kit_tool(ctx, 'land'), '"%s/tools/land.py"' % kit)
+        self.assertEqual(rules.run_tool(ctx, 'land'), '%s "%s/tools/land.py"' % (PY, kit))
         d = claude_decide(event('Write', {'file_path': self.w.ledger, 'content': ''}, self.w.plain), ctx)
         self.assertIn('Instead: %s "%s/tools/ledger.py" add ' % (PY, kit), d.reason)
         self.assertNotIn('python tools/', d.reason)

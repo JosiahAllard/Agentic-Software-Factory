@@ -89,7 +89,7 @@ A write target that is not literal (a variable, a substitution) is denied when t
 
 ### Kit paths in advice
 
-An alternative that runs a kit tool (`rules.lock_tool`, `rules.kit_tool`, the `wrapped-gate` alternative's `rules.bare_wrapper`) names it under one folder, `rules.advice_kit`: the installed export the session's kit tools run from, the folder the session header names as `<kit>`, when the guard can tell it, else the kit the guard runs from (`Ctx.kit`).
+An alternative that runs a kit tool (`rules.run_lock`, `rules.run_tool`, the `wrapped-gate` alternative's `rules.bare_wrapper`) names it under one folder, `rules.advice_kit`: the installed export the session's kit tools run from, the folder the session header names as `<kit>`, when the guard can tell it, else the kit the guard runs from (`Ctx.kit`).
 
 - The guard names the export the machine's plugin marketplace names now (`kitlib.pluginsource.layout.current_folder` under the `plugin` `export_dir` of the user config, default `%LOCALAPPDATA%\pm-kit\plugin`, on Linux `<profile>/.local/share/pm-kit/plugin`), when that folder has a 12-hex-digit name and holds `.pm-kit-export` and `kit.json` (`rolepolicy.EXPORT_NAME_RE`, `rolepolicy.EXPORT_FILES`) and its marker names the kit checkout the guard is from (`kitlib.pluginsource.layout.export_checkout`): for a guard that runs from a kit checkout, that checkout; for one that runs from an export (`.pm-kit-export` in `Ctx.kit`), the checkout that export's own marker names.
 - Otherwise (no user config, no marketplace file, an export made from another checkout, a guard's export whose marker names no main checkout) it names `Ctx.kit`.

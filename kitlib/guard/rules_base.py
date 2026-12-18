@@ -167,13 +167,6 @@ def advice_kit(ctx):
     return folder
 
 
-def lock_tool(ctx):
-    """The lock CLI an alternative names: tools/machine_lock.py of the kit folder advice names
-    (advice_kit, kitlib.kitroot.lock_tool), as one literal word (literal_word) since a kit path may
-    hold a space or a `$`. Its `run` takes no --lock flag: it always locks."""
-    return literal_word(kitroot.lock_tool(advice_kit(ctx)))
-
-
 def run_tool(ctx, name):
     """The command line an alternative runs a kit tool by: the platform's interpreter and the tool of the kit
     folder advice names (kitroot.command; python3 on Linux), in forward slashes."""
@@ -181,15 +174,10 @@ def run_tool(ctx, name):
 
 
 def run_lock(ctx):
-    """The command line that runs the lock CLI (lock_tool) by the platform's interpreter."""
-    return '%s %s' % (kitroot.python(), lock_tool(ctx))
-
-
-def kit_tool(ctx, name):
-    """A kit tool an alternative names: tools/<name>.py of the kit folder advice names
-    (advice_kit), quoted. A repository holds no copy of the kit's tools (docs/install.md
-    "Ported repo tools"), so an alternative never names a repository's own tools folder."""
-    return quote(kitroot.tool(name, advice_kit(ctx)))
+    """The command line that runs the lock CLI: tools/machine_lock.py of the kit folder advice names
+    (advice_kit, kitlib.kitroot.lock_tool) as one literal word (literal_word), since a kit path may hold a
+    space or a `$`, by the platform's interpreter. Its `run` takes no --lock flag: it always locks."""
+    return '%s %s' % (kitroot.python(), literal_word(kitroot.lock_tool(advice_kit(ctx))))
 
 
 def subagent(event):

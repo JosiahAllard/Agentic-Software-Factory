@@ -1628,17 +1628,17 @@ class InterpreterGit(unittest.TestCase):
                 (ps, "@'\nimport subprocess\nsubprocess.run(['git','push'])\n'@ | python -", None),
                 (bash, 'node -e "require(\'child_process\').execSync(\'git branch -D x\')"', None),
                 (bash, 'node -r x -e "require(\'child_process\').execSync(\'git commit -m y\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --require x --import y -e "require(\'child_process\').execSync(\'git push\')"',
                  None),
                 (bash, 'node -pe "require(\'child_process\').execSync(\'git commit -m x\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --loader a --experimental-loader b -C c --conditions d --input-type module '
                        '-e "require(\'child_process\').execSync(\'git push\')"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([r\'C:/Program Files/Git/cmd/git.exe\', \'st\'])"',
                  None),
                 (bash, 'python -c "import subprocess as s; s.run(f\'git -C {w} cherry-pick {c}\', shell=True)"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'python -c "import shutil, subprocess; subprocess.run([shutil.which(\'git\'), \'log\'])"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([\'git\', \'update-ref\', r, c])"', None)):
             with self.subTest(text):

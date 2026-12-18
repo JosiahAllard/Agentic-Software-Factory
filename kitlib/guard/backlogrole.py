@@ -36,7 +36,7 @@ RAW_RULE = 'backlog-raw-write'
 AUDIT_RULE = 'pm-data-audit'
 AUDIT_FOLDER = 'audit'                          # kitlib.backlog.audit.FOLDER
 SCRIPT = 'backlog.py'
-TOOL = 'backlog'                                # rules.kit_tool's name for it
+TOOL = 'backlog'                                # rules.run_tool's name for it
 UNIDENTIFIED = 'unidentified'                   # kitlib.hookrun.main.UNIDENTIFIED
 # python code naming the backlog's library, tools/backlog.py or `kit backlog`: refused on it alone
 # unless the guard reads the code as python (py_reach: a script file, c_code, stdin_code).

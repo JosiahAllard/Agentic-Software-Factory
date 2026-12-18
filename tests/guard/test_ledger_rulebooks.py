@@ -8,12 +8,15 @@ A subagent's write here runs in the ledger's folder, its own root outside git, s
 import os
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import context
 from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 BOOK = 'writes a rulebook, which only ledger.py writes'
 LOG = 'writes the rulings ledger, which only ledger.py writes'
@@ -30,9 +33,9 @@ class Rulebooks(unittest.TestCase):
         self.folder = os.path.dirname(self.w.ledger)
         self.rules = os.path.join(self.folder, 'rules')
         os.makedirs(self.rules)
-        self.alt = ('Instead: python "%s/tools/ledger.py" conflicts --repo <repo> --topic "<topic>" '
-                    '--key <key> --text "<rule>"' % W.fwd(self.w.kit_dir))
-        self.log_alt = 'Instead: python "%s/tools/ledger.py" add --repo <repo>' % W.fwd(self.w.kit_dir)
+        self.alt = ('Instead: %s "%s/tools/ledger.py" conflicts --repo <repo> --topic "<topic>" '
+                    '--key <key> --text "<rule>"' % (PY, W.fwd(self.w.kit_dir)))
+        self.log_alt = 'Instead: %s "%s/tools/ledger.py" add --repo <repo>' % (PY, W.fwd(self.w.kit_dir))
 
     def refused(self, ev, why=BOOK):
         d = decide(ev, self.w.ctx())
@@ -497,8 +500,8 @@ class Rulebooks(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s"'
-                                  % W.fwd(self.w.config_file), d.reason)
+                    self.assertIn('The owner fixes it. Instead: %s -m json.tool "%s"'
+                                  % (PY, W.fwd(self.w.config_file)), d.reason)
                 # the main session is asked: the rulebooks may be at any path (rules.ledger_unread)
                 d = decide(event('Write', {'file_path': target, 'content': ''}, self.w.wt), self.w.ctx())
                 self.assertEqual((d.verdict, d.rule), ('ask', 'ledger'), d.reason)

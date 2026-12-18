@@ -8,14 +8,18 @@ from the role policy. The alternatives the guard prints name the kit's tool, nev
 repository's tools folder."""
 import os
 import unittest
+from unittest import mock
 
 from . import world as W
 from .claudehost import decide as claude_decide
 from .test_rolepolicy import kit as policy_kit
 from .world import bash, event, ps
 
+from kitlib import kitroot
 from kitlib.guard import decide as guard_decide
 from kitlib.host import Action
+
+PY = kitroot.python()
 
 
 def _isabs_before_313(p):
@@ -319,8 +323,24 @@ class Alternatives(unittest.TestCase):
         ctx = self.w.ctx()
         self.assertEqual(rules.kit_tool(ctx, 'land'), '"%s/tools/land.py"' % kit)
         d = claude_decide(event('Write', {'file_path': self.w.ledger, 'content': ''}, self.w.plain), ctx)
-        self.assertIn('Instead: python "%s/tools/ledger.py" add ' % kit, d.reason)
+        self.assertIn('Instead: %s "%s/tools/ledger.py" add ' % (PY, kit), d.reason)
         self.assertNotIn('python tools/', d.reason)
+
+    def test_the_interpreter_word_of_an_alternative_is_the_platforms(self):
+        # run_tool (the ledger tool), run_lock (the lock tool) and a direct kitroot.python() site (`-m json.tool`)
+        os.makedirs(os.path.dirname(self.w.ledger))
+        self.w.user_config({'ledger_path': self.w.ledger})
+        ctx = self.w.ctx()
+        for name, word in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(name), mock.patch('kitlib.platform.NAME', name):
+                d = claude_decide(event('Write', {'file_path': self.w.ledger, 'content': ''}, self.w.plain), ctx)
+                self.assertIn('Instead: %s "' % word, d.reason)
+                state = os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json')
+                d = claude_decide(event('Write', {'file_path': state, 'content': '{}'}, self.w.wt, True), ctx)
+                self.assertIn('Instead: %s "' % word, d.reason)
+                d = claude_decide(event('Write', {'file_path': os.path.join(self.w.wt, '.kit.json'), 'content': '{}'},
+                                        self.w.wt, sub=True), ctx)
+                self.assertIn('Instead: %s -m json.tool' % word, d.reason)
 
 
 if __name__ == '__main__':

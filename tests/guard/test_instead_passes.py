@@ -16,6 +16,7 @@ import os
 import re
 import unittest
 
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.guard import context, rules
 
@@ -25,6 +26,8 @@ from .test_jail import JailWorld
 from .shell_rows import B1_ROWS
 from .test_rules import ROWS
 from .world import bash, ps
+
+PY = kitroot.python()
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLACEHOLDER = re.compile(r'<[^<>\s][^<>]*>')
@@ -327,12 +330,12 @@ class Forms(unittest.TestCase):
                     self.assertIn('The same command in %s:' % self.wt, d.reason)
 
     def test_a_commit_retargeted_to_the_worktree_is_the_kit_commit_tool(self):
-        tool = rules.kit_tool(self.w.ctx(), 'commit')
+        tool = rules.run_tool(self.w.ctx(), 'commit')
         d = self.instead(bash('git -C "%s" commit -m x' % f(self.w.ro), self.w.wt, True))
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>' % (tool, self.wt))
+        self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>' % (tool, self.wt))
         self.assertIn('plain git writes no Co-Authored-By trailer', d.reason)
         d = self.instead(bash('git -C "%s" stash' % f(self.w.ro), self.w.wt, True))
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "WIP: <what>" --model "<your model>" <each path you changed>' % (tool, self.wt))
+        self.assertEqual(d.instead, '%s -C "%s" -m "WIP: <what>" --model "<your model>" <each path you changed>' % (tool, self.wt))
         self.assertIn('the stash stack is shared', d.reason)
 
     def test_a_subagents_reset_hard_of_a_main_checkout_is_reset_keep_in_its_worktree(self):

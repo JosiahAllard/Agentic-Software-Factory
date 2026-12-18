@@ -24,9 +24,9 @@ B1_ROWS = []
 # cmd.exe and its programs read a word that starts with / as a switch, so no Linux root or absolute
 # path can be spelt in these rows.
 WINDOWS_ROWS = []
-LOCK = 'python "{kit}/tools/machine_lock.py" run'
-WIP = 'python "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'   # git-stash-shared's
-COMMIT = 'python "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'   # git-plain-commit's
+LOCK = '{py} "{kit}/tools/machine_lock.py" run'
+WIP = '{py} "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'   # git-stash-shared's
+COMMIT = '{py} "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'   # git-plain-commit's
 
 
 def win(*parts):
@@ -111,7 +111,7 @@ ROWS = [
     ('subagent apply --check in main', lambda w: bash('git apply --check x.patch', w.main, sub=True), None, None, None),
     ('subagent pull in main', lambda w: ps('git pull', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent pull in its worktree', lambda w: bash('git pull', w.wt, sub=True), 'deny', 'git-plain-commit',
-     'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
 
     # ---------------------------------------------------------------- shell writes, a subagent
     ('sed -ni into main', lambda w: bash("sed -ni 's/a/b/' %s/x.txt" % W.fwd(w.main), w.wt, sub=True), 'deny', 'main-checkout',
@@ -607,7 +607,7 @@ ROWS = [
     ('subagent cherry-pick --skip', lambda w: bash('git cherry-pick --skip', w.wt, sub=True), 'deny', 'git-plain-commit',
      'git -C "{wt}" cherry-pick --quit'),
     ('subagent merge', lambda w: bash('git merge main', w.wt, sub=True), 'deny', 'git-plain-commit',
-     'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
     ('subagent merge -n is --no-stat', lambda w: bash('git merge -n main', w.wt, sub=True), 'deny', 'git-plain-commit',
      None),
     ('subagent merge --no-commit --no-ff', lambda w: bash('git merge --no-commit --no-ff main', w.wt, sub=True),
@@ -656,7 +656,7 @@ ROWS = [
     ('subagent stash list in main reads', lambda w: bash('git stash list --oneline', w.main, sub=True), None, None, None),
     ('subagent stash -- show in another checkout is a push',
      lambda w: bash('git -C "%s" stash -- show' % W.fwd(w.plain), w.wt, sub=True), 'deny', 'write-jail',
-     'python "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'),
+     '{py} "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'),
     ('subagent stash -- show where -C is computed', lambda w: bash('git -C $x stash -- show', w.wt, sub=True),
      'deny', 'unplaced', 'git -C "<main checkout>" worktree add .claude/worktrees/<slug> -b <branch>'),
     ('subagent stash -- list in a place git cannot tell',

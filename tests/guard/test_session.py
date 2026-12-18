@@ -7,6 +7,7 @@ import os
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.host import sessionmark
 from kitlib.guard import context, rules
 from kitlib.host import Action
@@ -18,6 +19,8 @@ from kitlib.lockmcp.server import TOOLS
 from . import world as W
 from .claudehost import MCP_PREFIX, action, decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
@@ -182,7 +185,7 @@ class AgentSessions(unittest.TestCase):
     def test_lock_state_names_the_rule_and_the_status_command(self):
         d = self.edit_state(COORDINATOR)
         self.assertEqual(d.rule, 'lock-state')
-        self.assertIn('Instead: python "%s/tools/machine_lock.py" status ' % W.fwd(self.w.kit_dir), d.reason)
+        self.assertIn('Instead: %s "%s/tools/machine_lock.py" status ' % (PY, W.fwd(self.w.kit_dir)), d.reason)
 
     def test_lock_state_by_shell_redirect(self):
         target = W.fwd(os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json'))

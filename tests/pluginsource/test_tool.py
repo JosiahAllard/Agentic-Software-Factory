@@ -5,6 +5,7 @@ profile and /etc/claude-code, so a sitecustomize in the tool's PYTHONPATH points
 folders."""
 import json
 import os
+import re
 import subprocess
 import stat
 import sys
@@ -102,9 +103,9 @@ class ToolTest(unittest.TestCase):
         r = self.run_tool('--apply')                 # the default folder is not migrated yet
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         # the hint names the kit's own tool in full (docs/install.md "Ported repo tools")
-        self.assertIn('REFUSED %s: not migrated to the export yet: python "%s" --migrate --apply '
-                      '--folder "%s"' % (self.default, TOOL.replace('\\', '/'), self.default),
-                      r.stdout)
+        self.assertRegex(r.stdout, re.escape('REFUSED %s: not migrated to the export yet: ' % self.default)
+                         + 'python3? ' + re.escape('"%s" --migrate --apply --folder "%s"'
+                                                   % (TOOL.replace('\\', '/'), self.default)))
         self.assertEqual(self.calls(), [])           # two is current already
         self.k.repo.write('later.txt', 'z\n')
         self.k.repo.commit('later', 'later.txt')

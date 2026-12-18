@@ -223,7 +223,11 @@ def apply(m):
             with open(tmp, 'wb') as fh:
                 fh.write(new)
             try:
-                os.rename(tmp, m.path)                          # Windows: refuses an existing file
+                if platform.NAME == 'windows':
+                    os.rename(tmp, m.path)                      # Windows: refuses an existing file
+                else:
+                    os.link(tmp, m.path)                        # POSIX rename replaces one; link refuses
+                    os.remove(tmp)
             except FileExistsError:
                 raise Refused('%s was made since the survey; not replaced (run again)' % m.path)
         else:

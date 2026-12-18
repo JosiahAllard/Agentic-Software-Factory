@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 from kitlib.machinesetup import memory
+from tests.platforms import windows_only
 
 
 def fake_top(top):
@@ -22,17 +23,20 @@ def fake_top(top):
 class Value(unittest.TestCase):
     """memory_root and wanted: <the repo's drive>/Agent-memory/<the main checkout's folder name>."""
 
+    @windows_only('drive letters are Windows only')
     def test_the_root_is_on_the_checkouts_own_drive(self):
         self.assertEqual(memory.memory_root('D:\\work\\proj'), 'D:/Agent-memory')
         self.assertEqual(memory.memory_root('E:\\x'), 'E:/Agent-memory')
         self.assertEqual(memory.memory_root('d:/src/proj'), 'd:/Agent-memory')
 
+    @windows_only('drive letters are Windows only')
     def test_a_unc_checkout_uses_its_share(self):
         self.assertEqual(memory.memory_root('\\\\srv\\share\\code\\proj'), '//srv/share/Agent-memory')
 
     def test_an_override_wins_and_is_written_with_forward_slashes(self):
         self.assertEqual(memory.memory_root('D:\\work\\proj', override='F:\\mem\\'), 'F:/mem')
 
+    @windows_only('drive letters are Windows only')
     def test_the_repo_is_the_main_checkouts_folder_name(self):
         wt = 'D:\\src\\Proj\\.claude\\worktrees\\x'
         self.assertEqual(memory.repo_name(wt, main_top=fake_top('D:\\src\\Proj')), 'Proj')
@@ -104,6 +108,9 @@ class Files(unittest.TestCase):
     WANT = 'D:/Agent-memory/proj'
 
     def setUp(self):
+        p = mock.patch('kitlib.platform.NAME', 'windows')       # the D: value is the Windows form
+        p.start()
+        self.addCleanup(p.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.root = os.path.realpath(d.name)

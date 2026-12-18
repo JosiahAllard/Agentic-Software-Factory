@@ -701,7 +701,7 @@ class Parts(unittest.TestCase):
                     '${HOME}/.claude/x.py', '${USERPROFILE}/.claude/x.py', '$env:USERPROFILE\\.claude\\x.py',
                     '$env:HOME/.claude/x.py', '%HOMEDRIVE%%HOMEPATH%\\.claude\\x.py',
                     '$env:HOMEDRIVE$env:HOMEPATH/.claude/x.py', '%HOMEPATH%/.claude/x.py', '$env:HOMEPATH/.claude/x.py'):
-            self.assertEqual(settings.expand(tok, home), want, tok)
+            self.assertEqual(settings.expand(tok.replace('\\', os.sep), home), want, tok)
         self.assertEqual(settings.expand('$HOMEDIR/x.py', home), '')     # another variable
         for tok in ('python', '-File', 'x.py', '"'):
             self.assertEqual(settings.expand(tok, home), '')
@@ -893,7 +893,7 @@ class PluginEdit(unittest.TestCase):
 
     def test_only_an_exact_kit_sessionstart_entry_goes(self):
         other_kit = os.path.join(self.root, 'other-kit', 'boot', 'hook.py')
-        back = self.entry.replace('/', '\\')
+        back = self.entry.replace('/', os.sep)
         back = back[0].lower() + back[1:]                            # drive letter case, back slashes
         data = {'hooks': {
             'SessionStart': [

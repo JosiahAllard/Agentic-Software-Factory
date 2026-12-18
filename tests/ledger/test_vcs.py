@@ -185,7 +185,7 @@ class VcsTest(unittest.TestCase):
         common = os.path.normcase(os.path.realpath(self.repo.common_dir()))
         lock = write.lock_path(self.path)
         self.assertEqual(os.path.normcase(os.path.dirname(lock)), common)
-        self.assertTrue(os.path.basename(lock).startswith('kit-ledger-ledger.md-'), lock)
+        self.assertTrue(os.path.basename(lock).startswith('kit-ledger-%s-' % os.path.normcase('LEDGER.md')), lock)
         respelt = write.lock_path(self.path.replace('\\', '/').upper())
         if CASE_FOLDING:
             self.assertEqual(respelt, lock)

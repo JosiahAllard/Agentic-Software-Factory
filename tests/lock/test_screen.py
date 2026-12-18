@@ -8,6 +8,7 @@ from kitlib.lock import game, screen
 
 from .helpers import StoreCase
 from .test_cli import CliBase
+from tests.platforms import windows_only
 
 
 class FakeClock(object):
@@ -45,6 +46,7 @@ class Screen(StoreCase):
         self.quns = [3]
         self.assertIn("Direct3D", screen.owner_screen(self.store))
 
+    @windows_only('the real kernel32')
     def test_a_listed_game_running_is_busy_only_with_game_mode_on(self):
         game.write_list(self.store, enabled=False, games=[{"exe": "Game.exe", "name": "The Game"}])
         self.procs = [(4242, 1, "Game.exe")]

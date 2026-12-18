@@ -1123,7 +1123,14 @@ class ClientCase(CliCase):
 
 class StopRestartCase(CliCase):
     """hub.py stop and hub.py restart (kitlib.hubsite.control). No test here reads or starts
-    the real scheduled task: its state and its start are replaced in every restart."""
+    the real scheduled task: its state and its start are replaced in every restart. The advice
+    these cases assert is the Windows task's, so each runs as on Windows."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch('kitlib.platform.NAME', 'windows')
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def running(self):
         """A hub that serve.run serves on a thread, as `hub.py serve` does: the hub and the

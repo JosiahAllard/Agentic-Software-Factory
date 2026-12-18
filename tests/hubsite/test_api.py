@@ -31,6 +31,7 @@ from kitlib.maintlint import result as lint_result
 from tests.backlog.helpers import rec
 from tests.gitfixture import TempRepo
 from tests.home import pm_repo
+from tests.platforms import windows_only
 from tests.hubsite import test_record_write as trw
 
 NOW = '2026-01-02T03:04:05+00:00'
@@ -3144,13 +3145,17 @@ class ScheduleTest(ApiCase):
                     self.assertIn("'Kit'", obj['error']['message'])
         self.assertEqual(self.store.docs('schedules'), {})
         # exactly one, by its label, its name or its folder's name
-        for launcher in ([('kit', 'C:\\checkouts\\Kit', 'Kit')], [('k', 'C:\\x\\y', 'kit')],
-                         [('k', 'C:\\x\\KIT', 'other')]):
+        for launcher in ([('kit', 'C:\\checkouts\\Kit', 'Kit')], [('k', 'C:\\x\\y', 'kit')]):
             with self.subTest(launcher=launcher):
                 self.launcher = launcher
                 if self.store.get('schedules', 'maint-lint-Kit') is not None:
                     self.store.delete('schedules', 'maint-lint-Kit')
                 self.ok('POST', '/schedules', OWNER, self.body())
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_a_launcher_checkout_is_found_by_its_folder_name_in_any_case(self):
+        self.launcher = [('k', 'C:\\x\\KIT', 'other')]
+        self.ok('POST', '/schedules', OWNER, self.body())
 
     def test_off_and_a_machine_wide_task_need_no_checkout(self):
         self.launcher = []

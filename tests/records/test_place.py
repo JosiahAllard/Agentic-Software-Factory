@@ -73,12 +73,14 @@ class Folder(unittest.TestCase):
     worktree of it sharing it."""
 
     def test_a_repo_key_is_the_folder_name_and_a_hash_of_the_common_dir(self):
-        a = place.repo_key(r'C:\work\My.Repo\.git')
+        def git(*parts):
+            return os.path.join(os.path.abspath(os.sep), *parts)
+        a = place.repo_key(git('work', 'My.Repo', '.git'))
         self.assertRegex(a, r'^myrepo-[0-9a-f]{12}$')
-        self.assertNotEqual(place.repo_key(r'C:\other\My.Repo\.git'), a)
-        self.assertRegex(place.repo_key(r'C:\remotes\proj.git'), r'^projgit-[0-9a-f]{12}$')
-        self.assertRegex(place.repo_key(r'C:\x\%%%\.git'), r'^repo-[0-9a-f]{12}$')
-        self.assertLessEqual(len(place.repo_key('C:\\x\\%s\\.git' % ('n' * 200))), 40 + 13)
+        self.assertNotEqual(place.repo_key(git('other', 'My.Repo', '.git')), a)
+        self.assertRegex(place.repo_key(git('remotes', 'proj.git')), r'^projgit-[0-9a-f]{12}$')
+        self.assertRegex(place.repo_key(git('x', '%%%', '.git')), r'^repo-[0-9a-f]{12}$')
+        self.assertLessEqual(len(place.repo_key(git('x', 'n' * 200, '.git'))), 40 + 13)
 
     @windows_only('case-insensitive paths are a Windows matter')
     def test_a_repo_key_ignores_case(self):

@@ -23,9 +23,12 @@ IP = '192.168.1.20'
 @unittest.skipUnless(SHELL, 'no POSIX shell (Git Bash on Windows) to run setup-node.sh')
 class SetupNodeSh(unittest.TestCase):
 
-    def lib(self, call, *args):
-        """Source the script as a library and run one of its functions: (exit code, stdout)."""
+    def lib(self, call, *args, path=None):
+        """Source the script as a library and run one of its functions: (exit code, stdout). `path`
+        is a PATH for it to run with, when the test needs a tool absent."""
         env = dict(os.environ, PMKIT_SETUP_NODE_LIB='1')
+        if path is not None:
+            env['PATH'] = path
         argv = [SHELL] + POSIX + ['-c', '. "$0"; ' + call + ' "$@"', SCRIPT] + list(args)
         r = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=60)
         return r.returncode, r.stdout
@@ -123,11 +126,17 @@ class SetupNodeSh(unittest.TestCase):
 
     def packages_step(self, candidate):
         """Run step_packages on a dry run for a box with no python3.14, no deadsnakes sources and
-        no add-apt-repository, whose apt-cache reports `candidate` for python3.14: stdout."""
+        no add-apt-repository (the PATH it runs with has only sed, which the step reads the cache
+        with: `command` cannot be stubbed in dash), whose apt-cache reports `candidate` for python3.14:
+        stdout."""
         call = ('DRY=1; PY=/nonexistent/python3.14; pkg_installed() { return 0; }; '
                 'apt-cache() { printf "python3.14:\\n  Installed: (none)\\n  Candidate: %s\\n"; }; '
-                'ls() { return 1; }; command() { return 1; }; step_packages 2>&1; :' % candidate)
-        code, out = self.lib(call)
+                'ls() { return 1; }; step_packages 2>&1; :' % candidate)
+        bare = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, bare, True)
+        if os.name != 'nt':                 # Git Bash on Windows has no add-apt-repository to hide
+            os.symlink(shutil.which('sed'), os.path.join(bare, 'sed'))
+        code, out = self.lib(call, path=None if os.name == 'nt' else bare)
         self.assertEqual(code, 0, out)
         return out
 

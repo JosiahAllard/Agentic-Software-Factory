@@ -22,6 +22,7 @@ from kitlib.proc import job as proc_job
 from tests import gitfixture
 from tests.backlog import helpers as _bh
 from tests.launcher import fakes
+from tests.platforms import windows_only
 
 def ctx():
     return jobs.Ctx(threading.Event(), lambda word, detail=None: None)
@@ -453,6 +454,7 @@ class Clock(object):
 
 class ListingFailure(WatchFixture, unittest.TestCase):
 
+    @windows_only('the real kernel32')
     def test_malformed_windows_listing_counts_as_a_job_failure(self):
         self.job.live = W.live_names
         self.job.pull = mock.Mock()

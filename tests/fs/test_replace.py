@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from kitlib.fs import replace as R
+from tests.platforms import windows_only
 
 WAIT, PAUSE = 0.25, 0.0625      # exact in binary: tries at 0, 1/16, 1/8, 3/16 and 1/4 s, so 5
 
@@ -50,6 +51,7 @@ class ReplaceTest(unittest.TestCase):
         with open(self.dst, encoding='utf-8') as f:
             return f.read()
 
+    @windows_only('claiming fails on an open file on Windows')
     def test_a_reader_holding_the_target_open_is_waited_out(self):
         reader = open(self.dst, 'rb')                   # no delete sharing: os.replace is refused
         self.addCleanup(reader.close)
@@ -160,6 +162,7 @@ class RemoveTest(unittest.TestCase):
         with open(self.dst, 'w', encoding='utf-8') as f:
             f.write('old')
 
+    @windows_only('claiming fails on an open file on Windows')
     def test_a_reader_holding_the_file_open_is_waited_out(self):
         reader = open(self.dst, 'rb')
         self.addCleanup(reader.close)

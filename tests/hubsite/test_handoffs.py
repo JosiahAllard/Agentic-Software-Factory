@@ -12,7 +12,12 @@ from kitlib.hubsite import api, schema
 from kitlib.hubsite.api import AGENT, ANY, BASE, OWNER
 from kitlib.hubsite.store import Store
 
-STATE = r'Z:\AgentTemp\kit-coordinator\state-kit-1.md'
+def absolute(*parts):
+    """An absolute path of this platform."""
+    return os.path.join(os.path.abspath(os.sep), *parts)
+
+
+STATE = absolute('AgentTemp', 'kit-coordinator', 'state-kit-1.md')
 
 
 class Clock(object):
@@ -117,14 +122,14 @@ class WriteTest(Case):
 
 class ReadTest(Case):
     def test_the_newest_record_of_each_session_sorted_by_key(self):
-        self.post(who='kit-2', kind='handoff', path=r'C:\a\one.md')
-        self.post(who='kit-1', kind='handoff', path=r'C:\a\two.md')
-        self.post(who='kit-2', kind='stop', path=r'C:\a\three.md')
+        self.post(who='kit-2', kind='handoff', path=absolute('a', 'one.md'))
+        self.post(who='kit-1', kind='handoff', path=absolute('a', 'two.md'))
+        self.post(who='kit-2', kind='stop', path=absolute('a', 'three.md'))
         status, obj = self.call('GET', '/handoffs', AGENT)
         self.assertEqual(status, 200, obj)
         self.assertEqual([(d['id'], d['from'], d['kind'], d['state_path']) for d in obj['items']],
-                         [('C-002', 'kit-1', 'handoff', r'C:\a\two.md'),
-                          ('C-003', 'kit-2', 'stop', r'C:\a\three.md')])
+                         [('C-002', 'kit-1', 'handoff', absolute('a', 'two.md')),
+                          ('C-003', 'kit-2', 'stop', absolute('a', 'three.md'))])
         self.assertEqual(len(self.store.docs('handoffs')), 3, 'every record is kept')
 
     def test_from_reads_one_sessions_newest_and_an_unknown_one_reads_none(self):
@@ -151,7 +156,7 @@ class ReadTest(Case):
         obj = self.call('GET', '/handoffs', OWNER)[1]
         self.assertEqual(obj['items'][0]['state_path'], STATE)
         # a path the finding regex stops short in (a backtick) is still cut to its file name
-        self.post(who='kit-2', path=r'Z:\Agent`Temp\a b\state-kit-2.md')
+        self.post(who='kit-2', path=absolute('Agent`Temp', 'a b', 'state-kit-2.md'))
         items = self.call('GET', '/handoffs', AGENT, via=api.TUNNEL_VIA)[1]['items']
         self.assertEqual([d['state_path'] for d in items],
                          ['.../state-kit-1.md', '.../state-kit-2.md'])

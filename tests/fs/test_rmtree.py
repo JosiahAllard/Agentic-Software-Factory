@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from kitlib.fs import rmtree as R
+from tests.platforms import windows_only
 
 
 def read_only_repo(parent):
@@ -39,6 +40,7 @@ class RmtreeForce(unittest.TestCase):
         self.assertFalse(os.path.exists(repo))
         self.assertTrue(os.path.isdir(self.parent))             # only the folder asked for
 
+    @windows_only('Windows Git read-only file attribute')
     def test_plain_rmtree_with_ignore_errors_leaves_it(self):
         # What the runner and the fixtures did before: the error is swallowed and the repo stays.
         repo = read_only_repo(self.parent)

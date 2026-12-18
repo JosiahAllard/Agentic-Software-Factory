@@ -434,9 +434,9 @@ class PmData(Base):
         data = os.path.join(os.path.realpath(self.fx.base), "pm data's")
         code, out = self.run_it(pm_data=data, private_remote='/srv/private.git/')
         self.assertEqual(code, R.EXIT_OK, out)
-        self.assertIn("would run after the files above:  python %s -C %s init --path '%s' --url %s"
-                      % (os.path.join(kit, 'tools', 'pm_data.py'), kit, data.replace("'", "''"),
-                         '/srv/private.git'), out)
+        self.assertRegex(out, "would run after the files above:  python3? %s -C %s init --path '%s' --url %s"
+                         % tuple(re.escape(x) for x in (os.path.join(kit, 'tools', 'pm_data.py'), kit,
+                                                        data.replace("'", "''"), '/srv/private.git')))
         self.assertNotIn('PM data: python', out)
         self.assertFalse(os.path.exists(os.path.join(self.root, '.kit.json')))
 
@@ -462,7 +462,7 @@ class PmData(Base):
             code, out = self.run_it(apply=True, pm_data=os.path.join(self.fx.base, 'data'))
             self.assertEqual(code, code_want, out)
             self.assertIn(said, out)
-            self.assertIn('run the PM-data step alone:  python ', out)
+            self.assertRegex(out, 'run the PM-data step alone:  python3? ')
             self.assertTrue(os.path.isfile(os.path.join(self.root, '.kit.json')), out)
 
 

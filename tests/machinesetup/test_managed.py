@@ -24,6 +24,7 @@ from kitlib.machinesetup import extras, managed, settings
 from tests.home import PM_REPO_FENCE_ENV, machine_config, pm_repo
 from tests.machinesetup import test_fresh as F
 from tests.machinesetup import test_machinesetup as T
+from tests.platforms import windows_only
 
 TEMPLATE = {
     'permissions': {'allow': ['Artifact']},
@@ -82,6 +83,10 @@ class ManagedBase(unittest.TestCase):
         self.host.managed = os.path.join(self.root, 'Program Files', 'ClaudeCode', 'managed-settings.json')
         self.host.admin = True
         self.target = self.host.managed
+        # the fake paths and rendered() are the Windows form, as WindowsRender renders it
+        windows = mock.patch.object(managed, 'platform', types.SimpleNamespace(NAME='windows'), create=True)
+        windows.start()
+        self.addCleanup(windows.stop)
 
     def config(self, data):
         machine_config(self.home, data, case=self)
@@ -621,16 +626,18 @@ class RealHost(unittest.TestCase):
         self.assertEqual(managed.source(), 'hosts/%s/managed-settings.json' % registry.default())
 
     def test_the_managed_path_is_under_program_files(self):
-        with mock.patch.dict(os.environ, {'ProgramFiles': 'X:\\PF'}):
+        with mock.patch('kitlib.platform.NAME', 'windows'), \
+                mock.patch.dict(os.environ, {'ProgramFiles': 'X:\\PF'}):
             os.environ.pop('ProgramW6432', None)
             self.assertEqual(extras.Host().managed_path(), 'X:\\PF\\ClaudeCode\\managed-settings.json')
 
     def test_program_w6432_is_read_first(self):
         from hosts.claude.adapter.host import ClaudeAdapter
         env = {'ProgramW6432': 'X:\\PF64', 'ProgramFiles': 'X:\\PF32'}
-        self.assertEqual(ClaudeAdapter().managed_settings_path(env), 'X:\\PF64\\ClaudeCode\\managed-settings.json')
-        self.assertEqual(ClaudeAdapter().managed_settings_path({'ProgramFiles': 'X:\\PF32'}),
-                         'X:\\PF32\\ClaudeCode\\managed-settings.json')
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            self.assertEqual(ClaudeAdapter().managed_settings_path(env), 'X:\\PF64\\ClaudeCode\\managed-settings.json')
+            self.assertEqual(ClaudeAdapter().managed_settings_path({'ProgramFiles': 'X:\\PF32'}),
+                             'X:\\PF32\\ClaudeCode\\managed-settings.json')
 
     def test_on_linux_the_managed_file_is_under_etc_claude_code(self):
         """Claude Code's Linux system directory (code.claude.com/docs/en/managed-settings), whatever
@@ -643,7 +650,7 @@ class RealHost(unittest.TestCase):
                                      '/etc/claude-code/managed-settings.json')
 
     def test_no_program_files_is_no_managed_file(self):
-        with mock.patch.dict(os.environ):
+        with mock.patch('kitlib.platform.NAME', 'windows'), mock.patch.dict(os.environ):
             os.environ.pop('ProgramFiles', None)
             os.environ.pop('ProgramW6432', None)
             self.assertIsNone(extras.Host().managed_path())
@@ -808,6 +815,7 @@ class ManagedTool(ManagedBase):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(self.main(['--managed-settings', '--home', self.home] + extra)[0], M.EXIT_USAGE)
 
+    @windows_only('needs Windows PowerShell')
     def test_the_wrapper_passes_the_switch(self):
         ps = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32', 'WindowsPowerShell', 'v1.0',
                           'powershell.exe')

@@ -47,6 +47,7 @@ class EveryKind(unittest.TestCase):
     def setUp(self):
         self.h = Home(self, repos=('alpha',))
         self.host = FakeHost(self.h.root)
+        windows_text(self)
 
     def only_window(self):
         self.assertEqual(len(self.host.opened), 1)

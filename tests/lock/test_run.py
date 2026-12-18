@@ -1193,6 +1193,20 @@ class Resources(StoreCase):
         self.assertIn("was cancelled by stop while it waited", e.message)
         self.assertEqual(self.entries(), [])
 
+    def test_a_stop_of_the_predecessor_in_the_look_that_grants_the_successor_cancels_it(self):
+        # Its slot free at its first look (one_usable_slot, the predecessor's), the stop read in
+        # that look wins over the grant: else it is lost, as a held run reads only its own .stop.
+        one_usable_slot(self)
+        first = self.book("first", resource=LAND, priority="land")
+        try:
+            self.assertTrue(run_end.request_stop(self.store, first.id, "test"))
+            err = self.busy("second", resource=LAND, priority="land", succeeds=first.id)
+        finally:
+            first.release()
+        self.assertEqual(err.code, 1, err.message)
+        self.assertIn("was cancelled by stop while it waited", err.message)
+        self.assertEqual(self.entries(), [])
+
     def test_a_resource_wait_names_the_resource(self):
         """A run that waited for a resource alone records it: wait_by resource, and wait_on the
         resource's name, on its record and its history line."""

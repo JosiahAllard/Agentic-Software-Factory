@@ -432,7 +432,7 @@ class LoosenedEdges(Base):
     move to a location the line computes is a write the guard cannot place, never a plain allow."""
 
     # a .NET path's separator is the platform's; the Set-Location row keeps PowerShell's `\` on
-    # every platform (the B1 row of KIT-LINUX-GUARD-HOLES)
+    # every platform (a B1 row: a Linux guard defect for the owner)
     CLIMBS = ("[IO.File]::WriteAllText('..{sep}..{sep}..{sep}x.txt', 'y')",
               r"[IO.File]::WriteAllText('../../../x.txt', 'y')",
               "[IO.File]::WriteAllText('sub{sep}..{sep}..{sep}..{sep}..{sep}x.txt', 'y')",

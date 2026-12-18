@@ -19,7 +19,7 @@ from .world import bash, ps
 BS = chr(92)
 
 # A PowerShell path with a backslash: Windows reads it as a separator, the guard on Linux as a name
-# character (owned by KIT-LINUX-GUARD-HOLES), so these rows are red on Linux until that lands.
+# character (a guard defect for the owner), so these rows are red on Linux until it is fixed.
 B1_ROWS = []
 # cmd.exe and its programs read a word that starts with / as a switch, so no Linux root or absolute
 # path can be spelt in these rows.

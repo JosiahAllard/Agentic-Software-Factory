@@ -305,7 +305,7 @@ class RuleTable(unittest.TestCase):
             self.check_row(*row)
 
     def test_b1_rows(self):
-        # red on Linux until KIT-LINUX-GUARD-HOLES: the guard there reads a PowerShell backslash as a
+        # red on Linux until the guard is fixed: the guard there reads a PowerShell backslash as a
         # name character, not a separator
         for row in B1_ROWS:
             self.check_row(*row)

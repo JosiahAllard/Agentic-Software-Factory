@@ -259,7 +259,7 @@ class RowsPass(unittest.TestCase):
         self.assertEqual(unfed(KNOWN_FAILS, rows, fed), [])
 
     def test_every_b1_rows_instead_passes(self):
-        # red on Linux until KIT-LINUX-GUARD-HOLES: the guard there reads a PowerShell backslash as a
+        # red on Linux until the guard is fixed: the guard there reads a PowerShell backslash as a
         # name character, so its Instead names the main checkout again
         fed = self.feed_back(B1_ROWS)[1]
         self.assertEqual(unfed(KNOWN_FAILS, B1_ROWS, fed), [])

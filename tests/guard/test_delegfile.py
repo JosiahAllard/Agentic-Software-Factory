@@ -175,7 +175,7 @@ class OwnerDelegations(unittest.TestCase):
         self.assert_rows_refused(self.userprofile_shell_rows())
 
     def test_a_shell_write_of_either_copy_is_refused_b2_net_linux_absolute(self):
-        # on Linux a b row (KIT-LINUX-GUARD-HOLES): an absolute Linux path in a .NET call is unplaced
+        # on Linux a b row (a guard defect): an absolute Linux path in a .NET call is unplaced
         self.assert_rows_refused(self.net_shell_rows())
 
     def test_the_owner_session_may_write_it_by_shell(self):

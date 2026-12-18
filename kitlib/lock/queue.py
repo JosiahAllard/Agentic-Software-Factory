@@ -3,13 +3,14 @@
 queue.json is {"ticket": the last ticket given, "entries": [entry]}; an entry is
 {id, ticket, state: waiting | held | bg, pid, ctime, repo, slug, kind, need {cpu, gpu},
 expect_s, since, held_at, cores, gpus, hold, avoid, prefer, parked, blocked_by, clear_at,
-avoid_after, parent, resource, priority, moved, within}. It is read and written only under the store's
-"queue" mutex. moved is set only on a waiting entry the owner moved to the top (move_to_top):
-{by, name, at, seq}. resource is set by a library caller of kitlib.lock.run.book or by
-`machine_lock.py run --resource`; priority only by a library caller of book
+avoid_after, parent, resource, priority, succeeds, moved, within}. It is read and written only
+under the store's "queue" mutex. moved is set only on a waiting entry the owner moved to the
+top (move_to_top): {by, name, at, seq}. resource is set by a library caller of kitlib.lock.run.book or by
+`machine_lock.py run --resource`; priority and succeeds only by a library caller of book
 (None otherwise; an entry written before they existed has neither and loads as such): resource
 names an exclusive resource the run holds for its whole life, priority "land" plans it ahead of
-ordinary waiting runs (plan). within is set only on the entry of a run booked with within
+ordinary waiting runs (plan), succeeds names the run of the same process this one takes over
+(predecessor). within is set only on the entry of a run booked with within
 (kitlib.lock.run.book, the CLI's --within): {pool: the only slots it may take}; an entry without
 it (or written before it existed) may take any slot. mem_wait is set only while a run's slots are
 free but its memory need does not fit the headroom (mem_fits): that need in MB; status names it
@@ -158,14 +159,28 @@ def entry_priority(e):
     return p if p in PRIORITIES else None
 
 
+def predecessor(q, e):
+    """The entry of q that entry e takes over (its `succeeds`, book(..., succeeds=)) while that
+    entry holds (state held or bg) under e's pid; else None. Its slots and resource are e's own
+    (plan, resource_holders, mem_exempt, run_wait.acquire's in_way) and e is planned first
+    (own_turn) only while this names it: a stale or hand-edited succeeds, or a predecessor gone
+    or force-released, gets nothing."""
+    s = e.get("succeeds")
+    x = entry_of(q, s) if isinstance(s, str) and s and s != e["id"] else None
+    if x is None or x["state"] not in ("held", "bg") or x.get("pid") != e.get("pid"):
+        return None
+    return x
+
+
 def resource_holders(q, e):
-    """The entries of q that hold (state held or bg) the resource entry e names, but e itself and
-    e's parent: a nested run's parent holding it holds it for the run too."""
+    """The entries of q that hold (state held or bg) the resource entry e names, but e itself,
+    e's parent (a nested run's parent holding it holds it for the run too) and e's predecessor."""
     r = entry_resource(e)
     if r is None:
         return []
+    pred = predecessor(q, e)
     return [x for x in q["entries"] if x["state"] in ("held", "bg") and entry_resource(x) == r
-            and x["id"] not in (e["id"], e.get("parent"))]
+            and x["id"] not in (e["id"], e.get("parent")) and x is not pred]
 
 
 def entry_expect(e):
@@ -229,7 +244,7 @@ def join(q, rec, need, state="waiting"):
          "cores": [], "gpus": [], "hold": rec.get("hold"), "avoid": {}, "prefer": {},
          "parked": False, "blocked_by": None, "clear_at": None, "avoid_after": {},
          "parent": rec.get("parent"), "resource": rec.get("resource"),
-         "priority": rec.get("priority")}
+         "priority": rec.get("priority"), "succeeds": rec.get("succeeds")}
     q["entries"].append(e)
     return e
 
@@ -302,11 +317,12 @@ def move_to_top(q, e, by, name, at):
     return m
 
 
-def own_turn(e):
-    """An entry planned first and never held back: one claiming its own hold (its slots are its
-    own) or one nested in a held run (its parent holds slots and waits for it; held back behind
-    a run planned for after that parent ends, it would wait for ever)."""
-    return bool(e.get("hold") or e.get("parent"))
+def own_turn(q, e):
+    """An entry of q planned first and never held back: one claiming its own hold (its slots are
+    its own), one nested in a held run (its parent holds slots and waits for it; held back behind
+    a run planned for after that parent ends, it would wait for ever) or one taking over a run its
+    process holds (predecessor: that run keeps its slots and resource until this one holds)."""
+    return bool(e.get("hold") or e.get("parent") or predecessor(q, e))
 
 
 def plan(L, q, now=None):
@@ -325,7 +341,8 @@ def plan(L, q, now=None):
     planned end (holder_end), or a planned run's end or start, at which what it needs is free for
     its whole expected time, never a slot its `avoid` names or one outside its `within`
     (entry_within: it waits for those even while others are free), and no other entry naming its
-    resource holds it or is planned to over that time (its parent's hold of it is its own). It
+    resource holds it or is planned to over that time (its parent's hold of it is its own, and
+    its predecessor's slots and hold of it too: predecessor). It
     picks its own hold's slots first, then those no background run holds (they yield), then the
     lowest. It may not start before a run planned ahead of it and still be running when that one
     starts (backfill), unless it is own_turn, or that one's start was put off by its resource
@@ -359,7 +376,7 @@ def plan(L, q, now=None):
     waiting = [e for e in q["entries"] if e["state"] == "waiting"]
 
     def order(e):
-        if own_turn(e):
+        if own_turn(q, e):
             return (0, 0, e.get("ticket") or 0)
         if moved_seq(e):
             return (1, -moved_seq(e), e.get("ticket") or 0)
@@ -376,8 +393,9 @@ def plan(L, q, now=None):
         info = out[e["id"]] = {"position": pos, "start": None, "cores": [], "gpus": [],
                                "now": False, "backfill": False, "why": None, "by": None}
         cause = ("slots", None)     # what kept it from its first time, t0 (plan_cause)
-        exp, own = entry_expect(e), own_turn(e)
+        exp, own = entry_expect(e), own_turn(q, e)
         rsc, parent = entry_resource(e), e.get("parent")
+        pred = (predecessor(q, e) or {}).get("id")     # its slots and resource are e's own
         t0, key = now, "avoid"
         if e.get("parked"):
             with contextlib.suppress(TypeError, ValueError):
@@ -408,11 +426,11 @@ def plan(L, q, now=None):
             for g, _o in bars:
                 for p in POOLS:
                     barred[p] |= g[p]
-            rsc_busy = rsc and any(r == rsc and o != parent and s0 < t + exp and s1 > t
-                                   for s0, s1, _sl, r, o in ivs)
+            rsc_busy = rsc and any(r == rsc and o not in (parent, pred) and s0 < t + exp
+                                   and s1 > t for s0, s1, _sl, r, o in ivs)
             busy = {p: set() for p in POOLS}
-            for s0, s1, r, _rsc, _o in ivs:
-                if s0 < t + exp and s1 > t:
+            for s0, s1, r, _rsc, o in ivs:
+                if s0 < t + exp and s1 > t and o != pred:
                     for p in POOLS:
                         busy[p] |= r[p]
             pick = {}
@@ -499,10 +517,12 @@ def mem_exempt(q, e):
     """True when entry e starts without the memory check (mem_fits): it is nested in a held run
     (its entry has a parent, which waits for it), or no other entry of q is held (state "held",
     with slots or not) and no background entry's child has slots, so a run never waits on memory
-    with nothing running that could free it."""
+    with nothing running that could free it. Its predecessor (the run it takes over) does not
+    count."""
     if e.get("parent"):
         return True
-    return not any(x["id"] != e["id"] and (x["state"] == "held" or (
+    pred = predecessor(q, e)
+    return not any(x["id"] != e["id"] and x is not pred and (x["state"] == "held" or (
         x["state"] == "bg" and (x.get("cores") or x.get("gpus")))) for x in q["entries"])
 
 

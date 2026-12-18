@@ -345,35 +345,26 @@ forced command serves the push with no job, and the mirror refuses deletes and n
 - **An exception from the node side** that is not `Fallback` (a bug, an unexpected error) is NOT
   LANDED the same way, through the landing's recovery. It is never a fallback.
 - **A fallback to main** (same tree, no node now, or `Fallback`) is said as `gating here: <why>`
-  (for `Fallback`, `<why> (nothing ran on load node <n>)`). The landing releases its 1-slot run
-  first, then books main's full run of the kind: the landing resource, priority `land`, no wait
-  limit. The landing lock file stays held throughout, so no other landing merges meanwhile.
-  Booking the full run while the 1-slot run is still held could wait on itself. That happens with
-  a kind that takes every slot, which `agent_cap` allows. It also happens inside an owner whole
-  hold, where heavy is every slot, and with a gpu-pool kind, whose 1-slot run already takes the
-  whole gpu pool.
+  (for `Fallback`, `<why> (nothing ran on load node <n>)`). The landing books main's full run
+  of the kind as the successor of its 1-slot run (`book`'s `succeeds`): the landing resource,
+  priority `land`, no wait limit. The successor takes the 1-slot run's slots and resource, so it
+  never waits on that run, even for a kind that takes every slot, inside an owner whole hold or
+  for a gpu-pool kind; the 1-slot run is released once it holds. The landing lock file stays
+  held throughout, so no other landing merges meanwhile.
   If the lock refuses the full run, the landing is NOT LANDED.
-- **The queue during a fallback.** Releasing the 1-slot run frees the turn, so the next landing
-  of the repository may book it. That landing then waits at the landing lock file, while the
-  holder waits in the queue behind it. The waiting landing sees this (`Lander.yield_turn`: the
-  lock file's holder has a waiting entry for this repository's landing resource). It releases its
-  run, says so in a line, and books again behind the holder with what is left of its `--wait`
-  (one cpu slot again when it is node-routed itself). The new booking may be granted at once (a
-  backfill, while the holder's start is far off); it is then given back again at the next look,
-  `poll_s` apart, the line said once per holder.
+- **The queue during a fallback.** The landing resource never leaves the landing, so the next
+  landing of the repository keeps waiting in the machine lock's queue until this one ends; it
+  never waits at the landing lock file behind it.
 
 ### Known limits
 
 - A node-routed landing's 1-slot run of a gpu-pool kind (local-ai, render, measure) still takes
   every gpu slot: `cores=` sizes only the cpu pool.
 - The fallback's full run waits with no limit, whatever `--wait` had left.
-- A landing waiting at the lock file gives its turn back only if it runs a kit with
-  `yield_turn`. One from an older kit waits until its `--wait` runs out (BUSY), and the fallback
-  waits that long too.
-- A landing whose booking after a yield is not given before its `--wait` runs out ends NOT RUN
-  with the machine lock's exit code, not BUSY as when it waits at the lock file holding its turn.
-- While the holder's start stays far off, the landing that yielded books again once a look
-  (`poll_s`, 5 s) until it runs out of `--wait`.
+- A landing from an older kit releases its 1-slot run before it books the full run, so the
+  next landing may get the turn and wait at its lock file. That one waits until its `--wait`
+  runs out (BUSY), or until `machine_lock.py stop` of its run ends it, and the older landing's
+  fallback waits as long. Neither waits without limit.
 - A plan that raises is said as `gating here: the load-node plan failed: <error>` and the
   landing gates on main.
 - The plan and the 1-slot booking use the config read before the landing's turn. A base whose
@@ -467,7 +458,7 @@ Unproven live:
 - Reattach after a dropped connection (the connection was not dropped; main's run was ended).
 - The gate-OK record a node landing writes on main (the Lander writes it, and no real landing
   ran).
-- The Lander's turn, booking, yield and fallback (tests/landing/test_land_node.py only, with a
+- The Lander's turn, booking and fallback (tests/landing/test_land_node.py only, with a
   stand-in for `kitlib.loadnode.landroute` on the real landing, git and a scratch lock store).
 - The mirror push after a real landing, and a push near the 60 second cap.
 

@@ -106,19 +106,20 @@
                  Routed to a node (2b): main gates it instead when the tip's --full or select record has
                  the merge's tree (landroute.same_tree_why), when no node qualifies at the turn
                  (landroute.recheck; another that does takes it), or when nothing ran on the node
-                 (landroute.Fallback): `gating here: <why>`, the 1-slot run released, then a
-                 full run of the kind booked as in step 3 with no wait limit, and the gate run
-                 in it as above. Else the land job runs it there (landroute.run_on_node, docs
-                 included): a pass is this step's green; any other end is NOT LANDED, never
+                 (landroute.Fallback): `gating here: <why>`, a full run of the kind booked as
+                 in step 3 with no wait limit, taking over the 1-slot run (succeeds), which is
+                 released once it holds, and the gate run in it as above. Else the land job
+                 runs it there (landroute.run_on_node, docs included): a pass is this step's green; any other end is NOT LANDED, never
                  gated again on main, and so is any exception.
                  Routed to GitHub Actions (2b): main gates it instead, as above, when the route
                  no longer holds at the turn or no run of the landing's tag started
                  (cigate.run's Fallback); a run that started and did not end in a record main
                  takes is NOT LANDED, never gated again on main.
                  The base's config (step 4, follow) names another "gate".kind than step 3
-                 booked: on main, `the base <b> books "gate".kind <k>, not <k0> ...`, the slot
-                 released first, then the base's kind booked at its own size with no wait limit
-                 (rebook_kind), the lock file still held; the lock refusing it is NOT LANDED.
+                 booked: on main, `the base <b> books "gate".kind <k>, not <k0> ...`, the base's
+                 kind booked at its own size with no wait limit, taking over the slot, which is
+                 released once it holds (rebook_kind), the lock file still held; the lock
+                 refusing it is NOT LANDED.
                  A staging landing that booked its compile-only land kind and was made strict
                  (fresh) or --full after step 3 is rebooked the same way, at land-<kind>
                  (`the merged gate runs every selected step ...`).
@@ -199,12 +200,11 @@ The queue: a landing is ONE entry in the machine lock's queue (step 3; kitlib.lo
 repository hold at a time, every checkout of it sharing the key; the others wait in the machine
 lock's queue, landings ahead of ordinary waiting runs. `land.py --queue` (queue()) lists the
 entries of priority "land". The lock file (step 4) stays: the stuck record, a gone holder's break,
-and a landing of a tool outside the machine lock. A node-routed landing that falls back to main
-(step 7) gives the resource up while it books again, holding the lock file: the next landing of
-the repository may then book and wait at the lock file, with the holder waiting in the queue
-behind it. That landing sees it (Lander.yield_turn), releases its run and books again, behind the
-holder, with what is left of its --wait, at most once a look (poll_s). That booking not given in
-time is NOT RUN with the machine lock's exit code, not BUSY.
+and a landing of a tool outside the machine lock. One order: the resource, then the lock file. A
+landing that books again holding the lock file (step 7: a fallback to main, rebook_here; another
+kind, rebook_kind) books the new run as the successor of the one it holds (book's succeeds), so
+the resource never leaves it while it holds the lock file. A landing waiting at the lock file
+(take) that the machine lock is asked to stop ends NOT RUN.
 
 `land.py --check-strict BRANCH` (check_strict()) is the strict check's dry run: read-only, no lock
 and no verdict, it says whether each branch changes a strict path (Lander.strict_paths).
@@ -318,8 +318,6 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         self.node_route = node_route    # None: kitlib.loadnode.landroute, imported when routed
         self.route = None           # the landroute.Route plan_route chose before the booking;
                                     # None again once a fallback gates on main (rebook_here)
-        self.holder = None          # the landing lock file's record when another holds it
-        self.yielded_to = None      # the holder yield_turn last gave the turn back to
         self.booked_kind = None     # the "gate".kind of the last booking (book_slot)
         self.booked_land = None     # the lock kind of the last booking (book_slot: land_kind)
         self.tree_given = tree      # Lander(tree=), or None: the default place (tree_path)
@@ -546,13 +544,16 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             return land + STAGING_SUFFIX
         return land if land in table else kind
 
-    def book_slot(self, wait_s, cores=None):
+    def book_slot(self, wait_s, cores=None, take_over=False):
         """Book the landing's run into self.slot: the land kind of the gate kind (land_kind), the
         landing resource, priority "land", waiting up to `wait_s` (None: no limit; 0: now or
-        never), with `cores` cpu slots (None: the kind's size, or book_kw's). self.booked_kind
-        keeps the "gate".kind, which route_need compares with the base's; self.booked_land the
-        lock kind booked, which rebook_kind compares with the land kind the merged gate needs.
-        Says its held line. Raises LockError."""
+        never), with `cores` cpu slots (None: the kind's size, or book_kw's). take_over: the new
+        run succeeds the one held (book's succeeds: its slots and the landing resource are the
+        new run's, so the resource never leaves this landing while it holds the lock file),
+        which is released once the new one holds; not given, the old one stays self.slot.
+        self.booked_kind keeps the "gate".kind, which route_need compares with the base's;
+        self.booked_land the lock kind booked, which rebook_kind compares with the land kind the
+        merged gate needs. Says its held line. Raises LockError."""
         kw = dict(self.book_kw or {}, store=self.queue_store(), gate=True,
                   resource=queue_key(self.lock.common), priority='land', wait_s=wait_s,
                   no_wait=wait_s == 0, note='landing: %s' % self.branch)
@@ -560,34 +561,37 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             kw['cores'] = cores
         if self.submitted:
             kw['detached'] = True   # its launcher's ancestry is in ORIGIN_ENV (kitlib.landing.submit)
+        old = self.slot if take_over else None
+        if old is not None:
+            kw['succeeds'] = old.id
         book = self.book_fn or lockrun.book
         kind = self.cfg.section('gate')['kind']
         land = self.land_kind(kind)
         self.slot = book(land, place.repo_name(self.cfg, self.root),
                          place.slug_of('+'.join(self.branches)), **kw)
         self.booked_kind, self.booked_land = kind, land
+        if old is not None:
+            self.drop_slot(0, 'done', old)
         self.say(self.slot.held_text())
 
     def rebook_here(self, why):
         """A routed landing's merged gate (a load node, GitHub Actions) falls back to main after
-        its booking: says `gating here: <why>`, releases the 1-slot run first (booking the full
-        kind while holding it may wait on itself: a kind of every slot, an owner whole hold, a
-        gpu pool), then books
-        the full kind as book_turn does, with no wait limit. The landing lock file stays held, so
-        no other landing merges meanwhile; the next landing in the queue may book, and it gives
-        the turn back (yield_turn). Raises LockError."""
+        its booking: says `gating here: <why>`, then books the full kind as book_turn does, with
+        no wait limit, taking over the 1-slot run (book_slot take_over). The landing lock file
+        stays held, so no other landing merges meanwhile, and so does the landing resource.
+        Raises LockError."""
         self.say('gating here: %s' % why)
-        self.say("releasing the landing's 1-slot run and booking a full %s run for main's "
-                 "merged gate, waiting with no limit"
+        self.say("booking a full %s run for main's merged gate to take over the landing's "
+                 "1-slot run, waiting with no limit"
                  % self.land_kind(self.cfg.section('gate')['kind']))
         self.route = None
-        self.drop_slot(0, 'done')
-        self.book_slot(None)
+        self.book_slot(None, take_over=True)
 
     def take(self):
         """Step 4, the slot held: None when this landing holds the landing lock file; else why not
         (BUSY), once what is left of the --wait budget ran out. Raises landing.LockError or
-        ConfigError (REFUSED)."""
+        ConfigError (REFUSED), or the machine lock's LockError (NOT RUN) when its run is asked
+        to stop meanwhile (machine_lock.py stop)."""
         said = False
         while True:
             why, final = self.try_take()
@@ -596,9 +600,9 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             left = (self.deadline or 0) - time.monotonic()
             if final or left <= 0:
                 return why
-            if self.yield_turn(left):
-                time.sleep(max(0.01, min(self.poll_s, left)))   # one booking a look, at most
-                continue
+            if self.slot is not None and self.slot.stop_asked():
+                raise LockError(1, 'run %s was cancelled by stop while it waited for the landing '
+                                   'lock' % self.slot.id)
             if not said:
                 said = True
                 self.say('waiting up to %d s for the landing lock: %s' % (left, why))
@@ -609,52 +613,9 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         try:
             rec = self.lock.take(self.branches, pid=self.pid)
         except landing.Busy as e:
-            self.holder = e.record
             return self.held_by(e.record)
-        self.holder = None
         self.token = rec['token']
         return None, False
-
-    def turn_waiters(self):
-        """The machine lock's waiting queue entries that name this repository's landing
-        resource."""
-        key = queue_key(self.lock.common)
-        q = lockqueue.load(self.queue_store())
-        return [e for e in q.get('entries') or []
-                if e.get('state') == 'waiting' and e.get('resource') == key]
-
-    def yield_turn(self, left):
-        """At the landing lock file, holding the landing's turn: True when it gave the turn back,
-        because the lock file's holder (self.holder, not gone) is a landing of this repository
-        waiting in the machine lock's queue for that turn (a node-routed landing's fallback
-        booking again, rebook_here): else each waits for the other until this landing's --wait
-        runs out. Its run is released and booked again, behind the holder, waiting for what is
-        left (`left`) of the --wait budget, with one cpu slot again when its merged gate is routed
-        to a load node or GitHub Actions. Its line is said once per holder: the new booking may be granted at once
-        (a backfill, the holder's start being far off) and given back again at the next look,
-        one look (poll_s) apart (take). A queue that cannot be read: False. Raises LockError (the
-        new booking)."""
-        rec = self.holder or {}
-        branches = rec.get('branches')
-        if self.slot is None or not isinstance(branches, list) or not branches:
-            return False
-        slug = place.slug_of('+'.join(str(b) for b in branches))
-        try:
-            waiting = [e for e in self.turn_waiters() if e.get('slug') == slug]
-        except (OSError, ValueError):
-            return False
-        if not waiting:
-            return False
-        who = (rec.get('token'), rec.get('pid'), tuple(map(str, branches)))
-        if who != self.yielded_to:
-            self.yielded_to = who
-            self.say('the landing holding the landing lock (%s) waits in the machine lock for '
-                     "this repository's landing turn, which this landing holds: releasing it and "
-                     'booking again behind it, waiting up to %d s'
-                     % (', '.join(map(str, branches)), left))
-        self.drop_slot(0, 'done')
-        self.book_slot(left, cores=1 if self.remote_gate() else None)
-        return True
 
     def held_by(self, rec):
         """`(None, False)` when a gone holder's lock was broken and taken; else `(why, final)`."""
@@ -694,11 +655,13 @@ class Lander(Checks, Merge, MergedGate, Push, After):
         self.token = rec['token']
         return None, False
 
-    def drop_slot(self, code=0, how='done'):
+    def drop_slot(self, code=0, how='done', slot=None):
         """Release the machine-lock slot, once: its queue entry goes, and the next landing of this
-        repository may start. A failure is a WARNING said here (the entry goes once this process
-        ends); Ctrl+C is raised."""
-        slot, self.slot = self.slot, None
+        repository may start. slot: that one instead (self.slot kept), a run book_slot took
+        over. A failure is a WARNING said here (the entry goes once this
+        process ends); Ctrl+C is raised."""
+        if slot is None:
+            slot, self.slot = self.slot, None
         if slot is None:
             return
         try:
@@ -859,7 +822,7 @@ class Lander(Checks, Merge, MergedGate, Push, After):
             why = self.take()
         except (landing.LockError, ConfigError) as e:
             return G.Outcome(G.REFUSED, ['REFUSED: the landing lock: %s; nothing was changed' % e])
-        except LockError as e:      # booking again behind the lock file's holder (yield_turn)
+        except LockError as e:      # its run asked to stop while it waited at the lock file
             return self.not_run(e)
         if why:
             return G.Outcome(G.BUSY, ['BUSY: %s; nothing was changed' % why])

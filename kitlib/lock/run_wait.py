@@ -152,7 +152,9 @@ def acquire(store, run, L, need, wait_s, no_wait, prefer=None, within=None):
                 planned = qm.plan(L, q)[0]
                 info = planned[run.id]
                 held = qm.holders(L, q, run.id)
-                in_way = {p: [held[p][i] for i in info[PICK[p]] if i in held[p]] for p in POOLS}
+                pred = qm.predecessor(q, e)     # the run it takes over: never in its way
+                in_way = {p: [held[p][i] for i in info[PICK[p]]
+                              if i in held[p] and held[p][i] is not pred] for p in POOLS}
                 # A parked run takes nothing, even planned now: it looks again with the holds
                 # read anew. cause: (None, None) when its slots are free to take (wait_cause).
                 cause = qm.wait_cause(info, ids, in_way)

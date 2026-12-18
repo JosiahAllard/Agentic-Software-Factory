@@ -179,9 +179,20 @@ class HomeFolder(unittest.TestCase):
             with self.subTest(shell=shell):
                 self.assertEqual(s.resolve_path('~', CWD, shell), ROUTED)
                 self.assertEqual(s.resolve_path('~/a/b', CWD, shell), os.path.join(ROUTED, 'a', 'b'))
-                self.assertEqual(s.resolve_path('~\\a', CWD, shell), os.path.join(ROUTED, 'a'))
                 self.assertIsNone(s.resolve_path('~user/a', CWD, shell))
         self.assertTrue(home_dir.called)
+
+    @windows_only('a backslash separates folders only on Windows')
+    def test_tilde_backslash_is_a_folder_in_the_home_dir_gives(self):
+        self.routed()
+        for shell in (None, s.BASH, s.CMD):
+            with self.subTest(shell=shell):
+                self.assertEqual(s.resolve_path('~\\a', CWD, shell), os.path.join(ROUTED, 'a'))
+
+    def test_tilde_backslash_under_powershell_is_a_folder_in_the_home_dir_gives(self):
+        # PowerShell takes \ as a folder separator on every platform
+        self.routed()
+        self.assertEqual(s.resolve_path('~\\a', CWD, s.PS), os.path.join(ROUTED, 'a'))
 
     def test_a_home_given_wins_and_home_dir_is_not_asked(self):
         home_dir = self.routed()

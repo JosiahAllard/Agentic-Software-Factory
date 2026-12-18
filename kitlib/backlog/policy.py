@@ -532,8 +532,9 @@ def lead_until_form(role, verb, rid, given, rec, facts=()):
     owner-event form a lead may set (lead_until) but may once it is one, or None. `C` is a str,
     or True (given but not a readable condition: blank, empty, a non-string). Only a present
     record that plan_block takes (any state, not held on the owner by hand, which plan_block
-    refuses to a lead whatever the form) gets it: an id the store lacks is NOT FOUND, and a role
-    still refused with a form (a worker) keeps its refusal. A bare `T-n done`, `Q-n answered` or
+    refuses to a lead whatever the form) gets it: an id the store lacks gets the plain role refusal (the role
+    check runs before the plan's NOT FOUND), and a role still refused with a form (a worker)
+    keeps its refusal. A bare `T-n done`, `Q-n answered` or
     `A-n decided` names its exact form, any other text the three. It promises the form only: a
     pulled record also needs `--reason`, and a live holder still ends at stop_pull."""
     until = given.get('until')

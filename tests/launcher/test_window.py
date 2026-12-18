@@ -10,6 +10,9 @@ from tests.launcher.fakes import windows_text
 
 
 class ClaudeCommand(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
+
     DEFAULT = ("claude --agent a --model 'm' --effort high --autocompact 5 --add-dir 'd' "
                "--permission-mode auto --remote-control 'n' -n 'n' 'it''s'")
 

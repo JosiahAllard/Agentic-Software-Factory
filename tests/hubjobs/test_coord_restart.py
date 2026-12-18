@@ -253,6 +253,7 @@ class JobBase(unittest.TestCase):
     """The job over a temporary state folder, with its process list, children and clock faked."""
 
     def setUp(self):
+        fakes.windows_text(self)
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.state = os.path.join(self.tmp, 'state')

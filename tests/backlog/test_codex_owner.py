@@ -10,6 +10,7 @@ import unittest
 from kitlib.backlog import audit_check, policy, roles
 from kitlib.backlog.errors import Refusal
 from kitlib.host import registry
+from tests.launcher.fakes import windows_text
 
 CODEX_TREE = lambda: ['python.exe', 'powershell.exe', 'codex.exe', 'explorer.exe']    # noqa: E731
 CLAUDE_TREE = lambda: ['python.exe', 'powershell.exe', 'claude.exe', 'explorer.exe']  # noqa: E731
@@ -24,6 +25,8 @@ def unreadable():
 
 
 class UnownedCaller(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
 
     def test_a_codex_ancestor_anywhere_is_never_the_owner(self):
         for tree in (CODEX_TREE, CLAUDE_UNDER_CODEX):
@@ -47,6 +50,8 @@ class UnownedCaller(unittest.TestCase):
 
 
 class CliRole(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
 
     def test_an_unmarked_codex_process_is_unlisted(self):
         self.assertIsNone(policy.cli_role({}, tree=CODEX_TREE))
@@ -77,6 +82,9 @@ class CliRole(unittest.TestCase):
 class ByDesignSession(unittest.TestCase):
     """tools/backlog.py --session <a kit writer's name>: a marked session may not use one, and
     neither may an unmarked Codex process; the owner's own shell may."""
+
+    def setUp(self):
+        windows_text(self)
 
     def test_an_unmarked_codex_process_may_not_take_a_writers_name(self):
         name = audit_check.BY_DESIGN[0]

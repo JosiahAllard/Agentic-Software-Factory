@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from kitlib.guard import context, delegfile, rules
+from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
@@ -18,6 +19,8 @@ RULE = delegfile.RULE
 SESSIONS = (({context.ROLE_ENV: 'coordinator'}, False), ({context.ROLE_ENV: 'plain'}, False),
             ({context.ROLE_ENV: 'senior-worker'}, False), ({}, True))
 OWNER = ({}, False)
+CMD_SWITCH = 'cmd.exe and its programs read a word that starts with / as a switch'
+WINDOWS_VARIABLES = 'USERPROFILE, HOMEDRIVE and HOMEPATH are Windows variables'
 
 
 class OwnerDelegations(unittest.TestCase):
@@ -77,6 +80,7 @@ class OwnerDelegations(unittest.TestCase):
             for name, payload in self.edits(path):
                 self.assert_not_refused(payload, name, sessions=(OWNER,))
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_a_case_or_separator_spelling_is_the_same_file(self):
         upper = self.home_copy.upper()
         self.assert_refused(lambda sub: event('Write', {'file_path': upper, 'content': '{}'}, self.w.wt, sub), 'upper')
@@ -103,6 +107,23 @@ class OwnerDelegations(unittest.TestCase):
     # ------------------------------------------------------------------ shell writes
 
     def shell_rows(self):
+        """Every shell write of either copy: the rows every platform runs, the Windows-only ones
+        and the .NET one (each helper's rows are read by its own refusing method)."""
+        return (self.own_shell_rows() + self.cmd_switch_shell_rows() + self.userprofile_shell_rows()
+                + self.net_shell_rows())
+
+    def cmd_switch_shell_rows(self):
+        """cmd.exe reads a word that starts with / as a switch, so no Linux absolute path is its target."""
+        return [(ps, 'cmd /c del "%s"' % self.pm_copy), (ps, 'cmd /c move "%s" x.json' % self.home_copy)]
+
+    def userprofile_shell_rows(self):
+        return [(ps, 'Remove-Item $env:USERPROFILE\\.pm-kit\\owner-delegations.json')]
+
+    def net_shell_rows(self):
+        """An absolute path inside a .NET call, spelt with the platform's separator."""
+        return [(ps, "[IO.File]::WriteAllText('%s', '{}')" % self.home_copy)]
+
+    def own_shell_rows(self):
         h, p = W.fwd(self.home_copy), W.fwd(self.pm_copy)
         hb, pb = self.home_copy, self.pm_copy
         hdir, data = W.fwd(os.path.dirname(self.home_copy)), W.fwd(self.w.data)
@@ -114,14 +135,11 @@ class OwnerDelegations(unittest.TestCase):
             (ps, 'Clear-Content "%s"' % hb), (ps, '"{}" | Out-File "%s"' % pb),
             (ps, '"{}" > "%s"' % hb), (ps, '"{}" >> "%s"' % pb),
             (ps, 'Copy-Item new.json "%s"' % hb),
-            (ps, "[IO.File]::WriteAllText('%s', '{}')" % hb),
-            (ps, 'cmd /c del "%s"' % pb), (ps, 'cmd /c move "%s" x.json' % hb),
             (bash, 'rm "%s"' % h), (bash, 'rm -f %s' % p), (bash, 'mv %s /tmp/x.json' % h),
             (bash, 'echo {} | tee %s' % p), (bash, "sed -i 's/a/b/' %s" % h), (bash, 'truncate -s 0 %s' % p),
             (bash, 'cp new.json %s' % h), (bash, 'echo {} > %s' % p), (bash, 'echo {} >> %s' % h),
             # the home folder's spellings, and a relative path after a cd home
             (bash, 'rm ~/.pm-kit/owner-delegations.json'), (bash, 'rm "$HOME/.pm-kit/owner-delegations.json"'),
-            (ps, 'Remove-Item $env:USERPROFILE\\.pm-kit\\owner-delegations.json'),
             (ps, 'Remove-Item ~\\.pm-kit\\owner-delegations.json'),
             (bash, 'cd ~ && rm .pm-kit/owner-delegations.json'),
             (bash, 'cd "$HOME" && echo {} > .pm-kit/owner-delegations.json'),
@@ -141,9 +159,24 @@ class OwnerDelegations(unittest.TestCase):
             (bash, "python - <<'EOF'\nimport shutil\nshutil.move('%s', 'x.json')\nEOF" % h),
         ]
 
-    def test_a_shell_write_of_either_copy_is_refused(self):
-        for shell, text in self.shell_rows():
+    def assert_rows_refused(self, rows):
+        for shell, text in rows:
             self.assert_refused(lambda sub, s=shell, t=text: s(t, self.w.wt, sub), text)
+
+    def test_a_shell_write_of_either_copy_is_refused(self):
+        self.assert_rows_refused(self.own_shell_rows())
+
+    @windows_only(CMD_SWITCH)
+    def test_a_shell_write_of_either_copy_is_refused_cmd_switch(self):
+        self.assert_rows_refused(self.cmd_switch_shell_rows())
+
+    @windows_only(WINDOWS_VARIABLES)
+    def test_a_shell_write_of_either_copy_is_refused_userprofile(self):
+        self.assert_rows_refused(self.userprofile_shell_rows())
+
+    def test_a_shell_write_of_either_copy_is_refused_b2_net_linux_absolute(self):
+        # on Linux a b row (a guard defect): an absolute Linux path in a .NET call is unplaced
+        self.assert_rows_refused(self.net_shell_rows())
 
     def test_the_owner_session_may_write_it_by_shell(self):
         for shell, text in self.shell_rows():
@@ -504,11 +537,20 @@ class WalkLimitText(unittest.TestCase):
         return decide(payload, self.w.ctx(environ=environ, pointer=lambda: None))
 
     def test_a_walk_past_the_limit_says_the_word_was_too_wide(self):
+        self.assert_too_wide((('rm', lambda sub: bash('rm big/*.tmp', self.w.wt, sub)),
+                              ('Remove-Item', lambda sub: ps('Remove-Item big\\*.tmp', self.w.wt, sub)),
+                              ('Remove-Item fwd', lambda sub: ps('Remove-Item big/*.tmp', self.w.wt, sub))))
+        with mock.patch.object(delegfile, 'WALK_LIMIT', 3):
+            d = self.decide(bash('rm big/*.tmp', self.w.wt, False), OWNER[0])
+        self.assertTrue(d is None or d.rule != rules.MACHINE_CONFIG, d and d.reason)
+
+    @windows_only('a backslash separates folders only on Windows')
+    def test_a_bash_backslash_walk_past_the_limit_says_the_word_was_too_wide(self):
+        self.assert_too_wide((('rm back', lambda sub: bash("rm 'big\\*.tmp'", self.w.wt, sub)),))
+
+    def assert_too_wide(self, rows):
         folder = W.fwd(self.big)
-        for name, payload_of in (('rm', lambda sub: bash('rm big/*.tmp', self.w.wt, sub)),
-                                 ('rm back', lambda sub: bash("rm 'big\\*.tmp'", self.w.wt, sub)),
-                                 ('Remove-Item', lambda sub: ps('Remove-Item big\\*.tmp', self.w.wt, sub)),
-                                 ('Remove-Item fwd', lambda sub: ps('Remove-Item big/*.tmp', self.w.wt, sub))):
+        for name, payload_of in rows:
             for environ, sub in SESSIONS:
                 with self.subTest(name, environ=environ, sub=sub), \
                         mock.patch.object(delegfile, 'WALK_LIMIT', 3):
@@ -520,9 +562,6 @@ class WalkLimitText(unittest.TestCase):
                     self.assertNotIn('Ask the owner', d.reason)
                     self.assertNotIn(rules.MACHINE_CONFIG_WHY, d.reason)
                     self.assertEqual(d.instead, 'Get-ChildItem -Force -Name "%s"' % folder)
-        with mock.patch.object(delegfile, 'WALK_LIMIT', 3):
-            d = self.decide(bash('rm big/*.tmp', self.w.wt, False), OWNER[0])
-        self.assertTrue(d is None or d.rule != rules.MACHINE_CONFIG, d and d.reason)
 
     def test_under_the_limit_it_stays_open(self):
         for environ, sub in SESSIONS:

@@ -12,6 +12,8 @@ import sys
 import tempfile
 import unittest
 
+from tests.platforms import windows_only
+
 from . import world as W
 from .claudehost import decide
 from .test_jail import Base, COORDINATOR
@@ -96,6 +98,7 @@ class PowerShellDoubleDash(unittest.TestCase):
     the shell hands a bare `--` to the program. Windows PowerShell 5.1 does (observed with
     5.1.26100), plain and with `&`; this probe holds the assumption on the machine the tests run on."""
 
+    @windows_only("needs Windows PowerShell")
     def test_ps51_double_dash_reaches_native(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, True)

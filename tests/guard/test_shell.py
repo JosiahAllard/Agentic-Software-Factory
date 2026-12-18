@@ -2,14 +2,17 @@
 Quoted text is not a command or a redirect; cd chains move the working directory; pipes,
 redirects, here-docs, here-strings and command substitutions are seen; an unclosed quote marks
 the parse unclean so the fallback patterns run."""
+import os
 import unittest
 from unittest import mock
 
 from kitlib.config import user as kuser
 from kitlib.guard import shell as s
 from tests.home import fence_decoy
+from tests.platforms import WINDOWS, windows_only
 
 CWD = 'D:\\w'
+MSYS = 'Git Bash (MSYS) maps /d/x and /tmp to Windows folders'
 
 
 def cmds(text, sh):
@@ -22,17 +25,24 @@ class Tokeniser(unittest.TestCase):
         p, c = cmds('cd /d/x && python tools/gate.py --full | tail -5', s.BASH)
         self.assertEqual(p.unclean, [])
         self.assertEqual([x.argv for x in c], [['cd', '/d/x'], ['python', 'tools/gate.py', '--full'], ['tail', '-5']])
-        self.assertEqual(c[1].cwd, 'D:\\x')
         self.assertTrue(c[1].piped_out)
         self.assertEqual(c[1].text, 'python tools/gate.py --full')
 
+    @windows_only(MSYS)
+    def test_cd_chain_moves_the_cwd_to_the_msys_folder(self):
+        _, c = cmds('cd /d/x && python tools/gate.py --full | tail -5', s.BASH)
+        self.assertEqual(c[1].cwd, 'D:\\x')
+
     def test_a_cd_behind_builtin_or_command_moves_the_cwd(self):
+        _, c = cmds('command -v cd && ls', s.BASH)
+        self.assertEqual(c[1].cwd, CWD)
+
+    @windows_only(MSYS)
+    def test_a_cd_behind_builtin_or_command_moves_the_cwd_to_the_msys_folder(self):
         for line in ('builtin cd /d/x && ls', 'command cd /d/x && ls'):
             with self.subTest(line):
                 _, c = cmds(line, s.BASH)
                 self.assertEqual(c[1].cwd, 'D:\\x')
-        _, c = cmds('command -v cd && ls', s.BASH)
-        self.assertEqual(c[1].cwd, CWD)
 
     def test_quoted_redirect_is_text(self):
         _, c = cmds('git commit -m "a > b" && echo hi > out.txt 2>&1', s.BASH)
@@ -42,9 +52,10 @@ class Tokeniser(unittest.TestCase):
                          [('1', '>', 'out.txt', False), ('2', '>', None, True)])
 
     def test_powershell_set_location_and_pipe(self):
-        _, c = cmds('Set-Location C:\\a; Get-ChildItem C:\\ -Recurse | Select-Object -First 3', s.PS)
-        self.assertEqual(c[1].argv, ['Get-ChildItem', 'C:\\', '-Recurse'])
-        self.assertEqual(c[1].cwd, 'C:\\a')
+        folder, root = ('C:\\a', 'C:\\') if WINDOWS else ('/a', '/')
+        _, c = cmds('Set-Location %s; Get-ChildItem %s -Recurse | Select-Object -First 3' % (folder, root), s.PS)
+        self.assertEqual(c[1].argv, ['Get-ChildItem', root, '-Recurse'])
+        self.assertEqual(c[1].cwd, folder)
         self.assertTrue(c[1].piped_out)
 
     def test_heredoc_body_and_substitutions(self):
@@ -145,8 +156,9 @@ class BraceExpansion(unittest.TestCase):
         self.assertTrue(text[start:end].startswith('x/{0,1,2,'), text[start:start + 20])
 
 
-ROUTED = 'C:\\routed-home'
-GIVEN = 'C:\\given-home'
+ROUTED = 'C:\\routed-home' if WINDOWS else '/routed-home'
+GIVEN = 'C:\\given-home' if WINDOWS else '/given-home'
+ELSEWHERE = 'C:\\m\\x' if WINDOWS else '/m/x'           # an absolute path outside the home folder
 
 
 class HomeFolder(unittest.TestCase):
@@ -166,15 +178,26 @@ class HomeFolder(unittest.TestCase):
         for shell in (None, s.BASH, s.PS, s.CMD):
             with self.subTest(shell=shell):
                 self.assertEqual(s.resolve_path('~', CWD, shell), ROUTED)
-                self.assertEqual(s.resolve_path('~/a/b', CWD, shell), ROUTED + '\\a\\b')
-                self.assertEqual(s.resolve_path('~\\a', CWD, shell), ROUTED + '\\a')
+                self.assertEqual(s.resolve_path('~/a/b', CWD, shell), os.path.join(ROUTED, 'a', 'b'))
                 self.assertIsNone(s.resolve_path('~user/a', CWD, shell))
         self.assertTrue(home_dir.called)
+
+    @windows_only('a backslash separates folders only on Windows')
+    def test_tilde_backslash_is_a_folder_in_the_home_dir_gives(self):
+        self.routed()
+        for shell in (None, s.BASH, s.CMD):
+            with self.subTest(shell=shell):
+                self.assertEqual(s.resolve_path('~\\a', CWD, shell), os.path.join(ROUTED, 'a'))
+
+    def test_tilde_backslash_under_powershell_is_a_folder_in_the_home_dir_gives(self):
+        # PowerShell takes \ as a folder separator on every platform
+        self.routed()
+        self.assertEqual(s.resolve_path('~\\a', CWD, s.PS), os.path.join(ROUTED, 'a'))
 
     def test_a_home_given_wins_and_home_dir_is_not_asked(self):
         home_dir = self.routed()
         self.assertEqual(s.home_folder(GIVEN), GIVEN)
-        self.assertEqual(s.resolve_path('~/a', CWD, home=GIVEN), GIVEN + '\\a')
+        self.assertEqual(s.resolve_path('~/a', CWD, home=GIVEN), os.path.join(GIVEN, 'a'))
         self.assertEqual(s.home_text('~/a', GIVEN), GIVEN + '/a')
         self.assertEqual(s.home_text('$HOME/a', GIVEN, dyn=True), GIVEN + '/a')
         self.assertFalse(home_dir.called)
@@ -194,7 +217,7 @@ class HomeFolder(unittest.TestCase):
                 _, c = cmds(line, sh)
                 self.assertEqual(c[1].cwd_home, ROUTED)
         _, c = cmds('cd $HOME/a && ls', s.BASH)
-        self.assertEqual(c[1].cwd_home, ROUTED + '\\a')
+        self.assertEqual(c[1].cwd_home, os.path.join(ROUTED, 'a'))
 
     def test_tilde_meets_the_fence(self):
         fence_decoy(self)
@@ -202,8 +225,8 @@ class HomeFolder(unittest.TestCase):
             with self.subTest(text=text):
                 with self.assertRaises(kuser.HomeFenced):
                     s.resolve_path(text, CWD)
-        self.assertEqual(s.resolve_path('C:\\m\\x', CWD), 'C:\\m\\x')
-        self.assertEqual(s.resolve_path('~/a', CWD, home=GIVEN), GIVEN + '\\a')
+        self.assertEqual(s.resolve_path(ELSEWHERE, CWD), ELSEWHERE)
+        self.assertEqual(s.resolve_path('~/a', CWD, home=GIVEN), os.path.join(GIVEN, 'a'))
 
     def test_home_text_meets_the_fence(self):
         fence_decoy(self)

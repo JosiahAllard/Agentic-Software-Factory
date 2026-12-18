@@ -638,28 +638,31 @@ class RedirectHint(World):
 
 class NetArgumentIndex(World):
     """_net_written's per-method argument index: Copy writes its destination, Move both paths,
-    Replace all three; a literal main-checkout path in a written place is denied from a worktree."""
+    Replace all three; a literal main-checkout path in a written place is denied from a worktree.
+    A row's `{sep}` is the platform's separator (`\\` on Windows, as before): a .NET path on Linux
+    is separated by `/` only."""
 
     def ps(self, text):
-        return self.decide(W.ps(text.format(main=self.w.main, wt=self.w.wt), self.w.wt, sub=True))
+        return self.decide(W.ps(text.format(main=self.w.main, wt=self.w.wt, sep=os.sep), self.w.wt, sub=True))
 
     def denied(self, text):
         d = self.ps(text)
         self.assertEqual((d.verdict, d.rule), ('deny', 'main-checkout'), text)
 
     def test_copy_writes_its_destination_only(self):
-        self.assertEqual(self.ps(r"[IO.File]::Copy('{main}\a.txt', '{wt}\b.txt')"), Decision('allow'))
-        self.denied(r"[IO.File]::Copy('{wt}\a.txt', '{main}\b.txt')")
+        self.assertEqual(self.ps("[IO.File]::Copy('{main}{sep}a.txt', '{wt}{sep}b.txt')"), Decision('allow'))
+        self.denied("[IO.File]::Copy('{wt}{sep}a.txt', '{main}{sep}b.txt')")
 
     def test_move_writes_both(self):
-        self.denied(r"[IO.File]::Move('{main}\a.txt', '{wt}\b.txt')")
-        self.denied(r"[IO.File]::Move('{wt}\a.txt', '{main}\b.txt')")
+        self.denied("[IO.File]::Move('{main}{sep}a.txt', '{wt}{sep}b.txt')")
+        self.denied("[IO.File]::Move('{wt}{sep}a.txt', '{main}{sep}b.txt')")
 
     def test_replace_writes_all_three(self):
-        self.assertEqual(self.ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', '{wt}\c.bak')"), Decision('allow'))
-        self.denied(r"[IO.File]::Replace('{main}\a.txt', '{wt}\b.txt', '{wt}\c.bak')")
-        self.denied(r"[IO.File]::Replace('{wt}\a.txt', '{main}\b.txt', '{wt}\c.bak')")
-        self.denied(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', '{main}\c.bak')")
+        self.assertEqual(self.ps("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', '{wt}{sep}c.bak')"),
+                         Decision('allow'))
+        self.denied("[IO.File]::Replace('{main}{sep}a.txt', '{wt}{sep}b.txt', '{wt}{sep}c.bak')")
+        self.denied("[IO.File]::Replace('{wt}{sep}a.txt', '{main}{sep}b.txt', '{wt}{sep}c.bak')")
+        self.denied("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', '{main}{sep}c.bak')")
 
 
 class MachineConfigKey(unittest.TestCase):

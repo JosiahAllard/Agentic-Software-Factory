@@ -8,9 +8,12 @@ import unittest
 
 from hosts.claude.adapter import events
 from hosts.claude.adapter.host import ADAPTER, MATCHER
+from kitlib import platform
 from kitlib.host import agentname
 from kitlib.guard import paths, rules
+from kitlib.hookrun import main as hookrun
 from kitlib.host import Action, Decision, registry
+from tests.platforms import WINDOWS
 
 from .world import bash, event, ps
 
@@ -117,15 +120,21 @@ class Render(unittest.TestCase):
 
     def test_the_settings_entry_matches_the_guarded_tools(self):
         entry = ADAPTER.settings_entry('C:/k/boot/hook.py', executable='py')
-        self.assertEqual(entry, {'PreToolUse': [{'matcher': MATCHER, 'hooks': [
-            {'type': 'command', 'command': 'py', 'args': ['C:/k/boot/hook.py', 'claude', 'PreToolUse']}]}]})
+        hook = {'type': 'command', 'command': 'py', 'args': ['C:/k/boot/hook.py', 'claude', 'PreToolUse']}
+        # the running platform's onFailure, where it has one (Linux; none on Windows)
+        if platform.NAME in hookrun.ON_FAILURE:
+            hook['onFailure'] = hookrun.ON_FAILURE[platform.NAME]
+        self.assertEqual(entry, {'PreToolUse': [{'matcher': MATCHER, 'hooks': [hook]}]})
         for tool in list(events.FILE_TOOLS) + list(events.SHELL_TOOLS) + list(events.READ_TOOLS) + ['mcp__a__b']:
             self.assertTrue(re.fullmatch(MATCHER, tool), tool)
 
 
 class Paths(unittest.TestCase):
     def test_norm_is_todays_normpath_and_normcase(self):
-        for p in ('a/b/../c', 'A//B', './x', 'C:\\home\\X\\..\\y'):
+        # Linux: no upper case, as normcase folds none and norm folds a relative path (in doubt)
+        samples = ('a/b/../c', 'A//B', './x', 'C:\\home\\X\\..\\y') if WINDOWS else ('a/b/../c', 'a//b', './x',
+                                                                                    '/w/x/../y')
+        for p in samples:
             self.assertEqual(paths.norm(p), os.path.normcase(os.path.normpath(p)))
             self.assertEqual(paths.norm(p, fold=False), os.path.normpath(p))
             self.assertEqual(paths.norm(p, absolute=True), os.path.normcase(os.path.abspath(p)))

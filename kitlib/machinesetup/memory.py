@@ -33,7 +33,7 @@ import ntpath
 import os
 import re
 
-from kitlib import platform
+from kitlib import kitroot, platform
 from kitlib.host import registry
 from kitlib.machinesetup import settings as jsonfile
 
@@ -262,7 +262,7 @@ def owner_command(checkout, kit=None):
     if kit is None:
         from .outcome import kit_root
         kit = kit_root()
-    return 'python "%s" memory -C "%s" --apply' % (os.path.join(kit, 'tools', 'kit_stubs.py'), checkout)
+    return '%s "%s" memory -C "%s" --apply' % (kitroot.python(), os.path.join(kit, 'tools', 'kit_stubs.py'), checkout)
 
 
 def problem_line(checkout, label=None, override=None, main_top=None, kit=None):

@@ -3,7 +3,7 @@ entry (Linux) that starts the hub server, as setup and restart say it and the co
 """
 import os
 
-from kitlib import platform
+from kitlib import kitroot, platform
 from kitlib.hubsite import autostart as hub_autostart
 from kitlib.hubsite.cli import common
 
@@ -86,8 +86,8 @@ def task_advice(outcome):
         return ('an XDG autostart entry starts the server at your next sign-in to the desktop; '
                 'to start it now, run hub.py serve in a console: %s' % common.START)
     if outcome == hub_autostart.NO_TASK:
-        return 'register the %s, then start it: python "%s" setup --autostart; %s' % (
-            'job' if linux() else 'task', common.TOOL, start_command())
+        return 'register the %s, then start it: %s "%s" setup --autostart; %s' % (
+            'job' if linux() else 'task', kitroot.python(), common.TOOL, start_command())
     if outcome == hub_autostart.DISABLED:
         if linux():
             return 'enable the job, then start it: systemctl --user enable %s; %s' % (

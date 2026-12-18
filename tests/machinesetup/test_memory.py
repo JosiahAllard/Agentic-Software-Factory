@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import kitlib.platform
+from kitlib import kitroot
 from kitlib.machinesetup import memory
 from tests.platforms import windows_only
 
@@ -220,7 +221,7 @@ class Files(unittest.TestCase):
         self.assertIn(self.WANT, line)
         self.assertIn(memory.owner_command(self.root, kit='K'), line)
         self.assertEqual(memory.owner_command(self.root, kit='K'),
-                         'python "%s" memory -C "%s" --apply' % (os.path.join('K', 'tools', 'kit_stubs.py'), self.root))
+                         '%s "%s" memory -C "%s" --apply' % (kitroot.python(), os.path.join('K', 'tools', 'kit_stubs.py'), self.root))
         # An owner step, worded as the start lines' other owner-only commands (the hub machine-check
         # job's foreground lock line): an agent that ran it would dirty another repository's main checkout.
         self.assertIn('Ask the owner (via the hub) to run, in their own PowerShell window: '

@@ -25,6 +25,7 @@ KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KIT)
 
 from kitlib.config import ConfigError, load as load_config        # noqa: E402
+from kitlib import kitroot                                          # noqa: E402
 from kitlib.git import refs, repo                                   # noqa: E402
 from kitlib.preflight import board, damaged, paths, report, state  # noqa: E402
 
@@ -91,7 +92,7 @@ def main(argv=None, lock_reader=None, home=None):
     try:
         cfg = load_config(top)
         kw = {'lock_reader': lock_reader} if lock_reader else {}
-        lines = report.report(top, cfg, KIT, base=a.base, fetch=a.fetch, home=home, **kw)
+        lines = report.report(top, cfg, KIT, base=a.base, fetch=a.fetch, home=home, python=kitroot.python(), **kw)
         if a.board:
             board_lines = board.lines(top, cfg, KIT, base=a.base)
             rel = board.state_file(cfg)

@@ -19,6 +19,7 @@ import unittest
 import webbrowser
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubclient import token as hubtoken
 from kitlib.hubclient import errors as huberrors
@@ -1295,7 +1296,12 @@ class StopRestartCase(CliCase):
             self.assertIn('systemctl --user enable ' + unit,
                           cli_task.task_advice(control.DISABLED))
             self.assertIn('systemctl --user start ' + unit, cli_task.task_advice(None))
+            self.assertIn('%s "%s" setup --autostart' % (kitroot.python(), cli_common.TOOL),
+                          cli_task.task_advice(control.NO_TASK))
+            self.assertTrue(kitroot.python().startswith('python3'))
         with self.as_platform('windows'):
+            self.assertIn('python "%s" setup --autostart' % cli_common.TOOL,
+                          cli_task.task_advice(control.NO_TASK))
             self.assertEqual(cli_task.not_started(control.NO_TASK),
                              cli_task.NOT_STARTED[control.NO_TASK])
             self.assertIn('Start-ScheduledTask', cli_task.task_advice(None))

@@ -27,10 +27,11 @@ RENDER_TIMEOUT = 300          # seconds
 WROTE = 'wrote '
 
 
-def command(root):
-    """The command line a person runs to render `root` by hand (the refusal names it)."""
+def command(root, interpreter='python'):
+    """The command line a person runs to render `root` by hand (the refusal names it), run by
+    `interpreter` (the caller's kitroot.python(): this module holds no kitlib-root edge)."""
     q = lambda p: '"%s"' % p if ' ' in p else p                         # noqa: E731
-    return 'python %s -C %s --write' % (q(os.path.join(root, *RENDER_TOOL.split('/'))), q(root))
+    return '%s %s -C %s --write' % (interpreter, q(os.path.join(root, *RENDER_TOOL.split('/'))), q(root))
 
 
 def is_kit(root):

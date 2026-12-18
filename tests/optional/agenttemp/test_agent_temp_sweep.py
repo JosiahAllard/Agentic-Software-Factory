@@ -168,7 +168,6 @@ class Sweep(Case):
         self.assertTrue(os.path.isdir(cwd))
 
     @windows_only('a junction needs Windows')
-    @windows_only('a junction needs Windows')
     def test_a_link_is_removed_never_its_target(self):
         import _winapi
         target = os.path.join(self.tmp, 'keep')

@@ -68,16 +68,19 @@ class DevDriveKeyTest(Base):
 
 
 class AllowedTest(Base):
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_folder_and_a_path_to_make_on_the_dev_drive_pass(self):
         _write(self.d('area', 'a.txt'))
         _write(self.d('area', 'sub', 'b.txt'))
         self.assertEqual(self.check({'src': self.d('area'), 'dest': self.d('new', 'deeper')},
                                     [self.d('area'), self.d('new', 'deeper'), '/MIR']), [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_forward_slashes_and_quotes_pass(self):
         os.makedirs(self.d('area'))
         self.assertEqual(self.check(tokens=['"%s"' % self.d('area').replace('\\', '/')]), [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_options_are_judged_by_their_value_only(self):
         os.makedirs(self.d('logs'))
         self.assertEqual(self.check(tokens=['/MIR', '/R:3', '-o', '--level=2', '/W:0',
@@ -119,24 +122,29 @@ class FormTest(Base):
         self.assertEqual(self.check(tokens=['--out=dd/x']),
                          [place.WHY_RELATIVE % ('dd/x', self.dev)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_off_the_dev_drive_is_refused(self):
         self.assertEqual(self.check({'p': self.other}), [place.WHY_OFF % (self.other, self.dev)])
         self.assertEqual(self.check(tokens=['/LOG:' + self.other]),
                          [place.WHY_OFF % (self.other, self.dev)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_dot_dot_out_of_the_dev_drive_is_refused(self):
         text = self.d('..', 'other')
         self.assertEqual(self.check({'p': text}), [place.WHY_OFF % (text, self.dev)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_sibling_sharing_the_prefix_is_off(self):
         text = self.dev + 'x'
         self.assertEqual(self.check({'p': text}), [place.WHY_OFF % (text, self.dev)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_dev_drive_root_is_refused(self):
         for text in (self.dev, self.dev + os.sep, self.d('a', '..')):
             with self.subTest(text=text):
                 self.assertEqual(self.check({'p': text}), [place.WHY_ROOT % text])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_case_does_not_matter(self):
         os.makedirs(self.d('area'))
         self.assertEqual(self.check({'p': self.d('area').upper()}), [])
@@ -146,6 +154,7 @@ class FormTest(Base):
                          ['x/y'])
 
 
+@windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
 class CheckoutTest(Base):
     def test_inside_a_checkout_is_refused(self):
         os.makedirs(self.d('repo', '.git'))
@@ -209,6 +218,7 @@ class JunctionTest(Base):
 
 
 class OwnerOnlyTest(Base):
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_owner_places_are_refused(self):
         home = self.d('home')
         cases = [
@@ -227,6 +237,7 @@ class OwnerOnlyTest(Base):
         places, _whys = place.owner_only(self.cfg, self.home, self.kit, {})
         self.assertIn(('the machine config folder', folder), places)
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_kit_the_release_store_and_the_ledger_are_refused(self):
         kit, store = self.d('kit'), self.d('release')
         cfg = dict(self.cfg, plugin={'export_dir': store}, ledger_dir=self.d('ledgers'),
@@ -243,6 +254,7 @@ class OwnerOnlyTest(Base):
                 self.assertEqual(self.check({'p': text}, cfg=cfg, kit=kit),
                                  [place.WHY_OWNER % (text, label, where)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_holding_an_owner_place_is_refused(self):
         store = self.d('area', 'pm-kit', 'plugin')
         cfg = dict(self.cfg, plugin={'export_dir': store})
@@ -250,6 +262,7 @@ class OwnerOnlyTest(Base):
         self.assertEqual(self.check({'p': text}, cfg=cfg),
                          [place.WHY_HOLDS_OWNER % (text, 'the kit release store', store)])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_an_unplaceable_release_store_refuses_every_path(self):
         cfg = dict(self.cfg, plugin=None)
         whys = self.check({'p': self.d('x')}, cfg=cfg, environ={})
@@ -258,6 +271,7 @@ class OwnerOnlyTest(Base):
         self.assertEqual(self.check({'p': self.d('x')}, cfg=cfg,
                                     environ={'LOCALAPPDATA': self.other}), [])
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_every_why_is_given(self):
         os.makedirs(self.d('repo', '.git'))
         whys = self.check({'a': 'dd/x', 'b': self.other}, [self.d('repo', 'x')])

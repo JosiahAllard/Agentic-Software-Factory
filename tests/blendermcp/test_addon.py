@@ -79,7 +79,8 @@ class Addon(unittest.TestCase):
             addon.find_blender({}, lambda n: None, lambda pattern: list(hits), 'linux')
 
     def test_the_version_comes_from_the_folder_else_from_blender(self):
-        self.assertEqual(addon.version_of(r'C:\P\Blender 5.2\blender.exe', run=None), (5, 2))
+        in_folder = os.path.join(os.sep, 'P', 'Blender 5.2', 'blender.exe')
+        self.assertEqual(addon.version_of(in_folder, run=None), (5, 2))
         calls = []
 
         def run(argv, **kw):

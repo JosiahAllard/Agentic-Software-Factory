@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.host import registry as hostregistry
 from tests import gitfixture
 from tests.home import temp_home
@@ -126,6 +127,7 @@ class PidHoldOptIn(unittest.TestCase):
             if jobs == 2:
                 self.assertIsNone(seen['hold'])
 
+    @windows_only('the no-window creation flag is Windows only')
     def test_the_one_process_run_from_no_console_asks_for_no_window(self):
         """kit_tests starts its one process through kitlib.proc.spawn.call, which adds a keyword
         when kit_tests has no console (pythonw, a detached parent): the fakes here take it."""

@@ -8,13 +8,16 @@ import unittest
 
 from unittest.mock import patch
 
-from optional.bridge.win.lifecycle import Supervisor
-from optional.bridge.win.frontend import service_target
-from optional.bridge.win.rpc import request
-from optional.bridge.win.runtime import load_config,run_service
-from optional.bridge.win.owner_view import open_connections
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.win.lifecycle import Supervisor
+    from optional.bridge.win.frontend import service_target
+    from optional.bridge.win.rpc import request
+    from optional.bridge.win.runtime import load_config,run_service
+    from optional.bridge.win.owner_view import open_connections
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class OwnerViewTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-owner-view-')

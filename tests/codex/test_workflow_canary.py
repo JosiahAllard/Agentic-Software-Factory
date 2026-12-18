@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from hosts.codex.adapter import workflow_canary as canary
 
 
@@ -144,6 +145,7 @@ class Safety(unittest.TestCase):
             self.assertTrue((other / 'gate.json').exists())
             self.assertTrue((mine / 'gate.json').exists())
 
+    @windows_only('a junction needs Windows')
     def test_result_folder_cleanup_unlinks_a_junction_inside_without_emptying_its_target(self):
         import subprocess
         with tempfile.TemporaryDirectory() as folder:
@@ -158,6 +160,7 @@ class Safety(unittest.TestCase):
             self.assertFalse(mine.exists())
             self.assertTrue((other / 'gate.json').exists())
 
+    @windows_only('a junction needs Windows')
     def test_result_folder_cleanup_never_follows_a_junction(self):
         import subprocess
         with tempfile.TemporaryDirectory() as folder:

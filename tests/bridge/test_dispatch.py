@@ -11,6 +11,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from tests.platforms import windows_only
 from optional.bridge.core.contracts import AdapterDescription, Capability
 from optional.bridge.core.dispatch import CoreBroker
 from optional.bridge.core.messages import BeforeWriteError, DeliveryError, NativeResult, SenderAuthority
@@ -350,6 +351,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual([receipt.state for receipt in receipts], ['reply-received', 'reply-received'])
         self.assertEqual(len(self.adapter.calls), 1)
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_actual_child_crash_after_external_side_effect_recovers_as_unknown(self):
         self.admit()
         self.store.close()

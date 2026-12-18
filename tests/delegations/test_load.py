@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from tests.home import PM_REPO_FENCE_ENV, pm_repo
 from kitlib import delegations
 from kitlib.config import user
@@ -152,6 +153,7 @@ class Location(Home):
         self.assertNotIsInstance(cm.exception, delegations.DelegationMissing)
         self.assertIn('not a file', str(cm.exception))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_a_junction_for_the_folder_refuses(self):
         real = os.path.join(self.home, 'elsewhere')
         os.makedirs(real)

@@ -4,9 +4,11 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from optional.bridge.core.owner import OwnerControls
-from optional.bridge.core.pairing import PairingError,PairingStore
-from optional.bridge.ui import window as ui
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.core.owner import OwnerControls
+    from optional.bridge.core.pairing import PairingError,PairingStore
+    from optional.bridge.ui import window as ui
 from tests.bridge import test_owner  # the module, so its tests are not collected twice
 from tests.bridge.test_pairing import chat
 from tests.bridge.test_window_fill import FakeList
@@ -35,6 +37,7 @@ def shown(owner,choices=()):
     return window
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ChatNameTests(unittest.TestCase):
     setUp=test_owner.WriterLeaseTests.setUp
     tearDown=test_owner.WriterLeaseTests.tearDown
@@ -69,6 +72,7 @@ class ChatNameTests(unittest.TestCase):
         self.assertIn('bridge call',ui.hints(()))
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ConnectionListTests(unittest.TestCase):
     setUp=test_owner.WriterLeaseTests.setUp
     tearDown=test_owner.WriterLeaseTests.tearDown
@@ -172,6 +176,7 @@ class ConnectionListTests(unittest.TestCase):
         self.pairs.require_selected(self.c,self.a)  # the other direction is its own row
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RestartTests(unittest.TestCase):
     setUp=test_owner.OwnerTests.setUp
     tearDown=test_owner.OwnerTests.tearDown
@@ -225,6 +230,7 @@ class RestartTests(unittest.TestCase):
             self.assertIn('Click Refresh to see what is connected now',line)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RealWindowTests(unittest.TestCase):
     """The real Tk window, withdrawn: names, buttons and help lines."""
     setUp=test_owner.WriterLeaseTests.setUp

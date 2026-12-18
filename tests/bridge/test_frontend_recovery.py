@@ -14,10 +14,12 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from optional.bridge.hosts.codex.context import CodexObserver
-from optional.bridge.hosts.codex.runtime import CodexSources
-from optional.bridge.win.frontend import TOOL_CALL_SECONDS,serve_frontend,service_target
-from optional.bridge.win.lifecycle import Supervisor
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.codex.context import CodexObserver
+    from optional.bridge.hosts.codex.runtime import CodexSources
+    from optional.bridge.win.frontend import TOOL_CALL_SECONDS,serve_frontend,service_target
+    from optional.bridge.win.lifecycle import Supervisor
 from kitlib.proc.job import Job
 from kitlib.proc.process import own_ctime
 from tests.bridge.registered import no_refused_pairs
@@ -26,7 +28,7 @@ from tests.bridge.registered import no_refused_pairs
 # notification's replayed initialize and own forward, then the call's initialized and tool
 # frame, at rpc's 5 s handshake budget each plus TOOL_CALL_SECONDS, and slack. The frontend's
 # budgets decide the outcome; a helper's start on a loaded machine must not. A reply ends it.
-REPLY_SECONDS=3*5+TOOL_CALL_SECONDS+5
+REPLY_SECONDS=3*5+TOOL_CALL_SECONDS+5 if WINDOWS else None   # the tests run on Windows only
 
 
 def retry_refused(call):
@@ -39,6 +41,7 @@ def retry_refused(call):
     return response
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class FrontendRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='frontend-recovery-')
@@ -319,6 +322,7 @@ class FrontendRecoveryTests(unittest.TestCase):
         self.assertEqual(self.supervisor.controller.outbox.pending(),('durable-queued',))
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RetryRefusedTests(unittest.TestCase):
     refused={'jsonrpc':'2.0','id':1,'error':{'code':-32603,'message':'bridge connection unavailable',
         'data':{'cause':'OSError'}}}
@@ -346,6 +350,7 @@ class RetryRefusedTests(unittest.TestCase):
             self.assertEqual(len(calls),1)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RecoveryProtocolTests(unittest.TestCase):
     def run_frontend(self,messages,targets,replies):
         encoded=b''.join(json.dumps(message).encode()+b'\n' for message in messages)

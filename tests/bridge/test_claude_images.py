@@ -10,12 +10,14 @@ import unittest
 from unittest.mock import patch
 import uuid
 
+from tests.platforms import WINDOWS, windows_only
 import tests.bridge.test_claude_runtime as fixture
-from optional.bridge.hosts.claude.runtime import ClaudeSources
-from optional.bridge.hosts.claude.sessions import ClaudeDirectory,NativeSessionError
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
-from optional.bridge.win.service import BrokerService
+if WINDOWS:
+    from optional.bridge.hosts.claude.runtime import ClaudeSources
+    from optional.bridge.hosts.claude.sessions import ClaudeDirectory,NativeSessionError
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
+    from optional.bridge.win.service import BrokerService
 from kitlib.proc import process
 from kitlib.proc.process import own_ctime,proc_ctime
 
@@ -24,6 +26,7 @@ RUNTIME_SOURCE='optional/bridge/hosts/claude/runtime.py'
 TERMINAL_SOURCE='optional/bridge/hosts/claude/terminal.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeImagesTests(unittest.TestCase):
     setUp=fixture.ClaudeRuntimeTests.setUp
     tearDown=fixture.ClaudeRuntimeTests.tearDown

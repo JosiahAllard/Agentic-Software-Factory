@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib import machinesetup as M
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.config import user as kuser
@@ -47,6 +48,7 @@ class TaskLine(unittest.TestCase):
     def line(self, force=False):
         return W.task_line('C:\\repo', 'demo', self.TOOL, force=force, pythonw=PYW)
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_the_program_is_the_base_pythonw_and_the_carrier_comes_first(self):
         line = self.line()
         self.assertTrue(line.startswith("$py = 'C:\\Py\\pythonw.exe'; "), line)
@@ -102,6 +104,7 @@ class RemovedExport(unittest.TestCase):
         task = sweep_task('demo', os.path.join(self.root, 'not-hex-name'), 'C:\\repo')
         self.assertIsNone(W.removed_export(task, self.root))
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_case_and_slashes_do_not_matter(self):
         kit = os.path.join(self.root, GONE).upper().replace('\\', '/')
         self.assertEqual(W.removed_export(sweep_task('demo', kit, 'C:\\repo'), self.root), GONE)

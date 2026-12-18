@@ -12,18 +12,21 @@ import tempfile
 import unittest
 import uuid
 
-from optional.bridge import registry
-from optional.bridge.core.messages import DeliveryError, MessageIntent, SenderAuthority
-from optional.bridge.core.owner import OwnerControls
-from optional.bridge.core.pairing import PairingError
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.leader import ServiceLeader
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge import registry
+    from optional.bridge.core.messages import DeliveryError, MessageIntent, SenderAuthority
+    from optional.bridge.core.owner import OwnerControls
+    from optional.bridge.core.pairing import PairingError
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.leader import ServiceLeader
 from tests.bridge.test_dispatch import TestAdapter
 from tests.bridge.test_pairing import chat
 
 OWNER_REFUSED = {('codex', 'codex')}
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ServedPairs(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-host-pairs-')

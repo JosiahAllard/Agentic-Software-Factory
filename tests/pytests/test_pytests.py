@@ -23,8 +23,10 @@ import time
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.config import ConfigError, load as load_config
 from kitlib.proc import job as job_mod
+from kitlib.proc import process
 from kitlib.platform.windows import shield as pid_shield
 from kitlib.platform.windows import win32
 from kitlib.pytests import child, runner
@@ -43,24 +45,23 @@ _spec.loader.exec_module(cli)
 RED = re.compile(r'(?i)\bfail')
 
 
-def alive(pid):
-    """Whether process `pid` is running. Test-only: the runner itself never looks a pid up."""
-    import ctypes
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    k.OpenProcess.restype = ctypes.c_void_p
-    h = k.OpenProcess(0x00100000 | 0x1000, False, pid)   # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    try:
-        return k.WaitForSingleObject(ctypes.c_void_p(h), 0) == 0x102      # WAIT_TIMEOUT
-    finally:
-        k.CloseHandle(ctypes.c_void_p(h))
+def named(pid):
+    """The process `pid` as (pid, creation time), read where the pid is read, so a pid reused
+    later is not taken for it; the creation time is None when it had already ended."""
+    return pid, process.proc_ctime(pid)
 
 
-def wait_dead(pid, seconds=15):
+def alive(proc):
+    """Whether the process proc (named) is running. Test-only: the runner itself never looks a
+    pid up."""
+    pid, ctime = proc
+    return ctime is not None and process.alive(pid, ctime)
+
+
+def wait_dead(proc, seconds=15):
     end = time.time() + seconds
     while time.time() < end:
-        if not alive(pid):
+        if not alive(proc):
             return True
         time.sleep(0.2)
     return False
@@ -360,7 +361,7 @@ class Timeouts(Fakes):
         self.assertIn('SHIELDED=True', out)
         self.assertEqual(out.splitlines()[-1], 'FAILED (units: test_hang)')
         with open(pidfile) as fh:
-            grandchild = int(fh.read())
+            grandchild = named(int(fh.read()))
         self.assertTrue(wait_dead(grandchild), 'the unit\'s grandchild survived the timeout kill')
         self.assertIsNone(bystander.poll(), 'the timeout kill reached a process it did not start')
 
@@ -409,6 +410,7 @@ class Timeouts(Fakes):
         self.assertIn(', TIMEOUT) ====', out)
         self.assertEqual(calls, ['TerminateJobObject'])
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_a_unit_and_what_it_starts_at_import_are_in_its_own_job(self):
         # Created suspended, assigned, then resumed - so even a process the unit starts at import
         # time is inside, and the runner (this process) is not.
@@ -464,7 +466,7 @@ class Timeouts(Fakes):
         self.assertEqual(code, 0, out)          # the tests passed; the note says what was killed
         self.assertIn('still held its output 3s after it exited; killed it', out)
         with open(pidfile) as fh:
-            self.assertTrue(wait_dead(int(fh.read())))
+            self.assertTrue(wait_dead(named(int(fh.read()))))
 
 
 class TheShield(Fakes):
@@ -472,6 +474,7 @@ class TheShield(Fakes):
     stale `taskkill /PID <n> /T /F` meant for a dead shell cannot end it - while the runner's job
     still does (TerminateJobObject: Timeouts above; KILL_ON_JOB_CLOSE: here)."""
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_a_unit_refuses_a_kill_by_its_pid(self):
         pidfile = os.path.join(self.dir, 'unit.pid')
         release = os.path.join(self.dir, 'release')
@@ -493,6 +496,7 @@ class TheShield(Fakes):
         thread.start()
         try:
             pid = int(wait_for_file(pidfile))
+            unit = named(pid)
             # The unit waits for `release` and the runner holds its handle: the pid is the unit's.
             # Both are asked without privileges: a caller whose token holds SeDebugPrivilege (the
             # hosted Windows runner's does) passes the shield's deny entry, a limit it names.
@@ -501,13 +505,14 @@ class TheShield(Fakes):
             # The killer itself, the way Claude Code runs it on a shell's pid.
             code = testutil.run_restricted('taskkill /PID %d /T /F' % pid, 60)
             self.assertNotEqual(code, 0)
-            self.assertTrue(alive(pid), 'taskkill ended the unit')
+            self.assertTrue(alive(unit), 'taskkill ended the unit')
         finally:
             with open(release, 'w') as fh:
                 fh.write('go')
             thread.join(120)
         self.assertEqual(result.get('code'), 0, result.get('out'))
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_a_unit_dies_with_its_runner(self):
         # The orphan case: nothing can end a shielded unit by its pid any more, so when the runner
         # is killed abruptly its job's KILL_ON_JOB_CLOSE must.
@@ -557,6 +562,7 @@ class TheShield(Fakes):
                                 '(SetSecurityInfo returned 5); it ran unshielded'])
         self.assertIsNone(RED.search(note[0]))       # a passing unit's note is no red line
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_a_null_dacl_is_left_alone_and_the_unit_runs_unshielded(self):
         # A NULL DACL grants everyone everything; merging the deny entry into it would leave an ACL
         # holding only that entry. GetSecurityInfo is made to report one: no ACL may be written.
@@ -605,6 +611,7 @@ class ThePidHold(Fakes):
         self.assertEqual((code, made, self.hold_lines(text)), (0, [], []), text)
         self.assertNotIn(pid_shield.HOLD_ENV, os.environ)
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_what_a_unit_starts_runs_under_the_runs_published_hold(self):
         held = pid_shield.PidHold()
         self.addCleanup(held.close)
@@ -970,6 +977,7 @@ class TheHandshake(unittest.TestCase):
     (kitlib.proc.job.Job.start with shield_unit as its before_resume). Fails if CREATE_SUSPENDED
     is dropped or the order changes."""
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_created_suspended_then_assigned_then_shielded_then_resumed(self):
         calls, spawned = [], {}
         real_close = job_mod.Job.close
@@ -1012,6 +1020,7 @@ class TheHandshake(unittest.TestCase):
         self.assertEqual(calls[-1], 'close')
         self.assertNotIn('kill', calls)
 
+    @windows_only("pytests' job, handshake, pid hold and shield are Windows only")
     def test_a_child_that_cannot_be_placed_fails_named_and_is_killed(self):
         calls = []
 

@@ -16,17 +16,21 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import WINDOWS, windows_only
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE = os.path.join(HERE, '..', '..', '..', 'optional', 'comfy')
-sys.path.insert(0, CODE)
-sys.path.insert(0, HERE)
-import comfy_gen as G  # noqa: E402
+if WINDOWS:
+    sys.path.insert(0, CODE)
+    sys.path.insert(0, HERE)
+    import comfy_gen as G  # noqa: E402
 
 
 def iso(dt):
     return G._iso(dt)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class StateFileRoundTrip(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -61,6 +65,7 @@ class StateFileRoundTrip(unittest.TestCase):
         self.assertGreater(G._last_used(G.read_state()), G._parse_iso(old))
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class EnsureRunningOwnership(unittest.TestCase):
     """The core decision: never touch a ComfyUI this tool did not start."""
 
@@ -134,6 +139,7 @@ class EnsureRunningOwnership(unittest.TestCase):
         launch.assert_not_called()
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class StopOnlyOwnPid(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -178,6 +184,7 @@ class StopOnlyOwnPid(unittest.TestCase):
         self.assertEqual(killed_pids, {42, 99})
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class CheckWhenOff(unittest.TestCase):
     """`check` must pass while ComfyUI is off but startable, or agents fall back and never start it."""
     def run_check(self, direct):
@@ -197,6 +204,7 @@ class CheckWhenOff(unittest.TestCase):
         self.assertEqual(self.run_check((None, None)), 2)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class DirectLaunchCommandIsReadOnly(unittest.TestCase):
     """No Comfy Desktop config here -> None rather than raising."""
 
@@ -207,6 +215,7 @@ class DirectLaunchCommandIsReadOnly(unittest.TestCase):
         self.assertIsNone(cwd)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class AgentOutputDir(unittest.TestCase):
     """A ComfyUI this tool starts writes its output under %AGENT_TEMP%\\comfy."""
 
@@ -240,6 +249,7 @@ class AgentOutputDir(unittest.TestCase):
             self.assertIsNone(G._agent_output_dir())
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class ComfyPaths(unittest.TestCase):
     """The state folder is in the shared temp (kitlib.config.user.shared_temp), so the owner's
     shell and every agent find the same files; with no kit library, or no shared temp, the old
@@ -289,6 +299,7 @@ class ComfyPaths(unittest.TestCase):
         self.old_paths(mod)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class MachineLockRerun(unittest.TestCase):
     """Inside another locked run comfy_gen still asks the tool for gpu; only its own re-run skips."""
 
@@ -391,6 +402,7 @@ class MachineLockRerun(unittest.TestCase):
         self.assertEqual(rel.call_args[0][0].outer, "")
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class ReleaseOnSlotEnd(unittest.TestCase):
     """cmd_release: the local-ai run's --on-release."""
 
@@ -442,6 +454,7 @@ class ReleaseOnSlotEnd(unittest.TestCase):
         stop.assert_called_once_with(manual=False)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class GeneratorOutage(unittest.TestCase):
     """A generator that is down, or drops mid-run, stops the run with a clear error (exit 2):
     never a traceback, and never an instruction to write prompts in place of outputs."""
@@ -537,6 +550,7 @@ class GeneratorOutage(unittest.TestCase):
         self.assertNotIn("GENERATOR UNAVAILABLE", err)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class SharedSessionApi(unittest.TestCase):
     """comfy_api on a session several commands share: a timed-out run takes its prompt off the
     GPU, never another command's, and same-named inputs never overwrite each other."""
@@ -596,6 +610,7 @@ class SharedSessionApi(unittest.TestCase):
         self.assertTrue(first.startswith("agent/") and first.endswith("ref.png"), first)
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class SidecarKeys(unittest.TestCase):
     """The sidecar's elapsed time is `generated_seconds`: it must not overwrite music's clip length."""
 

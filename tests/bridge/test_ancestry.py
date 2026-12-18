@@ -5,6 +5,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+from tests.platforms import windows_only
 from optional.bridge.win import ancestry
 from kitlib.platform.windows import process
 from kitlib.proc import process as face
@@ -83,11 +84,13 @@ class AncestryTests(unittest.TestCase):
         self.assertEqual(walked,expected)
         return walked
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_walk_matches_the_snapshot_walk_without_listing_the_machine(self):
         child=self.child()
         walked=self.assert_walks_agree(child.pid,process.proc_ctime(child.pid))
         self.assertEqual(walked[0],(os.getpid(),process.own_ctime()))
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_an_exited_ancestor_held_open_ends_both_walks(self):
         # middle starts a grandchild that reads the stdin pipe middle was given, prints its pid
         # and exits; this test keeps middle's handle, so middle stays openable but not running.
@@ -109,6 +112,7 @@ class AncestryTests(unittest.TestCase):
             [(middle.pid,process.proc_ctime(middle.pid))])
         self.assertEqual(self.assert_walks_agree(grandchild,creation),[])
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_a_listing_that_still_names_an_exited_ancestor_ends_the_walk_at_it(self):
         # A listing can still name a process whose exit a wait has already seen (a landing gate's
         # walk climbed from middle into this process and on to its ancestors). Here the listing
@@ -134,6 +138,7 @@ class AncestryTests(unittest.TestCase):
         self.assertEqual(process.ancestors_of(grandchild,creation,listing,limit=8),
             [(middle.pid,process.proc_ctime(middle.pid))])
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_an_exited_process_has_no_ancestry_while_a_handle_keeps_it_openable(self):
         child=self.child()
         creation=process.proc_ctime(child.pid)
@@ -143,6 +148,7 @@ class AncestryTests(unittest.TestCase):
         self.assertIsNone(ancestry._read(child.pid))
         self.assertEqual(ancestry.ancestors_of(child.pid,creation,limit=8),[])
 
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_a_process_other_than_the_recorded_one_has_no_ancestry(self):
         child=self.child()
         self.assertEqual(ancestry.ancestors_of(child.pid,process.proc_ctime(child.pid)+1,limit=8),[])

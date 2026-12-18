@@ -10,14 +10,17 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from optional.bridge.core.messages import BeforeWriteError,DeliveryError,NativeResult,SenderAuthority
-from optional.bridge.core.outbox import Outbox
-from optional.bridge.core.prompt import delivery_prompt
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.core.messages import BeforeWriteError,DeliveryError,NativeResult,SenderAuthority
+    from optional.bridge.core.outbox import Outbox
+    from optional.bridge.core.prompt import delivery_prompt
 from tests.bridge.test_dispatch import DispatchTests,TestAdapter
 
 LEGACY_SCHEMA = '\nCREATE TABLE meta(id INTEGER PRIMARY KEY CHECK(id=1),epoch INTEGER NOT NULL,last_clock REAL NOT NULL);\nINSERT INTO meta VALUES(1,0,0);\nCREATE TABLE refusals(root TEXT PRIMARY KEY,reason TEXT NOT NULL);\nCREATE TABLE messages(\n id TEXT PRIMARY KEY,root TEXT NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL,\n source_json TEXT NOT NULL,target_json TEXT NOT NULL,body TEXT NOT NULL,body_sha TEXT NOT NULL,\n expires REAL,state TEXT NOT NULL,last_confirmed TEXT NOT NULL,dispatch_epoch INTEGER,\n native_id TEXT,reply TEXT,reply_sha TEXT,reason TEXT\n);\nCREATE TABLE events(\n cursor INTEGER PRIMARY KEY AUTOINCREMENT,operation TEXT NOT NULL,state TEXT NOT NULL,epoch INTEGER NOT NULL\n);\nCREATE INDEX events_operation ON events(operation,cursor);\n'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ReplyDeliveryTests(DispatchTests):
     def setUp(self):
         super().setUp()
@@ -564,6 +567,7 @@ os._exit(31)
 from tests.bridge.test_controller import ControllerTests
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class WorkerReplyTests(ControllerTests):
     def test_authenticated_mcp_reply_reaches_original_sender_via_actual_worker_without_polling(self):
         self.controller.owner.change(self.a.reference,self.b.reference,enabled=True)

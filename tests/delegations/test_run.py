@@ -201,6 +201,7 @@ class Program(Fixture):
                                  'PSModulePath': 'C:/mods'})
         self.assertNotIn(decoy, ''.join(child.values()))
 
+    @windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
     def test_the_system_and_profile_folders_come_from_the_registry_not_the_caller(self):
         # git finds its global config through the profile names, cmd.exe is ComSpec, PowerShell
         # builds its module path from ProgramFiles: a caller's value would steer the child.
@@ -660,6 +661,7 @@ class BranchLanded(unittest.TestCase):
         self.assertIsNone(self.check())
 
 
+@windows_only('the delegation runner is Windows only by design (docs/linux-support-plan.md)')
 class RegistryEnv(unittest.TestCase):
     """registry_env: PATH, PATHEXT and PSModulePath from the registry, never the caller's."""
 

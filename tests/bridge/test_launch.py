@@ -6,10 +6,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.platforms import windows_only
 from optional.bridge.win.transport import run_worker
 
 
 class LaunchTests(unittest.TestCase):
+    @windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
     def test_actual_owned_worker_disables_bytecode_even_when_isolated_python_ignores_environment(self):
         with tempfile.TemporaryDirectory(prefix='bridge-launch-') as folder:
             root=Path(folder)

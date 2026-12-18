@@ -777,9 +777,9 @@ private folder; `<out>-input.json` follows the half profiles, see "Configuration
 
 This port was checked on Linux only, with a ctypes shim and no Win32, so nothing was run on
 Windows:
-- `tests/bridge`: 425 tests, of which 159 pass on Linux. The 266 that fail all open real pipes,
-  tokens or processes, and they are exactly the tests that failed the same way on the source
-  branch. Checked after merging step 9: there are no other new failing ids.
+- `tests/bridge`: 643 tests, of which 164 run and pass on Linux. The other 479 open real pipes,
+  tokens or processes, and are marked Windows only, so they skip on Linux (the bridge is Windows
+  only by design: docs/linux-support-plan.md); none fails.
 - `tests/platform/test_pipe.py`: 10 tests; the 9 Windows-only ones skip on Linux.
 - `tests/ident`: 7 tests, all passing on Linux.
 - The bridge part of the conformance suite runs for Claude and for Codex: 4 tests each. 3 pass

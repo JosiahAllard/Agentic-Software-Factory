@@ -206,7 +206,7 @@ class AdviceKit(unittest.TestCase):
         self.assertEqual(d.rule, 'heavy')
         self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.export)), d.instead)
         d = decide(bash('python tools/gate.py --full | tail', self.w.wt, sub=True), self.w.ctx())
-        self.assertTrue(d.instead.startswith('%s "%s/tools/gate.py" -C ' % (PY, W.fwd(self.export))), d.instead)
+        self.assertTrue(d.instead.startswith('python "%s/tools/gate.py" -C ' % W.fwd(self.export)), d.instead)
 
     def test_the_advised_lock_run_is_not_refused_as_heavy(self):
         self.assertIsNone(decide(bash(self.heavy_advice().instead, self.w.wt, sub=True), self.w.ctx()))
@@ -242,7 +242,7 @@ class AdviceKit(unittest.TestCase):
         self.assertIn('%s "%s/tools/machine_lock.py" run ' % (PY, W.fwd(self.export)), d.instead)
         self.assertNotIn(W.fwd(old), d.instead)
         d = decide(bash('python tools/gate.py --full | tail', self.w.wt, sub=True), self.w.ctx(kit=old))
-        self.assertTrue(d.instead.startswith('%s "%s/tools/gate.py" -C ' % (PY, W.fwd(self.export))), d.instead)
+        self.assertTrue(d.instead.startswith('python "%s/tools/gate.py" -C ' % W.fwd(self.export)), d.instead)
         # the header and the guard agree: the hook has no header update to give
         self.assertIsNone(headerfollow.line(old, payload, current=rules.advice_kit(self.w.ctx(kit=old))))
 

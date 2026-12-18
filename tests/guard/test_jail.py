@@ -1156,7 +1156,7 @@ class LanderMainCheckout(MainGit):
         # a repository whose .kit.json does not let the lander write its main checkout: the cause is
         # roles.lander.edit_main_checkout, and the refusal says so (fetch: the jail; merge: main history)
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" fetch origin main' % self.main, 'write-jail'),
                            ('git -C "%s" fetch origin' % self.main, 'write-jail'),
                            ('git -C "%s" merge --ff-only origin/main' % self.main, 'git-main-history')):
@@ -1171,7 +1171,7 @@ class LanderMainCheckout(MainGit):
         # every landing form is refused until the role is set, so the role is named first: a refusal
         # that named the arguments would offer an Instead that is refused too
         self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
-        kit = 'python -m json.tool "%s/.kit.json"' % self.main
+        kit = '%s -m json.tool "%s/.kit.json"' % (PY, self.main)
         for text, rule in (('git -C "%s" merge feature' % self.main, 'git-main-history'),
                            ('git -C "%s" merge --no-ff origin/main' % self.main, 'git-main-history'),
                            ('git -C "%s" fetch --all' % self.main, 'write-jail'),

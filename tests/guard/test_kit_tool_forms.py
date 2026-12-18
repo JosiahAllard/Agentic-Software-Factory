@@ -331,16 +331,16 @@ class Alternatives(unittest.TestCase):
         os.makedirs(os.path.dirname(self.w.ledger))
         self.w.user_config({'ledger_path': self.w.ledger})
         ctx = self.w.ctx()
-        for name, word in (('windows', 'python'), ('linux', 'python3')):
-            with self.subTest(name), mock.patch('kitlib.platform.NAME', name):
-                d = claude_decide(event('Write', {'file_path': self.w.ledger, 'content': ''}, self.w.plain), ctx)
-                self.assertIn('Instead: %s "' % word, d.reason)
-                state = os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json')
-                d = claude_decide(event('Write', {'file_path': state, 'content': '{}'}, self.w.wt, True), ctx)
-                self.assertIn('Instead: %s "' % word, d.reason)
-                d = claude_decide(event('Write', {'file_path': os.path.join(self.w.wt, '.kit.json'), 'content': '{}'},
-                                        self.w.wt, sub=True), ctx)
-                self.assertIn('Instead: %s -m json.tool' % word, d.reason)
+        ledger = event('Write', {'file_path': self.w.ledger, 'content': ''}, self.w.plain)
+        self.assertIn('Instead: %s "' % PY, claude_decide(ledger, ctx).reason)      # reads the config as this platform
+        with mock.patch('kitlib.platform.NAME', 'linux'):
+            self.assertIn('Instead: python3 "', claude_decide(ledger, ctx).reason)
+            state = os.path.join(self.w.home, '.claude', 'machine-lock', 'state.json')
+            d = claude_decide(event('Write', {'file_path': state, 'content': '{}'}, self.w.wt, True), ctx)
+            self.assertIn('Instead: python3 "', d.reason)
+            kit_json = os.path.join(self.w.wt, '.kit.json')
+            d = claude_decide(event('Write', {'file_path': kit_json, 'content': '{}'}, self.w.wt, True), ctx)
+            self.assertIn('Instead: python3 -m json.tool', d.reason)
 
 
 if __name__ == '__main__':

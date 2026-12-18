@@ -106,14 +106,23 @@ def blocked_on_error(v, rules):
         v, ', '.join(BLOCKED_ON_PLAIN), ', '.join(p + '<name>' for p in BLOCKED_ON_PREFIXES)))
 
 
+def other_store_item(name):
+    """(repo, id) of an `item:` name written `<repo>:<ID>`, else None: `item:` names only this
+    store's records, and an item in another repo's store is a `record:` condition. Both parts are
+    conditions.py's rules (the `record` form parses)."""
+    repo, sep, rid = name.partition(':')
+    if not sep or condmod.parse(RECORD_END % (repo, rid)) is None:
+        return None
+    return repo, rid
+
+
 def _other_store(name, rules):
-    """The pointer for an `item:<repo>:<ID>` name, '' for any other: `item:` names only this
-    store's records, and an item in another repo's store is a `record:` condition. The repo is
-    conditions.py's rule (the `record` form parses), the id this store's."""
-    repo, _, rid = name.partition(':')
-    if not rules.id_re.match(rid) or condmod.parse(RECORD_END % (repo, rid)) is None:
+    """The pointer for an `item:<repo>:<ID>` name whose id is this store's shape, '' for any
+    other."""
+    parts = other_store_item(name)
+    if parts is None or not rules.id_re.match(parts[1]):
         return ''
-    return ('; an item in another repo\'s store is `%s`' % (OTHER_STORE_HOLD % (repo, rid)))
+    return ('; an item in another repo\'s store is `%s`' % (OTHER_STORE_HOLD % parts))
 
 
 # --- hold citations (a hold cites the ruling, question or item it waits on, or it is void) --------

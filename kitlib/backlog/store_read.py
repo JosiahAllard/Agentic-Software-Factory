@@ -148,7 +148,8 @@ def dangling_items(by_id):
                                         '--reason "<why>"`; if it lives in another repo\'s '
                                         'store, hold on `%s`'
                                         % (m, r.id, m, rmod.OTHER_STORE_HOLD
-                                           % ('<repo>', m[len('item:'):]))))
+                                           % (rmod.other_store_item(m[len('item:'):])
+                                              or ('<repo>', m[len('item:'):])))))
     return out
 
 

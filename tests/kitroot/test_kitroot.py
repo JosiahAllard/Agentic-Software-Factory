@@ -8,10 +8,10 @@ from unittest import mock
 
 from kitlib import kitroot, platform
 from tests import gitfixture
+from tests.platforms import windows_only
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-JUNCTIONS = hasattr(__import__('_winapi'), 'CreateJunction')
 
 
 class Root(unittest.TestCase):
@@ -62,7 +62,7 @@ class LockTool(unittest.TestCase):
             self.assertEqual(tool.replace(os.sep, '/').split('/')[-2:], ['tools', 'machine_lock.py'])
 
 
-@unittest.skipUnless(JUNCTIONS, 'needs NTFS junctions (_winapi.CreateJunction)')
+@windows_only('a junction needs Windows')
 class LockToolThroughAJunction(unittest.TestCase):
     """A kitlib reached through a junction: a copy of kitroot.py in `real/kitlib`, loaded from its
     file under another spelling, as a module imported through the link is."""

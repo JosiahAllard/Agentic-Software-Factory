@@ -17,6 +17,7 @@ from kitlib import machinesetup as M
 from kitlib.machinesetup import extras
 from kitlib.config import user as kuser
 from tests.home import PM_REPO_FENCE_ENV
+from tests.platforms import windows_only
 from tests.machinesetup import test_machinesetup as T
 
 
@@ -242,7 +243,7 @@ class Init(T.Base):
         self.assert_refused_untouched(out, code, local_temp)
         self.assertEqual(self.host.env['AGENT_TEMP'], local_temp)
 
-    @unittest.skipUnless(hasattr(__import__('_winapi'), 'CreateJunction'), 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_a_folder_through_a_junction_into_a_repo_refuses(self):
         import _winapi
         repo = os.path.join(self.root, 'repo')

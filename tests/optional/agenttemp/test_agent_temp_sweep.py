@@ -15,8 +15,6 @@ from unittest import mock
 from tests.platforms import windows_only
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# Short-circuit: _winapi imports on Windows only, so it is never imported elsewhere.
-HAVE_CREATE_JUNCTION = os.name == 'nt' and hasattr(__import__('_winapi'), 'CreateJunction')
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'optional', 'agenttemp'))
 import agent_temp_sweep as S  # noqa: E402
 from kitlib.config import user as kuser  # noqa: E402
@@ -170,7 +168,7 @@ class Sweep(Case):
         self.assertTrue(os.path.isdir(cwd))
 
     @windows_only('a junction needs Windows')
-    @unittest.skipUnless(HAVE_CREATE_JUNCTION, 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_a_link_is_removed_never_its_target(self):
         import _winapi
         target = os.path.join(self.tmp, 'keep')
@@ -432,7 +430,7 @@ class SessionDirs(Case):
         _winapi.CreateJunction(target, link)
         self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))   # the junction, not its target
 
-    @unittest.skipUnless(hasattr(__import__('_winapi'), 'CreateJunction'), 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_a_junction_above_dir_into_a_repo_is_refused(self):
         # dir is no link itself, but a folder above it is a junction into a git checkout: by its
         # text the walk-up finds no .git; by its real path it does.
@@ -446,7 +444,7 @@ class SessionDirs(Case):
             S.sweep(d, 3, apply=True, now=LATER, home=self.home, lister=procs())
         self.assertTrue(os.path.isfile(os.path.join(repo, 'src', 'temp', 'old.txt')))
 
-    @unittest.skipUnless(hasattr(__import__('_winapi'), 'CreateJunction'), 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_a_junction_above_dir_into_home_or_the_config_folder_is_refused(self):
         self.junction(os.path.join(self.tmp, 'up'), self.tmp)
         self.assertIn('home folder', S.unsafe_dir(os.path.join(self.tmp, 'up', 'home'), self.home) or '')
@@ -456,7 +454,7 @@ class SessionDirs(Case):
         self.junction(os.path.join(self.tmp, 'cfgvia'), cfg)
         self.assertIsNotNone(S.unsafe_dir(os.path.join(self.tmp, 'cfgvia', 'temp'), self.home))
 
-    @unittest.skipUnless(hasattr(__import__('_winapi'), 'CreateJunction'), 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_nothing_outside_dir_is_touched(self):
         import _winapi
         outside = os.path.join(self.tmp, 'outside')
@@ -777,7 +775,7 @@ class UserTemp(Case):
             self.assertEqual(kuser.locate(self.home).state, kuser.UNMOVED)
             self.assertIn('machine config folder', S.second_root_unsafe(under, self.home) or '')
 
-    @unittest.skipUnless(hasattr(__import__('_winapi'), 'CreateJunction'), 'a junction needs Windows')
+    @windows_only('a junction needs Windows')
     def test_a_second_root_that_is_a_link_or_under_one_is_refused(self):
         import _winapi
         target = os.path.join(self.tmp, 'target')

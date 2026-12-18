@@ -19,12 +19,13 @@ import time
 import unittest
 from unittest import mock
 
-from tests.platforms import windows_only
+from tests.platforms import WINDOWS, windows_only
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CODE = os.path.join(HERE, '..', '..', '..', 'optional', 'comfy')
-sys.path.insert(0, CODE)
-import comfy_gen as G  # noqa: E402
+if WINDOWS:
+    sys.path.insert(0, CODE)
+    import comfy_gen as G  # noqa: E402
 
 RID = "r-20261104T120000Z-abc123"
 
@@ -33,8 +34,10 @@ def ago(seconds):
     return G._iso(G._now() - datetime.timedelta(seconds=seconds))
 
 
+@windows_only('comfy_gen is Windows only by design (docs/comfy-mcp.md)')
 class Tmp(unittest.TestCase):
-    """A state folder and a Comfy Desktop config folder of the test's own."""
+    """A state folder and a Comfy Desktop config folder of the test's own. Every test class here
+    but RealKill derives from it, and so carries its marker."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

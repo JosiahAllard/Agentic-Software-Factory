@@ -102,7 +102,8 @@ What it does, in order (`kitlib/tooldeps/linuxvm.py`):
    ssh's BatchMode makes a missing key fail at once rather than prompt, and a refused key or host
    key fails the run at once.
 3. Syncs a commit, never the working tree: `<rev>` (default HEAD) through
-   `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own.
+   `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own, then `git init` and
+   one commit there, so the folder is a git work tree.
 4. Runs the command there over ssh: the script goes to `bash -s` on ssh's stdin, so a command's
    length has no local ssh argument limit (Git's ssh cuts an argument at about 8k characters; the
    VM's kernel still caps one exec argument at 128 KiB). Each word after `--` is one word on the

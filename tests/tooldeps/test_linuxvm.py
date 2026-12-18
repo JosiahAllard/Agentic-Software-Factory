@@ -602,7 +602,12 @@ class GuestArgv(unittest.TestCase):
         (gargv, gkw, git), (sargv, skw, _tar) = slot.starts
         self.assertEqual(gargv, ['git', 'archive', '--format=tar', SHA])
         self.assertEqual((gkw['cwd'], gkw['stdout']), ('C:/w', subprocess.PIPE))
-        self.assertEqual(sargv[-1], linuxvm.sync_remote('s1'))
+        self.assertEqual(sargv[-1], linuxvm.sync_remote('s1', SHA))
+        text = sargv[-1]
+        order = [text.index(w) for w in ('tar -xf', ' git init', ' add -Af', ' commit ')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('&& git init', text)
+        self.assertIn('.invalid', text)
         self.assertIs(skw['stdin'], git.stdout)
         git.stdout.close.assert_called_once_with()
 

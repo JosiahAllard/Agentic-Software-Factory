@@ -4,6 +4,7 @@ reason a python whose code the guard does not read is refused with (docs/guard-r
 "Parsing" and "Kit paths in advice")."""
 import json
 import os
+import tempfile
 import time
 import unittest
 
@@ -32,10 +33,21 @@ class RunDir(unittest.TestCase):
         # a subexpression's command is read too (Get-Location in `(Get-Location)`): take the outer one
         return [cm.invocation(c) for c in parsed.commands if c.text == text][0]
 
+    def real_folders(self):
+        """A command's folder w, holding sub, and a workdir m: real folders, by their real path."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = os.path.realpath(tmp.name)
+        here, there = os.path.join(root, 'w'), os.path.join(root, 'm')
+        os.makedirs(os.path.join(here, 'sub'))
+        os.makedirs(there)
+        return here, there
+
     def test_the_workdir_is_where_the_program_runs(self):
-        # absolute folders of the platform: the command's folder and the workdir (on Linux not a
-        # one-letter top folder, which sp_workdir_unplaceable reads as Git Bash's /c/x spelling)
-        here, there = ('C:\\w', 'C:\\m') if WINDOWS else ('/w', '/main')
+        # absolute folders of the platform: the command's folder and the workdir. On Linux run_dir
+        # gives a workdir's real path, None when no such folder exists (cdtrack.chdir_real), so
+        # the folders are real ones
+        here, there = ('C:\\w', 'C:\\m') if WINDOWS else self.real_folders()
         inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory %s" % there, here)
         self.assertEqual(os.path.normcase(cm.run_dir(inv)), os.path.normcase(there))
         inv = self.inv("Start-Process git -ArgumentList 'status' -WorkingDirectory sub", here)

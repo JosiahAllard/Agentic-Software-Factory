@@ -473,6 +473,51 @@ class ResourceExclusion(unittest.TestCase):
         self.assertEqual((e2["resource"], e2["priority"]), (None, None))
 
 
+class Successor(unittest.TestCase):
+    """book(succeeds=): a run that takes over a run its process holds (a landing's second
+    booking, docs/lock-api.md) is planned first, on its predecessor's slots and resource, only
+    while that predecessor is held (or bg) by the same pid; else it plans as any other."""
+
+    def setUp(self):
+        self.L = lay.derive(lay.fake_hardware(threads=8, smt=2, gpus=0))   # 4 cpu slots
+
+    def entries(self, pred=None, **succ):
+        p = holder("r-p", [0], NOW - 100, 1000)
+        p.update(resource=LAND, priority="land", pid=7)
+        p.update(pred or {})
+        return [p, land("r-w", 1, 100, 2, pid=8),
+                land("r-s", 4, 100, 3, **dict(dict(succeeds="r-p", pid=7), **succ))]
+
+    def plan(self, es):
+        return qm.plan(self.L, {"ticket": 9, "entries": es}, now=NOW)[0]
+
+    def test_it_plans_first_on_its_predecessors_slots_and_resource(self):
+        es = self.entries()
+        q = {"ticket": 9, "entries": es}
+        self.assertIs(qm.predecessor(q, es[2]), es[0])
+        same = self.entries({"ctime": 5}, ctime=5)                  # its own process's ctime
+        self.assertIs(qm.predecessor({"ticket": 9, "entries": same}, same[2]), same[0])
+        self.assertTrue(qm.own_turn(q, es[2]))
+        got = self.plan(es)
+        self.assertTrue(got["r-s"]["now"], got["r-s"])
+        self.assertEqual(got["r-s"]["cores"], [0, 1, 2, 3])
+        self.assertFalse(got["r-w"]["now"])          # the resource stays with the landing
+        self.assertLess(got["r-s"]["position"], got["r-w"]["position"])
+        self.assertEqual(qm.resource_holders(q, es[2]), [])
+        self.assertEqual([x["id"] for x in qm.resource_holders(q, es[1])], ["r-p"])
+
+    def test_no_live_predecessor_of_its_pid_plans_it_as_any_other(self):
+        for case in ({"succ": {"succeeds": "r-gone"}}, {"pred": {"state": "waiting"}},
+                     {"pred": {"pid": 9}}, {"succ": {"succeeds": "r-s"}},
+                     {"pred": {"ctime": 5}, "succ": {"ctime": 6}}):     # its pid reused
+            with self.subTest(case=case):
+                es = self.entries(case.get("pred"), **case.get("succ", {}))
+                q = {"ticket": 9, "entries": es}
+                self.assertIsNone(qm.predecessor(q, es[2]))
+                self.assertFalse(qm.own_turn(q, es[2]))
+                self.assertFalse(self.plan(es)["r-s"]["now"])
+
+
 class WaitCause(unittest.TestCase):
     """plan's why and by: what kept each waiting entry from starting now, read at its first
     planned time; None for an entry planned now. wait_cause: one look's cause in acquire."""

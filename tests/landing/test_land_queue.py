@@ -20,6 +20,7 @@ import kitlib.config as kconfig
 from kitlib.gate import result, runner
 from kitlib.landing import lander as land
 from kitlib.lock import queue as lockqueue
+from kitlib.lock import run_end
 from kitlib.lock.store import EXIT_USAGE, LockError
 from kitlib.records import place
 from tests import testutil
@@ -264,6 +265,39 @@ class FirstComeFirstServed(QueueCase):
         self.assertEqual(land.queue_key(self.lock().common),
                          land.queue_key(land.landing.LandingLock(os.path.join(wt, 'feature')).common))
         self.assertNotEqual(self.key(), land.queue_key(land.landing.LandingLock(other.root).common))
+
+
+STOP_WAIT_S = 40       # the stopped landing's --wait: it ends well before, or it ignored the stop
+
+
+class StopAtTheLockFile(QueueCase):
+    def test_a_stop_asked_while_waiting_at_the_lock_file_ends_it_not_run(self):
+        # The lock file held by hand (a staging advance or a manual hold): the landing holds its
+        # machine-lock run and waits there. `machine_lock.py stop <run>` ends it within a few
+        # looks, not after its --wait. Red before: take() never read the stop request.
+        _, tip = self.branch('feature', {'a.py': 'a\n'})
+        held = self.lock().take(['kit/other'])
+        self.addCleanup(lambda: self.lock().read() and self.lock().release(held['token']))
+        results, said = {}, []
+        t = threading.Thread(target=lambda: results.__setitem__('a', self.lander(
+            BRANCH, self.main, tip, wait_s=STOP_WAIT_S, poll_s=0.05, say=said.append).run()))
+        t.start()
+        self.addCleanup(t.join, HANG_S)
+        self.until(lambda: waited(said), 'kit/feature waits at the landing lock file')
+        [e] = self.queued(BRANCH)
+        self.assertEqual(e['state'], 'held')
+        self.assertTrue(run_end.request_stop(self.store, e['id'], 'test'))
+        t.join(STOP_WAIT_S / 2)                 # its --wait running out is not the stop
+        self.assertFalse(t.is_alive(), said)
+        out = results['a']
+        self.assertEqual(out.lines, ['NOT RUN: run %s was asked to stop while it waited for the '
+                                     'landing lock; nothing was changed' % e['id']])
+        self.assertEqual(self.entries(), [])
+        [h] = [h for h in self.store.history_records(1) if h.get('id') == e['id']]
+        self.assertEqual((h['how'], h['code']), ('cancelled', 1))
+        self.assertEqual(self.lock().read()['token'], held['token'])     # never its to take
+        self.lock().release(held['token'])
+        self.assert_untouched(out, 1)
 
 
 class GoneHolder(QueueCase):

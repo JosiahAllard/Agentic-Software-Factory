@@ -267,6 +267,9 @@ class FirstComeFirstServed(QueueCase):
         self.assertNotEqual(self.key(), land.queue_key(land.landing.LandingLock(other.root).common))
 
 
+STOP_WAIT_S = 40       # the stopped landing's --wait: it ends well before, or it ignored the stop
+
+
 class StopAtTheLockFile(QueueCase):
     def test_a_stop_asked_while_waiting_at_the_lock_file_ends_it_not_run(self):
         # The lock file held by hand (a staging advance or a manual hold): the landing holds its
@@ -275,14 +278,17 @@ class StopAtTheLockFile(QueueCase):
         _, tip = self.branch('feature', {'a.py': 'a\n'})
         held = self.lock().take(['kit/other'])
         self.addCleanup(lambda: self.lock().read() and self.lock().release(held['token']))
-        results = {}
-        t, said = self.waiter(results, 'a', BRANCH, tip)
+        results, said = {}, []
+        t = threading.Thread(target=lambda: results.__setitem__('a', self.lander(
+            BRANCH, self.main, tip, wait_s=STOP_WAIT_S, poll_s=0.05, say=said.append).run()))
+        t.start()
+        self.addCleanup(t.join, HANG_S)
         self.until(lambda: waited(said), 'kit/feature waits at the landing lock file')
         [e] = self.queued(BRANCH)
         self.assertEqual(e['state'], 'held')
         self.assertTrue(run_end.request_stop(self.store, e['id'], 'test'))
-        t.join(HANG_S)
-        self.assertFalse(t.is_alive())
+        t.join(STOP_WAIT_S / 2)                 # its --wait running out is not the stop
+        self.assertFalse(t.is_alive(), said)
         out = results['a']
         self.assertEqual(out.lines, ['NOT RUN: the machine lock did not give the landing its turn: '
                                      'run %s was cancelled by stop while it waited for the landing '

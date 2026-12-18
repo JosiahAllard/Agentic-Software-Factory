@@ -101,6 +101,7 @@ class AfterReboot(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self)
         machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
 

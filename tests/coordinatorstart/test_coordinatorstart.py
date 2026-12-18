@@ -15,6 +15,7 @@ from kitlib.host.registry import PLUGIN_NAME
 from kitlib.lock import api
 from kitlib.records import landing
 from tests.home import machine_config
+from tests.launcher.fakes import windows_text
 from tests.lock.helpers import OWNER, StoreCase
 from tests.platform import fakeproc
 from tests.realgit import real_git
@@ -268,6 +269,9 @@ class RunTest(unittest.TestCase):
 
 
 class OthersTest(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
+
     def procs(self):
         rc = '"C:/tools/claude.exe" --remote-control "%s" -n x'
         return [proc(1, 0, "claude.exe", rc % "alpha-coordinator-a2-r5", created="2026-10-06T08:00"),

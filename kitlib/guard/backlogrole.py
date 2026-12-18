@@ -164,7 +164,7 @@ def role_run(event, ctx, cmd, inv, cwd, role):
         return rules.refuse(ROLE_RULE, role, '`%s`: the guard does not know the option %s (argparse may take a prefix '
                             'for a longer option), so it sorted the run as the strictest it could be: write each '
                             'option in full. Its options:' % (rules.bare(cmd), ', '.join('`%s`' % o for o in argv.odd)),
-                            'python %s %s--help' % (rules.kit_tool(ctx, TOOL), argv.verb + ' ' if argv.verb else ''))
+                            '%s %s--help' % (rules.run_tool(ctx, TOOL), argv.verb + ' ' if argv.verb else ''))
     if decided:
         unread = ', '.join(['`%s`' % t for t, ok in pairs if ok is not True] + ['`%s`' % o for o in argv.odd])
         return rules.refuse(ROLE_RULE, role, '%s. The guard cannot read %s (computed, or a word that can split), so it '
@@ -193,7 +193,7 @@ def session_form(ctx, cmd, argv, here):
     verb and record (<ID> when none reads as one), the rest of its words left to the session."""
     root = _root(cmd, here, argv)
     rid = argv.rid if isinstance(argv.rid, str) and re.match(r'^[\w.-]+$', argv.rid) else '<ID>'
-    return 'python %s -C %s %s %s %s' % (rules.kit_tool(ctx, TOOL), rules.quote(rules.fwd(root)) if root else
+    return '%s -C %s %s %s %s' % (rules.run_tool(ctx, TOOL), rules.quote(rules.fwd(root)) if root else
                                           '<worktree>', argv.verb or '<verb>', rid, REST)
 
 
@@ -232,7 +232,7 @@ def hub_writer_code(event, ctx, cmd, inv, role):
                         'runs it; no agent session does. Let the hub file a bound question\'s answer (any other '
                         'record write is tools/backlog.py\'s verb):'
                         % (rules.hub_line(rules.bare(cmd)), how),
-                        'python %s %s' % (rules.kit_tool(ctx, 'hub'), HUB_FILE))
+                        '%s %s' % (rules.run_tool(ctx, 'hub'), HUB_FILE))
 
 
 def backlog_code(event, ctx, cmd, inv, role):
@@ -261,7 +261,7 @@ def backlog_code(event, ctx, cmd, inv, role):
     return rules.refuse(RAW_RULE, role, '`%s` %s: code that reaches the backlog\'s library skips tools/backlog.py '
                         'and its role check, so it is a raw write (kitlib/backlog/roles.py). Run the tool\'s '
                         'verb:' % (rules.hub_line(rules.bare(cmd)), how),
-                        'python %s -C <worktree> <verb> <arguments>' % rules.kit_tool(ctx, TOOL))
+                        '%s -C <worktree> <verb> <arguments>' % rules.run_tool(ctx, TOOL))
 
 
 def c_code(inv):
@@ -527,7 +527,7 @@ LANDED_INSTEAD = ('hand the run to your caller: a session started in a linked wo
 def literal_form(ctx):
     """The alternative to a run the guard cannot judge: the tool itself, its words literal (the
     reason ends with LITERAL_WHY; the alternative is the bare command)."""
-    return 'python %s -C <worktree> <verb> <arguments>' % rules.kit_tool(ctx, TOOL)
+    return '%s -C <worktree> <verb> <arguments>' % rules.run_tool(ctx, TOOL)
 
 
 def script_file(event, ctx, cmd, inv, cwd, role):
@@ -1001,7 +1001,7 @@ def store_ref_write(event, ctx, cmd, inv, cwd, role):
     return rules.refuse(RAW_RULE, role, '`%s` %s. Records are written only through tools/backlog.py (its '
                         'compare-and-swap and its role check), so a direct ref write is a raw write, which no agent '
                         'session makes (kitlib/backlog/roles.py). Run the tool\'s verb:' % (rules.bare(cmd), what),
-                        'python %s -C <worktree> <verb> <arguments>' % rules.kit_tool(ctx, TOOL))
+                        '%s -C <worktree> <verb> <arguments>' % rules.run_tool(ctx, TOOL))
 
 
 # ---------------------------------------------------------------- a folder store's records
@@ -1040,7 +1040,7 @@ def raw_edit(event, ctx, target, role, what):
                         'only through tools/backlog.py and its role check, so an edit there is a raw write, which no '
                         'agent session makes (kitlib/backlog/roles.py). Run the tool\'s verb:'
                         % (what, rules.fwd(folder), store),
-                        'python %s -C %s <verb> <arguments>' % (rules.kit_tool(ctx, TOOL), rules.quote(top)))
+                        '%s -C %s <verb> <arguments>' % (rules.run_tool(ctx, TOOL), rules.quote(top)))
 
 
 def audit_edit(event, ctx, target, role, what):
@@ -1057,4 +1057,4 @@ def audit_edit(event, ctx, target, role, what):
     return rules.refuse(AUDIT_RULE, role, '%s: %s is the backlog\'s audit log, which only tools/backlog.py appends '
                         'to, after its own writes; no session but the owner\'s writes there. Make the change '
                         'through the tool, which logs it:' % (what, rules.fwd(folder)),
-                        'python %s -C <worktree> <verb> <arguments>' % rules.kit_tool(ctx, TOOL))
+                        '%s -C <worktree> <verb> <arguments>' % rules.run_tool(ctx, TOOL))

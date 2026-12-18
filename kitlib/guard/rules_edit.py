@@ -7,6 +7,7 @@ import os
 import re
 from kitlib.host import agentname
 from kitlib import config as kconfig
+from kitlib import kitroot
 from kitlib.config import user as kuser
 from kitlib.content import generated
 from kitlib.git import repo
@@ -19,8 +20,8 @@ from .design_first import design_first
 from . import modes
 from . import paths
 from . import shell as sh
-from .rules_base import (ASK, LEDGER_GLOB_CHARS, UNPLACED, agent_session, bare, fwd, is_owner_session, kit_tool,
-                         lock_tool, own_worktree, quote, refuse, subagent, tag)
+from .rules_base import (ASK, LEDGER_GLOB_CHARS, UNPLACED, agent_session, bare, fwd, is_owner_session,
+                         own_worktree, quote, refuse, run_lock, run_tool, subagent, tag)
 from .rules_owner import hub_real, hub_secret_edit, hub_session
 from .rules_run import is_root
 from .rules_gitcore import (GIT_LONG_VALUES, _canon_long, _opts, clean_dry_run, git_call_judged, restore_index_only,
@@ -556,9 +557,9 @@ def git_every_path(sub, short, longs):
 
 def ledger_instead(ctx, kind):
     if kind == 'log':
-        return ('python %s add --repo <repo> --prov <prov> --q "<question>" --a "<answer>" '
-                '--decides "<what it decides>" --source "<source>"' % kit_tool(ctx, 'ledger'))
-    return 'python %s conflicts --repo <repo> --topic "<topic>" --key <key> --text "<rule>"' % kit_tool(ctx, 'ledger')
+        return ('%s add --repo <repo> --prov <prov> --q "<question>" --a "<answer>" '
+                '--decides "<what it decides>" --source "<source>"' % run_tool(ctx, 'ledger'))
+    return '%s conflicts --repo <repo> --topic "<topic>" --key <key> --text "<rule>"' % run_tool(ctx, 'ledger')
 
 
 STANDING_WHY = {
@@ -583,7 +584,7 @@ def ledger_rule(event, ctx, target, role, what, stand_in=False, unread=True):
         return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the '
                       'guard cannot tell where the rulings ledger is and refuses every subagent write. The owner '
                       'fixes it.' % (what, ctx.config_location().display(), broken),
-                      'python -m json.tool %s' % quote(ctx.config_location().path))
+                      '%s -m json.tool %s' % (kitroot.python(), quote(ctx.config_location().path)))
     kind = ledger_kind(ctx, target, above=not stand_in and ledger_wide_binds(event, ctx)) if target else None
     if kind is None:
         return ledger_unread(ctx, role, what) if unread else None
@@ -602,11 +603,11 @@ def ledger_unread(ctx, role, what):
     if role == 'subagent':
         return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the guard cannot tell where '
                       'the rulings ledger is and refuses every subagent write. The owner fixes '
-                      'it.' % (what, loc.display(), why), 'python -m json.tool %s' % quote(loc.path))
+                      'it.' % (what, loc.display(), why), '%s -m json.tool %s' % (kitroot.python(), quote(loc.path)))
     return refuse('ledger', role, '%s: the machine config %s is broken (%s), so the guard cannot tell where the '
                   'rulings ledger is, so every write of this session needs the owner\'s yes until it is fixed (only '
                   'ledger.py writes the ledger, and it refuses while the config is broken). To read the machine '
-                  'config:' % (what, loc.display(), why), 'python -m json.tool %s' % quote(loc.path), kind=ASK)
+                  'config:' % (what, loc.display(), why), '%s -m json.tool %s' % (kitroot.python(), quote(loc.path)), kind=ASK)
 
 
 def ledger_what(what):
@@ -637,7 +638,7 @@ def lock_state(event, ctx, target, role, what):
         return None
     return refuse('lock-state', role, '%s edits the machine lock\'s state, which only the lock tool writes, under its own '
                   'mutex. Ask the owner when the state looks wrong. To see it:' % what,
-                  'python %s status' % lock_tool(ctx))
+                  '%s status' % run_lock(ctx))
 
 
 WT_ADD = 'git -C %s worktree add .claude/worktrees/<slug> -b <branch>'
@@ -666,7 +667,7 @@ def pm_data_unknown(ctx, target, cwd, role, what):
         return None
     return refuse('pm-data', role, '%s: the guard cannot tell which worktree is the PM data worktree (%s), so it '
                   'refuses every subagent write. The owner fixes it. To read the machine config:'
-                  % (what, why), 'python -m json.tool %s' % quote(ctx.config_location().path))
+                  % (what, why), '%s -m json.tool %s' % (kitroot.python(), quote(ctx.config_location().path)))
 
 
 def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=None, run=None, redirect=False,
@@ -733,7 +734,7 @@ def gate_result(event, ctx, target, role, what):
                   'gate writes (gate.result); a record written by hand would tell a waiting '
                   'session a gate or a landing ended as it did not. To wait for a result:'
                   % (what, fwd(target), fwd(os.path.join(gitdir, name))),
-                  'python %s wait-result <branch> --tip <sha>' % kit_tool(ctx, 'gate'))
+                  '%s wait-result <branch> --tip <sha>' % run_tool(ctx, 'gate'))
 
 
 def _git_dir_item(target, names):
@@ -838,7 +839,7 @@ def kit_json(event, ctx, target, role, what):
     return refuse('kit-json', role, '%s: a .kit.json sets the repository\'s rules, the folders agent sessions may '
                   'write among them (guard.data_roots), and only the owner changes it (owner.paths). Ask the '
                   'coordinator to take the change to the owner. To read it:' % what,
-                  'python -m json.tool %s' % quote(target))
+                  '%s -m json.tool %s' % (kitroot.python(), quote(target)))
 
 
 MACHINE_CONFIG = 'machine-config'
@@ -913,7 +914,7 @@ def generated_file(ctx, target, role, what):
     return refuse('generated-file', role, '%s: %s is generated from %s by tools/render_content.py; a hand edit '
                   'is overwritten by the next render and fails the drift check. Edit %s, then render:'
                   % (what, rel.replace('\\', '/'), src, src),
-                  'python %s --write' % quote(os.path.join(top, 'tools', 'render_content.py')))
+                  '%s --write' % kitroot.command('render_content', kit=top))
 
 
 def session_mark(event, ctx):

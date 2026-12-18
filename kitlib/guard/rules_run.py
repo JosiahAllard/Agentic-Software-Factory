@@ -13,8 +13,8 @@ from . import commands as cm
 from . import paths
 from . import shell as sh
 from .rules_base import (PS_ALIASES, PS_COMMON_SWITCHES, PS_COMMON_VALUES, WIN_OPT_RE, advice_kit, agent_session,
-                         bare, literal_word, lock_tool, ps_args, ps_native_unsure, ps_nest_unsure, quote, refuse,
-                         same_dir, tail_word)
+                         bare, literal_word, ps_args, ps_native_unsure, ps_nest_unsure, quote, refuse,
+                         run_lock, same_dir, tail_word)
 
 # ---------------------------------------------------------------- wrapped gates (P16)
 
@@ -270,8 +270,8 @@ def lock_alternative(ctx, cmd, entry, cwd, run=None):
     if run is None:
         inv = cm.invocation(cmd)
         run = plain_run(cmd, inv) if inv is not None else bare(cmd)
-    return 'python %s run --kind %s --repo %s --slug %s -- %s' % (
-        lock_tool(ctx), entry['kind'], name, slug, run)
+    return '%s run --kind %s --repo %s --slug %s -- %s' % (
+        run_lock(ctx), entry['kind'], name, slug, run)
 
 
 def run_from(cmd, cwd):

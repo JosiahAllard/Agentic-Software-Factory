@@ -16,9 +16,9 @@ from . import commands_nested as cn
 from . import hub as hubg
 from . import jail
 from . import shell as sh
-from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, kit_tool, lock_tool, ps_native_argv,
-                         ps_native_unsure, ps_nest_unsure, ps_split_words, quote, refuse, subagent,
-                         unowned_chat)
+from .rules_base import (LEDGER_GLOB_CHARS, bare, fwd, is_owner_session, ps_native_argv,
+                         ps_native_unsure, ps_nest_unsure, ps_split_words, quote, refuse, run_lock, run_tool,
+                         subagent, unowned_chat)
 
 # ---------------------------------------------------------------- lock MCP
 
@@ -70,7 +70,7 @@ def lock_mcp(event, ctx, tool, role):
         return None                             # the owner's own session
     who = unowned_name(ctx) if unowned_chat(event, ctx) else ctx.session_role(event)
     what ='%s changes the machine lock and is the owner\'s alone (ARCHITECTURE.md "Guard rules").' % name
-    status = 'python %s status' % lock_tool(ctx)
+    status = '%s status' % run_lock(ctx)
     return refuse('lock-mcp', role, what + ' This session is %s. Ask the owner to make the change; '
                   'the read tools (lock_snapshot, lock_run, lock_hold) stay open. To see the lock state:' % who, status)
 
@@ -292,9 +292,9 @@ def owner_tool(event, ctx, cmd, inv, cwd, role):
         return None
     if found.split()[0] in SETUP_SCRIPTS:
         return refuse('owner-tool', role, '`%s` runs %s: %s' % (bare(cmd), found, OWNER_SETUP_WHY),
-                      'python %s' % kit_tool(ctx, 'machine_setup'))
+                      '%s' % run_tool(ctx, 'machine_setup'))
     return refuse('owner-tool', role, '`%s` runs %s, the owner\'s: %s' % (bare(cmd), found, OWNER_LOCK_WHY),
-                  'python %s status' % lock_tool(ctx))
+                  '%s status' % run_lock(ctx))
 
 
 # ---------------------------------------------------------------- the Action Hub
@@ -424,13 +424,13 @@ def unowned_name(ctx):
 
 
 def hub_read_alternative(ctx):
-    return 'python %s questions' % kit_tool(ctx, 'hub')
+    return '%s questions' % run_tool(ctx, 'hub')
 
 
 def hub_ask_alternative(ctx):
     # a question needs a record or a class (docs/action-hub.md "A question's class")
-    return ('python %s questions add --title "<what the owner should decide>" '
-            '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % kit_tool(ctx, 'hub'))
+    return ('%s questions add --title "<what the owner should decide>" '
+            '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % run_tool(ctx, 'hub'))
 
 
 def hub_secrets_refusal(event, ctx, role, what):

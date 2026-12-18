@@ -174,6 +174,17 @@ def lock_tool(ctx):
     return literal_word(kitroot.lock_tool(advice_kit(ctx)))
 
 
+def run_tool(ctx, name):
+    """The command line an alternative runs a kit tool by: the platform's interpreter and the tool of the kit
+    folder advice names (kitroot.command; python3 on Linux), in forward slashes."""
+    return kitroot.command(name, kit=advice_kit(ctx))
+
+
+def run_lock(ctx):
+    """The command line that runs the lock CLI (lock_tool) by the platform's interpreter."""
+    return '%s %s' % (kitroot.python(), lock_tool(ctx))
+
+
 def kit_tool(ctx, name):
     """A kit tool an alternative names: tools/<name>.py of the kit folder advice names
     (advice_kit), quoted. A repository holds no copy of the kit's tools (docs/install.md

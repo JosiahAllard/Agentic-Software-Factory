@@ -82,6 +82,7 @@ import os
 import posixpath
 
 from kitlib import config as kconfig
+from kitlib import kitroot
 from kitlib.git import repo
 from kitlib.host import Decision
 
@@ -96,7 +97,7 @@ from .rules_base import (AGENT_MARKS, ALLOW, ASK, Asked, CITE_MAX, DENY, ELIDED,
                          PS_NAMED_DYN_RE, SAFE_WORD_RE, SHELLS, TAG, UNPLACED, WIN_OPT_RE, _COMMAND, _FILTERS, _PATHS,
                          advice_kit, agent_session, bare, cited, fwd, here, is_owner_session, kept_word, kit_tool,
                          literal_word, lock_tool, own_index_lock, own_worktree, owner_host, ps_args, ps_bound,
-                         ps_native_unsure, ps_param_word, ps_params, quote, refuse, reworded, same_dir, shell_word,
+                         ps_native_unsure, ps_param_word, ps_params, quote, refuse, reworded, run_lock, run_tool, same_dir, shell_word,
                          spelt, split_commas, subagent, tag, tag_role, tail_word, unowned_chat)
 from .rules_owner import (COMPUTED_TAIL_RE, HUB_NAMES_LIMIT, HUB_OWNER_WHY, HUB_SCRIPT, HUB_SECRETS_WHY, HubPlaces,
                           HubShell, LOCK_SCRIPT, LOCK_VALUE_OPTS, NODE_EVAL, NODE_VALUE_OPTS, OPENERS, OWNER_LOCK_WHY,
@@ -388,7 +389,7 @@ def cmd_reparse(event, ctx, cmd, inv, cwd, role):
                 words.append(spelt_at if spelt_at and not sh.cmd_unsafe(spelt_at) else '<value>')
                 continue
             words.append('<value>' if unsure else shell_word(w.text))
-        instead = ' '.join(['python', kit_tool(ctx, 'kit')] + words)
+        instead = ' '.join([kitroot.python(), kit_tool(ctx, 'kit')] + words)
     elif started is not None:
         instead = ('run %s directly, without start, so no cmd.exe reads the words, or give start words '
                    'without cmd.exe\'s characters (& | < > ^ %% ! ( ) " and line breaks) and no '

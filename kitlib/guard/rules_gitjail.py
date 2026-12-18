@@ -3,6 +3,7 @@ forms in the main checkout, git that writes a checkout outside the session's own
 git line runs (git_place: a cd before it may have failed), and the text of a git line a refusal quotes."""
 import os
 from kitlib import config as kconfig
+from kitlib import kitroot
 from kitlib.git import repo
 
 from . import cdtrack
@@ -106,7 +107,7 @@ def lander_refusal(ctx, cmd, gc, rule, role, why):
     cfg = ctx.config(gc.dir)
     if cfg is None or why == LANDER_NO_ROLE:
         forms = 'the landing forms'
-        instead, end = 'python -m json.tool %s' % quote(kit), 'Ask the coordinator to take it to the owner. To read the file:'
+        instead, end = '%s -m json.tool %s' % (kitroot.python(), quote(kit)), 'Ask the coordinator to take it to the owner. To read the file:'
     else:
         remote, main = cfg.remote, cfg.main_branch
         forms = 'git fetch %s, git fetch %s %s or git merge --ff-only %s/%s' % (remote, remote, main, remote, main)

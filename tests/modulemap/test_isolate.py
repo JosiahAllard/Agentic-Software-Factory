@@ -12,12 +12,14 @@ import unittest
 from unittest import mock
 
 from kitlib.fs.rmtree import rmtree_force
+from kitlib.lock import jobset
 from kitlib.lock.store import LockError
 from kitlib.modulemap import MapError, ModuleMap
 from kitlib.modulemap import isolate as I
 from kitlib.proc.job import Job
 
 from tests.gitfixture import TempRepo, fixture_env
+from tests.platforms import windows_only
 from tests.realgit import real_git
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -135,11 +137,12 @@ class Tree(unittest.TestCase):
 
 
 class JobSlot(object):
-    """A stand-in for the machine-lock Slot: its commands start in one kill-on-close job, and
-    end_tree ends every process in it."""
+    """A stand-in for the machine-lock Slot: its commands start in one kill-on-close job (on
+    Linux, where a job starts one command, a JobSet, as run_held's Slot holds), and end_tree ends
+    every process in it."""
 
     def __init__(self, stop_after=None):
-        self.job = Job()
+        self.job = jobset.JobSet(make=Job) if jobset.one_command() else Job()
         self.env = dict(os.environ)
         self.ended = 0
         self.stop_after = stop_after        # stop_asked is True from this call on
@@ -401,6 +404,7 @@ class Sweep(unittest.TestCase):
         self.assertEqual(I.sweep(self.parent, keep=own, alive=lambda pid, ctime: False), (0, []))
         self.assertTrue(os.path.isdir(own))
 
+    @windows_only('directory junctions are Windows only')
     def test_a_junction_or_file_of_a_run_folders_name_is_skipped_never_followed(self):
         import _winapi
         target = os.path.join(self.parent, 'target')

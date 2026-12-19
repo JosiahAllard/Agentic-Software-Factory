@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib import machinesetup
 from kitlib.config import pmdata
 from kitlib.config import pointer, user
@@ -41,6 +42,7 @@ class FakeRegistry(object):
         return self.value
 
 
+@windows_only('the registry form of the pointer is Windows only')
 class Unfenced(unittest.TestCase):
     """read_raw outside the fence, on a fake registry."""
 
@@ -208,6 +210,7 @@ class Commands(unittest.TestCase):
     def test_where_names_the_registry_value_on_windows(self):
         self.assertEqual(pointer.where(), 'HKLM\\SOFTWARE\\pm-kit pm_repo')
 
+    @mock.patch('kitlib.platform.NAME', 'windows')
     def test_a_trailing_backslash_does_not_escape_the_quote(self):
         self.assertIn('/d "Z:\\\\" /f', pointer.command('Z:\\'))
 
@@ -231,8 +234,7 @@ class Registry(object):
         self.written.append(value)
 
 
-@mock.patch('kitlib.platform.NAME', 'windows')
-class Setup(Repo):
+class OnFakes(Repo):
     """--pm-repo through machinesetup.run_pointer, on a fake host and registry."""
 
     def run_it(self, path, admin=False, apply=False, registry=None):
@@ -240,6 +242,28 @@ class Setup(Repo):
         ctx = mpointer.PointerContext(path, KIT, host=Host(admin), registry=self.reg)
         return machinesetup.run_pointer(ctx, apply=apply)
 
+
+class SetupChecks(OnFakes):
+    """The survey's checks of the target, which name no registry: on the running platform."""
+
+    def test_the_value_is_normalised_before_it_is_written(self):
+        self.run_it(self.root.replace('\\', '/') + '/', admin=True, apply=True)
+        self.assertEqual(self.reg.written, [os.path.normpath(self.root)])
+
+    def test_a_bad_target_is_refused_before_anything(self):
+        self.record()
+        code, lines = self.run_it(self.root, admin=True, apply=True)
+        self.assertEqual(code, machinesetup.EXIT_REFUSED, lines)
+        self.assertTrue(any('REFUSED - --pm-repo: ' in l and 'not the PM data branch' in l for l in lines),
+                        lines)
+        self.assertEqual(self.reg.written, [])
+
+
+@mock.patch('kitlib.platform.NAME', 'windows')
+class Setup(OnFakes):
+    """The registry form of --pm-repo: its wording, reg add and reg delete, and elevation."""
+
+    @windows_only('the registry form of the pointer is Windows only')
     def test_a_dry_run_prints_the_change_and_the_reg_add(self):
         code, lines = self.run_it(self.root)
         self.assertEqual(code, machinesetup.EXIT_OK, lines)
@@ -250,6 +274,7 @@ class Setup(Repo):
         self.assertIn('pm-repo: 1 change(s) to make; re-run with --apply to make them', lines)
         self.assertEqual(self.reg.written, [])
 
+    @windows_only('the registry form of the pointer is Windows only')
     def test_apply_is_refused_unless_elevated(self):
         code, lines = self.run_it(self.root, apply=True)
         self.assertEqual(code, machinesetup.EXIT_REFUSED, lines)
@@ -259,22 +284,21 @@ class Setup(Repo):
         self.assertIn(pointer.command(self.root), refused[0])
         self.assertEqual(self.reg.written, [])
 
+    @windows_only('the registry form of the pointer is Windows only')
     def test_apply_elevated_writes_the_value(self):
         code, lines = self.run_it(self.root, admin=True, apply=True)
         self.assertEqual(code, machinesetup.EXIT_OK, lines)
         self.assertEqual(self.reg.written, [self.root])
         self.assertIn('done: HKLM\\SOFTWARE\\pm-kit pm_repo: set it to %s' % self.root, lines)
 
-    def test_the_value_is_normalised_before_it_is_written(self):
-        self.run_it(self.root.replace('\\', '/') + '/', admin=True, apply=True)
-        self.assertEqual(self.reg.written, [os.path.normpath(self.root)])
-
+    @windows_only('the registry form of the pointer is Windows only')
     def test_a_value_already_set_is_nothing_to_do(self):
         code, lines = self.run_it(self.root, admin=True, apply=True, registry=Registry(self.root))
         self.assertEqual(code, machinesetup.EXIT_OK, lines)
         self.assertIn('pm-repo: nothing to do', lines)
         self.assertEqual(self.reg.written, [])
 
+    @windows_only('the registry form of the pointer is Windows only')
     def test_a_replace_names_the_old_value_and_how_to_restore_it(self):
         self.record()
         code, lines = self.run_it(self.data, admin=True, apply=False, registry=Registry(self.root))
@@ -283,10 +307,12 @@ class Setup(Repo):
         plan = mpointer.survey(mpointer.PointerContext(self.data, KIT, Host(True), Registry(self.root)))
         self.assertEqual(plan.changes[0].undo, pointer.command(self.root))
 
+    @windows_only('the registry form of the pointer is Windows only')
     def test_a_new_value_is_undone_by_reg_delete(self):
         plan = mpointer.survey(mpointer.PointerContext(self.root, KIT, Host(True), Registry()))
         self.assertEqual(plan.changes[0].undo, pointer.delete_command())
 
+    @windows_only('the registry form of the pointer is Windows only')
     def test_an_unreadable_old_value_is_never_restored_by_reg_delete(self):
         reg = Registry(None, 'is not a REG_SZ (type 2)')
         plan = mpointer.survey(mpointer.PointerContext(self.root, KIT, Host(True), reg))
@@ -303,14 +329,7 @@ class Setup(Repo):
         self.assertIn(r'--pm-repo "Z:\\"', mpointer.command(KIT, 'Z:' + chr(92)))
         self.assertIn(r'--pm-repo "Z:\work"', mpointer.command(KIT, r'Z:\work'))
 
-    def test_a_bad_target_is_refused_before_anything(self):
-        self.record()
-        code, lines = self.run_it(self.root, admin=True, apply=True)
-        self.assertEqual(code, machinesetup.EXIT_REFUSED, lines)
-        self.assertTrue(any('REFUSED - --pm-repo: ' in l and 'not the PM data branch' in l for l in lines),
-                        lines)
-        self.assertEqual(self.reg.written, [])
-
+    @windows_only('the registry form of the pointer is Windows only')
     def test_an_unreadable_current_value_is_noted_and_replaced(self):
         code, lines = self.run_it(self.root, admin=True, apply=True,
                                   registry=Registry(None, 'is not a REG_SZ (type 2)'))
@@ -385,11 +404,9 @@ class PreflightLine(Fixture):
                                         'pm_repo)'), line)
         self.assertIn('machine_setup.py --pm-repo', line)
 
-    @mock.patch('kitlib.platform.NAME', 'windows')
     def test_a_bad_pointer_is_broken(self):
         line = self.line(self.run_with(os.path.join(self.repo.base, 'gone'))[1], 'pointer ')
-        self.assertTrue(line.startswith('pointer   BROKEN HKLM\\SOFTWARE\\pm-kit pm_repo: no folder at'),
-                        line)
+        self.assertTrue(line.startswith('pointer   BROKEN %s: no folder at' % pointer.where()), line)
 
     def test_pointer_line_is_what_the_report_prints(self):
         with mock.patch.object(configline, 'pointer_line', return_value='pointer   marker'):

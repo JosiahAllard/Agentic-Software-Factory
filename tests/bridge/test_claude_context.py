@@ -7,13 +7,16 @@ import tempfile
 import unittest
 import uuid
 
-from optional.bridge.hosts.claude.context import ClaudeDesktop, ClaudeCalls, ClaudeContextError
-from optional.bridge.hosts.claude.sessions import ClaudeDirectory
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.claude.context import ClaudeDesktop, ClaudeCalls, ClaudeContextError
+    from optional.bridge.hosts.claude.sessions import ClaudeDirectory
 from kitlib.proc.process import own_ctime
 
 NATIVE_SOURCE='optional/bridge/hosts/claude/context.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeContextTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-claude-context-')

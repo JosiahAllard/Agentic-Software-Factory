@@ -4,7 +4,7 @@ code given on the line (interpreter_git), and stash in a linked worktree (git-st
 import re
 from kitlib.git import repo
 
-from .rules_base import agent_session, bare, kept_word, kit_tool, own_worktree, quote, refuse
+from .rules_base import agent_session, bare, kept_word, own_worktree, quote, refuse, run_tool
 from .rules_owner import hub_line, inline_code
 from .rules_gitcore import _opts, git_call_judged
 from .rules_gitread import (END_OF_OPTIONS, GIT_DYN_ANY_READS, GIT_DYN_PINNED_READS, GIT_DYN_VALUE_OPTS, NO_VALUE_NUM_RE,
@@ -200,8 +200,8 @@ def commit_alternative(ctx, gc, where):
     if not makes:
         return None
     top = quote(where)
-    commit = 'python %s -C %s -m "<subject>" --model "<your model>" <each path you changed>' % (
-        kit_tool(ctx, 'commit'), top)
+    commit = '%s -C %s -m "<subject>" --model "<your model>" <each path you changed>' % (
+        run_tool(ctx, 'commit'), top)
     words = {w.text for w in gc.rest}
     one = 'git -C %s apply --index <patch>' % top if sub == 'am' else \
         'git -C %s %s --no-commit <commit>' % (top, sub)
@@ -227,7 +227,7 @@ def commit_alternative(ctx, gc, where):
     if sub in ('merge', 'pull'):
         return ('Sync with the commit your coordinator named; the tool merges exactly it and adds the trailer. A '
                 'merge it refuses is never redone another way: stop and tell your coordinator. The sync:',
-                'python %s -C %s %s --model "<your model>"' % (kit_tool(ctx, 'sync_base'), top, typed_hash(revs)))
+                '%s -C %s %s --model "<your model>"' % (run_tool(ctx, 'sync_base'), top, typed_hash(revs)))
     if sub == 'am':
         return ('Apply the patch to the index, then in its own call commit it with %s:' % commit,
                 'git -C %s apply --index <patch>' % top)
@@ -345,9 +345,9 @@ def interpreter_git(event, ctx, cmd, inv, cwd, role):
     verbs = {m.group(1) for t in texts for m in INTERPRETER_VERB_RE.finditer(t)}
     top = own_worktree(ctx, cwd)
     wt = quote(top) if top else '"<worktree>"'
-    commit = 'python %s -C %s -m "<subject>" --model "<your model>" <each path you changed>' % (
-        kit_tool(ctx, 'commit'), wt)
-    sync = 'python %s -C %s <hash> --model "<your model>"' % (kit_tool(ctx, 'sync_base'), wt)
+    commit = '%s -C %s -m "<subject>" --model "<your model>" <each path you changed>' % (
+        run_tool(ctx, 'commit'), wt)
+    sync = '%s -C %s <hash> --model "<your model>"' % (run_tool(ctx, 'sync_base'), wt)
     which = 'node' if inv.name == 'node' else 'python'
     why = ('`%s` runs git from %s code. The guard reads git only as a typed shell command, so none of its git '
            'rules (the shared refs, the main checkout, the commit trailer) judge git that code runs. Type the git '
@@ -409,5 +409,5 @@ def stash_alternative(ctx, where):
     takes the place of a shared stash entry (git_stash_shared)."""
     return ('Set the work aside as a WIP commit on your branch with the kit tool, which stages each path you name, '
             'a new file too, and adds the trailer:',
-            'python %s -C %s -m "WIP: <what>" --model "<your model>" <each path you changed>'
-            % (kit_tool(ctx, 'commit'), quote(where)))
+            '%s -C %s -m "WIP: <what>" --model "<your model>" <each path you changed>'
+            % (run_tool(ctx, 'commit'), quote(where)))

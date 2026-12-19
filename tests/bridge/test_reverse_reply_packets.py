@@ -2,13 +2,16 @@
 from dataclasses import replace
 import unittest
 
-from optional.bridge.hosts.codex.delivery import CodexDesktopAdapter,native_id
-from optional.bridge.core.messages import reply_operation_id,OutboundMessage,NativeResult
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.codex.delivery import CodexDesktopAdapter,native_id
+    from optional.bridge.core.messages import reply_operation_id,OutboundMessage,NativeResult
 from tests.bridge.test_codex_delivery import CodexDeliveryTests
 from tests.bridge.test_claude_peer import ClaudePeerTests
 from tests.bridge.test_codex_runtime_delivery import DirectRuntimeDeliveryTests
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CodexReplyPacketTests(CodexDeliveryTests):
     def test_reply_packet_keeps_original_target_permissions_and_exact_parent_body(self):
         self.message=replace(self.message,operation_id=reply_operation_id('parent-operation'),
@@ -28,6 +31,7 @@ class CodexReplyPacketTests(CodexDeliveryTests):
         self.assertEqual(set(params),{'arguments','callerSource','callId','namespace','threadId','turnId','tool'})
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeReplyPacketTests(ClaudePeerTests):
     def test_reply_packet_retains_native_sender_mode_and_omits_reply_invitation(self):
         self.message=replace(self.message,operation_id=reply_operation_id('parent-operation'),
@@ -42,6 +46,7 @@ class ClaudeReplyPacketTests(ClaudePeerTests):
         self.assertEqual(self.received[0],{'type':'auth','token':'b'*32})
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CompletedCodexReplyTests(DirectRuntimeDeliveryTests):
     def test_completed_reply_author_leaves_parent_known_and_sends_zero_native_bytes(self):
         adapter=self.populate()

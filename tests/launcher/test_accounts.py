@@ -90,12 +90,14 @@ class SignedIn(unittest.TestCase):
         self.assertEqual(A.account_login(h.settings, '3', self.NOW), A.Login(False, False, None, None))
 
     def test_the_login_command_leaves_the_shell_as_it_was(self):
-        with mock.patch('kitlib.platform.NAME', 'windows'):
-            cmd = A.login_command(r'C:\h\.claude-2', home=r'C:\h')
-            self.assertEqual(cmd, "$p = $env:CLAUDE_CONFIG_DIR; try { $env:CLAUDE_CONFIG_DIR = "
-                                  "'C:\\h\\.claude-2'; claude auth login } finally { $env:CLAUDE_CONFIG_DIR = $p }")
-            self.assertIn('Remove-Item Env:CLAUDE_CONFIG_DIR', A.login_command(r'C:\h\.claude', home=r'C:\h'))
         home = os.path.abspath('/h')
+        with mock.patch('kitlib.platform.NAME', 'windows'):
+            cmd = A.login_command(os.path.join(home, '.claude-2'), home=home)
+            self.assertEqual(cmd, "$p = $env:CLAUDE_CONFIG_DIR; try { $env:CLAUDE_CONFIG_DIR = "
+                                  "'%s'; claude auth login } finally { $env:CLAUDE_CONFIG_DIR = $p }"
+                             % os.path.join(home, '.claude-2'))
+            self.assertIn('Remove-Item Env:CLAUDE_CONFIG_DIR',
+                          A.login_command(os.path.join(home, '.claude'), home=home))
         with mock.patch('kitlib.platform.NAME', 'linux'):
             other = os.path.join(home, '.claude-2')
             self.assertEqual(A.login_command(other, home=home), "CLAUDE_CONFIG_DIR='%s' claude auth login" % other)

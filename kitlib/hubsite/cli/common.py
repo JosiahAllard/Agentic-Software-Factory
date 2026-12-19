@@ -5,7 +5,7 @@ lines (put, show, listed, wrote) and the bodies it posts, with the files it atta
 import json
 import os
 
-from kitlib import hubvalidate
+from kitlib import hubvalidate, kitroot
 from kitlib.hubvalidate import attachcheck
 from kitlib.hubclient import client, localask, scrub, settings
 from kitlib.hubclient import errors as huberrors
@@ -14,8 +14,8 @@ from kitlib.hubsite import selfrestart
 
 ATTACH_ROUTE = '/attachments'      # kitlib.hubsite.attachments.PATH, below hubvalidate.BASE
 TOOL = selfrestart.HUB_TOOL
-START = 'python "%s" serve' % TOOL
-OPEN = 'python "%s" open' % TOOL
+START = '%s "%s" serve' % (kitroot.python(), TOOL)
+OPEN = '%s "%s" open' % (kitroot.python(), TOOL)
 # the refusals the tool prints as `REFUSED: <why>`, exit 1
 REFUSED_ERRORS = (huberrors.ServeError, huberrors.TokenFileError)
 

@@ -7,7 +7,7 @@ from unittest import mock
 
 from kitlib.launcher import pipes, start, stop
 from kitlib.launcher import settings as S
-from tests.launcher.fakes import NOW, FakeHost, Home, session
+from tests.launcher.fakes import NOW, FakeHost, Home, session, windows_text
 from tests.launcher.test_lookup_stop import windowed
 
 NOW_MS = pipes.launch_ms(NOW)
@@ -217,6 +217,7 @@ class LinuxStart(unittest.TestCase):
 
 class Launcher(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self, repos=('alpha',))
 
     def test_start_records_the_pipe_of_a_session_started_after_the_window_opens(self):

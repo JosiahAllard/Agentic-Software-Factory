@@ -9,7 +9,7 @@ import os
 import re
 import unittest
 
-from kitlib import lockmcp as lockmcp_names
+from kitlib import kitroot, lockmcp as lockmcp_names
 from kitlib.config import pmdata
 from kitlib.config import user as kuser
 from kitlib.git import repo
@@ -18,14 +18,19 @@ from kitlib.guard import commands as cm, context, rules, rules_run, shell as sh
 from kitlib.guard import commands_git as cg
 from kitlib.guard import commands_nested as cn
 from kitlib.lockmcp import server as lockmcp
+from tests.platforms import windows_only
 
 from . import test_rules_hub as TH
 from . import world as W
 from .claudehost import MCP_PREFIX, decide
 from .extra_rows import ROWS as EXTRA_ROWS
 from .review_rows import ROWS as REVIEW_ROWS
-from .shell_rows import COMMIT, LOCK, ROWS as SHELL_ROWS
+from .shell_rows import B1_ROWS, COMMIT, LOCK, ROWS as SHELL_ROWS, WINDOWS_ROWS, mark, root
 from .world import bash, event, ps
+
+PY = kitroot.python()
+
+CMD_SWITCH = 'cmd.exe and its programs read a word that starts with / as a switch'
 
 ROWS = [
     # ---------------------------------------------------------------- wrapped gate (P16)
@@ -47,17 +52,17 @@ ROWS = [
     # ---------------------------------------------------------------- root searches
     ('find /', lambda w: bash('find / -name "*.py"', w.wt), 'deny', 'root-search',
      'find "{wt}" -name "*.py"'),
-    ('find C:\\ unquoted, subagent', lambda w: bash('find C:\\ -name x', w.wt, sub=True), 'deny', 'root-search',
+    ('find C:\\ unquoted, subagent', lambda w: bash('find %s -name x' % root('C:\\'), w.wt, sub=True), 'deny', 'root-search',
      'find "{wt}" -name x'),
-    ('Get-ChildItem C:\\ -Recurse', lambda w: ps('Get-ChildItem C:\\ -Recurse -Filter *.py', w.wt), 'deny', 'root-search',
+    ('Get-ChildItem C:\\ -Recurse', lambda w: ps('Get-ChildItem %s -Recurse -Filter *.py' % root('C:\\'), w.wt), 'deny', 'root-search',
      'Get-ChildItem "{wt}" -Recurse -Filter *.py'),
-    ('gci -Path C:/ -r', lambda w: ps('gci -Path C:/ -r', w.wt), 'deny', 'root-search',
+    ('gci -Path C:/ -r', lambda w: ps('gci -Path %s -r' % root('C:/'), w.wt), 'deny', 'root-search',
      'gci -Path "{wt}" -r'),
     ('Get-ChildItem C:\\ not recursive', lambda w: ps('Get-ChildItem C:\\', w.wt), None, None, None),
-    ('grep -r from /c/', lambda w: bash('grep -rn foo /c/', w.wt), 'deny', 'root-search',
+    ('grep -r from /c/', lambda w: bash('grep -rn foo %s' % root('/c/'), w.wt), 'deny', 'root-search',
      'grep -rn foo "{wt}"'),
-    ('cmd dir /s C:\\', lambda w: ps('cmd /c dir /s /b C:\\', w.wt), 'deny', 'root-search',
-     'dir /s /b "{wt}"'),
+    mark(WINDOWS_ROWS, ('cmd dir /s C:\\', lambda w: ps('cmd /c dir /s /b C:\\', w.wt), 'deny', 'root-search',
+     'dir /s /b "{wt}"')),
     ('find in the worktree', lambda w: bash('find . -name "*.py"', w.wt), None, None, None),
     ('root in quoted text is no search', lambda w: bash('git commit -m "do not find / -name x"', w.wt), None, None, None),
     # a tool's cache under the profile is no root: the shapes agents searched
@@ -69,7 +74,7 @@ ROWS = [
     ('gci LOCALAPPDATA tool', lambda w: ps('Get-ChildItem $env:LOCALAPPDATA\\Godot -Recurse', w.wt), None, None, None),
     ('grep -r ~/AppData/Local tool', lambda w: bash('grep -r x ~/AppData/Local/pm-kit', w.wt), None, None, None),
     # every root is refused and the alternative drops the later ones, so it passes
-    ('find a drive and the profile', lambda w: bash('find Z:/ %s -maxdepth 7 -name x' % W.fwd(w.home), w.wt),
+    ('find a drive and the profile', lambda w: bash('find %s %s -maxdepth 7 -name x' % (root('Z:/'), W.fwd(w.home)), w.wt),
      'deny', 'root-search', 'find "{wt}" -maxdepth 7 -name x'),
 
     # ---------------------------------------------------------------- heavy programs
@@ -146,7 +151,7 @@ ROWS = [
     ('subagent commit in main', lambda w: bash('git commit -m "two words"', w.main, sub=True), 'deny', 'git-main-history',
      'git -C "{main}" worktree add .claude/worktrees/<slug> -b <branch>'),
     ('subagent commit in main via -C from its worktree', lambda w: bash('git -C %s commit -m "two words"' % W.fwd(w.main), w.wt, sub=True),
-     'deny', 'git-main-history', 'python "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'),
+     'deny', 'git-main-history', '{py} "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'),
     ('subagent merge in main', lambda w: ps('git merge kit/wt', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent rebase in main', lambda w: bash('git rebase origin/main', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent cherry-pick in main', lambda w: bash('git cherry-pick abc123', w.main, sub=True), 'deny', 'git-main-history', None),
@@ -159,9 +164,9 @@ ROWS = [
 
     # ---------------------------------------------------------------- push to main (push_block on)
     ('push main with no record', lambda w: bash('git push origin main', w.main), 'deny', 'git-push-main',
-     'python "{kit}/tools/land.py" -C "{main}" <branch> --expect-tip <branch tip sha>'),
+     '{py} "{kit}/tools/land.py" -C "{main}" <branch> --expect-tip <branch tip sha>'),
     ('push HEAD:main from a worktree', lambda w: bash('git push origin HEAD:main', w.wt), 'deny', 'git-push-main',
-     'python "{kit}/tools/land.py" -C "{main}" kit/wt --expect-tip %s' % W.SHA_WT),
+     '{py} "{kit}/tools/land.py" -C "{main}" kit/wt --expect-tip %s' % W.SHA_WT),
     ('push a gated commit to main', lambda w: bash('git push origin gated:main', w.wt), None, None, None),
     ('push --no-verify to main', lambda w: bash('git push --no-verify origin gated:main', w.wt), 'deny', 'git-push-main', None),
     ('force push to main', lambda w: bash('git push origin +gated:main', w.wt), 'deny', 'git-push-main', None),
@@ -191,11 +196,11 @@ ROWS = [
      'echo hi > "{wt}/out.txt"'),
     ('subagent relative redirect in main', lambda w: bash('python x.py > out.log 2>&1', w.main, sub=True), 'deny', 'main-checkout', None),
     ('subagent redirect to /dev/null', lambda w: bash('git status > /dev/null 2>&1', w.main, sub=True), None, None, None),
-    ('subagent Set-Content into main', lambda w: ps('Set-Content -Path %s\\x.txt -Value 1' % w.main, w.wt, sub=True), 'deny', 'main-checkout',
-     'Set-Content -Path "{wt}/x.txt" -Value 1'),
-    ('subagent Out-File into main', lambda w: ps('"x" | Out-File -Encoding utf8 %s\\o.txt' % w.main, w.wt, sub=True), 'deny', 'main-checkout', None),
+    mark(B1_ROWS, ('subagent Set-Content into main', lambda w: ps('Set-Content -Path %s\\x.txt -Value 1' % w.main, w.wt, sub=True), 'deny', 'main-checkout',
+     'Set-Content -Path "{wt}/x.txt" -Value 1')),
+    ('subagent Out-File into main', lambda w: ps('"x" | Out-File -Encoding utf8 %s' % os.path.join(w.main, 'o.txt'), w.wt, sub=True), 'deny', 'main-checkout', None),
     ('subagent rm in main', lambda w: bash('rm -f %s/stale.txt' % W.fwd(w.main), w.wt, sub=True), 'deny', 'main-checkout', None),
-    ('subagent Remove-Item in main', lambda w: ps('Remove-Item %s\\stale.txt -Force' % w.main, w.wt, sub=True), 'deny', 'main-checkout', None),
+    ('subagent Remove-Item in main', lambda w: ps('Remove-Item %s -Force' % os.path.join(w.main, 'stale.txt'), w.wt, sub=True), 'deny', 'main-checkout', None),
     # a PowerShell target that is not literal can name the main checkout: refused from a worktree too
     ('subagent write to a variable path', lambda w: ps('"x" > $env:OUT', w.wt, sub=True), 'deny', 'unplaced',
      '"x" > "{wt}/<file>"'),
@@ -216,21 +221,21 @@ ROWS = [
     ('unclosed quote hiding a main-role merge', lambda w: bash("echo 'x ; git merge kit/wt", w.main), 'deny', 'unreadable-match',
      'bash "{temp}/script.sh"'),
     ('unclosed quote hiding a subagent merge in its worktree', lambda w: bash("echo 'x ; git merge kit/wt", w.wt, sub=True), 'deny', 'unreadable', None),
-    ('cmd /c with a trailing backslash root', lambda w: bash('cmd /c "dir /s C:\\"', w.wt), 'deny', 'root-search', None),
+    mark(WINDOWS_ROWS, ('cmd /c with a trailing backslash root', lambda w: bash('cmd /c "dir /s C:\\"', w.wt), 'deny', 'root-search', None)),
     ('variable program running godot', lambda w: bash('GODOT=/c/tools/godot.exe; $GODOT --headless', w.wt), 'deny', 'heavy',
      LOCK + ' --kind app-run --repo demo --slug wt -- /c/tools/godot.exe --headless'),
 
     # ---------------------------------------------------------------- backlog roles (tests/guard/test_backlog_role.py)
     ('subagent builder closes a record', lambda w: bash('python "%s/tools/backlog.py" -C "%s" close X-1'
                                                         % (W.fwd(w.kit_dir), W.fwd(w.wt)), w.wt, sub=True),
-     'deny', 'backlog-role', 'python "{kit}/tools/backlog.py" -C "{wt}" close X-1 <the run\'s other words>'),
+     'deny', 'backlog-role', '{py} "{kit}/tools/backlog.py" -C "{wt}" close X-1 <the run\'s other words>'),
     ('subagent builder adds a record', lambda w: bash('python "%s/tools/backlog.py" add --summary s'
                                                       % W.fwd(w.kit_dir), w.wt, sub=True), None, None, None),
     ('subagent code importing the backlog library', lambda w: bash('python -c "from kitlib.backlog import store; store.save()"',
                                                                    w.wt, sub=True),
-     'deny', 'backlog-raw-write', 'python "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
+     'deny', 'backlog-raw-write', '{py} "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
     ('subagent push of the backlog store ref', lambda w: bash('git push origin HEAD:refs/backlog/main', w.wt, sub=True),
-     'deny', 'backlog-raw-write', 'python "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
+     'deny', 'backlog-raw-write', '{py} "{kit}/tools/backlog.py" -C <worktree> <verb> <arguments>'),
 
     # ---------------------------------------------------------------- git run by interpreter code
     ('subagent heredoc python running git update-ref', lambda w: bash(
@@ -241,7 +246,7 @@ ROWS = [
      'deny', 'interpreter-git', COMMIT),
     ('subagent python -c merging through an f-string', lambda w: bash(
         'python -c "import subprocess; subprocess.run(f\'git -C {w} merge x\', shell=True)"', w.wt, sub=True),
-     'deny', 'interpreter-git', 'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     'deny', 'interpreter-git', '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
     ('owner python -c running git', lambda w: bash(
         'python -c "import subprocess; subprocess.run([\'git\', \'push\'])"', w.wt), None, None, None),
 ] + SHELL_ROWS + REVIEW_ROWS + EXTRA_ROWS
@@ -265,32 +270,52 @@ class RuleTable(unittest.TestCase):
     def fill(self, text):
         w = self.w
         return text.format(main=W.fwd(w.main), wt=W.fwd(w.wt), temp=W.fwd(w.temp), home=W.fwd(w.home),
-                           kit=W.fwd(w.kit_dir), main_bs=w.main)
+                           kit=W.fwd(w.kit_dir), main_bs=w.main, py=PY)
+
+    def check_row(self, name, make, kind, rule, instead):
+        with self.subTest(name):
+            ev = make(self.w)
+            d = decide(ev, self.w.ctx())
+            if kind is None:
+                self.assertIsNone(d, d and d.reason)
+                return
+            self.assertIsNotNone(d, 'allowed')
+            self.assertEqual((d.verdict, d.rule), (kind, rule), d.reason)
+            role = 'subagent' if ev.get('agent_id') else 'main'
+            self.assertTrue(d.reason.endswith(rules.tag(rule, role)), d.reason)
+            self.assertIn(' Instead: ', d.reason)
+            got = d.reason.split(' Instead: ', 1)[1][:-len(rules.tag(rule, role))].strip()
+            self.assertFalse(got.endswith('.') and not got.endswith(' .'), got)
+            self.assertNotIn(got.split(' ', 1)[0].lower(), PROSE_WORDS, got)
+            if instead is not None:
+                self.assertEqual(got, self.fill(instead))
 
     def test_rows(self):
         names = [r[0] for r in ROWS]
         self.assertEqual(len(names), len(set(names)))
-        for name, make, kind, rule, instead in ROWS:
-            with self.subTest(name):
-                ev = make(self.w)
-                d = decide(ev, self.w.ctx())
-                if kind is None:
-                    self.assertIsNone(d, d and d.reason)
-                    continue
-                self.assertIsNotNone(d, 'allowed')
-                self.assertEqual((d.verdict, d.rule), (kind, rule), d.reason)
-                role = 'subagent' if ev.get('agent_id') else 'main'
-                self.assertTrue(d.reason.endswith(rules.tag(rule, role)), d.reason)
-                self.assertIn(' Instead: ', d.reason)
-                got = d.reason.split(' Instead: ', 1)[1][:-len(rules.tag(rule, role))].strip()
-                self.assertFalse(got.endswith('.') and not got.endswith(' .'), got)
-                self.assertNotIn(got.split(' ', 1)[0].lower(), PROSE_WORDS, got)
-                if instead is not None:
-                    self.assertEqual(got, self.fill(instead))
+        # the marked rows are rows of ROWS, each checked once by its own method below
+        for row in B1_ROWS + WINDOWS_ROWS:
+            self.assertTrue(any(row is r for r in ROWS), row[0])
+        marked = {r[0] for r in B1_ROWS} | {r[0] for r in WINDOWS_ROWS}
+        for row in ROWS:
+            if row[0] not in marked:
+                self.check_row(*row)
+
+    @windows_only(CMD_SWITCH)
+    def test_windows_rows(self):
+        for row in WINDOWS_ROWS:
+            self.check_row(*row)
+
+    def test_b1_rows(self):
+        # red on Linux until the guard is fixed: the guard there reads a PowerShell backslash as a
+        # name character, not a separator
+        for row in B1_ROWS:
+            self.check_row(*row)
 
     def test_root_search_names_every_root_and_the_cache_folders(self):
-        d = decide(bash('find Z:/ %s -name "runelite-api*.jar"' % W.fwd(self.w.home), self.w.wt), self.w.ctx())
-        self.assertIn('from Z:/, %s.' % W.fwd(self.w.home), d.reason)
+        drive = root('Z:/')
+        d = decide(bash('find %s %s -name "runelite-api*.jar"' % (drive, W.fwd(self.w.home)), self.w.wt), self.w.ctx())
+        self.assertIn('from %s, %s.' % (drive, W.fwd(self.w.home)), d.reason)
         self.assertIn(rules_run.CACHE_HINT, d.reason)
 
     def test_unread_fallback_says_why(self):
@@ -324,7 +349,7 @@ class Ledger(unittest.TestCase):
         self.w = W.World()
         self.addCleanup(self.w.cleanup)
         os.makedirs(os.path.dirname(self.w.ledger))
-        self.alt = ('python "%s/tools/ledger.py" add --repo <repo> --prov <prov> ' % W.fwd(self.w.kit_dir) +
+        self.alt = ('%s "%s/tools/ledger.py" add --repo <repo> --prov <prov> ' % (PY, W.fwd(self.w.kit_dir)) +
                     '--q "<question>" --a "<answer>" --decides "<what it decides>" --source "<source>" ')
 
     def check(self, ev, rule='ledger'):
@@ -367,8 +392,8 @@ class Ledger(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s" '
-                                  % W.fwd(self.w.config_file), d.reason)
+                    self.assertIn('The owner fixes it. Instead: %s -m json.tool "%s" '
+                                  % (PY, W.fwd(self.w.config_file)), d.reason)
                     self.assertIn(why, d.reason)
                 # the main session is asked (the ledger may be at any path: rules.ledger_unread); reads stay open
                 d = decide(event('Write', {'file_path': target, 'content': ''}, self.w.wt), self.w.ctx())
@@ -620,8 +645,15 @@ class PmDataPlace(unittest.TestCase):
             f.write('{')
         self.assertIsNone(decide(self.write(os.path.join(self.w.wt, 'a.py'), self.w.wt), self.w.ctx()))
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_machine_path_matches_case_and_trailing_separator(self):
         self.w.user_config({'pm_data': {'path': self.w.data.upper() + os.sep}})
+        ctx = self.w.ctx()
+        self.assertEqual(ctx.place(self.w.data).kind, repo.MAIN)
+        self.assertEqual(ctx.pm_data_branch(self.w.data), 'pmdata')
+
+    def test_machine_path_matches_trailing_separator(self):
+        self.w.user_config({'pm_data': {'path': self.w.data + os.sep}})
         ctx = self.w.ctx()
         self.assertEqual(ctx.place(self.w.data).kind, repo.MAIN)
         self.assertEqual(ctx.pm_data_branch(self.w.data), 'pmdata')
@@ -662,7 +694,7 @@ class LockMcp(unittest.TestCase):
                 d = decide(self.ev(name), self.w.ctx(environ={context.ROLE_ENV: 'coordinator'}))
                 self.assertEqual(d.verdict, 'deny')
                 self.assertIn('This session is coordinator.', d.reason)
-                self.assertIn('Instead: python "%s/tools/machine_lock.py" status ' % W.fwd(self.w.kit_dir), d.reason)
+                self.assertIn('Instead: %s "%s/tools/machine_lock.py" status ' % (PY, W.fwd(self.w.kit_dir)), d.reason)
                 # a session nothing marks is the owner's own (docs/guard-fallback.md "Session mark")
                 self.assertIsNone(decide(self.ev(name), self.w.ctx(environ={})))
 
@@ -694,6 +726,7 @@ UI_REL = 'tools/machine_lock/reserve_ui.pyw'
 OWNER_ONLY = 'owner-only lock tools are run by the owner, not agents'
 MARKED = {context.ROLE_ENV: 'coordinator'}         # a main session the launcher marked: not the owner's
 UNHELD = {context.ROLE_ENV: 'plain'}             # a marked session the write jail does not hold
+WINDOWS_BLOCKED = []                               # BLOCKED rows that hand a Windows program a drive path
 
 
 class OwnerLockTools(unittest.TestCase):
@@ -724,7 +757,7 @@ class OwnerLockTools(unittest.TestCase):
         ('bash', 'start /b pythonw reserve_ui.pyw'),
         ('ps', 'cmd /c start /b pythonw reserve_ui.pyw'),
         ('ps', 'explorer reserve_ui.pyw'),
-        ('bash', 'explorer.exe %s' % UI_WIN),
+        mark(WINDOWS_BLOCKED, ('bash', 'explorer.exe %s' % UI_WIN)),
         ('bash', 'python -m reserve_ui'),
         # the live lock CLI's owner writes
         ('bash', 'python %s reserve whole --for 2h' % LIVE),
@@ -826,9 +859,9 @@ class OwnerLockTools(unittest.TestCase):
             environ = {} if sub else MARKED
         return decide(make(text, self.w.wt, sub=sub), self.w.ctx(environ=environ))
 
-    def test_blocked(self):
-        status = 'python "%s/tools/machine_lock.py" status' % W.fwd(self.w.kit_dir)
-        for shell, text in self.BLOCKED:
+    def check_blocked(self, rows):
+        status = '%s "%s/tools/machine_lock.py" status' % (PY, W.fwd(self.w.kit_dir))
+        for shell, text in rows:
             for sub in (True, False):
                 with self.subTest(text, sub=sub):
                     d = self.run_one(shell, text, sub)
@@ -838,6 +871,15 @@ class OwnerLockTools(unittest.TestCase):
                     self.assertNotRegex(d.reason, r'\b[RQ]-\d+')
                     self.assertTrue(d.reason.endswith(' Instead: %s %s' % (
                         status, rules.tag('owner-tool', 'subagent' if sub else 'main'))), d.reason)
+
+    def test_blocked(self):
+        for row in WINDOWS_BLOCKED:
+            self.assertTrue(any(row is r for r in self.BLOCKED), row)
+        self.check_blocked([r for r in self.BLOCKED if not any(r is m for m in WINDOWS_BLOCKED)])
+
+    @windows_only('drive letters are Windows only')
+    def test_blocked_windows(self):
+        self.check_blocked(WINDOWS_BLOCKED)
 
     def test_the_owner_session_may(self):
         # a main session nothing marks is the owner's own (docs/guard-fallback.md "Session mark")
@@ -941,7 +983,7 @@ class OwnerSetup(unittest.TestCase):
         return decide(make(text, self.w.wt, sub=sub), self.w.ctx(environ=environ))
 
     def test_blocked(self):
-        dry = 'python "%s/tools/machine_setup.py"' % W.fwd(self.w.kit_dir)
+        dry = '%s "%s/tools/machine_setup.py"' % (PY, W.fwd(self.w.kit_dir))
         for shell, text in self.BLOCKED:
             for sub, environ in ((True, None), (False, None), (False, UNHELD)):
                 with self.subTest(text, sub=sub, environ=environ):
@@ -1066,7 +1108,7 @@ class PushBlockOff(unittest.TestCase):
         d = decide(bash('git push origin main', w.main), w.ctx())
         self.assertEqual(d.rule, 'git-push-main')
         self.assertIn('does not load', d.reason)
-        self.assertIn('Instead: python -m json.tool "%s/.kit.json" ' % W.fwd(w.main), d.reason)
+        self.assertIn('Instead: %s -m json.tool "%s/.kit.json" ' % (PY, W.fwd(w.main)), d.reason)
 
 
 class PmDataNoVerify(unittest.TestCase):
@@ -1431,7 +1473,7 @@ class PlainCommit(unittest.TestCase):
     def test_a_merge_or_pull_names_sync_base_with_the_worktree_and_the_typed_hash(self):
         """The Instead line is the exact command to run: this worktree, and the one hash the agent
         typed (rules.typed_hash); a branch name or two hashes leave <hash> for the coordinator's."""
-        tool = 'python "%s/tools/sync_base.py" -C "%s" ' % (W.fwd(self.w.kit_dir), W.fwd(self.w.wt))
+        tool = '%s "%s/tools/sync_base.py" -C "%s" ' % (PY, W.fwd(self.w.kit_dir), W.fwd(self.w.wt))
         for shell, text, commit in (
                 (bash, 'git merge --no-edit d6454c8fa', 'd6454c8fa'),
                 (ps, 'git merge -m "sync" 0123abcdef', '0123abcdef'),
@@ -1586,17 +1628,17 @@ class InterpreterGit(unittest.TestCase):
                 (ps, "@'\nimport subprocess\nsubprocess.run(['git','push'])\n'@ | python -", None),
                 (bash, 'node -e "require(\'child_process\').execSync(\'git branch -D x\')"', None),
                 (bash, 'node -r x -e "require(\'child_process\').execSync(\'git commit -m y\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --require x --import y -e "require(\'child_process\').execSync(\'git push\')"',
                  None),
                 (bash, 'node -pe "require(\'child_process\').execSync(\'git commit -m x\')"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'node --loader a --experimental-loader b -C c --conditions d --input-type module '
                        '-e "require(\'child_process\').execSync(\'git push\')"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([r\'C:/Program Files/Git/cmd/git.exe\', \'st\'])"',
                  None),
                 (bash, 'python -c "import subprocess as s; s.run(f\'git -C {w} cherry-pick {c}\', shell=True)"',
-                 rules.kit_tool(self.w.ctx(), 'commit')),
+                 rules.run_tool(self.w.ctx(), 'commit')),
                 (bash, 'python -c "import shutil, subprocess; subprocess.run([shutil.which(\'git\'), \'log\'])"', None),
                 (bash, 'python -c "import subprocess; subprocess.run([\'git\', \'update-ref\', r, c])"', None)):
             with self.subTest(text):

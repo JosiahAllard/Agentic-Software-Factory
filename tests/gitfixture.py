@@ -74,6 +74,18 @@ def rmtree(path):
         selfrun.rmtree_force(path)
 
 
+def write_hook(folder, name, text):
+    """Write the git hook `name` into `folder` (made when missing; a bare remote may have no
+    hooks/ folder) with LF line ends, executable: git on Linux skips a hook without the exec bit
+    (Git for Windows runs it either way). The hook's path."""
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, name)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(text)
+    os.chmod(path, 0o755)
+    return path
+
+
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DIRECT = []        # this process's kit-direct-* folder, once made
 

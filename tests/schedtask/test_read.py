@@ -71,6 +71,7 @@ class Read(unittest.TestCase):
                 {"exe": r"C:\Py\python.exe", "args": r'"Q:\kit\tools\daily_full.py" -C "Q:\repo"'}]},
             {"path": r"\Folder\no-uri", "actions": [{"exe": "notepad.exe", "args": ""}]}])
 
+    @windows_only("the console code page ('oem') is Windows only")
     def test_read_asks_schtasks_for_the_xml_with_a_timeout(self):
         run = FakeRun()
         self.assertEqual(len(R.read_tasks(run=run)), 2)
@@ -87,6 +88,7 @@ class Read(unittest.TestCase):
                 tasks = R.read_tasks(run=FakeRun(stdout=raw))
                 self.assertIn(KIT_NON_ASCII + "\\tools\\daily_full.py", tasks[0]["actions"][0]["args"])
 
+    @windows_only("the console code page ('oem') is Windows only")
     def test_single_byte_output_declaring_utf16_is_read_in_the_console_code_page(self):
         # schtasks /Query /XML writes encoding="UTF-16" and one byte per character to a pipe
         text = DECLARED + XML.replace("Q:\\kit", KIT_NON_ASCII)
@@ -104,6 +106,7 @@ class Read(unittest.TestCase):
         self.assertIsInstance(R.xml_input(raw), bytes)
         self.assertIn(KIT_NON_ASCII, R.read_tasks(run=FakeRun(stdout=raw))[0]["actions"][0]["args"])
 
+    @windows_only("the console code page ('oem') is Windows only")
     def test_read_failures_raise(self):
         for run, err in ((FakeRun(code=1, stdout=b"ERROR: Access is denied."), RuntimeError),
                          (FakeRun(raises=subprocess.TimeoutExpired("schtasks", 4)), RuntimeError),

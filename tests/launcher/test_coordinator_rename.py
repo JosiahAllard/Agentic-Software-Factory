@@ -12,7 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from kitlib.launcher import handoff, lookup, reboot, start, state
 from kitlib.launcher.settings import LaunchError
 from tests.home import machine_config
-from tests.launcher.fakes import FakeHost, Home, role_of, session
+from tests.launcher.fakes import FakeHost, Home, role_of, session, windows_text
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))), 'tools'))
@@ -41,6 +41,7 @@ class StateFile(unittest.TestCase):
 
 class HandoffStem(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self, accounts=('1', '2'))
         self.h.write_state('sessions.json', {'alpha': dict(ALPHA)})
         self.h.write_state('coordinators.json', {'alpha': 1})
@@ -101,6 +102,7 @@ class RenamedStem(unittest.TestCase):
     session under a different stem is another session. after-reboot starts plain entries only."""
 
     def setUp(self):
+        windows_text(self)
         self.h = Home(self)
         self.renamed = dict(ALPHA, stem='alpha-coordinator', name='alpha-coordinator-a1')
         self.h.write_state('sessions.json', {'alpha': self.renamed})

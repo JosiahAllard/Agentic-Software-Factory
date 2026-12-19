@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from optional.bridge.core.messages import DeliveryError
 
 KIT=Path(__file__).resolve().parents[2]
@@ -27,6 +28,7 @@ def run(module,argv):
     return code,err.getvalue()
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class FailReasonTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-reason-secret-')

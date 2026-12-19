@@ -10,15 +10,18 @@ import unittest
 
 from unittest import mock
 
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.core.contracts import AdapterDescription
-from optional.bridge.win.runtime import load_config,Runtime,run_service
-import optional.bridge.win.runtime as bootstrap
-from optional.bridge.win.lifecycle import Supervisor
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.core.contracts import AdapterDescription
+    from optional.bridge.win.runtime import load_config,Runtime,run_service
+    import optional.bridge.win.runtime as bootstrap
+    from optional.bridge.win.lifecycle import Supervisor
 from kitlib.proc.job import Job
 from tests.bridge.test_pairing import chat
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class BootstrapTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-bootstrap-')

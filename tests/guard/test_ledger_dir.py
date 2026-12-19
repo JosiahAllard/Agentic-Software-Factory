@@ -15,6 +15,9 @@ from kitlib.config import user as kuser
 from kitlib.guard import context
 from tests import gitfixture
 from tests.home import pm_repo, temp_home
+from tests.platforms import windows_only
+
+DRIVES = 'drive letters are Windows only'
 
 
 def write(path, body):
@@ -101,10 +104,12 @@ class DriveRelativeTest(_Case):
         self.assertIsNotNone(d, written)
         self.assertEqual(d.rule, 'ledger', d.reason)
 
+    @windows_only(DRIVES)
     def test_a_drive_relative_ledger_dir(self):
         books = self.drive() + 'books'
         self.check('ledger_dir', books, books + '\\rules\\kit.md')
 
+    @windows_only(DRIVES)
     def test_a_drive_relative_ledger_path(self):
         ledger = self.drive() + 'LEDGER.md'
         self.check('ledger_path', ledger, ledger)

@@ -8,6 +8,7 @@ import unittest
 from kitlib import config
 from kitlib.config import schema, user
 from tests.home import machine_config
+from tests.platforms import windows_only
 
 
 class LedgerDirTest(unittest.TestCase):
@@ -72,6 +73,7 @@ class LedgerDirTest(unittest.TestCase):
             user.user_config(location=user.home_location(self.home))
         self.assertIn('must be an absolute path', str(cm.exception))
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_a_name_whose_file_would_collide_refuses(self):
         frozen = os.path.join(self.dir, 'LEDGER.md')
         for repos, extra, why in ((['kit', 'kit'], {}, "'kit' twice"),

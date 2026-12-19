@@ -15,6 +15,8 @@ import textwrap
 import unittest
 from unittest import mock
 
+import kitlib.platform
+from tests.platforms import windows_only
 import tests
 from kitlib.config import user
 from kitlib.lock import store as lockstore
@@ -234,18 +236,21 @@ class SpellingTest(ChildCase):
     """Another spelling of a refused home is refused too: both sides are compared as the folders
     they really are (os.path.realpath)."""
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_junction_to_the_fenced_home_is_refused(self):
         link = self.junction(fence_decoy(self))
         with mock.patch.dict(os.environ, {'USERPROFILE': link, 'HOME': link}):
             with self.assertRaises(user.HomeFenced):
                 user.home_dir()
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_a_junction_to_the_recorded_home(self):
         decoy = self.folder('kit-fenced-home-')
         rc, out = self.child(RESOLVE, self.junction(decoy), marker=decoy)
         self.assertEqual(rc, 0, out)
         self.assertTrue(out[0].startswith('fenced '), out)
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_a_home_that_is_a_junction_when_the_marker_names_its_target(self):
         # the other way round: the marker is the link, the home is the folder it points at
         decoy = self.folder('kit-fenced-home-')
@@ -269,6 +274,7 @@ class SpellingTest(ChildCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_the_short_name_of_the_fenced_home_is_refused(self):
         short = self.short(fence_decoy(self))
         with mock.patch.dict(os.environ, {'USERPROFILE': short, 'HOME': short}):
@@ -279,6 +285,7 @@ class SpellingTest(ChildCase):
     # for a child. The profile is a temp folder standing in for it, so no link to the real one
     # is ever made.
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_junction_to_the_profile_folder_is_refused_whatever_else_is_fenced(self):
         fence_decoy(self)                       # the recorded home is another folder
         profile = self.folder('kit-profile-')
@@ -289,6 +296,7 @@ class SpellingTest(ChildCase):
             with self.assertRaises(user.HomeFenced):
                 user.home_dir()
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_the_short_name_of_the_profile_folder_is_refused_whatever_else_is_fenced(self):
         fence_decoy(self)
         profile = self.folder('kit-profile-')
@@ -299,30 +307,35 @@ class SpellingTest(ChildCase):
             with self.assertRaises(user.HomeFenced):
                 user.home_dir()
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_the_short_name_of_the_recorded_home(self):
         decoy = self.folder('kit-fenced-home-')
         rc, out = self.child(RESOLVE, self.short(decoy), marker=decoy)
         self.assertEqual(rc, 0, out)
         self.assertTrue(out[0].startswith('fenced '), out)
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_the_home_when_the_marker_is_its_short_name(self):
         decoy = self.folder('kit-fenced-home-')
         rc, out = self.child(RESOLVE, decoy, marker=self.short(decoy))
         self.assertEqual(rc, 0, out)
         self.assertTrue(out[0].startswith('fenced '), out)
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_the_extended_length_spelling_of_the_fenced_home_is_refused(self):
         long = extended(fence_decoy(self))
         with mock.patch.dict(os.environ, {'USERPROFILE': long, 'HOME': long}):
             with self.assertRaises(user.HomeFenced):
                 user.home_dir()
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_the_extended_length_spelling_of_the_recorded_home(self):
         decoy = self.folder('kit-fenced-home-')
         rc, out = self.child(RESOLVE, extended(decoy), marker=decoy)
         self.assertEqual(rc, 0, out)
         self.assertTrue(out[0].startswith('fenced '), out)
 
+    @windows_only("a junction, a short name and the extended-length spelling are Windows' path forms")
     def test_a_marked_child_refuses_the_home_when_the_marker_has_the_extended_length_spelling(self):
         decoy = self.folder('kit-fenced-home-')
         rc, out = self.child(RESOLVE, decoy, marker=extended(decoy))
@@ -354,7 +367,10 @@ class HelperHomeTest(unittest.TestCase):
         from tests.gate import fixtures
         env = fixtures.test_env()
         with mock.patch.dict(os.environ, {'USERPROFILE': env['USERPROFILE']}):
-            os.environ.pop('HOME', None)
+            if kitlib.platform.NAME == 'windows':
+                os.environ.pop('HOME', None)        # Windows reads USERPROFILE alone
+            else:
+                os.environ['HOME'] = env['HOME']    # POSIX expanduser reads HOME
             self.assertTrue(same(user.home_dir(), env['USERPROFILE']))      # the real one is refused
         self.assertEqual(env['HOME'], env['USERPROFILE'])
         self.assertTrue(same(env['USERPROFILE'], child_home()))
@@ -412,6 +428,7 @@ class FenceEnvTest(unittest.TestCase):
         self.assertEqual(user.fence_env({MARK: 'kept'}), {MARK: 'kept'})
         self.assertTrue(same(user.fence_env({MARK: ''})[MARK], home))
 
+    @windows_only('Windows only')     # on Linux expanduser falls back to the passwd entry
     def test_a_home_that_does_not_expand_marks_nothing(self):
         with mock.patch.dict(os.environ):
             for name in ('USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH'):

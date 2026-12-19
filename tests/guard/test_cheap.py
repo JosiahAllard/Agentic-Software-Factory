@@ -7,6 +7,7 @@ from unittest import mock
 
 from hosts.claude.adapter import host as claude_host
 from hosts.codex.adapter.host import ADAPTER as CODEX
+from kitlib import kitroot
 from kitlib import config
 from kitlib.config import pmdata
 from kitlib.config import schema, user
@@ -18,6 +19,8 @@ from . import world as W
 from .claudehost import action, output
 from .world import event
 from kitlib import guard
+
+PY = kitroot.python()
 
 
 def write_ev(target, cwd, sub=True):
@@ -408,8 +411,8 @@ class InlineAliasJudged(unittest.TestCase):
                 d = self.decide(text)
                 self.assertEqual(d.verdict, 'deny', d.reason)
                 self.assertNotIn('alias.', d.instead)
-                self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                                 % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
+                self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                                 % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
         # a git the text cannot place (--git-dir): drop it, the same command in the worktree; a
         # commit there is the kit's commit tool
         d = self.decide("git --git-dir=../x -c alias.x='rm -q y' x")
@@ -417,8 +420,8 @@ class InlineAliasJudged(unittest.TestCase):
         self.assertEqual(d.instead, 'git -C "%s" rm -q y' % W.fwd(self.w.wt))
         d = self.decide("git --git-dir=../x -c alias.x='commit -m y' x")
         self.assertEqual(d.verdict, 'deny', d.reason)
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
-                         % (rules.kit_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
+        self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>'
+                         % (rules.run_tool(self.w.ctx(), 'commit'), W.fwd(self.w.wt)))
 
     def test_a_hooks_path_setting_an_alias_gives_is_denied(self):
         # the alias is expanded, so git-hooks-path judges the clone it runs (the hint written out
@@ -638,28 +641,31 @@ class RedirectHint(World):
 
 class NetArgumentIndex(World):
     """_net_written's per-method argument index: Copy writes its destination, Move both paths,
-    Replace all three; a literal main-checkout path in a written place is denied from a worktree."""
+    Replace all three; a literal main-checkout path in a written place is denied from a worktree.
+    A row's `{sep}` is the platform's separator (`\\` on Windows, as before): a .NET path on Linux
+    is separated by `/` only."""
 
     def ps(self, text):
-        return self.decide(W.ps(text.format(main=self.w.main, wt=self.w.wt), self.w.wt, sub=True))
+        return self.decide(W.ps(text.format(main=self.w.main, wt=self.w.wt, sep=os.sep), self.w.wt, sub=True))
 
     def denied(self, text):
         d = self.ps(text)
         self.assertEqual((d.verdict, d.rule), ('deny', 'main-checkout'), text)
 
     def test_copy_writes_its_destination_only(self):
-        self.assertEqual(self.ps(r"[IO.File]::Copy('{main}\a.txt', '{wt}\b.txt')"), Decision('allow'))
-        self.denied(r"[IO.File]::Copy('{wt}\a.txt', '{main}\b.txt')")
+        self.assertEqual(self.ps("[IO.File]::Copy('{main}{sep}a.txt', '{wt}{sep}b.txt')"), Decision('allow'))
+        self.denied("[IO.File]::Copy('{wt}{sep}a.txt', '{main}{sep}b.txt')")
 
     def test_move_writes_both(self):
-        self.denied(r"[IO.File]::Move('{main}\a.txt', '{wt}\b.txt')")
-        self.denied(r"[IO.File]::Move('{wt}\a.txt', '{main}\b.txt')")
+        self.denied("[IO.File]::Move('{main}{sep}a.txt', '{wt}{sep}b.txt')")
+        self.denied("[IO.File]::Move('{wt}{sep}a.txt', '{main}{sep}b.txt')")
 
     def test_replace_writes_all_three(self):
-        self.assertEqual(self.ps(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', '{wt}\c.bak')"), Decision('allow'))
-        self.denied(r"[IO.File]::Replace('{main}\a.txt', '{wt}\b.txt', '{wt}\c.bak')")
-        self.denied(r"[IO.File]::Replace('{wt}\a.txt', '{main}\b.txt', '{wt}\c.bak')")
-        self.denied(r"[IO.File]::Replace('{wt}\a.txt', '{wt}\b.txt', '{main}\c.bak')")
+        self.assertEqual(self.ps("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', '{wt}{sep}c.bak')"),
+                         Decision('allow'))
+        self.denied("[IO.File]::Replace('{main}{sep}a.txt', '{wt}{sep}b.txt', '{wt}{sep}c.bak')")
+        self.denied("[IO.File]::Replace('{wt}{sep}a.txt', '{main}{sep}b.txt', '{wt}{sep}c.bak')")
+        self.denied("[IO.File]::Replace('{wt}{sep}a.txt', '{wt}{sep}b.txt', '{main}{sep}c.bak')")
 
 
 class MachineConfigKey(unittest.TestCase):

@@ -5,7 +5,6 @@ so a timeout must end the whole tree for the call to return.
 The fake `git` here is a Python launcher that starts a sleeping child on its own stdin, stdout and
 stderr, writes the child's pid to a file, and waits for it.
 """
-import ctypes
 import os
 import shutil
 import subprocess
@@ -16,7 +15,8 @@ import unittest
 from unittest import mock
 
 from kitlib.git import batch, cmd
-from tests.realgit import real_git
+from kitlib.proc import process
+from tests.realgit import real_git, stub_git
 
 LAUNCHER = (
     'import subprocess, sys\n'
@@ -34,23 +34,17 @@ START_TIMEOUT = 5
 # A git that never reads its stdin: a caller writing more than a pipe holds must not block.
 DEAF = 'import time; time.sleep(30)'
 
-_K32 = ctypes.WinDLL('kernel32', use_last_error=True)
-_K32.OpenProcess.restype = ctypes.c_void_p
-_K32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
-_K32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
-_K32.TerminateProcess.argtypes = (ctypes.c_void_p, ctypes.c_uint)
-_K32.CloseHandle.argtypes = (ctypes.c_void_p,)
-SYNCHRONIZE, TERMINATE, WAIT_TIMEOUT, ERROR_INVALID_PARAMETER = 0x00100000, 0x0001, 0x102, 87
-
-
-def _open(pid):
-    return _K32.OpenProcess(SYNCHRONIZE | TERMINATE, False, pid)
-
-
-def _alive(h, wait):
-    """True while the process behind handle h (None: it had ended) runs, waiting up to `wait`
-    seconds for it to end."""
-    return h is not None and _K32.WaitForSingleObject(h, int(wait * 1000)) == WAIT_TIMEOUT
+def _alive(proc, wait):
+    """True while the process proc (pid, creation time; None: it had ended) runs, waiting up to
+    `wait` seconds for it to end."""
+    if proc is None:
+        return False
+    deadline = time.monotonic() + wait
+    while process.alive(*proc):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.05)
+    return False
 
 
 @real_git('the process tree a timed-out call ends (git is stubbed by a python launcher)')
@@ -65,10 +59,9 @@ class LauncherGitTest(unittest.TestCase):
         real = subprocess.Popen
 
         def fake(args, *a, **kw):
-            args = list(args)
-            if args and args[0] == 'git':
-                args = [sys.executable, '-c'] + self.script
-                self.started.append(real(args, *a, **kw))
+            stubbed = stub_git(list(args), [sys.executable, '-c'] + self.script)
+            if stubbed is not None:
+                self.started.append(real(stubbed, *a, **kw))
                 return self.started[-1]
             return real(args, *a, **kw)
         patcher = mock.patch.object(subprocess, 'Popen', fake)
@@ -76,8 +69,8 @@ class LauncherGitTest(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def child(self):
-        """A SYNCHRONIZE|TERMINATE handle to the launcher's child, or None when it has ended (a
-        handle keeps its pid from being reused); the cleanup ends it if the test failed."""
+        """The launcher's child as (pid, creation time), or None when it has ended (the creation
+        time keeps a reused pid from being taken for it); the cleanup ends it if the test failed."""
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             try:
@@ -88,18 +81,16 @@ class LauncherGitTest(unittest.TestCase):
                 time.sleep(0.05)
         else:
             self.fail('the fake launcher never started its child')
-        h = _open(pid)
-        if not h:
-            self.assertEqual(ctypes.get_last_error(), ERROR_INVALID_PARAMETER,
-                             'cannot open the child %d' % pid)
+        ctime = process.proc_ctime(pid)
+        if ctime is None:
             return None
+        proc = (pid, ctime)
 
         def end():
-            if _alive(h, 0):
-                _K32.TerminateProcess(h, 1)
-            _K32.CloseHandle(h)
+            if _alive(proc, 0):
+                process.terminate_verified(pid, ctime)
         self.addCleanup(end)
-        return h
+        return proc
 
     def test_a_timed_out_call_ends_the_launchers_child_and_returns(self):
         t0 = time.monotonic()
@@ -108,8 +99,8 @@ class LauncherGitTest(unittest.TestCase):
         self.assertLess(took, 25)                       # the child sleeps 30 holding the pipes
         self.assertIsNone(r.rc)
         self.assertIn('timed out', r.err)
-        h = self.child()
-        self.assertFalse(_alive(h, 5), "the launcher's child outlived the timeout")
+        proc = self.child()
+        self.assertFalse(_alive(proc, 5), "the launcher's child outlived the timeout")
 
     def test_a_timed_out_catfile_ends_the_launchers_child_and_frees_its_pipes(self):
         cat = batch.CatFile(self.dir, timeout=START_TIMEOUT)
@@ -117,9 +108,9 @@ class LauncherGitTest(unittest.TestCase):
         self.assertIsNone(cat.read('HEAD', 'x'))
         self.assertLess(time.monotonic() - t0, 25)
         self.assertTrue(cat.dead)
-        h = self.child()
+        proc = self.child()
         cat.close()
-        self.assertFalse(_alive(h, 5), "the launcher's child outlived the timeout")
+        self.assertFalse(_alive(proc, 5), "the launcher's child outlived the timeout")
         p = self.started[0]
         self.assertTrue(p.stdout.closed and p.stdin.closed, 'the pipes were left to a stuck reader')
 

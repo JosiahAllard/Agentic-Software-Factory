@@ -2,18 +2,46 @@
 option spellings, shell writes, Start-Process, nested shells, root-search spellings and the false
 denies that must stay allowed (docs/guard-rules.md "Rules"; docs/guard-fallback.md "Fallback"). Same shape as ROWS there.
 
-Backslashes are built from BS so no editor or shell on this machine can rewrite them."""
+Backslashes are built from BS so no editor or shell on this machine can rewrite them. A path a row
+joins with win() takes this platform's separator; a row that needs the backslash on every platform
+joins with BS.
+
+Rows that run on one platform only, or show a defect the guard has on Linux, are written in place
+as mark(<list>, row): the row stays in ROWS where it is, and the list names it for the one method
+that takes it apart (tests/guard/test_rules.py RuleTable, test_instead_passes RowsPass)."""
+import os
+
+from tests.platforms import WINDOWS
+
 from . import world as W
 from .world import bash, ps
 
 BS = chr(92)
-LOCK = 'python "{kit}/tools/machine_lock.py" run'
-WIP = 'python "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'   # git-stash-shared's
-COMMIT = 'python "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'   # git-plain-commit's
+
+# A PowerShell path with a backslash: Windows reads it as a separator, the guard on Linux as a name
+# character (a guard defect for the owner), so these rows are red on Linux until it is fixed.
+B1_ROWS = []
+# cmd.exe and its programs read a word that starts with / as a switch, so no Linux root or absolute
+# path can be spelt in these rows.
+WINDOWS_ROWS = []
+LOCK = '{py} "{kit}/tools/machine_lock.py" run'
+WIP = '{py} "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'   # git-stash-shared's
+COMMIT = '{py} "{kit}/tools/commit.py" -C "{wt}" -m "<subject>" --model "<your model>" <each path you changed>'   # git-plain-commit's
 
 
 def win(*parts):
-    return BS.join(parts)
+    return os.sep.join(parts)
+
+
+def root(windows_root):
+    """The filesystem root as a row spells it: `windows_root` on Windows, `/` elsewhere."""
+    return windows_root if WINDOWS else '/'
+
+
+def mark(into, row):
+    """Name `row` in the list `into` and return it unchanged, so it keeps its place in ROWS."""
+    into.append(row)
+    return row
 
 
 def heavy(slug, rest, kind='app-run'):
@@ -45,8 +73,10 @@ ROWS = [
     ('PowerShell call of a variable in main', lambda w: ps('& $exe --headless', w.main), 'deny', 'unreadable', None),
 
     # ---------------------------------------------------------------- words the tokenizer cannot read cleanly
+    # the alternative names the program as the guard read it: Windows drops the backslash, Linux
+    # keeps the word as typed (bash drops it when it runs, so the program is the same)
     ('backslash inside a program word', lambda w: bash('g' + BS + 'odot --headless', w.wt), 'deny', 'heavy',
-     heavy('wt', 'godot --headless')),
+     heavy('wt', ('godot' if WINDOWS else 'g' + BS + 'odot') + ' --headless')),
     ('ANSI-C hex escape hiding git in main', lambda w: bash("$'" + BS + "x67it' checkout main", w.main), 'deny', 'git-checkout', None),
     ('ANSI-C octal escape hiding git, subagent in its worktree', lambda w: bash("$'" + BS + "147it' status", w.wt, sub=True),
      'deny', 'unreadable', None),
@@ -81,7 +111,7 @@ ROWS = [
     ('subagent apply --check in main', lambda w: bash('git apply --check x.patch', w.main, sub=True), None, None, None),
     ('subagent pull in main', lambda w: ps('git pull', w.main, sub=True), 'deny', 'git-main-history', None),
     ('subagent pull in its worktree', lambda w: bash('git pull', w.wt, sub=True), 'deny', 'git-plain-commit',
-     'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
 
     # ---------------------------------------------------------------- shell writes, a subagent
     ('sed -ni into main', lambda w: bash("sed -ni 's/a/b/' %s/x.txt" % W.fwd(w.main), w.wt, sub=True), 'deny', 'main-checkout',
@@ -281,12 +311,12 @@ ROWS = [
     ('Start-Process cmd in a relative wildcard directory from main', lambda w: ps(
         "Start-Process cmd -WorkingDirectory '..%srep?' -ArgumentList '/c echo x > f.txt'" % BS, w.main, sub=True),
      'deny', 'unplaced', None),
-    ('Start-Process cmd in a relative directory that is main', lambda w: ps(
-        "Start-Process cmd -WorkingDirectory %s -ArgumentList '/c echo x > f.txt'" % win('..', 'repo'), w.main, sub=True),
-     'deny', 'main-checkout', None),
-    ('Start-Process cmd in a relative directory from main into its worktree stays allowed', lambda w: ps(
-        "Start-Process cmd -WorkingDirectory %s -ArgumentList '/c echo x > f.txt'" % win('.claude', 'worktrees', 'wt'),
-        w.main, sub=True), None, None, None),
+    mark(B1_ROWS, ('Start-Process cmd in a relative directory that is main', lambda w: ps(
+        "Start-Process cmd -WorkingDirectory %s -ArgumentList '/c echo x > f.txt'" % BS.join(('..', 'repo')), w.main, sub=True),
+     'deny', 'main-checkout', None)),
+    mark(B1_ROWS, ('Start-Process cmd in a relative directory from main into its worktree stays allowed', lambda w: ps(
+        "Start-Process cmd -WorkingDirectory %s -ArgumentList '/c echo x > f.txt'" % BS.join(('.claude', 'worktrees', 'wt')),
+        w.main, sub=True), None, None, None)),
     ('Start-Process cmd in its worktree from main stays allowed', lambda w: ps(
         "Start-Process cmd -WorkingDirectory '%s' -ArgumentList '/c echo x > f.txt'" % w.wt, w.main, sub=True),
      None, None, None),
@@ -386,9 +416,9 @@ ROWS = [
     # ---------------------------------------------------------------- root searches
     ('rg --files from /', lambda w: bash('rg --files /', w.wt), 'deny', 'root-search',
      'rg --files "{wt}"'),
-    ('gci -Depth before the root', lambda w: ps('Get-ChildItem -Depth 3 C:' + BS, w.wt), 'deny', 'root-search',
+    ('gci -Depth before the root', lambda w: ps('Get-ChildItem -Depth 3 ' + root('C:' + BS), w.wt), 'deny', 'root-search',
      'Get-ChildItem -Depth 3 "{wt}"'),
-    ('gci wildcard at the root', lambda w: ps('Get-ChildItem C:' + BS + '*.cs -Recurse', w.wt), 'deny', 'root-search',
+    ('gci wildcard at the root', lambda w: ps('Get-ChildItem ' + root('C:' + BS) + '*.cs -Recurse', w.wt), 'deny', 'root-search',
      'Get-ChildItem "{wt}/*.cs" -Recurse'),
     ('gci SystemDrive', lambda w: ps('Get-ChildItem $env:SystemDrive' + BS + ' -Recurse -Filter *.cs', w.wt), 'deny', 'root-search', None),
     ('gci HOME', lambda w: ps('gci $HOME -Recurse -Filter *.md', w.wt), 'deny', 'root-search', None),
@@ -577,7 +607,7 @@ ROWS = [
     ('subagent cherry-pick --skip', lambda w: bash('git cherry-pick --skip', w.wt, sub=True), 'deny', 'git-plain-commit',
      'git -C "{wt}" cherry-pick --quit'),
     ('subagent merge', lambda w: bash('git merge main', w.wt, sub=True), 'deny', 'git-plain-commit',
-     'python "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
+     '{py} "{kit}/tools/sync_base.py" -C "{wt}" <hash> --model "<your model>"'),
     ('subagent merge -n is --no-stat', lambda w: bash('git merge -n main', w.wt, sub=True), 'deny', 'git-plain-commit',
      None),
     ('subagent merge --no-commit --no-ff', lambda w: bash('git merge --no-commit --no-ff main', w.wt, sub=True),
@@ -626,7 +656,7 @@ ROWS = [
     ('subagent stash list in main reads', lambda w: bash('git stash list --oneline', w.main, sub=True), None, None, None),
     ('subagent stash -- show in another checkout is a push',
      lambda w: bash('git -C "%s" stash -- show' % W.fwd(w.plain), w.wt, sub=True), 'deny', 'write-jail',
-     'python "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'),
+     '{py} "{kit}/tools/commit.py" -C "{wt}" -m "WIP: <what>" --model "<your model>" <each path you changed>'),
     ('subagent stash -- show where -C is computed', lambda w: bash('git -C $x stash -- show', w.wt, sub=True),
      'deny', 'unplaced', 'git -C "<main checkout>" worktree add .claude/worktrees/<slug> -b <branch>'),
     ('subagent stash -- list in a place git cannot tell',

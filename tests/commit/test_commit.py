@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from kitlib import attribution
+from kitlib import attribution, kitroot
 from kitlib.commit import checks, message
 from kitlib.commit import run as C
 from kitlib.config import owner as ownermod
@@ -1353,7 +1353,7 @@ class RenderOnCommit(LinkedCase):
         self.assertEqual(code, 1, out)
         self.assertIn('the render failed: tools/render_content.py exited 2: '
                       'render_content: content/roles/x.md: bad', out)
-        self.assertIn('render_content.py -C ', out)
+        self.assertRegex(out, r'%s \S*render_content\.py\S* -C ' % kitroot.python())
         self.assertIn('Nothing was committed', out)
         self.assertEqual(self.head(), before)
         self.assertEqual(self.git('diff', '--cached', '--name-only'), '')

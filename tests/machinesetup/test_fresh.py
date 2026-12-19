@@ -26,6 +26,7 @@ from kitlib.launcher import accounts
 from tests import gitfixture
 from tests.home import machine_config, pm_repo, temp_home
 from tests.machinesetup import test_machinesetup as T
+from tests.machinesetup.test_linux_jobs import LinuxJobs
 from tests.platforms import windows_only
 
 PID = 'pm-kit@pm-kit'
@@ -96,14 +97,16 @@ class FakeClaude(object):
         return subprocess.CompletedProcess(cmd, rc, b'fake claude\n')
 
 
-class FreshHost(T.FakeHost):
+class FreshHost(T.FakeHost, LinuxJobs):
     """FakeHost plus the `claude` runner: the real claude.Runner (so env_for decides the
-    environment) over FakeClaude. `cli` False: no claude on PATH."""
+    environment) over FakeClaude. `cli` False: no claude on PATH. LinuxJobs is the Linux job half
+    (systemd, linger off) over `home`."""
 
     def __init__(self, kit, home):
         super(FreshHost, self).__init__(kit)
         self.cli = True
         self.fake = FakeClaude(home, kit)
+        self.jobs_on(home)
 
     def plugin_runner(self, home):
         return accounts.Runner(home, claude='claude.cmd' if self.cli else '', run_proc=self.fake)

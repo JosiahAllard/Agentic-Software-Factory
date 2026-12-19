@@ -58,16 +58,19 @@ class StagingBase(test_reuse.ReuseCase):
         return [c['kind'] for c in self.book_calls if c.get('priority') == 'land']
 
     def assert_rebooked(self, why):
-        """The landing booked the compile-only land kind, then, made `why` after it, said so,
-        released that run and only then booked the full land kind for its merged gate."""
+        """The landing booked the compile-only land kind, then, made `why` after it, said so and
+        booked the full land kind for its merged gate to take over that run: the full run was
+        held before the compile-only one ended, so the landing never gave up its turn."""
         self.assertEqual(self.land_kinds(), [self.staging_land, self.full_land], self.book_calls)
         self.assertIn("the merged gate runs every selected step (%s), not a staging landing's "
-                      "compile-only run: releasing the landing's %s run and booking a %s run for "
-                      'it, waiting with no limit' % (why, self.staging_land, self.full_land),
+                      "compile-only run: booking a %s run for it to take over the landing's %s "
+                      'run, waiting with no limit' % (why, self.full_land, self.staging_land),
                       self.said)
         first, second = land_runs(self.store)
         self.assertEqual((first['kind'], second['kind']), (self.staging_land, self.full_land))
-        self.assertLessEqual(first['ended'], second['held_since'])
+        self.assertEqual([c.get('succeeds') for c in self.book_calls
+                          if c.get('priority') == 'land'], [None, first['id']])
+        self.assertLessEqual(second['held_since'], first['ended'])
 
     def on_main(self):
         """Main's own commits before the staging branch is made from it: none here."""

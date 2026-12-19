@@ -293,7 +293,12 @@ class Run:
         self.store.write(self.rel, self.rec)
 
     def stop_asked(self):
-        return os.path.exists(self.store.path("active", self.id + ".stop"))
+        """A stop asked of this run, or, while it waits, of the run it takes over (`succeeds`):
+        stopping that run ends what takes it over too."""
+        ids = [self.id]
+        if self.rec.get("state") == "waiting" and self.rec.get("succeeds"):
+            ids.append(self.rec["succeeds"])
+        return any(os.path.exists(self.store.path("active", i + ".stop")) for i in ids)
 
     def finish(self, code, how):
         """The record moves to the ended folder; returns it."""
@@ -375,6 +380,20 @@ def check_resource(resource):
         raise LockError(EXIT_USAGE, "usage: a resource is a non-empty string, not %r" % (resource,))
 
 
+def check_succeeds(store, rid):
+    """book()'s succeeds rule: None, or the id of a run this process holds (its record says held
+    and names this process); anything else is LockError usage (exit 2)."""
+    if rid is None:
+        return
+    if not (isinstance(rid, str) and RUN_ID_RE.fullmatch(rid)):
+        raise LockError(EXIT_USAGE, "usage: succeeds %r is not a run id" % (rid,))
+    d, _there = read_record(store.path("active", rid + ".json"), store.settings.queue_read_s)
+    if not (d and d.get("state") == "held"
+            and (d.get("pid"), d.get("ctime")) == (os.getpid(), process.own_ctime())):
+        raise LockError(EXIT_USAGE, "usage: succeeds names run %s, which this process does not "
+                                    "hold" % rid)
+
+
 def check_mem(mem_mb):
     """book()'s mem_mb rule: None, or a whole number of MB from 1; anything else is LockError
     usage (exit 2)."""
@@ -403,7 +422,8 @@ def mem_need(store, repo, kind, mode, mem_mb, entry, records=None):
 def book(kind, repo, slug, cores=None, hold=None, gpu_share=None, wait_s=None, no_wait=False,
          expect_s=None, note=None, on_release_cmd=None, cmd=None, store=None, kinds_table=None,
          env=None, rid=None, detached=False, gate=False, resource=None, priority=None,
-         within=None, tree=None, branch=None, checkout=None, mem_mb=None, gate_mode=None):
+         within=None, tree=None, branch=None, checkout=None, mem_mb=None, gate_mode=None,
+         succeeds=None):
     """Waits for a run of kind `kind` for repo/slug to hold its slots and returns its Slot.
     Raises LockError (the CLI's exit code) when it does not. cores: fewer cpu slots than the
     kind's size, 1..that size, never more; the kind's size is its whole number of cores
@@ -435,7 +455,10 @@ def book(kind, repo, slug, cores=None, hold=None, gpu_share=None, wait_s=None, n
     repository's main checkout `.kit.json` (kitlib.lock.kinds.with_repo); None: kit kinds only.
     mem_mb: the memory the run needs, in MB (the CLI's --mem); the record keeps need_mem_mb and
     mem_from (mem_need). With its slots free, it waits while that need does not fit the commit
-    headroom (acquire)."""
+    headroom (acquire). succeeds: the id of a run this process holds that this one takes over
+    (library callers only, like priority): until it is released, that run's slots and resource
+    count as this one's own, this one is planned first (kitlib.lock.queue.predecessor), and a stop
+    of it cancels this one while it waits; the caller releases it once this one holds."""
     store = store or Store()
     env = dict(os.environ if env is None else env)
     try:
@@ -467,6 +490,7 @@ def book(kind, repo, slug, cores=None, hold=None, gpu_share=None, wait_s=None, n
                         % (priority, ", ".join(qm.PRIORITIES)))
     check_resource(resource)
     check_run_id(rid)
+    check_succeeds(store, succeeds)
     L = lay.in_force(store)["layout"]
     try:                            # a size the layout cannot give fails closed
         kinds_mod.check_cap(table, L["agent_cap"])
@@ -540,6 +564,7 @@ def book(kind, repo, slug, cores=None, hold=None, gpu_share=None, wait_s=None, n
                        **({"gate_mode": gate_mode} if gate_mode else {}),
                        **({"resource": resource} if resource else {}),
                        **({"priority": priority} if priority else {}),
+                       **({"succeeds": succeeds} if succeeds else {}),
                        **({"within": wtext, "within_slots": {"cpu": wslots}} if wtext else {}))
     except BaseException:
         mutex.release()

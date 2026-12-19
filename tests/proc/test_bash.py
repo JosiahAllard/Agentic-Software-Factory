@@ -67,6 +67,7 @@ class GitBash(unittest.TestCase):
     def no_git(self, name, path=None):
         return None
 
+    @windows_only("App Execution Aliases are Windows'")
     def test_the_first_bash_on_path_that_is_not_wsls_wins(self):
         self.make("Win", "System32", "bash.exe")
         self.make("WindowsApps", "bash.exe")

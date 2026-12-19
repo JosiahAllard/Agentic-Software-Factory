@@ -10,15 +10,18 @@ import time
 import unittest
 import uuid
 
+from tests.platforms import WINDOWS, windows_only
 import tests.bridge.test_claude_runtime as fixture
-from optional.bridge.hosts.claude.peer import ClaudePeerEndpoint,native_message_id,peer_address
-from optional.bridge.hosts.claude.hook import entry_command
-from optional.bridge.core.messages import BeforeWriteError,DeliveryError,OutboundMessage
+if WINDOWS:
+    from optional.bridge.hosts.claude.peer import ClaudePeerEndpoint,native_message_id,peer_address
+    from optional.bridge.hosts.claude.hook import entry_command
+    from optional.bridge.core.messages import BeforeWriteError,DeliveryError,OutboundMessage
 from kitlib.proc.process import own_ctime,proc_ctime
 
 RUNTIME_SOURCE='optional/bridge/hosts/claude/runtime.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeRuntimeDeliveryTests(unittest.TestCase):
     setUp=fixture.ClaudeRuntimeTests.setUp
     tearDown=fixture.ClaudeRuntimeTests.tearDown

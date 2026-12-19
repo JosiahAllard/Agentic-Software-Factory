@@ -7,15 +7,18 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from kitlib.platform.windows.pipe import INVALID, close, create_file
-from optional.bridge.win import evidence
-from optional.bridge.win.evidence import EvidenceError, stable_bytes
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from kitlib.platform.windows.pipe import INVALID, close, create_file
+    from optional.bridge.win import evidence
+    from optional.bridge.win.evidence import EvidenceError, stable_bytes
 
 DELETE = 0x00010000
 SHARE_ALL = 7  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
 OPEN_EXISTING = 3
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class StableBytesTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-evidence-')
@@ -74,6 +77,7 @@ class StableBytesTests(unittest.TestCase):
             close(holder)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class MarkerReplaceTests(unittest.TestCase):
     """The lifecycle publishes service.json with a replace while frontends may be reading it."""
 

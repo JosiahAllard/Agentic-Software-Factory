@@ -29,6 +29,11 @@ class ListProcessesTest(unittest.TestCase):
         patch = mock.patch("kitlib.platform.NAME", "windows")
         patch.start()
         self.addCleanup(patch.stop)
+        # The console's code page is a kernel32 read; run is faked, so no encoding is used.
+        encoding = mock.patch("kitlib.platform.windows.console.output_encoding",
+                              lambda flags=0: "utf-8")
+        encoding.start()
+        self.addCleanup(encoding.stop)
 
     def call(self, result):
         with mock.patch.object(subprocess, "run", return_value=result) as run:

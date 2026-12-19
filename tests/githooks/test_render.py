@@ -15,6 +15,7 @@ from kitlib.content import oncommit
 from kitlib.githooks import precommit, render
 from tests import gitfixture
 from tests.commit.test_commit import RENDER_STUB
+from tests.platforms import posix_only, windows_only
 from tests.realgit import real_git
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -171,7 +172,22 @@ class FrontEnd(unittest.TestCase):
         self.repo.git('add', '--', 'content/roles/x.md')
         self.assertEqual(self.hook(self.tools()), (0, '', False))
 
+    @posix_only('a symbolic link made on the real filesystem')
     def test_no_python_with_a_source_staged_refuses_with_the_command(self):
+        # sh and git alone on PATH: on Linux python3 sits beside them in /usr/bin
+        only = tempfile.mkdtemp()
+        self.addCleanup(gitfixture.rmtree, only)
+        for tool in (SH, GIT):
+            os.symlink(tool, os.path.join(only, os.path.basename(tool)))
+        self.repo.git('add', '--', 'content/roles/x.md')
+        rc, out, ran = self.hook(only)
+        self.assertEqual(rc, 1, out)
+        self.assertIn('python tools/render_content.py --write', out)
+        self.assertIn('commit refused', out)
+
+    @windows_only('sh and git from the Git for Windows folders: a symbolic link needs a privilege '
+                  'on Windows')
+    def test_no_python_beside_sh_or_git_refuses_with_the_command(self):
         if any(shutil.which('python', path=d) for d in (os.path.dirname(SH), os.path.dirname(GIT))):
             self.skipTest('python sits beside sh or git')
         self.repo.git('add', '--', 'content/roles/x.md')

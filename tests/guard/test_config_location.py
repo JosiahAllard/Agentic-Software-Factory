@@ -16,6 +16,12 @@ from kitlib.config import user as kuser
 from kitlib.guard import context, place, refusal_log, rules
 from tests import gitfixture
 from tests.home import pm_repo, temp_home
+from tests.platforms import WINDOWS
+
+
+def absolute(name):
+    """An absolute path of the platform outside every test folder: Q:\\<name> on Windows."""
+    return ('Q:\\' if WINDOWS else '/q/') + name
 
 
 def write(path, body):
@@ -133,16 +139,17 @@ class LocationTest(_Case):
 
 class TolerantReadTest(_Case):
     def test_each_key_comes_from_its_own_file(self):
-        write(self.policy, {'ledger_path': 'Q:\\ledger.md', 'owner_email': 'misplaced@example.invalid'})
+        ledger = absolute('ledger.md')
+        write(self.policy, {'ledger_path': ledger, 'owner_email': 'misplaced@example.invalid'})
         write(self.local, {'owner_email': 'owner@example.invalid', 'guard_mcp_prefix': 'mcp__x'})
         u = self.ctx().user()
-        self.assertEqual((u['ledger_path'], u['owner_email']), ('Q:\\ledger.md', 'owner@example.invalid'))
+        self.assertEqual((u['ledger_path'], u['owner_email']), (ledger, 'owner@example.invalid'))
         self.assertIsNone(u['guard_mcp_prefix'])
         self.assertNotIn('broken', u)
         self.assertTrue(u['error'])                 # the strict reader refuses both misplaced keys
 
     def test_a_relative_ledger_path_is_read_against_the_pm_repository(self):
-        write(self.policy, {'ledger_path': 'rulings\\ledger.md'})
+        write(self.policy, {'ledger_path': os.path.join('rulings', 'ledger.md')})
         u = self.ctx().user()
         self.assertEqual(u['ledger_path'], os.path.join(os.path.normpath(self.pm), 'rulings', 'ledger.md'))
         self.assertNotIn('broken', u)
@@ -162,11 +169,12 @@ class TolerantReadTest(_Case):
 
     def test_an_unmoved_config_reads_its_leftover_and_is_broken(self):
         leftover = os.path.join(self.home, kuser.DIR_NAME, kuser.FILE_NAME)
-        write(leftover, {'ledger_path': 'Q:\\old-ledger.md'})
+        old = absolute('old-ledger.md')
+        write(leftover, {'ledger_path': old})
         c = self.ctx()
         self.assertEqual(c.config_location().state, kuser.UNMOVED)
         u = c.user()
-        self.assertEqual(u['ledger_path'], 'Q:\\old-ledger.md')
+        self.assertEqual(u['ledger_path'], old)
         self.assertEqual(u['broken'], c.config_location().error)
 
 

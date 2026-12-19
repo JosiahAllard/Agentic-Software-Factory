@@ -38,3 +38,20 @@ def _restore(old):
         os.environ.pop('KIT_FAKE_GIT', None)
     else:
         os.environ['KIT_FAKE_GIT'] = old
+
+
+def git_at(args):
+    """The index of the word in the Popen argv `args` that starts git (kitlib.git.cmd._is_git), or
+    None. 0 on Windows; on Linux kitlib starts git through the job stub, which leads the argv."""
+    from kitlib.git import cmd
+    for i, word in enumerate(args):
+        if cmd._is_git([word]):
+            return i
+    return None
+
+
+def stub_git(args, argv):
+    """`args` with the git word and all after it replaced by `argv` (a python fake of git: the
+    job stub still runs it), or None when `args` starts no git."""
+    i = git_at(args)
+    return None if i is None else list(args[:i]) + list(argv)

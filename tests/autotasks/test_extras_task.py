@@ -7,6 +7,7 @@ import os
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib import machinesetup as M
 from kitlib.git import repo as gitrepo
 from kitlib.machinesetup import extras as E
@@ -16,10 +17,12 @@ PYW = 'C:\\Py\\pythonw.exe'
 
 
 class Line(unittest.TestCase):
+    @windows_only('the Task Scheduler form is Windows only')
     def test_the_argument_is_the_carrier_python_and_the_tick(self):
         self.assertEqual(E.auto_argument('C:\\kit'),
                          '"C:\\kit\\tools\\no_window.py" python "C:\\kit\\tools\\auto_tasks.py" tick')
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_every_15_minutes_as_the_user_limited_with_pythonw_and_force(self):
         line = E.auto_task_line('C:\\kit', pythonw=PYW)
         self.assertTrue(line.startswith("$py = 'C:\\Py\\pythonw.exe'; "), line)
@@ -34,6 +37,7 @@ class Line(unittest.TestCase):
             self.assertIn(part, line)
         self.assertNotIn('Highest', line)
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_same_compares_program_and_argument(self):
         arg = E.auto_argument('C:\\kit')
         task = {'path': '\\kit-automatic-tasks', 'actions': [{'exe': '"c:\\py\\PYTHONW.exe"', 'args': arg}]}

@@ -4,14 +4,17 @@ import tempfile
 import unittest
 from unittest import mock
 
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.hosts.codex import locate as codex_locate
-from optional.bridge.hosts.codex.locate import locate, package_path
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.hosts.codex import locate as codex_locate
+    from optional.bridge.hosts.codex.locate import locate, package_path
 
 PUBLISHER = '2p2nqsd0c76g0'
 FAMILY = 'OpenAI.Codex_' + PUBLISHER
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class LocateTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-locate-')
@@ -129,6 +132,7 @@ class LocateTests(unittest.TestCase):
                 self.assertEqual(profile['desktop_executable'], str(self.new / 'app' / 'ChatGPT.exe'))
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class PackageLookupTests(unittest.TestCase):
     def test_a_family_not_installed_is_refused_by_windows(self):
         # The real kernel32 lookup, on any machine: no package has this publisher id.

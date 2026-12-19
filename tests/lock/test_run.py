@@ -29,6 +29,7 @@ from kitlib.lock import layout as lay
 from kitlib.lock import queue as qm
 from kitlib.lock import run as rm
 from kitlib.lock import run_cmdline
+from kitlib.lock import run_end
 from kitlib.lock import run_held
 from kitlib.lock import run_wait
 from kitlib.lock import store as store_mod
@@ -1070,7 +1071,8 @@ class Resources(StoreCase):
     def book(self, slug, **kw):
         kw.setdefault("store", self.store)
         kw.setdefault("env", clean_env())
-        return rm.book("engine-test", "kit", slug, cores=1, **kw)
+        kw.setdefault("cores", 1)
+        return rm.book("engine-test", "kit", slug, **kw)
 
     def busy(self, slug, **kw):
         with self.assertRaises(LockError) as cm:
@@ -1111,6 +1113,99 @@ class Resources(StoreCase):
         self.assertEqual(self.store.read("ended/%s.json" % first.id)["resource"], LAND)
         second = self.book("second", resource=LAND, no_wait=True)
         second.release()
+
+    def test_succeeds_names_a_run_this_process_holds_or_is_usage(self):
+        self.confine(2)
+        for rid in ("", "r-1", 5, "r-20261006T120000Z-a0a0a0"):
+            with self.subTest(succeeds=rid):
+                self.assertEqual(self.busy("t", succeeds=rid).code, 2)
+        # A real record that is not this process's held run: another wrapper's (pid or ctime),
+        # or one still waiting.
+        for n, fields in enumerate(({"pid": os.getpid() + 1}, {"ctime": process.own_ctime() + 1},
+                                    {"state": "waiting"})):
+            rid = "r-20261006T120000Z-b0b0b%d" % n
+            self.live_record(rid, **fields)
+            with self.subTest(record=fields):
+                e = self.busy("t", succeeds=rid)
+                self.assertEqual((e.code, "names run %s, which this process does not hold" % rid
+                                  in e.message), (2, True), e.message)
+        self.assertIn("which this process does not hold",
+                      self.busy("t", succeeds="r-20261006T120000Z-a0a0a0").message)
+        self.assertIsNone(self.store.read("queue.json"))
+
+    def test_a_successor_takes_over_its_predecessors_slot_and_resource_at_once(self):
+        # One usable slot, the predecessor's: the successor never waits on the run it takes over
+        # (plan, in_way), and the resource stays the landing's while both are held.
+        one_usable_slot(self)
+        first = self.book("first", resource=LAND, priority="land")
+        try:
+            second = self.book("second", resource=LAND, priority="land", succeeds=first.id,
+                               no_wait=True)
+            try:
+                self.assertEqual(self.store.read("active/%s.json" % second.id)["succeeds"],
+                                 first.id)
+                err = self.busy("other", resource=LAND, priority="land")
+                self.assertEqual(err.code, store_mod.EXIT_BUSY)
+                first.release()
+                self.assertEqual([e["id"] for e in self.entries()], [second.id])
+                self.assertEqual(self.busy("other", resource=LAND).code, store_mod.EXIT_BUSY)
+            finally:
+                second.release()
+        finally:
+            first.release()
+        self.assertEqual(self.entries(), [])
+
+    def test_a_stop_of_the_predecessor_cancels_its_waiting_successor(self):
+        # machine_lock.py stop <the landing's run> still ends a landing whose successor waits.
+        ok = self.confine(2)
+        if ok[2:]:                              # two usable slots
+            now = utc_now()
+            hl.create(self.store, self.layout(), {"owner": "owner", "scope": "slots",
+                                                  "start": now,
+                                                  "end": now + datetime.timedelta(hours=1),
+                                                  "slots": {"cpu": ok[2:], "gpu": []}},
+                      OWNER, None)
+        first = self.book("first", resource=LAND, priority="land")
+        blocker = self.book("blocker")          # the other slot the 2-slot successor needs
+        out = []
+
+        def succeed():
+            try:
+                out.append(self.book("second", resource=LAND, priority="land", cores=2,
+                                     succeeds=first.id, wait_s=30))
+            except LockError as e:
+                out.append(e)
+        t = threading.Thread(target=succeed, daemon=True)
+        t.start()
+        try:
+            end = time.monotonic() + 30
+            while len(self.entries()) < 3 and time.monotonic() < end:
+                time.sleep(0.05)
+            self.assertTrue(run_end.request_stop(self.store, first.id, "test"))
+            t.join(30)
+            self.assertFalse(t.is_alive())
+        finally:
+            blocker.release()
+            first.release()
+        [e] = out
+        self.assertIsInstance(e, LockError)
+        self.assertEqual(e.code, 1)
+        self.assertIn("was cancelled by stop while it waited", e.message)
+        self.assertEqual(self.entries(), [])
+
+    def test_a_stop_of_the_predecessor_in_the_look_that_grants_the_successor_cancels_it(self):
+        # Its slot free at its first look (one_usable_slot, the predecessor's), the stop read in
+        # that look wins over the grant: else it is lost, as a held run reads only its own .stop.
+        one_usable_slot(self)
+        first = self.book("first", resource=LAND, priority="land")
+        try:
+            self.assertTrue(run_end.request_stop(self.store, first.id, "test"))
+            err = self.busy("second", resource=LAND, priority="land", succeeds=first.id)
+        finally:
+            first.release()
+        self.assertEqual(err.code, 1, err.message)
+        self.assertIn("was cancelled by stop while it waited", err.message)
+        self.assertEqual(self.entries(), [])
 
     def test_a_resource_wait_names_the_resource(self):
         """A run that waited for a resource alone records it: wait_by resource, and wait_on the

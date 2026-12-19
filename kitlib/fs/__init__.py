@@ -5,7 +5,9 @@
 - writelock: one writer of a file at a time, across processes and threads (the rulings ledger,
   the delegated runner), on a lock file its caller names.
 - replace: os.replace retried while Windows refuses it because a reader or a scanner has the
-  target open; place_new, a file moved to a path that must not exist yet (never overwrites).
+  target open; place_new, a file moved to a path that must not exist yet (never overwrites);
+  MISSING, the exceptions an open or stat raises for a path that is not there (Linux raises
+  NotADirectoryError below a file).
 - atomic: write_text and write_bytes, a whole file written through a unique temp file beside it
   (optionally fsynced), then replace, the temp file removed on error.
 - quarantine: all_nul, whether a file is a crash's zero-fill (every byte NUL), and quarantine,

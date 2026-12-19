@@ -8,14 +8,19 @@ A subagent's write here runs in the ledger's folder, its own root outside git, s
 import os
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import context
+from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import decide
 from .world import bash, event, ps
 
+PY = kitroot.python()
+
 BOOK = 'writes a rulebook, which only ledger.py writes'
 LOG = 'writes the rulings ledger, which only ledger.py writes'
+NT_FORMS = 'NT namespace, device, share and stream paths are Windows path forms'
 
 
 class Rulebooks(unittest.TestCase):
@@ -28,9 +33,9 @@ class Rulebooks(unittest.TestCase):
         self.folder = os.path.dirname(self.w.ledger)
         self.rules = os.path.join(self.folder, 'rules')
         os.makedirs(self.rules)
-        self.alt = ('Instead: python "%s/tools/ledger.py" conflicts --repo <repo> --topic "<topic>" '
-                    '--key <key> --text "<rule>"' % W.fwd(self.w.kit_dir))
-        self.log_alt = 'Instead: python "%s/tools/ledger.py" add --repo <repo>' % W.fwd(self.w.kit_dir)
+        self.alt = ('Instead: %s "%s/tools/ledger.py" conflicts --repo <repo> --topic "<topic>" '
+                    '--key <key> --text "<rule>"' % (PY, W.fwd(self.w.kit_dir)))
+        self.log_alt = 'Instead: %s "%s/tools/ledger.py" add --repo <repo>' % (PY, W.fwd(self.w.kit_dir))
 
     def refused(self, ev, why=BOOK):
         d = decide(ev, self.w.ctx())
@@ -51,12 +56,21 @@ class Rulebooks(unittest.TestCase):
         f = self.folder
         self.refused(event('Write', {'file_path': self.book(), 'content': '# Alpha rules\n'}, f, sub=True))
         self.refused(event('Edit', {'file_path': self.book(), 'old_string': 'a', 'new_string': 'b'}, f, sub=True))
-        self.refused(event('Write', {'file_path': self.book('Beta.MD'), 'content': ''}, f, sub=True))
-        self.refused(event('Write', {'file_path': self.book('alpha.md.'), 'content': ''}, f, sub=True))
-        self.refused(event('Write', {'file_path': self.book('alpha.md '), 'content': ''}, f, sub=True))
         self.refused(bash('echo "- a rule" >> rules/alpha.md', f, sub=True))
         self.refused(bash('cp draft.md rules/alpha.md', f, sub=True))
         self.refused(ps('Set-Content -Path %s -Value x' % self.book(), f, sub=True))
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_a_subagent_edit_of_a_rulebook_in_another_case_is_refused(self):
+        self.w.user_config({'ledger_path': self.w.ledger})
+        self.refused(event('Write', {'file_path': self.book('Beta.MD'), 'content': ''}, self.folder, sub=True))
+
+    @windows_only('Windows drops a trailing dot or space from a file name')
+    def test_a_subagent_edit_of_a_rulebook_with_a_trailing_dot_or_space_is_refused(self):
+        self.w.user_config({'ledger_path': self.w.ledger})
+        f = self.folder
+        self.refused(event('Write', {'file_path': self.book('alpha.md.'), 'content': ''}, f, sub=True))
+        self.refused(event('Write', {'file_path': self.book('alpha.md '), 'content': ''}, f, sub=True))
 
     def test_the_rulebooks_folder_itself_is_refused(self):
         self.w.user_config({'ledger_path': self.w.ledger})
@@ -164,10 +178,14 @@ class Rulebooks(unittest.TestCase):
             with self.subTest(path):
                 self.refused(event('Write', {'file_path': path, 'content': ''}, f, sub=True), why)
         self.refused(bash("echo x > 'LEDGER.md::$DATA'", f, sub=True), LOG)
-        # PowerShell writes .\x::$DATA to x's stream (rules\x::$DATA it reads as a provider's name and refuses)
-        self.refused(ps("Set-Content -Path '.\\rules\\alpha.md::$DATA' -Value x", f, sub=True))
         self.refused(ps("Set-Content -Path '%s::$DATA' -Value x" % self.w.ledger, f, sub=True), LOG)
         self.allowed(event('Write', {'file_path': os.path.join(f, 'NOTES.md::$DATA'), 'content': ''}, f, sub=True))
+
+    @windows_only(NT_FORMS)
+    def test_a_powershell_stream_suffix_is_the_file_itself(self):
+        self.w.user_config({'ledger_path': self.w.ledger})
+        # PowerShell writes .\x::$DATA to x's stream (rules\x::$DATA it reads as a provider's name and refuses)
+        self.refused(ps("Set-Content -Path '.\\rules\\alpha.md::$DATA' -Value x", self.folder, sub=True))
 
     def test_a_wildcard_that_can_name_them_is_refused(self):
         self.w.user_config({'ledger_path': self.w.ledger})
@@ -198,11 +216,7 @@ class Rulebooks(unittest.TestCase):
         # cmd strips a `"` from del's words, so the `"` rows are the other shells'
         self.w.user_config({'ledger_path': self.w.ledger})
         f = self.folder
-        for name, why in ((os.path.join(f, 'LEDGER<.md'), LOG), (os.path.join(f, 'LEDGER.m>'), LOG),
-                          (os.path.join(f, 'LEDGER<'), LOG), (os.path.join(self.rules, 'alpha.m>'), BOOK),
-                          (os.path.join(self.rules, '<'), BOOK), ('LEDGER<', LOG), ('rules\\alpha.m>', BOOK)):
-            with self.subTest(name):
-                self.refused(ps('cmd /c del "%s"' % name, f, sub=True), why)
+        self.cmd_del_refused((('LEDGER<', LOG),))
         for cmd, why in (("rm 'LEDGER<'", LOG), ("rm 'rules/alpha.m>'", BOOK),
                          ("rm 'r<'/alpha.md", BOOK), ("rm 'LEDGER\"md'", LOG)):
             with self.subTest(cmd):
@@ -214,6 +228,25 @@ class Rulebooks(unittest.TestCase):
         self.allowed(ps('cmd /c del "%s"' % os.path.join(f, 'NOTES<.md'), f, sub=True))
         self.allowed(bash("rm 'NOTES.m>'", f, sub=True))
         self.allowed(ps("Remove-Item -Path '%s'" % os.path.join(self.rules, 'drafts', 'a"md'), f, sub=True))
+
+    @windows_only('DOS wildcards < and > are Windows only')
+    def test_a_dos_wildcard_in_a_cmd_path_that_can_name_them_is_refused(self):
+        self.w.user_config({'ledger_path': self.w.ledger})
+        self.cmd_del_refused((('rules\\alpha.m>', BOOK),))
+
+    @windows_only('cmd.exe and its programs read a word that starts with / as a switch')
+    def test_a_dos_wildcard_in_an_absolute_cmd_path_that_can_name_them_is_refused(self):
+        # an absolute path: on Linux it starts with /, a switch to cmd.exe's del
+        self.w.user_config({'ledger_path': self.w.ledger})
+        f = self.folder
+        self.cmd_del_refused(((os.path.join(f, 'LEDGER<.md'), LOG), (os.path.join(f, 'LEDGER.m>'), LOG),
+                              (os.path.join(f, 'LEDGER<'), LOG), (os.path.join(self.rules, 'alpha.m>'), BOOK),
+                              (os.path.join(self.rules, '<'), BOOK)))
+
+    def cmd_del_refused(self, rows):
+        for name, why in rows:
+            with self.subTest(name):
+                self.refused(ps('cmd /c del "%s"' % name, self.folder, sub=True), why)
 
     def git_refused(self, ev, why=BOOK):
         d = decide(ev, self.w.ctx())
@@ -234,7 +267,7 @@ class Rulebooks(unittest.TestCase):
                          ('git -C %s rm rules/alpha.md' % W.fwd(f), BOOK)):
             with self.subTest(cmd):
                 self.git_refused(bash(cmd, f, sub=True), why)
-        self.git_refused(ps('git rm rules\\alpha.md', f, sub=True))
+        self.git_refused(ps('git rm %s' % os.path.join('rules', 'alpha.md'), f, sub=True))
         self.git_refused(ps('git mv rules/alpha.md old.md', f))
         # a coordinator is refused too: only ledger.py writes them
         self.w.environ = {context.ROLE_ENV: 'coordinator'}
@@ -310,6 +343,7 @@ class Rulebooks(unittest.TestCase):
         self.refused(bash("rm '[PM]'/rulings/*", self.w.base, sub=True), LOG)
         self.allowed(event('Write', {'file_path': os.path.join(folder, 'NOTES.md'), 'content': ''}, folder, sub=True))
 
+    @windows_only(NT_FORMS)
     def test_a_namespace_prefix_is_the_file_itself(self):
         self.w.user_config({'ledger_path': self.w.ledger})
         for pre in ('\\\\?\\', '//?/', '\\\\.\\', '\\??\\'):
@@ -339,6 +373,7 @@ class Rulebooks(unittest.TestCase):
             self.skipTest('GetVolumeNameForVolumeMountPointW gives no volume name for %s' % drive)
         return buf.value
 
+    @windows_only(NT_FORMS)
     def test_a_volume_guid_name_is_the_file_itself(self):
         # realpath gives the drive's name of a volume GUID name
         self.w.user_config({'ledger_path': self.w.ledger})
@@ -350,6 +385,7 @@ class Rulebooks(unittest.TestCase):
         rules_glob = vol + os.path.splitdrive(self.rules)[1].lstrip('\\') + '\\*.md'
         self.refused(ps("Remove-Item -Path '%s'" % rules_glob, self.w.plain))
 
+    @windows_only(NT_FORMS)
     def test_a_namespace_prefix_with_a_wildcard_is_still_matched(self):
         # the prefix's own `?` is no wildcard: the one after it is
         self.w.user_config({'ledger_path': self.w.ledger})
@@ -364,6 +400,7 @@ class Rulebooks(unittest.TestCase):
                         self.refused(maker(cmd, self.w.plain), why)
         self.allowed(ps("Remove-Item -Path '\\\\?\\%s'" % os.path.join(self.folder, 'NOTES*'), self.w.plain))
 
+    @windows_only('drive letters are Windows only')
     def test_a_question_mark_folder_after_the_drive_root_is_a_wildcard(self):
         # `<drive>:/??/` spells the NT prefix `\??\` too, but with no drive after it it is a `??`
         # wildcard folder of the drive root: it names a two-letter folder there (nothing is written)
@@ -463,8 +500,8 @@ class Rulebooks(unittest.TestCase):
                     d = decide(ev, self.w.ctx())
                     self.assertIsNotNone(d, ev['tool_name'])
                     self.assertEqual(d.rule, 'ledger', d.reason)
-                    self.assertIn('The owner fixes it. Instead: python -m json.tool "%s"'
-                                  % W.fwd(self.w.config_file), d.reason)
+                    self.assertIn('The owner fixes it. Instead: %s -m json.tool "%s"'
+                                  % (PY, W.fwd(self.w.config_file)), d.reason)
                 # the main session is asked: the rulebooks may be at any path (rules.ledger_unread)
                 d = decide(event('Write', {'file_path': target, 'content': ''}, self.w.wt), self.w.ctx())
                 self.assertEqual((d.verdict, d.rule), ('ask', 'ledger'), d.reason)

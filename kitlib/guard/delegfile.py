@@ -54,7 +54,7 @@ import os
 import re
 
 from kitlib.config import user
-from kitlib import delegations
+from kitlib import delegations, kitroot
 from kitlib.git import repo
 
 from . import hub as hubg
@@ -114,7 +114,7 @@ def session(event, ctx):
 
 def refusal(event, ctx, role, what, path):
     return rules.refuse(RULE, role, '%s: %s is the owner\'s delegation list, and %s This session is %s. %s' % (
-        what, rules.fwd(path), WHY, session(event, ctx), ASK), 'python -m json.tool %s' % rules.quote(path))
+        what, rules.fwd(path), WHY, session(event, ctx), ASK), '%s -m json.tool %s' % (kitroot.python(), rules.quote(path)))
 
 
 def edit(event, ctx, target, role, what, stand_in=False):

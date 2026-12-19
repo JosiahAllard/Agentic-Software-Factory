@@ -6,7 +6,9 @@ stays open, usually a few milliseconds. replace() retries only that error, every
 at most WAIT seconds, then raises it. Any other OSError is raised at once. remove() is the same
 for os.remove, and a file already gone is success. read_text() is the same for a reader's open of
 a file being replaced. place_new() moves a file in only where the
-target is absent.
+target is absent. MISSING is the exceptions an open or stat raises for a path that is not there:
+FileNotFoundError, and NotADirectoryError, which Linux raises for a path below a file (Windows
+raises FileNotFoundError for both).
 """
 import os
 import time
@@ -15,6 +17,8 @@ from kitlib import platform
 
 WAIT = 2.0      # seconds a refused replace is retried (kitlib.lock.store.write_json's bound)
 PAUSE = 0.05    # seconds between its tries
+
+MISSING = (FileNotFoundError, NotADirectoryError)   # a path that is not there, on either platform
 
 
 def replace(src, dst, wait=None, pause=None):

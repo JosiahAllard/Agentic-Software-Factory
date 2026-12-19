@@ -544,7 +544,7 @@ def render_sources(root, paths):
     if got is None:
         raise _Stop(REFUSED, 'refused: a render source is in this commit, and the render failed: %s. '
                     'Fix it and render by hand, then commit again: %s. Nothing was committed.'
-                    % (why, oncommit.command(root)))
+                    % (why, oncommit.command(root, kitroot.python())))
     return got
 
 

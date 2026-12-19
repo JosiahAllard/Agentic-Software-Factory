@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.platforms import windows_only
 from kitlib import machinesetup as M
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,6 +18,7 @@ PS = os.path.join(os.environ.get('SystemRoot', 'C:\\Windows'), 'System32', 'Wind
 PS1 = os.path.join(ROOT, 'installer', 'machine-setup.ps1')
 
 
+@windows_only('the PowerShell wrapper is Windows only')
 class PmRepoWrapper(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='kit-pmrepo-ps1-')

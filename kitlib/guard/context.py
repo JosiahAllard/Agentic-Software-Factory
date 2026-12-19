@@ -74,7 +74,7 @@ a constructor argument, and the defaults read this machine.
                      machine config in one hook call reads the same files.
   kit                the kit the guard runs from (kitlib.kitroot.root(): the checkout this module
                      is in), or a test's folder; the lock tool an alternative names is under it
-                     (rules.lock_tool).
+                     (rules.run_lock).
   session_role(a)    who runs the session of the kitlib.host.Action `a` (kitlib.host.sessionmark):
                      'subagent' when the host named a subagent (Action.agent), else the launcher's
                      mark (PM_KIT_ROLE: Action.role when the host hands it over, else this

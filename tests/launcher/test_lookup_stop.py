@@ -4,12 +4,15 @@ import unittest
 from unittest import mock
 
 from kitlib.launcher import lookup, stop, window
-from tests.launcher.fakes import FakeHost, Home, session
+from tests.launcher.fakes import FakeHost, Home, session, windows_text
 
 STORE = 'C:' + chr(92) + 'Program Files' + chr(92) + 'WindowsApps' + chr(92) + 'claude.exe'
 
 
 class Lookup(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
+
     def test_rc_name_parses_every_quoting(self):
         self.assertEqual(lookup.rc_name("claude --remote-control 'a b' -n x"), 'a b')
         self.assertEqual(lookup.rc_name('claude --remote-control "q" -n x'), 'q')
@@ -61,6 +64,7 @@ def windowed(name, pid=10, win=20, con=30, rc=True):
 
 class RcOff(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self)
 
     def test_lookup_finds_an_rc_off_session_by_name_and_only_whole_names(self):
@@ -91,6 +95,7 @@ class RcOff(unittest.TestCase):
 
 class Stop(unittest.TestCase):
     def setUp(self):
+        windows_text(self)
         self.h = Home(self)
 
     def host(self, procs, **kw):

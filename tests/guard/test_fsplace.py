@@ -2,6 +2,7 @@
 kitlib.git.repo.classify (one git rev-parse) answers (docs/guard-core.md "State"). Every case here is
 asked of both on real scratch repositories; each also says whether the filesystem answered or
 handed the path to git, so a case that silently always falls back is caught."""
+import functools
 import os
 import shutil
 import subprocess
@@ -10,7 +11,8 @@ import unittest
 
 from kitlib.git import repo
 from kitlib.guard import context, place
-from tests import gitfixture
+from tests import gitfixture, platforms
+from tests.platforms import windows_only
 from tests.realgit import real_git
 
 FS, GIT = 'fs', 'git'
@@ -29,6 +31,23 @@ def files_are_mine():
 
 MINE = files_are_mine()
 OWNER_NOTE = 'files made by this run are not owned by its user (an elevated run): the owner check hands to git'
+
+
+@functools.lru_cache(maxsize=None)
+def temp_mounted():
+    """True when the temp folder (its real path) or a folder above it, the root excluded, is a
+    mount point on a POSIX platform. place.py `_walk` hands a path to git where its walk up
+    crosses a filesystem boundary, as git stops at one, so a path under the temp folder that is
+    in no checkout is then git's to answer. The root is excluded: the walk ends there (parent ==
+    folder) before it reads the boundary. Always False on Windows."""
+    if not platforms.POSIX:
+        return False
+    folder = os.path.realpath(tempfile.gettempdir())
+    while os.path.dirname(folder) != folder:
+        if os.path.ismount(folder):
+            return True
+        folder = os.path.dirname(folder)
+    return False
 
 
 def free_drive():
@@ -108,7 +127,7 @@ class FilesystemPlaces(unittest.TestCase):
             with open(os.path.join(top, '.git', 'config'), 'a', encoding='utf-8') as f:
                 f.write(line + chr(10))
         cls.junction = cls.subjunction = cls.drive = None
-        if os.name == 'nt':
+        if platforms.WINDOWS:
             import _winapi
             cls.junction = os.path.join(r.base, 'junction')
             _winapi.CreateJunction(r.root, cls.junction)
@@ -133,21 +152,26 @@ class FilesystemPlaces(unittest.TestCase):
             subprocess.run(['subst', cls.drive, '/D'], capture_output=True, timeout=30)
         cls.repo.cleanup()
 
-    def cases(self):
+    def windows_cases(self):
+        return [('main, other case', self.repo.path('SRC').upper(), repo.MAIN, FS)]
+
+    def own_cases(self):
         r = self.repo
+        # a path outside any checkout reaches a mount boundary under a mounted temp folder, and
+        # the filesystem reader hands it to git there, as git stops at one (place.py _walk)
+        outside = GIT if temp_mounted() else FS
         out = [
             ('main root', r.root, repo.MAIN, FS),
             ('main folder', r.path('src'), repo.MAIN, FS),
             ('main file', r.path('src', 'a.py'), repo.MAIN, FS),
             ('main path not yet there', r.path('src', 'new', 'b.py'), repo.MAIN, FS),
-            ('main, other case', r.path('SRC').upper(), repo.MAIN, FS),
             ('nested worktree root', self.wt, repo.LINKED, FS),
             ('nested worktree folder', os.path.join(self.wt, 'sub'), repo.LINKED, FS),
             ('nested worktree path not yet there', os.path.join(self.wt, 'x', 'y.txt'), repo.LINKED, FS),
             ('worktree outside main', self.outside, repo.LINKED, FS),
             ('worktree .claude folder of main', r.path('.claude'), repo.MAIN, FS),
-            ('no checkout', self.plain, repo.NONE, FS),
-            ('no checkout, path not yet there', os.path.join(self.plain, 'q', 'z.txt'), repo.NONE, FS),
+            ('no checkout', self.plain, repo.NONE, outside),
+            ('no checkout, path not yet there', os.path.join(self.plain, 'q', 'z.txt'), repo.NONE, outside),
             ('separate git dir', self.sep, repo.MAIN, FS),
             ('inside .git', r.path('.git', 'objects'), repo.UNKNOWN, GIT),
             ('inside a worktree gitdir', os.path.join(r.path('.git'), 'worktrees', 'wt'), repo.UNKNOWN, GIT),
@@ -171,15 +195,18 @@ class FilesystemPlaces(unittest.TestCase):
             out.append(('below a subst drive', os.path.join(self.drive + os.sep, 'a.py'), None, GIT))
         return out
 
+    @windows_only('junctions and subst drives are Windows')
     def test_links_and_drives_were_made(self):
-        if os.name != 'nt':
-            self.skipTest('junctions and subst drives are Windows')
         self.assertTrue(self.subjunction and os.path.isdir(self.subjunction))
         if not self.drive:
             self.skipTest('subst could not map a free drive letter here')
 
     def test_every_case_answers_what_git_answers(self):
-        answers_like_git(self, self.cases())
+        answers_like_git(self, self.own_cases())
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_another_case_answers_what_git_answers(self):
+        answers_like_git(self, self.windows_cases())
 
     def test_a_failing_read_hands_to_git(self):
         def broken(path):

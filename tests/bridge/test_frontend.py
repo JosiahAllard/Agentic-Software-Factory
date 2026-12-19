@@ -12,16 +12,18 @@ import unittest
 from unittest import mock
 import uuid
 
+from tests.platforms import WINDOWS, windows_only
 from kitlib.host import agentname
 from kitlib.proc.job import Job
 from kitlib.proc.process import own_ctime
-from optional.bridge import mcp_frontend
-from optional.bridge.core.messages import DeliveryError,SenderAuthority,launch_mark
-from optional.bridge.win import frontend as frontend_module
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.frontend import FrontendInspector,NativeFrontend,serve_frontend
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.win.service import BrokerService
+if WINDOWS:
+    from optional.bridge import mcp_frontend
+    from optional.bridge.core.messages import DeliveryError,SenderAuthority,launch_mark
+    from optional.bridge.win import frontend as frontend_module
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.frontend import FrontendInspector,NativeFrontend,serve_frontend
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.win.service import BrokerService
 from tests.bridge.test_pairing import chat
 
 INITIALIZE={'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-06-18'}}
@@ -41,6 +43,7 @@ class FakeService:
         return {'protocol':1,'response':{'jsonrpc':'2.0','id':message['id'],'result':result}}
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class FrontendFrameTests(unittest.TestCase):
     def run_frontend(self,messages,mark,generations=None):
         service=FakeService()
@@ -106,6 +109,7 @@ class FrontendFrameTests(unittest.TestCase):
         self.assertEqual(seen,{'mark':None})
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class FrontendFailureCauseTests(unittest.TestCase):
     def run_failing(self,error,message):
         def request(target,frame, *, timeout):
@@ -133,6 +137,7 @@ class FrontendFailureCauseTests(unittest.TestCase):
         self.assertEqual(self.run_failing(DeliveryError('service-marker-changed'),INITIALIZED),b'')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class LaunchMarkTests(unittest.TestCase):
     def test_plain_marks_are_kept_exactly(self):
         for value in (None,'pm','coordinator','marked-owner','deep_worker-2','A'*64):
@@ -149,6 +154,7 @@ class LaunchMarkTests(unittest.TestCase):
         self.assertIsNone(SenderAuthority(chat('a'),'root').launched)
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ControllerMarkTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-launch-mark-')
@@ -221,6 +227,7 @@ class StubInspector:
     def verify_helper(self,peer): raise DeliveryError('frontend-process-unverified')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ServiceMarkTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-service-mark-')
@@ -278,6 +285,7 @@ class ServiceMarkTests(unittest.TestCase):
         self.assertEqual(caught.exception.code,'frontend-process-unverified')
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class RealFrontendMarkTests(unittest.TestCase):
     """The actual frontend process, its kernel-verified parent and the shared controller."""
     def setUp(self):

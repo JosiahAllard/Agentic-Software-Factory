@@ -5,11 +5,14 @@ in it (pm-data-audit), a kept deny."""
 import os
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import context, modes
 
 from . import world as W
 from .claudehost import decide
 from .world import event
+
+PY = kitroot.python()
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLAIN = {context.ROLE_ENV: 'plain'}
@@ -66,7 +69,7 @@ class Writes(Base):
 
     def test_the_refusal_names_the_backlog_tool(self):
         d = self.refused(self.edit(self.log))
-        self.assertIn('Instead: python "%s/tools/backlog.py" ' % W.fwd(self.w.kit_dir), d.reason)
+        self.assertIn('Instead: %s "%s/tools/backlog.py" ' % (PY, W.fwd(self.w.kit_dir)), d.reason)
         self.assertIn('backlog.py', d.reason.split('Instead:')[0])
 
     def test_the_owner_writes_it(self):

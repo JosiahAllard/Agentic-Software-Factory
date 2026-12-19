@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import unittest
 
+from tests.platforms import windows_only
 from kitlib.host import registry as host_registry
 from optional.bridge import port, registry
 from optional.bridge.core.contracts import AdapterDescription, Capability
@@ -332,6 +333,7 @@ class Port(unittest.TestCase):
         self.assertFalse(port.sends(Broken()))
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class Assembly(unittest.TestCase):
     """win/runtime.py: providers and delivery builders come from the halves, keyed by kind."""
 
@@ -391,6 +393,7 @@ class Assembly(unittest.TestCase):
 
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ServiceAttests(unittest.TestCase):
     """win/service.py calls attest() on any SenderAttestor a provider returns (port.py)."""
 
@@ -454,6 +457,7 @@ class ServiceAttests(unittest.TestCase):
             self.handle(Attestor())
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class UnregisteredProfiles(unittest.TestCase):
     """A profile for a peer peers.json does not list is refused before its half is read."""
 

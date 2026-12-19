@@ -119,7 +119,9 @@ class TheMemoryVerb(Case):
         from kitlib.machinesetup import memory
         code, out = self.call([TOOL, 'memory', '-C', self.root], self.tmp)
         self.assertEqual(code, 0, out)
-        self.assertIn('would add autoMemoryDirectory = %s' % memory.wanted(self.root), out)
+        with mock.patch.dict(os.environ, {'HOME': self.tmp, 'USERPROFILE': self.tmp}):   # the tool's home
+            want = memory.wanted(self.root)
+        self.assertIn('would add autoMemoryDirectory = %s' % want, out)
         self.assertIn('memory -C "%s" --apply' % self.root, out)
         self.assertFalse(os.path.exists(os.path.join(self.root, '.claude')))
 

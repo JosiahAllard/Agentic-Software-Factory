@@ -10,12 +10,14 @@ import subprocess
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib import kitroot
 from tests import gitfixture
 
 SKILL = os.path.join('.claude', 'skills', 'godot-render-check', 'SKILL.md')
 
 
+@windows_only('the new-repo skill runs PowerShell, which is Windows only')
 class NewRepoSkill(unittest.TestCase):
 
     def setUp(self):

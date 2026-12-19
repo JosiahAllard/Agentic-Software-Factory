@@ -12,15 +12,17 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from optional.bridge.core.messages import DeliveryError
+from tests.platforms import WINDOWS, windows_only
 from kitlib.platform import ProcError
-from kitlib.platform.windows.pipe import PrivateListener,peek
-from optional.bridge.win.channel import NativeChannel,revalidate_channel
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.frontend import FrontendInspector
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.win.service import BrokerService
-from optional.bridge.win.transport import PipeTarget
+if WINDOWS:
+    from optional.bridge.core.messages import DeliveryError
+    from kitlib.platform.windows.pipe import PrivateListener,peek
+    from optional.bridge.win.channel import NativeChannel,revalidate_channel
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.frontend import FrontendInspector
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.win.service import BrokerService
+    from optional.bridge.win.transport import PipeTarget
 from kitlib.proc.job import Job
 from kitlib.proc.process import own_ctime
 import ctypes
@@ -31,6 +33,7 @@ SERVICE_SOURCE='optional/bridge/win/service.py'
 CHANNEL_SOURCE='optional/bridge/win/channel.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class NativeChannelTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-native-channel-')

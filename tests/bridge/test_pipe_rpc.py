@@ -10,15 +10,17 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from optional.bridge.core.jsonwire import encode_frame
-from optional.bridge.core.messages import BeforeWriteError,DeliveryError
-from optional.bridge.win import rpcworker
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.win.rpc import PipeServer,encode,request
-from optional.bridge.win.rpcworker import exchange
-from optional.bridge.win.transport import PipeTarget
+from tests.platforms import WINDOWS, windows_only
 from kitlib.platform import ProcError
-from kitlib.platform.windows.pipe import connect,write
+if WINDOWS:
+    from optional.bridge.core.jsonwire import encode_frame
+    from optional.bridge.core.messages import BeforeWriteError,DeliveryError
+    from optional.bridge.win import rpcworker
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.win.rpc import PipeServer,encode,request
+    from optional.bridge.win.rpcworker import exchange
+    from optional.bridge.win.transport import PipeTarget
+    from kitlib.platform.windows.pipe import connect,write
 from kitlib.proc.process import own_ctime
 
 
@@ -28,6 +30,7 @@ from kitlib.proc.process import own_ctime
 REQUEST_SECONDS=10
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class PipeRpcTests(unittest.TestCase):
     def setUp(self):
         self.leader=ServiceLeader(uuid.uuid4().hex)

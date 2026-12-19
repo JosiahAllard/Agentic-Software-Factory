@@ -40,6 +40,7 @@ Layers, lowest first: base, facts, services, work, guard, apps, entry. An edge g
 | modulemap | services | `lock`, `records` | `kitlib/modulemap` | The module map |
 | ownerfiles | services | `hubvalidate`, `hubclient`, `modulemap` | `kitlib/ownerfiles` | Owner-only paths |
 | pieces | services | - | `kitlib/pieces` | The repo checks, one each |
+| pinnedfeed | services | - | `kitlib/pinnedfeed` | A sha256-pinned feed folder checked before a reader uses its files |
 | pluginsource | services | `launcher` | `kitlib/pluginsource` | The kit's export of pushed main |
 | pytests | services | - | `kitlib/pytests` | The test tools |
 | records | services | - | `kitlib/records` | A repository's records outside its checkouts |
@@ -508,6 +509,7 @@ None: no module is open to every other.
 | ownerfiles | hubvalidate | build | same layer (services): ownerfiles's row names hubvalidate |
 | ownerfiles | modulemap | build | same layer (services): ownerfiles's row names modulemap |
 | pieces | config | build | services uses facts |
+| pinnedfeed | fs | build | services uses base |
 | pluginsource | content | build | services uses facts |
 | pluginsource | config | build | services uses facts |
 | pluginsource | fs | build | services uses base |
@@ -643,6 +645,7 @@ None: no module is open to every other.
 | tools | modulemap | build | entry uses services |
 | tools | ownerfiles | build | entry uses services |
 | tools | pieces | build | entry uses services |
+| tools | pinnedfeed | build | entry uses services |
 | tools | platform | build | entry uses base |
 | tools | pluginsource | build | entry uses services |
 | tools | pmdata | build | entry uses apps |

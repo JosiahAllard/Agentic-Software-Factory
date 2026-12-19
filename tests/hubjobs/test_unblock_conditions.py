@@ -78,12 +78,14 @@ class Case(unittest.TestCase):
         kit_json_ref(self.repo)
         self.writes = []
 
-    def seed(self, *records):
-        """Publish records as they are, past every plan."""
+    def seed(self, *records, root=None):
+        """Publish records as they are, past every plan (into `root`'s store, the case's repo by
+        default)."""
         writes = {}
         for r in records:
             writes.update(r)
-        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+        backend = store_ref.RefBackend(root or self.repo.root, 'origin', smod.STORE_REF,
+                                       smod.STORE_REF)
         backend.publish(smod.Store(backend, rmod.Rules()).load(), writes, 'seed\n')
 
     def doc(self, coll, doc_id, status):
@@ -108,8 +110,9 @@ class Case(unittest.TestCase):
                                               closed or (lambda repo, rid: None), today=today),
                             write=self.write)
 
-    def get(self, rid):
-        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
+    def get(self, rid, root=None):
+        backend = store_ref.RefBackend(root or self.repo.root, 'origin', smod.STORE_REF,
+                                       smod.STORE_REF)
         return smod.Store(backend, rmod.Rules()).load().get(rid)
 
     def log(self):
@@ -691,6 +694,27 @@ class Readers(Case):
         self.assertIsInstance(note, jobs.Skip)      # FOO is open: the condition is not met
         self.assertEqual(loads, [self.repo.root], 'one load of the store for the pass')
         self.assertEqual(self.get('WAIT').get('state'), 'blocked')
+
+    def test_a_hold_in_one_store_ends_when_its_record_closes_in_another(self):
+        # The cross-store hold (docs/backlog.md "block --until" `record:`): WAIT lives in the
+        # `node` store and waits on FOO in the `kit` store.
+        node = TempRepo(bare_remote=True)
+        self.addCleanup(node.cleanup)
+        kit_json_ref(node)
+        self.seed(rec('FOO'))
+        self.seed(rec('WAIT', state='blocked', blocked_on='condition',
+                      until='condition record:kit:FOO closed'), root=node.root)
+        stores = {'kit': self.repo.root, 'node': node.root}
+        job = U.UnblockJob(lambda: (sorted(stores.items()), []),
+                           lambda: U.Readers(self.hub, self.plugins,
+                                             U.RecordReader(Settings(stores)), today=TODAY),
+                           write=self.write)
+        self.assertIsInstance(job(Ctx()), jobs.Skip)        # FOO is open in `kit`
+        self.assertEqual(self.get('WAIT', root=node.root).get('state'), 'blocked')
+        recordwrite.delete(self.repo.root, 'FOO', 'a duplicate of BAR, filed twice by mistake')
+        job(Ctx())
+        self.assertEqual(self.writes, [('WAIT', 'condition', 'record:kit:FOO closed')])
+        self.assertEqual(self.get('WAIT', root=node.root).get('state'), 'open')
 
     def test_a_seeded_read_does_not_replace_one_already_made(self):
         closed = U.RecordReader(Settings({'kit': self.repo.root}),

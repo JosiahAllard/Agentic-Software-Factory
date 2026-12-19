@@ -61,6 +61,7 @@ The kit is Python on the standard library, for Windows and Linux. It runs from i
 | `launcher` | Long-running sessions: start, stop, hand-off, accounts, state files, finding a live session, pipes, usage. | `hubclient`, `ledger` | sessions |
 | `pluginsource` | The kit's export of pushed main: where it is, how one is written and pruned, the refresh. | `launcher` | install |
 | `allowrules` | The permission rules that let an agent submit a landing unprompted. | `pluginsource` | install |
+| `pinnedfeed` | A sha256-pinned feed folder checked before a reader uses its files. | - | install |
 | `githooks` | The pre-commit dispatch: render, then the ledger check. | `ledger` | content |
 
 **4. Work** is a branch's life, from record to main.

@@ -23,19 +23,20 @@ def committable(xy, path):
     return 'R' not in xy and 'C' not in xy and not path.endswith('/')
 
 
-def command(tools, name):
-    """`python <tools>/<name>.py`, the path one shell word (quoted when it needs it)."""
+def command(tools, name, python='python'):
+    """`<python> <tools>/<name>.py`, the path one shell word (quoted when it needs it). `python` is
+    the interpreter word the caller names (kitroot.python(); this module holds no kitlib-root edge)."""
     path = '%s/%s.py' % (tools.replace('\\', '/').rstrip('/'), name)
-    return 'python %s' % (shell_word(path) or '"%s"' % path)
+    return '%s %s' % (python, shell_word(path) or '"%s"' % path)
 
 
-def lines(root, tools, branch, base, main_branch, behind, dirty, in_main):
+def lines(root, tools, branch, base, main_branch, behind, dirty, in_main, python='python'):
     """The block's lines, the first labelled `next`. `dirty` is [(xy, path)] (kitlib.git.refs
     status entries); `behind` the commit count as text, or None/'?' when not read."""
     # Always quoted, forward slashes: Git Bash drops the backslashes of an unquoted Windows path.
     wt = '"%s"' % root.replace('\\', '/')
     if in_main:
-        body = [command(tools, 'new_worktree') + ' -C %s <area>/<slug>' % wt]
+        body = [command(tools, 'new_worktree', python) + ' -C %s <area>/<slug>' % wt]
     else:
         entries = [(shell_word(p), committable(xy, p)) for xy, p in dirty]
         # Any entry commit.py cannot take as typed (a folder, a rename, a name no quoting carries)
@@ -48,12 +49,12 @@ def lines(root, tools, branch, base, main_branch, behind, dirty, in_main):
         else:
             shown = '<paths>'
         first = next((w for w in words if w and not w.rstrip('"').endswith('/')), None)
-        body = [command(tools, 'commit') + ' -C %s -m "<subject>" --model "<your model>" %s' % (wt, shown),
-                command(tools, 'review_pack') + ' -C %s %s' % (
+        body = [command(tools, 'commit', python) + ' -C %s -m "<subject>" --model "<your model>" %s' % (wt, shown),
+                command(tools, 'review_pack', python) + ' -C %s %s' % (
                     wt, branch if branch and branch != 'HEAD' else '<branch>'),
-                command(tools, 'codemap') + ' -C %s' % wt + (' --file %s' % first if first else '')]
+                command(tools, 'codemap', python) + ' -C %s' % wt + (' --file %s' % first if first else '')]
         if behind not in ('0', '?', None):
-            body.append(command(tools, 'sync_base') + ' -C %s <hash the coordinator names> --model '
+            body.append(command(tools, 'sync_base', python) + ' -C %s <hash the coordinator names> --model '
                         '"<your model>"%s' % (wt, '' if base == main_branch else ' --base %s' % base))
         body.append('patch scripts write through kitlib.git.checkout.write_text '
                     '(docs/worktree-paths.md), never a raw open()')

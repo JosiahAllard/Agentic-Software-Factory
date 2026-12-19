@@ -138,6 +138,14 @@ class Schema(unittest.TestCase):
         self.assertTrue(messages(rules=rules, state='blocked', blocked_on='phase:L9'))
         self.assertTrue(messages(rules=rules, state='blocked', blocked_on='whenever'))
 
+    def test_an_item_in_another_repos_store_names_the_record_condition(self):
+        rules = rmod.Rules()
+        err = rmod.blocked_on_error('item:otherrepo:A-X', rules)
+        self.assertIn('is not an item id', err)
+        self.assertIn('`--on condition --until "record:otherrepo:A-X closed"`', err)
+        for plain in ('item:a-x', 'item:-bad:A-X', 'item:otherrepo:a-x', 'item:r:A-X:B'):
+            self.assertNotIn('record:', rmod.blocked_on_error(plain, rules), plain)
+
     def test_the_filename_is_the_id(self):
         r = rmod.parse('backlog/BAR.md', record_text(), 'BAR')
         self.assertTrue(any(f.check == rmod.ID_FILENAME for f in rmod.validate(r, rmod.Rules())))

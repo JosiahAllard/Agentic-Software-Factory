@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CODE = os.path.join(HERE, '..', '..', '..', 'optional', 'comfy')
 sys.path.insert(0, CODE)
 import render_glb as R  # noqa: E402
+from tests.platforms import windows_only
 
 
 class Args(unittest.TestCase):
@@ -150,6 +151,7 @@ class MachineLockRerun(unittest.TestCase):
     def test_a_missing_python_refuses(self):
         self.refused(os.path.join(self.tmp, "nope", "python.exe"))
 
+    @windows_only("App Execution Aliases are Windows'")
     def test_a_windowsapps_stub_refuses(self):
         self.refused(self.fake_file("Microsoft", "WindowsApps", "python.exe"))
 

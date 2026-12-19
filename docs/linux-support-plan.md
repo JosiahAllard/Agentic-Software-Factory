@@ -43,7 +43,8 @@ it was and is proved with the existing Windows suite.
 - The end-to-end landing tests skip on Linux (some carry `windows_only`), so a landing has not run
   end to end there.
 - The delegation runner (`kitlib/delegations/place.py`, `run.py`) is Windows only by design (drive
-  paths, `.exe`, winreg); its tests that need a junction or the real registry carry `windows_only`.
+  paths, `.exe`, winreg); its tests that hand it a drive path or need a junction or the real
+  registry carry `windows_only`.
 - ssh-agent, gpg-agent and a desktop's gcr agent stay unread processes in the worktree holders
   search, so a removal while one runs still falls to the owner (docs/worktree-remove.md "Classify").
 - Pid namespaces: queue entries and background runs carry no `pidns` and no `jobns`; `giveback.py`
@@ -101,7 +102,8 @@ What it does, in order (`kitlib/tooldeps/linuxvm.py`):
    ssh's BatchMode makes a missing key fail at once rather than prompt, and a refused key or host
    key fails the run at once.
 3. Syncs a commit, never the working tree: `<rev>` (default HEAD) through
-   `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own.
+   `git archive | ssh tar -x` into `~/kit-runs/<slug>`, a folder of its own, then `git init` and
+   one commit there, so the folder is a git work tree.
 4. Runs the command there over ssh: the script goes to `bash -s` on ssh's stdin, so a command's
    length has no local ssh argument limit (Git's ssh cuts an argument at about 8k characters; the
    VM's kernel still caps one exec argument at 128 KiB). Each word after `--` is one word on the

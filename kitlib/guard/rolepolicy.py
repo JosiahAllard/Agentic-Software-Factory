@@ -208,7 +208,7 @@ def check(action, ctx):
         return _deny('role-lock', tag, 'The lock MCP tool %s (%s) is not one the %s role (mode %s) calls: its lock '
                      'verbs are %s. To see the lock state:'
                      % (name, 'machine_lock.py ' + ' '.join(said) if said else 'not a tool of the lock server',
-                        role, m, verbs_text(LOCK_VERBS[m])), 'python %s status' % rules.lock_tool(ctx))
+                        role, m, verbs_text(LOCK_VERBS[m])), '%s status' % rules.run_lock(ctx))
     cwd = action.cwd or os.getcwd()
     top = checkout(ctx, cwd)
     if action.kind == 'edit':
@@ -237,7 +237,7 @@ def check(action, ctx):
         verb, allowed = found
         return _deny('role-lock', tag, 'machine_lock.py %s is not one of the lock verbs the %s role (mode %s) '
                      'runs (%s; never --force). To see the lock state:' % (verb, role, m, allowed),
-                     'python %s status' % rules.lock_tool(ctx))
+                     '%s status' % rules.run_lock(ctx))
     return None
 
 

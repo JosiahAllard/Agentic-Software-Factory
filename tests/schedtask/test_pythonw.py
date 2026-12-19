@@ -5,6 +5,7 @@ import sys
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.schedtask import pythonw as P
 
 SEP = chr(92)
@@ -40,6 +41,7 @@ class Helper(unittest.TestCase):
 
 
 class ShortcutPythonw(unittest.TestCase):
+    @windows_only('the Task Scheduler form is Windows only')
     def test_the_shortcut_target_is_the_base_install_pythonw_even_from_a_venv(self):
         with mock.patch.object(sys, 'executable', 'C:\\venv\\Scripts\\python.exe'), \
                 mock.patch.object(P.os.path, 'isfile', return_value=True):

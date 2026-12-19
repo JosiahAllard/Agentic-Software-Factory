@@ -7,9 +7,13 @@ from unittest import mock
 from kitlib.launcher import window
 from kitlib.proc import console
 from tests.launcher.fakes import windows_text
+from tests.platforms import windows_only
 
 
 class ClaudeCommand(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
+
     DEFAULT = ("claude --agent a --model 'm' --effort high --autocompact 5 --add-dir 'd' "
                "--permission-mode auto --remote-control 'n' -n 'n' 'it''s'")
 
@@ -167,6 +171,7 @@ class OpenWindow(unittest.TestCase):
         self.assertEqual(window.decode(b64), self.TEXT)
         self.assertIn("'conhost.exe powershell.exe -NoExit -EncodedCommand ", r)
 
+    @windows_only("the console code page ('oem') is Windows only")
     def test_open_window_passes_the_runner_to_powershell(self):
         run = FakeRun()
         window.open_window(self.TEXT, run=run)
@@ -176,6 +181,7 @@ class OpenWindow(unittest.TestCase):
         self.assertEqual((kw['timeout'], kw['capture_output'], kw['errors']), (60, True, 'replace'))
         self.assertEqual(kw['encoding'], console.output_encoding(kw['creationflags']))
 
+    @mock.patch('kitlib.launcher.window.output_encoding', lambda flags: 'utf-8')   # no console read
     def test_the_window_starts_without_another_hosts_or_the_callers_marks(self):
         # A Codex root's PM_KIT_HOST and thread id never reach the Claude window it opens; the
         # lock token and an ordinary variable do (sessionmark.child_environment).
@@ -197,6 +203,7 @@ class OpenWindow(unittest.TestCase):
         self.assertNotIn('PM_KIT_HOST', kw['env'])     # its own script line sets it
         self.assertEqual(kw['env']['KEEP_ME'], 'k')
 
+    @mock.patch('kitlib.launcher.window.output_encoding', lambda flags: 'utf-8')   # no console read
     def test_a_failed_open_is_a_runtime_error(self):
         with self.assertRaisesRegex(RuntimeError, r'powershell exit 1\): boom'):
             window.open_window(self.TEXT, run=FakeRun(1, 'boom\n'))

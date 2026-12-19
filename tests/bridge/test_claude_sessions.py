@@ -7,12 +7,15 @@ import sys
 import tempfile
 import unittest
 
-from optional.bridge.hosts.claude.sessions import ClaudeDirectory, NativeSessionError
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.claude.sessions import ClaudeDirectory, NativeSessionError
 from kitlib.proc.process import own_ctime
 
 NATIVE_SOURCE = 'optional/bridge/hosts/claude/sessions.py'  # the selector's host-file dependency
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeDirectoryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='bridge-native-directory-')

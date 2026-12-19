@@ -3,7 +3,6 @@ import copy
 from dataclasses import replace
 import hashlib
 import json
-import msvcrt
 import os
 from pathlib import Path
 import re
@@ -13,15 +12,19 @@ import tempfile
 import unittest
 from unittest import mock
 
-from optional.bridge.hosts.claude.runtime import hook_descriptor
-from optional.bridge.core.mcp import TOOLS
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win import install
-from optional.bridge.win.runtime import load_config
-from optional.bridge.win.lifecycle import _verify_root
-from kitlib.platform.windows.pipe import INVALID,create_file
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    import msvcrt
+    from optional.bridge.hosts.claude.runtime import hook_descriptor
+    from optional.bridge.core.mcp import TOOLS
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win import install
+    from optional.bridge.win.runtime import load_config
+    from optional.bridge.win.lifecycle import _verify_root
+    from kitlib.platform.windows.pipe import INVALID,create_file
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class InstallTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-prepare-')

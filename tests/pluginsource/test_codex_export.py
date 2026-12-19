@@ -22,6 +22,8 @@ from kitlib.pluginsource import (
     refresh as plugin_refresh)
 from kitlib.launcher import accounts
 from tests import gitfixture
+from tests.launcher.fakes import windows_text
+from tests.platforms import windows_only
 from tests.pluginsource import FakeProc, Kit
 from tests.pluginsource.test_codex import link
 
@@ -341,6 +343,7 @@ class InstallTest(InstallCase):
         self.assertIn('has no .codex-plugin/plugin.json with a version yet', self.text())
 
     def test_no_codex_exe_is_the_hand_command(self):
+        windows_text(self)
         self.install(env={'PATH': ''})
         self.assertEqual(self.calls, [])
         self.assertIn('codex: not installed (codex.exe is unavailable', self.text())
@@ -458,6 +461,7 @@ class DeferTest(InstallCase):
         self.assertEqual(plugin_state.pending(self.root), {'codex': pi.DEFERRED})
 
     def test_a_running_codex_is_a_process_named_codex_exe_and_no_other(self):
+        windows_text(self)
         running = self.real_running
         with mock.patch('kitlib.proc.process.snapshot',
                         return_value=[(1, 0, 'System'), (2, 1, 'codex-windows-sandbox-service.exe')]):
@@ -594,6 +598,7 @@ class MarketplaceTest(InstallCase):
         self.assertFalse(os.path.exists(self.path()))
         self.assertEqual(self.lines, ['codex: would write %s naming ./bbbbbbbbbbbb' % self.path()])
 
+    @windows_only('directory junctions are Windows only')
     def test_a_junction_on_the_way_is_never_followed(self):
         elsewhere = os.path.join(self.base, 'elsewhere')
         os.makedirs(elsewhere)
@@ -772,6 +777,7 @@ class AgentsTest(InstallCase):
         self.step(PM_KIT_ROLE='pm')
         self.assertFalse(os.path.exists(self.agents))
 
+    @windows_only('directory junctions are Windows only')
     def test_a_junction_for_the_agents_folder_is_refused_and_sets_no_flag(self):
         elsewhere = os.path.join(self.base, 'elsewhere')
         os.makedirs(elsewhere)
@@ -859,6 +865,7 @@ class AgentsTest(InstallCase):
         self.assertEqual(os.listdir(self.agents), [])
         self.assertEqual(plugin_state.pending(self.root), {})
 
+    @windows_only('directory junctions are Windows only')
     def test_a_link_at_a_role_file_is_refused_and_the_next_role_is_written(self):
         elsewhere = os.path.join(self.base, 'elsewhere')
         os.makedirs(elsewhere)

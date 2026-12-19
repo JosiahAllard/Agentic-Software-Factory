@@ -19,6 +19,8 @@ from kitlib.host import Action
 
 from . import world as W
 
+PY = kitroot.python()
+
 
 class Base(unittest.TestCase):
     def setUp(self):
@@ -51,7 +53,7 @@ class Base(unittest.TestCase):
     def kit_json_refused(self, d):
         self.assertEqual((d.verdict, d.rule), ('deny', 'kit-json'), d.reason)
         self.assertIn('only the owner changes it', d.reason)
-        self.assertIn('Instead: python -m json.tool', d.reason)
+        self.assertIn('Instead: %s -m json.tool' % PY, d.reason)
 
 
 class CodexEveryChatIsAnAgent(Base):

@@ -16,6 +16,7 @@ from kitlib.hubsite import autostart, selfrestart, serve, servesources
 from kitlib.hubclient import settings as hub_settings
 from kitlib.hubclient import localask
 from kitlib.proc import spawn
+from tests.platforms import windows_only
 
 PORT = 8765
 STARTED = (('hubsite', 'serve.py', 1, 10),)
@@ -413,6 +414,7 @@ class EligibleCase(unittest.TestCase):
         return selfrestart.eligible(PORT, store or self.STORE, task_state=task_state,
                                     load_settings=load)
 
+    @windows_only('case-insensitive paths are a Windows matter')
     def test_the_tasks_server_may_restart_itself(self):
         self.assertIsNone(self.ask())
         self.assertIsNone(self.ask(store=self.STORE.upper() + os.sep), 'the same folder')

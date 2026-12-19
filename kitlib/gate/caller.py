@@ -11,6 +11,7 @@ there).
 import os
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.git import repo
 
 
@@ -80,8 +81,8 @@ def quote(path):
 def command(top, intent=None):
     """The line naming the one documented command that gates the checkout `top`, headed by
     `intent`, or by the tree it gates when none."""
-    return '  %s: python %s -C %s' % (intent or 'to gate %s' % top,
-                                      quote(os.path.join(top, 'tools', 'gate.py')), quote(top))
+    return '  %s: %s %s -C %s' % (intent or 'to gate %s' % top, kitroot.python(),
+                                   quote(os.path.join(top, 'tools', 'gate.py')), quote(top))
 
 
 def nested(path, root):

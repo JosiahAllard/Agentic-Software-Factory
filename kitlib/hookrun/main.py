@@ -125,7 +125,7 @@ def reproduce(entry, args=()):
     """The command that runs the hook `entry` with `args` on a saved event."""
     try:
         python = mcp_interpreter()
-    except ValueError:                              # a platform with no name: the hint is still given
+    except (ImportError, ValueError):               # no kitlib.platform, or a platform with no name: still hinted
         python = MCP_INTERPRETERS['windows']
     return '%s "%s"%s < event.json' % (python, entry, ''.join(' ' + a for a in args))
 

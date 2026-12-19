@@ -2509,6 +2509,12 @@
   },
   {
    "from": "landing",
+   "to": "kitlib-root",
+   "kind": "build",
+   "why": "work uses base"
+  },
+  {
+   "from": "landing",
    "to": "loadnode",
    "kind": "build",
    "why": "same layer (work): landing's row names loadnode"

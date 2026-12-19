@@ -136,14 +136,20 @@ def compare_url(url, base=None):
     `//server/share/x`, as `\\\\server\\share\\x` is; on POSIX the host is dropped, as git does:
     `file://server/share/x` is `/share/x`; on both a `file:///q@[z]/x` host-less url with a closed
     `@[...]` group is `/x`, as git reads it, a `\\` counting as no `/`); a relative path is taken from `base`
-    (the checkout)."""
-    raw = (url or '').strip()
+    (the checkout). Git percent-decodes the text after `scheme://` once, before it finds the host, so
+    a `%2F`, `%40`, `%5C` or `%61` spelling is read as the plain character; the same is done here for
+    every `scheme://` url (an scp-style remote and a plain path are not decoded, as git leaves them).
+    Two https urls that differ only in encoding now compare equal, which relaxes the consistency
+    check on the remote's own url, not the public-remote refusal."""
+    raw = _decoded((url or '').strip())
     u = raw.replace('\\', '/')
     m = _SCHEME.match(u)
     if m and m.group(1).lower() == 'file':
         rest = raw[len(m.group(1)) + 3:]     # a `\` is literal while git finds the host's end
-        if os.sep == '/' or rest.startswith('/'):
-            u = _posix_file_path(rest).replace('\\', '/')     # git drops the host, reads `/<drive>:/x` as it is
+        if os.sep != '/' and re.match(r'^[A-Za-z]:', rest):
+            u = rest.replace('\\', '/')     # Windows git: a drive right after `file://` is the path
+        elif os.sep == '/' or rest.startswith('/'):
+            u = _posix_file_path(rest).replace('\\', '/')     # git drops the host; POSIX reads `/<drive>:/x` as it is
         else:
             u = rest.replace('\\', '/')
             if u.lower().startswith('localhost/'):
@@ -170,6 +176,15 @@ def compare_url(url, base=None):
         if u == old:
             break
     return u.casefold()
+
+
+def _decoded(raw):
+    """`raw` with the text after a literal `scheme://` percent-decoded once, as git's url_decode does
+    for a url (`%00` stays as written: git skips it); scp-style and plain paths are not decoded."""
+    m = re.match(r'^[a-z][a-z0-9+.-]*://', raw, re.I)
+    if not m:
+        return raw
+    return m.group(0) + re.sub(r'%(?!00)([0-9A-Fa-f]{2})', lambda h: chr(int(h.group(1), 16)), raw[m.end():])
 
 
 def _posix_file_path(rest):

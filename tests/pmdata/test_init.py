@@ -397,11 +397,14 @@ class ReviewFixTest(_Base):
     def test_a_file_url_of_the_public_path_is_refused(self):
         self.refused(url='file:///' + self.repo.remote.replace('\\', '/'))
 
-    @unittest.skipIf(os.sep == '\\', 'git drops a file url host on POSIX; Windows keeps UNC')
     def test_a_file_url_with_a_host_of_the_public_path_is_refused(self):
-        path = self.repo.remote
-        self.refused(url='file://anyhost' + path)
-        self.refused(url='file:///q@[z]' + path)
+        path = self.repo.remote.replace('\\', '/').lstrip('/')
+        self.refused(url='file:///q@[z]/' + path)       # git reads the path after the `@[..]` group
+        self.refused(url='file:///q@[a/b]/' + path)
+        self.refused(url='file:///q@[z]\\a/' + path)    # a `\` is no `/` while git finds the end
+        if os.sep == '/':
+            self.refused(url='file://anyhost/' + path)  # POSIX git drops the host; Windows keeps UNC
+            self.refused(url='file://a\\b/' + path)
 
     def test_a_public_remote_with_no_url_fails_closed(self):
         self.repo.git('config', '--unset', 'remote.origin.url')
@@ -646,6 +649,12 @@ class CompareUrlTest(unittest.TestCase):
         if os.sep == '\\':          # on POSIX a file url's host is dropped (the next test)
             self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
             self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))
+            drive = pminit.compare_url('c:/x/k')
+            for url in ('file:///q@[z]/c:/x/k', 'file:///q@[a/b]/c:/x/k', 'file:///q@[z]\\a/c:/x/k'):
+                self.assertEqual(pminit.compare_url(url), drive, url)       # git reads these
+            for url in ('file:///[z]/c:/x/k', 'file:///[h/x]/c:/x/k', 'file:///q@[z/c:/x/k',
+                        'file:///q@[z]/a/c:/x/k', 'file://h@[z]/c:/x/k'):
+                self.assertNotEqual(pminit.compare_url(url), drive, url)    # git does not
 
     @unittest.skipIf(os.sep == '\\', 'git drops a file url host on POSIX; Windows keeps UNC')
     def test_file_url_host_is_dropped_on_posix(self):
@@ -654,6 +663,9 @@ class CompareUrlTest(unittest.TestCase):
                     'file://[h/x]/tmp/k', 'file:///q@[z]/tmp/k', 'file://[y/tmp/k'):
             self.assertEqual(pminit.compare_url(url), k, url)
         self.assertEqual(pminit.compare_url('file:///c:/x/k'), '/c:/x/k')
+        for url in ('file://a\\b/tmp/k', 'file://a\\\\b/tmp/k', 'file://[a\\b]/tmp/k'):
+            self.assertEqual(pminit.compare_url(url), k, url)               # a `\` is part of the host
+        self.assertNotEqual(pminit.compare_url('file://a\\b/x/tmp/k'), k)
         self.assertNotEqual(pminit.compare_url('file://h/x[y]/tmp/k'), k)     # a `[` off the host start is plain
         self.assertEqual(pminit.compare_url('file://[a/b]/x@[c/tmp/k'),       # no chaining after an unclosed `@[`
                          pminit.compare_url('/b]/x@[c/tmp/k'))

@@ -140,7 +140,7 @@ def compare_url(url, base=None):
     if m and m.group(1).lower() == 'file':
         u = u[len(m.group(1)) + 3:]
         if os.sep == '/':
-            u = _posix_file_path(u)     # git drops the host and reads `/c:/x` as it is
+            u = _posix_file_path(u)     # git drops the host and reads `/<drive>:/x` as it is
         else:
             if u.lower().startswith('localhost/'):
                 u = u[len('localhost'):]

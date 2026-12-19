@@ -13,7 +13,8 @@ import time
 import unittest
 from unittest import mock
 
-from kitlib.hookrun import main as hookrun
+from kitlib import kitroot
+from kitlib.hookrun import headerfollow, main as hookrun
 from kitlib.host import Action, Decision, HostCapabilities
 from tests.platforms import windows_only
 
@@ -83,8 +84,9 @@ class Run(unittest.TestCase):
             self.assertEqual(run(a, payload, boom), (3, 'deny guard-error\n'))
             self.assertIn('(RuntimeError: boom)', a.last.reason)
             self.assertTrue(a.last.reason.endswith(
-                'Instead: python "C:/kit/hook.py" < event.json [kit guard: rule=guard-error role=%s]' % role))
-            self.assertEqual(a.last.instead, 'python "C:/kit/hook.py" < event.json')
+                'Instead: %s "C:/kit/hook.py" < event.json [kit guard: rule=guard-error role=%s]'
+                % (kitroot.python(), role)))
+            self.assertEqual(a.last.instead, '%s "C:/kit/hook.py" < event.json' % kitroot.python())
 
     def test_a_payload_parse_refuses_still_carries_its_role(self):
         a = FakeAdapter(parse_error=ValueError('bad shape'))
@@ -514,6 +516,9 @@ class CommandLine(unittest.TestCase):
         """Stock Ubuntu has no `python`, only python3; Windows keeps the `python` its manifests name."""
         self.assertEqual(hookrun.mcp_interpreter('windows'), 'python')
         self.assertEqual(hookrun.mcp_interpreter('linux'), 'python3')
+        for name in ('windows', 'linux'):         # the table is a second copy of kitroot.python()
+            with mock.patch('kitlib.platform.NAME', name):
+                self.assertEqual(hookrun.mcp_interpreter(name), kitroot.python())
         with self.assertRaises(ValueError):
             hookrun.mcp_interpreter('macos')
 
@@ -604,7 +609,13 @@ class Dispatch(unittest.TestCase):
                          entry='C:/k/boot/hook.py', args=('h', 'PreToolUse'))
         self.assertEqual(out.getvalue(), 'deny guard-error\n')
         d = hookrun.failure(RuntimeError('x'), 'main', 'C:/k/boot/hook.py', ('h', 'PreToolUse'))
-        self.assertEqual(d.instead, 'python "C:/k/boot/hook.py" h PreToolUse < event.json')
+        self.assertEqual(d.instead, '%s "C:/k/boot/hook.py" h PreToolUse < event.json' % kitroot.python())
+
+    def test_the_printed_hints_name_python3_on_linux_and_python_on_windows(self):
+        for name, word in (('linux', 'python3'), ('windows', 'python')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertEqual(hookrun.reproduce('C:/k/hook.py'), '%s "C:/k/hook.py" < event.json' % word)
+                self.assertIn('`%s "C:/k/tools/preflight.py" -C <worktree>`' % word, headerfollow.text('C:/k'))
 
 
 class HeaderFollow(unittest.TestCase):

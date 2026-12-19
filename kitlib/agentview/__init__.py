@@ -39,7 +39,7 @@ import os
 import re
 
 from kitlib import content as kcontent
-from kitlib.hookrun import header
+from kitlib.hookrun import header, main as hookmain
 from kitlib.host.content import tokens_in
 
 Section = collections.namedtuple('Section', 'title lines')
@@ -120,8 +120,8 @@ def _read_text(path):
 
 
 def role_file(kit, role, content, renderer, brief):
-    lines = ['source: %s/%s.md (edit it, then: python tools/render_content.py --write)'
-             % (kcontent.ROLES_REL, role.name)]
+    lines = ['source: %s/%s.md (edit it, then: %s tools/render_content.py --write)'
+             % (kcontent.ROLES_REL, role.name, hookmain.mcp_interpreter())]
     path = renderer.role_path(role.name)
     data = renderer.render(content).get(path)
     if data is None:

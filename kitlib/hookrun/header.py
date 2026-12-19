@@ -159,15 +159,16 @@ def _group_rules(name, pm, run):
 
 
 def text(kit, user=_READ, cwd=None):
+    from kitlib.hookrun import main
     k = kit.replace('\\', '/').rstrip('/')
     head = ('PM kit header. The kit folder is %s. In the kit\'s skills and role files, `<kit>` means '
             'that folder: `python <kit>/tools/machine_lock.py status` is '
-            '`python "%s/tools/machine_lock.py" status`. The kit\'s tools run from that folder, never '
+            '`%s "%s/tools/machine_lock.py" status`. The kit\'s tools run from that folder, never '
             'from a copy in the repository: a tool that acts on a checkout is named with -C, as in '
             '`python <kit>/tools/preflight.py -C <worktree>`, and runs the same from any directory. '
             'Every other name in angle brackets (`<worktree>`, `<repo>`, `<slug>`, `<branch>` and the '
             'like) is a placeholder you fill in from your brief, never a folder to look for.'
-            % (k, k))
+            % (k, main.mcp_interpreter(), k))
     note = dev_drive_note(user, kit)
     groups = group_text(kit, cwd, user)
     return head + '\n' + '\n'.join(RULES) + ('\n' + note if note else '') + ('\n' + groups if groups else '')

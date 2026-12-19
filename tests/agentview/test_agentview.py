@@ -110,6 +110,12 @@ class RoleFile(Base):
         self.assertIn('the host loads: %s' % path, brief)
         self.assertEqual(len(brief), 2)
 
+    def test_the_render_hint_names_the_platforms_interpreter(self):
+        for name, word in (('linux', 'python3'), ('windows', 'python')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertIn('then: %s tools/render_content.py --write)' % word,
+                              self.text(self.view('worker', brief=True), 'Role file'))
+
     def test_a_renderer_that_writes_no_file_there_says_so(self):
         class Off(type(RENDERER)):
             def render(self, c):

@@ -268,6 +268,22 @@ class BlockUntil(StoreCase):
         self.assertEqual(self.get('FOO').all('until'), ['live-client question:Q-5 answered'])
         self.assertIn('names no end the kit checks', self.refused('block', 'OLD', ['live-client']))
 
+    def test_a_reblock_of_an_owner_hold_with_none_needs_an_owner_event_end(self):
+        self.seed(rec('FOO', state='blocked', blocked_on='owner', owner_ask='Q-101: which?',
+                      body='Blocked on owner (2026-09-20): Q-101: which build ships'))
+        self.assertIn('(the hold it has names no end the kit checks)',
+                      self.refused('block', 'FOO', ['owner'], reason='still the owner'))
+        with self.assertRaises((Usage, Refusal)) as cm:
+            self.verb('block', 'FOO', ['owner'], until='date:2099-01-01 reached')
+        self.assertIn('ends only on an owner event', str(cm.exception))
+        self.assertIn('(the hold it has names no end the kit checks)', self.refused(
+            'block', 'FOO', ['owner'], reason='still the owner', role_checked=True))
+        self.assertEqual(self.get('FOO').all('until'), [])
+        self.verb('block', 'FOO', ['owner'], until='question:Q-101 answered', role_checked=True)
+        r = self.get('FOO')
+        self.assertEqual(r.all('until'), ['owner question:Q-101 answered'])
+        self.assertTrue(condmod.has_end(r, 'owner'))
+
     def test_a_set_adds_no_hold_but_an_item(self):
         # `set` writes no `until`, so a hold it added would have no end
         self.seed(rec('FOO'), rec('BAR', state='blocked', blocked_on='live-client',
@@ -495,71 +511,6 @@ class ReleasableDate(unittest.TestCase):
         self.assertEqual(condmod.releasable(r, none, none, today='2026-12-11'),
                          [('condition', 'condition until date:2026-12-11 reached',
                            'date:2026-12-11 reached')])
-
-
-FROM = '2026-12-01'         # legacy_from in these tests: a hold's clock starts no earlier
-
-
-def legacy(today, since='2026-12-01', status=None, bound=(), cites=(), **kw):
-    """conditions.legacy_end on one record (`kw` its fields), its holds set on `since`."""
-    r = parse(id='FOO', **kw)
-    return condmod.legacy_end(r, today, lambda _m: (since, 'kit-a1'),
-                              status or (lambda _i: None), bound=bound, cites=cites,
-                              legacy_from=FROM)
-
-
-class LegacyEnd(unittest.TestCase):
-    """The hub's end for a hold an older plugin wrote with none (conditions.legacy_end)."""
-
-    def test_a_hold_set_eight_days_back_is_due_and_six_waits(self):
-        held = dict(state='blocked', blocked_on='deliberate')
-        self.assertEqual(legacy('2026-12-16', since='2026-12-08', **held),
-                         ([], [('deliberate', '2026-12-08', 'kit-a1')], []))
-        self.assertEqual(legacy('2026-12-16', since='2026-12-10', **held),
-                         ([], [], [('deliberate', '2026-12-17')]))
-
-    def test_an_old_hold_waits_from_the_landing_day(self):
-        # set 30 days back, the rule landed 3 days back: no hold lapses on the day it lands
-        got = legacy('2026-12-04', since='2026-11-04', state='blocked', blocked_on='deliberate')
-        self.assertEqual(got, ([], [], [('deliberate', '2026-12-08')]))
-
-    def test_a_hold_with_an_end_is_not_judged(self):
-        self.assertEqual(legacy('2027-01-01', state='blocked', blocked_on=['item:BAR', 'condition'],
-                                until='condition date:2099-01-01 reached'), ([], [], []))
-        self.assertEqual(legacy('2027-01-01', state='parked', q='Q-101', parked_at='2026-01-01'),
-                         ([], [], []))
-
-    def test_free_text_and_an_unended_member_lapse(self):
-        got = legacy('2027-01-01', state='blocked', blocked_on=['live-client', 'upstream:x'],
-                     until='live-client once present')
-        self.assertEqual([m for m, _s, _w in got.lapses], ['live-client', 'upstream:x'])
-
-    def test_a_park_with_no_question_lapses_from_its_day(self):
-        got = legacy('2026-12-18', state='parked', parked_at='2026-12-12')
-        self.assertEqual(got, ([], [], [(condmod.PARKED, '2026-12-19')]))
-        got = legacy('2026-12-19', state='parked', parked_at='2026-12-12')
-        self.assertEqual(got.lapses, [(condmod.PARKED, '2026-12-12', None)])
-
-    def test_an_owner_hold_binds_every_open_ask_and_never_lapses_while_one_is_open(self):
-        status = {'Q-101': condmod.OPEN, 'T-7': condmod.OPEN, 'A-3': condmod.ENDED}.get
-        got = legacy('2027-01-01', status=status, cites=['Q-101', 'A-3'], bound=['T-7', 'Q-101'],
-                     state='blocked', blocked_on='owner')
-        self.assertEqual(got, (['question:Q-101 answered', 'todo:T-7 done'], [], []))
-
-    def test_an_owner_hold_whose_asks_ended_or_went_lapses(self):
-        status = {'Q-101': condmod.ENDED, 'Q-102': condmod.ABSENT}.get
-        got = legacy('2027-01-01', status=status, cites=['Q-101', 'Q-102'], state='blocked',
-                     blocked_on='owner')
-        self.assertEqual(got, ([], [('owner', '2026-12-01', 'kit-a1')], []))
-
-    def test_an_owner_hold_waits_while_the_hub_cannot_be_read(self):
-        got = legacy('2027-01-01', cites=['Q-101'], state='blocked', blocked_on='owner')
-        self.assertEqual(got, ([], [], [('owner', None)]))
-
-    def test_an_owner_hold_on_an_owner_event_is_not_judged(self):
-        got = legacy('2027-01-01', state='blocked', blocked_on='owner',
-                     until='owner question:Q-101 answered')
-        self.assertEqual(got, ([], [], []))
 
 
 if __name__ == '__main__':

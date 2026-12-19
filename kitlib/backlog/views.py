@@ -116,8 +116,7 @@ def next_lines(ctx, snap, out, *, show_all=False, cap=None, seeds=()):
     # A short offer's causes (docs/backlog.md "next: a short offer's causes").
     if hub_note:
         out(hub_note)
-    for line in ([line for _, line in released] + omod.lapsed_lines(snap, ctx.session, ranks)
-                 + omod.root_lines(snap, held)):
+    for line in [line for _, line in released] + omod.root_lines(snap, held):
         out(line)
     restores = omod.restore_lines(snap, ctx.session, ctx.history(snap))
     for line in restores:

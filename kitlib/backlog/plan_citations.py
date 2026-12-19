@@ -221,12 +221,11 @@ def _uncite_text(line, opens):
     return after, False
 
 
-def _uncite_body(body, keep_block=False):
+def _uncite_body(body):
     """`(new body, rewritten, hand)`: `rewritten` the `[before, after]` of each line the rewrite
     changed, in order (`after` None for a line that was only cites and goes); `hand` the
     `(n, line)` of each line uncite_line left for a hand edit, `n` its 1-based place in the new
-    body. `keep_block`: each `Blocked on` line that cites one is left for a hand edit unworded
-    (it is a hold's only citation: plan_uncite). A rewritten line left opening on a stray mark (`, not this one.` once a parenthesis of
+    body. A rewritten line left opening on a stray mark (`, not this one.` once a parenthesis of
     cites went) gives the mark to the line above it, or drops it where that line is blank, a
     heading or already ends on a mark, capitalising what is left after a blank line, a heading or
     a finished sentence; it is left for a hand edit when the line above is one."""
@@ -236,10 +235,7 @@ def _uncite_body(body, keep_block=False):
     for line in (body or '').split('\n'):
         opens = not prev.strip() or prev.rstrip()[-1:] in '.!?:'
         prev = line
-        if keep_block and line.startswith(rmod.BLOCK_NOTE) and CITED.search(line):
-            after, needs = line, True
-        else:
-            after, needs = uncite_line(line, opens)
+        after, needs = uncite_line(line, opens)
         stray = re.match(r'(\s*)([,;.:])\s*', after)
         if stray and not needs and after != line and not re.match(r'\s*[,;.:]', line):
             above = out[-1] if out else ''
@@ -303,28 +299,12 @@ def _uncite_fields(pairs):
     return out, worded, hand
 
 
-def _hold_needs_block_lines(rec, body):
-    """Whether `rec` is a blocked record with a `deliberate` or `owner` hold whose citations
-    (record.hold_citations) would all be gone with its `Blocked on` lines worded as in `body`:
-    nothing in `q`, `owner_ask` or `blocked_on` cites one, and no `Blocked on` line of `body`
-    does. Its `Blocked on` lines that cite one are then kept for a hand edit, so the hub's legacy
-    step (kitlib.hubjobs.unblock_conditions) still reads the asks the hold cites."""
-    if rec.get('state') != 'blocked' or not any(
-            m in rmod.UNCITED_KINDS for m in rec.all('blocked_on')):
-        return False
-    if any(rmod.cites(v) for key in ('q', 'owner_ask', 'blocked_on') for v in rec.all(key)):
-        return False
-    return not any(rmod.cites(line) for line in (body or '').split('\n')
-                   if line.startswith(rmod.BLOCK_NOTE))
-
-
 def plan_uncite(snap, ctx):
     """Rewrite every owner ruling and question id (CITE_ID) cited in the readable records' bodies,
     their `Blocked on` lines' reasons among them, and in their `summary` and `ref` values
     (UNCITED_FIELDS) into plain words (uncite_line), and drop the header keys that hold only one
     (UNCITED_KEYS), in one store commit. `owner_ask`, `q`, `resume`, `priority_per` and
-    `requires` are kept as they are, and so is a `Blocked on` line that is a legacy `deliberate`
-    or an owner hold's only citation (_hold_needs_block_lines). A line or value no rule words cleanly is left
+    `requires` are kept as they are. A line or value no rule words cleanly is left
     as it was and listed under NEEDS HAND EDIT, with the store, the record and its line in the
     written record, in the dry run and in the `--apply` output alike. A second run rewrites
     nothing; it lists the lines still left for a hand edit."""
@@ -332,19 +312,14 @@ def plan_uncite(snap, ctx):
     cites = body_lines = fields = headers = 0
     for rec in snap.readable:
         body, rewritten, hand = _uncite_body(rec.body)
-        only = _hold_needs_block_lines(rec, body)
-        if only:
-            body, rewritten, hand = _uncite_body(rec.body, keep_block=True)
         drop = [(k, rec.get(k)) for k in UNCITED_KEYS if rec.has(k)]
         pairs, worded, field_hand = _uncite_fields(
             [(k, v) for k, v in rec.pairs() if k not in UNCITED_KEYS])
         hands += ['  %s %s line %d (%s): %s' % (snap.where, rec.stem, n, key, value.strip())
                   for n, key, value in field_hand]
         # the header, its blank line, then the body: line n of the body is line len(pairs)+1+n
-        hands += ['  %s %s line %d: %s%s' % (
-            snap.where, rec.stem, len(pairs) + 1 + n, line.strip(),
-            " (the hold's only citation)" if only and line.startswith(rmod.BLOCK_NOTE) else '')
-            for n, line in hand]
+        hands += ['  %s %s line %d: %s' % (
+            snap.where, rec.stem, len(pairs) + 1 + n, line.strip()) for n, line in hand]
         if not rewritten and not drop and not worded:
             continue
         writes[rec.stem] = _text(pairs, body if rewritten else rec.body)

@@ -65,15 +65,12 @@ class Park(Case):
         self.assertEqual(self.field('FOO', 'blocked_on'), ['live-client', 'owner'])
         self.assertEqual(self.field('FOO', 'until'), ['owner question:Q-101 answered'])
 
-    def test_a_park_a_manual_owner_hold_and_a_gone_record_are_left_as_they_are(self):
-        self.seed(**dict(rec('FOO', state='parked', q='Q-9', parked_at='2026-10-01'),
-                         **rec('BAR', state='blocked', blocked_on='owner', owner_ask='which?')))
+    def test_a_park_and_a_gone_record_are_left_as_they_are(self):
+        self.seed(**rec('FOO', state='parked', q='Q-9', parked_at='2026-10-01'))
         tip = self.tip()
         self.assertEqual(self.park()['park'], 'parked')
-        self.assertEqual(self.park(rid='BAR')['park'], 'held')
         self.assertEqual(self.park(rid='NOPE')['park'], 'gone')
         self.assertEqual(self.tip(), tip)
-        self.assertEqual(self.field('BAR', 'until'), [])
 
     def test_several_asks_hold_until_the_last_is_withdrawn(self):
         self.seed(**rec('FOO'))

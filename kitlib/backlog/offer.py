@@ -935,35 +935,9 @@ def releasable_holds(snap, session, history, hub=None, today=None):
     return out, note
 
 
-# --- lapsed holds and root holds (`next`) ---------------------------------------------------------
+# --- root holds (`next`) ------------------------------------------------------------------------
 
-LAPSED_LINE = 'LAPSED %s rank %s: %s; re-block it with an end or work it'
 ROOT_SHOWN = 5          # `next` prints this many ROOT HOLD lines
-
-
-def lapsed_note(rec):
-    """The `Lapsed (` body line (plan_hold.plan_lapse) that ended `rec`'s last hold, or None when
-    its last hold line (a `Blocked on` line or one that ends a hold, record.HOLD_ENDED) is not one."""
-    for line in reversed((rec.body or '').split('\n')):
-        if rmod.BLOCK_HEAD_RE.match(line):
-            return None
-        if line.startswith(rmod.HOLD_ENDED):
-            return line if line.startswith('Lapsed (') else None
-    return None
-
-
-def lapsed_lines(snap, session, ranks):
-    """`next`'s LAPSED lines: each open record (of `session`, or every one without it) whose last
-    hold the hub lapsed for having no end (lapsed_note), by id. It shows until the record is
-    pulled or held again, so a hold the hub ended is never dropped unseen."""
-    out = []
-    for rec in sorted(snap.readable, key=lambda r: r.id):
-        if rec.get('state') != 'open' or (session is not None and rec.get('session') != session):
-            continue
-        note = lapsed_note(rec)
-        if note:
-            out.append(LAPSED_LINE % (rec.id, rank_label(rec, ranks), note))
-    return out
 
 
 def root_lines(snap, held=None, top=ROOT_SHOWN):

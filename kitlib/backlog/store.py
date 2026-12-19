@@ -148,11 +148,6 @@ class Store(object):
     def history(self, rid, snap):
         return self.backend.history(rid, snap)
 
-    def blocked_at(self, rid, members, snap):
-        """`(epoch, session)` of the store commit that blocked `rid` on `members`, or None
-        (store_read.last_block); the hub's legacy-hold step reads when and by whom a hold was set."""
-        return self.backend.blocked_at(rid, members, snap)
-
     def removal(self, rid, snap):
         return self.backend.removal(rid, snap)
 

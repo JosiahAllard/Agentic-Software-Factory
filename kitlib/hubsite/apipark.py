@@ -26,8 +26,6 @@ ASKS = {
 _PARK_SAYS = {
     'blocked': 'the record waits on this %(noun)s: blocked on the owner until it is %(end)s',
     'already': 'the record waits on this %(noun)s',
-    'held': 'the record was held on the owner already: the hub binds that hold to this '
-            '%(noun)s at its next pass',
     'parked': 'the record is parked: the hub adds no line to a park',
     'gone': 'the record is completed or gone: nothing waits on this %(noun)s',
     'not_found': 'the record is completed or gone: nothing waits on this %(noun)s',

@@ -56,14 +56,13 @@ class Block(StoppedCase):
 
     def test_a_ruling_cited_in_the_reason_of_a_stopped_pull_is_read_off_its_note(self):
         # The Stopped line is its own body line, so the `Blocked on` line still starts one:
-        # record.hold_note and hold_citations (which the hub's legacy step reads) find it.
+        # record.hold_note finds it.
         self.seed(priced('FOO', pulled_by=BRANCH, **PULLED))
         self.verb('block', 'FOO', ['condition'], reason='R-9234: until X', until=LATER)
         r = self.store.load().get('FOO')
         self.assertEqual(r.get('state'), 'blocked')
         self.assertIn('Stopped on branch %s' % BRANCH, r.body)
         self.assertEqual(rmod.hold_note(r, 'condition').members, 'condition')
-        self.assertIn('R-9234', rmod.hold_citations(r))
 
     def test_anybody_blocks_a_pull_whose_worktree_the_probe_finds_dead(self):
         self.repo.git('branch', OTHER)

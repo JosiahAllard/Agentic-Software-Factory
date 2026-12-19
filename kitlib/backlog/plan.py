@@ -297,7 +297,7 @@ def hold_end_error(rid, rec, members, until):
     member (record.retired: `deliberate`, `upstream:`, `unmapped`) is refused, new or not. Any
     other needs `until` in one of conditions.py's forms, an owner event for `owner`, given alone
     on its own `--on`; with no `until`, only a member the record already holds with such an end
-    (conditions.has_end) passes, so a re-block never rewrites a legacy hold."""
+    (conditions.has_end) passes, so a re-block of a held member keeps its end."""
     hub = kitroot.command('hub')
     forms = rmod.END_FORMS % {'id': rid, 'hub': hub}
     for m in members:

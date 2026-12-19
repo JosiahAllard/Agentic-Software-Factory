@@ -1,7 +1,6 @@
 """`uncite` (docs/backlog.md "Uncite") on the `summary` and `ref` fields and on the `Blocked on`
 body lines `block --reason` writes: each is rewritten into plain words the way a body line is,
-a value no rule words cleanly is kept and listed under NEEDS HAND EDIT, and a `Blocked on` line
-that is a deliberate or owner hold's only citation is kept and listed. A second run writes
+and a value no rule words cleanly is kept and listed under NEEDS HAND EDIT. A second run writes
 nothing."""
 import unittest
 
@@ -86,24 +85,7 @@ class Store(StoreCase):
         self.assertEqual(self.get('AAA').body.strip(),
                          'Blocked on live-client (2026-01-01): until the build')
 
-    def test_a_holds_only_citation_is_kept_and_listed(self):
-        line = 'Blocked on deliberate (2026-01-01): until the rewrite lands, per R-9035'
-        self.seed(rec('AAA', state='blocked', blocked_on='deliberate', body=line),
-                  # another citation holds it: its Blocked on line is worded
-                  rec('BBB', state='blocked', blocked_on='deliberate', q='Q-301',
-                      body=line.replace('R-9035', 'R-9036')))
-        before = self.store.load()
-        change = self.verb('uncite')
-        self.assertEqual(sorted(change.writes), ['BBB'])
-        self.assertEqual(self.get('AAA').text, before.get('AAA').text)
-        self.assertEqual(self.get('BBB').body.strip(),
-                         'Blocked on deliberate (2026-01-01): until the rewrite lands')
-        n = before.get('AAA').text.split('\n').index(line) + 1
-        self.assertEqual(self.hand_tail(change), [
-            "  %s AAA line %d: %s (the hold's only citation)" % (before.where, n, line)])
-
     def test_a_hold_line_still_citing_after_wording_is_worded(self):
-        # the T- id still cites the hold once R-9035 is worded: the guard does not keep it
         self.seed(rec('AAA', state='blocked', blocked_on='deliberate',
                       body='Blocked on deliberate (2026-01-01): until T-1234 is done, per R-9035'))
         change = self.verb('uncite')
@@ -118,7 +100,7 @@ class Store(StoreCase):
                       body='Blocked on live-client (2026-01-01): per R-9035'),
                   rec('BBB', summary='R-9033 says move it', state='blocked',
                       blocked_on='deliberate',
-                      body='Blocked on deliberate (2026-01-01): per R-9036'))
+                      body='Blocked on deliberate (2026-01-01): R-9036 says wait'))
         first = self.verb('uncite')
         self.assertEqual(sorted(first.writes), ['AAA'])
         snap = self.store.load()

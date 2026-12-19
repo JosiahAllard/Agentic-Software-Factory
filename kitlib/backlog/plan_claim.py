@@ -532,8 +532,8 @@ def stop_pull(ctx, rid, holder, live, kept=True, quiet=None):
     with `quiet` (release only: `quiet() -> (note, None) or (None, why not)`), a live pull it
     allows is stopped too, and its note goes on the `was pulled_by` line.
     Returns `(stopped, lines)`: `stopped` is the body line `Stopped on branch B at <tip>, branch
-    kept.` with its newline (its own line, so the `Blocked on` line after it still starts one:
-    record.hold_citations), '' when there is no local branch B; `lines` say what was found.
+    kept.` with its newline (its own line, so the `Blocked on` line after it still starts one),
+    '' when there is no local branch B; `lines` say what was found.
     `kept` False (a landing's release, whose cleanup deletes the branch) reads no branch and
     gives ''."""
     mine = ctx.branch or refs.current_branch(ctx.root)[0]

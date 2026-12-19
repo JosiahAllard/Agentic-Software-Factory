@@ -179,7 +179,7 @@ class LinesTest(ConfigCheckCase):
 class GroupRulesTest(ConfigCheckCase):
     """The advisory line for each group rules file the PM repository tracks: the same owner-commit
     check as the integrity line, the hub asked (docs/hub-approvals.md "Group rules")."""
-    RULES = kuser.GROUPS_DIR + 'retribution/' + kuser.RULES_NAME
+    RULES = kuser.GROUPS_DIR + 'some-game/' + kuser.RULES_NAME
 
     def check(self, answer, author=None, listed=None):
         hub = Hub(answer)

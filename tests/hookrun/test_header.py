@@ -198,7 +198,7 @@ class GroupText(unittest.TestCase):
         self.assertEqual(header.text('C:/k', cwd=self.a), header.text('C:/k'))
 
     def test_each_failed_local_check_is_a_not_served_line_with_nothing_of_the_file(self):
-        self.write('g', 'SECRET-ISH TEXT\n')
+        self.write('g', 'SECRETISH TEXT\n')
         cases = (('missing', git(), None, '%s is not in %s' % (rel('nope'), self.pm)),
                  ('dirty', git(dirty={rel('g')}), 'g', 'has uncommitted changes'),
                  ('not the owner', git(authors={rel('g'): 'agent@example.com'}), 'g',
@@ -213,7 +213,7 @@ class GroupText(unittest.TestCase):
                 self.assertTrue(got.startswith('Group rules (%s) not served: ' % name), got)
                 self.assertIn(said, got)
                 self.assertTrue(got.endswith('; tell the owner'), got)
-                self.assertNotIn('SECRET-ISH', got)
+                self.assertNotIn('SECRETISH', got)
                 self.assertNotIn('\n', got)
 
     def test_a_bad_group_name_is_not_served_and_never_read(self):

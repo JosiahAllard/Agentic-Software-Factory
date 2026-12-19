@@ -30,7 +30,7 @@ class OwnerDefaults(unittest.TestCase):
     def test_the_group_rules_folder_is_owner_locked_by_default(self):
         # docs/hub-approvals.md "Group rules": an agent never writes or commits a group's rules
         self.assertIn(user.GROUPS_DIR, schema.OWNER_PATHS)
-        rules = user.GROUPS_DIR + 'retribution/' + user.RULES_NAME
+        rules = user.GROUPS_DIR + 'some-game/' + user.RULES_NAME
         self.assertTrue(owner.Rules().is_locked(rules))
         self.assertTrue(all(owner.Rules().is_locked(p) for p in user.EXACT_APPLY))
 

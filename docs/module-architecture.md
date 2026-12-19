@@ -394,6 +394,7 @@ None: no module is open to every other.
 | landing | git | build | work uses facts |
 | landing | host | build | work uses facts |
 | landing | hubclient | build | work uses services |
+| landing | kitlib-root | build | work uses base |
 | landing | loadnode | build | same layer (work): landing's row names loadnode |
 | landing | lock | build | work uses services |
 | landing | modulemap | build | work uses services |

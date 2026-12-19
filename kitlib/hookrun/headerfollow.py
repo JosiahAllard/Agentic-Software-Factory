@@ -146,10 +146,12 @@ def start_kit(kit, environ=None):
 
 def text(kit):
     """The line a session whose header named an older kit folder is given."""
+    from kitlib.hookrun import main
     k = kit.replace('\\', '/').rstrip('/')
     return ('PM kit header update: the kit plugin was refreshed since your start. The kit folder is now '
-            '%s: from here on `<kit>` means that folder, as in `python "%s/tools/preflight.py" -C '
-            '<worktree>`; the folder your start header named may be removed.' % (k, k))
+            '%s: from here on `<kit>` means that folder, as in `%s "%s/tools/preflight.py" -C '
+            '<worktree>`; the folder your start header named may be removed.'
+            % (k, main.mcp_interpreter(), k))
 
 
 def line(kit, payload, agent=None, environ=None, current=None, write=True, now=None):

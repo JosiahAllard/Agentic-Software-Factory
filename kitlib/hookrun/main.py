@@ -58,9 +58,10 @@ lives here once:
         python3 still answers as boot/hook.py does: a tool event (`blocking`) exits 2, the
         guard-error deny; a start event prints "PM kit: the kit did not load: ..." and exits 0.
         A platform with no interpreter raises ValueError.
-  mcp_interpreter(platform)
-        the interpreter, by name, that a plugin manifest's MCP servers run on `platform`
-        (MCP_INTERPRETERS): python on Windows, python3 on Linux. ValueError for any other.
+  mcp_interpreter(platform=None)
+        the interpreter, by name, that a plugin manifest's MCP servers run on `platform` (default
+        the running one; MCP_INTERPRETERS): python on Windows, python3 on Linux. ValueError for any
+        other. The printed hints (reproduce, the kit header, the agent view) name it too.
   settings_entry(event_name, matcher, script, executable, timeout, args, platform)
         {event_name: [{"matcher", "hooks": [{"type": "command", "command", "args"[, "timeout"]
         [, "onFailure"]}]}]}: a settings.json hooks entry in exec form (no shell), `script` then
@@ -122,7 +123,11 @@ def error_kind(e, stage):
 
 def reproduce(entry, args=()):
     """The command that runs the hook `entry` with `args` on a saved event."""
-    return 'python "%s"%s < event.json' % (entry, ''.join(' ' + a for a in args))
+    try:
+        python = mcp_interpreter()
+    except ValueError:                              # a platform with no name: the hint is still given
+        python = MCP_INTERPRETERS['windows']
+    return '%s "%s"%s < event.json' % (python, entry, ''.join(' ' + a for a in args))
 
 
 def failure(e, role, entry, args=()):
@@ -420,11 +425,15 @@ START_BODY = '%s "$@" || echo "PM kit: the kit did not load: %s failed or is not
 
 
 # The MCP servers' Python interpreter, by name, per hosts.json platform (mcp_interpreter): python
-# on Windows, python3 on Linux, where stock Ubuntu has no `python`.
+# on Windows, python3 on Linux, where stock Ubuntu has no `python`. The printed hints name it too;
+# it must match kitroot.python().
 MCP_INTERPRETERS = {'windows': 'python', 'linux': 'python3'}
 
 
-def mcp_interpreter(platform):
+def mcp_interpreter(platform=None):
+    if platform is None:
+        from kitlib import platform as running
+        platform = running.NAME
     name = MCP_INTERPRETERS.get(platform)
     if not name:
         raise ValueError('no MCP server interpreter for the platform %r' % (platform,))

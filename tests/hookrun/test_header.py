@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from hosts.claude.adapter.host import ADAPTER
+from kitlib import kitroot
 from kitlib.config import owner, user as kuser
 from kitlib.git.cmd import Result
 from kitlib.hookrun import header
@@ -25,10 +26,17 @@ class HeaderText(unittest.TestCase):
         text = header.text('C:\\kits\\pm-kit\\')
         self.assertIn('The kit folder is C:/kits/pm-kit.', text)
         self.assertIn('`<kit>` means that folder', text)
-        self.assertIn('`python "C:/kits/pm-kit/tools/machine_lock.py" status`', text)
+        self.assertIn('`%s "C:/kits/pm-kit/tools/machine_lock.py" status`' % kitroot.python(), text)
         for placeholder in ('`<worktree>`', '`<repo>`', '`<slug>`'):
             self.assertIn(placeholder, text)
         self.assertIn('placeholder', text)
+
+    def test_the_live_command_names_python3_on_linux_and_the_placeholder_example_stays_python(self):
+        with mock.patch('kitlib.platform.NAME', 'linux'):
+            text = header.text('C:/kits/pm-kit')
+        self.assertIn('`python <kit>/tools/machine_lock.py status` is '
+                      '`python3 "C:/kits/pm-kit/tools/machine_lock.py" status`', text)
+        self.assertIn('`python <kit>/tools/preflight.py -C <worktree>`', text)
 
     def test_it_says_the_tools_run_from_the_kit_with_C_never_from_a_repo_copy(self):
         text = header.text('C:/k')

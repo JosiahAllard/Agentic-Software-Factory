@@ -361,6 +361,15 @@ def tokens_in(text):
     return [(m.group(1), m.group(2)) for m in _TOKEN.finditer(text)]
 
 
+def fill(text, resolve, source='text'):
+    """`text` with each token (the `_TOKEN` form) replaced by `resolve(match)`, which raises
+    ContentError for one it cannot fill; a `{{` that is not a token is a ContentError too."""
+    out = _TOKEN.sub(resolve, text)
+    if '{{' in _TOKEN.sub('', text):
+        raise ContentError('%s: a {{ that is not a token' % source)
+    return out
+
+
 def substitute(text, values, agent_name, roles, source='text', models=None, tools=None):
     """`text` with every token filled: `{{agent:<role>}}` by agent_name(<role>), `{{model:<tier>}}`
     by models[<tier>] (the host's tier -> model map), `{{tool:<capability>}}` by tools[<capability>]
@@ -369,7 +378,7 @@ def substitute(text, values, agent_name, roles, source='text', models=None, tool
     value the host does not define, or a `{{` left over is a ContentError."""
     picks = {'model': (models, TIERS, 'tier'), 'tool': (tools, CAPABILITIES, 'capability')}
 
-    def fill(m):
+    def resolve(m):
         name, arg = m.group(1), m.group(2)
         if name not in TOKENS:
             raise ContentError('%s: unknown token %s' % (source, m.group(0)))
@@ -387,8 +396,5 @@ def substitute(text, values, agent_name, roles, source='text', models=None, tool
         if arg is not None or name not in values:
             raise ContentError('%s: %s has no value on this host' % (source, m.group(0)))
         return values[name]
-    out = _TOKEN.sub(fill, text)
-    if '{{' in _TOKEN.sub('', text):
-        raise ContentError('%s: a {{ that is not a token' % source)
-    return out
+    return fill(text, resolve, source)
 

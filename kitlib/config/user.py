@@ -43,6 +43,7 @@ FILE_NAME = 'config.json'
 # header serves to every member of a guard_repo_groups group (kitlib.hookrun.header group_text).
 GROUPS_DIR = DIR_NAME + '/groups/'
 RULES_NAME = 'rules.md'
+TEMPLATE_DIR = 'repo/'      # <group>/TEMPLATE_DIR: the member repositories' CLAUDE.md, profile and .kit.json
 
 # The PM repository paths the hub applies only at their signed base, never merged (an entry ending /
 # is a folder): the machine config and the group rules (kitlib.hubsite.apiapprovals _at_base).

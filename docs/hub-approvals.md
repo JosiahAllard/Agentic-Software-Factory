@@ -293,6 +293,10 @@ write and `tools/commit.py` an agent's commit.
   approvals add --checkout <data worktree> --title T --file .pm-kit/groups/<group>/rules.md
   <content file>`. The probe `_at_base` holds it to its signed base (the hub never merges it), and
   `_policy_loads` does not apply to it.
+- The same folder holds the members' file template, `.pm-kit/groups/<group>/repo/` (`kitlib.config.user`
+  TEMPLATE_DIR): `hub.py approvals add --from-template <group>` renders it into a member's
+  CLAUDE.md, profile and `.kit.json` as one file approval (docs/install.md "Group template"). Its
+  files are owner files like rules.md and are approved onto the data worktree the same way.
 
 What the local check gives up against asking the hub at each start: the hub's answer proves the
 commit is the exact change the owner signed; the local check proves only that the last commit

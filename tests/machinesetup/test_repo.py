@@ -517,6 +517,109 @@ class NoToolStubs(Base):
             self.assertRegex(r.stdout, r'(?<![\w-])%s(?![\w-])' % re.escape(flag), flag)
 
 
+KIT_JSON_TEMPLATE = ('{"repo": {"main_branch": "{{main_branch}}", "name": "{{repo_name}}"},\n'
+                     ' "backlog": {"store": "ref"},\n'
+                     ' "owner": {"email": "{{owner_email}}", "agent_emails": ["{{agent_email}}"]}}\n')
+
+
+class Template(Base):
+    """A group's repo template: render_template, member_fields, read_fields, check_fields."""
+
+    def setUp(self):
+        Base.setUp(self)
+        self.folder = os.path.join(os.path.realpath(self.fx.base), 'template')
+        self.put('CLAUDE.md', '# {{title}}\nowner {{owner_email}}\n')
+        self.put('.kit.json', KIT_JSON_TEMPLATE)
+        self.built_in = {'owner_email': OWNER, 'agent_email': AGENT, 'main_branch': 'main',
+                         'repo_name': 'pm'}
+
+    def put(self, rel, text):
+        path = os.path.join(self.folder, *rel.split('/'))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(text)
+
+    def render(self, fields=None, rels=None, head_files=None):
+        return R.render_template(self.folder, ['.kit.json', 'CLAUDE.md'] if rels is None else rels,
+                                 self.built_in, fields if fields is not None else {'title': 'Pm'}, head_files)
+
+    def test_a_good_render_fills_the_built_in_fields_and_the_repos_own(self):
+        out = self.render()
+        self.assertEqual(out['CLAUDE.md'], '# Pm\nowner %s\n' % OWNER)
+        self.assertEqual(json.loads(out['.kit.json'])['repo'], {'main_branch': 'main', 'name': 'pm'})
+        self.assertEqual(sorted(os.listdir(self.folder)), ['.kit.json', 'CLAUDE.md'])
+
+    def test_only_the_named_files_are_rendered(self):
+        self.put('untracked.md', '{{nope}}')
+        self.assertEqual(sorted(self.render()), ['.kit.json', 'CLAUDE.md'])
+
+    def test_a_value_in_kit_json_is_json_escaped(self):
+        self.put('.kit.json', KIT_JSON_TEMPLATE.replace('{{repo_name}}', '{{title}}'))
+        out = self.render({'title': 'a"b'})
+        self.assertEqual(json.loads(out['.kit.json'])['repo']['name'], 'a"b')
+
+    def test_refusals_write_nothing_and_name_the_file(self):
+        for what, fields, said in (
+                ('an unfilled slot', {}, 'CLAUDE.md: {{title}} has no value'),
+                ('a field no file uses', {'title': 'x', 'extra': 'y'}, 'extra')):
+            with self.subTest(what), self.assertRaises(R.Refused) as e:
+                self.render(fields)
+            self.assertIn(said, str(e.exception))
+        self.put('CLAUDE.md', 'a {{ left over {{title}}')
+        with self.assertRaisesRegex(R.Refused, 'not a token'):
+            self.render()
+        with self.assertRaisesRegex(R.Refused, 'has no file'):
+            self.render(rels=[])
+        self.assertEqual(sorted(os.listdir(self.folder)), ['.kit.json', 'CLAUDE.md'])
+
+    def test_an_invalid_kit_json_is_refused(self):
+        for what, text, said in (
+                ('not JSON', '{"repo": ', 'not JSON'),
+                ('a section the loader refuses', '{"bogus": 1}', 'unknown section'),
+                ('a file section with no file', '{"gate": "tools/gate.json"}', 'tools/gate.json')):
+            self.put('.kit.json', text)
+            with self.subTest(what), self.assertRaisesRegex(R.Refused, said):
+                self.render()
+
+    def test_a_file_section_is_read_from_the_template_or_the_member_at_head(self):
+        gate = '{"steps": []}'
+        self.put('.kit.json', '{"gate": "tools/gate.json"}')
+        self.put('tools/gate.json', gate)
+        self.assertIn('tools/gate.json', R.render_template(
+            self.folder, ['.kit.json', 'tools/gate.json'], self.built_in, {}))
+        out = R.render_template(self.folder, ['.kit.json'], self.built_in, {},
+                                head_files=lambda rel: gate if rel == 'tools/gate.json' else None)
+        self.assertEqual(list(out), ['.kit.json'])
+
+    def test_member_fields_come_from_the_members_own_config(self):
+        self.assertEqual(self.run_it(apply=True, repo_name='pm')[0], R.EXIT_OK)
+        self.assertEqual(R.member_fields(self.root), self.built_in)
+
+    def test_a_member_whose_config_does_not_load_or_lacks_a_field_is_refused(self):
+        with open(os.path.join(self.root, '.kit.json'), 'w', encoding='utf-8') as fh:
+            fh.write('{"owner": {"email": "nobody"}}')
+        with self.assertRaisesRegex(R.Refused, 'does not load'):
+            R.member_fields(self.root)
+        with open(os.path.join(self.root, '.kit.json'), 'w', encoding='utf-8') as fh:
+            fh.write('{"repo": {"name": "pm"}, "owner": {"email": "%s", "agent_emails": ["%s"]}}'
+                     % (OWNER, OWNER))
+        with self.assertRaisesRegex(R.Refused, "owner.email and owner.agent_emails are the same"):
+            R.member_fields(self.root)
+
+    def test_fields_are_k_equals_v_with_a_new_token_name(self):
+        self.assertEqual(R.read_fields(['title=a=b', 'stack=py']), {'title': 'a=b', 'stack': 'py'})
+        for bad in ('title', 'Title=x', 'owner_email=x', 'a-b=x'):
+            with self.subTest(bad), self.assertRaises(R.Refused):
+                R.read_fields([bad])
+        with self.assertRaises(R.Refused):
+            R.read_fields(['a=1', 'a=2'])
+
+    def test_the_setup_keeps_its_flag_texts_and_order(self):
+        code, out = self.run_it(owner='nobody', agent='nobody', main_branch='-x')
+        self.assertEqual(code, R.EXIT_USAGE, out)
+        self.assertIn("--owner-email 'nobody' is not an email address", out)
+
+
 class Cli(Base):
     """tools/machine_setup.py --repo reaches the same run."""
 

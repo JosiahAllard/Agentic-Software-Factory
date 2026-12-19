@@ -9,6 +9,7 @@ import ast
 import itertools
 import os
 
+from kitlib import kitroot
 from kitlib.backlog import at_landing
 from kitlib.backlog import narrowed as nmod
 from kitlib.backlog import record as rmod
@@ -346,13 +347,13 @@ class Checks(object):
             wt))
 
     def gate_command(self, branch):
-        """The command that gates `branch`'s worktree in default mode: `python "<gate.py>" -C
-        "<worktree>"`. The gate.py is the worktree's own when the repository being landed is the kit
-        (its main checkout has the kit's layout, oncommit.is_kit: the branch is gated by its own
+        """The command that gates `branch`'s worktree in default mode: `<interpreter> "<gate.py>"
+        -C "<worktree>"`, the platform's interpreter (kitroot.python). The gate.py is the
+        worktree's own when the repository being landed is the kit (its main checkout has the kit's layout, oncommit.is_kit: the branch is gated by its own
         gate code; docs/gate-rerun-checkout.md "The caller's checkout"), whether the running kit is a checkout or
         a plugin export; any other repository's is the running kit's. `<worktree>` stands in when
         no worktree has the branch out."""
-        return 'python "%s" -C "%s"' % self.gate_paths(branch)
+        return '%s "%s" -C "%s"' % ((kitroot.python(),) + self.gate_paths(branch))
 
     def gate_paths(self, branch):
         """(the gate.py, the worktree) of gate_command."""
@@ -878,4 +879,4 @@ def external_advice(root, base_ref, gate_py, wt):
     if not ghactions.has_workflow(root, base_ref):
         return ''
     return ('; or, once the coordinator has pushed that reviewed tip, take its pipeline run\'s '
-            'record: python "%s" external -C "%s"' % (gate_py, wt))
+            'record: %s "%s" external -C "%s"' % (kitroot.python(), gate_py, wt))

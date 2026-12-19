@@ -12,8 +12,9 @@
             detached, with `--submitted <payload>`, wait for it to record itself (claim), and
             give a `REVIEW <branch> <tip>: ...` line for each branch with a verdict queued at
             its tip (review_lines), then the last line `SUBMITTED <branch>[+<branch>...] tip
-            <sha>[,<sha>] wait: python <kit>/tools/gate.py wait-result <branch> --tip <sha>
-            --kind land -C <main checkout>` (wait_line; a batch's last branch and tip), and
+            <sha>[,<sha>] wait: <python> <kit>/tools/gate.py wait-result <branch> --tip <sha>
+            --kind land -C <main checkout>` (wait_line; a batch's last branch and tip; <python>
+            the platform's interpreter, kitroot.python), and
             prune old submissions' files (prune)
   prune     delete the payload and output files of submissions older than detached.KEEP_S
             whose run no land record has running
@@ -104,6 +105,7 @@ import time
 import types
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.fs import atomic
 from kitlib.gate import detached
@@ -232,8 +234,9 @@ def wait_line(branches, tips, root, kit=None):
     the same record."""
     kit = kit or plugin_layout.live_root()
     main = repo.main_checkout_toplevel(root) or root
-    return 'SUBMITTED %s tip %s wait: python %s wait-result %s --tip %s --kind land -C %s' % (
-        '+'.join(branches), ','.join(tips), _arg(os.path.join(kit, 'tools', 'gate.py')),
+    return 'SUBMITTED %s tip %s wait: %s %s wait-result %s --tip %s --kind land -C %s' % (
+        '+'.join(branches), ','.join(tips), kitroot.python(),
+        _arg(os.path.join(kit, 'tools', 'gate.py')),
         branches[-1], tips[-1], _arg(main))
 
 
@@ -279,15 +282,18 @@ def reviewer_ids(entry):
 
 
 def again_line(tool, args, ids, kit=None):
-    """The `Instead:` command of a submission that did not name its reviewers: `python
-    <kit>/tools/<tool> <args> --reviewed-by <id> ... --submit`, in the land permission rule's form
-    (docs/allow-rules.md: --submit last, nothing after it). Forward slashes in the script's path,
-    since the rules deny a backslash; an argument holding a space is double-quoted."""
+    """The `Instead:` command of a submission that did not name its reviewers: `<interpreter>
+    <kit>/tools/<tool> <args> --reviewed-by <id> ... --submit`, the platform's interpreter
+    (kitroot.python). On Windows it is in the land permission rule's form (docs/allow-rules.md:
+    --submit last, nothing after it); the rules spell `python` only, so Linux's `python3` line has
+    no rule yet. Forward slashes in the script's path, since the rules
+    deny a backslash; an argument holding a space is double-quoted."""
     kit = (kit or plugin_layout.live_root()).replace('\\', '/').rstrip('/')
     words = list(args)
     for i in ids:
         words += [REVIEWED_BY, i]
-    return 'python %s/tools/%s %s --submit' % (kit, tool, ' '.join(_arg(w) for w in words))
+    return '%s %s/tools/%s %s --submit' % (kitroot.python(), kit, tool,
+                                           ' '.join(_arg(w) for w in words))
 
 
 # The two tools that submit a landing, by the name again_line gives them. Their arguments differ

@@ -34,6 +34,7 @@ One branch's result (the result record's `cleanup`, the landing's facts['cleanup
 import os
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.gate import steps as S
 from kitlib.git import cmd, refs
 from kitlib.worktree import remove, remove_checks
@@ -47,9 +48,11 @@ KEPT_LINE = '  kept     '
 
 
 def sweep_command(root, apply=True):
-    """The command that runs the sweep for the repository at `root`."""
-    return 'python "%s" -C "%s" --sweep-landed%s' % (
-        os.path.join(S.kit_live(), 'tools', 'land.py'), root, ' --apply' if apply else '')
+    """The command that runs the sweep for the repository at `root`, with the platform's
+    interpreter (kitroot.python)."""
+    return '%s "%s" -C "%s" --sweep-landed%s' % (
+        kitroot.python(), os.path.join(S.kit_live(), 'tools', 'land.py'), root,
+        ' --apply' if apply else '')
 
 
 def entry(remote=ABSENT, worktree=ABSENT, path=None, local=ABSENT, kept=None):

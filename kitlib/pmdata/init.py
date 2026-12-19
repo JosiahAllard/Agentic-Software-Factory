@@ -134,20 +134,24 @@ def compare_url(url, base=None):
     url becomes `host/path`, so the https and ssh spellings of one repository compare equal; a
     `file://` url becomes its path (on Windows `file://server/share/x` the UNC path
     `//server/share/x`, as `\\\\server\\share\\x` is; on POSIX the host is dropped, as git does:
-    `file://server/share/x` is `/share/x`); a relative path is taken from `base` (the checkout)."""
-    u = (url or '').strip().replace('\\', '/')
+    `file://server/share/x` is `/share/x`; on both a `file:///q@[z]/x` host-less url with a closed
+    `@[...]` group is `/x`, as git reads it, a `\\` counting as no `/`); a relative path is taken from `base`
+    (the checkout)."""
+    raw = (url or '').strip()
+    u = raw.replace('\\', '/')
     m = _SCHEME.match(u)
     if m and m.group(1).lower() == 'file':
-        u = u[len(m.group(1)) + 3:]
-        if os.sep == '/':
-            u = _posix_file_path(u)     # git drops the host and reads `/<drive>:/x` as it is
+        rest = raw[len(m.group(1)) + 3:]     # a `\` is literal while git finds the host's end
+        if os.sep == '/' or rest.startswith('/'):
+            u = _posix_file_path(rest).replace('\\', '/')     # git drops the host, reads `/<drive>:/x` as it is
         else:
+            u = rest.replace('\\', '/')
             if u.lower().startswith('localhost/'):
                 u = u[len('localhost'):]
-            elif u and not u.startswith('/'):
+            elif u:
                 u = '//' + u            # file://server/share/x: the UNC path //server/share/x
-            if re.match(r'^/[A-Za-z]:', u):
-                u = u[1:]
+        if os.sep != '/' and re.match(r'^/[A-Za-z]:', u):
+            u = u[1:]
         u = _as_path(u, base)
     elif m:
         host = m.group(2).rsplit(':', 1)[0] if ':' in m.group(2) else m.group(2)

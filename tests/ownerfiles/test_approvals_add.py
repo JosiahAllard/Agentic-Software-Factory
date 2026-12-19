@@ -625,13 +625,31 @@ class TheCommandLine(Case):
                 self.assertEqual((code, out), (client.REFUSED, ''))
                 self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
 
-    def test_a_template_and_files_exclude_each_other_and_a_field_needs_a_template(self):
-        for argv in (('--from-template', 'g', '--file', 'README.md', 'c.txt'),
-                     ('--field', 'a=b', '--file', 'README.md', 'c.txt')):
-            with self.subTest(argv=argv):
-                code, _, _ = self.run_hub('approvals', 'add', '--title', 't', *argv)
-                self.assertNotEqual(code, 0)
-        self.assertEqual(self.hub.asked, [])
+    def test_a_template_and_files_exclude_each_other(self):
+        code, _, _ = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                  '--from-template', 'g', '--file', 'README.md', self.content('x\n'))
+        self.assertEqual(code, 2)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_field_needs_a_template(self):
+        code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                      '--field', 'a=b', '--file', 'README.md', self.content('x\n'))
+        self.assertEqual((code, out), (client.REFUSED, ''))
+        self.assertIn('--field needs --from-template', err)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_group_name_that_is_not_one_and_no_data_repo_are_refused(self):
+        self.template()
+        for what, group, pm, said in (('a path as the group', '../x', 'there', 'is not a group name'),
+                                      ('no data repo', 'g', '', 'no data repo')):
+            with self.subTest(what), mock.patch('kitlib.config.user.locate',
+                                                lambda *a, **k: mock.Mock(pm=pm)):
+                code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root,
+                                              '--title', 't', '--from-template', group,
+                                              '--field', 'title=Pm')
+                self.assertEqual((code, out), (client.REFUSED, ''))
+                self.assertIn(said, err)
+                self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
 
     def test_title_and_a_file_are_required(self):
         for argv in (('approvals', 'add', '--title', 't'),

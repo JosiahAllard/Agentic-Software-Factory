@@ -670,7 +670,7 @@ def pm_data_unknown(ctx, target, cwd, role, what):
 
 
 def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=None, run=None, redirect=False,
-                shell=None, item=False, stand_in=False, gone=False, code=False):
+                shell=None, item=False, stand_in=False, gone=False, code=False, tool_checkout=False):
     """Deny an edit of `target` in a main checkout (or a place git cannot tell) by a role that may not edit one, and an
     agent session's write outside its roots (write_jail). `rewrite(path)` gives the same edit aimed at `path` (the
     alternative); `run` the command to rerun from the worktree when it writes into the directory it runs in; `redirect`,
@@ -679,7 +679,8 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
     cannot place that is a provider item on a line of more than plain calls (ps_provider_word); `stand_in`, a target
     standing for what the guard cannot read (python's folder, the pipeline's paths), the delegation list only as that
     file (delegfile.edit); with `code`, unread interpreter code, which design_first passes; `gone`, a delete (rm,
-    unlink, Remove-Item), the one call aimed at a linked worktree's index.lock from that worktree (main_checkout)."""
+    unlink, Remove-Item), the one call aimed at a linked worktree's index.lock from that worktree (main_checkout);
+    `tool_checkout`, a kit tool's -C checkout, not a file: the write jail reaches no pack worktree for it."""
     return ledger_rule(event, ctx, target, role, what, stand_in, unread=False) or pm_data_unknown(ctx, target, cwd, role, what) or \
         lock_state(event, ctx, target, role, what) or hub_secret_edit(event, ctx, target, role, what) or \
         delegations_edit(event, ctx, target, role, what, stand_in) or \
@@ -687,7 +688,7 @@ def edit_target(event, ctx, target, cwd, role, what, unknown_why=None, rewrite=N
         gate_result(event, ctx, target, role, what) or generated_file(ctx, target, role, what) or \
         backlog_edit(event, ctx, target, role, what) or \
         main_checkout(event, ctx, target, cwd, role, what, unknown_why, rewrite, run, redirect, shell, item, gone) or \
-        write_jail(event, ctx, target, cwd, role, what, rewrite, run) or design_first(event, ctx, target, role, what, code) or \
+        write_jail(event, ctx, target, cwd, role, what, rewrite, run, tool_checkout) or design_first(event, ctx, target, role, what, code) or \
         ledger_unread(ctx, role, what)          # last: any refusal above wins over the unread ask
 
 
@@ -1000,15 +1001,16 @@ def in_dropped(target, dropped, dev):
     return any(jail.inside(t, r.real) for r in dropped)
 
 
-def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None):
+def write_jail(event, ctx, target, cwd, role, what, rewrite=None, run=None, tool_checkout=False):
     """An agent session's write outside its roots (kitlib.guard.jail): its checkout, its
-    repository's other worktrees (jail.sibling), temp and the .kit.json data roots, judged by the
-    resolved path; then, last, the outer bound (dev_drive_bound) on a write they allow."""
+    repository's other worktrees (jail.sibling; a pack repository's too, unless `tool_checkout`), temp
+    and the .kit.json data roots, judged by the resolved path; then, last, the outer bound (dev_drive_bound)."""
     if not target or not agent_session(event, ctx):
         return None
     rs, dev, dropped = jail_view(event, ctx, cwd)
     verdict, root = jail.judge(target, rs)
-    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, target, cwd) or in_dropped(target, dropped, dev))):
+    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, target, cwd, packs=not tool_checkout) or
+                                                        in_dropped(target, dropped, dev))):
         return dev_drive_bound(event, ctx, cwd, rs, dev, target, role, what, rewrite, run)
     aim = jail_aim(event, ctx, cwd, jail.destination(rs), rewrite)
     return jail_refusal(role, rs, verdict, root, what, target, rewrite, run, aim)

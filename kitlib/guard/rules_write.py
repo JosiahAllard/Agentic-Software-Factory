@@ -676,7 +676,8 @@ def _write_from(event, ctx, cmd, inv, cwd, role, w, base, net, into, searched):
         d = edit_target(event, ctx, t, cwd, role, what, why, rewrite=aim, redirect=output, shell=outer_shell(cmd),
                         run=whole_line(ctx, cmd) if item else bare(cmd), item=item, gone=gone,
                         stand_in=piped or w.start == w.end or unread_write(cmd, inv, w),
-                        code=unread != NET_UNPLACED and (unread is not None or unread_write(cmd, inv, w) and inv.via != 'xargs'))
+                        code=unread != NET_UNPLACED and (unread is not None or unread_write(cmd, inv, w) and inv.via != 'xargs'),
+                        tool_checkout=checked is not None)
         if not placed:
             d = unplaced(d, role) or ledger_unread(ctx, role, what)   # a warned refusal leaves the ask
         d = asked.firm(d)
@@ -771,6 +772,7 @@ def find_exec_writes(event, ctx, cmd, cwd, role):
                 what += ' (with -exec in place of -execdir, find hands it the same files by their full paths)'
             rewrite = None if stand_in or part else \
                 (lambda path, w=w, f=f, s=swaps: retarget(f, w, path, swaps=s))
+            # a file write, so tool_checkout keeps its default: a pack worktree is reached as by any write
             d = edit_target(event, ctx, target, cwd, role, what, why, rewrite=rewrite, run=bare(f),
                             shell=outer_shell(f))
             if target is None:

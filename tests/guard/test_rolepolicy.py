@@ -1188,6 +1188,75 @@ class RepoGroupCheckouts(KitMcpWorld):
         self.refused(self.verdict(self.call('worker', self.w.peer_wt)), 'acts only on a linked worktree')
 
 
+class PackCheckouts(KitMcpWorld):
+    """The checkout arms with a pack (the machine config's plugin_packs, a pack the repository's .kit.json
+    writes true): kit-git reaches the pack's linked worktrees (jail.sibling with packs); kit-coord's
+    worktree_new reaches its main checkout for a coordinator mark with a new pack/<slug> branch only; every
+    other tool, gate_run among them, stays on the session's repository and its group."""
+    files, CALLS = RepoGroupCheckouts.files, RepoGroupCheckouts.CALLS
+    main_call, main_verdict, refused = RepoGroupCheckouts.main_call, RepoGroupCheckouts.main_verdict, \
+        RepoGroupCheckouts.refused
+    MARKS = ('coordinator', 'deep-worker')
+
+    def setUp(self):
+        KitMcpWorld.setUp(self)
+        self.w.kit({'repo': {'name': 'demo', 'push_block': True}, 'packs': {'creative': True}})
+        self.w.user_config({'plugin_packs': {'creative': self.w.peer}})
+
+    def new(self, mark, cwd=None, checkout=None, **params):
+        prefix = self.w.ctx().host_profile().mcp_prefix('pm-kit', 'kit-coord')
+        params = dict({'branch': 'pack/x'}, **params)
+        params['checkout'] = checkout or self.w.peer
+        return self.main_verdict(Action('mcp', tool=prefix + 'worktree_new', cwd=cwd or self.w.main,
+                                        params={k: v for k, v in params.items() if v is not None}), mark)
+
+    def test_kit_git_reaches_a_pack_worktree(self):
+        for tool in ('commit', 'sync_base'):
+            with self.subTest(tool=tool):
+                self.assertEqual(self.verdict(self.call('worker', self.w.peer_wt, tool))[:2], ('allow', None))
+                for mark in self.MARKS:
+                    self.assertEqual(self.main_verdict(self.main_call(self.w.peer_wt, tool, 'kit-git'), mark)[:2],
+                                     ('allow', None))
+                self.refused(self.verdict(self.call('worker', self.w.peer, tool)), 'acts only on a linked worktree')
+
+    def test_a_coordinator_makes_a_pack_worktree(self):
+        for cwd in (self.w.main, self.w.wt):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.new('coordinator', cwd)[:2], ('allow', None))
+
+    def test_worktree_new_in_a_pack_is_refused_otherwise(self):
+        from hosts.codex.adapter import ADAPTER as CODEX
+        from kitlib.hookrun import main as hookrun
+        text = 'acts only on a checkout of the repository this session works in'
+        for name, params in (('a linked worktree', {'checkout': self.w.peer_wt}), ('existing', {'existing': True}),
+                             ('existing yes', {'existing': 'yes'}), ('a kit branch', {'branch': 'kit/x'}),
+                             ('no branch', {'branch': None}), ('a branch not text', {'branch': 5})):
+            with self.subTest(name):
+                self.refused(self.new('coordinator', **params), text)
+        self.refused(self.new('deep-worker'), text)
+        sub = self.call('pm', self.w.peer, 'worktree_new', server='kit-coord')
+        sub.params['branch'] = 'pack/x'
+        self.refused(self.verdict(sub), text)
+        a = Action('mcp', tool=CODEX.profile.mcp_prefix('pm-kit', 'kit-coord') + 'worktree_new', cwd=self.w.main,
+                   params={'checkout': self.w.peer, 'branch': 'pack/x'})
+        a = hookrun.unidentified(CODEX, a, {context.ROLE_ENV: 'coordinator'})
+        self.refused(self.main_verdict(a, 'coordinator', CODEX.profile), text)
+        self.w.kit({'repo': {'name': 'demo', 'push_block': True}})
+        self.refused(self.new('coordinator'), text)
+
+    def test_every_other_tool_stays_off_the_pack(self):
+        text = 'acts only on a checkout of the repository this session works in'
+        for target in (self.w.peer, self.w.peer_wt):
+            for server, tool in self.CALLS:
+                with self.subTest(target=target, tool=tool):
+                    self.refused(self.verdict(self.call('pm', target, tool, server=server)), text)
+                    for mark in self.MARKS:
+                        self.refused(self.main_verdict(self.main_call(target, tool, server), mark), text)
+        for got in (self.verdict(self.call('pm', self.w.peer_wt, 'gate_run', server='kit-land')),
+                    self.main_verdict(self.main_call(self.w.peer_wt, 'gate_run', 'kit-land'), 'coordinator')):
+            self.refused(got, 'acts only on a linked worktree')
+
+
 class RoleFiles(Base):
     """With the switch on, a role the roles table gives no mode takes its role file's."""
     modes = {'reviewer': 'write'}

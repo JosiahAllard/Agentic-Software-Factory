@@ -628,6 +628,103 @@ class RepoGroups(Base):
                 self.jailed(self.write(os.path.join(self.w.peer, 'README.md'), env=COORDINATOR, sub=False))
 
 
+class PackRepos(Base):
+    """Pack repos (docs/guard-jail-roles.md "Write jail"): a session of a repository whose .kit.json writes a
+    pack true reaches the linked worktrees under that pack's main checkout (the machine config's plugin_packs)
+    for file writes and git that changes the checkout, never its main checkout; a kit tool's -C is judged
+    group-only; the pack's read-only and add-only data roots only deny."""
+    SUB, DEEP_MAIN = dict(), dict(env=DEEP, sub=False)
+
+    def pack(self, packs=True, table=None):
+        data = {'repo': {'name': 'demo', 'push_block': True}, 'guard': {'data_roots': [
+            {'path': self.w.add, 'mode': 'add-only'}, {'path': self.w.ro, 'mode': 'read-only'},
+            {'path': self.w.open, 'mode': 'open'}]}}
+        if packs is not None:
+            data['packs'] = {'creative': packs}
+        self.w.kit(data)
+        self.w.user_config({'plugin_packs': {'creative': self.w.peer} if table is None else table})
+
+    def denied(self, d):
+        self.assertIsNotNone(d, 'allowed')
+        self.assertEqual(d.verdict, 'deny', d.reason)
+        return d
+
+    def test_a_session_writes_and_runs_git_in_a_pack_worktree(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        self.pack()
+        for kw in (self.SUB, self.DEEP_MAIN):
+            with self.subTest(kw):
+                self.allowed(self.write(target, **kw))
+                self.allowed(self.run_bash('echo x > "%s"' % W.fwd(target), **kw))
+                self.allowed(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer_wt), **kw))
+                self.allowed(self.run_bash('git -C "%s" switch -c pack/x' % W.fwd(self.w.peer_wt), **kw))
+        self.jailed(self.run_bash('git -C "%s" commit -m x' % W.fwd(self.w.peer_wt)), 'git-plain-commit')
+
+    def test_no_grant_without_every_setting(self):
+        target = os.path.join(self.w.peer_wt, 'a.py')
+        for name, packs, table in (('no packs key', None, None), ('packs.creative false', False, None),
+                                   ('the pack not listed', True, {'other': self.w.peer}),
+                                   ('a relative path', True, {'creative': 'base/peer'}),
+                                   ('another entry malformed', True, {'creative': self.w.peer, 'x': 'rel'}),
+                                   ('not an object', True, [self.w.peer]),
+                                   ('a linked worktree listed', True, {'creative': self.w.peer_wt})):
+            with self.subTest(name):
+                self.pack(packs, table)
+                self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
+                self.jailed(self.write(target))
+                self.jailed(self.write(target, **self.DEEP_MAIN))
+
+    def test_a_pack_main_checkout_and_other_repositories_stay_outside(self):
+        self.pack()
+        new = os.path.join(self.w.peer, '.claude', 'worktrees', 'x')
+        kit = W.fwd(self.w.kit_dir)
+        for kw in (self.SUB, dict(env=COORDINATOR, sub=False, cwd=self.w.main)):
+            with self.subTest(kw):
+                self.denied(self.write(os.path.join(self.w.peer, 'README.md'), **kw))
+                self.denied(self.run_bash('git -C "%s" worktree add "%s" -b pack/x' % (W.fwd(self.w.peer), W.fwd(new)),
+                                          **kw))
+                self.denied(self.run_bash('git -C "%s" add a.py' % W.fwd(self.w.peer), **kw))
+                self.denied(self.write(os.path.join(self.w.third, 'a.py'), **kw))
+                self.jailed(self.write(os.path.join(self.w.peer_out, 'a.py'), **kw))
+        self.jailed(self.write(os.path.join(self.w.foreign, 'a.py')))      # (under main: the coordinator's own root)
+        self.jailed(self.run_bash('git -C "%s" worktree add "%s" -b pack/y'
+                                  % (W.fwd(self.w.wt), W.fwd(os.path.join(self.w.peer_wt, 'x')))))
+
+    def test_a_kit_tools_checkout_is_judged_group_only(self):
+        W.deny_softened()                       # unplaced warns by default (test_cheap.py)
+        self.addCleanup(W.allow_unplaced)
+        self.pack()
+        kit, pw = W.fwd(self.w.kit_dir), W.fwd(self.w.peer_wt)
+        for text in ("python %s/tools/new_worktree.py -C '%s' kit/x --base 'a \"b\" c'" % (kit, pw),
+                     "python %s/tools/backlog.py -C '%s' show 'a \"b\" c'" % (kit, pw),
+                     "python %s/tools/commit.py -C '%s' -m 'a \"b\" c' x.py" % (kit, pw)):
+            with self.subTest(text):
+                self.jailed(self.run_ps(text), 'unplaced')
+
+    def test_a_packs_read_only_root_holds_and_its_open_root_is_not_given(self):
+        self.pack()
+        for kw in (self.SUB, self.DEEP_MAIN):
+            with self.subTest(kw):
+                d = self.jailed(self.write(os.path.join(self.w.peer_ro, 'x.md'), **kw))
+                self.assertIn('read-only', d.reason)
+                self.jailed(self.write(os.path.join(self.w.peer_open, 'x.md'), **kw))
+        new = os.path.join(self.w.peer_add, 'new.bin')
+        d = self.jailed(self.write(new, env=COORDINATOR, sub=False, cwd=self.w.main))
+        self.assertIn('(group data, add-only, from "%s/.kit.json")' % W.fwd(self.w.peer), d.reason)
+
+    def test_pack_tops_and_pack_top(self):
+        self.pack()
+        ctx = self.w.ctx(environ={})
+        self.assertEqual([jail.real(p) for p in jail.pack_tops(ctx, self.w.wt)], [jail.real(self.w.peer)])
+        self.assertEqual(jail.pack_tops(ctx, None), [])
+        self.assertTrue(jail.pack_top(ctx, self.w.peer, self.w.main))
+        for target in (self.w.peer_wt, os.path.join(self.w.peer, 'sub'), self.w.third, None):
+            with self.subTest(target):
+                self.assertFalse(jail.pack_top(ctx, target, self.w.main))
+        self.pack(table={'creative': self.w.main})          # the session's own main checkout is no pack
+        self.assertEqual(jail.pack_tops(self.w.ctx(environ={}), self.w.wt), [])
+
+
 class DataRoots(Base):
     def test_add_only_takes_a_new_file(self):
         self.allowed(self.write(os.path.join(self.w.add, 'model-2.bin')))

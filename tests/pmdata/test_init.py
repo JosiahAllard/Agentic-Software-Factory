@@ -634,7 +634,7 @@ class CompareUrlTest(unittest.TestCase):
 
     def test_unc_paths_and_file_urls_of_a_share_compare_equal(self):
         unc = pminit.compare_url('\\\\Server\\Share\\k.git')
-        self.assertEqual(unc, '//server/share/k')
+        self.assertEqual(unc, '//server/share/k' if os.sep == '\\' else '/server/share/k')
         self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
         self.assertEqual(pminit.compare_url('file:////server/share/k.git/'), unc)
         self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))

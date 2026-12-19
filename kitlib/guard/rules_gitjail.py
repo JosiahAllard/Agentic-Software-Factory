@@ -183,7 +183,9 @@ def git_jail(event, ctx, cmd, inv, cwd, role):
     if d:
         return d
     verdict, root = jail.judge(gc.dir, rs)
-    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, gc.dir, cwd) or in_dropped(gc.dir, dropped, dev))):
+    # the checkout it changes: a pack repository's worktree too (a path git makes stays group-only, above)
+    if verdict is None or (verdict == jail.OUTSIDE and (jail.sibling(ctx, gc.dir, cwd, packs=True) or
+                                                        in_dropped(gc.dir, dropped, dev))):
         return dev_drive_bound(event, ctx, cwd, rs, dev, gc.dir, role, changes)
     if why is not None:
         return lander_refusal(ctx, cmd, gc, 'write-jail', role, why)

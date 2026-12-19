@@ -24,8 +24,9 @@ SLACK_PERCENT = 5
 # of rules_edit.py), then lowered by 79 as it came to read the record's design approval alone: the kit-design-review
 # pointer, its pass record, the design-record rule (rules_edit.py) and the review reader decide() handed the rules
 # (context.py, rules.py) went; raised for the PowerShell dot split, smart quotes and python's value options (one copy);
-# lowered by 71 as python's command line came to one reader (commands.py_program) and the other six went
-TOTAL_CEILING = 18850
+# lowered by 71 as python's command line came to one reader (commands.py_program) and the other six went; raised for
+# pack repos (plugin_packs): jail.pack_tops and pack_top, kit-git's and worktree_new's pack arms, write_jail's tool_checkout
+TOTAL_CEILING = 18904
 CEILINGS = {
     '__init__.py': 21,
     'backlogrole.py': 1060,   # the own-pull and --as worktree reads went; py_module, c_code, reads_stdin read py_program
@@ -41,8 +42,8 @@ CEILINGS = {
     'fallback.py': 537,     # named_text: NAMED matched with PowerShell's smart quotes dropped
     'gaterole.py': 89,
     'hub.py': 407,
-    'jail.py': 415,           # repo groups (guard_repo_groups): group_tops, member, group_repo, reach, PEER roots
-    'mcpcheckout.py': 56,     # kit-mcp-grant's checkout arm: a write server's `checkout` held to the session's repo or group
+    'jail.py': 432,           # repo groups and pack repos: group_tops, member, group_repo on tops, pack_tops, pack_top
+    'mcpcheckout.py': 78,     # kit-mcp-grant's checkout arm; kit-git's GIT kind, kit-coord worktree_new's pack arm
     'modes.py': 87,
     'paths.py': 154,
     'place.py': 360,
@@ -51,10 +52,10 @@ CEILINGS = {
     'rolepolicy.py': 641,     # kit-mcp-grant (kit_grant); _python_opts reads py_program, its option copy went
     'rules.py': 735,
     'rules_base.py': 527,     # ps_native_argv, ps_nest_unsure, ps_split_words: how PowerShell 5.1 hands python its words
-    'rules_edit.py': 1150,    # design-first moved out to design_first.py; the design-record rule went
+    'rules_edit.py': 1152,    # write_jail's tool_checkout: a kit tool's -C reaches no pack worktree
     'rules_gitcommit.py': 413,
     'rules_gitcore.py': 641,
-    'rules_gitjail.py': 333,
+    'rules_gitjail.py': 335,  # git that changes a checkout reaches a pack worktree (sibling with packs)
     'rules_gitread.py': 504,
     'rules_gitref.py': 1310,
     'rules_net.py': 429,
@@ -62,7 +63,7 @@ CEILINGS = {
     'rules_push.py': 412,     # the interpreter word of a hint (kitroot.python())
     'rules_run.py': 799,
     'rules_tools.py': 609,    # py_program moved to commands.py
-    'rules_write.py': 888,
+    'rules_write.py': 890,    # _write_from passes tool_checkout for a kit tool's -C; find -exec keeps the default
     'shell.py': 1311,          # ps_dot_split and the smart quote flags (PowerShell reads them as quotes)
 }
 

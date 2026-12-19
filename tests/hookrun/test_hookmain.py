@@ -518,14 +518,15 @@ class CommandLine(unittest.TestCase):
             hookrun.mcp_interpreter('macos')
 
     def test_the_settings_entry_wraps_it(self):
-        entry = hookrun.settings_entry('PreToolUse', 'Bash', 'h.py', executable='py')
+        entry = hookrun.settings_entry('PreToolUse', 'Bash', 'h.py', executable='py', platform='windows')
         self.assertEqual(entry, {'PreToolUse': [{'matcher': 'Bash', 'hooks': [
             {'type': 'command', 'command': 'py', 'args': ['h.py']}]}]})
-        timed = hookrun.settings_entry('PreToolUse', '*', 'h.py', executable='py', timeout=10)
+        timed = hookrun.settings_entry('PreToolUse', '*', 'h.py', executable='py', timeout=10,
+                                       platform='windows')
         self.assertEqual(timed['PreToolUse'][0]['hooks'][0]['timeout'], 10)
         self.assertEqual(list(entry['PreToolUse'][0]['hooks'][0]), ['type', 'command', 'args'])
         named = hookrun.settings_entry('PreToolUse', 'Bash', 'k/boot/hook.py', executable='py',
-                                        args=('h', 'PreToolUse'))
+                                        args=('h', 'PreToolUse'), platform='windows')
         self.assertEqual(named['PreToolUse'][0]['hooks'][0]['args'], ['k/boot/hook.py', 'h', 'PreToolUse'])
 
     def test_a_linux_settings_entry_blocks_when_the_hook_cannot_run(self):

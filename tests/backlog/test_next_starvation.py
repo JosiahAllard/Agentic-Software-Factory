@@ -1,8 +1,8 @@
 """A short offer's causes in `next` (docs/backlog.md "next: a short offer's causes"): a hold whose
 cited hub id or `item:` blocker is already met is a RELEASABLE line with its `unblock`; a record
 passed over on a broad scope member (`x/**`, a literal `.md`) colliding with a live pull is a
-NARROW line naming what that pull's branch actually changed there; a hold the hub lapsed is a
-LAPSED line and a held record priced work waits on a ROOT HOLD line; a `counts:` line closes it. The
+NARROW line naming what that pull's branch actually changed there; a held record priced work
+waits on is a ROOT HOLD line; a `counts:` line closes it. The
 hub is read with a short timeout and any failure is one note line, never a traceback."""
 import os
 import shutil
@@ -364,27 +364,17 @@ class NextCli(unittest.TestCase):
         self.assertIn('BBB', out)
         self.assertIn('| 0 releasable |', out)
 
-    def test_a_lapsed_hold_and_a_root_hold_are_named(self):
-        # the hub lapsed LAP's hold with no end: `next` offers it and says so until it is held
-        # again; TOP (p1) waits on MID, held on a condition: MID is a ROOT HOLD with its end
-        lapsed = ('Blocked on deliberate (2026-11-01): until the rework\n'
-                  'Lapsed (2026-12-18): deliberate hold set 2026-11-01 by kit-a1: until the '
-                  'rework; it had no checkable end')
+    def test_a_root_hold_is_named(self):
+        # TOP (p1) waits on MID, held on a condition: MID is a ROOT HOLD with its end
         self.publish({
-            'LAP': record_text(id='LAP', priority='3', priority_by='agent', scope='a/lap.py',
-                               blocked_on='-', body=lapsed),
             'TOP': record_text(id='TOP', priority='1', priority_by='agent', scope='a/top.py',
                                state='blocked', blocked_on='item:MID'),
             'MID': record_text(id='MID', priority='4', priority_by='agent', scope='a/mid.py',
                                state='blocked', blocked_on='condition',
                                until='condition date:2099-01-01 reached')})
         out = self.ok('next')
-        self.assertIn('LAPSED LAP rank 3: Lapsed (2026-12-18): deliberate hold set 2026-11-01 by '
-                      'kit-a1: until the rework; it had no checkable end; re-block it with an end '
-                      'or work it', out)
         self.assertIn('ROOT HOLD MID on condition until condition date:2099-01-01 reached blocks '
                       'best p1: TOP (1 record)', out)
-        self.assertNotIn('LAPSED', self.ok('--session', 'kit', 'next'))
 
     def live_pull(self, worktree=True, dirty=None):
         """HOLD (broad `brain/**`) live on kit/holder, which committed brain/a.py; `worktree`

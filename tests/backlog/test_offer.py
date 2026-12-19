@@ -1206,5 +1206,21 @@ class NextCliRestore(unittest.TestCase):
         self.assertEqual(self.repo.git('ls-remote', 'origin', smod.STORE_REF), before)
 
 
+class RootHolds(unittest.TestCase):
+
+    def test_a_held_record_priced_work_waits_on_is_named_with_its_end(self):
+        later = 'date:2099-01-01 reached'      # an end the hub never reaches in a test
+        s = snap(priced('TOP', priority='1', state='blocked', blocked_on='item:MID'),
+                 priced('MID', priority='3', state='blocked', blocked_on='condition',
+                        until='condition %s' % later),
+                 priced('PRK', priority='4', state='parked', q='Q-5', parked_at='2026-10-01'),
+                 priced('LOW', priority='2', state='blocked', blocked_on='item:PRK'),
+                 rec('FREE'))
+        self.assertEqual(omod.root_lines(s), [
+            'ROOT HOLD MID on condition until condition %s blocks best p1: TOP (1 record)' % later,
+            'ROOT HOLD PRK on parked on Q-5 blocks best p2: LOW (1 record)'])
+        self.assertEqual(omod.root_lines(s, top=1)[1:], [])
+
+
 if __name__ == '__main__':
     unittest.main()

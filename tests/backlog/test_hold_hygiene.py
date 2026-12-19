@@ -1,8 +1,5 @@
-"""Hold hygiene. A hold's citations are the ids its `q`, `owner_ask`, members and `Blocked on`
-notes name (kitlib.backlog.record.hold_citations, which the hub's legacy step reads to bind an
-older kit's owner hold to its open hub asks); `check` no longer warns on an uncited owner hold:
-no write makes a hold with no end now (plan.hold_end_error), which refuses `block --on
-deliberate` as a retired member, with a reason or without; a hold on an item that closed or
+"""Hold hygiene. No write makes a hold with no end (plan.hold_end_error), which refuses `block
+--on deliberate` as a retired member, with a reason or without; a hold on an item that closed or
 retired is the `item: targets` WARN (kitlib.backlog.store_read.dangling_items)."""
 import unittest
 
@@ -15,9 +12,6 @@ from tests.backlog.ownertree import setUpModule, tearDownModule  # noqa: F401 - 
 from tests.backlog import test_cli
 from tests.backlog.helpers import ADD_FLAGS, parse
 
-HELD = dict(state='blocked', blocked_on='owner', owner_ask='which of the two layouts?')
-NOTE = 'Blocked on owner (2026-10-10): R-9092: held until the guard rewrite lands'
-
 
 def snapshot(*recs):
     return store_read.Snapshot(list(recs), None, 'test', rmod.Rules())
@@ -25,43 +19,6 @@ def snapshot(*recs):
 
 def result(snap, name):
     return next(r for r in checkmod.check_store(snap) if r.name == name)
-
-
-def cited(**kw):
-    return rmod.hold_citations(parse('FOO', id='FOO', **kw))
-
-
-class HoldCitations(unittest.TestCase):
-
-    def test_check_has_no_hold_citation_warning(self):
-        self.assertNotIn('hold citations', [r.name for r in checkmod.check_store(
-            snapshot(parse('FOO', id='FOO', **HELD)))])
-        self.assertEqual(checkmod.fail_findings(snapshot(parse('FOO', id='FOO', **HELD))), [])
-
-    def test_the_block_reason_note_cites_the_hold(self):
-        self.assertEqual(cited(body=NOTE, **HELD), ['R-9092'])
-
-    def test_a_ruling_q_t_or_item_in_the_reason_note_cites_it(self):
-        # `block` takes no --ruling: the reason text carries the citation.
-        for cite in ('R-9647', 'H-alpha-9647', 'Q-1027', 'T-104', 'item:EX-OTHER'):
-            body = 'Blocked on owner (2026-10-10): waits on %s, until it is settled' % cite
-            with self.subTest(cite=cite):
-                self.assertEqual(cited(body=body, **HELD), [cite])
-
-    def test_a_q_key_or_an_owner_ask_cites_it(self):
-        self.assertEqual(cited(q='Q-1027', **HELD), ['Q-1027'])
-        self.assertEqual(cited(**dict(HELD, owner_ask='Q-1027: which of the two layouts?')),
-                         ['Q-1027'])
-
-    def test_hold_ruling_resume_and_ref_are_not_citations(self):
-        # hold_ruling released a hold and resume unparked one; ref is where the record came from.
-        for key, value in (('hold_ruling', 'R-9561'), ('resume', 'R-9561'), ('ref', 'R-9721')):
-            with self.subTest(key=key):
-                self.assertEqual(cited(**dict(HELD, **{key: value})), [])
-
-    def test_an_id_elsewhere_in_the_body_is_not_a_citation(self):
-        body = 'Filed as a follow-up of the round-9 review (R-9721).'
-        self.assertEqual(cited(body=body, **HELD), [])
 
 
 class ClosedItemHold(unittest.TestCase):

@@ -25,9 +25,8 @@ clears that member (plan_hold.plan_condition_met). The conditions it reads:
   date:YYYY-MM-DD reached      today (the local day) is that day or later
 
 Any other text is free text, which `block` refuses: every hold names an end a program checks.
-A free-text line an older plugin wrote is a legacy hold (legacy_end). An `owner` member ends only
-on an owner event, a to-do, a question or an approval (OWNER_KINDS): any other condition on
-`owner` is refused at block time, and the job skips one.
+An `owner` member ends only on an owner event, a to-do, a question or an approval (OWNER_KINDS):
+any other condition on `owner` is refused at block time, and the job skips one.
 
   split(value)              (member, condition) of an until line; condition '' when it has none
   parse(text)               a Condition, or None when the text is not one of the forms
@@ -47,12 +46,9 @@ on an owner event, a to-do, a question or an approval (OWNER_KINDS): any other c
                             `owner`, no machine path
   has_end(rec, member, folders)
                             whether a member `rec` is held on has an end a program checks
-  legacy_end(rec, today, start, status, bound, cites, legacy_from, folders)
-                            what the hub does with a hold an older plugin wrote with no such end:
-                            bind the open hub asks it cites, or lapse it 7 days on
 
-Nothing here reads a file, a store or the hub: evaluate, releasable and legacy_end ask the
-readers they are given.
+Nothing here reads a file, a store or the hub: evaluate and releasable ask the readers they are
+given.
 """
 import collections
 import datetime
@@ -301,7 +297,7 @@ def releasable(rec, status, closed, today=None):
     return out
 
 
-# --- a hold's end, and the holds an older plugin wrote with none ----------------------------------
+# --- a hold's end -----------------------------------------------------------------------------
 
 def ends(member, cond, folders=None):
     """True when the `until` condition `cond` ends the hold `member` and the hub's job can act on
@@ -328,23 +324,13 @@ def has_end(rec, member, folders=None):
                for m, cond in (split(v) for v in rec.all('until')))
 
 
-# The hub's reading of a hub ask a legacy hold cites (status(id) in legacy_end): still asking the
-# owner, ended by the owner's act, gone from the hub store (deleted), or an id that store never
-# gave (from before it, or another store's). None is cannot tell (an unreadable hub, or a damaged
-# ask the store set aside). Only OPEN keeps an owner hold from lapsing and only None waits.
+# The hub's reading of a hub ask (Readers.hub_status): still asking the owner, ended by the
+# owner's act, gone from the hub store (deleted), or an id that store never gave (from before it,
+# or another store's). None is cannot tell (an unreadable hub, or a damaged ask the store set
+# aside).
 OPEN, ENDED, ABSENT, NEVER = 'open', 'ended', 'absent', 'never given'
-LAPSE_DAYS = 7          # a legacy hold lapses this many days after it was set, or LEGACY_FROM
-# The first day a legacy hold's clock may start: a hold set before it waits LAPSE_DAYS from here,
-# so no hold lapses on the day this rule lands.
-LEGACY_FROM = '2026-12-11'
-PARKED = 'parked'       # legacy_end's member for a park with no question
 OWNER_FORMS = {'Q': 'question:%s answered', 'T': 'todo:%s done', 'A': 'approval:%s decided'}
 _HUB_ID = re.compile(r'^([QTA])-[0-9]+$')
-# legacy_end's answer: the owner-event conditions to bind ([cond]), the members that lapse now
-# ([(member, since, who)]: the day the hold was set and the session that set it, None when not
-# known) and the legacy members that wait ([(member, lapse day, or None while the hub cannot be
-# read)]).
-Legacy = collections.namedtuple('Legacy', 'binds lapses waits')
 
 
 def owner_form(hub_id):
@@ -353,53 +339,3 @@ def owner_form(hub_id):
     return OWNER_FORMS[m.group(1)] % hub_id if m else None
 
 
-def lapse_day(since, legacy_from=LEGACY_FROM):
-    """The day (`yyyy-mm-dd`) a legacy hold set on `since` (None or no day: not known) lapses:
-    LAPSE_DAYS after the later of `since` and `legacy_from`."""
-    days = [d for d in (_day(since), _day(legacy_from)) if d is not None]
-    return (max(days) + datetime.timedelta(days=LAPSE_DAYS)).isoformat() if days else None
-
-
-def legacy_end(rec, today, start, status, bound=(), cites=(), legacy_from=LEGACY_FROM,
-               folders=None):
-    """What ends `rec`'s holds that have no end of their own (has_end, with `folders`): a member
-    of a blocked record (`deliberate`, `upstream:`, `unmapped`, one with free text, a machine
-    path or no `until` line, an `owner` member with no owner-event line), or a park with no
-    question (PARKED). A Legacy:
-
-      binds   an `owner` member's hub asks still OPEN: `cites` (the Q-, T- and A- ids the record's
-              hold cites, record.hold_citations) and `bound` (the hub's open asks bound to the
-              record), each as its owner-event condition. The hold then ends on those, read as AND.
-      lapses  a member due: `today` (`yyyy-mm-dd`) is lapse_day(since, legacy_from) or later. An
-              `owner` member lapses only when no ask it cites is OPEN, and waits while one cannot
-              be read (`status(id)` None).
-      waits   the others, with the day each lapses.
-
-    `start(member)` -> (since, who): the day the hold was set and the session that set it (None,
-    None when not known), asked only for a member that may lapse; a park's day is its
-    `parked_at`. `status(id)` -> OPEN, ENDED, ABSENT, NEVER or None (cannot tell)."""
-    binds, lapses, waits = [], [], []
-    state = rec.get('state')
-    if state == 'parked':
-        members = [] if rec.get('q') else [PARKED]
-    elif state == 'blocked':
-        members = [m for m in rec.all('blocked_on') if m != '-' and not has_end(rec, m, folders)]
-    else:
-        members = []
-    for member in members:
-        if member == SEVERAL:
-            ids = [i for i in dict.fromkeys(list(cites) + list(bound)) if owner_form(i)]
-            got = {i: status(i) for i in ids}
-            binds += [owner_form(i) for i in ids if got[i] == OPEN]
-            if any(v == OPEN for v in got.values()):
-                continue
-            if any(v is None for v in got.values()):
-                waits.append((member, None))
-                continue
-        since, who = (rec.get('parked_at'), None) if member == PARKED else start(member)
-        day = lapse_day(since, legacy_from)
-        if day is not None and day <= (today or ''):
-            lapses.append((member, since, who))
-        else:
-            waits.append((member, day))
-    return Legacy(binds, lapses, waits)

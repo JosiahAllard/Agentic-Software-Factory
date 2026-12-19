@@ -7,8 +7,6 @@ import collections
 import datetime
 import re
 
-from kitlib.ledger import fmt
-
 from . import conditions as condmod
 from . import scope as scopemod
 from .errors import Usage
@@ -125,40 +123,18 @@ def _other_store(name, rules):
     return ('; an item in another repo\'s store is `%s`' % (OTHER_STORE_HOLD % parts))
 
 
-# --- hold citations (a hold cites the ruling, question or item it waits on, or it is void) --------
+# --- hold notes (the body lines a hold writes) -------------------------------------------------
 
-UNCITED_KINDS = ('deliberate', 'owner')     # members that name nothing they wait on
-CITE_RE = re.compile(r'(?<![A-Za-z0-9-])(?:' + fmt.ID + r'|[QTA]-[0-9]{3,}|item:[A-Za-z0-9][A-Za-z0-9.-]*)')
 BLOCK_NOTE = 'Blocked on '                  # the body line plan_block writes for `--reason`
 # The one pattern of that line's head, `Blocked on M[, M2] (yyyy-mm-dd): `, matched at a line's
 # start (it may follow a `Stopped on branch ...` line): the members, then the date. plan_claim
 # (BLOCKED_NOTE_RE) and plan_citations (_BLOCK_HEAD) read it through here.
 BLOCK_HEAD_RE = re.compile(re.escape(BLOCK_NOTE) + r'(.+?) \((\d{4}-\d{2}-\d{2})\): ')
 # The body lines that end a block's wait (plan_claim: restore_pull, stale_stop_note, plan_release;
-# `Lapsed (`: the hub's lapse of a hold with no end, plan_hold.plan_lapse).
+# `Lapsed (`: the line an older hub job wrote when it lapsed a hold with no end).
 HOLD_ENDED = ('Unblocked (', 'Released (', 'Lapsed (')
 # hold_note's answer: the note's date, its members (as written) and its reason.
 HoldNote = collections.namedtuple('HoldNote', 'date members reason')
-
-
-def cites(text):
-    """The R-nnnn, H-<repo>-nnnn, Q-nnn, T-nnn, A-nnn and item:<ID> citations in `text`, in order."""
-    return CITE_RE.findall(text or '')
-
-
-def hold_citations(rec):
-    """What a record's hold cites: ids in `q`, `owner_ask`, the `blocked_on` members and the body
-    lines `block --reason` writes (`Blocked on ...`). `hold_ruling` and `resume` are not read:
-    they are the rulings that released a hold or unparked the record, not why it is held, and
-    `ref` is where the record came from."""
-    out = []
-    for key in ('q', 'owner_ask', 'blocked_on'):
-        for v in rec.all(key):
-            out.extend(cites(v))
-    for line in (rec.body or '').split('\n'):
-        if line.startswith(BLOCK_NOTE):
-            out.extend(cites(line))
-    return out
 
 
 def hold_note(rec, member):

@@ -5,7 +5,7 @@ kitlib/backlog/plan.py has the shared Context and checks.
 import datetime
 import re
 
-from kitlib import kitroot, machinepaths
+from kitlib import kitroot
 
 from . import conditions as condmod
 from . import offer as omod
@@ -38,10 +38,7 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
     takes only an owner event (a to-do, a question or an approval). An `until` on `owner`
     schedules the owner's hold to end: unless it is one of the three forms a lead may set
     (policy.lead_until), it is the `unblock-owner` row (policy.sort), and without
-    `role_checked` it refuses (refuse_top). One of those three forms on a record already held on
-    the owner by hand (no `until: owner` line) is refused too unless the role check ran and the
-    session's role may take `unblock-owner` (policy.may: the owner): only the owner
-    schedules the end of a hold it set.
+    `role_checked` it refuses (refuse_top).
     `reason`, when given, goes into the commit subject and onto one line appended to the body
     (`Blocked on M (date): T`), so `show` says why the record is held; no header key is written
     for it. A PULLED record is blocked only by whoever may stop its pull (stop_pull), and only
@@ -95,16 +92,6 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
                             'the slice still to land' % (until, cond.target, merge))
         if members[0] == 'owner' and not role_checked and not policy.lead_until(until):
             refuse_top(rid, 'block', ['unblock-owner'])
-        if members[0] == 'owner' and policy.hand_owner_hold(rec) and \
-                not (role_checked and policy.may('unblock-owner')):
-            # A lead's owner-event `--until` (policy.lead_until) ends only a hold it adds, or
-            # one already ending on the owner's asks: a hold set by hand gets its end from the
-            # owner or the hub's legacy step (plan_bind), as park leaves it to that step
-            # (kitlib/hubsite/recordwrite.py `park`).
-            raise Refusal('`%s` is held on the owner by hand (`blocked_on: owner`, no `until: '
-                          'owner` line): a lead\'s `--until` would schedule that hold to end. '
-                          'The owner sets it (%s)'
-                          % (rid, policy.row_text('unblock-owner')))
     # after the --until checks, so a machine path or a malformed form is refused in its own words.
     # Every caller passes here (tools/backlog.py, the hub's park).
     bad = hold_end_error(rid, rec, members, until)
@@ -180,12 +167,12 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
     return Change({rid: text}, subject, lines)
 
 
-def plan_unblock(snap, ctx, rid, on=None, reason=None, role_checked=False, line=None):
+def plan_unblock(snap, ctx, rid, on=None, reason=None, role_checked=False):
     """Clear one blocker. A record with one blocker opens, `on` and `reason` optional; one with
     several needs `on` (the member to clear) and `reason`, and keeps the rest blocked. The reason
-    goes into the commit subject, as `release`'s does; `line`, when given, is appended to the
-    body (plan_lapse's). Clearing the owner is the role check's `unblock-owner` row
-    (kitlib/backlog/roles.py): without `role_checked` it refuses (refuse_top)."""
+    goes into the commit subject, as `release`'s does. Clearing the owner is the role check's
+    `unblock-owner` row (kitlib/backlog/roles.py): without `role_checked` it refuses
+    (refuse_top)."""
     rec = require(snap, rid)
     if rec.get('state') != 'blocked':
         raise Usage('`%s` is `state: %s`, not `blocked`: there is nothing to unblock'
@@ -225,8 +212,6 @@ def plan_unblock(snap, ctx, rid, on=None, reason=None, role_checked=False, line=
         named = next((m for m in ([on] if on else members) if m != '-'), None)
         subject += '%s: %s' % (' from %s' % named if named else '', ' '.join(reason.split()))
     body = _append_line(rec.body, note) if note else rec.body
-    if line:
-        body = _append_line(body, line)
     return Change({rid: _text(pairs, body)}, subject, lines)
 
 
@@ -290,98 +275,6 @@ def plan_drop_until(snap, ctx, rid, member, cond, reason, role_checked=False):
                      % (rid, line, reason, member, '; '.join(left))])
     change.cleared = False
     return change
-
-
-# --- holds an older plugin wrote with no end (conditions.legacy_end) ---------------------------
-# The hub's unblock-conditions job ends them: plan_bind and plan_lapse are its own writes, under
-# its Session: (kitlib.hubsite.recordwrite CONDITION_SESSION), which no agent verb reaches.
-
-HUB_CONDITION = 'hub-condition'
-LAPSE_REASON = 'lapsed: no end the kit checks'      # the unblock reason plan_lapse writes
-LAPSED = 'Lapsed (%s): %s hold set %s by %s: %s; it had no checkable end'
-
-
-def _hub_only(ctx, verb):
-    if ctx.session != HUB_CONDITION:
-        raise Refusal('`%s` is the Action Hub\'s own write (Session: %s, its unblock-conditions '
-                      'job); session %s may not make it' % (verb, HUB_CONDITION, ctx.session))
-
-
-def plan_bind(snap, ctx, rid, conds, reason):
-    """Bind `rid`'s owner hold to the hub asks in `conds` (owner events, conditions.OWNER_KINDS,
-    that conditions.legacy_end found open): one `until: owner <cond>` line each, all in one
-    Change, and a body line `Bound (<date>): ...` with `reason`. The hold then ends on them, read
-    as AND, as a park's does. Refused for a cond that is not an owner event. Nothing is written
-    for a record no longer held on the owner (an answer cleared the hold since the job read the
-    store: the bind is moot, not a fault) or when every line is already there."""
-    _hub_only(ctx, 'bind')
-    rec = require(snap, rid)
-    subject = 'backlog: bind %s on owner until %s' % (rid, ', '.join(conds))
-    if rec.get('state') != 'blocked' or condmod.SEVERAL not in rec.all('blocked_on'):
-        return Change({}, subject, ['%s is not held on the owner now: nothing to bind' % rid,
-                                    '  (no change)'])
-    for c in conds:
-        parsed = condmod.parse(c)
-        if parsed is None or parsed.kind not in condmod.OWNER_KINDS:
-            raise Refusal('`%s`: `%s` is not an owner event (%s)' % (
-                rid, c, ', '.join('`%s:`' % k for k in condmod.OWNER_KINDS)))
-    have = rec.all('until')
-    new = [c for c in dict.fromkeys(conds) if '%s %s' % (condmod.SEVERAL, c) not in have]
-    if not new:
-        return Change({}, subject, ['%s already waits on %s' % (rid, ', '.join(conds)),
-                                    '  (no change)'])
-    pairs = rmod.apply_changes(rec.pairs(), [
-        ('until', have + ['%s %s' % (condmod.SEVERAL, c) for c in new])])
-    reason = ' '.join(reason.split())
-    body = _append_line(rec.body, 'Bound (%s): owner hold until %s; %s'
-                        % (ctx.date(), ', '.join(new), reason))
-    return Change({rid: _text(pairs, body)}, '%s: %s' % (subject, reason),
-                  ['BOUND %s on owner until %s' % (rid, ', '.join(new))])
-
-
-def plan_lapse(snap, ctx, rid, member, since=None, who=None, legacy_from=condmod.LEGACY_FROM,
-               open_asks=None):
-    """End `rid`'s hold on `member` (conditions.PARKED: its park with no question), which names
-    no end the kit checks, once it is due: conditions.legacy_end found it so, and this checks it
-    again on the record as it is now, so a lapse planned from an older read writes nothing when
-    the hold has gained an end since (has_end, with the machine config's folders, as the hub's
-    job reads it), or was set again later. For `owner`, `open_asks()` (None: not asked) gives the
-    hub's open asks bound to the record now: any one keeps the hold, which the job's next pass
-    binds to it (a hub park writes nothing on a legacy owner hold). `since` and `who`: the day the hold
-    was set and the session that set it (the store's block commit). The member is cleared as
-    plan_unblock clears it (the owner's too: the hub's own act, role_checked), a park is opened
-    as plan_unpark opens it, and the body gets `Lapsed (<date>): <member> hold set <since> by
-    <who>: <its reason>; it had no checkable end`, which `next` shows while the record is open
-    (offer.lapsed_lines)."""
-    _hub_only(ctx, 'lapse')
-    rec = require(snap, rid)
-    state = rec.get('state')
-    subject = 'backlog: unblock %s from %s: %s' % (rid, member, LAPSE_REASON)
-    if member == condmod.PARKED:
-        legacy = state == 'parked' and not rec.get('q')
-        set_on, why = rec.get('parked_at'), 'parked with no question'
-    else:
-        legacy = (state == 'blocked' and member in rec.all('blocked_on')
-                  and not condmod.has_end(rec, member, machinepaths.folders()[0]))
-        note = rmod.hold_note(rec, member)
-        set_on, why = (note.date, note.reason) if note else (None, 'no reason given')
-    due = max(d for d in (condmod.lapse_day(since, legacy_from),
-                          condmod.lapse_day(set_on, legacy_from)) if d)
-    asks = open_asks() if legacy and member == condmod.SEVERAL and open_asks else []
-    if not legacy or ctx.date() < due or asks:
-        return Change({}, subject, ['%s: its %s hold %s: nothing lapses' % (
-            rid, member, 'waits on %s, bound to it' % ', '.join(asks) if asks else
-            'lapses on %s' % due if legacy else 'has an end now, or is gone'),
-            '  (no change)'])
-    line = LAPSED % (ctx.date(), member, since or set_on or '-', who or '-', why)
-    if member != condmod.PARKED:
-        return plan_unblock(snap, ctx, rid, on=member, reason=LAPSE_REASON, role_checked=True,
-                            line=line)
-    pairs = [(k, v) for k, v in rec.pairs() if k not in rmod.PARK_KEYS]
-    pairs = rmod.apply_changes(pairs, [('state', ['open'])])
-    return Change({rid: _text(pairs, _append_line(rec.body, line))},
-                  'backlog: unpark %s: %s' % (rid, LAPSE_REASON),
-                  ['UNPARKED %s - state: open (a park with no question lapsed)' % rid])
 
 
 # --- park / unpark -----------------------------------------------------------------------

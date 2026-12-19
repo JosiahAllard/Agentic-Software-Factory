@@ -204,32 +204,6 @@ class LeadUntilOnOwner(unittest.TestCase):
         self.assertIn('--until "todo:T-822 done" --reason "<why>"', out)
         self.assertNotIn('--owner-ask', out)
 
-    def test_a_lead_never_ends_a_hold_set_by_hand(self):
-        # review finding 1: `owner` held by hand (no `until: owner` line) keeps its own end, as
-        # the hub's park leaves it; only the owner schedules it
-        self.seed()
-        # a hand hold: an older kit's `block --on owner` with no end (no write makes one now)
-        backend = store_ref.RefBackend(self.repo.root, 'origin', smod.STORE_REF, smod.STORE_REF)
-        backend.publish(smod.Store(backend, rmod.Rules()).load(),
-                        priced('FOO', state='blocked', blocked_on='owner', scope='tools/x.py',
-                               owner_ask='which one, Q-101?'), 'seed\n')
-        shown = self.ok(None, 'show', 'FOO')
-        for form in LEAD_FORMS:
-            rc, out = self.run_tool('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
-                                    'until A-103 is decided', '--until', form)
-            self.assertEqual(rc, 2, out)
-            self.assertIn('held on the owner by hand', out)
-            self.assertIn('The owner sets it (the backlog action `unblock-owner`', out)
-        # a form that is not a lead's: the plain role refusal, and no hint to a still-refused command
-        for text in ('T-822 done', 'when T-101 is done', ''):
-            out = self.refused('coordinator', 'block', 'FOO', '--on', 'owner', '--reason',
-                               'until A-103 is decided', '--until', text)
-            self.assertNotIn('Instead:', out)
-        self.assertEqual(self.ok(None, 'show', 'FOO'), shown)       # nothing written
-        self.ok(None, 'block', 'FOO', '--on', 'owner', '--reason', 'until A-103 is decided',
-                '--until', LEAD_FORMS[2])
-        self.assertIn('until: owner %s' % LEAD_FORMS[2], self.ok(None, 'show', 'FOO'))
-
     def test_the_owner_is_unchanged(self):
         self.seed()
         self.ok(None, 'block', 'FOO', '--on', 'owner', '--owner-ask', 'which one, Q-101?',
@@ -245,19 +219,13 @@ class LeadUntilWithoutTheRoleCheck(StoreCase):
     remote = False
 
     def test_a_library_caller_follows_the_same_split(self):
-        self.seed(rec('FOO'), rec('BAR', state='blocked', blocked_on='owner',
-                                  owner_ask='which one, Q-101?'))
+        self.seed(rec('FOO'))
         self.verb('block', 'FOO', ['owner'], owner_ask='which one, Q-101?',
                   until='todo:T-101 done')                  # adds `owner`, so it may end it
         self.assertEqual(self.get('FOO').all('until'), ['owner todo:T-101 done'])
-        tip = self.remote_tip()
         with self.assertRaises(Refusal) as ctx:
             self.verb('block', 'FOO', ['owner'], until='todo:T-101 started')
         self.assertIn('unblock-owner', str(ctx.exception))
-        with self.assertRaises(Refusal) as ctx:             # a hand hold: finding 1
-            self.verb('block', 'BAR', ['owner'], until='todo:T-101 done')
-        self.assertIn('held on the owner by hand', str(ctx.exception))
-        self.assertEqual((self.remote_tip(), self.get('BAR').all('until')), (tip, []))
 
 
 if __name__ == '__main__':

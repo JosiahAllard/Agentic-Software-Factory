@@ -397,6 +397,12 @@ class ReviewFixTest(_Base):
     def test_a_file_url_of_the_public_path_is_refused(self):
         self.refused(url='file:///' + self.repo.remote.replace('\\', '/'))
 
+    @unittest.skipIf(os.sep == '\\', 'git drops a file url host on POSIX; Windows keeps UNC')
+    def test_a_file_url_with_a_host_of_the_public_path_is_refused(self):
+        path = self.repo.remote
+        self.refused(url='file://anyhost' + path)
+        self.refused(url='file:///q@[z]' + path)
+
     def test_a_public_remote_with_no_url_fails_closed(self):
         self.repo.git('config', '--unset', 'remote.origin.url')
         out = self.refused(url=self.private)
@@ -629,15 +635,28 @@ class CompareUrlTest(unittest.TestCase):
     def test_scp_without_a_user_and_file_urls(self):
         self.assertEqual(pminit.compare_url('github.com:org/kit.git'),
                          pminit.compare_url('https://github.com/org/kit'))
-        self.assertEqual(pminit.compare_url('file:///c:/x/k.git'), pminit.compare_url('c:/x/k'))
+        if os.sep == '\\':          # on POSIX git reads `/c:/x/k` as it is
+            self.assertEqual(pminit.compare_url('file:///c:/x/k.git'), pminit.compare_url('c:/x/k'))
         self.assertEqual(pminit.compare_url('C:/x/k'), 'c:/x/k')          # a drive is no host
 
     def test_unc_paths_and_file_urls_of_a_share_compare_equal(self):
         unc = pminit.compare_url('\\\\Server\\Share\\k.git')
         self.assertEqual(unc, '//server/share/k' if os.sep == '\\' else '/server/share/k')
-        self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
         self.assertEqual(pminit.compare_url('file:////server/share/k.git/'), unc)
-        self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))
+        if os.sep == '\\':          # on POSIX a file url's host is dropped (the next test)
+            self.assertEqual(pminit.compare_url('file://server/share/k.git'), unc)
+            self.assertEqual(pminit.compare_url('file://localhost/c:/x/k'), pminit.compare_url('c:/x/k'))
+
+    @unittest.skipIf(os.sep == '\\', 'git drops a file url host on POSIX; Windows keeps UNC')
+    def test_file_url_host_is_dropped_on_posix(self):
+        k = pminit.compare_url('/tmp/k')
+        for url in ('file://anyhost/tmp/k.git', 'file://x:99/tmp/k', 'file://u@h/tmp/k', 'file:////tmp/k',
+                    'file://[h/x]/tmp/k', 'file:///q@[z]/tmp/k', 'file://[y/tmp/k'):
+            self.assertEqual(pminit.compare_url(url), k, url)
+        self.assertEqual(pminit.compare_url('file:///c:/x/k'), '/c:/x/k')
+        self.assertNotEqual(pminit.compare_url('file://h/x[y]/tmp/k'), k)     # a `[` off the host start is plain
+        self.assertEqual(pminit.compare_url('file://[a/b]/x@[c/tmp/k'),       # no chaining after an unclosed `@[`
+                         pminit.compare_url('/b]/x@[c/tmp/k'))
 
     def test_spellings_of_one_repository_compare_equal(self):
         same = ('https://github.com/Org/Kit.git', 'https://github.com/org/kit/',

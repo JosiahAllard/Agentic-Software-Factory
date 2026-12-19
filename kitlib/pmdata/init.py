@@ -132,18 +132,22 @@ def compare_url(url, base=None):
     """The form two remote urls are compared in: slashes forward, a trailing slash and `.git`
     trimmed (repeatedly), case folded. A `scheme://[user@]host[:port]/path` or `[user@]host:path`
     url becomes `host/path`, so the https and ssh spellings of one repository compare equal; a
-    `file://` url becomes its path (`file://server/share/x` the UNC path `//server/share/x`, as
-    `\\\\server\\share\\x` is, on Windows only; on POSIX `/server/share/x`); a relative path is taken from `base` (the checkout)."""
+    `file://` url becomes its path (on Windows `file://server/share/x` the UNC path
+    `//server/share/x`, as `\\\\server\\share\\x` is; on POSIX the host is dropped, as git does:
+    `file://server/share/x` is `/share/x`); a relative path is taken from `base` (the checkout)."""
     u = (url or '').strip().replace('\\', '/')
     m = _SCHEME.match(u)
     if m and m.group(1).lower() == 'file':
         u = u[len(m.group(1)) + 3:]
-        if u.lower().startswith('localhost/'):
-            u = u[len('localhost'):]
-        elif u and not u.startswith('/'):
-            u = '//' + u                # file://server/share/x: the UNC path //server/share/x
-        if re.match(r'^/[A-Za-z]:', u):
-            u = u[1:]
+        if os.sep == '/':
+            u = _posix_file_path(u)     # git drops the host and reads `/c:/x` as it is
+        else:
+            if u.lower().startswith('localhost/'):
+                u = u[len('localhost'):]
+            elif u and not u.startswith('/'):
+                u = '//' + u            # file://server/share/x: the UNC path //server/share/x
+            if re.match(r'^/[A-Za-z]:', u):
+                u = u[1:]
         u = _as_path(u, base)
     elif m:
         host = m.group(2).rsplit(':', 1)[0] if ':' in m.group(2) else m.group(2)
@@ -162,6 +166,20 @@ def compare_url(url, base=None):
         if u == old:
             break
     return u.casefold()
+
+
+def _posix_file_path(rest):
+    """The path of a `file://` url on POSIX, `rest` being the text after `file://`, as git's
+    connect.c reads it: the host (and port) is dropped, the path starting at the first `/`; but a
+    `[...]` group, found by the first `@[` (else a `[` opening the host), is the host even if it
+    holds a `/`, so the path starts at the first `/` after its `]`. An `@[` with no `]` is not
+    retried as a host-start `[`: the plain rule."""
+    i = rest.find('@[')
+    if i < 0 and rest.startswith('['):
+        i = 0
+    close = rest.find(']', i) if i >= 0 else -1
+    k = rest.find('/', close if close >= 0 else 0)
+    return rest[k:] if k >= 0 else ''
 
 
 def _as_path(u, base):

@@ -597,8 +597,8 @@ class RepoGroups(Base):
         self.group(self.w.main, self.w.peer)
         self.jailed(self.write(new))
         d = self.jailed(self.write(new, env=COORDINATOR, sub=False))
-        self.assertIn('"%s" (group data, add-only, from "%s/.kit.json")' % (W.fwd(self.w.peer_add), W.fwd(self.w.peer)),
-                      d.reason)
+        self.assertNotIn('"%s"' % W.fwd(self.w.peer_add), d.reason)      # a root that allows nothing is not listed
+        self.assertNotIn('group data', d.reason)
         self.jailed(self.write(old, env=COORDINATOR, sub=False))
 
     def test_a_members_add_only_root_in_its_main_checkout_keeps_its_files_from_the_coordinator(self):
@@ -708,9 +708,13 @@ class PackRepos(Base):
                 d = self.jailed(self.write(os.path.join(self.w.peer_ro, 'x.md'), **kw))
                 self.assertIn('read-only', d.reason)
                 self.jailed(self.write(os.path.join(self.w.peer_open, 'x.md'), **kw))
-        new = os.path.join(self.w.peer_add, 'new.bin')
-        d = self.jailed(self.write(new, env=COORDINATOR, sub=False, cwd=self.w.main))
-        self.assertIn('(group data, add-only, from "%s/.kit.json")' % W.fwd(self.w.peer), d.reason)
+        new, old = os.path.join(self.w.peer_add, 'new.bin'), os.path.join(self.w.peer_add, 'old.bin')
+        coord = dict(env=COORDINATOR, sub=False, cwd=self.w.main)
+        d = self.jailed(self.write(new, **coord))
+        self.assertNotIn('"%s"' % W.fwd(self.w.peer_add), d.reason)
+        self.assertNotIn('group data', d.reason)
+        touch(old)
+        self.assertIn('an add-only data folder', self.jailed(self.write(old, **coord)).reason)   # it joins, and denies
 
     def test_pack_tops_and_pack_top(self):
         self.pack()
@@ -726,6 +730,11 @@ class PackRepos(Base):
 
 
 class DataRoots(Base):
+    def test_an_outside_refusal_lists_only_roots_that_allow_a_write(self):
+        d = self.jailed(self.write(os.path.join(self.w.foreign, 'x.md')))
+        self.assertIn('"%s" (data, add-only)' % W.fwd(self.w.add), d.reason)
+        self.assertNotIn('"%s"' % W.fwd(self.w.ro), d.reason)
+
     def test_add_only_takes_a_new_file(self):
         self.allowed(self.write(os.path.join(self.w.add, 'model-2.bin')))
         self.allowed(self.run_bash('cp out/model.bin "%s/model-3.bin"' % W.fwd(self.w.add)))

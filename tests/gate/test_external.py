@@ -224,9 +224,13 @@ class Advice(ExternalCase):
     only where the base has the workflow."""
 
     def test_it_names_external_only_with_the_workflow_at_the_base(self):
-        got = checks.external_advice(self.r.root, 'refs/remotes/origin/main', 'K/gate.py', 'W')
-        self.assertTrue(got.startswith('; or, once the coordinator has pushed that reviewed tip'))
-        self.assertTrue(got.endswith('python "K/gate.py" external -C "W"'), got)
+        for name, word in (('windows', 'python'), ('linux', 'python3')):   # Linux: no `python`
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                got = checks.external_advice(self.r.root, 'refs/remotes/origin/main',
+                                             'K/gate.py', 'W')
+                self.assertTrue(
+                    got.startswith('; or, once the coordinator has pushed that reviewed tip'))
+                self.assertTrue(got.endswith(': %s "K/gate.py" external -C "W"' % word), got)
         bare = ActionsRepo(self, workflow=False)
         self.assertEqual(checks.external_advice(bare.root, 'refs/remotes/origin/main',
                                                 'K/gate.py', 'W'), '')

@@ -10,16 +10,18 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib import kitroot, platform
 from kitlib.landing import push
 from kitlib.gate import steps as S
 from tests.landing.test_land import BRANCH, LandCase
 
 
 class OnTopHint(LandCase):
-    def on_top_step(self, kit=False):
+    def on_top_step(self, kit=False, name=None):
         """The on_origin_steps line about commits on top of the merge, after a green landing and
         an owner commit pushed on top of it. `kit`: the repository read as the kit's own
-        (oncommit.is_kit) while the hint is made, and only then."""
+        (oncommit.is_kit) while the hint is made, and only then. `name`: the platform NAME the
+        hint is made under (default: this machine's)."""
         _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
         lander = self.lander(BRANCH, self.main, tip)
         out = lander.run()
@@ -30,22 +32,29 @@ class OnTopHint(LandCase):
         self.assertEqual(self.remote_main(), on_top)
         left = lander.leftovers()
         self.assertEqual(left['pushed'], on_top)
-        with mock.patch.object(push.oncommit, 'is_kit', return_value=kit):
+        with mock.patch.object(push.oncommit, 'is_kit', return_value=kit), \
+                mock.patch('kitlib.platform.NAME', name or platform.NAME):
             steps = lander.on_origin_steps(left, left['pushed'])
         hits = [what for what, _ in steps if 'on top of the merge' in what]
         self.assertEqual(len(hits), 1, hits)
         return hits[0]
 
-    def assert_worktree_hint(self, what, gate_py):
+    def assert_worktree_hint(self, what, gate_py, word=None):
         root = self.repo.root
+        word = word or kitroot.python()
         self.assertNotIn('-C "%s" --full' % root, what)           # never the main checkout
         new_wt = os.path.join(S.kit_live(), 'tools', 'new_worktree.py')
-        self.assertIn('`python "%s" -C "%s" <area>/<slug>`' % (new_wt, root), what)
-        self.assertIn('`python "%s" -C "<worktree>" --full`' % gate_py, what)
+        self.assertIn('`%s "%s" -C "%s" <area>/<slug>`' % (word, new_wt, root), what)
+        self.assertIn('`%s "%s" -C "<worktree>" --full`' % (word, gate_py), what)
 
     def test_the_full_gate_hint_names_a_worktree_not_the_main_checkout(self):
         what = self.on_top_step()
         self.assert_worktree_hint(what, os.path.join(S.kit_live(), 'tools', 'gate.py'))
+
+    def test_on_linux_the_hint_names_python3(self):
+        # Stock Linux has no `python` (kitroot.python).
+        what = self.on_top_step(name='linux')
+        self.assert_worktree_hint(what, os.path.join(S.kit_live(), 'tools', 'gate.py'), 'python3')
 
     def test_in_the_kit_the_worktree_runs_its_own_gate_py(self):
         # The kit lands itself: the worktree is gated by its own gate.py (docs/gate-rerun-checkout.md "The

@@ -17,6 +17,7 @@ from unittest import mock
 
 from kitlib import gate as G
 from kitlib.gate import result, runner
+from kitlib.landing import cleanup
 from kitlib.landing import lander as land
 from kitlib.git import cmd
 from kitlib.records import landing
@@ -413,6 +414,14 @@ class Record(unittest.TestCase):
         self.assertEqual(result.build('kit/x', SHA, None, 'land', G.OK, cleanup=entry)['cleanup'],
                          entry)
         json.dumps(entry)
+
+
+class SweepCommand(unittest.TestCase):
+    def test_it_names_the_platform_interpreter(self):
+        # Stock Linux has no `python` (kitroot.python).
+        for name, word in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertTrue(cleanup.sweep_command('R').startswith(word + ' "'))
 
 
 def load_tool(path, name):

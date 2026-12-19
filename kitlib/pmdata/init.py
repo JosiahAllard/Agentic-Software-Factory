@@ -45,6 +45,7 @@ import json
 import os
 import re
 import shutil
+from urllib.parse import unquote
 
 from kitlib import kitroot
 from kitlib.config import pmdata
@@ -184,7 +185,7 @@ def _decoded(raw):
     m = re.match(r'^[a-z][a-z0-9+.-]*://', raw, re.I)
     if not m:
         return raw
-    return m.group(0) + re.sub(r'%(?!00)([0-9A-Fa-f]{2})', lambda h: chr(int(h.group(1), 16)), raw[m.end():])
+    return m.group(0) + '%00'.join(unquote(p, errors='replace') for p in raw[m.end():].split('%00'))
 
 
 def _posix_file_path(rest):

@@ -679,6 +679,8 @@ class CompareUrlTest(unittest.TestCase):
         for url in ('file:///tmp%2Fk', 'file://%2Ftmp%2Fk', 'file:///tm%70/%6B', 'file://h%2F/tmp/k'):
             if os.sep == '/' or not url.startswith('file://h'):
                 self.assertEqual(pminit.compare_url(url), k, url)
+        self.assertEqual(pminit.compare_url('file:///tmp/caf%C3%A9'), pminit.compare_url('/tmp/caf\u00e9'))   # UTF-8 bytes
+        self.assertEqual(pminit.compare_url('file:///tmp%2fk'), k)                  # lowercase hex
         self.assertEqual(pminit.compare_url('file:///tmp/a%2541'), '/tmp/a%41')     # decoded once
         self.assertNotEqual(pminit.compare_url('file:///tmp/a%2541'), '/tmp/aa')
         self.assertEqual(pminit.compare_url('file:///tmp/a%00b'), '/tmp/a%00b')     # git skips `%00`
@@ -697,7 +699,8 @@ class CompareUrlTest(unittest.TestCase):
         drive = pminit.compare_url('c:/x/k')
         for url in ('file://c:/x/k', 'file://c:\\x\\k', 'file://c%3A/x/k', 'file://%2Fc:/x/k'):
             self.assertEqual(pminit.compare_url(url), drive, url)
-        for url in ('file:///q@[z]c:/x/k', 'file://[z]c:/x/k', 'file://q@c:/x/k', 'file://z/c:/x/k'):
+        for url in ('file:///q@[z]c:/x/k', 'file://[z]c:/x/k', 'file://q@c:/x/k', 'file://z/c:/x/k',
+                    'file://x@[z]c:/x/k'):
             self.assertNotEqual(pminit.compare_url(url), drive, url)       # git refuses these
 
     def test_spellings_of_one_repository_compare_equal(self):

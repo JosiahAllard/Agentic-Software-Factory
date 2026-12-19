@@ -268,8 +268,8 @@ the coordinator does the rest.
    python <kit>/tools/machine_setup.py --repo <checkout> --owner-email <owner> --agent-email <agent> --repo-name <name> --apply
    ```
 
-   The last is "Committed setup (--repo)" above. The owner then commits the seed `.kit.json` under
-   the owner's identity and pushes main; only then does the owner run
+   The last is "Committed setup (--repo)" above. The owner then commits what it wrote (the seed
+   `.kit.json` under the owner's identity, the rest as usual) and pushes main; only then does the owner run
    `python <kit>/tools/new_worktree.py -C <checkout> kit/setup`. `--add-readme` gives the first commit
    the setup needs. No data-root folder is made: `kitlib/guard/jail.py` `judge` never counts a group
    data root (a PEER root) as an allow.

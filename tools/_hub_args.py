@@ -320,10 +320,16 @@ def _client_verbs(sub):
     y.add_argument('--checkout', default='.', metavar='DIR',
                    help='the git checkout the change is for (default: .)')
     y.add_argument('--title', required=True)
-    y.add_argument('--file', dest='files', action='append', nargs=2, required=True,
-                   metavar=('PATH', 'CONTENT_FILE'),
-                   help='a path relative to the repo top and the UTF-8 file holding its new '
-                        'text (repeatable)')
+    src = y.add_mutually_exclusive_group(required=True)
+    src.add_argument('--file', dest='files', action='append', nargs=2,
+                     metavar=('PATH', 'CONTENT_FILE'),
+                     help='a path relative to the repo top and the UTF-8 file holding its new '
+                          'text (repeatable)')
+    src.add_argument('--from-template', metavar='GROUP',
+                     help="the files are the group's template in the data repo, rendered with the "
+                          "checkout's own .kit.json fields")
+    y.add_argument('--field', action='append', metavar='K=V',
+                   help='with --from-template: a field of the template (repeatable)')
     _repo(y)
     y.add_argument('--head', metavar='SHA', help="the base commit (default: the checkout's HEAD)")
     y.add_argument('--reason')

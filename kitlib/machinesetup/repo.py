@@ -30,6 +30,10 @@ existing line file is read at plan time, so one that cannot be read refuses befo
 A write that fails stops at once: the lines name what was already written (and the file that
 failed, which may be partly written), exit 1.
 
+A group's repo template (`approvals add --from-template`, kitlib.hubsite.cli.approvals; docs/install.md
+"Group template") is rendered by render_template, writing nothing: it takes the files the caller
+checked, the member's built-in fields (member_fields, from its own .kit.json) and its own `--field`s.
+
 `pm_data` (docs/pm-data-branch.md "Other users"): after the files above, the kit's own
 `tools/pm_data.py -C <kit> init --path <folder> [--url <private remote>]`, run as a child; its
 lines are passed on and its exit code is the run's.
@@ -43,9 +47,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
+from kitlib import config as kconfig
 from kitlib import kitroot
+from kitlib.config import schema
 from kitlib.git import cmd
+from kitlib.host import content
 from kitlib.proc import spawn
 
 EXIT_OK, EXIT_REFUSED, EXIT_USAGE = 0, 1, 2
@@ -54,6 +62,11 @@ EMAIL = re.compile(r'^[^@\s"\\<>$]+@[^@\s"\\<>$]+\.[^@\s"\\<>$]+$')
 BRANCH = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._/-]*$')
 REPO_NAME = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 STACK = re.compile(r'^[a-z0-9]+$')
+TOKEN_NAME = re.compile(r'^[a-z_]+$')   # a template slot's name (kitlib.host.content _TOKEN)
+KIT_JSON = '.kit.json'
+BUILT_IN = ('owner_email', 'agent_email', 'main_branch', 'repo_name')   # member_fields' keys
+FLAG_LABELS = ('--owner-email', '--agent-email', '--main-branch')
+KEY_LABELS = ('owner.email', 'owner.agent_emails', 'repo.main_branch')
 PLAIN_ARG = re.compile(r'^[A-Za-z0-9_./:\\-]+$')
 INSTALLER_MARK = '# Added by the kit installer'
 STACK_MARK = '# From the stack template'
@@ -168,6 +181,120 @@ def _git(target, *args):
     return r.rc, cmd.text(r.out or b''), (r.err or '').strip()
 
 
+def check_fields(owner_email, agent_email, main_branch, labels=FLAG_LABELS):
+    """Refused (usage) when an email or the branch is not usable, or the two emails are the same;
+    `labels` names each in the message: the flags of the setup, or the .kit.json keys."""
+    owner_l, agent_l, branch_l = labels
+    for label, value in ((owner_l, owner_email), (agent_l, agent_email)):
+        if not EMAIL.match(value):
+            raise Refused("%s '%s' is not an email address" % (label, value), EXIT_USAGE)
+    if owner_email.lower() == agent_email.lower():
+        raise Refused('%s and %s are the same; agents need their own identity or their commits '
+                      'pass as the owner\'s' % (owner_l, agent_l), EXIT_USAGE)
+    if not BRANCH.match(main_branch):
+        raise Refused("%s '%s' is not a branch name" % (branch_l, main_branch), EXIT_USAGE)
+
+
+def check_repo_name(name, label='--repo-name'):
+    if not REPO_NAME.match(name):
+        raise Refused("%s '%s' is not a lower-case repo name ([a-z0-9][a-z0-9-]*)" % (label, name),
+                      EXIT_USAGE)
+
+
+def member_fields(top):
+    """The built-in template fields of the member repository whose top is `top`, read from its own
+    .kit.json (never from the folder name: a linked worktree's is the worktree's slug)."""
+    try:
+        cfg = kconfig.load(top)
+        repo, owner = cfg.section('repo'), cfg.section('owner')
+    except kconfig.ConfigError as e:
+        raise Refused('%s: its .kit.json does not load - %s' % (top, e))
+    agents = owner.get('agent_emails') or ['']
+    got = {'owner_email': owner.get('email') or '', 'agent_email': agents[0],
+           'main_branch': repo.get('main_branch') or '', 'repo_name': repo.get('name') or ''}
+    check_fields(got['owner_email'], got['agent_email'], got['main_branch'], KEY_LABELS)
+    check_repo_name(got['repo_name'], 'repo.name')
+    return got
+
+
+def read_fields(pairs):
+    """{key: value} of `K=V` pairs; Refused for a pair with no `=`, a key that is not a token
+    name, or a repeated key."""
+    out = {}
+    for p in pairs or ():
+        key, eq, value = p.partition('=')
+        if not eq or not TOKEN_NAME.match(key) or key in out or key in BUILT_IN:
+            raise Refused("--field '%s' is not K=V with a new lower-case key (not %s)"
+                          % (p, ', '.join(BUILT_IN)), EXIT_USAGE)
+        out[key] = value
+    return out
+
+
+def render_template(folder, rels, built_in, fields, head_files=None):
+    """{relpath: text} of the template files `rels` (relative to `folder`, exactly the list the
+    caller checked) with each `{{name}}` filled from `built_in` and `fields`, nothing written.
+    Refused for a slot with no value, a `fields` key no file uses, a `{{` that is not a slot, no
+    file, or an invalid .kit.json (check_kit_json). `head_files(rel)` gives the text of a repo-relative
+    file of the member at --head, or None (a `.kit.json` section that names a file the template
+    does not carry); None: no such file."""
+    if not rels:
+        raise Refused('the template folder %s has no file' % folder)
+    values, used, out = dict(built_in, **fields), set(), {}
+    for rel in rels:
+        def resolve(m, rel=rel):
+            name = m.group(1)
+            if m.group(2) is not None or name not in values:
+                raise content.ContentError('%s: %s has no value' % (rel, m.group(0)))
+            used.add(name)
+            return json.dumps(values[name])[1:-1] if rel == KIT_JSON else values[name]
+        try:
+            out[rel] = content.fill(_read_text(os.path.join(folder, *rel.split('/'))), resolve, rel)
+        except content.ContentError as e:
+            raise Refused(str(e))
+    unused = sorted(set(fields) - used)
+    if unused:
+        raise Refused('no template file uses the field(s) %s' % ', '.join(unused))
+    if KIT_JSON in out:
+        check_kit_json(out, head_files)
+    return out
+
+
+def check_kit_json(rendered, head_files=None):
+    """Refused unless the rendered .kit.json loads as the kit reads one (kitlib.config.load on a
+    temp folder, its `home` too so this machine's config stays out). A section it names by file
+    path (schema.FILE_OK) is read from `rendered`, else from `head_files(rel)`."""
+    text = rendered[KIT_JSON]
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise Refused('%s is not JSON - %s' % (KIT_JSON, e))
+    tmp = tempfile.mkdtemp(prefix='kit-template-')
+    try:
+        files = {KIT_JSON: text}
+        for name in (sorted(schema.FILE_OK) if isinstance(data, dict) else ()):
+            rel = (data.get(name) or '').strip().replace('\\', '/') if isinstance(data.get(name), str) else ''
+            if not rel or rel.startswith('/') or ':' in rel or '..' in rel.split('/'):
+                continue            # none, or one load() itself refuses
+            body = rendered.get(rel)
+            if body is None and head_files:
+                body = head_files(rel)
+            if body is None:
+                raise Refused('%s names %s for "%s", which the template does not carry and the '
+                              'member does not have' % (KIT_JSON, rel, name))
+            files[rel] = body
+        for rel, body in files.items():
+            path = os.path.join(tmp, *rel.split('/'))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(body)
+        try:
+            kconfig.load(tmp, home=tmp)
+        except kconfig.ConfigError as e:
+            raise Refused('the rendered %s is not valid - %s' % (KIT_JSON, e))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 class LineFile(object):
     def __init__(self, name, path, new, missing, body):
         self.name, self.path, self.new, self.missing, self.body = name, path, new, missing, body
@@ -184,14 +311,7 @@ class Setup(object):
     def plan(self):
         """Read everything and decide every write; Refused before any of it is written."""
         c = self.ctx
-        for flag, value in (('--owner-email', c.owner_email), ('--agent-email', c.agent_email)):
-            if not EMAIL.match(value):
-                raise Refused("%s '%s' is not an email address" % (flag, value), EXIT_USAGE)
-        if c.owner_email.lower() == c.agent_email.lower():
-            raise Refused('--owner-email and --agent-email are the same; agents need their own '
-                          'identity or their commits pass as the owner\'s', EXIT_USAGE)
-        if not BRANCH.match(c.main_branch):
-            raise Refused("--main-branch '%s' is not a branch name" % c.main_branch, EXIT_USAGE)
+        check_fields(c.owner_email, c.agent_email, c.main_branch)
         if c.private_remote and not c.pm_data:
             raise Refused('--private-remote needs --pm-data <folder>', EXIT_USAGE)
         if c.private_remote.startswith('-'):
@@ -205,9 +325,7 @@ class Setup(object):
             raise Refused('%s is not a folder' % self.target)
         self.repo_name = c.repo_name
         if self.repo_name:
-            if not REPO_NAME.match(self.repo_name):
-                raise Refused("--repo-name '%s' is not a lower-case repo name ([a-z0-9][a-z0-9-]*)"
-                              % self.repo_name, EXIT_USAGE)
+            check_repo_name(self.repo_name)
         else:
             self.repo_name = os.path.basename(self.target).lower()
             if not REPO_NAME.match(self.repo_name):
@@ -625,4 +743,5 @@ def run(ctx, apply=False, out=None):
     return code, lines
 
 
-__all__ = ['EXIT_OK', 'EXIT_REFUSED', 'EXIT_USAGE', 'RepoContext', 'run', 'ps_quote', 'trim_slash']
+__all__ = ['EXIT_OK', 'EXIT_REFUSED', 'EXIT_USAGE', 'RepoContext', 'Refused', 'run', 'ps_quote', 'trim_slash',
+           'member_fields', 'read_fields', 'render_template']

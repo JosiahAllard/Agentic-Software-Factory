@@ -569,6 +569,88 @@ class TheCommandLine(Case):
         self.assertIn('onboard launcher.repos repo = %s' % os.path.realpath(self.repo.root),
                       self.run_hub('approvals', 'show', doc_id)[1])
 
+    def template(self, problem=None):
+        """A data repo holding group g's template (CLAUDE.md, tracked; `loose.md`, untracked) and
+        the member's .kit.json: the patches that point the verb at them. `problem` is what the
+        owner check says of each template file."""
+        pm = TempRepo()
+        self.addCleanup(pm.cleanup)
+        folder = '.pm-kit/groups/g/repo/'
+        pm.write(folder + 'CLAUDE.md', '# {{title}}\nowner {{owner_email}}\n')
+        pm.git('add', folder + 'CLAUDE.md')
+        pm.commit('template', folder + 'CLAUDE.md')
+        pm.write(folder + 'loose.md', '{{never_filled}}')
+        with open(os.path.join(self.repo.root, '.kit.json'), 'w', encoding='utf-8') as f:
+            json.dump({'repo': {'name': 'repo', 'main_branch': 'main'},
+                       'owner': {'paths': ['CLAUDE.md'], 'email': 'owner@example.invalid',
+                                 'agent_emails': ['agent@example.invalid']}}, f)
+        asked = []
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch('kitlib.config.user.locate',
+                                       lambda *a, **k: mock.Mock(pm=pm.root)))
+        stack.enter_context(mock.patch('kitlib.ownerfiles.committed.problem',
+                                       lambda *a, **k: asked.append((a[1], k.get('confirm'))) or problem))
+        return asked
+
+    def test_add_from_a_template_requests_the_rendered_files_and_leaves_no_scratch(self):
+        asked = self.template()
+        made = []
+        real = tempfile.mkdtemp
+        with mock.patch('tempfile.mkdtemp', lambda **k: made.append(real(**k)) or made[-1]):
+            code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root,
+                                          '--title', 't', '--from-template', 'g', '--field', 'title=Pm')
+        self.assertEqual((code, err), (0, ''))
+        (doc_id, doc), = self.hub.approvals().items()
+        self.assertEqual([f['path'] for f in doc['files']], ['CLAUDE.md'])
+        self.assertEqual(doc['files'][0]['blob'], ap.blob_id('# Pm\nowner owner@example.invalid\n'))
+        self.assertEqual([rel for rel, _ in asked], ['.pm-kit/groups/g/repo/CLAUDE.md'])
+        self.assertTrue(asked[0][1] is not None)            # the hub is asked, not git alone
+        self.assertFalse(any(os.path.exists(p) for p in made), made)
+
+    def test_a_template_file_the_owner_did_not_commit_is_refused_before_any_call(self):
+        self.template(problem='was last committed by someone other than the owner')
+        code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                      '--from-template', 'g', '--field', 'title=Pm')
+        self.assertEqual((code, out), (client.REFUSED, ''))
+        self.assertIn('someone other than the owner', err)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_template_refusal_posts_nothing(self):
+        self.template()
+        for extra in ((), ('--field', 'title=Pm', '--field', 'unused=x')):
+            with self.subTest(extra=extra):
+                code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root,
+                                              '--title', 't', '--from-template', 'g', *extra)
+                self.assertEqual((code, out), (client.REFUSED, ''))
+                self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_template_and_files_exclude_each_other(self):
+        code, _, _ = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                  '--from-template', 'g', '--file', 'README.md', self.content('x\n'))
+        self.assertEqual(code, 2)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_field_needs_a_template(self):
+        code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root, '--title', 't',
+                                      '--field', 'a=b', '--file', 'README.md', self.content('x\n'))
+        self.assertEqual((code, out), (client.REFUSED, ''))
+        self.assertIn('--field needs --from-template', err)
+        self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
+    def test_a_group_name_that_is_not_one_and_no_data_repo_are_refused(self):
+        self.template()
+        for what, group, pm, said in (('a path as the group', '../x', 'there', 'is not a group name'),
+                                      ('no data repo', 'g', '', 'no data repo')):
+            with self.subTest(what), mock.patch('kitlib.config.user.locate',
+                                                lambda *a, **k: mock.Mock(pm=pm)):
+                code, out, err = self.run_hub('approvals', 'add', '--checkout', self.repo.root,
+                                              '--title', 't', '--from-template', group,
+                                              '--field', 'title=Pm')
+                self.assertEqual((code, out), (client.REFUSED, ''))
+                self.assertIn(said, err)
+                self.assertEqual((self.hub.asked, self.hub.approvals()), ([], {}))
+
     def test_title_and_a_file_are_required(self):
         for argv in (('approvals', 'add', '--title', 't'),
                      ('approvals', 'add', '--file', 'README.md', 'c.txt'),

@@ -383,6 +383,11 @@ class SubstituteTest(unittest.TestCase):
                 with self.assertRaises(hc.ContentError):
                     self.sub(text)
 
+    def test_fill_takes_any_resolver_and_refuses_a_left_over_brace_pair(self):
+        self.assertEqual(hc.fill('a {{x}} b {{y:z}}', lambda m: m.group(1).upper()), 'a X b Y')
+        with self.assertRaisesRegex(hc.ContentError, 'src: a {{ that is not a token'):
+            hc.fill('{{ x }}', str, 'src')
+
     def test_a_tiers_model_and_a_capabilitys_tool(self):
         fill = lambda text: hc.substitute(text, {}, str, (), models={'strong': 'big'},    # noqa: E731
                                           tools={'message': 'Tell'})

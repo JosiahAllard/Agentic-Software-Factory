@@ -86,8 +86,10 @@ ALLOWED = {
     'kitlib/ledger/vcs.py:prepare': (2, "the ledger repository's own settings"),
     'kitlib/machinesetup/repo.py:RepoContext.__init__': (1, NEW_REPO),
     'kitlib/machinesetup/repo.py:Setup.next_steps': (1, NEW_REPO),
-    'kitlib/machinesetup/repo.py:Setup.plan': (4, NEW_REPO),
+    'kitlib/machinesetup/repo.py:Setup.plan': (3, NEW_REPO),
     'kitlib/machinesetup/repo.py:Setup.report': (1, NEW_REPO),
+    'kitlib/machinesetup/repo.py:member_fields':
+        (2, "a member's own main branch, the template's main_branch slot (not a work base)"),
     'kitlib/ownerfiles/apply.py:_owner_rules':
         (3, "the main checkout's branch, and " + STAGING_FROM + ' (the rules are the base\'s)'),
     'kitlib/pmdata/init.py:_check_data_config': (2, PMDATA),

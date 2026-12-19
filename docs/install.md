@@ -229,6 +229,31 @@ Nothing in the kit needs it.
    `git -C <repo> config core.hooksPath <kit>/githooks`. This installs `pre-push` and
    `pre-commit`; `pre-commit` is inert unless the repository opts in (docs/ledger.md "Pre-commit check").
 
+### Group template
+
+A repository group (docs/hub-approvals.md "Group rules") keeps one template of each member's
+CLAUDE.md, `docs/agent-profile.md` and `.kit.json` in the data repo, at
+`.pm-kit/groups/<group>/repo/` (`kitlib.config.user` TEMPLATE_DIR), a tree that mirrors the member's.
+`kitlib.machinesetup.repo` `render_template` fills it, and the owner approves the result:
+`hub.py approvals add --checkout <member's linked worktree> --title T --from-template <group> [--field K=V ...]`.
+It reads nothing but git and writes nothing into the member or the data repo.
+
+- A slot is `{{name}}`, lower-case letters and `_`; there is no logic and no escape. A slot with no
+  value, a `{{` that is not a slot, a `--field` no file uses, and a repeated or mis-spelled field
+  each refuse the request. In `.kit.json` a value is JSON-escaped.
+- The built-in fields come from the member's own `.kit.json` (never the folder name: a linked
+  worktree's is its slug): `owner_email` (`owner.email`), `agent_email` (the first `owner.agent_emails`),
+  `main_branch` (`repo.main_branch`) and `repo_name` (`repo.name`), each checked as the setup checks its
+  flag. A template holds `{{owner_email}}`, never an address. Any other field is a `--field K=V`.
+- Only the files `git ls-files` lists in the template folder are rendered, and each must pass the
+  owner-commit check (`kitlib.ownerfiles.committed`, the hub asked as the coordinator start asks): an
+  untracked, changed or someone else's file refuses the request.
+- The rendered `.kit.json` must load as the kit reads one (`kitlib.config.load` on a temp folder); a
+  section it names by file path (`"gate": "tools/gate.json"`) is taken from the template, else from
+  the member at `--head`, else refused.
+- The template's CLAUDE.md carries only each member's own lines: the shared text is the group's
+  `rules.md`.
+
 ### What the committed setup does not install
 
 - The stack's `templates/stacks/<stack>/.github/workflows/{quick,full}.yml` (owner-only paths; copy them by hand).

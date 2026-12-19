@@ -74,7 +74,8 @@ the line `until: owner question:Q-n answered` and the body line `asked as Q-n on
 the answer that ends the hold restores the pull while that branch still holds its tip. A blocked record
 gains `owner` beside its other blockers. Several asks on one record are several lines, read as AND
 (docs/backlog.md "block --until"). Nothing is written to a record parked by hand (`parked`: the hub
-never touches a park), one that has the line already (`already`) or one that is gone (`gone`). The outcome is the question's `park`. The hub server parks off the request
+never touches a park), one that has the line already (`already`) or one that is gone (`gone`).
+The outcome is the question's `park`. The hub server parks off the request
 (`Api.park_later`, a daemon thread, `serve._park_later`). A park that fails there is an `error` line
 of the hub's log (`<qid>: record not parked: <code>`), and one whose code is `store`, `busy`,
 `unavailable` or `internal` is made again by the hub's refile job while the ask is still asking

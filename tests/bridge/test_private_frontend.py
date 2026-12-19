@@ -10,19 +10,22 @@ import unittest
 import uuid
 from unittest import mock
 
-from optional.bridge.core.messages import DeliveryError,SenderAuthority
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.win.service import BrokerService
+from tests.platforms import WINDOWS, windows_only
 from kitlib.proc.job import Job
-from kitlib.platform.windows.process import close,handle_ctime,open_process,own_ctime
+if WINDOWS:
+    from optional.bridge.core.messages import DeliveryError,SenderAuthority
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.frontend import FrontendInspector,NativeFrontend
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.win.service import BrokerService
+    from kitlib.platform.windows.process import close,handle_ctime,open_process,own_ctime
 from tests.bridge.test_claude_runtime import long_hook_context
 from tests.bridge.test_pairing import chat
 
 FRONTEND_SOURCE='optional/bridge/mcp_frontend.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class PrivateFrontendTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-private-frontend-')

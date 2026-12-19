@@ -1,7 +1,9 @@
 """The owner window's connection list: only a full refresh runs live checks (ui/window.py _fill)."""
 import unittest
 
-from optional.bridge.ui.window import Window
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.ui.window import Window
 from tests.bridge import test_owner  # the module, so its tests are not collected twice
 
 
@@ -21,6 +23,7 @@ def window(owner):
     return window
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class WindowFillTests(unittest.TestCase):
     setUp=test_owner.WriterLeaseTests.setUp
     tearDown=test_owner.WriterLeaseTests.tearDown

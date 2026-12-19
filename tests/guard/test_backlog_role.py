@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.host import agentname
 from kitlib.backlog import policy, roles
@@ -24,6 +25,8 @@ from tests.realgit import real_git
 from . import world as W
 from .claudehost import decide
 from .world import event
+
+PY = kitroot.python()
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLAIN = {context.ROLE_ENV: 'plain'}
@@ -99,7 +102,7 @@ class Verbs(Base):
         d = self.refused(self.cmd(self.bl('close X-1')))
         self.assertIn('`close-held`', d.reason)
         self.assertIn('Report it to your session', d.reason)
-        self.assertEqual(d.instead, 'python %s -C "%s" close X-1 %s' % (backlogrole.rules.kit_tool(
+        self.assertEqual(d.instead, '%s -C "%s" close X-1 %s' % (backlogrole.rules.run_tool(
             self.w.ctx(environ={}), backlogrole.TOOL), self.wt, backlogrole.REST))
 
     def test_a_usage_run_is_the_tools(self):
@@ -162,10 +165,9 @@ class Verbs(Base):
 
     def test_an_option_the_guard_does_not_know_is_named_and_its_help_passes(self):
         # argparse may take a prefix for a longer option (`--prio` for `--priority`): name it, never an empty list
-        kit = backlogrole.rules.kit_tool(self.w.ctx(environ={}), backlogrole.TOOL)
         d = self.refused(self.cmd(self.bl('set X-1 --prio 2')))
         self.assertIn('does not know the option `--prio`', d.reason)
-        self.assertEqual(d.instead, 'python %s set --help' % kit)
+        self.assertEqual(d.instead, '%s set --help' % backlogrole.rules.run_tool(self.w.ctx(environ={}), 'backlog'))
         self.allowed(self.cmd(d.instead))
 
     def test_an_unread_word_that_could_be_a_price_says_write_them_out(self):
@@ -1422,7 +1424,7 @@ class RecordCheck(unittest.TestCase):
     def test_an_unread_run_names_the_tools_literal_form(self):
         d = self.refused(self.cmd('bash -c "$PRE python tools/backlog.py %s"' % self.TOP_RUN))
         self.assertTrue(d.instead.endswith('backlog.py" -C <worktree> <verb> <arguments>'), d.instead)
-        self.assertTrue(d.instead.startswith('python "'), d.instead)
+        self.assertTrue(d.instead.startswith(PY + ' "'), d.instead)
         self.assertIn('directly as a command of its own:', d.reason)
         self.assertNotIn('script file', d.reason + d.instead)
         d = self.refused(self.cmd('bash /dev/fd/0'))

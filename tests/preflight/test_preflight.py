@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import ConfigError, load as load_config
 from kitlib.git import cmd
 from kitlib.config import user
@@ -22,6 +23,7 @@ from kitlib.preflight import configline, hooks, lockline, machine, nextblock, re
 from kitlib.worktree import remove_checks
 from tests import gitfixture
 from tests.home import PM_REPO_FENCE_ENV, machine_config
+from tests.platforms import windows_only
 from tools import preflight
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -31,7 +33,7 @@ CODEMAP = 'python tools/codemap.py -C "D:/src/Repo/.claude/worktrees/y"'    # Th
 def kit(name, root):
     """How the report names the tool `name` of the kit at `root`: every command it prints runs the
     kit's own tools (nextblock.command over the kit's tools folder)."""
-    return nextblock.command(root.replace('\\', '/') + '/tools', name)
+    return nextblock.command(root.replace('\\', '/') + '/tools', name, kitroot.python())
 FREE = {'at': '2026-10-07T12:00:00Z', 'slots': {'cpu': [{'slot': i, 'holder': None} for i in range(4)],
                                                 'gpu': [{'slot': i, 'holder': None} for i in range(2)]},
         'runs': [], 'queue': {'entries': [], 'error': None}, 'holds': [], 'holds_error': None}
@@ -580,7 +582,7 @@ class TheLeftoversLine(Fixture):
         self.assertEqual(self.line(out, 'leftovers '),
                          'leftovers WARN 1 under .claude/worktrees - drive each to an end:')
         self.assertRegex(out, r"\n            done \[x/done\]  landed \(its own commits are in origin's master\): "
-                         r'python "[^"]*/tools/worktree_remove\.py" -C "[^"]+" done\n')
+                         + kitroot.python() + r' "[^"]*/tools/worktree_remove\.py" -C "[^"]+" done\n')
 
     def test_the_worktree_preflight_runs_in_is_not_listed(self):
         wt = self.landed('done', 'x/done')
@@ -975,6 +977,7 @@ class TheReportHookScope(Fixture):
         self.assertIs(sys.modules['hs_pkg'], kit_pkg)
         self.assertIs(sys.modules['hs_pkg.sub'], kit_sub)
 
+    @windows_only('CPython imports .pyw files only on Windows')
     def test_a_pyw_sibling_displaces_the_kits_module(self):
         kit = self.outside('hs_pyw')
         with open(os.path.join(self.tools, 'hs_pyw.pyw'), 'w', encoding='utf-8') as fh:

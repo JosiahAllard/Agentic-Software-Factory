@@ -7,14 +7,17 @@ from dataclasses import replace
 import hashlib
 from unittest.mock import patch
 
-from optional.bridge.win.controller import Controller
-from optional.bridge.core.messages import DeliveryError,MessageIntent,SenderAuthority
-from optional.bridge.core.pairing import PairingError
-from optional.bridge.win.leader import ServiceLeader
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.core.messages import DeliveryError,MessageIntent,SenderAuthority
+    from optional.bridge.core.pairing import PairingError
+    from optional.bridge.win.leader import ServiceLeader
 from tests.bridge.test_pairing import chat
 from tests.bridge.test_dispatch import TestAdapter
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ControllerTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-controller-')

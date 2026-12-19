@@ -7,12 +7,15 @@ import tempfile
 import threading
 import unittest
 
-from optional.bridge.win.lifecycle import Supervisor,private_root
-from optional.bridge.win.frontend import service_target
-from optional.bridge.win.leader import LeaderError
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.win.lifecycle import Supervisor,private_root
+    from optional.bridge.win.frontend import service_target
+    from optional.bridge.win.leader import LeaderError
 from kitlib.proc.process import own_ctime
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-lifecycle-')

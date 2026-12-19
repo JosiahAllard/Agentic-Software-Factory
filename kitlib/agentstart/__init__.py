@@ -108,10 +108,11 @@ def _read(cwd, kit, out, deadline, now):
     kind = 'MAIN checkout' if place.kind == repo.MAIN else 'worktree'
     out.append('checkout  %s %s | branch %s @ %s' % (kind, top, branch, head))
     if place.kind == repo.MAIN:
+        from kitlib import kitroot
         from kitlib.preflight import nextblock
         tools = _slash(kit) + '/tools'
         out.append('next      edit nothing here: make your worktree with %s -C "%s" <area>/<slug>, '
-                   'then work only in it' % (nextblock.command(tools, 'new_worktree'), _slash(top)))
+                   'then work only in it' % (nextblock.command(tools, 'new_worktree', kitroot.python()), _slash(top)))
     try:
         from kitlib.config import load
         cfg = load(top)

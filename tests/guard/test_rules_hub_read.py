@@ -6,6 +6,7 @@ import os
 import unittest
 
 from kitlib.guard import hub as hubg
+from tests.platforms import windows_only
 
 from .claudehost import decide
 from .test_rules_hub import HELD, Hub
@@ -27,12 +28,18 @@ class Reads(Hub):
 
     def test_slashes_case_dots_and_a_relative_path(self):
         fwd = self.secrets.replace('\\', '/')
-        for path in (fwd + '/owner.token', self.secrets.upper() + '\\OWNER.TOKEN',
+        for path in (fwd + '/owner.token',
                      os.path.join(self.secrets, '..', os.path.basename(self.secrets), 'agent.token')):
             with self.subTest(path=path):
                 self.denied(self.read(path), 'hub-secrets', SUB)
         rel = os.path.relpath(os.path.join(self.secrets, 'owner.token'), self.w.home)
         self.denied(self.read(rel, cwd=self.w.home), 'hub-secrets', SUB)
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_another_case(self):
+        path = self.secrets.upper() + '\\OWNER.TOKEN'
+        with self.subTest(path=path):
+            self.denied(self.read(path), 'hub-secrets', SUB)
 
     def test_the_store_and_other_files_stay_readable(self):
         for path in (os.path.join(self.store, 'questions', 'Q-1.json'), os.path.join(self.w.wt, 'a.py'),

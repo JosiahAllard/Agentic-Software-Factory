@@ -8,15 +8,20 @@ import subprocess
 import sys
 import unittest
 
+from kitlib import kitroot
 from kitlib.guard import context, rules_base, shell
+from tests.platforms import windows_only
 
 from . import world as W
 from .claudehost import action, decide
 from .world import bash, event, ps
 
+PY = kitroot.python()
+
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLAIN = {context.ROLE_ENV: 'plain'}
 OWNER = {}
+WINDOWS_VARIABLES = 'USERPROFILE, HOMEDRIVE and HOMEPATH are Windows variables'
 
 # every session the rules hold: (label, subagent, environ)
 HELD = (('subagent', True, OWNER), ('coordinator', False, COORDINATOR),
@@ -94,8 +99,6 @@ class SecretShell(Hub):
             ('cat ~', lambda sub: bash('cat ~/.pm-kit/hub/owner.token', self.w.wt, sub)),
             ('cat absolute', lambda sub: bash('cat "%s/owner.token"' % sec, self.w.wt, sub)),
             ('type absolute', lambda sub: ps('type "%s\\agent.token"' % self.secrets, self.w.wt, sub)),
-            ('Get-Content env', lambda sub: ps('Get-Content "$env:USERPROFILE\\.pm-kit\\hub\\agent.token"',
-                                               self.w.wt, sub)),
             ('approval key', lambda sub: bash('cat "%s/approval.key"' % sec, self.w.wt, sub)),
             ('list the folder', lambda sub: bash('ls "%s"' % sec, self.w.wt, sub)),
             ('cd then read', lambda sub: bash('cd "%s" && cat agent.token' % sec, self.w.wt, sub)),
@@ -106,6 +109,12 @@ class SecretShell(Hub):
         for name, make in rows:
             with self.subTest(name):
                 self.denied(make, 'hub-secrets')
+
+    @windows_only(WINDOWS_VARIABLES)
+    def test_reads_of_the_token_files_through_userprofile(self):
+        with self.subTest('Get-Content env'):
+            self.denied(lambda sub: ps('Get-Content "$env:USERPROFILE\\.pm-kit\\hub\\agent.token"', self.w.wt, sub),
+                        'hub-secrets')
 
     def test_a_token_name_with_no_path_into_the_folder_passes(self):
         # docs/guard-fallback.md "Weakened checks, by row" A2: only a real path into the token folder is refused; a word that only names
@@ -184,7 +193,7 @@ class SecretShell(Hub):
         # the kit whose kitlib the guard loaded (ctx.kit, kitlib.kitroot.root), not a copy elsewhere
         d = decide(bash('cat "%s/owner.token"' % W.fwd(self.secrets), self.w.wt, True), self.ctx(OWNER))
         self.assertEqual(d.rule, 'hub-secrets', d.reason)
-        self.assertIn(' Instead: python "%s" questions' % self.hub, d.reason)
+        self.assertIn(' Instead: %s "%s" questions' % (PY, self.hub), d.reason)
 
     def test_a_parser_of_a_hub_verb_still_may_not_name_the_secrets(self):
         # the parser's own code is read as before, and an owner verb upstream is still one
@@ -299,11 +308,8 @@ class HomeAndWildcards(Hub):
             (bash, 'cat "$HOME"/.pm-kit/hub/owner.token'),
             (bash, 'cat $USERPROFILE/.pm-kit/hub/agent.token'),
             (ps, 'gc $HOME\\.pm-kit\\hub\\x'),
-            (ps, 'gc "$env:USERPROFILE\\.pm-kit\\hub\\owner.token"'),
             (ps, 'gc $env:HOME\\.pm-kit\\hub\\x'),
-            (ps, 'gc ${env:USERPROFILE}\\.pm-kit\\hub\\x'),
             (ps, 'Get-Content -Path:$HOME\\.pm-kit\\hub\\x'),
-            (ps, 'cmd /c "type %USERPROFILE%\\.pm-kit\\hub\\x"'),
         ))
         self.rows_allowed((
             (bash, 'cat $HOME/.pm-kit/h*/*'),
@@ -318,10 +324,16 @@ class HomeAndWildcards(Hub):
             (ps, 'cmd /c "type %USERPROFILE%\\.pm-kit\\h*\\o*"'),
         ))
 
+    @windows_only(WINDOWS_VARIABLES)
+    def test_userprofile_variables(self):
+        self.rows_denied((
+            (ps, 'gc "$env:USERPROFILE\\.pm-kit\\hub\\owner.token"'),
+            (ps, 'gc ${env:USERPROFILE}\\.pm-kit\\hub\\x'),
+            (ps, 'cmd /c "type %USERPROFILE%\\.pm-kit\\hub\\x"'),
+        ))
+
     def test_the_home_drive_and_path_pair(self):
         self.rows_denied((
-            (ps, 'cd $env:HOMEDRIVE$env:HOMEPATH\\.pm-kit; gc hub\\x'),
-            (ps, 'cd "${env:HOMEDRIVE}${env:HOMEPATH}\\.pm-kit"; gc hub\\x'),
             (bash, 'cd $HOMEDRIVE$HOMEPATH/.pm-kit && cat hub/x'),
         ))
         self.rows_allowed((
@@ -330,6 +342,13 @@ class HomeAndWildcards(Hub):
             (ps, 'cmd /c "type %HOMEDRIVE%%HOMEPATH%\\.pm-kit\\h*\\o*"'),
             (ps, 'cd $env:HOMEDRIVE\\.pm-kit; gc hub\\x'),
             (ps, 'cd $env:HOMEPATH$x\\.pm-kit; gc hub\\x'),
+        ))
+
+    @windows_only(WINDOWS_VARIABLES)
+    def test_the_home_drive_and_path_pair_in_powershell(self):
+        self.rows_denied((
+            (ps, 'cd $env:HOMEDRIVE$env:HOMEPATH\\.pm-kit; gc hub\\x'),
+            (ps, 'cd "${env:HOMEDRIVE}${env:HOMEPATH}\\.pm-kit"; gc hub\\x'),
         ))
 
     def test_a_cd_with_no_place_goes_home(self):
@@ -388,19 +407,26 @@ class HomeAndWildcards(Hub):
             (ps, 'Set-Location ~/.pm-kit; gc hub/x'),
             (ps, 'sl ~\\.pm-kit; gc hub\\x'),
             (ps, 'Push-Location ~\\.pm-kit; gc hub\\x'),
-            (ps, 'Set-Location $env:USERPROFILE\\.pm-kit; gc hub\\x'),
-            (ps, 'cmd /c "cd /d %USERPROFILE%\\.pm-kit && type hub\\x"'),
         ))
         self.rows_allowed((
             (bash, 'cd ~/.pm-kit && cat h*/o*'),
             (ps, 'cd $HOME; gc .pm-kit\\h*\\*'),
         ))
 
+    @windows_only(WINDOWS_VARIABLES)
+    def test_a_cd_into_the_userprofile_folder_is_followed(self):
+        self.rows_denied((
+            (ps, 'Set-Location $env:USERPROFILE\\.pm-kit; gc hub\\x'),
+            (ps, 'cmd /c "cd /d %USERPROFILE%\\.pm-kit && type hub\\x"'),
+        ))
+
     def test_a_hub_call_with_a_home_variable(self):
+        # PowerShell hands a native program's argument as written: the platform's separator
         self.rows_denied((
             (bash, 'python "%s" questions add --title t --context-file "$HOME/.pm-kit/hub/x"' % self.hub),
             (bash, 'python "%s" questions add --title t --context-file=$HOME/.pm-kit/hub/x' % self.hub),
-            (ps, 'python "%s" questions add --title t --context-file $HOME\\.pm-kit\\hub\\x' % self.hub),
+            (ps, 'python "%s" questions add --title t --context-file %s'
+             % (self.hub, os.path.join('$HOME', '.pm-kit', 'hub', 'x'))),
         ))
 
     def test_the_rest_of_the_home_folder_passes(self):
@@ -1012,8 +1038,8 @@ class OwnerVerbs(Hub):
 
     def test_the_alternative_names_the_kit_hub_tool(self):
         d = decide(self.run_hub('answer Q-1 --choice 1')(True), self.ctx(OWNER))
-        self.assertEqual(d.instead, 'python "%s" questions add --title "<what the owner should decide>" '
-                                    '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % self.hub)
+        self.assertEqual(d.instead, '%s "%s" questions add --title "<what the owner should decide>" '
+                                    '(--record <repo>:<id> | --class <rule|machine|cross-repo|go>)' % (PY, self.hub))
 
 
 class ParsedRuns(Hub):

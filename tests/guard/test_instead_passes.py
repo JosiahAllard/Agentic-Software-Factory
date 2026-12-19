@@ -16,14 +16,18 @@ import os
 import re
 import unittest
 
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.guard import context, rules
 
 from . import world as W
 from .claudehost import decide
 from .test_jail import JailWorld
+from .shell_rows import B1_ROWS
 from .test_rules import ROWS
 from .world import bash, ps
+
+PY = kitroot.python()
 
 COORDINATOR = {context.ROLE_ENV: 'coordinator'}
 PLACEHOLDER = re.compile(r'<[^<>\s][^<>]*>')
@@ -226,9 +230,10 @@ tearDownModule = W.allow_unplaced
 class RowsPass(unittest.TestCase):
     """Each test_rules row's Instead, fed back."""
 
-    def test_every_rows_instead_passes(self):
+    def feed_back(self, rows):
+        """Feed back each of `rows`' Instead; the number fed and their names."""
         checked, fed = 0, set()
-        for name, make, kind, rule, instead in ROWS:
+        for name, make, kind, rule, instead in rows:
             w = W.World()
             try:
                 w.git.ancestors.add((W.SHA_WT, 'main'))
@@ -246,9 +251,21 @@ class RowsPass(unittest.TestCase):
                         self.assertIsNone(why, '%s [%s]: %s' % (d.instead, d.rule, why))
             finally:
                 w.cleanup()
+        return checked, fed
+
+    def test_every_rows_instead_passes(self):
+        # the B1 rows are fed in their own method below
+        rows = [r for r in ROWS if not any(r is b for b in B1_ROWS)]
+        checked, fed = self.feed_back(rows)
         self.assertGreater(checked, 200)        # the rows were read, not skipped
         # strict: a known fail named for a row is one this test fed back (not skipped, not gone)
-        self.assertEqual(unfed(KNOWN_FAILS, ROWS, fed), [])
+        self.assertEqual(unfed(KNOWN_FAILS, rows, fed), [])
+
+    def test_every_b1_rows_instead_passes(self):
+        # red on Linux until the guard is fixed: the guard there reads a PowerShell backslash as a
+        # name character, so its Instead names the main checkout again
+        fed = self.feed_back(B1_ROWS)[1]
+        self.assertEqual(unfed(KNOWN_FAILS, B1_ROWS, fed), [])
 
     def test_row_names_are_unique(self):
         self.assertEqual(len(ROWS), len({r[0] for r in ROWS}))       # one name, one row
@@ -313,12 +330,12 @@ class Forms(unittest.TestCase):
                     self.assertIn('The same command in %s:' % self.wt, d.reason)
 
     def test_a_commit_retargeted_to_the_worktree_is_the_kit_commit_tool(self):
-        tool = rules.kit_tool(self.w.ctx(), 'commit')
+        tool = rules.run_tool(self.w.ctx(), 'commit')
         d = self.instead(bash('git -C "%s" commit -m x' % f(self.w.ro), self.w.wt, True))
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>' % (tool, self.wt))
+        self.assertEqual(d.instead, '%s -C "%s" -m "<subject>" --model "<your model>" <each path you changed>' % (tool, self.wt))
         self.assertIn('plain git writes no Co-Authored-By trailer', d.reason)
         d = self.instead(bash('git -C "%s" stash' % f(self.w.ro), self.w.wt, True))
-        self.assertEqual(d.instead, 'python %s -C "%s" -m "WIP: <what>" --model "<your model>" <each path you changed>' % (tool, self.wt))
+        self.assertEqual(d.instead, '%s -C "%s" -m "WIP: <what>" --model "<your model>" <each path you changed>' % (tool, self.wt))
         self.assertIn('the stash stack is shared', d.reason)
 
     def test_a_subagents_reset_hard_of_a_main_checkout_is_reset_keep_in_its_worktree(self):

@@ -2033,6 +2033,7 @@ class Unlisted(JobBase):
 
     def setUp(self):
         super().setUp()
+        fakes.windows_text(self)
         self.write('sessions.json', {})
         self.temp = os.path.join(self.tmp, 'agent-temp')
         self.repo = os.path.join(self.tmp, 'alpha')

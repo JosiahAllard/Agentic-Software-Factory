@@ -10,7 +10,7 @@ from unittest import mock
 from kitlib import hubbacklog
 from kitlib.git import cmd as gitcmd
 from tests.gitfixture import fixture_env
-from tests.realgit import real_git
+from tests.realgit import real_git, stub_git
 
 
 NOW = datetime.datetime(2026, 10, 7, 12, 0, tzinfo=datetime.timezone.utc)
@@ -189,9 +189,9 @@ class GitTimeoutTest(unittest.TestCase):
         real = subprocess.Popen
 
         def fake(args, *a, **kw):
-            args = list(args)
-            if args and args[0] == "git":
-                self.started.append(real([sys.executable, "-c", LAUNCHER], *a, **kw))
+            stubbed = stub_git(list(args), [sys.executable, "-c", LAUNCHER])
+            if stubbed is not None:
+                self.started.append(real(stubbed, *a, **kw))
                 return self.started[-1]
             return real(args, *a, **kw)
         patcher = mock.patch.object(subprocess, "Popen", fake)

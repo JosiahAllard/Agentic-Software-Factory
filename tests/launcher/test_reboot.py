@@ -7,7 +7,7 @@ from unittest import mock
 
 from kitlib.launcher import reboot, start
 from kitlib.launcher import settings as S
-from tests.launcher.fakes import FakeHost, Home, role_of
+from tests.launcher.fakes import FakeHost, Home, role_of, windows_text
 
 # plain sessions (agent false): the ones after-reboot starts
 ALPHA = {'repo': 'alpha', 'agent': False, 'stem': 'alpha-coord', 'state': 's.md', 'account': 1, 'name': 'alpha-coord-a1'}
@@ -238,6 +238,7 @@ class SaidAsItHappens(unittest.TestCase):
             self.assertEqual(f.read().count('waiting %d s' % reboot.WAIT_SECONDS), 1)
 
     def test_the_test_session_line_says_its_window_opens_minimized(self):
+        windows_text(self)
         h = Home(self)
         host = FakeHost(h.root)
         out = reboot.run(h.settings, host, test=True)

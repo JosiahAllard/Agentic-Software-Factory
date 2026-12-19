@@ -14,7 +14,7 @@ from kitlib.git import fake as gitfake
 from kitlib.git.fake import refs as fakerefs
 from kitlib.git.fake.errors import GitExit
 from tests import gitfixture
-from tests.realgit import real_git
+from tests.realgit import real_git, stub_git
 from tests.platforms import windows_only
 
 ZERO = '0' * 40
@@ -997,8 +997,11 @@ class BatchTest(RepoFixture):
         started = []
         real = subprocess.Popen
 
-        def fake(args, **kw):
-            started.append(real([sys.executable, '-c', script], **kw))
+        def fake(args, *a, **kw):
+            stubbed = stub_git(list(args), [sys.executable, '-c', script])
+            if stubbed is None:
+                return real(args, *a, **kw)
+            started.append(real(stubbed, *a, **kw))
             return started[-1]
         patcher = mock.patch.object(batch.subprocess, 'Popen', fake)
         patcher.start()

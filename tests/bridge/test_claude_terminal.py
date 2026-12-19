@@ -11,12 +11,14 @@ import tempfile
 import unittest
 import uuid
 
-from optional.bridge.hosts.claude.terminal import ClaudeTerminal, TerminalCalls, TerminalError
-from optional.bridge.hosts.claude.sessions import ClaudeDirectory
-from optional.bridge.hosts.claude.hook import produce
-from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
-from optional.bridge.core.messages import MessageIntent
-from optional.bridge.core.pairing import ChatBinding
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    from optional.bridge.hosts.claude.terminal import ClaudeTerminal, TerminalCalls, TerminalError
+    from optional.bridge.hosts.claude.sessions import ClaudeDirectory
+    from optional.bridge.hosts.claude.hook import produce
+    from optional.bridge.core.contracts import SessionIdentity, WorkspaceIdentity
+    from optional.bridge.core.messages import MessageIntent
+    from optional.bridge.core.pairing import ChatBinding
 from kitlib.proc.process import own_ctime, proc_ctime, terminate_verified
 
 NATIVE_SOURCE='optional/bridge/hosts/claude/terminal.py'
@@ -29,6 +31,7 @@ class Peer:
     creation:int
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class TerminalTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='bridge-terminal-')
@@ -345,6 +348,7 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(self.directory.discover(),())
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ProducerTests(unittest.TestCase):
     def test_executable_hook_entry_preserves_native_flow_without_private_service(self):
         script=Path(__file__).resolve().parents[2]/'optional'/'bridge'/'hosts'/'claude'/'hook.py'

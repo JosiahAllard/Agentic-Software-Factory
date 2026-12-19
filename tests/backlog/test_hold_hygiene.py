@@ -73,6 +73,17 @@ class ClosedItemHold(unittest.TestCase):
         res = result(snap, rmod.ITEM_TARGETS)
         self.assertEqual([w.path for w in res.warnings], ['backlog/FOO.md'])
         self.assertIn('`item:GONE` names no live record', res.warnings[0].message)
+        self.assertIn('if it lives in another repo\'s store, hold on `--on condition --until '
+                      '"record:<repo>:GONE closed"`', res.warnings[0].message)
+        self.assertFalse(res.red)
+
+    def test_a_hold_written_with_another_repo_names_that_repo_and_id(self):
+        snap = snapshot(parse('FOO', id='FOO', state='blocked',
+                              blocked_on='item:otherrepo:A-X'))
+        res = result(snap, rmod.ITEM_TARGETS)
+        self.assertIn('`item:otherrepo:A-X` names no live record', res.warnings[0].message)
+        self.assertIn('hold on `--on condition --until "record:otherrepo:A-X closed"`',
+                      res.warnings[0].message)
         self.assertFalse(res.red)
 
 

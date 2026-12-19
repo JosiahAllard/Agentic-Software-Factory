@@ -4,6 +4,7 @@ cannot tell where it lands. A docs-writer in its worktree ran
 [IO.File]::WriteAllText('docs/ROSTER.md', ...) and wrote the main checkout. Refused under
 write-jail with the same call at the absolute path the PowerShell location gives; a computed path
 is judged as a cmdlet's computed target is (unplaced); a literal absolute path as before."""
+import os
 import unittest
 from unittest import mock
 
@@ -23,7 +24,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self.w.cleanup)
 
     def text(self, t):
-        return t.format(main=self.w.main, wt=self.w.wt)
+        # `{sep}` is the platform's separator (`\` on Windows, as before): a .NET path on Linux is
+        # separated by `/` only
+        return t.format(main=self.w.main, wt=self.w.wt, sep=os.sep)
 
     def run_ps(self, t, cwd=None, env=None, sub=True, agent_type='senior-worker'):
         payload = W.event('PowerShell', {'command': self.text(t), 'description': 'test'},
@@ -100,7 +103,7 @@ class Relative(Base):
 
     def test_a_relative_path_into_the_main_checkout_keeps_its_rule(self):
         self.denied(self.run_ps(OBSERVED, cwd=self.w.main), 'main-checkout')
-        self.denied(self.run_ps(r"[IO.File]::WriteAllText('..\..\..\x.txt', 'y')"), 'main-checkout')
+        self.denied(self.run_ps("[IO.File]::WriteAllText('..{sep}..{sep}..{sep}x.txt', 'y')"), 'main-checkout')
 
     def test_the_owners_own_session_is_not_judged(self):
         self.allowed(self.run_ps(OBSERVED, sub=False))
@@ -114,9 +117,9 @@ class Relative(Base):
 
 class Absolute(Base):
     def test_absolute_paths_are_judged_as_before(self):
-        self.allowed(self.run_ps(r"[IO.File]::WriteAllText('{wt}\docs\ROSTER.md', $text)"))
+        self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}{sep}docs{sep}ROSTER.md', $text)"))
         self.allowed(self.run_ps("[IO.File]::WriteAllText('{wt}/docs/ROSTER.md', $text)", cwd=self.w.main))
-        self.denied(self.run_ps(r"[IO.File]::WriteAllText('{main}\docs\ROSTER.md', $text)"), 'main-checkout')
+        self.denied(self.run_ps("[IO.File]::WriteAllText('{main}{sep}docs{sep}ROSTER.md', $text)"), 'main-checkout')
 
 
 class Computed(Base):

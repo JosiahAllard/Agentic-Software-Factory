@@ -408,6 +408,7 @@ class ReadOrder(unittest.TestCase):
         self.assertEqual(mon.pseudos()[0].info, ("c", 4, "p"))
 
 
+@windows_only("Windows only")
 class LooksLaunched(unittest.TestCase):
     def test_paths_and_names(self):
         for t in (r"C:\Python\python.exe", r'"C:\Program Files\Git\bin\bash.exe" --login',
@@ -432,6 +433,7 @@ def W(cls, how, title, mono, **kw):
     return winwatch.Window(cls, how, title, at=0, mono=mono, **kw)
 
 
+@windows_only("Windows only")
 class Attribute(unittest.TestCase):
     PY = r"C:\Py\python.exe"
     GIT = r"C:\Git\git.exe"
@@ -543,6 +545,7 @@ class Attribute(unittest.TestCase):
         self.assertEqual(out[0].pid, 9)
 
 
+@windows_only("Windows only")
 class Report(unittest.TestCase):
     def test_none(self):
         self.assertEqual(winwatch.report_lines([]), ["windows opened: 0"])

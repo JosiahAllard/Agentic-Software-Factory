@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 
+from tests.platforms import windows_only
 from tests.bridge import pipes
 from unittest.mock import patch
 import uuid
@@ -18,6 +19,7 @@ from kitlib.proc.process import own_ctime
 WORKER_SOURCE = 'optional/bridge/tools/bridge_pipe_worker.py'
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class PipeTransportTests(unittest.TestCase):
     def setUp(self):
         self.name = r'\\.\pipe\LOCAL\cc-msg-kit-test-' + uuid.uuid4().hex

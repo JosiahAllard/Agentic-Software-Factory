@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 
+from kitlib import kitroot
 from kitlib import content as kcontent
 from kitlib.content import generated
 from kitlib.guard import context, rules
@@ -18,6 +19,8 @@ from kitlib.host import registry
 from . import world as W
 from .claudehost import decide
 from .world import bash, event, ps
+
+PY = kitroot.python()
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -95,7 +98,7 @@ class Rule(unittest.TestCase):
                 d = self.refused(self.write(self.agent, tool=tool))
                 self.assertIn('content/roles/worker.md', d.reason)
                 tool_path = W.fwd(os.path.join(self.w.wt, 'tools', 'render_content.py'))
-                self.assertEqual(d.instead, 'python "%s" --write' % tool_path)
+                self.assertEqual(d.instead, '%s "%s" --write' % (PY, tool_path))
                 self.assertTrue(d.reason.endswith(rules.tag('generated-file', 'subagent')), d.reason)
 
     def test_every_session_is_refused(self):

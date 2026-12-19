@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 
+from tests.platforms import windows_only
 from kitlib.proc import process
 
 # middle starts a grandchild that sleeps, prints the grandchild's pid and exits. The test keeps
@@ -17,6 +18,7 @@ MIDDLE = ('import subprocess,sys;'
 
 
 class ExitedAncestor(unittest.TestCase):
+    @windows_only('a held exited ancestor is a Windows handle')
     def test_the_walk_climbs_past_an_exited_held_ancestor_to_this_process(self):
         middle = subprocess.Popen([sys.executable, '-I', '-c', MIDDLE], stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)

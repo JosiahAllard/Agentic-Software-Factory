@@ -11,6 +11,7 @@ from hosts.codex.adapter.mcp_canary import (APPROVE, ENV_SEEN, FWD_ENV_VARS, INC
                                             ProbeServer, _server, facts, payload, resolve_tool)
 from kitlib.backlog import policy
 from kitlib.host import registry
+from tests.launcher.fakes import windows_text
 
 
 _FOUND = {'image': 'codex.exe', 'depth': 0}
@@ -34,6 +35,9 @@ def _scenarios(**b):
 
 
 class Server(unittest.TestCase):
+    def setUp(self):
+        windows_text(self)
+
     def call(self, name, args):
         return ProbeServer().call(name, args)
 

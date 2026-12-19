@@ -5,6 +5,8 @@ ps_provider_item). A real file write, a drive-letter path, a relative path, a co
 and a line that may remap a drive are judged as before."""
 import unittest
 
+from tests.platforms import windows_only
+
 from .claudehost import decide
 
 from . import world as W
@@ -94,10 +96,15 @@ class FileWritesStillJudged(unittest.TestCase):
             with self.subTest(text, cwd=cwd):
                 self.refused(text, cwd)
         # a drive or provider the guard cannot place: unplaced
-        for text in ('New-Item -Path envx:\\x.txt', 'New-Item -Path C:x.txt', 'New-Item -Path Temp:\\x.txt',
+        for text in ('New-Item -Path envx:\\x.txt', 'New-Item -Path Temp:\\x.txt',
                      'New-Item -Path FileSystem::C:x.txt'):
             with self.subTest(text):
                 self.refused(text, self.w.main, 'unplaced')
+
+    @windows_only('drive letters are Windows only')
+    def test_a_drive_relative_path(self):
+        # a drive the guard cannot place: unplaced (on Linux C:x.txt is a file in the location)
+        self.refused('New-Item -Path C:x.txt', self.w.main, 'unplaced')
 
     def test_items_the_guard_cannot_pin_to_a_non_file_drive(self):
         for text in ('New-Item -Path "env:$n" -Value x',

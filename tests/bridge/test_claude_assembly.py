@@ -6,13 +6,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from tests.platforms import WINDOWS, windows_only
 import tests.bridge.test_claude_runtime as fixture
-from optional.bridge.hosts.claude.assembly import build_delivery
-import optional.bridge.hosts.claude.assembly as assembly
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win.runtime import Config,Runtime
+if WINDOWS:
+    from optional.bridge.hosts.claude.assembly import build_delivery
+    import optional.bridge.hosts.claude.assembly as assembly
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win.runtime import Config,Runtime
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class ClaudeAssemblyTests(unittest.TestCase):
     setUp=fixture.ClaudeRuntimeTests.setUp
     tearDown=fixture.ClaudeRuntimeTests.tearDown

@@ -22,13 +22,6 @@ from .store import Change
 
 # --- block / unblock ------------------------------------------------------------------------------
 
-def _hand_owner_hold(rec):
-    """True when `rec` is held on the owner with no `until: owner` line: a hold set by hand,
-    which only the owner, or the hub's legacy step (plan_bind), gives an end."""
-    return 'owner' in rec.all('blocked_on') and \
-        not any(condmod.split(v)[0] == 'owner' for v in rec.all('until'))
-
-
 def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
                role_checked=False):
     """`block` ADDS `members` to `blocked_on`, in order, after the blockers already there (one
@@ -102,7 +95,7 @@ def plan_block(snap, ctx, rid, members, owner_ask=None, reason=None, until=None,
                             'the slice still to land' % (until, cond.target, merge))
         if members[0] == 'owner' and not role_checked and not policy.lead_until(until):
             refuse_top(rid, 'block', ['unblock-owner'])
-        if members[0] == 'owner' and _hand_owner_hold(rec) and \
+        if members[0] == 'owner' and policy.hand_owner_hold(rec) and \
                 not (role_checked and policy.may('unblock-owner')):
             # A lead's owner-event `--until` (policy.lead_until) ends only a hold it adds, or
             # one already ending on the owner's asks: a hold set by hand gets its end from the

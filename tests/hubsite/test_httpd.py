@@ -516,13 +516,14 @@ class WriteCase(httpfix.ListenerCase):
         self.assertEqual(self.store.revision, before)
 
     def test_a_body_that_is_not_json_is_refused(self):
+        deep = b'{"a":' * 50000 + b'1' + b'}' * 50000
         for body in (b'{not json', b'\xff\xfe{}', b'{"title": "t"} trailing', b'[' * 200000,
-                     b'{"a":' * 50000 + b'1' + b'}' * 50000, b'{"title": NaN}',
-                     b'{"title": "t", "n": -Infinity}'):
+                     deep, b'{"title": NaN}', b'{"title": "t", "n": -Infinity}'):
             with self.subTest(body=body[:20]):
                 r = self.write(self.good(), body)
                 self.assertEqual((r.status, r.code()), (400, 'invalid'))
-                self.assertEqual(r.json()['error']['field'], 'body')
+                field = r.json()['error']['field']      # a stack that holds 50000 levels (Linux) parses the deep
+                self.assertIn(field, ('body', 'a') if body is deep else ('body',))   # body; the route refuses its shape
         self.assertEqual(self.errors(), [])
 
     def test_an_empty_body_is_no_body(self):

@@ -12,17 +12,20 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from optional.bridge.hosts.codex.runtime import CodexSources
-from optional.bridge.core.messages import DeliveryError
-from optional.bridge.win.controller import Controller
-from optional.bridge.win.frontend import NativeFrontend
-from optional.bridge.win.leader import ServiceLeader
-from optional.bridge.port import NativeSource
+from tests.platforms import WINDOWS, windows_only
 from kitlib.proc.job import Job
-from kitlib.platform.windows.pipe import process_image
+if WINDOWS:
+    from optional.bridge.hosts.codex.runtime import CodexSources
+    from optional.bridge.core.messages import DeliveryError
+    from optional.bridge.win.controller import Controller
+    from optional.bridge.win.frontend import NativeFrontend
+    from optional.bridge.win.leader import ServiceLeader
+    from optional.bridge.port import NativeSource
+    from kitlib.platform.windows.pipe import process_image
 from kitlib.proc.process import own_ctime, proc_ctime
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class CodexRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='codex-runtime-')

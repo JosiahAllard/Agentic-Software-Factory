@@ -13,6 +13,7 @@ from kitlib import content as kcontent
 from kitlib import kitroot
 from kitlib.guard import context, decide, rolepolicy
 from kitlib.host import Action
+from tests.platforms import WINDOWS, windows_only
 
 from . import claudehost as CH
 from . import world as W
@@ -250,7 +251,7 @@ class Workdir(Base):
         self.allowed(self.shell('Get-Location', workdir=sub))
 
     def test_another_drive_is_outside(self):
-        self.assertFalse(rolepolicy.inside('Q:\\outside' if os.name == 'nt' else '/nonexistent-q/outside', self.w.wt))
+        self.assertFalse(rolepolicy.inside('Q:\\outside' if WINDOWS else '/nonexistent-q/outside', self.w.wt))
 
 
 class ShellGap(Base):
@@ -667,6 +668,8 @@ class KitExport(Base):
                      'git commit -m "lock: fix machine_lock.py"',
                      'git commit -m "lock: fix machine_lock.py" tools/machine_lock.py'])
 
+    @windows_only('the default export root is under LOCALAPPDATA on Windows only '
+                  '(kitlib/pluginsource/layout.py default_export_dir)')
     def test_the_default_export_root_is_under_localappdata(self):
         self.w.user_config({})
         self.w.environ['LOCALAPPDATA'] = os.path.join(self.w.base, 'local')

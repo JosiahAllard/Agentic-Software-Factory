@@ -17,7 +17,7 @@ from kitlib.host import registry
 from kitlib.launcher import home, start
 from kitlib.launcher.settings import LaunchError
 from tests.home import machine_config
-from tests.launcher.fakes import FakeHost, Home, session
+from tests.launcher.fakes import FakeHost, Home, session, windows_text
 from tests.realgit import real_git
 from tests.worktree.test_worktree_sweep import SweepCase
 
@@ -187,6 +187,9 @@ class Verb(unittest.TestCase):
 
     def setUp(self):
         self.h = Home(self, repos=('alpha',))
+        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
+        kuser.locate(self.h.root)     # the pointer's git check, remembered before git is scripted
+        windows_text(self)            # after the pointer: a Windows NAME refuses a /tmp pointer (Linux)
         self.repo = self.h.repos['alpha']
         self.host = FakeHost(self.h.root)
         self.host.where = gitrepo.MAIN
@@ -272,8 +275,6 @@ class Verb(unittest.TestCase):
 
     def main(self, argv):
         """launch.main(argv) with this test's settings file, host and scripted git: (exit code, out, err)."""
-        machine_config(self.h.root, {'launcher': self.h.obj}, case=self)
-        kuser.locate(self.h.root)     # the pointer's git check, remembered before git is scripted
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(cmd, 'call', self.git), redirect_stdout(out), redirect_stderr(err):
             code = launch.main(argv, self.host)

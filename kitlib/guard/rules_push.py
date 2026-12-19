@@ -3,12 +3,13 @@ name here): git push from the PM data worktree, --no-verify and a changed HOME w
 exists, a push the guard cannot tell holds no PM data, the main branch's gate-OK check, and the git
 that talks to a remote with no pre-push hook (send-pack and its kin, and `& (...)`, a computed program)."""
 import os
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.git import repo
 
 from . import commands as cm
 from . import commands_nested as cn
-from .rules_base import UNPLACED, agent_session, fwd, is_owner_session, kit_tool, own_worktree, quote, refuse
+from .rules_base import UNPLACED, agent_session, fwd, is_owner_session, own_worktree, quote, refuse, run_tool
 from .rules_gitcore import _canon_long, _opts, git_call_judged
 
 KEPT = 'unreadable-kept'     # a refusal standing for a run the guard could not read: deny by default
@@ -245,7 +246,7 @@ def git_push(event, ctx, gc, role):
         top = ctx.main_top(gc.dir) or gc.dir
         return refuse('git-push-main', role, '`git push` in a repository whose .kit.json does not load (%s). Fix it '
                       'so it loads (the message names the key; docs/kit-json.md lists them), then push. To see '
-                      'the error:' % err, 'python -m json.tool %s' % quote(os.path.join(top, '.kit.json')))
+                      'the error:' % err, '%s -m json.tool %s' % (kitroot.python(), quote(os.path.join(top, '.kit.json'))))
     # A delete or a forced push of main is refused in every repository, with or without a
     # .kit.json (docs/kit-json.md "With no file"); push_block adds the gate-OK record and
     # --no-verify checks. The PM data branch (DataBranch) is judged by its own push_block only.
@@ -337,8 +338,8 @@ def landing_command(ctx, gc, cfg, remote, branch):
     # No --expect-main: a landing merges onto the main it finds at its turn (docs/gate.md "Landing").
     tip, _ = ctx.git.resolve(branch, gc.dir) if branch else (None, None)
     main_top = (ctx.main_top(gc.dir) if gc.dir else None) or gc.dir
-    return 'python %s -C %s %s --expect-tip %s' % (
-        kit_tool(ctx, 'land'), quote(main_top) if main_top else '"<main checkout>"',
+    return '%s -C %s %s --expect-tip %s' % (
+        run_tool(ctx, 'land'), quote(main_top) if main_top else '"<main checkout>"',
         branch if branch and branch != cfg.main_branch else '<branch>',
         tip if branch and branch != cfg.main_branch and tip else '<branch tip sha>')
 

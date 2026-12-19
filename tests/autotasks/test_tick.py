@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.autotasks import tick as T
 from kitlib.config import pointer
 from kitlib.fs.treelock import TreeLock
@@ -351,6 +352,7 @@ class Tick(Base):
                repos=lambda: [('label', main, 'cfgname')], python=PY)
         self.assertEqual(self.started[0][0][2:4], ['-C', main])
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_no_console_python_is_refused_before_the_start_record(self):
         self.schedules = [sched()]
         self.seed({'worktree-sweep-demo': {'at': '2026-10-20T09:01:00', 'what': 'started'}})
@@ -490,6 +492,7 @@ class Launch(unittest.TestCase):
             k32.WaitForSingleObject(handle, seconds * 1000)
             k32.CloseHandle(handle)
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_a_real_start_writes_its_output_to_the_log(self):
         import sys
         import time

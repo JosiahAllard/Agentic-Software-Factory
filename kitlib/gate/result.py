@@ -464,7 +464,7 @@ def read_path(path):
     (PermissionError: the record is being replaced) is waited out as _put's replace is."""
     try:
         rec = json.loads(fsreplace.read_text(path, wait=REPLACE_WAIT, pause=RETRY_SLEEP))
-    except FileNotFoundError:
+    except fsreplace.MISSING:
         return None, 'none'
     except (OSError, ValueError) as e:
         return None, 'cannot read %s: %s' % (path, e)

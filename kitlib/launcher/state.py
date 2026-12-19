@@ -46,7 +46,7 @@ def read_json(p):
     try:
         with open(p, encoding='utf-8-sig') as f:
             data = json.load(f)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     except (OSError, ValueError) as e:
         raise LaunchError('cannot read %s: %s' % (p, e))

@@ -16,7 +16,7 @@ from tests.realgit import real_git
 
 from . import world as W
 from .claudehost import decide
-from .test_fsplace import MINE
+from .test_fsplace import MINE, temp_mounted
 from .test_rules import ROWS
 
 NO_CD = 'no Instead that runs from the worktree'
@@ -96,8 +96,15 @@ class SameDecisions(unittest.TestCase):
             # design (kitlib.guard.place: "a folder on the way is itself a git directory").
             gitdirs = os.path.normcase(os.path.abspath(os.path.join(self.w.main, '.git', 'worktrees'))) + os.sep
             handed = sorted(p for p in fell_back.seen if not p.startswith(gitdirs))
-            self.assertEqual(handed, [], 'the filesystem reader handed %d place(s) to git: %s'
-                             % (len(handed), ', '.join(handed)))
+            if temp_mounted():
+                # a path in no checkout walks up to the temp folder's mount boundary and is handed
+                # there (test_fsplace.temp_mounted); a path in a checkout never is
+                self.assertNotEqual(handed, [])
+                for path in handed:
+                    self.assertEqual(repo.classify(path).kind, repo.NONE, path)
+            else:
+                self.assertEqual(handed, [], 'the filesystem reader handed %d place(s) to git: %s'
+                                 % (len(handed), ', '.join(handed)))
         self.assertGreater(by_git.calls, 0)
         for rule in ('root-search', 'main-checkout', 'heavy', 'git-checkout'):
             self.assertIn(rule, rules_seen)

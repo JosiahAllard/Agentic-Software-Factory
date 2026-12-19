@@ -56,6 +56,16 @@ class Pure(unittest.TestCase):
                 nested = dict(me, parent=holder["id"])
                 self.assertTrue(qm.mem_exempt(dict(q, entries=[nested, holder]), nested))
 
+    def test_a_held_predecessor_does_not_count(self):
+        # A run that takes over a run its process holds (succeeds) is exempt when its
+        # predecessor is the only thing held, and not when anything else holds too.
+        pred = entry("r-p", cores=[0], pid=7)
+        me = entry("r-me", "waiting", pid=7, succeeds="r-p")
+        self.assertTrue(qm.mem_exempt({"entries": [pred, me]}, me))
+        self.assertFalse(qm.mem_exempt({"entries": [pred, me, entry("r-h", cores=[1])]}, me))
+        stranger = dict(me, pid=8)          # not its process's run: an ordinary holder
+        self.assertFalse(qm.mem_exempt({"entries": [pred, stranger]}, stranger))
+
     def test_the_reserve_and_the_default_need_are_lock_settings(self):
         self.assertEqual(Settings().mem_reserve_mb, 8 * GB)
         self.assertEqual(Settings().mem_default_mb, 4 * GB)

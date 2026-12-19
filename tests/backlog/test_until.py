@@ -1,6 +1,7 @@
 """The `until` key: a hold's end condition (docs/backlog.md "block --until",
 kitlib/backlog/conditions.py). The grammar a program reads, the owner rule, the record checks,
 `block --until`, the unblock that drops the line, and plan_condition_met, the hub job's write."""
+import os
 import unittest
 
 from kitlib.backlog import conditions as condmod
@@ -52,7 +53,7 @@ def met(text, readers):
     return condmod.evaluate(condmod.parse(text), readers)
 
 
-ABS = 'Q:\\builds\\out.zip'          # absolute, under no machine path folder
+ABS = os.path.join(os.path.abspath(os.sep), 'builds', 'out.zip')    # absolute, under no machine path folder
 VARPATH = '%LOCALAPPDATA%\\pm\\out.zip'  # a path under a variable
 
 

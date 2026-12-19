@@ -946,6 +946,7 @@ class DefaultExportDirTest(unittest.TestCase):
         env = {'XDG_DATA_HOME': '/elsewhere/data', 'HOME': '/elsewhere/home',
                'LOCALAPPDATA': os.path.join(os.path.abspath(os.sep), 'lad')}
         with mock.patch.dict(os.environ, env):
+            os.environ.pop('KIT_HOME_FENCE', None)      # the fence refuses the default
             self.assertEqual(plugin_layout.settings(None).export_dir, os.path.normpath(self.LINUX))
             self.assertEqual(plugin_layout.default_export_dir(), self.LINUX)
         self.assertEqual(plugin_layout.default_export_dir(env), self.LINUX)
@@ -983,6 +984,41 @@ class DefaultExportDirTest(unittest.TestCase):
         with self.assertRaisesRegex(plugin_layout.RefreshError, 'LOCALAPPDATA is not set'):
             plugin_layout.settings(None, environ={'XDG_DATA_HOME': '/x'})
         self.assertEqual(plugin_layout.default_export_dir(env), os.path.join(lad, 'pm-kit', 'plugin'))
+
+
+class FencedExportTest(unittest.TestCase):
+    """Under the home fence's marker (every kit test) the default export root is refused, so a
+    fenced pin write never reaches the real machine's export folder."""
+
+    def test_the_default_is_refused_on_either_platform(self):
+        env = {'KIT_HOME_FENCE': os.path.abspath(os.sep), 'LOCALAPPDATA': os.path.abspath(os.sep)}
+        for name in ('linux', 'windows'):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                with self.assertRaisesRegex(plugin_layout.RefreshError, 'KIT_HOME_FENCE'):
+                    plugin_layout.default_export_dir(env)
+                with self.assertRaisesRegex(plugin_layout.RefreshError, 'KIT_HOME_FENCE'):
+                    plugin_layout.settings(None, environ=env)
+
+    def test_a_pin_with_no_export_dir_runs_live_and_writes_nothing_at_the_real_places(self):
+        from kitlib.config import user
+        from kitlib.gate import pin
+        from tests.gate.test_live_pin import isolated, temp_dir
+        k = Kit(self)
+        sentinel = temp_dir(self, 'kit-real-')              # stands for the real machine's places
+        profile = os.path.join(sentinel, 'profile')
+        os.makedirs(profile)
+        env = isolated(self, {'USERPROFILE': k.home, 'HOME': k.home,
+                              'LOCALAPPDATA': os.path.join(sentinel, 'lad')})
+        self.assertTrue(env.get('KIT_HOME_FENCE'))
+        self.enterContext(mock.patch('kitlib.platform.linux.paths._pw_dir', lambda: profile))
+        self.enterContext(mock.patch.object(user, '_PROFILE', None))
+        tool = os.path.join(k.kit, 'tools', 'probe.py')
+        code, said = pin.run(tool, [], environ=env)
+        self.assertIsNone(code)
+        self.assertIn("WARNING: pin: running the live checkout's code", said)
+        self.assertIn('KIT_HOME_FENCE', said)
+        self.assertEqual(os.listdir(sentinel), ['profile'])
+        self.assertEqual(os.listdir(profile), [])
 
 
 class MigratedTest(Base):
@@ -1031,7 +1067,12 @@ class MigratedTest(Base):
     def test_pick_folders(self):
         a, b = self.k.folders('.claude', '.claude-two')
         self.assertEqual(plugin_state.pick_folders([a, b], []), ([a, b], []))
-        self.assertEqual(plugin_state.pick_folders([a, b], [b.upper(), b + os.sep, 'X:\\nope']), ([b], ['X:\\nope']))
+        self.assertEqual(plugin_state.pick_folders([a, b], [b + os.sep, 'X:\\nope']), ([b], ['X:\\nope']))
+
+    @windows_only('case-insensitive paths are a Windows matter')
+    def test_pick_folders_ignores_case(self):
+        a, b = self.k.folders('.claude', '.claude-two')
+        self.assertEqual(plugin_state.pick_folders([a, b], [b.upper()]), ([b], []))
 
 
 class ExportStepsTest(Base):
@@ -1321,7 +1362,6 @@ class LivePointerTest(Base):
         # the home fence's marker is in the environment of every kit test: settings() with the real
         # environment names no pointer, so no test can write the developer's plugin-live.json
         self.assertTrue(os.environ.get('KIT_HOME_FENCE'))
-        self.assertIsNone(plugin_layout.settings(None).live_pointer)
         self.assertIsNone(plugin_layout.settings({'export_dir': self.k.root}).live_pointer)
 
     def test_the_pointer_is_fixed_even_with_a_custom_export_dir(self):

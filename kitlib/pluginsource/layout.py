@@ -3,7 +3,8 @@
 the marketplace file's path, and the kit checkout a printed command names.
 
   default_export_dir()             the export root with no plugin.export_dir: %LOCALAPPDATA%\\pm-kit\\
-                                   plugin, on Linux <profile>/.local/share/pm-kit/plugin
+                                   plugin, on Linux <profile>/.local/share/pm-kit/plugin; refused
+                                   under the kit's tests (the home fence's marker), RefreshError
   settings(obj) / load()           the checked Settings of the machine config's `plugin` object,
                                    with its `plugin_packs` raw (an object: its shape is
                                    pack_errors, checked at the refresh, export._pack_checkouts)
@@ -148,7 +149,14 @@ def default_export_dir(environ=None):
     unit and a login shell of the user all get the folder the managed settings name, as they all
     get the same PM-repo pointer. RefreshError when it cannot be told, a Python with no password
     database module (no pwd: Linux patched in on Windows) included, so a caller that skips the
-    export on RefreshError (kitlib.guard.rules.advice_kit) skips it there too."""
+    export on RefreshError (kitlib.guard.rules.advice_kit) skips it there too. Under the kit's
+    tests (the home fence's marker in `environ`, kitlib.config.user.FENCE_ENV) it is RefreshError
+    too: the real machine's export root is never given to a test, which sets plugin.export_dir in
+    a fenced machine config (tests.home.machine_config)."""
+    from kitlib.config import user
+    if (os.environ if environ is None else environ).get(user.FENCE_ENV):
+        raise RefreshError('the default export root is not placed under the kit\'s tests (%s is '
+                           'set): set plugin.export_dir in the machine config' % user.FENCE_ENV)
     if kitplatform.NAME == 'linux':
         from kitlib.platform.linux import paths as linux_paths
         try:
@@ -167,13 +175,9 @@ def default_export_dir(environ=None):
 def live_pointer_path(environ=None):
     """The one fixed place of the live pointer: LIVE_POINTER beside the default export root, so a
     reader with no kitlib and no machine config finds it, whatever plugin.export_dir says.
-    RefreshError as default_export_dir's, and under the kit's tests (the home fence's marker in the
-    environment): a test that reaches settings() with the real environment never gets the real
+    RefreshError as default_export_dir's, which includes the kit's tests (the home fence's
+    marker): a test that reaches settings() with the real environment never gets the real
     machine's pointer path."""
-    from kitlib.config import user
-    if (os.environ if environ is None else environ).get(user.FENCE_ENV):
-        raise RefreshError('the live pointer is not placed under the kit\'s tests (%s is set)'
-                           % user.FENCE_ENV)
     default = default_export_dir(environ)
     if kitplatform.NAME == 'linux':
         return posixpath.join(posixpath.dirname(default), LIVE_POINTER)

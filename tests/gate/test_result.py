@@ -132,6 +132,7 @@ class Records(unittest.TestCase):
         self.assertRegex(got['finished_at'], UTC)
         self.assertRegex(got['started_at'], UTC)
         self.assertEqual(result.read(self.repo.root, 'kit/none'), (None, 'none'))
+        self.assertEqual(result.read_path(os.path.join(path, 'below')), (None, 'none'))
 
     def test_a_record_refused_to_a_reader_while_it_is_replaced_is_waited_out(self):
         """Windows refuses the open of a record mid-replace (PermissionError): one refusal still

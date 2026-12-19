@@ -12,6 +12,7 @@ from unittest import mock
 from kitlib.hubjobs import _consoletasks as ct
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.schedtask import read as taskread
+from tests.platforms import windows_only
 
 KIT = r"Q:\kit"
 PYW = r"C:\Py\pythonw.exe"
@@ -57,6 +58,7 @@ class Judge(unittest.TestCase):
         self.assertEqual(judge([task(r"\SomeoneElsesTask", "powershell.exe", r"-File C:\x\brain.ps1"),
                                 task(r"\Microsoft\Windows\X", r"C:\Py\python.exe", r"C:\other\run.py")]), [])
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_a_task_naming_a_path_in_the_kit_folder_is_the_kits_and_a_tool_name_elsewhere_is_not(self):
         rows = ((r'"q:/KIT/tools/whatever.py"', True),             # case and slashes do not matter
                 (r"Q:\kit\tools\daily_full.py -C x", True),          # unquoted
@@ -97,6 +99,7 @@ class Judge(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(ct.is_kit(task("\\" + name, "python.exe"), roots=set()))
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_the_default_kit_is_this_checkout(self):
         self.assertTrue(os.path.isfile(os.path.join(ct.KIT, "tools", "no_window.py")))
         self.assertIn(os.path.normcase(os.path.normpath(ct.KIT)), ct.kit_roots(environ={}))
@@ -115,9 +118,11 @@ class KitRoots(unittest.TestCase):
     def norm(self, p):
         return os.path.normcase(os.path.normpath(p))
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_a_checkout_is_its_own_only_root(self):
         self.assertEqual(ct.kit_roots(self.live, environ={}), {self.norm(self.live)})
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_an_export_adds_the_folder_of_every_export_and_its_live_checkout(self):
         open(os.path.join(self.export, plugin_layout.MARKER), "w").close()
         roots = ct.kit_roots(self.export, environ={plugin_layout.LIVE_ROOT_ENV: self.live})
@@ -125,6 +130,7 @@ class KitRoots(unittest.TestCase):
         other = os.path.join(self.top, "0.4.0-main.9", "tools", "daily_full.py")
         self.assertEqual(len(ct.judge([task(r"\x", "python.exe", '"%s"' % other)], roots=roots)), 1)
 
+    @windows_only('the Task Scheduler form is Windows only')
     def test_an_export_with_no_variable_adds_the_main_checkout_its_marker_records(self):
         """The session start run from the plugin export with no KIT_LIVE_ROOT: a task naming the
         main checkout the export's marker records is the kit's too."""

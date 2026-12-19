@@ -11,15 +11,13 @@ import time
 import unittest
 from unittest import mock
 
+from kitlib.blendermcp import RESOURCE_PREFIX, instance
+from kitlib.blendermcp.instance import Bridge, BridgeError
+from kitlib.lock import api
+from kitlib.lock import run as run_mod
+from kitlib.lock import run_end
+from kitlib.proc import process
 from tests.lock.helpers import KINDS, OWNER, REPO, StoreCase, clean_env
-
-if os.name == 'nt':
-    from kitlib.blendermcp import RESOURCE_PREFIX, instance
-    from kitlib.blendermcp.instance import Bridge, BridgeError
-    from kitlib.lock import api
-    from kitlib.lock import run as run_mod
-    from kitlib.lock import run_end
-    from kitlib.proc import process
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fakeblender.py')
 

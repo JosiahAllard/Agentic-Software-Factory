@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.config import ConfigError, user as kuser
 from kitlib.git import cmd as gitcmd
 from kitlib.hubjobs import machine_check as mc
@@ -24,6 +25,7 @@ from kitlib.records import landing
 from kitlib.schedtask import read as taskread
 from tests import gitfixture
 from tests.pluginsource.test_marketplace_paths import MarketplaceCase
+from tests.platforms import windows_only
 
 
 def fixed(*lines):
@@ -243,7 +245,7 @@ class PluginEnabledTest(unittest.TestCase):
         got = self.check([on, has, off, core_off, none], packs=[pack])
         self.assertEqual(len(got), 2, got)
         self.assertIn('pm-kit plugin: not enabled in %s' % none, got[0])
-        self.assertTrue(got[1].startswith('pm-kit pack plugin %s: not enabled in %s: python "' % (pack, on)), got[1])
+        self.assertTrue(got[1].startswith('pm-kit pack plugin %s: not enabled in %s: %s "' % (pack, on, kitroot.python())), got[1])
         self.assertIn('/tools/machine_setup.py" --apply', got[1])
         self.assertEqual(self.check([on], packs=[]), [])          # the export lists no pack
 
@@ -344,6 +346,7 @@ class CDriveTest(unittest.TestCase):
     def test_nothing_on_c_is_no_line(self):
         self.assertEqual(self.lines(), [])
 
+    @windows_only('drive letters are Windows only')
     def test_each_variable_alone_on_c_names_itself_and_its_variable(self):
         for var, label in (('TEMP', 'TEMP'), ('TMP', 'TMP'), ('PIP_CACHE_DIR', 'pip cache'),
                            ('npm_config_cache', 'npm cache'), ('NUGET_PACKAGES', 'nuget packages'),
@@ -354,11 +357,13 @@ class CDriveTest(unittest.TestCase):
                 out = self.lines(**{var: 'C:\\x'})
                 self.assertEqual(out, ['on the C: drive: %s (C:\\x; set %s)' % (label, var)])
 
+    @windows_only('drive letters are Windows only')
     def test_each_account_folder_on_c_names_its_transcripts(self):
         out = self.lines(folders=('D:\\a', 'C:\\b', 'C:\\c'))
         self.assertEqual(out, ['on the C: drive: agent transcripts (C:\\b\\projects; move the account folder), '
                                'agent transcripts (C:\\c\\projects; move the account folder)'])
 
+    @windows_only('drive letters are Windows only')
     def test_defaults_apply_when_the_overrides_are_unset(self):
         out = self.lines(PIP_CACHE_DIR=None, npm_config_cache=None, NUGET_PACKAGES=None,
                          NUGET_HTTP_CACHE_PATH=None, GRADLE_USER_HOME=None, UV_CACHE_DIR=None,
@@ -374,12 +379,14 @@ class CDriveTest(unittest.TestCase):
     def test_an_override_on_d_beats_a_c_default(self):
         self.assertEqual(self.lines(LOCALAPPDATA='C:\\L', USERPROFILE='C:\\U'), [])
 
+    @windows_only('drive letters are Windows only')
     def test_unset_bases_relative_paths_and_name_case(self):
         self.assertEqual(mc.cdrive(environ={'TEMP': 'D:\\t'}, folders=[]), [])
         self.assertEqual(mc.cdrive(environ={'TEMP': 'tmp'}, folders=[]), [])
         self.assertEqual(mc.cdrive(environ={'temp': 'c:/work/Temp'}, folders=[]),
                          ['on the C: drive: TEMP (c:/work/Temp; set TEMP)'])
 
+    @windows_only('drive letters are Windows only')
     def test_an_account_folder_is_resolved_through_links(self):
         asked = []
 
@@ -448,6 +455,7 @@ class ForegroundLockTest(unittest.TestCase):
         self.assertEqual(mc.read_foreground_lock(fake), 7)
         self.assertEqual(fake.calls, [(0x2000, 0, 0)])    # a GET, nothing written
 
+    @windows_only('the real kernel32')
     def test_a_failed_read_raises_oserror(self):
         with self.assertRaises(OSError):
             mc.read_foreground_lock(FakeUser32(0, ok=0))

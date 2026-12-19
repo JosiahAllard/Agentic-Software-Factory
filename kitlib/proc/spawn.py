@@ -30,6 +30,7 @@ import os
 import subprocess
 import sys
 
+import kitlib.platform
 from . import job
 
 CARRIER = 'no_window.py'    # the carrier's file name in the kit's tools folder
@@ -96,15 +97,16 @@ TEMP_NAMES = ('TMPDIR', 'TEMP', 'TMP')
 def agent_temp_env(environ=None, makedirs=os.makedirs):
     """A new environment: `environ` (default os.environ) with TEMP_NAMES set to its AGENT_TEMP,
     that folder made when missing. None, meaning "keep the environment as it is", when AGENT_TEMP
-    is unset, empty or not an absolute path with a drive or share, or the folder cannot be made or
-    is not a folder. `environ` itself is never changed, and nothing here raises."""
+    is unset, empty or not an absolute path (on Windows, one with a drive or share), or the folder
+    cannot be made or is not a folder. `environ` itself is never changed, and nothing here raises."""
     try:
         source = os.environ if environ is None else environ
         folder = source.get(AGENT_TEMP)
         if not isinstance(folder, str) or not folder.strip():
             return None
         folder = folder.strip()
-        if not os.path.isabs(folder) or not os.path.splitdrive(folder)[0]:
+        if not os.path.isabs(folder) or (kitlib.platform.NAME == 'windows'
+                                         and not os.path.splitdrive(folder)[0]):
             return None
         makedirs(folder, exist_ok=True)
         if not os.path.isdir(folder):

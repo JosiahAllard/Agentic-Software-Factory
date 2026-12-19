@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from tests.platforms import windows_only
 from kitlib.pluginsource import layout as plugin_layout
 from kitlib.hubclient import errors as huberrors
 from kitlib.hubsite import autostart
@@ -43,6 +44,7 @@ class Recorder(object):
 
 
 class TaskScript(unittest.TestCase):
+    @windows_only('the Task Scheduler form of autostart is Windows only')
     def test_the_task_runs_serve_through_the_carrier_with_pythonw_at_logon_not_elevated(self):
         text = autostart.task_script(PY, HUB_PY)
         self.assertIn("-Execute 'C:\\Py\\pythonw.exe'", text)
@@ -55,6 +57,7 @@ class TaskScript(unittest.TestCase):
         self.assertNotIn('Highest', text)
         self.assertNotIn('Unregister', text)
 
+    @windows_only('the Task Scheduler form of autostart is Windows only')
     def test_a_pythonw_given_still_runs_the_console_python_through_the_carrier(self):
         text = autostart.task_script('C:\\Py\\pythonw.exe', HUB_PY)
         self.assertIn("-Execute 'C:\\Py\\pythonw.exe'", text)
@@ -66,6 +69,7 @@ class TaskScript(unittest.TestCase):
 
 
 @mock.patch('kitlib.platform.NAME', 'windows')   # the Windows form, on any machine
+@mock.patch('kitlib.hubsite.autostart.output_encoding', lambda code: 'utf-8')   # no console read
 class Install(unittest.TestCase):
     def test_whatif_prints_the_script_and_runs_nothing(self):
         run = Recorder()
@@ -135,11 +139,11 @@ class Install(unittest.TestCase):
         run = Recorder()
         with self.assertRaises(autostart.AutostartError) as cm:
             autostart.install(HUB_PY, python=PY, run=run, isfile=absent)
-        self.assertIn('C:\\Py\\pythonw.exe', str(cm.exception))
+        self.assertIn(spawn.pythonw_beside(PY), str(cm.exception))
         self.assertEqual(run.calls, [])
 
     def test_install_refuses_a_store_alias_pythonw_even_when_it_is_a_file(self):
-        alias = 'C:\\Store\\WindowsApps\\python.exe'
+        alias = os.path.join(os.sep, 'Store', 'WindowsApps', 'python.exe')   # a folder on any OS
         run = Recorder()
         with self.assertRaises(autostart.AutostartError) as cm:
             autostart.install(HUB_PY, python=alias, run=run, isfile=present)
@@ -164,6 +168,7 @@ class Install(unittest.TestCase):
 
 
 @mock.patch('kitlib.platform.NAME', 'windows')   # the Windows form, on any machine
+@mock.patch('kitlib.hubsite.autostart.output_encoding', lambda code: 'utf-8')   # no console read
 class TaskState(unittest.TestCase):
     """task_state and start_task, which hub.py restart uses: the PowerShell runner is injected, so
     no test reads or starts a real task."""
@@ -249,6 +254,7 @@ class SetupAutostartCli(CliCase):
         self.assertEqual(calls, [(os.path.abspath(HUB.__file__), True)])
         self.assertFalse(os.path.exists(self.tokens))
 
+    @windows_only('the Task Scheduler form of autostart is Windows only')
     @mock.patch('kitlib.platform.NAME', 'windows')
     def test_the_real_whatif_from_this_checkout_prints_the_task(self):
         # The Windows form, on every platform. A real install would run spawn.run, which calls
@@ -279,7 +285,7 @@ class SetupAutostartCli(CliCase):
         code, out, err = self.run_cli('setup', '--autostart')
         self.assertEqual((code, err), (0, ''))
         self.assertTrue(os.path.isdir(self.tokens))
-        self.assertTrue(out.endswith('Installed it\n'), out)
+        self.assertIn('Installed it', out.splitlines())       # Linux adds how to start it now
         self.assertEqual(calls, [(os.path.abspath(HUB.__file__), False)])
 
     def test_a_refusal_is_exit_1_before_any_token_file(self):

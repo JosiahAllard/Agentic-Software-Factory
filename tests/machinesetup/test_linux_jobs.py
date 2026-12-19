@@ -20,18 +20,14 @@ from kitlib.worktree import task as wtask
 from tests.platform.test_linux_schedule import FakeSystem, which_none
 
 
-class JobHost(object):
-    """The Linux half of extras.Host over a temporary home."""
+class LinuxJobs(object):
+    """The Linux job half of extras.Host over a temporary home (a mixin: JobHost here, and
+    test_fresh.FreshHost beside test_machinesetup.FakeHost). No __init__: FakeHost's calls no
+    super(), so the host calls jobs_on() itself; job_install appends to the host's self.calls."""
 
-    def __init__(self, home, systemd=True, linger=False):
+    def jobs_on(self, home, systemd=True, linger=False):
         self.home, self.run = home, FakeSystem(systemd=systemd)
-        self._linger, self.calls = linger, []
-
-    def task_exists(self, name):
-        return schedule.exists(name, self.home, self.run, which_none)
-
-    def task_list(self):
-        return schedule.read_back(self.home, self.run, which_none)
+        self._linger = linger
 
     def job_backend(self, job):
         return schedule.choose(job, self.run, which_none, {})
@@ -48,6 +44,21 @@ class JobHost(object):
 
     def linger(self):
         return self._linger
+
+
+class JobHost(LinuxJobs):
+    """The Linux half of extras.Host over a temporary home: LinuxJobs, plus the task and sweep
+    doubles these tests read."""
+
+    def __init__(self, home, systemd=True, linger=False):
+        self.calls = []
+        self.jobs_on(home, systemd, linger)
+
+    def task_exists(self, name):
+        return schedule.exists(name, self.home, self.run, which_none)
+
+    def task_list(self):
+        return schedule.read_back(self.home, self.run, which_none)
 
     def sweep_dry_run(self, kit, home=None):
         self.calls.append(('sweep-dry-run', kit))

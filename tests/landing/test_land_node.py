@@ -1,7 +1,7 @@
 """kitlib.landing.lander with a landing's merged gate routed to a load node (docs/load-nodes.md "A
 landing's merged gate on a node"): the route chosen before the booking, a 1-slot run while the
 node gates, the node's pass written with ran_on, its failure and any error NOT LANDED with no
-second gate, and every fallback to main releasing the 1-slot run before it books main's full run.
+second gate, and every fallback to main booking main's full run to take over the 1-slot run.
 The node side is a stand-in for kitlib.loadnode.landroute; the landing, git, the remote and the
 scratch lock store are real."""
 import collections
@@ -142,20 +142,27 @@ class NodeCase(LandCase):
             self.assertTrue(b['gate'])
         self.assertIsNone(second['wait_s'])
         self.assertFalse(second['no_wait'])
-        line = [s for s in self.said if s.startswith("releasing the landing's 1-slot run")]
+        self.assertNotIn('succeeds', first)
+        self.assertTrue(second['succeeds'])
+        line = [s for s in self.said if s.startswith("booking a full %s run for main's merged "
+                                                     "gate to take over the landing's 1-slot run"
+                                                     % second['kind'])]
         self.assertEqual(len(line), 1, self.said)
         self.assertLess(self.said.index(line[0]), second['said'])
 
     def nothing_held(self, n, kw):
-        """A check: at the landing's second booking (main's full run after a fallback), nothing
-        in the machine lock holds the landing resource. Booked beside the 1-slot run it would
-        wait on itself with no limit; this makes that a failure, not a hang."""
+        """A check: at the landing's second booking (main's full run after a fallback), the one
+        run in the machine lock holding the landing resource is the one it takes over (its
+        `succeeds`). Booked beside the 1-slot run as a stranger it would wait on itself with no
+        limit; this makes that a failure, not a hang."""
         if n < 2:
             return
+        if not kw.get('succeeds'):
+            raise AssertionError('the second booking takes over no run: %r' % kw)
         held = [e for e in lockqueue.load(self.store)['entries']
-                if e.get('resource') == kw['resource']]
+                if e.get('resource') == kw['resource'] and e['id'] != kw['succeeds']]
         if held:
-            raise AssertionError('the 1-slot run is still held: %r' % held)
+            raise AssertionError('another run holds the landing resource: %r' % held)
 
     def assert_landed_here(self, out):
         self.assertEqual(out.code, G.OK, out.lines)
@@ -381,21 +388,25 @@ class FallsBackToMain(NodeCase):
         self.assertEqual(same[1:6], (BRANCH, tip, self.main, out.merge, 1))
         self.assert_full_rebook(lander)
 
-    def test_the_fallback_books_with_its_one_slot_run_released(self):
-        # Booking main's full run while the 1-slot run is held may wait on itself (a kind of
-        # every slot, an owner whole hold, a gpu pool): at the second booking this landing holds
-        # nothing in the machine lock. The scratch store keeps runs to one slot, so the full run
+    def test_the_fallback_books_main_s_full_run_to_take_over_its_one_slot_run(self):
+        # The landing keeps its 1-slot run (and so its turn) until main's full run is granted:
+        # the full run names it in `succeeds`, is planned on its slots, and only then is it
+        # released. The scratch store keeps runs to one slot, so a full run booked as a stranger
         # could never start beside the 1-slot one.
         _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
         lander = self.node_lander(Routes(run=fallback), tip)
+        held = []
 
-        def no_slot(n, kw):
-            if n == 2 and lander.slot is not None:
-                raise AssertionError("the landing still holds its 1-slot run's slot")
-        self.checks.append(no_slot)
+        def still_held(n, kw):
+            if n == 2:
+                held.append((lander.slot.id, kw.get('succeeds')))
+        self.checks.append(still_held)
         out = lander.run()
         self.assert_landed_here(out)
         self.assertEqual(len(self.landing_books()), 2)
+        [(old, succeeds)] = held
+        self.assertEqual(succeeds, old)
+        self.assertEqual(lockqueue.load(self.store)['entries'], [])
 
     def test_the_machine_lock_refusing_the_full_run_is_not_landed(self):
         _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
@@ -595,26 +606,30 @@ class OnActions(NodeCase):
         self.assertEqual(b['cores'], 1)
 
 
-class GivesTheTurnBack(NodeCase):
-    def test_a_landing_queued_behind_a_fallback_gives_its_turn_back(self):
-        # A falls back after B joined the queue for the turn: A's release hands B the turn while
-        # A holds the lock file. B sees A waiting for the turn, gives it back and books again
-        # behind A; both land, B on A's merge. Without that B would wait at the lock file and A
-        # for the turn, until B's --wait ran out.
+class KeepsTheTurn(NodeCase):
+    """A fallback to main keeps the landing's turn (docs/gate-landing.md "The landing queue"):
+    main's full run takes over the 1-slot run, so a landing queued behind it is granted only once
+    it has ended, and never waits at the landing lock file."""
+
+    def test_a_fallback_keeps_the_landing_turn_and_both_land(self):
+        # A falls back after B joined the queue for the turn. Red before: A released its 1-slot
+        # run first, which granted B the turn while A held the lock file; B waited there and A
+        # for the turn (the 12-18 deadlock), or B gave the turn back and booked again.
         self.two_landings(lambda tip_b, said_b: self.lander(
             'kit/other', self.main, tip_b, wait_s=120, poll_s=0.05, say=said_b.append))
 
-    def test_a_node_routed_landing_books_one_slot_again_when_it_gives_the_turn_back(self):
+    def test_a_node_routed_landing_queued_behind_a_fallback_books_once(self):
         routes_b = Routes()
         self.two_landings(lambda tip_b, said_b: self.node_lander(
             routes_b, tip_b, branch='kit/other', wait_s=120, poll_s=0.05, say=said_b.append))
         books_b = [b for b in self.seen if b['slug'] == 'kit-other']
-        self.assertEqual([b['cores'] for b in books_b], [1, 1], books_b)
-        self.assertEqual(books_b[1]['priority'], 'land')
+        self.assertEqual([b['cores'] for b in books_b], [1], books_b)
         self.assertEqual(routes_b.names(), ['plan', 'same_tree', 'recheck', 'run'])
 
     def two_landings(self, make_b):
-        """A (node-routed) falls back while B holds the turn; B made by make_b(tip_b, said_b)."""
+        """A (node-routed) falls back while B waits for the turn; B made by make_b(tip_b,
+        said_b). B's entry stays waiting until A has ended, B books once and never waits at the
+        landing lock file, and both land, B on A's merge."""
         _, tip_a = self.branch('feature', {'a.py': 'a\n'})
         _, tip_b = self.branch('other', {'b.py': 'b\n'})
         inside, go = threading.Event(), threading.Event()
@@ -643,56 +658,26 @@ class GivesTheTurnBack(NodeCase):
             self.assertLess(time.monotonic(), end, said_b)
             time.sleep(0.02)
         go.set()
+        early = []                          # B's entry other than waiting beside one of A's
+        while a.is_alive():
+            es = lockqueue.load(self.store)['entries']
+            if any(e.get('slug') == 'kit-feature' for e in es):
+                early += [e['state'] for e in es
+                          if e.get('slug') == 'kit-other' and e.get('state') != 'waiting']
+            self.assertLess(time.monotonic(), end + HANG_S, said_b)
+            time.sleep(0.01)
         for t in (a, b):
             t.join(HANG_S)
             self.assertFalse(t.is_alive())
         self.assertEqual(results['a'].code, G.OK, results['a'].lines)
         self.assertEqual(results['b'].code, G.OK, (results['b'].lines, said_b))
         self.assertEqual(self.repo.git('rev-parse', results['b'].merge + '^1'), results['a'].merge)
-        gave = [s for s in said_b if s.startswith('the landing holding the landing lock '
-                                                  '(kit/feature) waits')]
-        self.assertEqual(len(gave), 1, said_b)
+        self.assertEqual(early, [], said_b)
+        self.assertFalse([s for s in said_b if s.startswith('waiting up to')], said_b)
+        runs_b = [h for h in self.store.history_records(1)
+                  if h.get('slug') == 'kit-other' and h.get('priority') == 'land']
+        self.assertEqual(len(runs_b), 1, runs_b)
         self.assertIsNone(self.lock().read())
-
-    def test_a_turn_granted_again_at_once_is_given_back_once_a_look(self):
-        # The booking after a yield may be granted at once (a backfill: the holder's start is far
-        # off) while the holder still waits: the landing gives it back again only a look
-        # (poll_s) later, and says so once, not in a loop until --wait runs out.
-        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
-        lander = self.lander(BRANCH, self.main, tip, poll_s=0.1, say=self.said.append)
-        holder = {'branches': ['kit/other'], 'pid': 1, 'token': 't'}
-        books = []
-
-        class Slot(object):
-            def release(self, code, how):
-                pass
-
-        def try_take():
-            lander.holder = holder
-            return 'held by kit/other', False
-
-        def book_slot(wait_s, cores=None):
-            books.append((wait_s, cores))
-            lander.slot = Slot()
-        lander.try_take, lander.book_slot = try_take, book_slot
-        lander.turn_waiters = lambda: [{'slug': 'kit-other', 'state': 'waiting'}]
-        lander.slot, lander.deadline = Slot(), time.monotonic() + 1.0
-        self.assertEqual(lander.take(), 'held by kit/other')
-        self.assertLessEqual(len(books), 12, len(books))
-        self.assertGreaterEqual(len(books), 2)
-        self.assertEqual({c for _, c in books}, {None})       # routed to main: the kind's size
-        gave = [s for s in self.said if s.startswith('the landing holding the landing lock')]
-        self.assertEqual(len(gave), 1, gave)
-
-    def test_a_holder_waiting_for_nothing_keeps_the_turn(self):
-        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
-        held = self.lock().take(['kit/other'])
-        self.addCleanup(lambda: self.lock().read() and self.lock().release(held['token']))
-        out = self.node_lander(Routes(where=None), tip, wait_s=1, poll_s=0.05).run()
-        self.assertEqual(out.code, G.BUSY, out.lines)
-        self.assertEqual(len(self.landing_books()), 1)
-        self.assertFalse([s for s in self.said if s.startswith('the landing holding')], self.said)
-
 
 
 class BaseNamesAnotherKind(NodeCase):
@@ -734,8 +719,9 @@ class BaseNamesAnotherKind(NodeCase):
         self.assertFalse(second['no_wait'])
         line = [s for s in self.said if s.startswith('the base %s books' % moved[:10])]
         self.assertEqual(len(line), 1, self.said)
-        self.assertIn("releasing the landing's test run and booking a cpu-eval run",
-                      line[0])
+        self.assertIn("booking a cpu-eval run for the merged gate to take over the landing's "
+                      "test run", line[0])
+        self.assertTrue(second['succeeds'])
         self.assertLess(self.said.index(line[0]), second['said'])
         self.assertEqual(routes.names(), ['plan'])
 

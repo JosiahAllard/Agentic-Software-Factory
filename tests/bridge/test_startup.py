@@ -9,13 +9,16 @@ import unittest
 
 import xml.etree.ElementTree as ET
 
-import optional.bridge.win.startup as startup
-from optional.bridge.win.runtime import parse_config
-from kitlib.platform.windows.pipe import process_sids
+from tests.platforms import WINDOWS, windows_only
+if WINDOWS:
+    import optional.bridge.win.startup as startup
+    from optional.bridge.win.runtime import parse_config
+    from kitlib.platform.windows.pipe import process_sids
 from kitlib.proc.job import Job
 from kitlib.proc.spawn import pythonw_beside
 
 
+@windows_only('the bridge is Windows only by design (docs/linux-support-plan.md)')
 class StartupTests(unittest.TestCase):
     def test_task_uses_current_interactive_user_and_hidden_explicit_python_launcher(self):
         with tempfile.TemporaryDirectory(prefix='bridge-startup-') as folder:

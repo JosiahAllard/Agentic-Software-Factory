@@ -6,7 +6,6 @@ landing's sync_checkout: tests/landing/test_sync_checkout.py)."""
 import importlib.util
 import io
 import os
-import stat
 import time
 import unittest
 from unittest import mock
@@ -25,6 +24,7 @@ from kitlib.gate import runner
 from kitlib.records import gate_ok, place
 from tests.dailyfull.test_promote import StagingCase
 from tests.gate import fixtures
+from tests.gitfixture import write_hook
 from tests.realgit import real_git
 from tests.staging.test_advance import FakeLock
 
@@ -1228,11 +1228,8 @@ class PrePushRefusal(Case):
         before = self.remote_main()
         tip = self.land()
         hooks = os.path.join(self.tmp, 'hooks')
-        os.makedirs(hooks)
-        hook = os.path.join(hooks, 'pre-push')
-        with open(hook, 'w', newline='\n') as f:
-            f.write('#!/bin/sh\necho "pre-push: refused, the test guard says no" >&2\nexit 1\n')
-        os.chmod(hook, os.stat(hook).st_mode | stat.S_IEXEC)
+        write_hook(hooks, 'pre-push',
+                   '#!/bin/sh\necho "pre-push: refused, the test guard says no" >&2\nexit 1\n')
         self.repo.git('config', 'core.hooksPath', hooks)
         real = P.run_push
         with mock.patch.object(P, 'run_push', side_effect=real) as push:

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from kitlib import kitroot
 from kitlib.loadnode import box, job, registry
 from tests import gitfixture
 from tests import home as thome
@@ -319,6 +320,7 @@ class Run(unittest.TestCase):
         with mock.patch.object(job.NodeJob, 'follow', return_value=None):
             code, _, err = self.run_cli(['follow', 'box1', self.JOB])
         self.assertEqual(code, job.EXIT_LOST)
+        self.assertIn('%s "' % kitroot.python(), err)
         self.assertIn('node.py" follow box1 %s' % self.JOB, err)
         self.assertIn('node.py" stop box1 %s' % self.JOB, err)
 

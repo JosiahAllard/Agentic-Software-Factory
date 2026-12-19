@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib import kitroot
 import kitlib.config as kconfig
 from kitlib.gate import budget, runner
 from kitlib.gate import steps as S
@@ -187,7 +188,7 @@ class Refused(BudgetCase):
         for rid in ids:
             self.assertIn(rid, text)
         self.assertIn('Instead: stop and send your coordinator', text)
-        self.assertIn('gate.py allow %s --runs %d --why' % (BRANCH, budget.RUNS + 1), text)
+        self.assertIn('%s <kit>/tools/gate.py allow %s --runs %d --why' % (kitroot.python(), BRANCH, budget.RUNS + 1), text)
         self.assertEqual(out.facts['no_record'], 'the branch gate budget')
 
     def test_below_the_budget_it_books_and_its_own_run_then_counts(self):

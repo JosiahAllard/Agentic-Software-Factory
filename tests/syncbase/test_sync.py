@@ -12,7 +12,7 @@ import sys
 import unittest
 from unittest import mock
 
-from kitlib import attribution, syncbase
+from kitlib import attribution, kitroot, syncbase
 from kitlib.commit import checks as kcommit
 from kitlib.config import load as load_config
 from kitlib.git import cmd as gitcmd
@@ -139,9 +139,9 @@ class SyncCase(unittest.TestCase):
     def kit_hint(self, name):
         """The command a hint prints for kit tool `name`: this kit's own tools/<name>.py with
         -C the linked checkout, both quoted in forward slashes (docs/install.md "Ported repo
-        tools")."""
-        return 'python "%s/tools/%s.py" -C "%s"' % (KIT.replace('\\', '/'), name,
-                                                     self.git('rev-parse', '--show-toplevel'))
+        tools"), led by kitroot.python() (`python3` on Linux)."""
+        return '%s "%s/tools/%s.py" -C "%s"' % (kitroot.python(), KIT.replace('\\', '/'), name,
+                                                 self.git('rev-parse', '--show-toplevel'))
 
     def cli(self, *argv, cwd=None, env_model=None, env=None):
         """The entry point out of process; CLAUDE_AGENT_MODEL only when `env_model` sets it."""

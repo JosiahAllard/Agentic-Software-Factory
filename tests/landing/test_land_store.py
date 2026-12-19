@@ -9,6 +9,7 @@ from unittest import mock
 
 import kitlib.config as kconfig
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.config import pmdata
 from kitlib.backlog import at_landing
 from kitlib.backlog import record as rmod
@@ -329,11 +330,11 @@ class CloseEdges(StoreLandCase):
 
     def test_the_close_command_runs_the_repositorys_own_backlog_tool_when_it_has_one(self):
         self.assertEqual(at_landing.close_command(self.repo.root, 'close', 'FOO'),
-                         'python "%s" -C "%s" close FOO'
-                         % (at_landing.backlog_py(), at_landing.WORKTREE))
+                         '%s "%s" -C "%s" close FOO'
+                         % (kitroot.python(), at_landing.backlog_py(), at_landing.WORKTREE))
         self.repo.write(os.path.join('tools', 'backlog.py'), '')
         self.assertEqual(at_landing.close_command(self.repo.root, 'close', 'FOO'),
-                         'python tools/backlog.py -C "%s" close FOO' % at_landing.WORKTREE)
+                         '%s tools/backlog.py -C "%s" close FOO' % (kitroot.python(), at_landing.WORKTREE))
 
     def test_a_remote_that_cannot_be_asked_is_a_warning(self):
         self.seed(pulled('FOO'))

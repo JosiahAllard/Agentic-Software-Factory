@@ -16,6 +16,7 @@ wait_s). A pass after one failed job is OK with a `FLAKE?` line and the backlog 
 here prints; progress goes to `say`.
 """
 import kitlib.config as kconfig
+from kitlib import kitroot
 from kitlib.config.types import ConfigError
 from kitlib.gate import FAILED, OK, REFUSED, Outcome
 from kitlib.gate import rerun
@@ -28,7 +29,7 @@ NOT_RUN = ('skip', 'reused')    # runner.RESULT words of a step that did not run
 
 
 def _local(root):
-    return 'gate this tip here: python <kit>/tools/gate.py -C %s' % root
+    return 'gate this tip here: %s <kit>/tools/gate.py -C %s' % (kitroot.python(), root)
 
 
 def _refused(root, why, local=True):

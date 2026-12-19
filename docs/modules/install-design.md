@@ -1,6 +1,6 @@
 # Install design
 
-Low-level design of `kitlib/pluginsource`, `kitlib/allowrules`, `kitlib/machinesetup`, `kitlib/stackskill`, `kitlib/kitcmd`, `kitlib/pmdata`, and the `installer/` and `templates/` folders. The high-level design is ARCHITECTURE.md ("Packaging") and wins on a conflict.
+Low-level design of `kitlib/pluginsource`, `kitlib/allowrules`, `kitlib/machinesetup`, `kitlib/stackskill`, `kitlib/kitcmd`, `kitlib/pmdata`, `kitlib/pinnedfeed`, and the `installer/` and `templates/` folders. The high-level design is ARCHITECTURE.md ("Packaging") and wins on a conflict.
 
 ## Contract
 
@@ -26,6 +26,7 @@ Low-level design of `kitlib/pluginsource`, `kitlib/allowrules`, `kitlib/machines
 | `machinesetup/settings.py`, `plugin.py`, `managed.py`, `pointer.py`, `owner.py`, `machineconfig.py` | Per-account settings; the plugin per account; managed settings; the pointer; the owner's email; machine config keys |
 | `machinesetup/extras.py`, `agenttemp.py`, `worktreesweep.py`, `procwatch.py`, `kitcommand.py`, `links.py`, `inventory.py`, `memory.py`, `outcome.py` | The extras, one each; the account inventory; a repository's memory folder, the kit it names and its outcome type |
 | `machinesetup/repo.py`, `linuxbox.py`, `linuxjobs.py`, `delegation.py` | The committed repo setup; the Linux box checks, jobs and containment delegation |
+| `pinnedfeed/verify.py` | A sha256-pinned feed folder's named files checked against its `SHA256SUMS` and pin (`tools/pinned_feed.py`; docs/plugin-source.md "Verifying a pinned feed folder"): plain paths below the folder through `fs.names` and `fs.below`, a duplicate or unlisted path refused |
 | `stackskill/`, `kitcmd/`, `pmdata/init.py` | One job each |
 | `installer/` | `machine-setup.ps1`, `machine-setup.sh`, `new-repo.ps1`: front ends that check arguments and run the tool |
 | `templates/common/`, `templates/stacks/<stack>/` | What the committed setup copies, or what a role (`content/roles/`) or `docs/install.md`'s hand steps draft or copy from |
@@ -44,7 +45,7 @@ A new machine step: a survey function returning plan items, in `machinesetup`. A
 
 ## Tests
 
-`tests/pluginsource`, `tests/machinesetup`, `tests/allowrules`, `tests/stackskill`, `tests/kitcmd`, `tests/pmdata`.
+`tests/pluginsource`, `tests/machinesetup`, `tests/allowrules`, `tests/stackskill`, `tests/kitcmd`, `tests/pmdata`, `tests/pinnedfeed`.
 
 ## Reference
 

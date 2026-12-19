@@ -133,7 +133,7 @@ def compare_url(url, base=None):
     trimmed (repeatedly), case folded. A `scheme://[user@]host[:port]/path` or `[user@]host:path`
     url becomes `host/path`, so the https and ssh spellings of one repository compare equal; a
     `file://` url becomes its path (`file://server/share/x` the UNC path `//server/share/x`, as
-    `\\\\server\\share\\x` is); a relative path is taken from `base` (the checkout)."""
+    `\\\\server\\share\\x` is, on Windows only; on POSIX `/server/share/x`); a relative path is taken from `base` (the checkout)."""
     u = (url or '').strip().replace('\\', '/')
     m = _SCHEME.match(u)
     if m and m.group(1).lower() == 'file':
@@ -169,6 +169,8 @@ def _as_path(u, base):
         u = os.path.join(base, u)
     if u and (os.path.isabs(u) or u.startswith('/')):
         u = os.path.normpath(u)
+        if os.sep == '/' and u.startswith('//'):
+            u = '/' + u.lstrip('/')    # posixpath keeps a leading '//'; on POSIX it is '/' (Windows: UNC)
     return u.replace('\\', '/')
 
 

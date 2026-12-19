@@ -18,6 +18,13 @@ class Start(unittest.TestCase):
                 with self.subTest(env=env, event=event):
                     self.assertEqual(start.text(event, KIT, {'cwd': 'C:/r'}, env), header.text(KIT))
 
+    def test_the_payloads_cwd_reaches_the_header(self):
+        # the group rules are the cwd's (kitlib.hookrun.header group_text)
+        with unittest.mock.patch.object(header, 'group_text', return_value='GROUPS') as groups:
+            got = start.text('SessionStart', KIT, {'cwd': 'C:/r'}, {})
+        self.assertEqual(got, header.text(KIT) + '\nGROUPS')
+        self.assertEqual(groups.call_args.args[:2], (KIT, 'C:/r'))
+
     def test_a_child_is_told_it_runs_under_its_parents_mark_then_gets_the_agent_start_block(self):
         # Codex hooks carry no child identity, so every child gets the block, named a subagent
         with unittest.mock.patch.object(start.agentstart, 'text', return_value='BLOCK') as block:

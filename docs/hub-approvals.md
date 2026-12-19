@@ -217,17 +217,20 @@ kit's and its decide push goes to the kit coordinator; another coordinator reads
   coordinators each other's main checkouts), a path or group dropped, and `also changes: <keys>`
   for any other key that differs.
 - The owner's approve applies it ("Applying") in the data worktree, on the data branch. Before the
-  commit point, the probe `apiapprovals._policy_loads` refuses the apply when the file is not this
-  machine's machine config (`kitlib.config.user.locate`), when any approved path at HEAD is not its
-  signed base blob (`HEAD changed <path> since the request: ask again`: the hub never merges this
-  file, so what is committed is what the owner saw), or when the machine config does not load with
+  commit point, the probe `apiapprovals._at_base` refuses the apply when any approved path at HEAD
+  is not its signed base blob (`HEAD changed <path> since the request: ask again`: the hub never
+  merges this file or a group rules file, `kitlib.config.user` EXACT_APPLY, so what is committed is
+  what the owner saw), and the probe `apiapprovals._policy_loads` when the file is not this
+  machine's machine config (`kitlib.config.user.locate`) or the machine config does not load with
   the approved content beside the `local.json` on disk (`user.policy_problem`). A refusal leaves the
   approval approved with `apply` {at, error}, and nothing is committed.
 - The guard reads the work tree's file, so the change counts at once; gitsync commits nothing of it
   and pushes the data branch with the hub's commit.
-- The coordinator start's integrity line (`kitlib.coordinatorstart.configcheck`): a last commit of
-  the file that is not the owner's passes only when it carries exactly one Owner-Approval value
-  `hub:<id>` and the hub answers GET `/approvals/<id>/applied` valid for it. Anything else is the
+- The coordinator start's integrity line (`kitlib.coordinatorstart.configcheck`, on the one
+  owner-commit check `kitlib.ownerfiles.committed`): a last commit of the file that is not the
+  owner's passes only when the hub's apply made it (author and committer `PM kit hub
+  <hub@pm-kit.invalid>`, `kitlib.ownerfiles.apply` AUTHOR), it carries exactly one Owner-Approval
+  value `hub:<id>`, and the hub answers GET `/approvals/<id>/applied` valid for it. Anything else is the
   "someone other than the owner" line (with the hub's why when it answered), and a hub that cannot
   be asked is the "cannot check" line.
 - The request's check (`request.owner_paths_error`) reads the data branch's own `.kit.json`: it must
@@ -256,6 +259,59 @@ Known limits:
 - The approval key is per machine: a second machine sharing the data branch gets valid false for
   this machine's approvals, so its start says "someone other than the owner" until the owner
   commits the file there.
+
+## Group rules
+
+A group's shared rules (what every member repository's CLAUDE.md or AGENTS.md would otherwise
+repeat) live once, in the PM repository beside the machine config:
+`.pm-kit/groups/<group>/rules.md`, where `<group>` is the group's key in `guard_repo_groups` and
+only letters, digits, `_` and `-` (`kitlib.config.user` GROUPS_DIR, RULES_NAME). The folder is in
+the default owner paths (`kitlib/config/schema.py` OWNER_PATHS), so the guard refuses an agent's
+write and `tools/commit.py` an agent's commit.
+
+- The kit header serves them (`kitlib.hookrun.header` group_text; docs/content.md "Kit header"):
+  every start in a member's main checkout or one of its linked worktrees gets, after the kit's
+  rules, `Group rules (<group>):` and the file's text, one block per group that lists the
+  repository (as the guard reads `guard_repo_groups`), in name order. No group, no main checkout
+  or a machine config that does not read gives no block.
+- A file is served only while the one owner-commit check (`kitlib.ownerfiles.committed`) passes on
+  git alone: tracked, unchanged, and last committed by the owner or by the hub's apply (author and
+  committer the hub's, one `hub:<id>` trailer). Otherwise the block is one line, `Group rules
+  (<group>) not served: <why>; tell the owner`, and nothing of the file: missing, unreadable, a bad
+  group name, uncommitted changes, someone else's commit, an owner that cannot be told, or over the
+  cap. A check that fails with an error is `not served: could not check: <error type>`; the header
+  is never lost for it.
+- No hub call on the start path: work never waits on the hub (the owner's rule). The hub's own
+  judgement (GET `/approvals/<id>/applied`) is advice at the coordinator start: its machine config
+  lines add one `group rules: ...` line per tracked rules file the hub does not take as its apply
+  (`configcheck.groups`, one `git ls-files` and, only for a commit that is not the owner's, one
+  GET each, one after another, each up to the start parts' timeout). The line stops nothing.
+- The whole block is at most 3,000 characters (`header.GROUP_RULES_MAX`): groups are added in name
+  order while they fit, a file that does not fit is its "over the cap" line, a reason is cut
+  short, and once a bare line does not fit, later groups are dropped.
+- A change goes by a file approval on the data worktree, as "Changing a repo group": `hub.py
+  approvals add --checkout <data worktree> --title T --file .pm-kit/groups/<group>/rules.md
+  <content file>`. The probe `_at_base` holds it to its signed base (the hub never merges it), and
+  `_policy_loads` does not apply to it.
+
+What the local check gives up against asking the hub at each start: the hub's answer proves the
+commit is the exact change the owner signed; the local check proves only that the last commit
+claims the hub's author and one trailer, which anyone who can commit to the data repository can
+write. A forged commit needs a route round the kit's refusals (a process outside the kit's hooks, a
+guard gap, or a commit made in another clone with no kit hooks and pulled in through the data
+branch's remote), and is served to member sessions until the next coordinator start's advisory line
+flags it.
+
+Moving existing members to one rules file, owner paths only, each applied by the hub, in this
+order:
+1. One file approval on the data worktree adding `.pm-kit/groups/<group>/rules.md`: the shared
+   text, reconciled from the members' copies. From its apply every member's start serves it.
+2. Then one file approval per member, from a linked worktree of it: its CLAUDE.md (or AGENTS.md)
+   trimmed to what differs, with the start line "Group rules arrive at start as 'Group rules (G):';
+   if the block is missing or not served, work on and tell the owner." Until a member's trim lands
+   its sessions read the shared text twice, which is harmless; the other order would leave a member
+   with no shared rules. A member that adds Codex moves its shared text to AGENTS.md and has
+   CLAUDE.md import `@AGENTS.md`, so the line has one copy both hosts read.
 
 ## Applying
 

@@ -146,7 +146,7 @@ class ClaudeAdapter(object):
     def start_text(event_name, kit, payload=None, environ=None, part=None):
         if part is None:
             from kitlib.hookrun import header
-            head = header.text(kit)
+            head = header.text(kit, cwd=(payload or {}).get('cwd') or None)
             if event_name == 'SubagentStart':
                 block = _agent_start(kit, payload, environ)
                 if block:

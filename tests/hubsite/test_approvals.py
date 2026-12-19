@@ -589,22 +589,68 @@ class PolicyFileTest(test_api.ApiCase):
         self.located(self.home)
         self.refused_unapplied(doc_id, "not this machine's machine config")
 
-    def test_the_probe_refuses_when_any_approved_path_moved_from_its_base_at_head(self):
+    def test_the_at_base_probe_refuses_when_any_approved_path_moved_from_its_base_at_head(self):
         base = approvals.blob_id(self.before)
         notes = {'path': 'notes.md', 'base_blob': approvals.blob_id('notes\n'), 'content': 'n\n'}
         d = {'files': [{'path': onboard.POLICY_PATH, 'base_blob': base,
                         'content': self.text(self.grouped())}, notes]}
         paths = [onboard.POLICY_PATH, 'notes.md']
-        self.assertIsNone(apiapprovals._policy_loads(d, self.wt, paths))
-        self.assertIsNone(apiapprovals._policy_loads(d, self.wt, ['notes.md']))  # no policy file
+        self.assertIsNone(apiapprovals._at_base(d, self.wt, paths))
+        self.assertIsNone(apiapprovals._at_base(d, self.wt, ['notes.md']))  # no exact-apply path
         # notes.md moves first, then the policy file too: the first moved path is named
         for path, text in (('notes.md', 'moved\n'), (onboard.POLICY_PATH, self.text({}))):
             with self.subTest(path=path):
                 self.repo.write(os.path.join('.claude', 'worktrees', 'w', path), text)
                 self.repo.git('add', '--', path, cwd=self.wt)
                 self.repo.git('commit', '-q', '-m', 'moved', cwd=self.wt)
-                self.assertEqual(apiapprovals._policy_loads(d, self.wt, paths),
+                self.assertEqual(apiapprovals._at_base(d, self.wt, paths),
                                  'HEAD changed %s since the request: ask again' % path)
+                self.assertIsNone(apiapprovals._at_base(d, self.wt, ['notes.md']))
+
+    RULES = kuser.GROUPS_DIR + 'pm/' + kuser.RULES_NAME
+
+    def request_rules(self, content='Shared rules.\n', head=None, base=None):
+        """A request for the group rules file alone (default a new file: no base)."""
+        return self.ok('POST', '/approvals', AGENT, {
+            'repo': URL, 'title': 'Group pm rules', 'head': head or self.head, 'branch': 'kit/w',
+            'files': [{'path': self.RULES, 'base_blob': base and approvals.blob_id(base),
+                       'content': content}]})['id']
+
+    def commit_rules(self, text):
+        """Commit the group rules file as `text` on kit/w; the new tip."""
+        self.repo.write(os.path.join('.claude', 'worktrees', 'w', self.RULES), text)
+        self.repo.git('add', '--', self.RULES, cwd=self.wt)
+        self.repo.git('commit', '-q', '-m', 'rules', cwd=self.wt)
+        return self.tip()
+
+    def test_a_group_rules_approval_is_applied_at_its_base_and_reads_as_applied(self):
+        # docs/hub-approvals.md "Group rules": no machine config in it, so no "deletes" refusal
+        doc_id = self.request_rules()
+        obj = self.decide(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.CONSUMED, True), obj)
+        self.assertEqual(self.repo.git('show', '%s:%s' % (obj['commit'], self.RULES)), 'Shared rules.')
+        self.assertEqual(self.applied(doc_id, obj['commit']), (True, ''))
+        d = {'files': [{'path': self.RULES, 'base_blob': None, 'content': 'x\n'}]}
+        self.assertIsNone(apiapprovals._policy_loads(d, self.wt, [self.RULES]))
+
+    def test_a_group_rules_file_moved_at_head_is_refused_by_the_at_base_probe(self):
+        # the hub never merges a rules file: its commit must be the exact signed change
+        d = {'files': [{'path': self.RULES, 'base_blob': None, 'content': 'Shared rules.\n'}]}
+        self.assertIsNone(apiapprovals._at_base(d, self.wt, [self.RULES]))
+        self.commit_rules('Someone else.\n')
+        self.assertEqual(apiapprovals._at_base(d, self.wt, [self.RULES]),
+                         'HEAD changed %s since the request: ask again' % self.RULES)
+        d['files'][0]['base_blob'] = approvals.blob_id('Someone else.\n')
+        self.assertIsNone(apiapprovals._at_base(d, self.wt, [self.RULES]))
+
+    def test_the_apply_runs_the_at_base_probe_and_its_refusal_commits_nothing(self):
+        doc_id = self.request_rules()
+        with mock.patch.object(apiapprovals, '_at_base', return_value='held at base') as probe:
+            obj = self.decide(doc_id)
+        self.assertEqual((obj['status'], obj['applied']), (approvals.APPROVED, False), obj)
+        self.assertIn('held at base', obj['why'])
+        self.assertEqual(self.tip(), self.head)
+        self.assertEqual(probe.call_args.args[2], [self.RULES])
 
     def test_the_probe_refuses_an_approval_that_deletes_the_policy_file(self):
         d = {'files': [{'path': onboard.POLICY_PATH, 'base_blob': approvals.blob_id(self.before),

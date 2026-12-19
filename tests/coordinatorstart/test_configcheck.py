@@ -15,6 +15,7 @@ from kitlib.config import user as kuser
 from kitlib.coordinatorstart import configcheck
 from kitlib.git.cmd import Result
 from kitlib.hubclient import client as hubclient
+from kitlib.ownerfiles.apply import AUTHOR as HUB
 from tests import coordinatorstart as tcs
 from tests import gitfixture
 from tests import home as khome
@@ -32,9 +33,11 @@ def setUpModule():
     unittest.addModuleCleanup(p.stop)
 
 
-def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
-    """A fake kitlib.git.cmd.call: `tracked` for ls-files, `status` for status --porcelain,
-    `author` for log -1, and for the log of the last commit's trailers C (SHA) and the values
+def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None, made=(HUB, HUB), groups=''):
+    """A fake kitlib.git.cmd.call: `groups` for the ls-files of the group rules folder (none by
+    default), `tracked` for any other ls-files, `status` for status --porcelain,
+    `author` for log -1, and for the log of the last commit's maker and trailers C (SHA), its
+    author and committer `made` (two (name, email) pairs, the hub's by default) and the values
     `trailers` (a list) when given."""
     calls = []
 
@@ -43,16 +46,19 @@ def git(status='', author=OWNER, tracked=REL, rc=0, trailers=None):
         if rc:
             return Result(rc, b'', 'fatal: not a git repository')
         out = {'ls-files': tracked, 'status': status}.get(args[0], author)
+        if args == ['ls-files', '--', kuser.GROUPS_DIR]:
+            out = groups
         if trailers is not None and args[:2] == ['log', '-1'] and '%H' in args[2]:
-            out = SHA + '\0' + '\x01'.join(trailers) + '\n'
+            out = '\0'.join([SHA] + [x for pair in made for x in pair] + ['\x01'.join(trailers)]) + '\n'
         return Result(0, out.encode('utf-8'), '')
     run.calls = calls
     return run
 
 
-def commit(pm, email, message='machine config'):
-    """Commit the PM repository's config.json as `email` (the fixture's git)."""
-    for args in (['add', REL], ['-c', 'user.name=someone', '-c', 'user.email=' + email,
+def commit(pm, email, message='machine config', name='someone'):
+    """Commit the PM repository's config.json as `name` <`email`>, author and committer (the
+    fixture's git)."""
+    for args in (['add', REL], ['-c', 'user.name=' + name, '-c', 'user.email=' + email,
                                 'commit', '-q', '-m', message]):
         r = gitfixture.own_git(args, pm)
         if r.returncode:
@@ -85,7 +91,7 @@ class LinesTest(ConfigCheckCase):
         self.assertEqual(configcheck.lines(kuser.locate(self.home), run, self.rules), [])
         self.assertEqual([c[0] for c in run.calls],
                          [['ls-files', '--', REL], ['status', '--porcelain', '--', REL],
-                          ['log', '-1', '--format=%ae', '--', REL]])
+                          ['log', '-1', '--format=%ae', '--', REL], ['ls-files', '--', kuser.GROUPS_DIR]])
         self.assertTrue(all(os.path.normcase(c[1]) == os.path.normcase(self.pm) for c in run.calls))
 
     def test_a_config_file_left_in_the_home_folder_is_named_with_its_remove_command(self):
@@ -113,7 +119,7 @@ class LinesTest(ConfigCheckCase):
         run = git(tracked='')
         (line,) = self.lines(run)
         self.assertIn('was never committed', line)
-        self.assertEqual(len(run.calls), 1)
+        self.assertEqual([c[0] for c in run.calls], [['ls-files', '--', REL], ['ls-files', '--', kuser.GROUPS_DIR]])
 
     def test_a_tracked_file_with_no_commit_was_never_committed(self):
         (line,) = self.lines(git(author=''))
@@ -155,11 +161,75 @@ class LinesTest(ConfigCheckCase):
         self.assertIn("Remove-Item -LiteralPath '%s')" % left.replace("'", "''"), line)
         self.assertIn('home folder (%s)' % left, line)
 
+    def test_the_integrity_lines_are_the_owner_commit_checks_with_the_prefix(self):
+        from kitlib.ownerfiles import committed
+        for name in ('DIRTY', 'NOT_OWNER', 'NEVER', 'NO_OWNER'):
+            self.assertEqual(getattr(configcheck, name), configcheck.PREFIX + getattr(committed, name))
+        self.assertEqual((configcheck.NOT_APPLIED, configcheck.TRAILERS),
+                         (committed.NOT_APPLIED, committed.TRAILERS))
+
     def test_git_failing_keeps_the_leftover_line(self):
         self.leave()
         out = self.lines(git(rc=128))
         self.assertIn('a copy is still in the home folder', out[0])
         self.assertTrue(out[1].startswith('could not check machine_config: RuntimeError'), out)
+        self.assertEqual(len(out), 2, out)          # the group rules' check is not said again
+
+
+class GroupRulesTest(ConfigCheckCase):
+    """The advisory line for each group rules file the PM repository tracks: the same owner-commit
+    check as the integrity line, the hub asked (docs/hub-approvals.md "Group rules")."""
+    RULES = kuser.GROUPS_DIR + 'some-game/' + kuser.RULES_NAME
+
+    def check(self, answer, author=None, listed=None):
+        hub = Hub(answer)
+        listed = listed if listed is not None else self.RULES + '\n'
+        run = git(author=author or HUB[1], tracked=REL, trailers=['hub:A-9'], groups=listed)
+        with mock.patch('kitlib.ownerfiles.committed.problem', wraps=self.owned(run)) as checked:
+            out = configcheck.lines(kuser.locate(self.home), run, self.rules, hub)
+        return out, hub.calls, [c.args[1] for c in checked.call_args_list]
+
+    def owned(self, run):
+        """committed.problem where config.json is the owner's: the fake git answers one author."""
+        from kitlib.ownerfiles import committed
+        real = committed.problem
+
+        def problem(pm, rel, shown, run_, rules=None, confirm=None):
+            return None if rel == REL else real(pm, rel, shown, run_, rules, confirm)
+        return problem
+
+    def test_a_rules_file_the_hub_does_not_take_is_a_group_rules_line(self):
+        out, calls, checked = self.check({'ok': True, 'valid': False, 'why': 'not signed'})
+        (line,) = out
+        self.assertTrue(line.startswith(configcheck.GROUP_PREFIX), line)
+        self.assertIn('someone other than the owner', line)
+        self.assertIn('the hub does not take it as its apply of hub:A-9: not signed', line)
+        self.assertEqual([c[0] for c in calls], ['/approvals/A-9/applied'])
+        self.assertEqual(checked, [REL, self.RULES])
+
+    def test_one_the_hub_takes_gives_no_line(self):
+        out, calls, _ = self.check({'ok': True, 'valid': True, 'why': ''})
+        self.assertEqual((out, len(calls)), ([], 1))
+
+    def test_an_owners_commit_asks_no_hub(self):
+        out, calls, _ = self.check(AssertionError('not asked'), author=OWNER)
+        self.assertEqual((out, calls), ([], []))
+
+    def test_only_a_groups_rules_file_is_checked(self):
+        listed = '\n'.join([kuser.GROUPS_DIR + 'notes.md', kuser.GROUPS_DIR + 'g/other.md',
+                             kuser.GROUPS_DIR + 'g/deep/' + kuser.RULES_NAME]) + '\n'
+        out, calls, checked = self.check(AssertionError('not asked'), listed=listed)
+        self.assertEqual((out, calls, checked), ([], [], [REL]))
+
+    def test_git_failing_for_the_groups_is_its_own_line(self):
+        run = git(groups='')
+
+        def failing(args, cwd):
+            if args == ['ls-files', '--', kuser.GROUPS_DIR]:
+                return Result(128, b'', 'fatal: bad')
+            return run(args, cwd)
+        (line,) = configcheck.lines(kuser.locate(self.home), failing, self.rules)
+        self.assertTrue(line.startswith('could not check the group rules: RuntimeError'), line)
 
 
 class Hub(object):
@@ -176,13 +246,14 @@ class Hub(object):
 
 
 class HubAppliedTest(ConfigCheckCase):
-    """A last commit not the owner's, read by the hub: one Owner-Approval value hub:<id> is asked
-    about (GET /approvals/<id>/applied), anything else is NOT_OWNER without a call."""
+    """A last commit not the owner's, read by the hub: a commit made by the hub's apply.AUTHOR
+    (author and committer) with one Owner-Approval value hub:<id> is asked about (GET
+    /approvals/<id>/applied), anything else is NOT_OWNER without a call."""
 
-    def check(self, trailers, answer):
+    def check(self, trailers, answer, made=(HUB, HUB)):
         hub = Hub(answer)
-        out = configcheck.lines(kuser.locate(self.home), git(author=OTHER, trailers=trailers),
-                                self.rules, hub)
+        out = configcheck.lines(kuser.locate(self.home),
+                                git(author=HUB[1], trailers=trailers, made=made), self.rules, hub)
         return out, hub.calls
 
     def test_a_commit_the_hub_says_it_applied_gives_no_line(self):
@@ -197,6 +268,15 @@ class HubAppliedTest(ConfigCheckCase):
                 self.assertIn('someone other than the owner', line)
                 self.assertEqual(calls, [])
 
+    def test_a_hub_trailer_on_a_commit_the_hub_did_not_make_is_not_the_owners_with_no_call(self):
+        other = ('someone', OTHER)
+        for made in ((other, other), (HUB, other), (other, HUB)):
+            with self.subTest(made=made):
+                (line,), calls = self.check(['hub:A-8'], {'ok': True, 'valid': True, 'why': ''}, made)
+                self.assertIn('someone other than the owner', line)
+                self.assertNotIn('@', line)
+                self.assertEqual(calls, [])
+
     def test_the_hubs_why_is_said_when_it_does_not_take_the_commit(self):
         (line,), _ = self.check(['hub:A-3'], {'ok': True, 'valid': False, 'why': 'not signed'})
         self.assertIn('someone other than the owner', line)
@@ -206,6 +286,16 @@ class HubAppliedTest(ConfigCheckCase):
         (line,), _ = self.check(['hub:A-4'], ConnectionRefusedError('no listener'))
         self.assertIn('cannot check', line)
         self.assertIn('ConnectionRefusedError: no listener', line)
+
+    def test_this_machines_hub_is_asked_with_the_start_parts_timeout(self):
+        from kitlib.coordinatorstart.parts import PART_TIMEOUT
+        from kitlib.hubclient import settings
+        hub = Hub({'valid': True})
+        with mock.patch.object(settings, 'load', return_value=mock.Mock(port=4321)), \
+                mock.patch.object(hubclient, 'Client', return_value=hub) as made:
+            self.assertEqual(configcheck._confirm(None, 'A-7', SHA), {'valid': True})
+        made.assert_called_once_with(4321, timeout=PART_TIMEOUT)
+        self.assertEqual(hub.calls, [('/approvals/A-7/applied', hubclient.AGENT, {'commit': SHA})])
 
 
 class RealGitTest(ConfigCheckCase):
@@ -228,7 +318,7 @@ class RealGitTest(ConfigCheckCase):
 
     def test_the_trailer_of_the_last_commit_is_what_the_hub_is_asked_about(self):
         loc = kuser.locate(self.home)
-        commit(self.pm, OTHER, 'group\n\nOwner-Approval: hub:A-6\n')
+        commit(self.pm, HUB[1], 'group\n\nOwner-Approval: hub:A-6\n', name=HUB[0])
         sha = gitfixture.own_git(['rev-parse', 'HEAD'], self.pm).stdout.strip()
         hub = Hub({'ok': True, 'valid': True, 'why': ''})
         self.assertEqual(configcheck.lines(loc, client=hub), [])

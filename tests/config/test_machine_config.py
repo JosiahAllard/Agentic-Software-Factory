@@ -1,6 +1,7 @@
 """kitlib.config.pm.machine_config: the whole file as a dict, {} for a missing file, ConfigError for a
 non-object or unparsable one. kitlib.config.pm.repo_group: the guard_repo_groups walk the guard's
-group reach (kitlib.guard.jail.group_tops) and the pin bump (kitlib.landing.pinbump) share."""
+group reach (kitlib.guard.jail.group_tops) and the pin bump (kitlib.landing.pinbump) share, and
+group_names, which names the groups on the same walk."""
 import json
 import os
 import tempfile
@@ -76,6 +77,24 @@ class RepoGroupTest(unittest.TestCase):
     def test_own_listed_in_two_groups_is_left_out(self):
         table = {"g": ["A", "B"], "h": ["a", "C"], "i": ["D", "E"]}
         self.assertEqual(self.group(table, "a"), ["B", "C"])
+
+
+class GroupNamesTest(unittest.TestCase):
+    """kitlib.config.pm.group_names: the names of the groups that list own, sorted, by repo_group's
+    walk (the kit header's group rules, kitlib.hookrun.header)."""
+
+    def test_the_groups_listing_own_in_name_order(self):
+        table = {"zeta": ["A", "B"], "alpha": ["a", "C"], "mid": ["D", "E"], "_about": ["A"], "s": "A"}
+        self.assertEqual(pmconfig.group_names(table, "a", real=fold), ["alpha", "zeta"])
+
+    def test_no_own_no_table_or_no_listing_gives_none(self):
+        self.assertEqual(pmconfig.group_names({"g": ["A"]}, None, real=fold), [])
+        self.assertEqual(pmconfig.group_names(["A"], "a", real=fold), [])
+        self.assertEqual(pmconfig.group_names({"g": ["B"]}, "a", real=fold), [])
+
+    def test_keep_filters_as_in_repo_group(self):
+        keep = lambda p: p != "A"     # noqa: E731
+        self.assertEqual(pmconfig.group_names({"g": ["A", "B"]}, "a", real=fold, keep=keep), [])
 
 
 if __name__ == "__main__":

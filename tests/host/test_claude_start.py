@@ -21,6 +21,15 @@ class Start(unittest.TestCase):
         for event in ADAPTER.CONTEXT_EVENTS:
             self.assertEqual(ADAPTER.start_text(event, KIT, {'cwd': KIT}, {'PM_KIT_ROLE': 'pm'}), HEAD)
 
+    def test_the_payloads_cwd_reaches_the_header(self):
+        # the group rules are the cwd's (kitlib.hookrun.header group_text)
+        with mock.patch.object(header, 'group_text', return_value='GROUPS') as groups:
+            for event in ADAPTER.CONTEXT_EVENTS:
+                self.assertEqual(ADAPTER.start_text(event, KIT, {'cwd': 'C:/r'}, {}), HEAD + '\nGROUPS')
+                self.assertEqual(groups.call_args.args[:2], (KIT, 'C:/r'))
+            ADAPTER.start_text('SessionStart', KIT, {}, {})
+            self.assertEqual(groups.call_args.args[:2], (KIT, None))
+
     def test_a_dispatched_kit_agent_gets_the_agent_start_block(self):
         payload = {'cwd': 'C:/r', 'agent_id': 'a1', 'agent_type': 'pm-kit:worker'}
         with mock.patch.object(agentstart, 'text', return_value='BLOCK') as block:

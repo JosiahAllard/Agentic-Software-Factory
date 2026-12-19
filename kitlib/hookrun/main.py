@@ -381,7 +381,7 @@ def dispatch(adapter, event_name, kit, text, stdout, entry=None, args=(), part=N
             body = start(event_name, kit, payload, environ, part)
         elif part is None:
             from kitlib.hookrun import header
-            body = header.text(kit)
+            body = header.text(kit, cwd=payload.get('cwd') or None)
         else:
             raise ValueError('%s has no start check %r' % (adapter.name, part))
         if part is None:                        # the header part: record the folder it names

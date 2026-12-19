@@ -39,6 +39,15 @@ from .types import ConfigError, Email, Enum, Field, ListOf, MapOf, Obj, Regex, S
 DIR_NAME = '.pm-kit'
 FILE_NAME = 'config.json'
 
+# The PM repository's group rules: <PM repo>/GROUPS_DIR<group>/RULES_NAME, the shared rules the kit
+# header serves to every member of a guard_repo_groups group (kitlib.hookrun.header group_text).
+GROUPS_DIR = DIR_NAME + '/groups/'
+RULES_NAME = 'rules.md'
+
+# The PM repository paths the hub applies only at their signed base, never merged (an entry ending /
+# is a folder): the machine config and the group rules (kitlib.hubsite.apiapprovals _at_base).
+EXACT_APPLY = (DIR_NAME + '/' + FILE_NAME, GROUPS_DIR)
+
 # The PM repository's git-ignored machine config file, beside FILE_NAME (LOCAL_KEYS there).
 LOCAL_FILE_NAME = 'local.json'
 

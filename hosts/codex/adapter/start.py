@@ -37,7 +37,7 @@ def _lock_lines():
 
 def text(event, kit, payload=None, environ=None, checks=None, lock_reader=None):
     env = os.environ if environ is None else environ
-    out = header.text(kit)
+    out = header.text(kit, cwd=(payload or {}).get('cwd') or None)
     if event == 'SubagentStart':
         # The one call site of the agent-start block (an opt-in setting would go here). Codex
         # hooks carry no child identity, so every child gets it, named a subagent. A block that

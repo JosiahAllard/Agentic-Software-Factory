@@ -156,7 +156,7 @@ class FakeAdapter(object):
     def start_text(event_name, kit, payload=None, environ=None, part=None):
         if part is not None:
             raise ValueError('fakehost has no start check %r' % (part,))
-        return header.text(kit)
+        return header.text(kit, cwd=(payload or {}).get('cwd') or None)
 
     def sessions(self):
         return FakeSessions()

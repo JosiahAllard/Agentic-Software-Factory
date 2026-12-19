@@ -559,6 +559,15 @@ class Dispatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             hookrun.dispatch(self.Starts(), 'Begin', 'C:/k', '{}', io.StringIO(), part='pm')
 
+    def test_the_header_fallback_gets_the_payloads_cwd(self):
+        # an adapter with no start_text: the group rules are still the cwd's (header.group_text)
+        from kitlib.hookrun import header
+        out = io.StringIO()
+        with mock.patch.object(header, 'group_text', return_value='GROUPS') as groups:
+            self.assertEqual(hookrun.dispatch(self.Starts(), 'Begin', 'C:/k', '{"cwd": "C:/r"}', out), 0)
+        self.assertEqual(out.getvalue(), '[Begin] %s\nGROUPS\n' % header.text('C:/k'))
+        self.assertEqual(groups.call_args.args[:2], ('C:/k', 'C:/r'))
+
     def test_start_text_gets_the_payload_and_the_part(self):
         a, seen = self.Starts(), []
         a.start_text = lambda *args: seen.append(args) or 'checks'

@@ -301,8 +301,20 @@ and role files means that folder (with a worked command), that the kit's tools r
 never from a copy in the repository, a tool that acts on a checkout named with `-C` (docs/install.md "Ported repo tools"), and that `<worktree>`, `<repo>`, `<slug>` and the like are
 placeholders. Then the kit's rules for every session and agent (`RULES`: personal details, where to
 search and how to find docs and code, one write per shell call, ending processes, refusals, subagent
-reports), whose one home this is: role files and skills cite them, never restate them. A kit that
-does not load is said in plain text instead.
+reports), whose one home this is: role files and skills cite them, never restate them. Then, for a
+start whose payload names a `cwd` in a repository a `guard_repo_groups` group lists, that group's
+shared rules (`group_text`, docs/hub-approvals.md "Group rules"): every caller of `header.text`
+passes the payload's `cwd` (the Claude and Codex adapters, hookrun's fallback for an adapter with no
+`start_text`, tools/agent_view.py and the fake host). A kit that does not load is said in plain text
+instead.
+
+Size. Claude Code caps the text a hook adds at 10,000 characters and puts a longer one in a file,
+with a preview in the context (Claude Code's hooks documentation; not measured here). No cap is
+known for Codex. The header is kept under the Claude cap with a fixed bound: the header itself
+(about 2,050 characters), the group block (at most `GROUP_RULES_MAX`, 3,000, every prefix and "not
+served" line included) and Codex's child note (350) come to about 5,400, which leaves at least 4,000
+for the lines that vary (the dev-drive note, the agent-start block, Codex's coordinator lines).
+tests/hookrun/test_header.py holds that bound.
 
 The coordinator's SessionStart hook stays a separate entry: hooks.json runs both, and Claude Code
 joins their context. Keeping it apart keeps its path, which settings re-pointed by machine setup

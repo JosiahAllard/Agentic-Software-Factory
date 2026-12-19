@@ -254,6 +254,37 @@ It reads nothing but git and writes nothing into the member or the data repo.
 - The template's CLAUDE.md carries only each member's own lines: the shared text is the group's
   `rules.md`.
 
+### New repo setup
+
+One flow for a new repository that joins a group. The kit has no org access, so the owner runs step 1;
+the coordinator does the rest.
+
+1. **The owner's hub to-do** holds these commands (`<org>`, `<name>`, `<owner>`, `<agent>` and `<checkout>` are filled in):
+
+   ```
+   gh repo create <org>/<name> --private --add-readme
+   gh api -X PUT repos/<org>/<name>/actions/permissions -F enabled=false
+   git clone <url of the repo> <checkout>
+   python <kit>/tools/machine_setup.py --repo <checkout> --owner-email <owner> --agent-email <agent> --repo-name <name> --apply
+   ```
+
+   The last is "Committed setup (--repo)" above. The owner then commits what it wrote (the seed
+   `.kit.json` under the owner's identity, the rest as usual) and pushes main; only then does the owner run
+   `python <kit>/tools/new_worktree.py -C <checkout> kit/setup`. `--add-readme` gives the first commit
+   the setup needs. No data-root folder is made: `kitlib/guard/jail.py` `judge` never counts a group
+   data root (a PEER root) as an allow.
+2. **The coordinator's onboarding approval**, from the `kit/setup` worktree: `hub.py approvals add
+   --checkout <that worktree> --title T --from-template <group> [--field K=V ...] --onboard <name>`
+   carries the rendered CLAUDE.md, profile and `.kit.json` ("Group template" above; docs/hub-approvals.md
+   "Onboarding a repository"). It reads the built-in fields from the seed `.kit.json`; without the
+   seed it refuses with `owner.email '' is not an email address`. The group's template must already
+   be owner-committed in the data repo. A rendered file equal to the seed refuses the whole request
+   (`kitlib/ownerfiles/request.py`: "the content is the file at head"), so the template's `.kit.json`
+   must differ from the seed. The group change is a second card, a file approval on the data
+   worktree adding the repository to `guard_repo_groups` (docs/hub-approvals.md "Changing a repo
+   group").
+3. **The setup branch lands** as any branch does, after the owner approves both cards.
+
 ### What the committed setup does not install
 
 - The stack's `templates/stacks/<stack>/.github/workflows/{quick,full}.yml` (owner-only paths; copy them by hand).

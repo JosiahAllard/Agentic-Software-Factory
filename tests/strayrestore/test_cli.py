@@ -44,12 +44,13 @@ class TheCommandLine(Fixture):
         self.branch('kit/a', {'docs/new.md': b'new text\n'})
         self.put('docs/new.md', b'new text\n')
         real = registry.unowned_caller
+        image = next(iter(registry.unowned_images()))      # codex.exe on Windows, codex on Linux
         with mock.patch.object(registry, 'unowned_caller',
-                               lambda tree=None, path=None: real(lambda: ['python.exe', 'codex.exe'])):
+                               lambda tree=None, path=None: real(lambda: ['python', image])):
             code, out = run(['-C', self.top, '--apply'])
         self.assertEqual(code, 2, out)
         self.assertIn('REFUSED', out)
-        self.assertIn('codex.exe', out)
+        self.assertIn(image, out)
         self.assertEqual(self.get('docs/new.md'), b'new text\n')
 
     def test_unmarked_and_coordinator_run(self):

@@ -420,7 +420,9 @@ class Roles(unittest.TestCase):
         """A Codex chat is never the owner (docs/guard-fallback.md "Session mark"): unmarked under a Codex
         host, or with a process tree that cannot be read (fail closed), it may not run it; the
         owner's own shell and the default host's chat may. A mark is judged as before."""
-        codex = lambda: ['python.exe', 'pwsh.exe', 'codex.exe']        # noqa: E731
+        from kitlib.host import registry
+        image = next(iter(registry.unowned_images()))       # codex.exe on Windows, codex on Linux
+        codex = lambda: ['python.exe', 'pwsh.exe', image]              # noqa: E731
         owner = lambda: ['python.exe', 'pwsh.exe', 'explorer.exe']     # noqa: E731
         claude = lambda: ['python.exe', 'pwsh.exe', 'claude.exe']      # noqa: E731
 

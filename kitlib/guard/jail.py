@@ -83,16 +83,14 @@ def inside(path, root):
 
 
 class Root(object):
-    __slots__ = ('path', 'kind', 'mode', 'real', 'strict', 'of')
+    __slots__ = ('path', 'kind', 'mode', 'real', 'strict')
 
-    def __init__(self, path, kind, mode=OPEN, of=None):
-        self.path, self.kind, self.mode, self.of = path, kind, mode, of     # of: a PEER root's main checkout
+    def __init__(self, path, kind, mode=OPEN):
+        self.path, self.kind, self.mode = path, kind, mode
         self.real = real(path)
         self.strict = allow_real(path) or self.real     # what it allows (real, strict)
 
     def label(self):
-        if self.kind == PEER:
-            return '"%s" (%s, %s, from "%s/.kit.json")' % (fwd(self.path), self.kind, self.mode, fwd(self.of))
         if self.kind in (DATA, MARK):
             return '"%s" (%s, %s)' % (fwd(self.path), self.kind, self.mode)
         return '"%s" (%s)' % (fwd(self.path), self.kind)
@@ -354,7 +352,7 @@ def roots(ctx, cwd, is_root, mark=None, dev=None, dropped=None):
     out.extend(Root(p, MARK, mode) for p, mode in mark_roots(ctx, mark))
     tops = group_tops(ctx, cwd)
     out.extend(Root(top, GROUP) for top in tops if coordinator(mark))
-    out.extend(Root(p, PEER, mode, top) for top in tops + pack_tops(ctx, cwd) for p, mode in data_roots(ctx, top)
+    out.extend(Root(p, PEER, mode) for top in tops + pack_tops(ctx, cwd) for p, mode in data_roots(ctx, top)
                if mode != OPEN)
     kept = []
     for r in out:
@@ -429,4 +427,5 @@ def destination(rs, dev=None, kinds=(CHECKOUT, TEMP)):
 
 
 def describe(rs):
-    return ', '.join(r.label() for r in rs) or 'none'
+    """The roots an OUTSIDE refusal lists: only those that allow some write (no PEER, no read-only one)."""
+    return ', '.join(r.label() for r in rs if r.kind != PEER and r.mode != READ_ONLY) or 'none'

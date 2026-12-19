@@ -16,6 +16,7 @@ import unittest
 from unittest import mock
 
 from hosts.claude.adapter import events, host
+from kitlib import kitroot
 from kitlib.host import registry
 
 KIT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -168,8 +169,8 @@ class GuardError(unittest.TestCase):
                     self.assertEqual(hso['permissionDecision'], 'deny')
                     reason = hso['permissionDecisionReason']
                     self.assertIn('RuntimeError: boom', reason)
-                    self.assertIn('Instead: python "%s" claude PreToolUse < event.json ['
-                                  % ENTRY.replace(chr(92), '/'), reason)
+                    self.assertIn('Instead: %s "%s" claude PreToolUse < event.json ['
+                                  % (kitroot.python(), ENTRY.replace(chr(92), '/')), reason)
                     self.assertTrue(reason.endswith('[kit guard: rule=guard-error role=main]'), reason)
 
     def copy(self, files=HOOK_FILES):

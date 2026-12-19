@@ -14,6 +14,7 @@ import re
 from unittest import mock
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.gate import runner
 from kitlib.gate import steps as S
 from kitlib.records import gate_ok
@@ -21,7 +22,7 @@ from tests.gate import fixtures
 from tests.landing import test_land
 
 BRANCH = test_land.BRANCH
-COMMAND = re.compile(r'python "([^"]+)" -C "([^"]+)"')
+COMMAND = re.compile(r'%s "([^"]+)" -C "([^"]+)"' % re.escape(kitroot.python()))
 
 
 class TipCase(test_land.LandCase):
@@ -238,7 +239,16 @@ class GateCommand(TipCase):
         gate_py, wt, first = self.refusal()
         self.assertIn(GATE_FIRST, first)
         self.assertIn('once the coordinator has pushed that reviewed tip', first)
-        self.assertIn('python "%s" external -C "%s"' % (gate_py, wt), first)
+        self.assertIn('%s "%s" external -C "%s"' % (kitroot.python(), gate_py, wt), first)
+
+    def test_the_gate_command_names_the_platform_interpreter(self):
+        # Stock Linux has no `python` (kitroot.python).
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        lander = self.lander(BRANCH, self.main, tip)
+        for name, word in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertTrue(lander.gate_command(BRANCH).startswith(word + ' "'),
+                                lander.gate_command(BRANCH))
 
 
 class NoFullStep(TipCase):

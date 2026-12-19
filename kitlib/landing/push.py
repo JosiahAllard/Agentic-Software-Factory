@@ -7,6 +7,7 @@ is Lander.__init__'s.
 import os
 
 from kitlib import gate as G
+from kitlib import kitroot
 from kitlib.backlog import at_landing
 from kitlib.config.types import ConfigError
 from kitlib.content import oncommit
@@ -293,9 +294,10 @@ class Push(object):
         return None if unknown else False
 
     def break_command(self):
-        return ('python -c "import sys; sys.path.insert(0, r\'%s\'); from kitlib.records.landing '
+        return ('%s -c "import sys; sys.path.insert(0, r\'%s\'); from kitlib.records.landing '
                 'import LandingLock as L; print(L(r\'%s\', \'%s\', \'%s\'%s)'
-                '.break_lock())"' % (S.kit_live(), self.root, self.checkout_branch, self.cfg.remote,
+                '.break_lock())"' % (kitroot.python(), S.kit_live(), self.root,
+                                     self.checkout_branch, self.cfg.remote,
                                      ', base=\'%s\'' % self.base_branch if self.staging else ''))
 
     def stuck(self, why):
@@ -505,15 +507,15 @@ class Push(object):
                                    'gate.py')
             steps.append(('%s has %d commit(s) on top of the merge that no merged gate saw: %s. '
                           'Once the lock is broken, gate %s whole in a worktree, never in the main '
-                          'checkout: make one on a new branch from %s with `python "%s" -C "%s" '
-                          '<area>/<slug>`, then gate it: `python "%s" -C "%s" --full`' % (
+                          'checkout: make one on a new branch from %s with `%s "%s" -C "%s" '
+                          '<area>/<slug>`, then gate it: `%s "%s" -C "%s" --full`' % (
                               upstream, len(on_top),
                               '; '.join(l[:10] + l[40:] for l in on_top[:10]) + (
                                   '; and %d more' % (len(on_top) - 10) if len(on_top) > 10
                                   else ''),
-                              main_b, upstream,
+                              main_b, upstream, kitroot.python(),
                               os.path.join(S.kit_live(), 'tools', 'new_worktree.py'), self.root,
-                              gate_py, wt),
+                              kitroot.python(), gate_py, wt),
                           []))
         here = self.checkout_branch
         if left['current'] != here:

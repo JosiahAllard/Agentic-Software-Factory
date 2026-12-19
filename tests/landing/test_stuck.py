@@ -112,6 +112,17 @@ class PushUnknown(_Stuck):
         self.assertEqual(self.main_now(), out.merge)
         self.assertEqual(self.remote_main(), out.merge)
 
+    def test_the_break_command_names_the_platform_interpreter(self):
+        # Stock Linux has no `python`: the printed break command runs with python3 there.
+        _, tip = self.branch('feature', {'a.py': 'x = 1\n'})
+        lander = self.lander(BRANCH, self.main, tip)
+        with mock.patch.object(refs, 'ls_remote', side_effect=main_only((None, 'network down'))):
+            self.assertEqual(lander.run().code, G.STUCK)
+        for name, word in (('windows', 'python'), ('linux', 'python3')):
+            with self.subTest(platform=name), mock.patch('kitlib.platform.NAME', name):
+                self.assertTrue(lander.break_command().startswith(word + ' -c '),
+                                lander.break_command())
+
 
 # ---------------------------------------------------------------- 7 a merge interrupted part way
 
